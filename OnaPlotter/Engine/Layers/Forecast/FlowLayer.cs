@@ -25,8 +25,11 @@ namespace OnaPlotter.Engine.Layers.Forecast;
 /// </summary>
 internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
 {
-    /// <summary>Draw order of the wind in <see cref="SceneSlot.Forecast"/>;
-    /// the lower ones are free for a flow under it.</summary>
+    /// <summary>Draw order of the current in <see cref="SceneSlot.Forecast"/>,
+    /// under the wind; its figures take the next one.</summary>
+    public const int CurrentOrder = 0;
+
+    /// <summary>Draw order of the wind.</summary>
     public const int WindOrder = 10;
 
     private readonly GlEngineHost _host;
@@ -57,6 +60,15 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         host.AddStage(FramePhase.Layers, this);
     }
 
+    /// <summary>The symbols on the chart.</summary>
+    public int Count => _count;
+
+    /// <summary>Changes whenever one of them does.</summary>
+    public long MarksVersion { get; private set; }
+
+    /// <summary>One of them: where it stands, and what it is drawn as.</summary>
+    public (WorldPoint World, FlowMark Look) MarkAt(int i) => (_marks[i].World, _marks[i].Look);
+
     /// <summary>The symbols' batch (tests).</summary>
     internal BatchHandle Batch { get; }
 
@@ -70,8 +82,7 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         for (int i = 0; i < symbols.Count; i++)
         {
             var symbol = symbols[i];
-            if (!double.IsFinite(symbol.Lat) || !double.IsFinite(symbol.Lon) || !float.IsFinite(symbol.SpeedMs)) continue;
-            if (_look.MarkOf(symbol) is not { } look) continue;
+            if (!IsDrawn(symbol, _look, out var look)) continue;
             ref var mark = ref _marks[n];
             bool held = n++ < _count;
             if (!held || mark.Lat != symbol.Lat || mark.Lon != symbol.Lon)
@@ -88,11 +99,22 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         changed |= n != _count;
         _count = n;
         if (!changed) return;
+        MarksVersion++;
         _dirty = true;
         _host.RequestFrame();
     }
 
     public void Clear() => Set([]);
+
+    /// <summary>Whether a symbol is on the chart, and as what.</summary>
+    internal static bool IsDrawn(in FlowSymbol symbol, IFlowLook look, out FlowMark mark)
+    {
+        mark = default;
+        if (!double.IsFinite(symbol.Lat) || !double.IsFinite(symbol.Lon) || !float.IsFinite(symbol.SpeedMs)) return false;
+        if (look.MarkOf(symbol) is not { } drawn) return false;
+        mark = drawn;
+        return true;
+    }
 
     void IFrameStage.Run(double t)
     {
@@ -137,6 +159,7 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
             var rect = mark.Sprite.Atlas.Rect;
             if (rect.IsEmpty) continue;
             if (mark.Look.Mirrored) rect = rect with { U0 = rect.U1, U1 = rect.U0 };
+            rect = rect with { WidthPx = rect.WidthPx * mark.Look.Scale, HeightPx = rect.HeightPx * mark.Look.Scale };
             QuadRecord.WriteSprite(_records.AsSpan(n++ * QuadRecord.Floats), (float)(at.X - origin.X), (float)(at.Y - origin.Y),
                 rect, 0, mark.Look.OffsetYPx, mark.Look.RotationRad, northUp: true, Rgba.White);
         }

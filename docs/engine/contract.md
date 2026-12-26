@@ -569,9 +569,11 @@ out another label, so they share nothing with those:
 
 - **An atlas** of their own: a view full of names takes no room, no rebuild
   and no `MetricsVersion` of the labels'.
-- **A pass** of their own (`LowerLabels`, `LowerLabelPlacer`), after
-  `LabelPlacer.Tick`, around what it placed. The placer does not know of it: what it places is the same
-  in every frame with names and without (`MapNamesTests`).
+- **A pass** of their own (`LowerLabels`, `LowerLabelPlacer`; the drift
+  figures of §10.7a have another, around the names too), after
+  `LabelPlacer.Tick`, around what it placed. The placer does not know of it:
+  what it places is the same in every frame with names and without
+  (`MapNamesTests`).
 - **A slot** of their own (`SceneSlot.MapNames`), over the charts and under
   everything else. No slot chain touches it: their ink and halo are CSS
   tokens (`--map-name-*`) that night mode redefines.
@@ -1219,18 +1221,29 @@ the same for the data and the link, once per waking.
 
 - **Wiring.** `FlowLayer` (`IFlowLayer`) draws any flow over the chart; its
   `IFlowLook` is what differs between two of them. `Wind` is one with
-  `WindBarbs`. It draws the symbols it is handed: which positions, which
-  hour and when to ask the server are the page's controllers'.
+  `WindBarbs`; `Current` (`CurrentLayer`) has one with `CurrentArrows` and
+  the `DriftFigures` beside them. It draws the symbols it is handed: which
+  positions, which hour and when to ask the server are the page's
+  controllers'.
 - **Slot.** `SceneSlot.Forecast`, over the charts and their names and under
-  the radar, the routes and the targets. Two flows take their `Order` in it.
+  the radar, the routes and the targets. The current is under the wind
+  (`FlowLayer.CurrentOrder`, `WindOrder`).
 - **Barbs** stand on the position and point where the wind comes from, true
   north up whatever the chart's turn. Knots in every unit system. A sprite
   per 5 kn (`WindBarbs.ShapeFor`), asked of the atlas when it is first
   drawn; the southern hemisphere mirrors the same sprite.
+- **Current arrows** are centred on the position and point where the water
+  goes: one sprite, drawn 16 to 34 px long by drift, up to 3 kn. Below 0.1 kn
+  a dot, which needs no direction.
+- **Drift figures** are in the helm's unit (`ICurrentLayer` is an
+  `IShowsUnits`), the unit in the legend. They are `LowerLabels` (§6.4) under
+  the names of the map: a figure is left out where it would lie on a label, a
+  symbol or an arrow or under a wind barb (`BarbObstacles`), and no label ever
+  moves or goes for one.
 - **A push** is compared by index: equal symbols cost nothing, another hour
   at the same positions projects nothing.
-- No label, no hit: a tap goes through to the chart.
-- See `FlowLayerTests` and `glFlowSprites.test.mjs`.
+- No hit: a tap goes through to the chart.
+- See `FlowLayerTests`, `CurrentLayerTests` and `glFlowSprites.test.mjs`.
 
 ### 10.8 Notes, regions, circle preview, search pin
 

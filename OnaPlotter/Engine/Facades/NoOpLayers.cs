@@ -15,7 +15,7 @@ namespace OnaPlotter.Engine.Facades;
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
     IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
-    IRadarLayer, IMapStyleLayer, IFlowLayer
+    IRadarLayer, IMapStyleLayer, ICurrentLayer
 {
 
     private NoOpLayers() { }

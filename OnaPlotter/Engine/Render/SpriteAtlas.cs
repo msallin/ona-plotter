@@ -123,6 +123,14 @@ public enum SpriteShape
     /// <summary>100 kn: a staff that stands on the middle of the box's foot
     /// with two pennants on its right.</summary>
     WindBarb100 = 53,
+
+    /// <summary>A current: an arrow up the whole <see cref="SpriteSpec.SizePx"/>
+    /// square, in <see cref="SpriteSpec.Fill"/> edged in
+    /// <see cref="SpriteSpec.Stroke"/>.</summary>
+    CurrentArrow = 54,
+    /// <summary>Water that stands: a dot in the middle of the same
+    /// square.</summary>
+    CurrentSlack = 55,
 }
 
 /// <summary>The looks a shape comes in: <see cref="SpriteShape.Chevron"/>'s

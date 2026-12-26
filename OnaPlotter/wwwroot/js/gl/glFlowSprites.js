@@ -1,14 +1,17 @@
-// The wind barbs in the sprite atlas (glAtlas.js rasterizeSprites), drawn
-// with Canvas 2D. The shape numbers are SpriteShape's (SpriteAtlas.cs) and
-// STAFF_FOOT is WindBarbs.FootPx, pinned by RenderPartsTests.
+// The wind barbs and current arrows in the sprite atlas (glAtlas.js
+// rasterizeSprites), drawn with Canvas 2D. The shape numbers are SpriteShape's
+// (SpriteAtlas.cs) and STAFF_FOOT is WindBarbs.FootPx, pinned by
+// RenderPartsTests.
 //
 // The caller has moved the origin to the centre of the sprite's box and
-// saved the context; drawWindBarb scales by the device pixel ratio.
+// saved the context; drawFlowSprite scales by the device pixel ratio.
 
 import { circle, paint } from './glMarkSprites.js';
 
 export const SHAPE_WIND_BARB_0 = 33;
 export const SHAPE_WIND_BARB_100 = 53;
+export const SHAPE_CURRENT_ARROW = 54;
+export const SHAPE_CURRENT_SLACK = 55;
 
 // The staff in its 40 px box, from its foot (the position) up to its top.
 export const STAFF_FOOT = 18;
@@ -22,9 +25,31 @@ const PENNANT_STEP = 7;
 const INK_PX = 1.7;
 const HALO_PX = 4.2;
 
-/** Whether `shape` is a wind barb drawn here. */
-export function isWindBarb(shape) {
-    return shape >= SHAPE_WIND_BARB_0 && shape <= SHAPE_WIND_BARB_100;
+// The arrow in its 34 px box, up: the water goes to its tip. Its layer draws
+// it down to half the size, so nothing of it is thin.
+const CURRENT_ARROW = 'M0,-15 L7,-3.5 L2.4,-5.5 V14.5 H-2.4 V-5.5 L-7,-3.5 Z';
+const CURRENT_HALO_PX = 3.4;
+
+/** Whether `shape` is drawn here. */
+export function isFlowSprite(shape) {
+    return shape >= SHAPE_WIND_BARB_0 && shape <= SHAPE_CURRENT_SLACK;
+}
+
+/**
+ * Draws a flow's sprite centred on the current origin at the device pixel
+ * ratio, in `ink` over a wider `halo`.
+ */
+export function drawFlowSprite(ctx, shape, ink, halo, dpr) {
+    ctx.scale(dpr, dpr);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (shape >= SHAPE_CURRENT_ARROW) drawCurrent(ctx, shape === SHAPE_CURRENT_SLACK ? circle(0, 0, 2.2) : CURRENT_ARROW, ink, halo);
+    else drawWindBarb(ctx, shape - SHAPE_WIND_BARB_0, ink, halo);
+}
+
+function drawCurrent(ctx, path, ink, halo) {
+    paint(ctx, path, null, halo, CURRENT_HALO_PX);
+    paint(ctx, path, ink, null);
 }
 
 /**
@@ -55,14 +80,8 @@ export function windBarbPaths(fives) {
     return { pennants: pennants.trim(), lines };
 }
 
-/**
- * Draws the barb of `fives` times 5 kn centred on the current origin at the
- * device pixel ratio, in `ink` over a wider `halo`; 0 is the ring of a calm.
- */
-export function drawWindBarb(ctx, fives, ink, halo, dpr) {
-    ctx.scale(dpr, dpr);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
+// The barb of `fives` times 5 kn; 0 is the ring of a calm.
+function drawWindBarb(ctx, fives, ink, halo) {
     const { pennants, lines } = fives > 0 ? windBarbPaths(fives) : { pennants: '', lines: circle(0, 0, 5) };
     // One path, so that a translucent halo does not add up where they meet.
     paint(ctx, `${lines} ${pennants}`.trim(), null, halo, HALO_PX);

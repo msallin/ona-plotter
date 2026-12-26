@@ -11,7 +11,7 @@
 // can upload one new label into its own slot without touching the rest.
 
 import { drawAnnotationSprite, isAnnotationSprite } from './glAnnotationSprites.js';
-import { drawWindBarb, isWindBarb, SHAPE_WIND_BARB_0 } from './glFlowSprites.js';
+import { drawFlowSprite, isFlowSprite } from './glFlowSprites.js';
 import { drawMarkSprite, isMarkSprite } from './glMarkSprites.js';
 
 export const SPRITE_STRIDE = 7;
@@ -245,8 +245,8 @@ function drawSprite(ctx, specs, i, x, y, px, dpr) {
         ctx.restore();
         return;
     }
-    if (isWindBarb(shape)) {
-        drawWindBarb(ctx, shape - SHAPE_WIND_BARB_0, cssRgba(specs[o + 3]), cssRgba(specs[o + 4]), dpr);
+    if (isFlowSprite(shape)) {
+        drawFlowSprite(ctx, shape, cssRgba(specs[o + 3]), cssRgba(specs[o + 4]), dpr);
         ctx.restore();
         return;
     }

@@ -20,11 +20,12 @@ internal sealed class LowerLabelPlacer : ILabelObstacles
     public const double BudgetMs = 2;
 
     // What a pass is made for; another value asks for another pass.
-    private readonly record struct Input(long Camera, long Labels, long Above, long Source, long Sizes);
+    private readonly record struct Input(long Camera, long Labels, long Above, long Around, long Source, long Sizes);
 
     private readonly MapCamera _camera;
     private readonly LabelPlacer _labels;
     private readonly LowerLabelPlacer? _above;
+    private readonly IVersionedObstacles? _around;
     private readonly ILabelMetrics _metrics;
     private readonly TimeProvider _clock;
     private readonly long _budgetTicks;
@@ -38,14 +39,16 @@ internal sealed class LowerLabelPlacer : ILabelObstacles
     /// <param name="metrics">Their sizes.</param>
     /// <param name="above">Whose labels these go around too; its
     /// <see cref="Tick"/> comes before this one's.</param>
+    /// <param name="around">Anything else these go around.</param>
     /// <param name="budgetClock">What the budget is measured on; the system
     /// clock when null.</param>
     public LowerLabelPlacer(MapCamera camera, LabelPlacer labels, ILabelSource source, ILabelMetrics metrics,
-        LowerLabelPlacer? above = null, TimeProvider? budgetClock = null)
+        LowerLabelPlacer? above = null, IVersionedObstacles? around = null, TimeProvider? budgetClock = null)
     {
         _camera = camera;
         _labels = labels;
         _above = above;
+        _around = around;
         _metrics = metrics;
         _clock = budgetClock ?? TimeProvider.System;
         _budgetTicks = Math.Max(1, (long)(BudgetMs * _clock.TimestampFrequency / 1000));
@@ -100,7 +103,7 @@ internal sealed class LowerLabelPlacer : ILabelObstacles
     }
 
     private Input InputNow =>
-        new(_camera.Version, _labels.Version, _above?.Version ?? 0, _source[0].LabelVersion, _metrics.MetricsVersion);
+        new(_camera.Version, _labels.Version, _above?.Version ?? 0, _around?.ObstacleVersion ?? 0, _source[0].LabelVersion, _metrics.MetricsVersion);
 
     private double DueMs => _startedMs + LabelPlacer.DefaultMinPassInterval.TotalMilliseconds;
 
@@ -109,6 +112,7 @@ internal sealed class LowerLabelPlacer : ILabelObstacles
         AddLabels(grid, _labels.Placed);
         for (int i = 0; i < _labels.SourceCount; i++) AddSymbols(grid, _labels.SourceAt(i), own: false);
         if (_above is not null) AddLabels(grid, _above.Placed);
+        _around?.AddObstaclesTo(grid);
         AddSymbols(grid, _source[0], own: true);
     }
 
