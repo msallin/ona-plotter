@@ -7156,6 +7156,12 @@ button.hud-card-progress {
     stroke-linejoin: round;
 }
 
+/* The arrow as on the chart, likewise. */
+.legend-current-arrow {
+    background: var(--map-current-halo);
+    fill: var(--map-current-ink);
+}
+
 /* Bearing-to-WP: cyan dashed from boat to waypoint. */
 .legend-bearing {
     background: linear-gradient(90deg,

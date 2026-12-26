@@ -194,6 +194,8 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<MarinePoiCache>();
         s.AddSingleton<PointForecastCache>();
         s.AddSingleton<PointForecastSource>();
+        s.AddSingleton<ICurrentsApi, CurrentsApi>();
+        s.AddSingleton<TidalCurrentSource>();
         s.AddSingleton<WeatherForecastStore>();
         s.AddSingleton(sp => new RouteForecastService(sp.GetRequiredService<IRouteApi>(), sp.GetRequiredService<PointForecastSource>(),
             sp.GetRequiredService<ISignalkClient>(), sp.GetRequiredService<IUnitPreferences>(), () => null, Time,

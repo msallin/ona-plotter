@@ -26,6 +26,7 @@ public class ForecastTimeBarTests
         public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 26, 10, 50, 0, TimeSpan.Zero));
         public FakeWeatherApi Api { get; } = new();
         public WeatherForecastStore Weather { get; } = new();
+        public FakeCurrentsApi Currents { get; } = new();
         public ForecastOverlays Overlays { get; }
         public IRenderedComponent<ForecastTimeBar> Bar { get; }
 
@@ -37,8 +38,8 @@ public class ForecastTimeBarTests
                 [.. Enumerable.Range(0, count).Select(h => new WeatherPoint(new DateTime(2026, 12, 26, 10 , 0, 0, DateTimeKind.Utc).AddHours(h),
                     WindSpeedMs: 5, WindDirectionRad: 1))]);
             Overlays = new ForecastOverlays(new FakeMapLayers(MapLayers.Silent), new PointForecastSource(Api, new PointForecastCache(Clock), Clock),
-                Weather, new FakePageVisibility(), Clock, NullLogger<ForecastOverlays>.Instance);
-            Overlays.SetView(new GeoBounds(54, 9.5, 54.6, 10.7));
+                Weather, new TidalCurrentSource(Currents, new FakeBaseUrl(), Clock), new FakePageVisibility(), Clock, NullLogger<ForecastOverlays>.Instance);
+            Overlays.SetView(new GeoBounds(54, 9.5, 54.6, 10.7), 9);
             _ctx.Services.AddSingleton<TimeProvider>(Clock);
             Bar = _ctx.Render<ForecastTimeBar>(p => p.Add(b => b.Forecasts, Overlays).Add(b => b.OnChoose, step => Overlays.Time.Choose(step)));
         }
@@ -50,6 +51,7 @@ public class ForecastTimeBarTests
         }
 
         public string Time => Bar.Find(".forecast-bar-time").TextContent;
+        public string Title => Bar.Find(".hud-card-name").TextContent;
         public string? Problem => Bar.FindAll(".forecast-bar-problem").SingleOrDefault()?.TextContent;
         public AngleSharp.Dom.IElement Button(string text) => Bar.FindAll("button").Single(b => b.TextContent == text);
         public ValueTask DisposeAsync() => _ctx.DisposeAsync();
@@ -150,6 +152,23 @@ public class ForecastTimeBarTests
     }
 
     [Test]
+    public async Task Two_Forecasts_Share_The_Bar_And_Each_Says_What_Is_Wrong_With_It()
+    {
+        await using var rig = new Rig().On();
+        await Assert.That(rig.Title).IsEqualTo("Wind forecast");
+        rig.Currents.Grid = (_, _) => FakeCurrentsApi.Fail(404);
+
+        rig.Overlays.SetCurrent(true);
+        await Assert.That((rig.Title, rig.Problem)).IsEqualTo(("Wind and current", "Tidal current needs signalk-tidal-currents v0.4.0+"));
+
+        rig.Weather.ApplyAvailability(WeatherAvailability.NoProvider, null);
+        await Assert.That(rig.Bar.FindAll(".forecast-bar-problem").Count).IsEqualTo(2);
+
+        rig.Overlays.SetWind(false);
+        await Assert.That((rig.Title, rig.Problem)).IsEqualTo(("Tidal current", "Tidal current needs signalk-tidal-currents v0.4.0+"));
+    }
+
+    [Test]
     [Arguments(ForecastState.Stale, 25, "Wind forecast from 11:25 (25 min old)")]
     [Arguments(ForecastState.Stale, 190, "Wind forecast from 08:40 (3 h old)")]
     [Arguments(ForecastState.Stale, 1200, "Wind forecast from 25.12 15:50 (20 h old)")]
@@ -165,6 +184,22 @@ public class ForecastTimeBarTests
         var now = new DateTime(2026, 12, 26, 10, 50, 0, DateTimeKind.Utc);
         var zone = TimeZoneInfo.CreateCustomTimeZone("boat", TimeSpan.FromHours(1), "boat", "boat");
         DateTime? fetched = minutesOld is { } m ? now.AddMinutes(-m) : null;
-        await Assert.That(ForecastBarText.Wind(new ForecastStatus(state, fetched), now, zone)).IsEqualTo(text);
+        await Assert.That(ForecastBarText.Problem(ForecastKind.Wind, new ForecastStatus(state, fetched), now, zone)).IsEqualTo(text);
+    }
+
+    [Test]
+    [Arguments(ForecastState.Stale, "Tidal current from 11:25 (25 min old)")]
+    [Arguments(ForecastState.Incomplete, "Tidal current incomplete")]
+    [Arguments(ForecastState.NotLoaded, "Tidal current not loaded")]
+    [Arguments(ForecastState.NoForecast, "No tidal current data for this place and time")]
+    [Arguments(ForecastState.NoneInView, "Zoom out for the tidal current")]
+    [Arguments(ForecastState.NoData, "No tidal current data on the server: open Tidal Currents Manager")]
+    [Arguments(ForecastState.LoginNeeded, "Tidal current: log in to the server")]
+    [Arguments(ForecastState.Ready, null)]
+    public async Task The_Current_Has_Its_Own_Words(ForecastState state, string? text)
+    {
+        var now = new DateTime(2026, 12, 26, 10, 50, 0, DateTimeKind.Utc);
+        var zone = TimeZoneInfo.CreateCustomTimeZone("boat", TimeSpan.FromHours(1), "boat", "boat");
+        await Assert.That(ForecastBarText.Problem(ForecastKind.Current, new ForecastStatus(state, now.AddMinutes(-25)), now, zone)).IsEqualTo(text);
     }
 }

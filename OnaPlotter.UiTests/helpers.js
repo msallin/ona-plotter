@@ -341,6 +341,30 @@ export async function mockWeather(page, { provider = 'OpenMeteo', forecast = wea
 }
 
 /**
+ * Stubs the grid of the signalk-tidal-currents plugin: 5 x 5 places over the
+ * asked box, each running with `current(time)`, `{ u, v }` in m/s; null
+ * answers as a server without the plugin (404). Call it after stubEmptyServer.
+ * Returns the times asked for, as they come.
+ */
+export async function mockCurrents(page, current = () => ({ u: 0.8, v: 0 })) {
+    const asked = [];
+    await page.route(/\/signalk\/v2\/api\/currents\/grid\?/, route => {
+        const query = new URL(route.request().url()).searchParams;
+        const time = new Date(query.get('time'));
+        asked.push(time);
+        if (current === null) return fulfillJson(route, 404, {});
+        const [west, south, east, north] = query.get('bbox').split(',').map(Number);
+        const points = Array.from({ length: 25 }, (_, i) => ({
+            latitude: south + (north - south) * (Math.floor(i / 5) + 0.5) / 5,
+            longitude: west + (east - west) * (i % 5 + 0.5) / 5,
+            ...current(time),
+        }));
+        return fulfillJson(route, 200, { time, units: 'm/s', points });
+    });
+    return asked;
+}
+
+/**
  * Waits for the weather card to show `text`, without waiting out the app's
  * 10 s between two looks at the Weather API: puts the page's clock ahead by
  * that much, once. Only when the card is there, so the app has the provider

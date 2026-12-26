@@ -247,6 +247,8 @@ SetTcpaWarnMinAsync(NaN) => cpaAlarmNm.v1=0.25; cpaSailingArea.v1=custom; cpaWar
 SetThemeAsync(x) => theme.v1=system;
 SetThemeAsync(headingMagnetic) => theme.v1=system;
 SetThemeAsync() => theme.v1=system;
+SetTidalCurrentVisibleAsync(True) => tidalCurrentVisible.v1=true;
+SetTidalCurrentVisibleAsync(False) => tidalCurrentVisible.v1=false;
 SetTideVisibleAsync(True) => tideVisible.v1=true;
 SetTideVisibleAsync(False) => tideVisible.v1=false;
 SetUnitsAsync(Server) => units.v1=server;

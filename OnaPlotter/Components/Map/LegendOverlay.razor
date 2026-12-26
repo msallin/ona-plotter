@@ -102,7 +102,7 @@
             </li>
             <li>
                 <span class="legend-swatch legend-current"></span>
-                <span class="legend-name">Tidal current</span>
+                <span class="legend-name">Current at the boat</span>
                 <span class="legend-desc">Violet dashed line from own-boat along the set; length grows with drift. The drift is in the bottom-right HUD.</span>
             </li>
             <li>
@@ -111,6 +111,13 @@
                 </svg>
                 <span class="legend-name">Wind forecast</span>
                 <span class="legend-desc">The staff points to where the wind comes from. Always in knots: half feather 5, whole 10, pennant 50. A ring is calm.</span>
+            </li>
+            <li>
+                <svg class="legend-swatch legend-current-arrow" viewBox="-12 -20 24 40" aria-hidden="true">
+                    <path d="M0,-15 L7,-3.5 L2.4,-5.5 V14.5 H-2.4 V-5.5 L-7,-3.5 Z" />
+                </svg>
+                <span class="legend-name">Tidal current</span>
+                <span class="legend-desc">Predicted for the time on the bar: the arrow points where the water goes, longer the faster it runs, with the drift in @Units.Speed.Symbol beside it. A dot is slack water.</span>
             </li>
             <li>
                 <span class="legend-swatch legend-laylines"></span>

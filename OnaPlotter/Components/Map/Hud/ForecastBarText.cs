@@ -24,17 +24,29 @@ internal static class ForecastBarText
         return $"{TimeZoneInfo.ConvertTimeFromUtc(chosen, zone).ToString("ddd HH:mm", CultureInfo.InvariantCulture)}, {distance}";
     }
 
-    /// <summary>What is wrong with the wind on the chart; null when nothing
+    /// <summary>What a forecast is called.</summary>
+    public static string Name(ForecastKind kind) => kind switch
+    {
+        ForecastKind.Wind => "Wind forecast",
+        ForecastKind.Current => "Tidal current",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown forecast"),
+    };
+
+    /// <summary>What is wrong with a forecast on the chart; null when nothing
     /// is.</summary>
-    public static string? Wind(ForecastStatus status, DateTime nowUtc, TimeZoneInfo zone) => status.State switch
+    public static string? Problem(ForecastKind kind, ForecastStatus status, DateTime nowUtc, TimeZoneInfo zone) => status.State switch
     {
         ForecastState.Stale when status.FetchedUtc is { } fetched =>
-            $"Wind forecast from {WeatherFormat.Clock(fetched, nowUtc, zone)}{Age(nowUtc - fetched)}",
-        ForecastState.Incomplete => "Wind forecast incomplete",
-        ForecastState.NotLoaded => "Wind forecast not loaded",
-        ForecastState.NoForecast => "No wind forecast for this hour",
-        ForecastState.NoProvider => "Wind needs a weather provider plugin",
-        ForecastState.LoginNeeded => "Wind forecast: log in to the server",
+            $"{Name(kind)} from {WeatherFormat.Clock(fetched, nowUtc, zone)}{Age(nowUtc - fetched)}",
+        ForecastState.Incomplete => $"{Name(kind)} incomplete",
+        ForecastState.NotLoaded => $"{Name(kind)} not loaded",
+        ForecastState.NoForecast => kind == ForecastKind.Current ? "No tidal current data for this place and time" : "No wind forecast for this hour",
+        ForecastState.NoneInView => $"Zoom out for the {Name(kind).ToLowerInvariant()}",
+        ForecastState.NoProvider => kind == ForecastKind.Current
+            ? "Tidal current needs signalk-tidal-currents v0.4.0+"
+            : "Wind needs a weather provider plugin",
+        ForecastState.NoData => "No tidal current data on the server: open Tidal Currents Manager",
+        ForecastState.LoginNeeded => $"{Name(kind)}: log in to the server",
         _ => null,
     };
 

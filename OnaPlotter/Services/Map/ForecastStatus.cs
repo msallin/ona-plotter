@@ -4,6 +4,7 @@ namespace OnaPlotter.Services.Map;
 public enum ForecastKind
 {
     Wind,
+    Current,
 }
 
 /// <summary>What the helm should know about a forecast on the chart.</summary>
@@ -23,10 +24,17 @@ public enum ForecastState
     Incomplete,
     /// <summary>Nothing on the chart, and it could not be had.</summary>
     NotLoaded,
-    /// <summary>Loaded, but it says nothing for the time shown.</summary>
+    /// <summary>Loaded, but it says nothing for the place and the time
+    /// shown.</summary>
     NoForecast,
+    /// <summary>Loaded, but all it says is for places outside of the
+    /// view.</summary>
+    NoneInView,
     /// <summary>The server has no plugin that forecasts this.</summary>
     NoProvider,
+    /// <summary>The plugin is there but has no data to forecast
+    /// from.</summary>
+    NoData,
     /// <summary>The server wants a login first.</summary>
     LoginNeeded,
 }

@@ -61,6 +61,9 @@ public abstract class ForecastOverlay : IDisposable
     /// <summary>What the chart shows; null before it is known.</summary>
     protected GeoBounds? View { get; private set; }
 
+    /// <summary>The zoom of <see cref="View"/>.</summary>
+    protected double Zoom { get; private set; }
+
     /// <summary>Whether the server answers.</summary>
     protected bool Connected { get; private set; } = true;
 
@@ -89,9 +92,10 @@ public abstract class ForecastOverlay : IDisposable
     }
 
     /// <summary>The chart shows another view.</summary>
-    public void SetView(GeoBounds view)
+    public void SetView(GeoBounds view, double zoom)
     {
         View = view;
+        Zoom = zoom;
         if (!Enabled) return;
         LayOut();
         Show();
@@ -100,7 +104,7 @@ public abstract class ForecastOverlay : IDisposable
     /// <summary>Whether nobody sees the page. Who shows it again has the time
     /// refreshed (<see cref="ForecastTime.Refresh"/>), which catches
     /// up.</summary>
-    public void SetHidden(bool hidden) => _hidden = hidden;
+    public virtual void SetHidden(bool hidden) => _hidden = hidden;
 
     /// <summary>Whether the server answers. A reconnect asks again at
     /// once, whatever failed before.</summary>
@@ -151,6 +155,12 @@ public abstract class ForecastOverlay : IDisposable
     protected virtual void ForgetRequests()
     {
         _due.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        CancelRequests();
+    }
+
+    /// <summary>Drops what is on its way.</summary>
+    protected void CancelRequests()
+    {
         _requests.Cancel();
         _requests.Dispose();
         _requests = new CancellationTokenSource();

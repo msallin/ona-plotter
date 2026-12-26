@@ -629,6 +629,7 @@
                      AtonsVisible="Settings.AtonsVisible"
                      AisLabelsVisible="Settings.AisLabelsVisible"
                      WindForecastVisible="@(_forecasts?.Wind.Enabled ?? false)"
+                     TidalCurrentVisible="@(_forecasts?.Current.Enabled ?? false)"
                      RouteForecastLabels="Settings.RouteForecastLabels"
                      ShowDefaultHud="Settings.ShowDefaultHud"
                      ShowAutopilotHud="Settings.ShowAutopilotHud"
@@ -662,6 +663,7 @@
                      OnWeatherOpacityPreview="@(p => _weather?.PreviewOpacity(p))"
                      OnWeatherOpacityCommit="@(p => _weather?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
                      OnToggleWindForecast="ToggleWindForecast"
+                     OnToggleTidalCurrent="ToggleTidalCurrent"
                      OnToggleAtonsVisible="Settings.SetAtonsVisibleAsync"
                      OnToggleAisLabelsVisible="Settings.SetAisLabelsVisibleAsync"
                      OnToggleRouteForecastLabels="ToggleRouteForecastLabels"
@@ -1844,7 +1846,7 @@
         // / when no category is enabled). Fire-and-forget per the
         // controller's contract.
         _ = _marinePoi?.OnBoundsChangedAsync(west, south, east, north, zoom);
-        MoveForecasts();
+        MoveForecasts(zoom);
     }
 
     /// <summary>MapHud repaints itself from <see cref="HandleDataChanged"/>

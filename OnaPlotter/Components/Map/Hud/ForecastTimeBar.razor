@@ -2,7 +2,7 @@
    any hour on the slider. Shows while a forecast is on the chart, and
    says there what is wrong with it.
 
-   Any other time than now is highlighted: the barbs look the same for
+   Any other time than now is highlighted: the symbols look the same for
    both, and the helm must not steer by tomorrow's wind.
 
    It renders on its own events (another time, another state), not with
@@ -19,11 +19,10 @@
     int step = forecasts.Time.Step;
     bool later = step > 0;
     string time = ForecastBarText.Time(forecasts.Time.ChosenUtc, now, zone);
-    string? problem = ForecastBarText.Wind(forecasts.Wind.Status, now, zone);
     <div class="hud-card forecast-bar @(later ? "forecast-bar-later" : "")" role="group" aria-label="Forecast time">
         <div class="forecast-bar-head">
-            <span class="hud-card-name">Wind forecast</span>
-            @if (forecasts.Wind.Status.State == ForecastState.Loading)
+            <span class="hud-card-name">@Title(forecasts)</span>
+            @if (forecasts.All.Any(f => f.Status.State == ForecastState.Loading))
             {
                 <span class="forecast-bar-loading">Loading</span>
             }
@@ -40,9 +39,12 @@
             <button type="button" class="forecast-bar-btn" disabled="@(step >= ForecastTime.MaxSteps)" aria-label="One hour later"
                     @onclick="() => Move(1)">+1 h</button>
         </div>
-        @if (problem is not null)
+        @foreach (var forecast in forecasts.All)
         {
-            <div class="forecast-bar-problem" role="status">@problem</div>
+            if (ForecastBarText.Problem(forecast.Kind, forecast.Status, now, zone) is { } problem)
+            {
+                <div class="forecast-bar-problem" role="status">@problem</div>
+            }
         }
     </div>
 }
@@ -68,7 +70,7 @@
         if (_heard is not null)
         {
             _heard.Time.Changed += Rerender;
-            _heard.Wind.StatusChanged += Rerender;
+            foreach (var forecast in _heard.All) forecast.StatusChanged += Rerender;
         }
         _changed = true;
     }
@@ -78,6 +80,10 @@
     protected override void OnAfterRender(bool firstRender) => _changed = false;
 
     public void Dispose() => StopHearing();
+
+    // The one on the chart by its name.
+    private static string Title(ForecastOverlays forecasts) =>
+        forecasts.All.Where(f => f.Enabled).ToList() is [var one] ? ForecastBarText.Name(one.Kind) : "Wind and current";
 
     private void Choose(int step) => OnChoose?.Invoke(step);
 
@@ -103,7 +109,7 @@
     {
         if (_heard is null) return;
         _heard.Time.Changed -= Rerender;
-        _heard.Wind.StatusChanged -= Rerender;
+        foreach (var forecast in _heard.All) forecast.StatusChanged -= Rerender;
         _heard = null;
     }
 }
