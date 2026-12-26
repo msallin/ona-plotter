@@ -76,7 +76,7 @@ public sealed class StyleMatcher
             // Without the key only a rule that takes features without it can match.
             if (key == Absent && !rule.Match.TakesAll && range is not { OrMissing: true }) continue;
             anyRange |= range is not null;
-            _bound[_boundCount++] = new BoundRule(i, rule.Part == StylePart.Line ? MvtGeometryType.LineString : MvtGeometryType.Polygon, key, excepts);
+            _bound[_boundCount++] = new BoundRule(i, GeometryOf(rule.Part), key, excepts);
             foreach (var tag in rule.Match.Except) _exceptKeys[excepts++] = index.KeyIndex(tile, layer, tag.Key);
         }
         if (_boundCount == 0) return false;
@@ -100,6 +100,14 @@ public sealed class StyleMatcher
         }
         return -1;
     }
+
+    private static MvtGeometryType GeometryOf(StylePart part) => part switch
+    {
+        StylePart.Fill or StylePart.Border => MvtGeometryType.Polygon,
+        StylePart.Line => MvtGeometryType.LineString,
+        StylePart.Dot => MvtGeometryType.Point,
+        _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
+    };
 
     private bool IsExcepted(MvtFeatureBuffer feature, int[] except, int firstKey)
     {

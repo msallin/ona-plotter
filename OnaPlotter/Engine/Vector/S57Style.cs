@@ -35,9 +35,10 @@ public enum S57Color : byte
 /// <summary>
 /// Electronic navigational charts (S-57) as vector tiles, whose layers and
 /// tags are named as the standard's objects and attributes: depth areas in
-/// shades, their contours, land, coast and what is built on it. Buoys, lights,
-/// soundings and hazards that are points are not drawn, and neither are areas
-/// that say what is allowed.
+/// shades, their contours, land, coast and what is built on it. Islets, piles and
+/// the like that are points are plain dots. Buoys, lights, soundings, and the
+/// wrecks, rocks and obstructions that are points are not drawn, and neither are
+/// areas that say what is allowed.
 ///
 /// <para><b>Shallow on top.</b> A tile can have charts of several scales one
 /// over the other, in no order and without a word of which is which. So the
@@ -107,6 +108,10 @@ public static class S57Style
         // An islet too narrow for an area.
         Line("LNDARE", S57Color.Coast, 2.5f),
         Line("COALNE", S57Color.Coast, 1.5f),
+        // Too small on the chart for an area or a line, and still in the way of a
+        // boat, so over everything.
+        .. Dots(S57Color.StructureEdge, 3.5f, "PILPNT", "MORFAC", "OFSPLF", "PYLONS", "SLCONS", "PONTON", "HULKES", "FSHFAC", "MARCUL"),
+        .. Dots(S57Color.Coast, 5, "LNDARE"),
     ]);
 
     /// <summary>The colours on the page's light theme: the deeper the water, the
@@ -204,6 +209,9 @@ public static class S57Style
 
     private static StyleRule Border(string layer, S57Color color, float width) =>
         Line(layer, color, width) with { Part = StylePart.Border };
+
+    private static IEnumerable<StyleRule> Dots(S57Color color, float width, params string[] layers) =>
+        layers.Select(layer => Line(layer, color, width) with { Part = StylePart.Dot });
 
     private static WidthStops Always(float width) => new(0, width, 1, width);
 

@@ -198,8 +198,7 @@ public class S57StyleTests
     public async Task The_Coast_Is_The_Strongest_Line_And_On_Top()
     {
         var style = S57Style.Style;
-        var top = style.Rules[style.LineWriteOrder[0]];
-        await Assert.That(top.Layer).IsEqualTo("COALNE");
+        await Assert.That(style.LineWriteOrder.ToArray().Select(i => style.Rules[i]).First(rule => rule.Part != StylePart.Dot).Layer).IsEqualTo("COALNE");
         double contrast = Contrast(S57Color.Coast);
         foreach (var other in new[] { S57Color.Contour, S57Color.DredgedEdge, S57Color.UnsurveyedEdge, S57Color.Enlarged })
             await Assert.That(Contrast(other)).IsLessThan(contrast).Because($"{other}");
@@ -215,6 +214,42 @@ public class S57StyleTests
         var built = Build(Area(Area(new(), "DEPARE", Whole, ("DRVAL1", 6.0)), layer, Rect(1000, 1000, 3000, 3000)));
         await Assert.That(ColorAt(built, 0.4, 0.6)).IsEqualTo(S57Color.Medium);
         await Assert.That(built.LineSegments.Count).IsEqualTo(4);
+    }
+
+    // Over 200 islets of the Abacos are points and nothing else.
+    [Test]
+    [Arguments("LNDARE", S57Color.Coast)]
+    [Arguments("PILPNT", S57Color.StructureEdge)]
+    [Arguments("MORFAC", S57Color.StructureEdge)]
+    [Arguments("OFSPLF", S57Color.StructureEdge)]
+    [Arguments("PYLONS", S57Color.StructureEdge)]
+    [Arguments("SLCONS", S57Color.StructureEdge)]
+    [Arguments("FSHFAC", S57Color.StructureEdge)]
+    [Arguments("MARCUL", S57Color.StructureEdge)]
+    public async Task What_Stands_In_The_Water_And_Is_A_Point_Is_A_Dot(string layer, S57Color color)
+    {
+        var tile = Area(new(), "DEPARE", Whole, ("DRVAL1", 20.0)).Layer(layer, l => l.Points([1024, 2048], ("WATLEV", 2)));
+        foreach (int zoom in new[] { 9, 11, 16 })
+        {
+            var dot = Build(tile, zoom).LineSegments.Single();
+            await Assert.That((dot.X0, dot.Y0, dot.X1, dot.Y1, dot.Dash)).IsEqualTo((0.25, 0.5, 0.25, 0.5, 0f));
+            await Assert.That(ColorOf(dot.Color)).IsEqualTo(color);
+            await Assert.That(dot.Width).IsGreaterThanOrEqualTo(3);
+        }
+    }
+
+    [Test]
+    public async Task A_Dot_Stands_Out_From_All_It_Can_Lie_On()
+    {
+        S57Color[] fills = [S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow, S57Color.Drying, S57Color.Unsurveyed];
+        foreach (var palette in new[] { S57Style.LightPalette, S57Style.DarkPalette, S57Style.NightPalette })
+        {
+            foreach (var fill in fills)
+            {
+                foreach (var dot in new[] { S57Color.Coast, S57Color.StructureEdge })
+                    await Assert.That(Contrast(palette[(byte)dot], palette[(byte)fill])).IsGreaterThan(2).Because($"{dot} {fill}");
+            }
+        }
     }
 
     [Test]

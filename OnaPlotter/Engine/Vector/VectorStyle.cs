@@ -11,6 +11,8 @@ public enum StylePart : byte
     Line = 1,
     /// <summary>The edges of polygons as lines, without their inside.</summary>
     Border = 2,
+    /// <summary>Points, as round dots.</summary>
+    Dot = 3,
 }
 
 /// <summary>
@@ -116,7 +118,7 @@ public sealed record StyleOutline(byte Color, WidthStops Width, float FullAtPx =
 /// <param name="MaxZoom">The last one.</param>
 /// <param name="Color">The fill's or the line's colour, its place in the
 /// <see cref="StylePalette"/>.</param>
-/// <param name="Width">Of lines.</param>
+/// <param name="Width">Of lines, or across a dot.</param>
 /// <param name="DashPx">Of lines; 0 draws solid.</param>
 /// <param name="Outline">Of fills. Triangles have no anti-aliasing and lines
 /// do, so it also smooths the shape's border.</param>
@@ -130,15 +132,15 @@ public readonly record struct StyleRule(
     float DashPx = 0, float GapPx = 0,
     StyleOutline? Outline = null)
 {
-    /// <summary>Whether it writes lines: those of a line rule, or a fill's
-    /// outline.</summary>
+    /// <summary>Whether it writes line records: those of a line rule, a fill's
+    /// outline, or dots.</summary>
     internal bool DrawsLines => Part != StylePart.Fill || Outline is not null;
 }
 
 /// <summary>
 /// The rules a vector chart is drawn by, as data, listed from the bottom of the
 /// picture to the top. A feature takes the first rule that matches it and
-/// draws its geometry (polygons are filled, lines are drawn), so of a layer's
+/// draws its geometry (polygons are filled, lines and dots are drawn), so of a layer's
 /// rules that overlap the particular one comes first. Within one batch the renderer keeps
 /// the first fragment drawn on a pixel, so records are written the other way
 /// round, top first: <see cref="FillWriteOrder"/> and

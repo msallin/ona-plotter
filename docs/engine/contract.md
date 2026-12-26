@@ -748,7 +748,8 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   what is enlarged (`ChartLimits`, §10.0). Each style has
   its own decoder, which goes with its last layer. A rule takes a feature by a
   text or by a range of numbers; both are looked up once per layer of a tile,
-  never per feature.
+  never per feature. It draws areas, lines, or points as dots of a fixed size
+  (`StylePart.Dot`), which are line records without length.
 - **Palettes.** Those of a style have the same colours in the same places, and
   the colours of one all differ: tiles are painted anew in place.
 - **The look of the base map** (`OsmBaseStyle`) is a nautical chart's, with
