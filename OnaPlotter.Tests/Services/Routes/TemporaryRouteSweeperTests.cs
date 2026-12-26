@@ -142,6 +142,31 @@ public class TemporaryRouteSweeperTests
         static HttpResponseMessage Ok(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
     }
 
+    /// <summary>On this plotter or another, while the server is asked for its
+    /// course.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Copy_Kept_While_The_Server_Is_Asked_Stays(bool heard)
+    {
+        StoreCopy("copy");
+        using var ona = await Plotter.OnAsync(_server, _time);
+        Task? keeping = null;
+        _server.Before = name =>
+        {
+            if (name is not "GET course" || keeping is not null) return null;
+            // Its answer comes after the one to the course.
+            if (!heard) _server.Hold = held => held is "PUT route copy" ? Task.Delay(50) : Task.CompletedTask;
+            keeping = ona.Store.UpdateRouteAsync("copy", RouteChanges.Keep);
+            return null;
+        };
+
+        await PassMinutesAsync(12, ona);
+        await keeping!;
+
+        await Assert.That(_server.Changes).IsEquivalentTo(["PUT route copy"]);
+    }
+
     [Test]
     public async Task A_Login_Without_Write_Access_Asks_Once_Per_Connection()
     {

@@ -77,13 +77,13 @@
                 }
                 @if (_shown.Next is null)
                 {
-                    <button class="map-btn active" @onclick="() => OnStart.InvokeAsync(index)">Start at WP @(index + 1)</button>
+                    <button class="map-btn active" @onclick="() => OnStart.InvokeAsync((_shown, index))">Start at WP @(index + 1)</button>
                 }
                 else
                 {
                     @if (index != _shown.Next)
                     {
-                        <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(_shown.Pressed(index))">
+                        <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(new(_shown, index))">
                             Make WP @(index + 1) next
                         </button>
                     }
@@ -120,7 +120,7 @@
     [Parameter] public bool Stopping { get; set; }
 
     /// <summary>Starts a saved route at the 0-based index.</summary>
-    [Parameter] public EventCallback<int> OnStart { get; set; }
+    [Parameter] public EventCallback<(RoutePoints Route, int Index)> OnStart { get; set; }
 
     /// <summary>Makes a waypoint of the active route the next one.</summary>
     [Parameter] public EventCallback<PressedWaypoint> OnMakeNext { get; set; }
@@ -134,6 +134,7 @@
     private RoutePoints? _shown;
     private readonly List<RoutePointRow> _visible = [];
     private int? _chosen;
+    private int? _nearest;
     private bool _showsPassed;
     private bool _dirty = true;
     private ElementReference _list;
@@ -146,7 +147,7 @@
 
     protected override void OnInitialized()
     {
-        _chosen = _reveal = Nearest;
+        _chosen = _reveal = _nearest = Nearest;
         Refresh();
     }
 
@@ -182,8 +183,8 @@
         var boat = points?.Next is { } next
             ? RouteApproach.Of(Client.Data, points.Coords[next], Averages.SogMean30Sec ?? Client.Data.SpeedOverGround)
             : default;
-        // The number chosen is another place in another route.
-        if (_shown is not null && !ReferenceEquals(points?.Coords, _shown.Coords)) _chosen = null;
+        // A number is another place in another route.
+        if (_shown is not null && !ReferenceEquals(points?.Coords, _shown.Coords)) _chosen = _nearest = null;
         if (!_rows.Update(points, boat, Time.GetLocalNow())) return;
         _shown = points;
         ShowRows();
@@ -220,7 +221,7 @@
         };
 
     private string? MarkOf(int index) =>
-        index == _shown?.Next ? "next" : _shown?.Next is null && index == Nearest ? "nearest" : null;
+        index == _shown?.Next ? "next" : _shown?.Next is null && index == _nearest ? "nearest" : null;
 
     // "<1m", "42m", "3h05"
     private static string TimeTo(double? seconds) => seconds switch

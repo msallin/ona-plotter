@@ -117,7 +117,7 @@ internal sealed class SavedRoutesController(
     }
 }
 
-/// <summary>A waypoint of a saved route the helm picked on the chart.</summary>
-/// <param name="Route">The route as it was drawn.</param>
+/// <summary>A waypoint of a saved route the helm picked.</summary>
+/// <param name="Route">The route as the helm saw it.</param>
 /// <param name="Index">0-based waypoint index in the stored order.</param>
-internal readonly record struct PressedSavedWaypoint(SignalkRoute Route, int Index);
+public readonly record struct PressedSavedWaypoint(SignalkRoute Route, int Index);

@@ -187,6 +187,7 @@ builder.Services.AddScoped(sp =>
         sp.GetRequiredService<TimeProvider>());
 });
 // Ends the active route early through a temporary copy of it.
+builder.Services.AddSingleton<OnaPlotter.Services.Routes.RouteRequests>();
 builder.Services.AddScoped<OnaPlotter.Services.Routes.RouteEndFlow>();
 builder.Services.AddScoped<OnaPlotter.Services.Map.AnchorDropFlow>();
 builder.Services.AddScoped<OnaPlotter.Services.Map.HarborModeFlow>();

@@ -1,3 +1,5 @@
+using OnaPlotter.Tests.Services.Routes;
+using OnaPlotter.Services.Routes;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -71,32 +73,36 @@ public class ResourcesPageTests
     [Test]
     public async Task TemporaryRoutes_AreListedApart_AndKeptOrDeleted_ButNotWhileOneIsFollowed()
     {
-        var server = new FakeResourceServer("routes");
-        foreach (var id in new[] { "saved", "copy", "other" })
+        var server = new CourseServer();
+        foreach (var id in new[] { "saved", "copy", "other", "resumed" })
         {
             var route = JsonNode.Parse($$$"""
                 {"name":"{{{id}}}","feature":{"type":"Feature","properties":{},
                  "geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]} } }
                 """)!.AsObject();
             if (id != "saved") TemporaryRoute.Set(route, "Day sail", "r1");
-            server.Server[id] = route;
+            server.Routes[id] = route;
         }
-        var routes = new RouteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
-        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", routes);
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", server.RouteApi, course: server.Course);
         f.Client.Data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/copy");
         var cut = await f.RenderAsync();
         await Assert.That(cut.Find(".resources-tab-count").TextContent).IsEqualTo("1");
-        await Assert.That(cut.Find(".temporary-routes summary").TextContent).IsEqualTo("Temporary routes (2)");
+        await Assert.That(cut.Find(".temporary-routes summary").TextContent).IsEqualTo("Temporary routes (3)");
 
         await ClickInAsync("copy", "Delete");
         await Assert.That(f.Toasts.Active.Single().Message).StartsWith("This route is being followed");
         await ClickInAsync("other", "Delete");
+        // Another plotter undoes its Stop while the question is open.
+        f.Confirmations.WhileAsked = () => server.Follow("resumed", 1);
+        await ClickInAsync("resumed", "Delete");
+        await Assert.That(f.Toasts.Active.Select(t => t.Message)).Contains("Delete route 'resumed' failed: it is being followed, stop the navigation first");
+        await ClickInAsync("resumed", "Keep");
         await ClickInAsync("copy", "Keep");
 
-        await Assert.That(server.Server.Keys).IsEquivalentTo(["saved", "copy"]);
+        await Assert.That(server.Routes.Keys).IsEquivalentTo(["saved", "copy", "resumed"]);
         f.Time.Advance(TimeSpan.FromSeconds(1));
         cut.WaitForState(() => cut.FindAll(".temporary-routes").Count == 0);
-        await Assert.That(cut.Find(".resources-tab-count").TextContent).IsEqualTo("2");
+        await Assert.That(cut.Find(".resources-tab-count").TextContent).IsEqualTo("3");
 
         Task ClickInAsync(string route, string button) => cut.InvokeAsync(() => cut.FindAll(".temporary-routes tbody tr")
             .Single(r => r.TextContent.Contains(route)).QuerySelectorAll("button").Single(b => b.TextContent == button).ClickAsync(new()));
@@ -365,12 +371,13 @@ public class ResourcesPageTests
         /// shows once the test moves it on.</summary>
         public FakeTimeProvider Time { get; } = new();
         public ToastService Toasts { get; } = new();
+        public FakeConfirmationService Confirmations { get; } = new();
         public FakeSignalkClient Client { get; } = new();
         public ResourceStore Store => _store;
         public IEnumerable<string> StoredWaypoints => _store.Waypoints.Select(w => w.Name ?? "");
 
         public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, IRouteApi? routes = null,
-            FakeRegionApi? regions = null)
+            FakeRegionApi? regions = null, ICourseApi? course = null)
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             var settings = new FakeSettings();
@@ -379,12 +386,14 @@ public class ResourcesPageTests
             regions ??= new FakeRegionApi();
             _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance);
             _ctx.Services.AddSingleton(new StopNavigationFlow(new NoCourseApi(), client, _ => { }, Time));
+            _ctx.Services.AddSingleton(new RouteRequests(course ?? new NoCourseApi(), routes, _store, client));
             _ctx.Services.AddSingleton<IToastService>(Toasts);
             _ctx.Services.AddSingleton<ISignalkClient>(client);
             _ctx.Services.AddSingleton<TimeProvider>(Time);
             _ctx.Services.AddSingleton(_store);
             _ctx.Services.AddSingleton<IAppSettings>(settings);
-            _ctx.Services.AddSingleton<IConfirmationService>(new FakeConfirmationService { AutoPromptValue = promptAnswer });
+            _ctx.Services.AddSingleton<IConfirmationService>(Confirmations);
+            Confirmations.AutoPromptValue = promptAnswer;
         }
 
         public async Task<IRenderedComponent<Resources>> RenderAsync()

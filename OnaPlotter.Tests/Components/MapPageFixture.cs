@@ -174,6 +174,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton(sp => new StopNavigationFlow(sp.GetRequiredService<ICourseApi>(),
             sp.GetRequiredService<ISignalkClient>(), Toasts.Warning, Time));
 
+        s.AddSingleton<OnaPlotter.Services.Routes.RouteRequests>();
         s.AddSingleton<OnaPlotter.Services.Routes.RouteEndFlow>();
 
         s.AddSingleton<IAlarmManager, AlarmManager>();

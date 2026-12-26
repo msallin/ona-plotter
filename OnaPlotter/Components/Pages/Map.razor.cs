@@ -357,11 +357,13 @@ public partial class Map
     /// </summary>
     public Task JumpToRouteWaypoint(string routeId, int pointIndex)
         => _activeRouteSync is { } sync && !string.IsNullOrEmpty(routeId) && pointIndex >= 0
-            ? SetNextWaypointAsync(new(pointIndex, routeId, sync.DrawnReverse), confirm: true)
+            // Drawn anew this moment, there is no telling what the tap was for.
+            ? SetNextWaypointAsync(pointIndex, sync.DrawnPoints(Data) is { } points && points.RouteId == routeId
+                && pointIndex < points.Coords.Length ? points : null, confirm: true)
             : Task.CompletedTask;
 
     /// <summary>
-    /// Makes waypoint <paramref name="wp"/> of the active route the
+    /// Makes a waypoint of the active route the
     /// next one. Shared by the waypoint tap (<see cref="JumpToRouteWaypoint"/>)
     /// and the chart menu's "Make WP N next" row.
     /// </summary>
@@ -373,12 +375,14 @@ public partial class Map
     /// accident mid-passage; the menu path is already a deliberate
     /// two-step choice, so it commits at once and offers Undo instead.
     /// </remarks>
-    private async Task SetNextWaypointAsync(PressedWaypoint wp, bool confirm)
+    /// <param name="pointIndex">Its index.</param>
+    /// <param name="seen">The route as the helm saw it; null when that is not
+    /// known.</param>
+    private async Task SetNextWaypointAsync(int pointIndex, RoutePoints? seen, bool confirm)
     {
-        int pointIndex = wp.Index;
         int wpNumber = pointIndex + 1;
         var leg = RouteLeg.Of(Data);
-        if (leg.RouteId != wp.RouteId || leg.Reverse != wp.Reverse)
+        if (seen is null || leg.RouteId != seen.RouteId || leg.Reverse != seen.Reverse)
         {
             Toasts.Error($"Skip to WP {wpNumber} failed: {RouteLegMoves.CourseChanged}");
             return;
@@ -404,10 +408,11 @@ public partial class Map
             if (!ok) return;
             // The leg may have moved on under the dialog; the waypoint was
             // chosen on that route in that direction.
+            // The course is compared with it once more.
             leg = leg with { Index = Data.ActiveRoutePointIndex };
         }
 
-        if (!await Toasts.CommandAsync($"Skip to WP {wpNumber}", () => CourseApi.MoveLegAsync(Data, leg, pointIndex))) return;
+        if (!await Toasts.CommandAsync($"Skip to WP {wpNumber}", () => RouteRequests.MakeNextAsync(seen, leg.Index, pointIndex))) return;
 
         string done = NextWaypointToast(leg.Index, pointIndex);
         // Undo needs the leg to go back to; without a server pointIndex
@@ -417,7 +422,7 @@ public partial class Map
             Toasts.Success(done);
             return;
         }
-        Toasts.ShowAction(done, "Undo", () => UndoNextWaypointAsync(leg with { Index = pointIndex }, undoIndex),
+        Toasts.ShowAction(done, "Undo", () => UndoNextWaypointAsync(seen, pointIndex, undoIndex),
             ToastLevel.Success);
     }
 
@@ -431,17 +436,18 @@ public partial class Map
     // that change did. If the course switched or the leg moved since
     // (another plotter, auto-advance), the old index would re-route
     // whatever is active now.
-    private Task UndoNextWaypointAsync(RouteLeg madeNext, int undoIndex) =>
-        Toasts.CommandAsync("Undo", () => CourseApi.MoveLegAsync(Data, madeNext, undoIndex),
-            success: NextWaypointToast(madeNext.Index, undoIndex));
+    private Task UndoNextWaypointAsync(RoutePoints seen, int madeNext, int undoIndex) =>
+        Toasts.CommandAsync("Undo", () => RouteRequests.MakeNextAsync(seen, madeNext, undoIndex),
+            success: NextWaypointToast(madeNext, undoIndex));
 
-    public async Task DeleteRouteById(string id)
+    public async Task DeleteRouteById(string id, bool isTemporary)
     {
         string label = _routes.Find(id)?.Name ?? id;
         // Off the server it leaves the chart by itself, but it is not known
         // there whether for good, so only here the switch is forgotten.
         bool wasEnabled = EnabledRoutes.Contains(id);
-        bool isGone = await Toasts.DeleteAsync("route", label, () => ResourceStore.DeleteRouteAsync(id));
+        bool isGone = await Toasts.DeleteAsync("route", label, 
+            () => isTemporary ? RouteRequests.DeleteTemporaryAsync(id) : ResourceStore.DeleteRouteAsync(id));
         if (isGone && wasEnabled && _savedRoutes is not null) await _savedRoutes.ForgetAsync(id);
     }
 

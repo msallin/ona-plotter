@@ -78,10 +78,11 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     public Task DeleteRegion(string id) => Record($"DeleteRegion {id}");
     public Task EditRegion(string id) => Record($"EditRegion {id}");
     public Task ActivateRouteById(string id) => Record($"ActivateRouteById {id}");
-    public Task StartRouteAt(string id, int pointIndex) => Record($"StartRouteAt {id} {pointIndex}");
+    public Task StartRouteAt(PressedSavedWaypoint waypoint) => Record($"StartRouteAt {waypoint.Route.Id} {waypoint.Index}");
     /// <summary>Where the boat would join a saved route.</summary>
     public int? Nearest { get; set; }
-    public int? NearestRouteWaypoint(string id) => Nearest;
+    public PressedSavedWaypoint? NearestRouteWaypoint(string id) =>
+        Nearest is { } index ? new(new OnaPlotter.Models.SignalkRoute { Id = id }, index) : null;
     public HashSet<string> TemporaryRoutes { get; } = [];
     public bool IsTemporaryRoute(string id) => TemporaryRoutes.Contains(id);
     public void ShowRoutePoints(string id) => Calls.Enqueue($"ShowRoutePoints {id}");
@@ -89,7 +90,8 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     /// index.</summary>
     public Dictionary<int, PointProgress> Progress { get; } = [];
     public PointProgress ProgressTo(string routeId, int pointIndex) => Progress.GetValueOrDefault(pointIndex);
-    public Task DeleteRouteById(string id) => Record($"DeleteRouteById {id}");
+    public Task DeleteRouteById(string id, bool isTemporary) =>
+        Record($"DeleteRouteById {id}{(isTemporary ? " temporary" : "")}");
     public Task EditRouteById(string id) => Record($"EditRouteById {id}");
     public Task DeactivateActiveRoute() => Record("DeactivateActiveRoute");
     public Task JumpToRouteWaypoint(string routeId, int pointIndex) => Record($"JumpToRouteWaypoint {routeId} {pointIndex}");

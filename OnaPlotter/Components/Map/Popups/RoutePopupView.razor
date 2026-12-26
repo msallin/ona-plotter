@@ -6,7 +6,7 @@
 
 <div class="route-popup-body">
     <div class="route-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? "Route " + PopupText.Prefix(Popup.Id, 6) : Popup.Name)</div>
-    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @PopupText.Fixed(Popup.TotalNm, 1) nm@(Popup.Active ? " · active" : "")@(Host.Callbacks.IsTemporaryRoute(Popup.Id) ? " · temporary" : "")</div>
+    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @PopupText.Fixed(Popup.TotalNm, 1) nm@(Popup.Active ? " · active" : "")@(_isTemporary ? " · temporary" : "")</div>
     <div class="route-popup-actions">
         @if (Popup.Active)
         {
@@ -19,13 +19,13 @@
                the nearest leg need not be the one the helm means. *@
             <button class="route-activate-btn" type="button" @onclick="StartNearest" disabled="@(_nearest is null)"
                     title="@(_nearest is null ? "No position" : "Start at the nearest leg's waypoint, straight from the boat")">
-                @(_nearest is { } index ? $"From WP {index + 1}" : "From nearest")
+                @(_nearest is { } at ? $"From WP {at.Index + 1}" : "From nearest")
             </button>
         }
         <button class="route-points-btn" type="button" @onclick="ShowPoints">Points</button>
         <button class="route-edit-btn" type="button" @onclick="Edit">Edit</button>
         <PopupConfirmButton CssClass="route-delete-btn"
-                            OnConfirm="() => Host.Call(p => p.DeleteRouteById(Popup.Id), WhatDelete)" />
+                            OnConfirm="() => Host.Call(p => p.DeleteRouteById(Popup.Id, _isTemporary), WhatDelete)" />
     </div>
 </div>
 
@@ -37,16 +37,20 @@
     [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
 
     // As the popup opened, or the route changed: what the helm reads is what
-    // is started, also when the boat sails on meanwhile.
-    private int? _nearest;
+    // is started or deleted, also when the boat sails on meanwhile.
+    private PressedSavedWaypoint? _nearest;
+    private bool _isTemporary;
 
-    protected override void OnParametersSet() =>
+    protected override void OnParametersSet()
+    {
         _nearest = Popup.Active ? null : Host.Callbacks.NearestRouteWaypoint(Popup.Id);
+        _isTemporary = Host.Callbacks.IsTemporaryRoute(Popup.Id);
+    }
 
     private Task Activate() => Start(p => p.ActivateRouteById(Popup.Id));
 
     private Task StartNearest() =>
-        _nearest is { } index ? Start(p => p.StartRouteAt(Popup.Id, index)) : Task.CompletedTask;
+        _nearest is { } at ? Start(p => p.StartRouteAt(at)) : Task.CompletedTask;
 
     private async Task Start(Func<IMapPageCallbacks, Task> start)
     {

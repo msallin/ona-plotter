@@ -182,7 +182,7 @@ public sealed class ActiveRouteController
         // By the waypoint drawn as the marker: what the helm sees.
         !_isCourseStopping() && DrawnPoints(data) is { } points
             && RouteWaypointHit.Resolve(points.Coords, points.Next, lat, lon, metersPerPixel) is { } hit
-            ? points.Pressed(hit.Index)
+            ? new(points, hit.Index)
             : null;
 
     /// <summary>The points of the route drawn, with the leg it is drawn on.
@@ -669,9 +669,11 @@ public sealed class ActiveRouteController
 
 /// <summary>A waypoint of the active route the helm picked on the
 /// chart.</summary>
+/// <param name="Route">The route as it was drawn: in another version of it the
+/// number is another place.</param>
 /// <param name="Index">0-based waypoint index in the direction of travel.</param>
-/// <param name="RouteId">SignalK resource id of the active route.</param>
-/// <param name="Reverse">The direction it was counted in: the route is
-/// followed from its end.</param>
-/// <param name="IsNext">It is the waypoint the boat heads for.</param>
-public readonly record struct PressedWaypoint(int Index, string RouteId, bool Reverse, bool IsNext = false);
+public readonly record struct PressedWaypoint(RoutePoints Route, int Index)
+{
+    /// <summary>It is the waypoint the boat heads for.</summary>
+    public bool IsNext => Index == Route.Next;
+}

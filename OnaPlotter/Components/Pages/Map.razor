@@ -58,6 +58,7 @@
 @inject IMarinePoiService MarinePois
 @inject MarinePoiCache MarinePoiCache
 @inject StopNavigationFlow StopFlow
+@inject RouteRequests RouteRequests
 @inject RouteEndFlow RouteEnd
 @inject AnchorDropFlow AnchorDrop
 @inject HarborModeFlow HarborMode
@@ -376,7 +377,7 @@
                    keeps its confirm); the toast offers Undo instead. *@
                 <button class="ctx-menu-item ctx-menu-primary" @onclick="MakeWaypointNext">Make WP @(wp.Index + 1) next</button>
             }
-            @if (contextMenuWp is { } endWp && contextMenuPoints?.CanEndAt(endWp.Index) == true)
+            @if (contextMenuWp is { } endWp && endWp.Route.CanEndAt(endWp.Index))
             {
                 <button class="ctx-menu-item ctx-menu-primary" @onclick="EndRouteFromMenu">End route here (WP @(endWp.Index + 1))</button>
             }
@@ -637,7 +638,7 @@
                      OnEditRoute="EditRoute"
                      OnNavigateRoute="NavigateRoute"
                      OnRoutePoints="(r) => ShowRoutePoints(r.Id)"
-                     OnDeleteRoute="(r) => DeleteRouteById(r.Id)"
+                     OnDeleteRoute="(r) => DeleteRouteById(r.Id, r.IsTemporary)"
                      OnNavigateToWaypoint="NavigateToWaypoint"
                      OnEditWaypoint="OpenWaypointEditDialog"
                      OnDeleteWaypoint="DeleteWaypointFromLayers"
@@ -2282,7 +2283,6 @@
         contextMenuMapHeight = mapHeight;
         // metersPerPixel is the map scale at the press.
         contextMenuWp = _activeRouteSync?.ResolvePressedWaypoint(Data, lat, lon, metersPerPixel);
-        contextMenuPoints = contextMenuWp is null ? null : _activeRouteSync?.DrawnPoints(Data);
         contextMenuSavedWp = contextMenuWp is null
             ? _savedRoutes?.ResolvePressedWaypoint(_routes.Items, lat, lon, metersPerPixel)
             : null;
@@ -2294,7 +2294,7 @@
     {
         contextMenuVisible = false;
         if (contextMenuWp is not { } wp) return;
-        await SetNextWaypointAsync(wp, confirm: false);
+        await SetNextWaypointAsync(wp.Index, wp.Route, confirm: false);
     }
 
     /// <summary>Called from the AIS popup's Buddy link. Adds or removes the
@@ -2534,15 +2534,15 @@
 
     private async Task StepWaypointAsync(int step, string action)
     {
-        var leg = RouteLeg.Of(Data);
-        if (leg.Index + step is not int to || to < 0
+        var seen = SeenLeg.Of(Data);
+        if (seen.Leg.Index + step is not int to || to < 0
             || Data.ActiveRoutePointTotal is not int total || to >= total) return;
-        if (RouteStepBack.RefusalOf(leg, to, ResourceStore.GetRoute) is { } refusal)
+        if (RouteStepBack.RefusalOf(seen.Leg, to, ResourceStore.GetRoute) is { } refusal)
         {
             Toasts.Error($"{action} failed: {refusal}");
             return;
         }
-        await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(Data, leg, to));
+        await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(Data, seen, to));
     }
 
     /// <summary>
@@ -2661,6 +2661,7 @@
         // After the overlay: a push that fails must not keep the change from
         // the line the helm steers by.
         _savedRoutes?.Draw(route);
+        RefreshRoutePoints();
     }
 
     private void DropRoute(string id)

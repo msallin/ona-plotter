@@ -458,6 +458,20 @@ written.
   started again in the moment it is deleted is followed to its next waypoint and
   no further.
 
+**What the helm saw is compared once more right before a request acts on it.** A
+question, to the helm or to the server, takes time, and other plotters change the
+same routes and the same course; a waypoint's number alone is then another place.
+
+- Requests about a chosen waypoint, and the delete of a temporary route, go through
+  `RouteRequests` (ending early through `RouteEndFlow`, by the same rule). They take
+  the route as it was seen (`RoutePoints`), never an id and a number: ask the server,
+  then look at what the stream told meanwhile (`RouteWatch`), and await nothing
+  between that and the request.
+- A step to the waypoint after or before the next one (`RouteLegMoves.MoveLegAsync`)
+  goes by the leg and by the place of its waypoint (`SeenLeg`).
+- Open, without conditional writes: a change that another client makes while the
+  request itself is on its way.
+
 **Radar needs Radar API 3.4.0+.**
 
 - `RadarOverlayManager` decides, the engine draws. Status and range come from the

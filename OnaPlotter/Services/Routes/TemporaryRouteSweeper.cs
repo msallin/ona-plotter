@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Hosting;
-using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
 
@@ -10,7 +9,7 @@ namespace OnaPlotter.Services.Routes;
 /// (<see cref="TemporaryRouteCopy"/>), once nobody follows them any more: those
 /// of this plotter, of another, and of one that is gone. No other route is ever
 /// deleted: not Freeboard's temporary ones, nor a copy that somebody has renamed
-/// or edited since, in any app (<see cref="TemporaryRoute"/>).
+/// or edited since, in any app (<see cref="Models.TemporaryRoute"/>).
 ///
 /// <para><b>Never one that is or may be in use.</b> A copy goes only after this
 /// plotter has seen for <see cref="UnfollowedLooks"/> looks in a row, a minute
@@ -26,13 +25,12 @@ namespace OnaPlotter.Services.Routes;
 /// only once per connection.</para>
 /// </summary>
 /// <param name="client">The link and the course as the stream tells it.</param>
-/// <param name="course">The server's course.</param>
-/// <param name="routes">Reads a route.</param>
+/// <param name="requests">Deletes a copy, unless it is in use.</param>
 /// <param name="store">The routes there are.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">Hears of what was not deleted.</param>
 public sealed class TemporaryRouteSweeper(
-    ISignalkClient client, ICourseApi course, IRouteApi routes, ResourceStore store, TimeProvider time,
+    ISignalkClient client, RouteRequests requests, ResourceStore store, TimeProvider time,
     ILogger<TemporaryRouteSweeper> logger) : IHostedService, IDisposable
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -108,7 +106,7 @@ public sealed class TemporaryRouteSweeper(
                 if (!route.IsTemporary || route.Id == followed) continue;
                 int looks = _unfollowed.GetValueOrDefault(route.Id) + 1;
                 _unfollowed[route.Id] = looks;
-                if (looks < UnfollowedLooks || !await IsLeftOverAsync(route.Id)) continue;
+                if (looks < UnfollowedLooks) continue;
                 await DeleteAsync(route.Id);
                 if (_isDenied) return;
             }
@@ -119,29 +117,12 @@ public sealed class TemporaryRouteSweeper(
         }
     }
 
-    /// <summary>Whether the server says that a copy is not followed, and is
-    /// still one: somebody may have kept or changed it unheard.</summary>
-    private async Task<bool> IsLeftOverAsync(string id)
-    {
-        var kept = await routes.GetAsync(id);
-        if (kept.Value is not { IsTemporary: true }) return false;
-        // Last, right before the delete.
-        var asked = await course.AskAsync(client.Data);
-        // Null for an answer that is no course: it tells nothing.
-        if (asked.Value is not { AutoAdvance: not null } answer) return false;
-        if (answer.Route is { } at && RouteLeg.Of(at).RouteId == id)
-        {
-            _unfollowed.Remove(id);
-            return false;
-        }
-        // Started, or the link lost, while the server was asked.
-        return _unfollowed.GetValueOrDefault(id) >= UnfollowedLooks;
-    }
-
     private async Task DeleteAsync(string id)
     {
-        var deleted = await store.DeleteRouteAsync(id);
-        _unfollowed.Remove(id);
+        // Started, or the link lost, while the server was asked.
+        var deleted = await requests.DeleteTemporaryAsync(id,
+            () => _unfollowed.GetValueOrDefault(id) >= UnfollowedLooks);
+        if (deleted.Success || deleted.Error == RouteRequests.Followed) _unfollowed.Remove(id);
         if (deleted.Success) return;
         _isDenied = deleted.StatusCode is 401 or 403;
         logger.LogInformation("[routes] temporary route {Id} not deleted: {Status} {Error}", id, deleted.StatusCode, deleted.Error);
