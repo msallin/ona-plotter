@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Layers.Forecast;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using System.Runtime.InteropServices;
@@ -189,6 +190,15 @@ public class RenderPartsTests
             await Assert.That(Regex.Match(js, name + @" = (\d+);").Groups[1].Value).IsEqualTo(((int)shape).ToString())
                 .Because(name);
         }
+    }
+
+    [Test]
+    public async Task The_Wind_Barbs_Match_The_Flow_Sprites_Module()
+    {
+        var js = ReadJs("glFlowSprites.js");
+        await Assert.That(js).Contains($"SHAPE_WIND_BARB_0 = {(int)SpriteShape.WindBarb0};");
+        await Assert.That(js).Contains($"SHAPE_WIND_BARB_100 = {(int)SpriteShape.WindBarb100};");
+        await Assert.That(js).Contains($"STAFF_FOOT = {WindBarbs.FootPx};");
     }
 
     [Test]

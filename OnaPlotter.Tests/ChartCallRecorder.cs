@@ -41,6 +41,7 @@ internal sealed class ChartCallRecorder
         MarinePoi = Recording(layers.MarinePoi),
         Charts = Recording(layers.Charts),
         Weather = Recording(layers.Weather),
+        Wind = Recording(layers.Wind),
         Waypoints = Recording(layers.Waypoints),
         NotesRegions = Recording(layers.NotesRegions),
         Routes = Recording(layers.Routes),
