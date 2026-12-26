@@ -10,8 +10,8 @@ public enum SwapPolicy
 {
     /// <summary>Charts: the new source must cover what is drawn. A 404 is a
     /// hole, and a coarser tile in it (<see cref="MissingTile.Coarser"/>)
-    /// stands only against a hole of the drawn one, never against a tile that
-    /// has loaded. A source with nothing to show never takes over. So a broken
+    /// stands only against a hole of the drawn one, never against a finer tile
+    /// that has loaded. A source with nothing to show never takes over. So a broken
     /// or shrunk edition cannot replace a good one.</summary>
     Coverage,
 

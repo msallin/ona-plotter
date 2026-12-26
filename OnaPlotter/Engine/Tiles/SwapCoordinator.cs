@@ -246,9 +246,14 @@ internal sealed class SwapCoordinator
         // Loaded against loaded, and shown against shown: a hole filled from a
         // coarser tile is no match for a tile, and a tile that waits for what
         // lies under it none for one that has it.
-        // At different zooms the tiles do not correspond: the shares.
+        // At different zooms the tiles do not correspond: the shares. A hole
+        // filled from the zoom of the drawn tiles or a finer one loses nothing,
+        // so there it is a match for a tile; where none is drawn, any is.
         if (staged.Selection.TileZoom is not { } z || drawn.Selection.TileZoom != z)
+        {
+            loaded += HolesFilledFrom(staged, drawn.Selection.TileZoom ?? 0);
             return ShareOfVisible(staged, loaded) >= ShareOfVisible(drawn, Loaded(drawn)) && Coverage(staged) >= Coverage(drawn);
+        }
         // At one tile zoom also tile by tile: what the drawn chart has loaded
         // is loaded or 404'd on the staged one.
         foreach (var t in drawn.Selection.Visible)
@@ -266,6 +271,27 @@ internal sealed class SwapCoordinator
         foreach (var t in chart.Selection.Visible)
             if (_cache.Contains(new TileKey(chart.Source, t.Id))) loaded++;
         return loaded;
+    }
+
+    // The visible tiles the server does not have that show a coarser one of
+    // this zoom or finer.
+    private int HolesFilledFrom(ChartTiles chart, int coarsestZoom)
+    {
+        if (chart.Chart.Missing != MissingTile.Coarser) return 0;
+        int filled = 0;
+        foreach (var t in chart.Selection.Visible)
+        {
+            if (_retries.StateOf(new TileKey(chart.Source, t.Id)) != TileState.Failed) continue;
+            var id = t.Id;
+            while (id.Z > coarsestZoom)
+            {
+                id = id.Parent();
+                if (!_cache.Contains(new TileKey(chart.Source, id))) continue;
+                filled++;
+                break;
+            }
+        }
+        return filled;
     }
 
     // Without coarser tiles below, that is every loaded one, also before the
