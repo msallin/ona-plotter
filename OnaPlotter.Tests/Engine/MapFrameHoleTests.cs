@@ -18,12 +18,12 @@ public class MapFrameHoleTests
         private readonly Func<TileId, bool> _has;
         private int _answered;
 
-        public Rig(Func<TileId, bool> has, MissingTile missing = MissingTile.Coarser, double zoom = 16, int rings = 0)
+        public Rig(Func<TileId, bool> has, MissingTile missing = MissingTile.Coarser, double zoom = 16, int rings = 0, ChartTileSource? source = null)
         {
             _has = has;
             Cam.JumpTo(new WorldPoint((4704 + 0.27) / 16384, (6432 + 0.27) / 16384), zoom, 0);
             Frame = new MapFrame(Cam, new TileBudget(400_000_000, 1.0, 3), Sink, gridPhaseMs: 0);
-            Chart = Frame.AddChart(Osm, Source(missing), rings, "chart", kind: TileSourceKind.Bytes);
+            Chart = Frame.AddChart(Osm, source ?? Source(missing), rings, "chart", kind: TileSourceKind.Bytes);
         }
 
         public static ChartTileSource Source(MissingTile missing) => new(9, 16, 4) { Missing = missing };
@@ -281,6 +281,23 @@ public class MapFrameHoleTests
         bool mayTakeOver = drawnTo < 16 && nextTo >= 9;
         await Assert.That(r.Sink.Swaps.Count).IsEqualTo(mayTakeOver ? 1 : 0);
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsEqualTo(!mayTakeOver);
+    }
+
+    [Test]
+    // The drawn one ends at z14; the next has a third of z16 as well.
+    [Arguments(4, 15, true)]
+    [Arguments(4, 14, true)]
+    // What fills its holes is coarser than what is drawn.
+    [Arguments(4, 13, false)]
+    // The drawn one is not shown this far in: there is nothing to lose.
+    [Arguments(1, 13, true)]
+    public async Task An_Edition_With_Finer_Tiles_In_Places_Takes_Over_When_The_Rest_Is_As_Fine(int drawnUpscale, int nextTo, bool takesOver)
+    {
+        var r = new Rig(_ => true, source: new ChartTileSource(9, 14, drawnUpscale) { Missing = MissingTile.Coarser });
+        r.Run();
+        r.Replace(id => id.Z <= nextTo || (id.X + id.Y) % 3 == 0 ? Here : Missing, new ChartTileSource(9, 16, 4) { Missing = MissingTile.Coarser });
+        await Assert.That(r.Sink.Swaps.Count).IsEqualTo(takesOver ? 1 : 0);
+        await Assert.That(r.Frame.IsSwapStalled(Osm)).IsEqualTo(!takesOver);
     }
 
     [Test]

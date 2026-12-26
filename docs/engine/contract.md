@@ -689,8 +689,9 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
   never reduces what the helm sees. When it takes over (`SwapPolicy`
   Coverage for charts, Freshness for weather), and when it is stalled, is on
   `MapFrame`. A hole filled from a coarser tile stands only against a hole of
-  the drawn source, never against a tile it has. A tile past 5 failures (`SwapCoordinator.StallAfterFailures`)
-  no longer holds off `IsSwapStalled`; `MapFrameSwapTests` pins that value.
+  the drawn source, never against a tile it has that is finer than the filler.
+  A tile past 5 failures (`SwapCoordinator.StallAfterFailures`) no longer
+  holds off `IsSwapStalled`; `MapFrameSwapTests` pins that value.
 - **Rules for its callers:**
   - Label the step or edition from the drawn handle.
   - Step weather only while no swap is pending.
@@ -738,8 +739,9 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 - **Styles** (`VectorChartStyle`, listed in `VectorStyles`). A layer has one for
   its life, and everything that differs between vector charts is on it: rules,
   palettes, tile size, holes, and whether it may be see-through. Each style has
-  its own decoder, which goes with its last layer. A rule takes a feature by a text or by a range of numbers;
-  both are looked up once per layer of a tile, never per feature.
+  its own decoder, which goes with its last layer. A rule takes a feature by a
+  text or by a range of numbers; both are looked up once per layer of a tile,
+  never per feature.
 - **Palettes.** Those of a style have the same colours in the same places, and
   the colours of one all differ: tiles are painted anew in place.
 - **The look of the base map** (`OsmBaseStyle`) is a nautical chart's, with
