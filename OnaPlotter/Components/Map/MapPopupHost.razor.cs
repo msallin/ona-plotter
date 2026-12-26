@@ -170,7 +170,7 @@ public partial class MapPopupHost
         var (meters, seconds) = Callbacks.ProgressTo(waypoint.RouteId, waypoint.Index);
         if (meters is null) return null;
         string distance = $"{Format.Nm(meters)} nm";
-        return seconds is null || waypoint.Forecast is { Length: > 0 }
+        return seconds is null || waypoint.TellsForecast || waypoint.Forecast is { Length: > 0 }
             ? distance
             : $"{distance} · ETA {Format.Eta(seconds, Time.GetLocalNow())}";
     }

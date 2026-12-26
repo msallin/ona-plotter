@@ -12,8 +12,8 @@ namespace OnaPlotter.Services.Routes;
 /// or edited since, in any app (<see cref="Models.TemporaryRoute"/>).
 ///
 /// <para><b>Never one that is or may be in use.</b> A copy goes only after this
-/// plotter has seen for <see cref="UnfollowedLooks"/> looks in a row, a minute
-/// apart, that it is not followed, and the server says so too at the end. That
+/// plotter has seen for <see cref="UnfollowedLooks"/> minutes in a row, looking
+/// once a minute, that it is not followed, and the server says so too at the end. That
 /// is far longer than any plotter offers the Undo of a Stop, and than a copy
 /// takes from being stored to being followed. While there is no link the course
 /// is not known: the count starts again with the next one, as it does after a
@@ -35,10 +35,12 @@ public sealed class TemporaryRouteSweeper(
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
-    /// <summary>For how many looks in a row a copy must not be followed.</summary>
+    /// <summary>For how many looks in a row after the first a copy must not be
+    /// followed: that many whole intervals.</summary>
     internal const int UnfollowedLooks = 10;
 
-    // How often in a row each copy was seen not to be followed.
+    // How often in a row after the first look each copy was seen not to be
+    // followed.
     private readonly Dictionary<string, int> _unfollowed = [];
     private string? _followedHref;
     private DateTimeOffset _lastLook;
@@ -104,7 +106,7 @@ public sealed class TemporaryRouteSweeper(
             foreach (var route in store.Routes)
             {
                 if (!route.IsTemporary || route.Id == followed) continue;
-                int looks = _unfollowed.GetValueOrDefault(route.Id) + 1;
+                int looks = _unfollowed.TryGetValue(route.Id, out int before) ? before + 1 : 0;
                 _unfollowed[route.Id] = looks;
                 if (looks < UnfollowedLooks) continue;
                 await DeleteAsync(route.Id);

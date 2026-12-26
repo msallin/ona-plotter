@@ -136,7 +136,7 @@ public sealed class RoutePopups(RouteLayer routes) : IPopupSource
         {
             routes.TryGetWaypoint(routeId, index, out _, out _label, out _isNext);
             return _isNext
-                ? new RouteWaypointTooltip(routeId, index, RouteTexts.NextTitle(_label), null)
+                ? new RouteWaypointTooltip(routeId, index, RouteTexts.NextTitle(_label), null, TellsForecast: _label?.Full is { Length: > 0 })
                 : new RouteWaypointTooltip(routeId, index, RouteTexts.Waypoint(index, _label), _label?.Full);
         }
 

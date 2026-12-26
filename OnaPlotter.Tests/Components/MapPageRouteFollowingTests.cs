@@ -171,6 +171,17 @@ public class MapPageRouteFollowingTests
         await Assert.That(Foot(page)).IsEquivalentTo(["Close"]);
     }
 
+    [Test]
+    public async Task The_List_Of_A_Route_That_Is_Deleted_Goes_Without_A_Data_Tick()
+    {
+        await using var page = await OpenAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.ShowRoutePoints("r1"));
+
+        await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "r1", System.Text.Json.JsonElement.Parse("null")));
+
+        await page.Until(() => page.Cut.FindAll(".route-points-card").Count == 0);
+    }
+
     /// <summary>The helm was asked about another course than the one there is by
     /// now.</summary>
     [Test]

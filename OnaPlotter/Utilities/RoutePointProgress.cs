@@ -21,16 +21,19 @@ public readonly record struct RouteApproach(
 {
     /// <summary>The approach of the boat to <paramref name="next"/>. Without a
     /// live position nothing is known: the server's values are as old as the
-    /// fix.</summary>
+    /// fix. They count only for the waypoint they are of: the number of the next
+    /// one comes before its place, and the new values after it.</summary>
     /// <param name="data">The boat and its course.</param>
     /// <param name="next">The next waypoint, <c>[lat, lon]</c>.</param>
     /// <param name="speedMs">The speed the times assume.</param>
-    public static RouteApproach Of(NavigationData data, double[] next, double? speedMs) =>
-        !data.IsPositionStale && data.Latitude is { } lat && data.Longitude is { } lon
-            ? new(data.CourseNextPointDistance is { } told and >= 0 && double.IsFinite(told) ? told
-                    : GeoMath.HaversineMeters(lat, lon, next[0], next[1]),
-                data.CourseNextPointTimeToGo, data.ActiveRouteTimeToGo, speedMs)
-            : default;
+    public static RouteApproach Of(NavigationData data, double[] next, double? speedMs)
+    {
+        if (data.IsPositionStale || data.Latitude is not { } lat || data.Longitude is not { } lon) return default;
+        bool isTold = NavigationData.IsSameWaypoint((next[0], next[1]), (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
+        double meters = isTold && data.CourseNextPointDistance is { } told and >= 0 && double.IsFinite(told)
+            ? told : GeoMath.HaversineMeters(lat, lon, next[0], next[1]);
+        return isTold ? new(meters, data.CourseNextPointTimeToGo, data.ActiveRouteTimeToGo, speedMs) : new(meters, null, null, speedMs);
+    }
 }
 
 /// <summary>

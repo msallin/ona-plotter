@@ -174,7 +174,7 @@ public class RouteProgressFuzzTests
 
             int join = RouteProgress.JoinIndex(coords, boat[0], boat[1]);
 
-            await Assert.That(join).IsBetween(0, coords.Length - 1);
+            await Assert.That(join).IsBetween(0, coords.Length - 1).Because($"iteration {i}, seed {FixedSeed ^ 6}");
             double nearest = Enumerable.Range(1, coords.Length - 1).Min(Meters);
             // The first waypoint ends no leg: it is ahead of the first one, or
             // the harbour of a round trip.

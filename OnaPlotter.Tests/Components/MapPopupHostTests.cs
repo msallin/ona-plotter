@@ -547,6 +547,9 @@ public class MapPopupHostTests
         string eta = rig.Time.GetLocalNow().AddHours(1).ToString("HH:mm");
         await Assert.That(rig.Show(new RouteWaypointTooltip("r1", 2, "3 · Pier", null), 5).TextContent.Trim())
             .IsEqualTo($"3 · Pier · 12.4 nm · ETA {eta}");
+        // The next waypoint's text has the forecast in it.
+        await Assert.That(rig.Show(new RouteWaypointTooltip("r1", 2, "Pier · 15:00 · 9 kn", null, TellsForecast: true), 6).TextContent.Trim())
+            .IsEqualTo("Pier · 15:00 · 9 kn · 12.4 nm");
         rig.Page.Progress.Clear();
 
         var bare = rig.Show(new RouteWaypointTooltip("r1", 2, "3", null), 3);

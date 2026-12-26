@@ -732,7 +732,7 @@ public class RouteLayerTests
 
         rig.Labels(null, new("14:20 · 14 kn", "14 kn", "Buoy A"), new("15:00 · 9 kn", "9 kn", "Pier"));
         rig.Hover(501, 400);
-        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 1, "Buoy A · 14:20 · 14 kn", null));
+        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 1, "Buoy A · 14:20 · 14 kn", null, TellsForecast: true));
         rig.Hover(800, 400);
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 2, "3 · Pier", "15:00 · 9 kn"));
 
@@ -752,7 +752,7 @@ public class RouteLayerTests
         rig.Activate(Three(rig));
         rig.Labels(null, new("14:20 · 14 kn", "14 kn", "Buoy A"), new("15:00 · 9 kn", "9 kn", "Pier"));
         rig.Tap(500, 400);
-        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 1, "Buoy A · 14:20 · 14 kn", null));
+        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 1, "Buoy A · 14:20 · 14 kn", null, TellsForecast: true));
         rig.Tap(800, 400);
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 2, "3 · Pier", "15:00 · 9 kn"));
     }
