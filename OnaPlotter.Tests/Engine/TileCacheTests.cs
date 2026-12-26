@@ -85,6 +85,11 @@ public class TileCacheTests
         await Assert.That(Rings(4_400_000)).IsEqualTo(0);
         await Assert.That(Rings(1_600_000)).IsEqualTo(1);
         await Assert.That(Rings(700_000)).IsEqualTo(3);
+        // With coarser tiles under the view, at least 4, there is less room.
+        long[] prices = [2_300_000, 770_000];
+        await Assert.That(prices.Select(Rings)).IsEquivalentTo([1, 3]);
+        source = source with { Missing = MissingTile.Coarser };
+        await Assert.That(prices.Select(Rings)).IsEquivalentTo([0, 2]);
     }
 
     [Test]

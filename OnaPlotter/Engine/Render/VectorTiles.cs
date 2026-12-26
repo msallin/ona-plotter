@@ -149,8 +149,8 @@ public sealed class VectorTiles
         }
         if (decoder.Failure == DecodeFailure.None)
         {
-            _store.MarkReady(key, decoder.Tile.RecordBytes, decoder.Tile.HasGround);
-            _frame.OnTileLoaded(id, HeldBytes(decoder.Tile.RecordBytes), t, bare: !decoder.Tile.HasGround);
+            _store.MarkReady(key, decoder.Tile.RecordBytes, decoder.Tile.HasGaps);
+            _frame.OnTileLoaded(id, HeldBytes(decoder.Tile.RecordBytes), t, decoder.Tile.HasGaps);
             return;
         }
         Drop(key);
@@ -165,6 +165,13 @@ public sealed class VectorTiles
         if (!_decoders.TryGetValue(style, out var decoder)) _decoders.Add(style, decoder = new VectorTileDecoder(_store, style));
         return decoder;
     }
+
+    /// <summary>The last layer in this style is gone: its decoder, which keeps
+    /// buffers as large as the heaviest tile needed, goes too.</summary>
+    internal void ReleaseDecoder(VectorChartStyle style) => _decoders.Remove(style);
+
+    /// <summary>The styles with a decoder (tests).</summary>
+    internal int DecoderCount => _decoders.Count;
 
     private StylePalette PaletteOf(TileLayer layer, VectorChartStyle style)
     {
@@ -192,7 +199,7 @@ public sealed class VectorTiles
     }
 
     /// <summary>Whether tiles in view are here and still being decoded.</summary>
-    internal bool IsDecodingView => _store.HasVisibleUndecoded;
+    internal bool IsDecodingView => _store.HasWantedUndecoded;
 
     /// <summary>The names on a tile; none for one that is not
     /// decoded.</summary>
@@ -259,7 +266,7 @@ public sealed class VectorTiles
             // One restored before may have been evicted for this one.
             if (!_store.TryGet(key, out var entry)) continue;
             long? bytes = entry.State == VectorTileState.Ready ? HeldBytes(entry.RecordBytes) : null;
-            if (_frame.Restore(key, bytes, out int id, bare: entry.State == VectorTileState.Ready && !entry.HasGround)) _store.Rekey(key, id);
+            if (_frame.Restore(key, bytes, out int id, entry.HasGaps)) _store.Rekey(key, id);
             else Drop(key);
         }
         _held.Clear();
@@ -270,7 +277,7 @@ public sealed class VectorTiles
     /// its address.</summary>
     internal void OnNotFound(TileKey key, VectorChartStyle style, double nowMs)
     {
-        if (style.Missing == MissingTile.Coarser || !_frame.IsVisible(key)) return;
+        if (style.Missing == MissingTile.Coarser || !_frame.IsWanted(key)) return;
         if (nowMs - _missingFromMs > MissingWindowMs)
         {
             _missingFromMs = nowMs;

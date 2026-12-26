@@ -197,7 +197,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Theme.Changed += OnThemeChanged;
         Frame = new MapFrame(Camera, budget, this, gridPhaseMs);
         _cameraExport = new CameraExporter(Camera);
-        Vectors = new VectorTileStore(Frame.IsVisible);
+        Vectors = new VectorTileStore(Frame.IsWanted);
         VectorTiles = new VectorTiles(Frame, Scene, Vectors, Theme, logger, RequestFrame, tileBudgetClock);
         Tiles = new TileLayers(Frame, Scene, Camera, budget, VectorTiles, RequestFrame);
         if (labelMetrics is not null) Labels = new LabelPlacer(Camera, labelMetrics, labelBudgetClock);

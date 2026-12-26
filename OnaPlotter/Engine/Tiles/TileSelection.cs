@@ -18,7 +18,7 @@ public sealed class TileSelection
     private List<PlacedTile> _nextRing = [];
     private readonly List<PlacedTile> _draw = [];
     private readonly HashSet<PlacedTile> _drawSet = [];
-    // In the order found, and the same as a set: holes side by side need the
+    // In the order found, and the same as a set: tiles side by side need the
     // same ones.
     private readonly List<PlacedTile> _coarser = [];
     private readonly HashSet<PlacedTile> _coarserSet = [];
@@ -37,26 +37,32 @@ public sealed class TileSelection
 
     /// <summary>Tiles to draw this frame, lowest zoom first: every loaded
     /// visible tile, plus the nearest loaded ancestor or loaded children
-    /// standing in for a visible tile that is still pending, or a hole
-    /// (<see cref="MissingTile.Coarser"/>).</summary>
+    /// standing in for a visible tile that is still pending; with
+    /// <see cref="MissingTile.Coarser"/> that ancestor under every visible
+    /// tile.</summary>
     public ReadOnlySpan<PlacedTile> Draw => CollectionsMarshal.AsSpan(_draw);
 
-    /// <summary>The coarser tiles the holes in the view need that are not
-    /// loaded: those the server does not have either, and for each hole the
+    /// <summary>The coarser tiles the view needs
+    /// (<see cref="MissingTile.Coarser"/>) that are not loaded: those the
+    /// server does not have or fails to give, and for each visible tile the
     /// next one to ask for. They are requested and kept like visible
     /// ones.</summary>
     public ReadOnlySpan<PlacedTile> Coarser => CollectionsMarshal.AsSpan(_coarser);
 
-    /// <summary>The visible tiles that failed and show a coarser one
-    /// instead.</summary>
-    public int FilledHoles { get; internal set; }
+    /// <summary>The visible tiles that show all there is: those loaded, and
+    /// with <see cref="MissingTile.Coarser"/> only those with a coarser one
+    /// under them, or none to be had, as they may have gaps; and the holes a
+    /// coarser one fills.</summary>
+    public int Shown { get; internal set; }
 
     /// <summary>Whether the view needs the tile itself: one of the visible
-    /// set, or one that is to fill a hole in it, not a ring prefetch. Scans the
+    /// set, or one that is to lie under it, not a ring prefetch. Scans the
     /// visible set, as <see cref="IsVisible"/> does.</summary>
-    public bool IsWanted(TileId id)
+    public bool IsWanted(TileId id) => id.Z == TileZoom ? IsVisible(id) : IsCoarser(id);
+
+    /// <summary>Whether the tile is one of <see cref="Coarser"/>.</summary>
+    internal bool IsCoarser(TileId id)
     {
-        if (id.Z == TileZoom) return IsVisible(id);
         foreach (var t in _coarser)
             if (t.Id == id) return true;
         return false;
@@ -140,7 +146,7 @@ public sealed class TileSelection
         _drawSet.Clear();
         _coarser.Clear();
         _coarserSet.Clear();
-        FilledHoles = 0;
+        Shown = 0;
         _fallbackLevels = fallbackLevels;
     }
 }

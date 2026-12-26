@@ -51,7 +51,7 @@ public class GlEngineHostBytesTests
         await Assert.That(entry.Bytes.AsSpan(0, entry.ByteLength).SequenceEqual(file)).IsTrue();
 
         // Decoded, it is loaded; freed with its source, it is forgotten.
-        rig.Host.Vectors.MarkReady(key, 1000, hasGround: true);
+        rig.Host.Vectors.MarkReady(key, 1000, hasGaps: false);
         rig.Host.Frame.OnTileLoaded(id, 2000, rig.Bridge.Clock);
         await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(2000);
         rig.Host.Frame.RemoveChart(7);

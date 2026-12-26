@@ -32,19 +32,6 @@ public class VectorStyleTests
     }
 
     [Test]
-    [Arguments(float.NegativeInfinity, false)]
-    [Arguments(1.79f, false)]
-    [Arguments(1.8f, true)]
-    [Arguments(4.99f, true)]
-    [Arguments(5f, false)]
-    [Arguments(float.NaN, false)]
-    public async Task A_Range_Has_Its_Start_And_Not_Its_End(float number, bool expected)
-    {
-        await Assert.That(new StyleRange(1.8f, 5).Has(number)).IsEqualTo(expected);
-        await Assert.That(new StyleRange(1.8f, 5, OrMissing: true).Has(number)).IsEqualTo(expected || float.IsNaN(number));
-    }
-
-    [Test]
     [Arguments(0, 1f)]
     [Arguments(8, 1f)]
     [Arguments(11, 2f)]

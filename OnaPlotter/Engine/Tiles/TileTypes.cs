@@ -69,9 +69,11 @@ public enum MissingTile : byte
     /// <summary>Nothing: a blank stays blank rather than showing a stretched
     /// ancestor for ever.</summary>
     Nothing,
-    /// <summary>The next coarser tile there is, for a chart whose detail is
-    /// not everywhere the same: it is asked for level by level, and drawn
-    /// however far it is stretched.</summary>
+    /// <summary>The nearest coarser tile there is, for a chart whose detail is
+    /// not everywhere the same. It lies under every tile, as one may be there
+    /// and still have gaps, and under one with gaps lies the next. They are
+    /// asked for level by level, and drawn however far they are
+    /// stretched.</summary>
     Coarser,
 }
 
@@ -88,10 +90,13 @@ public enum TileState : byte
     /// and what shows in its place is the source's
     /// <see cref="MissingTile"/>.</summary>
     Failed,
-    /// <summary>It can be drawn, but has no areas of its own, only lines or
-    /// marks: the ground under them is missing as in a
-    /// <see cref="Failed"/> one.</summary>
-    Bare,
+    /// <summary>It can be drawn, but no area lies in some places of it: under a
+    /// finer tile it is not all of the ground, and the next coarser one is
+    /// needed too.</summary>
+    Gapped,
+    /// <summary>As <see cref="Pending"/>, but it failed so often in a row that
+    /// what can do without it no longer waits; it is still asked for.</summary>
+    Stalled,
 }
 
 /// <summary>A tile of one tile source: which chart (or weather source) it

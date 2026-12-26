@@ -560,12 +560,12 @@ public class TilePyramidTests
     // --- Holes filled from coarser tiles ----------------------------------------
 
     [Test]
-    public async Task Select_FillingHoles_DrawsTheNearestLoadedAncestor_AndAsksForTheNextOneUp()
+    public async Task Select_FillingHoles_LaysTheNearestCoarserTileUnderEveryTile()
     {
-        // For random views and states: a hole draws every bare ancestor up to
-        // the nearest loaded one, however far up, and needs the ones on the way
-        // that failed and the first pending one, no other. A pending tile
-        // borrows the same way and asks for nothing.
+        // For random views and states: under a visible tile in any state lie the
+        // ancestors up to the nearest one without gaps, however far up. Needed
+        // are the ones on the way that failed or stalled and the first pending
+        // one, no other.
         var source = new ChartTileSource(2, 18, 0) { Missing = MissingTile.Coarser };
         var rng = new Random(Seed + 10);
         var into = new TileSelection();
@@ -582,39 +582,36 @@ public class TilePyramidTests
                 h ^= h >> 15;
                 h *= 0x2C1B3C6Du;
                 h ^= h >> 12;
-                return (h & 15) switch { < 10 => TileState.Failed, < 12 => TileState.Bare, 12 => TileState.Pending, _ => TileState.Loaded };
+                return (h & 15) switch { < 9 => TileState.Failed, 9 => TileState.Stalled, < 12 => TileState.Gapped, 12 => TileState.Pending, _ => TileState.Loaded };
             }
+            static bool IsHere(TileState state) => state is TileState.Loaded or TileState.Gapped;
             var sel = TilePyramid.Select(cam, source, 1, StateOf, into);
             HashSet<PlacedTile> draw = [], coarser = [];
-            int filled = 0;
+            int shown = 0;
             foreach (var t in sel.Visible)
             {
                 var state = StateOf(t.Id);
-                if (state is TileState.Loaded or TileState.Bare) draw.Add(t);
-                if (state == TileState.Loaded) continue;
-                if (state != TileState.Bare && t.Id.Z < source.MaxNativeZoom)
+                if (IsHere(state)) draw.Add(t);
+                else if (t.Id.Z < source.MaxNativeZoom)
                     for (int child = 0; child < 4; child++)
                     {
                         var c = new PlacedTile(new TileId(t.Id.Z + 1, t.Id.X * 2 + child % 2, t.Id.Y * 2 + child / 2), t.UnwrappedX * 2 + child % 2);
-                        if (StateOf(c.Id) is TileState.Loaded or TileState.Bare) draw.Add(c);
+                        if (IsHere(StateOf(c.Id))) draw.Add(c);
                     }
-                bool asks = state != TileState.Pending;
-                for (var up = t; up.Id.Z > source.MinZoom;)
-                {
-                    up = new PlacedTile(up.Id.Parent(), up.UnwrappedX >> 1);
-                    var there = StateOf(up.Id);
-                    if (there is TileState.Loaded or TileState.Bare) draw.Add(up);
-                    else if (asks) coarser.Add(up);
-                    asks &= there != TileState.Pending;
-                    if (there != TileState.Loaded) continue;
-                    if (state == TileState.Failed) filled++;
-                    farthest = Math.Max(farthest, t.Id.Z - up.Id.Z);
-                    break;
-                }
+                var above = new List<PlacedTile>();
+                for (var up = t; up.Id.Z > source.MinZoom;) above.Add(up = new PlacedTile(up.Id.Parent(), up.UnwrappedX >> 1));
+                int ground = above.FindIndex(up => StateOf(up.Id) == TileState.Loaded);
+                var way = ground < 0 ? above : above[..(ground + 1)];
+                draw.UnionWith(way.Where(up => IsHere(StateOf(up.Id))));
+                int pending = way.FindIndex(up => StateOf(up.Id) == TileState.Pending);
+                coarser.UnionWith((pending < 0 ? way : way[..(pending + 1)]).Where(up => !IsHere(StateOf(up.Id))));
+                bool noneToCome = way.All(up => StateOf(up.Id) is not (TileState.Pending or TileState.Stalled));
+                if (IsHere(state) ? ground >= 0 || noneToCome : state == TileState.Failed && (ground >= 0 || (noneToCome && way.Any(up => IsHere(StateOf(up.Id)))))) shown++;
+                farthest = Math.Max(farthest, ground + 1);
             }
             if (!draw.SetEquals(sel.Draw.ToArray()) || draw.Count != sel.Draw.Length) throw new InvalidOperationException($"draw list, case {i}");
             if (!coarser.SetEquals(sel.Coarser.ToArray()) || coarser.Count != sel.Coarser.Length) throw new InvalidOperationException($"coarser tiles, case {i}");
-            if (sel.FilledHoles != filled) throw new InvalidOperationException($"{sel.FilledHoles} holes filled, not {filled}, case {i}");
+            if (sel.Shown != shown) throw new InvalidOperationException($"{sel.Shown} tiles shown, not {shown}, case {i}");
             foreach (var t in sel.Coarser)
                 if (!sel.IsWanted(t.Id) || sel.IsVisible(t.Id) || !sel.DependsOn(t.Id)) throw new InvalidOperationException($"{t} is not wanted, case {i}");
         }
@@ -622,10 +619,10 @@ public class TilePyramidTests
     }
 
     [Test]
-    public async Task Select_NotFillingHoles_TakesABareTileForALoadedOne()
+    public async Task Select_NotFillingHoles_TakesATileWithGapsForALoadedOne()
     {
         var cam = Camera(1024, 768, new WorldPoint(0.5, 0.5), 10, 0);
-        var sel = TilePyramid.Select(cam, World, 0, id => id.Z == 10 ? TileState.Bare : TileState.Loaded, new TileSelection());
+        var sel = TilePyramid.Select(cam, World, 0, id => id.Z == 10 ? TileState.Gapped : TileState.Loaded, new TileSelection());
         await Assert.That(sel.Draw.SequenceEqual(sel.Visible)).IsTrue();
         await Assert.That(sel.Coarser.Length).IsEqualTo(0);
     }

@@ -667,35 +667,52 @@ public class TileGeometryBuilderTests
         await Assert.That(steps.SameRecordsAs(whole)).IsTrue();
     }
 
-    // --- Ground ----------------------------------------------------------------------------------
+    // --- Gaps ------------------------------------------------------------------------------------
 
-    // Areas of one layer, and lines, on nothing.
+    // Areas of two layers, and lines, on nothing.
     private static readonly VectorStyle NoBackground = new("s",
     [
         new("land", new("", []), 0, 16, StylePart.Fill, 0),
+        new("water", new("", []), 0, 16, StylePart.Fill, 1),
         new("coast", new("", []), 0, 16, StylePart.Line, 1, new(0, 1, 16, 1)),
     ]);
 
+    private static readonly int[] Whole = TestRings.Rect(0, 0, 4096, 4096);
+
+    public static IEnumerable<Func<(string What, int[][][] Land, int[][][] Water, bool HasGaps)>> Coverages() =>
+    [
+        () => ("all of it", [[Whole]], [], false),
+        () => ("nothing", [], [], true),
+        () => ("a corner", [[TestRings.Rect(0, 0, 200, 200)]], [], true),
+        // What reaches over from the next tile, and what only touches this one.
+        () => ("the next tile's", [[TestRings.Rect(4100, 0, 4300, 4096)]], [[TestRings.Rect(4096, 0, 4300, 4096)]], true),
+        () => ("larger than the tile", [[TestRings.Rect(-1280, -1280, 5376, 5376)]], [], false),
+        () => ("two halves", [[TestRings.Rect(0, 0, 4096, 1500)]], [[TestRings.Rect(0, 1500, 4096, 4096)]], false),
+        () => ("two halves with a slit", [[TestRings.Rect(0, 0, 4096, 1500)]], [[TestRings.Rect(0, 1510, 4096, 4096)]], false),
+        () => ("two halves far apart", [[TestRings.Rect(0, 0, 4096, 1500)]], [[TestRings.Rect(0, 1700, 4096, 4096)]], true),
+        // As large together as the tile, but one over the other.
+        () => ("one half twice", [[TestRings.Rect(0, 0, 4096, 2048)]], [[TestRings.Rect(0, 0, 4096, 2048)]], true),
+        () => ("two triangles", [[[0, 0, 4096, 0, 4096, 4096]]], [[[0, 0, 4096, 4096, 0, 4096]]], false),
+        () => ("a hole", [[Whole, TestRings.Reversed(TestRings.Rect(1000, 1000, 1500, 1500))]], [], true),
+        () => ("a hole filled", [[Whole, TestRings.Reversed(TestRings.Rect(1000, 1000, 1500, 1500))]], [[TestRings.Rect(1000, 1000, 1500, 1500)]], false),
+    ];
+
     [Test]
-    [Arguments(100, 100, 200, 200, true)]
-    // What reaches over from the next tile, and what only touches this one.
-    [Arguments(4100, 0, 4300, 4096, false)]
-    [Arguments(4096, 0, 4300, 4096, false)]
-    [Arguments(-1280, -1280, 0, 0, false)]
-    [Arguments(4000, 0, 4300, 4096, true)]
-    public async Task A_Tile_Has_Ground_If_An_Area_Lies_In_Its_Own_Square(int x0, int y0, int x1, int y1, bool expected)
+    [MethodDataSource(nameof(Coverages))]
+    public async Task A_Tile_Has_Gaps_Where_No_Area_Lies(string what, int[][][] land, int[][][] water, bool hasGaps)
     {
         byte[] tile = new MvtWriter()
-            .Layer("land", l => l.Polygon([TestRings.Rect(x0, y0, x1, y1)]))
+            .Layer("land", l => { foreach (var rings in land) l.Polygon(rings); })
+            .Layer("water", l => { foreach (var rings in water) l.Polygon(rings); })
             .Layer("coast", l => l.Line([[0, 0, 4096, 4096]]))
             .ToArray();
-        var built = BuiltTile.Of(tile, 16, NoBackground);
-        await Assert.That(built.HasGround).IsEqualTo(expected);
+        var built = BuiltTile.Of(tile, 16, NoBackground, options: new(DisplayTilePx: 256));
+        await Assert.That(built.HasGaps).IsEqualTo(hasGaps).Because(what);
         await Assert.That(built.LineSegments.Count).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Any_Tile_Of_The_Base_Map_Has_Ground() => await Assert.That(BuiltTile.Of([], 14).HasGround).IsTrue();
+    public async Task No_Tile_Of_The_Base_Map_Has_Gaps() => await Assert.That(BuiltTile.Of([], 14).HasGaps).IsFalse();
 
     [Test]
     public async Task A_Chart_Of_100_Layers_Is_Built_Whole()
