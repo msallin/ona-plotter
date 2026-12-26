@@ -15,7 +15,7 @@
             <input type="checkbox" checked="@Enabled.Contains(route.Id)"
                    @onchange="(e) => OnToggle.InvokeAsync((route, (bool)(e.Value ?? false)))" />
             <div class="chart-item-body">
-                <div class="chart-name">@(route.Name ?? ShortId(route.Id))</div>
+                <div class="chart-name">@(route.Name ?? ShortId(route.Id))@(route.IsTemporary ? " (temporary)" : "")</div>
                 @if (route.Distance is not null)
                 {
                     <div class="chart-desc">@((route.Distance.Value / Format.MetersPerNm).ToString("F1")) nm</div>

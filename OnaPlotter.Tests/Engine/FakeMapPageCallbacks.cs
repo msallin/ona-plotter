@@ -82,6 +82,8 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     /// <summary>Where the boat would join a saved route.</summary>
     public int? Nearest { get; set; }
     public int? NearestRouteWaypoint(string id) => Nearest;
+    public HashSet<string> TemporaryRoutes { get; } = [];
+    public bool IsTemporaryRoute(string id) => TemporaryRoutes.Contains(id);
     public void ShowRoutePoints(string id) => Calls.Enqueue($"ShowRoutePoints {id}");
     /// <summary>The boat's way to the active route's waypoints, by
     /// index.</summary>

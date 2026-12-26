@@ -1,5 +1,6 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Utilities;
 
@@ -20,7 +21,7 @@ internal sealed class LayerLists(ResourceStore store)
 
     // What the lists were made from. The charts count by the list itself: a
     // new or re-ordered catalog is a new list.
-    private (IReadOnlyList<SignalkChart>, GeoBounds?, string, bool, int)? _madeFrom;
+    private (IReadOnlyList<SignalkChart>, GeoBounds?, string, bool, string?, int)? _madeFrom;
 
     /// <summary>Makes the lists again when something they depend on
     /// changed.</summary>
@@ -28,14 +29,18 @@ internal sealed class LayerLists(ResourceStore store)
     /// <param name="view">What the chart shows; null when not known yet.</param>
     /// <param name="filter">The text to look for, empty for none.</param>
     /// <param name="allCharts">Also lists the charts out of view.</param>
-    public void Update(IReadOnlyList<SignalkChart> charts, GeoBounds? view, string filter, bool allCharts)
+    /// <param name="activeRouteHref">The route followed; null for none. A
+    /// temporary route is listed only as that one.</param>
+    public void Update(IReadOnlyList<SignalkChart> charts, GeoBounds? view, string filter, bool allCharts,
+        string? activeRouteHref)
     {
-        var from = (charts, Rounded(view), filter, allCharts, store.Version);
+        var from = (charts, Rounded(view), filter, allCharts, activeRouteHref, store.Version);
         if (_madeFrom == from) return;
         _madeFrom = from;
 
+        string? activeRouteId = activeRouteHref is null ? null : SignalKUrls.ExtractRouteId(activeRouteHref);
         Charts = [.. charts.Where(c => HasText(c.Name) && (allCharts || IsInView(c.Bounds)))];
-        Routes = [.. store.Routes.Where(r => HasText(r.Name ?? r.Id)
+        Routes = [.. store.Routes.Where(r => HasText(r.Name ?? r.Id) && (!r.IsTemporary || r.Id == activeRouteId)
             && (RouteShape.Of(r).Bounds is not { } b || Overlaps(b.West, b.South, b.East, b.North)))];
         Waypoints = [.. store.Waypoints.Where(w => (HasText(w.Name) || HasText(w.Id))
             && (w.Latitude is not { } lat || w.Longitude is not { } lon || Overlaps(lon, lat, lon, lat)))];

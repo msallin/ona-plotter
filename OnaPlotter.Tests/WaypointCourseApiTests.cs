@@ -260,6 +260,38 @@ public class WaypointCourseApiTests
         await Assert.That(capturedBody).Contains("/resources/routes/my%20route%2F01");
     }
 
+    /// <summary>The arrival circle can be another plotter's: a body without
+    /// one leaves it.</summary>
+    [Test]
+    public async Task CourseApi_ReplaceActiveRoute_NamesTheRouteAndTheWaypointOnly()
+    {
+        (string? Path, HttpMethod? Method, string? Body) sent = default;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            sent = (req.RequestUri?.AbsolutePath, req.Method, req.Content?.ReadAsStringAsync().Result);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
+
+        await api.ReplaceActiveRouteAsync("a/b", 3);
+
+        await Assert.That(sent).IsEqualTo(("/signalk/v2/api/vessels/self/navigation/course/activeRoute", HttpMethod.Put,
+            """{"href":"/resources/routes/a%2Fb","pointIndex":3,"reverse":false}"""));
+    }
+
+    [Test]
+    public async Task CourseApi_GetCourse_ReadsWhereTheLegRuns()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => """
+            {"activeRoute":null,"nextPoint":{"type":"Location","position":{"latitude":54.6,"longitude":11.3}},"previousPoint":null}
+            """);
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
+
+        var course = (await api.GetCourseAsync()).Value!;
+
+        await Assert.That((course.NextPoint, course.PreviousPoint)).IsEqualTo(((54.6, 11.3), null));
+    }
+
     [Test]
     public async Task CourseApi_Restart_PutsToTheCourse()
     {

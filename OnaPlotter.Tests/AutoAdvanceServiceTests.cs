@@ -37,9 +37,13 @@ public class AutoAdvanceServiceTests
             Asked++;
             var answer = Server ?? ApiResult<ActiveRoutePoint?>.Ok(
                 new(Data.ActiveRouteHref ?? "", Data.ActiveRoutePointIndex ?? 0, Data.ActiveRouteReverse ?? false));
+            // Waypoint n is where ActiveLeg has it, that of another route
+            // elsewhere.
+            (double, double)? next = answer.Value is { PointIndex: int index } at
+                ? (47.0 + index, at.Href == "/resources/routes/b" ? 9.0 : 8.0) : null;
             if (Gate is { } gate) await gate.Task;
             return answer.Success
-                ? ApiResult<ServerCourse>.Ok(new(answer.Value, AutoAdvance))
+                ? ApiResult<ServerCourse>.Ok(new(answer.Value, AutoAdvance, next))
                 : ApiResult<ServerCourse>.Fail(answer.Error, answer.StatusCode);
         }
 
@@ -48,6 +52,7 @@ public class AutoAdvanceServiceTests
         public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
 
+        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
         {
@@ -791,6 +796,113 @@ public class AutoAdvanceServiceTests
 
         await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
         await Assert.That(Warned(f)).IsEqualTo(!reset);
+    }
+
+    private const string EarlyEnd = "/resources/routes/early-end";
+
+    /// <summary>The route is replaced by one that ends earlier, on the way to
+    /// the same waypoint; the stream tells the route first.</summary>
+    private static async Task EndEarly(Fixture f, int index, int total)
+    {
+        f.Data.ApplyString("navigation.course.activeRoute.href", EarlyEnd);
+        await Tick(f);
+        ActiveLeg(f.Data, index, total);
+        await Tick(f);
+    }
+
+    [Test]
+    public async Task AnArrivalAlreadyTold_IsNotToldAgain_WhenTheRouteIsEndedEarly()
+    {
+        // The flags stay true on the leg advanced to, and the helm was told.
+        var f = await OnLeg3();
+        await Flag(f, Arrival, true);
+        ActiveLeg(f.Data, index: 4, total: 9);
+        Quiet(f, AutoAdvanceService.LiveSettle);
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Assert.That(Warned(f)).IsTrue();
+        f.Toasts.Active.ToList().ForEach(t => f.Toasts.Dismiss(t.Id));
+
+        await EndEarly(f, index: 4, total: 7);
+        Quiet(f, AutoAdvanceService.Cooldown);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Toasts.Active).IsEmpty();
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    /// <summary>The boat reaches the next waypoint just after an advance: the
+    /// arrival waits for the cooldown, and the route is ended early
+    /// meanwhile.</summary>
+    [Test]
+    [Arguments(7, "pointIndex=5", "Next waypoint (arrival circle)")]
+    [Arguments(5, null, "Arrived at final waypoint")]
+    public async Task AWaitingArrival_CountsForTheRouteThatEndsEarly(int total, string? move, string told)
+    {
+        var f = await OnLeg3();
+        await Flag(f, Arrival, true);
+        await Flag(f, Arrival, false);
+        ActiveLeg(f.Data, index: 4, total: 9);
+        await Tick(f);
+        await Flag(f, Arrival, true);
+        await EndEarly(f, index: 4, total);
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+        f.Toasts.Active.ToList().ForEach(t => f.Toasts.Dismiss(t.Id));
+
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Flag(f, Arrival, false);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(move is null ? ["pointIndex=4"] : new[] { "pointIndex=4", move });
+        await Assert.That(f.Toasts.Active.Select(t => t.Message)).IsEquivalentTo([told]);
+    }
+
+    /// <summary>The answer is of the route that ends early, before or after the
+    /// data tells of it.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AnArrivalWhileTheRouteIsEndedEarly_IsActedOnThere(bool dataFirst)
+    {
+        var (f, advance) = await Asking(ApiResult<ActiveRoutePoint?>.Ok(new(EarlyEnd, 3, false)));
+        if (dataFirst) await EndEarly(f, index: 3, total: 7);
+        await Answered(f, advance);
+        if (!dataFirst) await EndEarly(f, index: 3, total: 7);
+        await Assert.That(f.Course.Calls).IsEmpty();
+
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Tick(f);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+        await Assert.That(Warned(f)).IsFalse();
+    }
+
+    [Test]
+    public async Task AFlagOfTheRouteBefore_IsNoArrivalOnARouteToAnotherWaypoint()
+    {
+        var f = await OnLeg3();
+        await Flag(f, Arrival, true);
+        await Flag(f, Arrival, false);
+        ActiveLeg(f.Data, index: 4, total: 9);
+        await Tick(f);
+        await Flag(f, Arrival, true);
+        await EndEarly(f, index: 2, total: 7);
+        await Flag(f, Arrival, false);
+
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    [Test]
+    public async Task TheServersBanner_MovesOnTheRouteThatEndsEarly()
+    {
+        var f = await OnLeg3();
+        f.Settings.AutoAdvanceWaypoints = false;
+        var banner = ServerBanner(f);
+
+        await EndEarly(f, index: 3, total: 7);
+
+        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
     }
 
     [Test]

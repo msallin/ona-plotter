@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
@@ -236,6 +237,11 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
         CancellationToken ct = default) =>
         _routeWrites.CreateAsync(id,
             () => _routesApi.CreateAsync(id, name, coordsLatLon, pointMeta, description, copyOf, ct), ct);
+
+    /// <summary>Creates the route <paramref name="body"/> describes, as it is,
+    /// at <paramref name="id"/> and puts it in the cache.</summary>
+    public Task<ResourceWriteResult<SignalkRoute>> CreateRouteAsync(string id, JsonObject body, CancellationToken ct = default) =>
+        _routeWrites.CreateAsync(id, () => _routesApi.CreateAsync(id, body, ct), ct);
 
     /// <summary>Writes an edit over the route as the server has it now and
     /// puts the result in the cache.</summary>

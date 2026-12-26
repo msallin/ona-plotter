@@ -79,11 +79,19 @@
                 {
                     <button class="map-btn active" @onclick="() => OnStart.InvokeAsync(index)">Start at WP @(index + 1)</button>
                 }
-                else if (index != _shown.Next)
+                else
                 {
-                    <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(_shown.Pressed(index))">
-                        Make WP @(index + 1) next
-                    </button>
+                    @if (index != _shown.Next)
+                    {
+                        <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(_shown.Pressed(index))">
+                            Make WP @(index + 1) next
+                        </button>
+                    }
+                    @if (_shown.CanEndAt(index))
+                    {
+                        <button class="map-btn" disabled="@Stopping" title="Follow the route no further than this waypoint"
+                                @onclick="() => OnEndAt.InvokeAsync((_shown, index))">End at WP @(index + 1)</button>
+                    }
                 }
             }
             else if (_shown is not null)
@@ -116,6 +124,9 @@
 
     /// <summary>Makes a waypoint of the active route the next one.</summary>
     [Parameter] public EventCallback<PressedWaypoint> OnMakeNext { get; set; }
+
+    /// <summary>Has the active route end at the 0-based index.</summary>
+    [Parameter] public EventCallback<(RoutePoints Route, int Index)> OnEndAt { get; set; }
 
     [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }
 

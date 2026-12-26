@@ -14,6 +14,11 @@ namespace OnaPlotter.Services.Map;
 public sealed record RoutePoints(
     string RouteId, double[][] Coords, double[] Along, string?[]? Labels, int? Next, bool Reverse)
 {
+    /// <summary>Whether the active route can end at its waypoint
+    /// <paramref name="index"/>: one the boat has still to reach, with a leg to
+    /// it, and not the one it ends at anyway.</summary>
+    public bool CanEndAt(int index) => Next is { } next && index >= Math.Max(next, 1) && index < Coords.Length - 1;
+
     /// <summary>The waypoint at <paramref name="index"/> of the active route,
     /// for a move of the helm's.</summary>
     public PressedWaypoint Pressed(int index) => new(index, RouteId, Reverse, index == Next);

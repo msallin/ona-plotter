@@ -20,6 +20,8 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
   appears.
 - **Routes, waypoints, notes and regions** as standard SignalK resources,
   with GPX import and export.
+- **Following a route** from any waypoint on and no further than you like,
+  with distance, time and arrival at every waypoint.
 - **Weather** forecasts at any position and along the active route.
 - **Radar overlay** and radar targets from Mayara.
 - **Instruments**, **alarms** and **night modes**.

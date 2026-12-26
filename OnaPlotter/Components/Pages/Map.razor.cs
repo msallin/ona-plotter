@@ -389,6 +389,11 @@ public partial class Map
             if (!confirm) Toasts.Info($"WP {wpNumber} is already next");
             return;
         }
+        if (IsLegStart(leg, pointIndex))
+        {
+            Toasts.Error($"Skip to WP {wpNumber} failed: {RouteLegMoves.LegStart}");
+            return;
+        }
 
         if (confirm)
         {

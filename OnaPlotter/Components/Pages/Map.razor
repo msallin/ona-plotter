@@ -57,6 +57,7 @@
 @inject IMarinePoiService MarinePois
 @inject MarinePoiCache MarinePoiCache
 @inject StopNavigationFlow StopFlow
+@inject OnaPlotter.Services.Routes.RouteEndFlow RouteEnd
 @inject AnchorDropFlow AnchorDrop
 @inject HarborModeFlow HarborMode
 @inject ILogger<MarinePoiController> MarinePoiLogger
@@ -200,7 +201,8 @@
         <HoldsChart />
         <RoutePointsSheet @ref="_routePointsSheet" Points="_listedPoints" Title="@ListedRouteName"
                           Nearest="_listedNearest" Stopping="CourseStopping"
-                          OnStart="StartListedRouteAsync" OnMakeNext="MakeListedNextAsync" OnDismiss="CloseRoutePoints" />
+                          OnStart="StartListedRouteAsync" OnMakeNext="MakeListedNextAsync" OnEndAt="EndListedRouteAsync"
+                          OnDismiss="CloseRoutePoints" />
     }
 
     @* COLREGS quick-reference modal. Opened from the AIS popup's
@@ -372,6 +374,10 @@
                    Chosen from a menu, so no extra confirm (the single-tap skip
                    keeps its confirm); the toast offers Undo instead. *@
                 <button class="ctx-menu-item ctx-menu-primary" @onclick="MakeWaypointNext">Make WP @(wp.Index + 1) next</button>
+            }
+            @if (contextMenuWp is { } endWp && contextMenuPoints?.CanEndAt(endWp.Index) == true)
+            {
+                <button class="ctx-menu-item ctx-menu-primary" @onclick="EndRouteFromMenu">End route here (WP @(endWp.Index + 1))</button>
             }
             @if (contextMenuWp is not null)
             {
@@ -1101,7 +1107,8 @@
     {
         // Only the open panel reads the lists; a pan with it closed is not
         // to test every route and waypoint against the view.
-        if (chartPanelOpen) _layerLists.Update(availableCharts, _view, layerFilter ?? "", chartsShowAll);
+        if (chartPanelOpen)
+            _layerLists.Update(availableCharts, _view, layerFilter ?? "", chartsShowAll, Data.ActiveRouteHref);
     }
 
     private NavigationData Data => SignalkClient.Data;
@@ -2008,6 +2015,8 @@
         await _dataTick.RunAsync("active route", () =>
             _activeRouteSync?.SyncAsync(Data, EnabledRoutes, _routes.Items) ?? Task.CompletedTask);
         _dataTick.Run("route points", RefreshRoutePoints);
+        // The temporary route comes and goes with the course.
+        _dataTick.Run("layer lists", UpdateLayerLists);
         // The drawn route's stop dim, kept in line every tick (pushes
         // only a change) so no missed Changed can leave it wrong.
         _dataTick.Run("stop dim", () => _stopDim?.Sync());
@@ -2272,6 +2281,7 @@
         contextMenuMapHeight = mapHeight;
         // metersPerPixel is the map scale at the press.
         contextMenuWp = _activeRouteSync?.ResolvePressedWaypoint(Data, lat, lon, metersPerPixel);
+        contextMenuPoints = contextMenuWp is null ? null : _activeRouteSync?.DrawnPoints(Data);
         contextMenuSavedWp = contextMenuWp is null
             ? _savedRoutes?.ResolvePressedWaypoint(_routes.Items, lat, lon, metersPerPixel)
             : null;
@@ -2526,6 +2536,11 @@
         var leg = RouteLeg.Of(Data);
         if (leg.Index + step is not int to || to < 0
             || Data.ActiveRoutePointTotal is not int total || to >= total) return;
+        if (IsLegStart(leg, to))
+        {
+            Toasts.Error($"{action} failed: {RouteLegMoves.LegStart}");
+            return;
+        }
         await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(Data, leg, to));
     }
 

@@ -12,13 +12,17 @@ namespace OnaPlotter.Components.Pages;
 /// (Activate, Go) or at any other: the one pressed on the chart, the one where
 /// the boat would join it, or one from the list of its points
 /// (<see cref="RoutePointsSheet"/>), which for the active route tells how far
-/// and how long it is to each.
+/// and how long it is to each. The active one can end early at a waypoint ahead
+/// (<see cref="RouteEndFlow"/>).
 /// </summary>
 public partial class Map
 {
     // The waypoint of a saved route the context menu was opened on; null for
     // none, or when it was one of the active route.
     private PressedSavedWaypoint? contextMenuSavedWp;
+
+    // The active route as it was when the menu was opened on a waypoint of it.
+    private RoutePoints? contextMenuPoints;
 
     public Task ActivateRouteById(string id) => StartRouteAt(id, 0);
 
@@ -112,11 +116,52 @@ public partial class Map
         return SetNextWaypointAsync(waypoint, confirm: false);
     }
 
+    // --- Ending the active route early ----------------------------------------
+
+    private Task EndRouteFromMenu()
+    {
+        contextMenuVisible = false;
+        return contextMenuPoints is { } points && contextMenuWp is { } wp
+            ? EndRouteAsync(points, wp.Index)
+            : Task.CompletedTask;
+    }
+
+    private Task EndListedRouteAsync((RoutePoints Route, int Index) at)
+    {
+        CloseRoutePoints();
+        return EndRouteAsync(at.Route, at.Index);
+    }
+
+    private async Task EndRouteAsync(RoutePoints route, int index)
+    {
+        string what = $"End route at WP {index + 1}";
+        RouteEndResult ended;
+        try { ended = await RouteEnd.EndAtAsync(route, index); }
+        catch (Exception ex)
+        {
+            Toasts.LogException(ex, what);
+            return;
+        }
+        if (ended.IsUnknown)
+            Toasts.Show($"{what}: no answer from the server. The boat heads for the same waypoint; see on the route card whether the route ends early",
+                ToastLevel.Warning, durationSec: 10);
+        else if (ended.IsEnded) Toasts.Success($"The route ends at WP {index + 1} now");
+        else Toasts.Error($"{what} failed: {ended.Error}");
+    }
+
+    public bool IsTemporaryRoute(string id) => _routes.Find(id)?.IsTemporary == true;
+
     public PointProgress ProgressTo(string routeId, int pointIndex) =>
         _activeRouteSync?.DrawnPoints(Data) is { Next: { } next } points && points.RouteId == routeId
             ? new RoutePointProgress(points.Along, next,
                 RouteApproach.Of(Data, points.Coords[next], Avg.SogMean30Sec ?? Data.SpeedOverGround)).At(pointIndex)
             : default;
+
+    /// <summary>Whether <paramref name="index"/> of the active route, in the
+    /// direction of travel, is no waypoint but the place where a leg
+    /// began.</summary>
+    private bool IsLegStart(RouteLeg leg, int index) =>
+        _routes.Find(leg.RouteId) is { } route && TemporaryRoute.IsLegStart(route, index, leg.Reverse);
 
     private Task StartRouteFromMenu()
     {

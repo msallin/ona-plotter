@@ -57,6 +57,13 @@ and enter your SignalK server's URL. Two requirements on the server side:
   (`47.6375, -3.5`, `47°38,25'N 3°30'W`, `N 47 38 15 W 3 30 0`); one that can
   be read in two ways is refused, not guessed. GPX import and export, with
   route point names and descriptions.
+- **Following a route** from any waypoint on: press the waypoint on the chart,
+  pick it in the route's **Points**, or start at the nearest leg. The list tells
+  how far it is to each waypoint, how long it takes and when you are there.
+  **End route here** follows the route no further than that waypoint, also for the
+  autopilot and the other plotters: they get a temporary copy that ends there,
+  your route stays as it is. The copy goes by itself once nobody has followed it
+  for ten minutes, or keep it on the Resources page.
 - **Weather**: forecasts on the chart, the Dashboard and for any position
   ("Forecast here"), along the active route per waypoint, and weather
   warnings as alarms.

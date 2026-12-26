@@ -32,7 +32,10 @@ public enum WriteOutcome
 /// the write tells (<see cref="WriteOutcome.Changed"/>); null for the
 /// others.</param>
 /// <param name="Error">Why it was not stored, for the helm.</param>
-public sealed record ResourceWriteResult<T>(WriteOutcome Outcome, T? Value = null, string? Error = null)
+/// <param name="StatusCode">HTTP status of a write the server
+/// refused.</param>
+public sealed record ResourceWriteResult<T>(
+    WriteOutcome Outcome, T? Value = null, string? Error = null, int? StatusCode = null)
     where T : class
 {
     [MemberNotNullWhen(true, nameof(Value))]
@@ -51,5 +54,5 @@ public sealed record ResourceWriteResult<T>(WriteOutcome Outcome, T? Value = nul
     public static ResourceWriteResult<T> Failed(T sent, string? error, int? status) =>
         ApiResult.IsNoAnswer(status)
             ? new(WriteOutcome.Unknown, sent, $"no answer from the server ({error}); it may have been saved")
-            : Refused(error ?? "server rejected");
+            : new(WriteOutcome.Refused, Error: error ?? "server rejected", StatusCode: status);
 }

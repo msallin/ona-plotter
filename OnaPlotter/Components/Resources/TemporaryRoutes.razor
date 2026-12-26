@@ -1,0 +1,51 @@
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Api
+@inject ISignalkClient Client
+@inject IToastService Toasts
+
+@* The routes that are stored only as long as they are followed
+   (TemporaryRoute), apart from the helm's own: the copies OnaPlotter made to
+   end one early. Folded up, as they go by
+   themselves; Keep makes one an ordinary route. *@
+@if (Routes.Count > 0)
+{
+    <details class="temporary-routes">
+        <summary>Temporary routes (@Routes.Count)</summary>
+        <p class="text-muted">Stored while they are followed, and removed some time after. Keep one to have it with your own.</p>
+        <ResourceTable Columns="Columns" IsEmpty="false" EmptyMessage="">
+            @foreach (var route in Routes)
+            {
+                <tr @key="route.Id">
+                    <td>@(string.IsNullOrEmpty(route.Name) ? route.Id : route.Name)</td>
+                    <td>@(route.Distance is { } meters ? $"{meters / Format.MetersPerNm:F2} nm" : "-")</td>
+                    <td class="text-end">
+                        <div class="resource-actions" role="group" aria-label="Temporary route actions">
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => OnKeep.InvokeAsync(route)">Keep</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(route)">Delete</button>
+                        </div>
+                    </td>
+                </tr>
+            }
+        </ResourceTable>
+    </details>
+}
+
+@code {
+    private static readonly string[] Columns = ["Name", "Distance"];
+
+    [Parameter, EditorRequired] public IReadOnlyList<SignalkRoute> Routes { get; set; } = [];
+
+    /// <summary>Makes the route an ordinary one.</summary>
+    [Parameter] public EventCallback<SignalkRoute> OnKeep { get; set; }
+
+    /// <summary>Deletes the route, which is not followed.</summary>
+    [Parameter] public EventCallback<SignalkRoute> OnDelete { get; set; }
+
+    private Task DeleteAsync(SignalkRoute route)
+    {
+        if (Client.Data.ActiveRouteHref is not { } href || SignalKUrls.ExtractRouteId(href) != route.Id)
+            return OnDelete.InvokeAsync(route);
+        Toasts.Warning("This route is being followed: stop the navigation first");
+        return Task.CompletedTask;
+    }
+}

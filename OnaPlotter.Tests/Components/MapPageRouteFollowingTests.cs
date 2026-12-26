@@ -14,7 +14,7 @@ namespace OnaPlotter.Tests.Components;
 /// </summary>
 public class MapPageRouteFollowingTests
 {
-    private readonly CourseServer _course = new();
+    private readonly CourseServer _course = new() { Boat = (47.09, 8.01) };
 
     /// <summary>The page with a route along 8 E on the chart, 47.0, 47.1 and
     /// 47.2 N, and the boat near its second waypoint.</summary>
@@ -116,6 +116,105 @@ public class MapPageRouteFollowingTests
 
         await Assert.That(page.Told).Contains(m => m.StartsWith("Start route failed: 'Route r1' was changed"));
         await Assert.That(_course.ActiveId).IsEqualTo("other");
+    }
+
+    // --- Ending the active route early (the flow itself: RouteEndFlowTests) ---
+
+    /// <summary>The page's routes are the course's: a copy it stores can be
+    /// followed.</summary>
+    private void ShareRoutes(MapPageFixture page) =>
+        page.Kept("routes").BeforeAnswer = () =>
+        {
+            foreach (var (id, route) in page.Kept("routes").Server) _course.Routes[id] = route.DeepClone();
+        };
+
+    [Test]
+    public async Task The_Menu_Ends_The_Route_At_The_Pressed_Waypoint()
+    {
+        await using var page = await OpenAsync(followed: "r1");
+        ShareRoutes(page);
+        await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+        // The last waypoint is the end anyway; the next one has no leg yet.
+        await Assert.That(await MenuAt(page, 47.2)).DoesNotContain(i => i.StartsWith("End route"));
+        await Assert.That(await MenuAt(page, 47.0)).DoesNotContain(i => i.StartsWith("End route"));
+        await MenuAt(page, 47.1);
+
+        await page.ClickAsync("End route here (WP 2)");
+
+        await Assert.That(_course.ActiveId).IsNotEqualTo("r1");
+        await Assert.That(_course.Next).IsEqualTo((47.0, 8.0));
+        await Assert.That(page.Told).Contains("The route ends at WP 2 now");
+        await Assert.That(page.Cut.Instance.IsTemporaryRoute(_course.ActiveId!)).IsTrue();
+        await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
+    }
+
+    /// <summary>The leg began in the open: that place is in the route in the
+    /// waypoint's stead, but nobody means to go back there.</summary>
+    [Test]
+    [Arguments("button")]
+    [Arguments("list")]
+    [Arguments("tap")]
+    public async Task No_Move_Goes_Back_To_Where_The_Leg_Began(string by)
+    {
+        await using var page = await OpenAsync(followed: "r1", index: 1);
+        _course.Restart();
+        ShareRoutes(page);
+        _course.Store("r1", 47.0, 47.1, 47.2, 47.3);
+        page.Kept("routes").Server["r1"] = _course.Routes["r1"].DeepClone();
+        await page.Cut.InvokeAsync(() => page.Resources.RefreshAllAsync());
+        await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+        await MenuAt(page, 47.2);
+        await page.ClickAsync("End route here (WP 3)");
+        await TellCourseAsync(page);
+        var before = _course.State;
+
+        switch (by)
+        {
+            case "button":
+                await page.Cut.InvokeAsync(() => page.Cut.FindComponent<OnaPlotter.Components.Map.MapHud>().Instance.OnPrevWaypoint.InvokeAsync());
+                break;
+            case "list":
+                await page.Cut.InvokeAsync(() => page.Cut.Instance.ShowRoutePoints(_course.ActiveId!));
+                await page.ClickElementAsync(".route-points-passed");
+                await ChooseAsync(page, 0);
+                await page.ClickAsync("Make WP 1 next", within: ".route-points-foot");
+                break;
+            default:
+                await page.Cut.InvokeAsync(() => page.Cut.Instance.JumpToRouteWaypoint(_course.ActiveId!, 0));
+                break;
+        }
+
+        await Assert.That(page.Told).Contains(m => m.EndsWith("failed: the leg began there, it is not a waypoint of the route"));
+        await Assert.That(page.Confirmations.LastMessage).IsNull();
+        await Assert.That(_course.State).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task The_List_Ends_The_Route_And_A_Refusal_Is_Told()
+    {
+        await using var page = await ListActiveAsync();
+        page.Kept("routes").Refuse = System.Net.HttpStatusCode.Forbidden;
+        await ChooseAsync(page, 1);
+        await Assert.That(Foot(page)).IsEquivalentTo(["Make WP 3 next", "Close"]);
+        await ChooseAsync(page, 0);
+
+        await page.ClickAsync("End at WP 2", within: ".route-points-foot");
+
+        await Assert.That(page.Told).Contains("End route at WP 2 failed: it needs a login with write access on the server");
+        await Assert.That(_course.ActiveId).IsEqualTo("r1");
+    }
+
+    [Test]
+    public async Task No_Answer_At_All_Is_Told_As_That()
+    {
+        await using var page = await ListActiveAsync();
+        ShareRoutes(page);
+        _course.Before = name => name.StartsWith("PUT activeRoute") ? throw new HttpRequestException("no link") : null;
+        await ChooseAsync(page, 0);
+
+        await page.ClickAsync("End at WP 2", within: ".route-points-foot");
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("End route at WP 2: no answer from the server"));
     }
 
     // --- The list of a route's points ---

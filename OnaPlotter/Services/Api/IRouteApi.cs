@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -41,11 +42,16 @@ public interface IRouteApi
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null,
         CancellationToken ct = default);
 
+    /// <summary>Creates the route <paramref name="body"/> describes, as it is,
+    /// at <paramref name="id"/>.</summary>
+    Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, JsonObject body, CancellationToken ct = default);
+
     /// <summary>Writes <paramref name="changes"/> over
     /// <paramref name="stored"/>, the route as the server has it now: a PUT
     /// replaces the whole resource, so everything the edit does not write is
     /// written back. Nothing is written when it has other points or another
-    /// name than the known ones, or without a change.</summary>
+    /// name than the known ones, or without a change. A temporary route the helm
+    /// has written to is an ordinary one from then on.</summary>
     Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default);
 
     Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default);
@@ -63,11 +69,17 @@ public interface IRouteApi
 /// <param name="Name">The new name.</param>
 /// <param name="KnownNames">The names <paramref name="Name"/> may replace; null
 /// for any.</param>
+/// <param name="Keeps">The helm keeps a temporary route, which is a change of
+/// its own.</param>
 public sealed record RouteChanges(double[][]? Coords, IReadOnlyList<RoutePointMeta?>? PointMeta,
-    IReadOnlyList<double[][]> KnownCoords, string? Name = null, IReadOnlyList<string>? KnownNames = null)
+    IReadOnlyList<double[][]> KnownCoords, string? Name = null, IReadOnlyList<string>? KnownNames = null,
+    bool Keeps = false)
 {
+    /// <summary>Makes a temporary route an ordinary one.</summary>
+    public static readonly RouteChanges Keep = new(null, null, [], Keeps: true);
+
     /// <summary>Whether there is nothing to write.</summary>
-    public bool IsEmpty => Coords is null && Name is null;
+    public bool IsEmpty => Coords is null && Name is null && !Keeps;
 }
 
 /// <summary>A route's points in <c>[lat, lon]</c> order and,

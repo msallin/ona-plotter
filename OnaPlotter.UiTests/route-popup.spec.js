@@ -7,7 +7,7 @@
 //    bumps the surrounding popup layout under the helm's finger.
 //
 // 2) Tapping the active route's line opens a popup with Deactivate
-//    / Edit / Delete. Without it the helm could only deactivate from
+//    / Points / Edit / Delete. Without it the helm could only deactivate from
 //    the bottom-bar Stop button or the right-click context menu, both
 //    far from the line they are already pointing at.
 //
@@ -70,14 +70,14 @@ test.describe('Route popups', () => {
         await expect(page.locator(ROUTE_POPUP)).toHaveCount(0);
     });
 
-    test('active route line opens Deactivate / Edit / Delete popup', async ({ page }) => {
+    test('active route line opens Deactivate / Points / Edit / Delete popup', async ({ page }) => {
         await mockRoute(page);
         await openChart(page);
         await expectActiveRoute(page);
         const popup = await openActiveRoutePopup(page);
         await expect(popup.locator('.route-popup-title')).toHaveText(ROUTE.name);
         await expect(popup.locator('.route-popup-meta')).toContainText('active');
-        await expect(popup.locator('.route-popup-actions button')).toHaveText(['Deactivate', 'Edit', 'Delete']);
+        await expect(popup.locator('.route-popup-actions button')).toHaveText(['Deactivate', 'Points', 'Edit', 'Delete']);
     });
 
     test('Deactivate click closes popup and is single-tap (no two-step confirm)', async ({ page }) => {
