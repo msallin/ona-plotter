@@ -99,7 +99,7 @@ public enum SpriteShape
 
     // The annotations' symbols (glAnnotationSprites.js).
 
-    /// <summary>A note's pin: a 22 x 28 px card with a tail in
+    /// <summary>A note's pin: a 22 x 28 px map pin with a sheet of paper on it, in
     /// <see cref="SpriteSpec.Fill"/>, edged in
     /// <see cref="SpriteSpec.Stroke"/>, centred in a 28 px box
     /// (<see cref="SpriteSpec.SizePx"/> 28) with its tip at the

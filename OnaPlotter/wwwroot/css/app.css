@@ -7068,7 +7068,14 @@ button.hud-card-progress {
                      height: 4px;
                      border-radius: 0; }
 .legend-waypoint   { background: var(--ann-waypoint); border-radius: 50%; }
-.legend-note       { background: var(--ann-note); }
+/* A map pin, as on the chart: a square with three round corners, the
+   fourth turned to the bottom. */
+.legend-note {
+    background: var(--ann-note);
+    border: 1px solid var(--ann-note-stroke);
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg) scale(0.75);
+}
 .legend-region     { background: var(--ann-region-fill);
                      border: 1px solid var(--ann-region); }
 
