@@ -71,10 +71,14 @@ public class RouteStepWatchTests
     //   I  the index, P the position of the next point
     // Live, a step is d I P D, whoever makes it, and an edit P alone: the
     // Course API sends the index and then the point, and the course provider
-    // calculates once per fix. On a slow link the server keeps the newest value
-    // of each path, grouped by source: D I P or I P D, with d lost. The replay
-    // on subscribe and the course read are I P D. The other orders are not
-    // sent by a server that is known; they must do no harm.
+    // calculates once per fix. The replay on subscribe and the course read are
+    // I P D. While the send buffer to this client is full, the server keeps the
+    // newest value of each path and then sends them by source, in the order the
+    // paths first came. With a step in that time:
+    //   after a fix                        d I P, or D I P with d lost
+    //   after an edit and a fix            I P d
+    //   after a change of the setting      P I d
+    // The other orders are not known of any server; they must do no harm.
     private static readonly string[] StepOrders = [.. Permutations("dIPD")];
 
     private static IEnumerable<string> Permutations(string parts) => parts.Length <= 1

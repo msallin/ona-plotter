@@ -18,13 +18,15 @@ namespace OnaPlotter.Models;
 /// just before.</item>
 /// <item>A distance belongs to the waypoint that the boat's own position is as
 /// far from. The server sends the last one of a leg before the step and the
-/// first of the next after it, but keeps only the newest value of each path for
-/// a slow link, which can then come before the step. Its cross-track error
-/// comes just before it, of the same fix.</item>
+/// first of the next after it. While a client's send buffer is full it keeps
+/// only the newest value of each path, whatever the subscription's policy, and
+/// then sends them by source, in the order the paths first came: a distance can
+/// then come on either side of a step. Its cross-track error comes just before
+/// it, of the same fix.</item>
 /// </list>
 /// <para>Undecided without an own position: a distance that comes before the
-/// step is known to be complete. It then counts for either waypoint, as an arrival told
-/// too much is better than one missed.</para>
+/// step is known to be complete. It then counts for either waypoint, as an
+/// arrival told too much is better than one missed.</para>
 /// </summary>
 internal sealed class RouteStepWatch
 {
