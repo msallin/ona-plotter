@@ -151,6 +151,7 @@ public static class S57Style
         Missing = MissingTile.Coarser,
         MayFade = false,
         EnlargedLine = (byte)S57Color.Enlarged,
+        HasMarks = true,
     };
 
     // In the order of S57Color.

@@ -12,8 +12,9 @@ namespace OnaPlotter.Engine.Render;
 /// when that did not change. Out of the draw list its batches are hidden, not
 /// gone, so a pan back uploads nothing. New colours and a new place in the stack
 /// are written when it is next drawn.
-/// It keeps the tile's names, which <c>MapNames</c> draws, and its gaps, which
-/// <c>ChartLimits</c> goes by.
+/// It keeps the tile's names, which <c>MapNames</c> draws, its marks, which
+/// <c>S57Marks</c> draws, and its gaps, which <c>ChartLimits</c> and
+/// <c>S57Marks</c> go by.
 /// </summary>
 internal sealed class VectorTileBatches
 {
@@ -45,9 +46,17 @@ internal sealed class VectorTileBatches
     /// gaps.</summary>
     public ulong[] Gaps { get; set; } = [];
 
+    /// <summary>The marks of an electronic chart's tile.</summary>
+    public S57Mark[] Marks { get; set; } = [];
+
     /// <summary>Some of the tile's areas are not drawn
-    /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>
-    public bool LacksAreas { get; set; }
+    /// (<see cref="TileGeometryBuilder.LostPolygons"/>), or some of its marks
+    /// could not be read (<see cref="LacksMarks"/>).</summary>
+    public bool LacksParts { get; set; }
+
+    /// <summary>Some of its marks could not be read
+    /// (<see cref="S57MarkReader.LacksMarks"/>).</summary>
+    public bool LacksMarks { get; set; }
 
     /// <summary>Takes a tile's records, hidden until it is drawn.</summary>
     public void Fill(TileId id, TileGeometryBuilder tile, int chartZ, StylePalette palette)

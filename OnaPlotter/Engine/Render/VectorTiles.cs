@@ -18,7 +18,7 @@ namespace OnaPlotter.Engine.Render;
 /// the camera is still.</para>
 ///
 /// <para><b>Memory.</b> A tile's records are in the scene and on the GPU; the
-/// frame's budget counts both, but not the tile's names, some kilobytes. Its rings are planned with what the tiles in
+/// frame's budget counts both, but not the tile's names or marks, some kilobytes. Its rings are planned with what the tiles in
 /// view take: tiles run from kilobytes to megabytes. Until a view is complete
 /// that is <see cref="HeaviestTileBytes"/>, so no ring is asked for on a
 /// guess.</para>
@@ -139,11 +139,16 @@ public sealed class VectorTiles
                 _tiles.Add(key, tile);
                 tile.Fill(key.Tile, decoder.Tile, layer.Order, decoder.Palette);
                 tile.Names = decoder.Names.ToArray();
+                tile.Marks = decoder.Marks.ToArray();
                 if (style.EnlargedLine is not null) tile.Gaps = decoder.Tile.Gaps();
-                tile.LacksAreas = decoder.Tile.LostPolygons > 0;
-                if (tile.LacksAreas)
+                tile.LacksMarks = decoder.LacksMarks;
+                tile.LacksParts = decoder.Tile.LostPolygons > 0 || tile.LacksMarks;
+                if (decoder.Tile.LostPolygons > 0)
                     _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is drawn without {Count} areas too large or tangled",
                         key.Tile.Z, key.Tile.X, key.Tile.Y, decoder.Tile.LostPolygons);
+                if (tile.LacksMarks)
+                    _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is drawn without some of its marks, which do not read",
+                        key.Tile.Z, key.Tile.X, key.Tile.Y);
             }
             else _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is left out: {Failure}", key.Tile.Z, key.Tile.X, key.Tile.Y, decoder.Failure);
         }
@@ -213,6 +218,25 @@ public sealed class VectorTiles
     /// decoded.</summary>
     internal ReadOnlySpan<TileName> NamesOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Names : [];
 
+    /// <summary>The marks of a tile; none for one that is not
+    /// decoded.</summary>
+    internal ReadOnlySpan<S57Mark> MarksOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Marks : [];
+
+    /// <summary>Whether some of a tile's marks could not be read.</summary>
+    internal bool LacksMarks(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksMarks;
+
+    /// <summary>Whether a tile that is here has an area at a place, in shares of
+    /// its side: not in a gap (<see cref="GapsOf"/>), and not for a tile that is
+    /// not here.</summary>
+    internal bool HasAreaAt(TileKey key, double x, double y)
+    {
+        if (!_tiles.TryGetValue(key, out var tile)) return false;
+        if (tile.Gaps.Length == 0) return true;
+        int column = Math.Min((int)(x * TileCoverage.Side), TileCoverage.Side - 1);
+        int row = Math.Min((int)(y * TileCoverage.Side), TileCoverage.Side - 1);
+        return ((tile.Gaps[row] >> column) & 1) == 0;
+    }
+
     /// <summary>Where a tile that is here has no area
     /// (<see cref="TileCoverage.CopyGapsTo"/>); empty for one without gaps, and
     /// for a style that does not tell what is enlarged.</summary>
@@ -230,9 +254,9 @@ public sealed class VectorTiles
         return row == first ? y : (double)row / TileCoverage.Side;
     }
 
-    /// <summary>Whether a tile that is here is drawn without some of its areas
-    /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>
-    internal bool LacksAreas(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksAreas;
+    /// <summary>Whether a tile that is here is drawn without some of its areas or
+    /// marks.</summary>
+    internal bool LacksParts(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksParts;
 
     // Prices the chart's rings by the tiles in view; a view at the same zoom
     // that is not complete yet keeps the price of the last. The new metadata
