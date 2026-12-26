@@ -1745,7 +1745,11 @@ public sealed class NavigationData
                     ArrivalCircleEntered = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse:
-                    if (ActiveRouteReverse is not null && ActiveRouteReverse != value) ClearRouteTotals();
+                    if (ActiveRouteReverse is not null && ActiveRouteReverse != value)
+                    {
+                        ClearRouteTotals();
+                        _routeSteps.ForgetStep();
+                    }
                     ActiveRouteReverse = value;
                     _courseRevision++;
                     break;
@@ -1774,6 +1778,7 @@ public sealed class NavigationData
                         // All of the route before. The next one's follow, and
                         // it may have none.
                         ClearRouteTotals();
+                        _routeSteps.ForgetStep();
                         ActiveRouteName = null;
                         ActiveRoutePointIndex = null;
                         ActiveRoutePointTotal = null;

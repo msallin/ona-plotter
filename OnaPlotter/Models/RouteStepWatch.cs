@@ -153,6 +153,14 @@ internal sealed class RouteStepWatch
         return IsStepAhead(nowUtc) ? _step!.Value.From : _index;
     }
 
+    /// <summary>Another route, or the other direction: what is known of a step is
+    /// of the course before.</summary>
+    public void ForgetStep()
+    {
+        _left = null;
+        _step = null;
+    }
+
     /// <summary>The route has ended.</summary>
     public void Forget()
     {
