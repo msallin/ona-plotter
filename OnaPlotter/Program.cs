@@ -248,6 +248,9 @@ builder.Services.AddCascadingValue(sp => CascadingUnits.Of(sp.GetRequiredService
 // (started in AddOnaStartup) fills the store.
 builder.Services.AddSingleton<PointForecastCache>();
 builder.Services.AddSingleton<PointForecastSource>();
+// Optional: signalk-tidal-currents.
+builder.Services.AddSingleton<ICurrentsApi, CurrentsApi>();
+builder.Services.AddSingleton<TidalCurrentSource>();
 builder.Services.AddSingleton<WeatherForecastStore>();
 // ETAs use the 30 s SOG mean. INavigationAverages is resolved on the
 // first re-plan, after SafetyBootstrap has built it, not with the poller.
