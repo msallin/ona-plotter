@@ -78,6 +78,32 @@ public class RealTileTests
         await Assert.That(parts.SameRecordsAs(built)).IsTrue();
     }
 
+    // The river at Norfolk: what another program finds of the marks in the
+    // tile's own square.
+    [Test]
+    public async Task A_Real_Chart_Has_Its_Marks()
+    {
+        byte[] tile = Tile(14, 4719, 6385);
+        var index = new MvtTileIndex();
+        await Assert.That(MvtReader.Index(tile, index)).IsEqualTo(DecodeFailure.None);
+        var reader = new S57MarkReader(S57Style.Chart.DisplayTilePx);
+        reader.Start();
+        while (!reader.Continue(tile, index, 100)) { }
+
+        await Assert.That(reader.LacksMarks).IsFalse();
+        var shapes = reader.Marks.ToArray().Select(m => m.Symbol.Shape).ToList();
+        int Of(S57Shape from, S57Shape to) => shapes.Count(s => s >= from && s <= to);
+
+        await Assert.That((Of(S57Shape.Islet, S57Shape.Islet), Of(S57Shape.Stake, S57Shape.Tower), Of(S57Shape.BuoyCan, S57Shape.Buoy),
+                Of(S57Shape.TopTriangleUp, S57Shape.TopBoard), Of(S57Shape.FlareWhite, S57Shape.FlareOther)))
+            .IsEqualTo((8, 5, 10, 3, 4));
+        // Two wrecks, and 20 obstructions as points and 2 too small to see.
+        await Assert.That(shapes.Count(s => s is S57Shape.WreckDeep or S57Shape.WreckShowing or S57Shape.WreckDanger)).IsEqualTo(2);
+        await Assert.That(shapes.Count(s => s is S57Shape.ObstructionDeep or S57Shape.ObstructionCovers or S57Shape.ObstructionDry or S57Shape.ObstructionDanger))
+            .IsEqualTo(22);
+        await Assert.That(shapes.Count).IsEqualTo(54);
+    }
+
     // Cape Lookout, where charts of three scales lie one over the other, and
     // the river at Norfolk. What another program finds at 64 x 64 points: the
     // shallowest chart of the place.

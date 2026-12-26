@@ -41,6 +41,10 @@ public sealed class VectorChartStyle
     /// navigates by, which does not tell.</summary>
     public byte? EnlargedLine { get; init; }
 
+    /// <summary>It is an electronic chart: its tiles have marks
+    /// (<see cref="S57MarkReader"/>) and no names.</summary>
+    public bool HasMarks { get; init; }
+
     /// <summary>The CSS px one of its tiles is wide at the tile's own
     /// zoom.</summary>
     public int DisplayTilePx => (int)MapCamera.TileSizePx << -ZoomOffset;

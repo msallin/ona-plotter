@@ -246,7 +246,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
             var state = _host.Frame.StateOf(key);
             if (state is TileState.Loaded or TileState.Gapped)
             {
-                if (_host.VectorTiles.LacksAreas(key)) AddPlaces(chart, square, open, Place.Missing);
+                if (_host.VectorTiles.LacksParts(key)) AddPlaces(chart, square, open, Place.Missing);
                 if (TakeAreas(chart, square, levels, state == TileState.Gapped ? _host.VectorTiles.GapsOf(key) : [], open)) return;
             }
             // Whatever is found below, this one may show more.
