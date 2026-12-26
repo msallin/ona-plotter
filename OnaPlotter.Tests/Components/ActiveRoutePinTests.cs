@@ -66,7 +66,7 @@ public sealed class ActiveRoutePinTests
         {
             _ctx.Services.AddSingleton<ISignalkClient>(Client);
             _ctx.Services.AddSingleton<IToastService>(new ToastService());
-            _ctx.Services.AddSingleton(new StopNavigationFlow(Course, Client, _ => { }, new FakeTimeProvider()));
+            _ctx.Services.AddSingleton(new StopNavigationFlow(new CourseQueue(Course, Client), Client, _ => { }, new FakeTimeProvider()));
             Cut = _ctx.Render<ActiveRoutePin>();
         }
 

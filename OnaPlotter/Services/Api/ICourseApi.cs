@@ -31,6 +31,8 @@ public sealed record ServerCourse(ActiveRoutePoint? Route, ServerAutoAdvance? Au
 /// Peer SignalK clients hit the same API against the same server, so
 /// every connected client sees a consistent course at all times.
 /// </summary>
+/// <remarks>Requests that change the course are sent through
+/// <see cref="CourseQueue"/>, never from here.</remarks>
 public interface ICourseApi
 {
     Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default);

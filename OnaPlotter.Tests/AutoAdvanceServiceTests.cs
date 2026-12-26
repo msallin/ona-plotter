@@ -78,7 +78,7 @@ public class AutoAdvanceServiceTests
     private sealed record Fixture(
         AutoAdvanceService Service, SignalkClient Signalk, FakeCourseApi Course,
         ApproachRule Rule, AlarmManager Alarms, ToastService Toasts, FakeTimeProvider Time, FakeSettings Settings,
-        ServerNotificationStore Notifications)
+        ServerNotificationStore Notifications, CourseQueue Queue)
     {
         public NavigationData Data => Signalk.Data;
     }
@@ -105,16 +105,17 @@ public class AutoAdvanceServiceTests
         var rule = new ApproachRule();
         var alarms = AlarmManagerFactory.Create([alarmRule?.Invoke(notifications) ?? rule], time, settings);
         var toasts = new ToastService();
+        var queue = new CourseQueue(course, signalk);
         var routes = OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore();
         // One route of its own, and one that was ended early.
         routes.HandleResourceDelta("routes", "b", Route());
         routes.HandleResourceDelta("routes", "early-end", Route(copyOf: "a"));
-        var svc = new AutoAdvanceService(signalk, settings, course, alarms, notifications, toasts, routes, time);
+        var svc = new AutoAdvanceService(signalk, settings, queue, alarms, notifications, toasts, routes, time);
         signalk.MarkConnectionOpened();
         signalk.RaiseConnectionChanged();
         _ = svc.OnDataChanged();
         time.Advance(AutoAdvanceService.LiveSettle);
-        return new Fixture(svc, signalk, course, rule, alarms, toasts, time, settings, notifications);
+        return new Fixture(svc, signalk, course, rule, alarms, toasts, time, settings, notifications, queue);
     }
 
     private static System.Text.Json.JsonElement Route(string? copyOf = null)
@@ -998,6 +999,65 @@ public class AutoAdvanceServiceTests
         await EndEarly(f, index: 3, total: 7);
 
         await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
+    }
+
+    /// <summary>The helm skips to another waypoint at the moment the boat arrives:
+    /// what the helm asked for stays, whichever was first.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AnArrivalAndATapOfTheHelm_DoNotCross(bool helmFirst)
+    {
+        var f = await OnLeg3();
+        var answered = new TaskCompletionSource();
+        Task<bool> Tap() => f.Queue.RunAsync(async _ =>
+        {
+            await answered.Task;
+            f.Course.Calls.Add("helm: pointIndex=7");
+            ActiveLeg(f.Data, index: 7, total: 9);
+            return true;
+        });
+        Task advance, tap;
+        if (helmFirst)
+        {
+            tap = Tap();
+            f.Data.ApplyBool(Arrival, true);
+            advance = f.Service.OnDataChanged();
+        }
+        else
+        {
+            var gate = f.Course.Gate = new TaskCompletionSource();
+            f.Data.ApplyBool(Arrival, true);
+            advance = f.Service.OnDataChanged();
+            tap = Tap();
+            gate.SetResult();
+            f.Course.Gate = null;
+        }
+        answered.SetResult();
+        await tap;
+        await advance;
+        await Flag(f, Arrival, false);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["helm: pointIndex=7"]);
+    }
+
+    /// <summary>What the helm asked for left the course alone: the arrival is
+    /// acted on afterwards.</summary>
+    [Test]
+    public async Task AnArrivalDuringARequestOfTheHelm_IsActedOnOnceItIsDone()
+    {
+        var f = await OnLeg3();
+        var answered = new TaskCompletionSource();
+        var tap = f.Queue.RunAsync(async _ => { await answered.Task; return true; });
+        await Flag(f, Arrival, true);
+        await Assert.That(f.Course.Asked).IsEqualTo(0);
+        answered.SetResult();
+        await tap;
+
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
     }
 
     [Test]

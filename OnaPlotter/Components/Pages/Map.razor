@@ -30,6 +30,7 @@
 @inject VectorBaseMap VectorBase
 @inject IRouteApi RouteApi
 @inject ICourseApi CourseApi
+@inject CourseQueue Course
 @inject IAutopilotApi AutopilotApi
 @inject IAnchorAlarmApi AnchorAlarmApi
 @inject ITrackApi TrackApi
@@ -998,7 +999,7 @@
     {
         if (n.Position is not { } at) return;
         await Toasts.CommandAsync("Navigate",
-            () => SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(at.Latitude, at.Longitude)),
+            () => SetOwnCourseAsync(() => Course.SetAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude))),
             success: $"Navigating to {(string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title)}");
     }
 
@@ -2420,7 +2421,7 @@
         // silently does nothing.
         double lat = contextMenuLat, lon = contextMenuLon;
         await Toasts.CommandAsync("Navigate",
-            () => SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(lat, lon)),
+            () => SetOwnCourseAsync(() => Course.SetAsync(course => course.SetDestinationPositionAsync(lat, lon))),
             success: $"Navigating to {CoordinateText.Position(lat, lon, Settings.PositionFormat)}");
     }
 
@@ -2520,7 +2521,7 @@
     {
         if (wp.Latitude is null || wp.Longitude is null) return;
         await Toasts.CommandAsync("Navigate",
-            () => SetOwnCourseAsync(() => CourseApi.SetDestinationAsync(wp.Id)),
+            () => SetOwnCourseAsync(() => Course.SetAsync(course => course.SetDestinationAsync(wp.Id))),
             success: $"Navigating to {wp.Name ?? "waypoint"}");
     }
 

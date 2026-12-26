@@ -44,6 +44,11 @@ public readonly record struct SeenLeg(
     public bool EndsElsewhere((double Latitude, double Longitude)? point) =>
         End is { } end && point is { } to && !NavigationData.IsSameWaypoint(end, to);
 
+    /// <summary>Whether it is the same leg to the same waypoint, from the same
+    /// place where both tell it.</summary>
+    public bool IsSameAs(SeenLeg other) => Leg == other.Leg && End.HasValue == other.End.HasValue && !EndsElsewhere(other.End)
+        && !(Start is { } start && other.Start is { } from && !NavigationData.IsSameWaypoint(start, from));
+
     /// <summary>Whether <paramref name="now"/> is a course that somebody has set
     /// since. One that has ended, or whose route has moved on, is not
     /// another.</summary>
@@ -73,32 +78,28 @@ public static class RouteLegMoves
     /// dialog left open, another plotter), and an index sent for another
     /// route, direction or leg would steer to a waypoint nobody chose.
     /// Success without a change when the server is already there.
-    /// <para>For a step from the waypoint that is next to the one after or
-    /// before it. A waypoint the helm chose goes through
-    /// <see cref="Routes.RouteRequests.MakeNextAsync"/>.</para>
     /// </summary>
-    /// <param name="course">The server's course.</param>
-    /// <param name="data">Takes what else the answer tells
-    /// (<see cref="CourseQuestions.AskAsync"/>).</param>
-    /// <param name="seen">The leg the helm saw; its index is only compared
-    /// when known.</param>
+    /// <param name="watch">Asks the server, and sends.</param>
+    /// <param name="seen">The leg the helm saw; its index and the place of its
+    /// waypoint are only compared when known.</param>
     /// <param name="to">0-based waypoint index in the direction of travel.</param>
-    public static Task<ApiResult> MoveLegAsync(this ICourseApi course, NavigationData data, SeenLeg seen, int to) =>
-        course.MoveLegAsync(new CourseWatch(course, data), seen, to);
-
-    /// <summary>As the other, with what <paramref name="watch"/> requires
-    /// besides.</summary>
-    internal static async Task<ApiResult> MoveLegAsync(this ICourseApi course, CourseWatch watch, SeenLeg seen, int to)
+    public static async Task<ApiResult> MoveLegAsync(this CourseWatch watch, SeenLeg seen, int to)
     {
         var asked = await watch.AskAsync();
         if (!asked.Success) return ApiResult.Fail(asked.Error, asked.StatusCode);
-        if (asked.Value?.Route is not { } point) return ApiResult.Fail(CourseChanged);
+        if (asked.Value is not { Route: { } point } answer) return ApiResult.Fail(CourseChanged);
         var at = RouteLeg.Of(point);
         var leg = seen.Leg;
         bool isThere = at == leg with { Index = to };
         if (!isThere && at != leg with { Index = leg.Index ?? at.Index })
             return ApiResult.Fail(at == leg with { Index = null } ? LegUnknown : CourseChanged);
-        if (at.Index == leg.Index && seen.EndsElsewhere(asked.Value.NextPoint)) return ApiResult.Fail(CourseChanged);
-        return await watch.SendAsync(() => isThere ? Task.FromResult(ApiResult.Ok) : course.SetPointIndexAsync(to));
+        if (at.Index == leg.Index && seen.EndsElsewhere(answer.NextPoint)) return ApiResult.Fail(CourseChanged);
+        if (isThere) return watch.WhyNot(now => now.Leg == at) is { } why ? CourseWatch.NotSent(why) : ApiResult.Ok;
+
+        var moved = await watch.SendAsync(
+            now => now.Leg == leg with { Index = leg.Index ?? now.Leg.Index } && (leg.Index is null || !seen.EndsElsewhere(now.End)),
+            course => course.SetPointIndexAsync(to));
+        return moved.IsOutcomeUnknown && (await watch.AskAsync()).Value?.Route is { } there && RouteLeg.Of(there) == leg with { Index = to }
+            ? ApiResult.Ok : moved;
     }
 }

@@ -50,13 +50,13 @@ public readonly record struct RouteEndResult(bool IsEnded, string? Error, bool I
 /// come to follow it, or somebody has it in use; what stays <see cref="TemporaryRouteSweeper"/> clears
 /// up.</para>
 /// </summary>
-/// <param name="course">The server's course.</param>
+/// <param name="queue">Asks the server for its course, and sends.</param>
 /// <param name="requests">Compares the route with what the helm saw.</param>
 /// <param name="store">Stores and deletes the copy.</param>
 /// <param name="client">The course as the stream tells it.</param>
 /// <param name="stop">The owner of a Stop Navigation.</param>
 public sealed class RouteEndFlow(
-    ICourseApi course, RouteRequests requests, ResourceStore store, ISignalkClient client, StopNavigationFlow stop)
+    CourseQueue queue, RouteRequests requests, ResourceStore store, ISignalkClient client, StopNavigationFlow stop)
 {
     internal const string NoAccess = "it needs a login with write access on the server";
     internal const string LegChanged = "the route moved on meanwhile, try again";
@@ -75,19 +75,22 @@ public sealed class RouteEndFlow(
         if (!route.CanEndAt(end)) return RouteEndResult.Refused("the route cannot end there");
         if (_isRunning) return RouteEndResult.Refused("the route is being shortened already");
         _isRunning = true;
-        try { return await EndAsync(route, end); }
+        try { return await queue.RunAsync(watch => EndAsync(watch, route, end)); }
         finally { _isRunning = false; }
     }
 
-    private async Task<RouteEndResult> EndAsync(RoutePoints route, int end)
+    private async Task<RouteEndResult> EndAsync(CourseWatch watch, RoutePoints route, int end)
     {
-        var watch = requests.Watch();
         var before = await AskAsync(watch, route, end);
         if (before.Refusal is { } moved) return RouteEndResult.Refused(moved);
         if (before is { Next: > 0, Start: null }) return RouteEndResult.Refused(LineUnknown);
 
         var (stored, changed) = await requests.ReadAsync(watch, route);
         if (stored is null) return RouteEndResult.Refused(changed!);
+
+        // What is known to be over needs no copy that all see for a moment.
+        if (watch.WhyNot(before.IsStillSo) is { } over) return RouteEndResult.Refused(Reason(over));
+        if (stop.StopInProgress) return RouteEndResult.Refused(CourseWatch.Stopped);
 
         var copy = TemporaryRouteCopy.Of(stored, route.Coords, route.Reverse, end, before.Next, before.Start);
         string id = ResourceId.New();
@@ -103,19 +106,18 @@ public sealed class RouteEndFlow(
             refusal = now.Refusal
                 ?? (now != before ? LegChanged
                     : now.Next == 0 && IsPastFirst(route, now.Start) ? PastFirst
-                    : stop.StopInProgress ? "navigation is being stopped"
-                    : watch.WhyNot());
+                    : watch.WhyNot(now.IsStillSo) is { } why ? Reason(why) : null);
         }
         if (refusal is not null)
         {
-            await requests.DeleteTemporaryAsync(id);
+            await requests.DeleteTemporaryAsync(queue.Watch(), id);
             return RouteEndResult.Refused(refusal);
         }
 
         bool isOutcomeUnknown = false;
         var followed = await stop.SupersedeWithAsync(async () =>
         {
-            var set = await watch.SendAsync(() => course.ReplaceActiveRouteAsync(id, before.Next));
+            var set = await watch.SendAsync(before.IsStillSo, course => course.ReplaceActiveRouteAsync(id, before.Next));
             if (!set.IsOutcomeUnknown) return set;
             if ((await watch.AskAsync()).Value?.Route is { } at && RouteLeg.Of(at).RouteId == id
                 && await requests.CheckCopyAsync(watch, id, copy) is null) return ApiResult.Ok;
@@ -126,16 +128,26 @@ public sealed class RouteEndFlow(
         // The request may still arrive, and a course on a route that is gone
         // stops at its next waypoint.
         if (isOutcomeUnknown) return new(false, followed.Error ?? "no answer from the server", IsUnknown: true);
-        await requests.DeleteTemporaryAsync(id);
+        await requests.DeleteTemporaryAsync(queue.Watch(), id);
         return RouteEndResult.Refused(followed.StatusCode is 401 or 403 ? NoAccess : followed.Error ?? "server rejected");
+
+        // On the same route it is worth another try.
+        string Reason(string why) =>
+            why == RouteLegMoves.CourseChanged && RouteLeg.Of(client.Data).RouteId == route.RouteId ? LegChanged : why;
     }
 
     /// <summary>The leg the server is on.</summary>
     /// <param name="Next">Index of the next waypoint.</param>
-    /// <param name="Start">Where the leg starts; null when the server does not
-    /// tell it.</param>
+    /// <param name="Told">The leg as the server tells it.</param>
     /// <param name="Refusal">Why the route cannot be shortened now.</param>
-    private readonly record struct Leg(int Next, (double Latitude, double Longitude)? Start, string? Refusal);
+    private readonly record struct Leg(int Next, SeenLeg Told, string? Refusal)
+    {
+        /// <summary>Where the leg starts; null when the server does not tell
+        /// it.</summary>
+        public (double Latitude, double Longitude)? Start => Told.Start;
+
+        public bool IsStillSo(SeenLeg now) => now.IsSameAs(Told);
+    }
 
     /// <summary>Asks where the server is on <paramref name="route"/>. That it
     /// has moved on since the helm looked is no refusal as long as the end is
@@ -151,9 +163,9 @@ public sealed class RouteEndFlow(
         if (next > end) return Refused($"the boat is past WP {end + 1}");
         // The server goes by the route as it is stored now.
         if (next < 0 || answer.NextPoint is { } to && !IsAt(route.Coords[next], to)) return Refused(RouteRequests.RouteChanged);
-        return new(next, answer.PreviousPoint, null);
+        return new(next, SeenLeg.Of(answer), null);
 
-        static Leg Refused(string why) => new(0, null, why);
+        static Leg Refused(string why) => new(0, default, why);
     }
 
     /// <summary>The course-provider plugin tells it, on a server that has it;

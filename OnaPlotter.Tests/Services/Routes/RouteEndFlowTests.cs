@@ -179,8 +179,46 @@ public class RouteEndFlowTests
             return answer;
         }, time: 2);
 
-        await Assert.That((await ona.EndAtAsync(5)).Error).IsEqualTo(RouteLegMoves.CourseChanged);
+        await Assert.That((await ona.EndAtAsync(5)).Error).IsEqualTo(RouteEndFlow.LegChanged);
         await Assert.That(_server.ActiveId).IsEqualTo("r1");
+    }
+
+    /// <summary>The server is a leg on, and another plotter puts it back right
+    /// after the last question: the stream catches up with the leg it showed
+    /// before, and the answer is of the other one.</summary>
+    [Test]
+    public async Task A_Leg_Put_Back_Is_Not_Followed_From_The_Answers_Leg()
+    {
+        _server.Follow("r1", 3);
+        using var ona = await Plotter.OnAsync(_server);
+        var shown = ona.Shown();
+        _server.IsStreamBehind = true;
+        _server.Step(4);
+        On("GET course", () =>
+        {
+            var answer = _server.CourseNow();
+            _server.Step(3);
+            _server.IsStreamBehind = false;
+            return answer;
+        }, time: 2);
+
+        await Assert.That((await ona.End.EndAtAsync(shown, 5)).IsEnded).IsFalse();
+        await Assert.That((_server.ActiveId, _server.Index)).IsEqualTo(("r1", 3));
+    }
+
+    /// <summary>All see a copy, so none is made for a course that is known to be
+    /// over.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task No_Copy_Is_Made_Once_The_Course_Is_Another(bool stopped)
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET route", () => { if (stopped) _ = ona.Stop.RequestStopAsync(); else _server.Step(3); });
+
+        await Assert.That((await ona.EndAtAsync(4)).IsEnded).IsFalse();
+        await Assert.That(_server.Changes).DoesNotContain(c => c.StartsWith("PUT route"));
     }
 
     /// <summary>The stream catches up with a leg that the server was on

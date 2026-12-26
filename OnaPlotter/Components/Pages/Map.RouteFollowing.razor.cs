@@ -208,11 +208,10 @@ public partial class Map
                 {
                     started = await RouteRequests.StartAsync(id, seen, pointIndex, replaced);
                     return started.Course;
-                }),
-                success: $"Navigating route '{label}'{(pointIndex > 0 ? $" from WP {pointIndex + 1}" : "")}"))
+                })))
             return;
-        if (!started.IsLegFromBoat)
-            Toasts.Warning($"The leg to WP {pointIndex + 1} starts at WP {pointIndex}, not at the boat: the server did not start it anew");
+        if (started.Warning is { } warning) Toasts.Warning(warning);
+        else Toasts.Success($"Navigating route '{label}'{(pointIndex > 0 ? $" from WP {pointIndex + 1}" : "")}");
 
         // Reminder, not an action: if the helm activates a
         // route while still anchored, the boat will start
