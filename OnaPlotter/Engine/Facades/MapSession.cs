@@ -174,7 +174,8 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         var track = context.Own(new OwnTrackLayer(context.Host, context.Logger));
         var attribution = new MapAttribution(context.Host.Bridge);
         var view = context.Own(new ViewLayer(context.Host, context.Page, context.Logger,
-            context.Edits, Interop.BrowserPage.Keyboard(), Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
+            context.Edits, Interop.BrowserPage.Keyboard(), Interop.BrowserPage.Overlay(context.ElementId, context.Logger),
+            visibility: Interop.BrowserPage.Visibility(context.Logger)));
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
         var names = context.Own(new MapNames(context.Host, context.Logger, pois));

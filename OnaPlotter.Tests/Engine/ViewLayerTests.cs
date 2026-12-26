@@ -35,11 +35,12 @@ public class ViewLayerTests
             Host.Camera.ZoomStep = 0.5;
             Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 12, bearing);
             if (keyboard) Keys = new FakeKeyboardInput();
-            View = new ViewLayer(Host, Page, Log, Edits, Keys, Overlay, Time);
+            View = new ViewLayer(Host, Page, Log, Edits, Keys, Overlay, Time, Visibility);
             if (settle) Bridge.Settle();
         }
 
         public FakeTimeProvider Time { get; } = new();
+        public FakePageVisibility Visibility { get; } = new() { Initially = false };
         public Overlay Overlay { get; } = new();
         public FakeGlBridge Bridge { get; } = new();
         public RecordingLogger<ViewLayerTests> Log { get; } = new();
@@ -1064,6 +1065,26 @@ public class ViewLayerTests
         r.Bridge.Settle(200);
         r.Time.Advance(Delay);
         await Assert.That(r.View.IsFollowing).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Dark_Screen_Does_Not_Count_As_Leaving_The_Chart_Alone()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        var center = r.Cam.Center;
+        r.Time.Advance(Delay / 2);
+        r.Visibility.OnHidden!(true);
+        r.Time.Advance(10 * Delay);
+        r.Visibility.OnHidden(false);
+        r.Time.Advance(Delay - TimeSpan.FromSeconds(1));
+        await Assert.That(r.View.IsFollowing).IsFalse();
+        await Assert.That(r.Cam.Center).IsEqualTo(center);
+        r.Time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(r.View.IsFollowing).IsTrue();
+
+        r.View.Dispose();
+        await Assert.That(r.Visibility.Stopped).IsTrue();
     }
 
     [Test]

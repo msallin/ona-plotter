@@ -370,9 +370,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     anchor shifts from there to its place. A boat more than a viewport away is
     shown at once; without a fix follow is armed. While a gesture or a move
     runs it waits once more.
-  - It is a `TimeProvider` timer, and ends with the page. On a device that
-    slept through the end of it, it is due on waking: nobody has touched the
-    chart for longer than the helm chose, and the boat is what they look for.
+  - It is a `TimeProvider` timer, and ends with the page. While the page is
+    hidden it stands still and starts anew when it shows: whoever wakes a tablet
+    finds the place they panned to.
     `SetFollowWaiting` tells the page while it is armed (the dot on Free).
 - **Hold.** While the helm edits, measures, moves the anchor, reads a popup
   (`SetPopupOpen`, from `MapPopupLayer`) or has a menu, panel, drawer or dialog
