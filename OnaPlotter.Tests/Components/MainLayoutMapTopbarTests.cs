@@ -1,3 +1,4 @@
+using TUnit.Assertions.Enums;
 using Bunit;
 using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
@@ -93,6 +94,9 @@ public class MainLayoutMapTopbarTests
         public required FakePageVisibility Page { get; init; }
         /// <summary>How often the server was asked who is logged in.</summary>
         public required NoAuthApi Auth { get; init; }
+        /// <summary>For each announcement of the theme, how often the classes
+        /// had been set by then.</summary>
+        public required IReadOnlyList<int> Announced { get; init; }
 
         public IEnumerable<string> MapCalls(string function)
             => Map.Calls.Where(c => c.Function == function).Select(c => c.Function);
@@ -151,6 +155,10 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton(new MapChromeState());
         ctx.Services.AddSingleton<ChartHold>();
         ctx.Services.AddSingleton<IMapSessionHolder>(holder);
+        var pageTheme = new PageTheme();
+        var announced = new List<int>();
+        pageTheme.Applied += () => announced.Add(themeModule.Invocations["setNightMode"].Count);
+        ctx.Services.AddSingleton(pageTheme);
         ctx.Services.AddSingleton<IPageVisibility>(page);
 
         var nav = ctx.Services.GetRequiredService<NavigationManager>();
@@ -166,11 +174,14 @@ public class MainLayoutMapTopbarTests
         if (withMap) factory.Publish(session);
 
         var cut = ctx.Render<MainLayout>(p => p.Add(l => l.Body, (RenderFragment)(_ => { })));
+        // As the Map page does once it has its map.
+        if (withMap) pageTheme.Applied += session.Layers.Style.RefreshPalette;
         return new Rig
         {
             Ctx = ctx, Settings = settings, Cut = cut,
             Map = map, Theme = themeModule,
-            Signalk = signalk, Notifications = notifications, Alarms = alarms, Time = time, Course = course, Page = page, Auth = auth,
+            Signalk = signalk, Notifications = notifications, Alarms = alarms, Time = time, Course = course, Page = page, Announced = announced,
+            Auth = auth,
         };
     }
 
@@ -353,6 +364,19 @@ public class MainLayoutMapTopbarTests
         // First render, then this one change: once each per pair.
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(2);
         await Assert.That(rig.ThemeCalls("setNightMode")).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task The_Theme_Is_Announced_After_Its_Classes_Are_Set()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+
+        rig.Settings.NightMode = true;
+        await RaiseSettingsChangedAsync(rig);
+        await RaiseSettingsChangedAsync(rig);
+
+        // At the start, then once for the one change.
+        await Assert.That(rig.Announced).IsEquivalentTo([1, 2], CollectionOrdering.Matching);
     }
 
     [Test]

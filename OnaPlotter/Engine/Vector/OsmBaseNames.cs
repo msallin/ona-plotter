@@ -41,7 +41,18 @@ public static class OsmBaseNames
         new("poi", "subclass", "marina", NameClass.Marina),
         new("poi", "subclass", "harbour", NameClass.Harbour),
         new("poi", "subclass", "dock", NameClass.Dock),
+        // The tiles do not tell a sailing club from a school or a federation:
+        // all of them get the plain look, without the anchor.
+        new("poi", "subclass", "sailing", NameClass.Dock),
+        new("poi", "subclass", "harbour_master", NameClass.Dock),
         new("poi", "subclass", "ferry_terminal", NameClass.FerryTerminal),
+        new("park", "class", NameRule.AnyValue, NameClass.Park) { Except = OsmBaseStyle.NotReserveClasses },
+        new("aerodrome_label", "class", "international", NameClass.Airport),
+        new("aerodrome_label", "class", "public", NameClass.Airport),
+        new("aerodrome_label", "class", "regional", NameClass.Airport),
+        new("aerodrome_label", "class", "military", NameClass.Airport),
+        new("aerodrome_label", "class", "private", NameClass.Airport),
+        new("aerodrome_label", "class", "other", NameClass.Airport),
     ];
 
     public static ReadOnlySpan<NameRule> Rules => AllRules;
@@ -57,6 +68,15 @@ public static class OsmBaseNames
     /// end a little past the tile's edge.</summary>
     public static bool HasWholeLines(ReadOnlySpan<char> layer) => layer is "water_name";
 
+    /// <summary>What stands before a name of a class to say what it is. In
+    /// text presentation (U+FE0E), or some browsers draw a coloured emoji.</summary>
+    public static string SymbolOf(NameClass name) => name switch
+    {
+        NameClass.Marina or NameClass.Harbour => "\u2693\uFE0E ",
+        NameClass.Airport => "\u2708\uFE0E ",
+        _ => "",
+    };
+
     public static Appearance Of(NameClass name) => name switch
     {
         NameClass.Marina or NameClass.Harbour => new(15, LabelPriority.PlaceMajor, LabelLook.MapName),
@@ -69,6 +89,8 @@ public static class OsmBaseNames
         NameClass.Sea or NameClass.Bay => new(0, LabelPriority.Place, LabelLook.WaterName),
         // An archipelago has a hundred to a tile.
         NameClass.Strait => new(10, LabelPriority.Place, LabelLook.WaterName),
+        NameClass.Park => new(11, LabelPriority.Place, LabelLook.MapName, Most: 20),
+        NameClass.Airport => new(10, LabelPriority.Place, LabelLook.MapName, Most: 20),
         NameClass.Dock => new(15, LabelPriority.Place, LabelLook.MapName),
         NameClass.River => new(9, LabelPriority.Place, LabelLook.WaterName, Most: 20),
         NameClass.Village => new(11, LabelPriority.Place, LabelLook.MapName),

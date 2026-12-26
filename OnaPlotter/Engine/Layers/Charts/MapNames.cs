@@ -6,9 +6,10 @@ using OnaPlotter.Engine.Vector;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
-/// The names of the vector base map on the chart: of harbours, towns, islands,
-/// bays and rivers (<see cref="OsmBaseNames"/>), read from its tiles as those
-/// are decoded (<see cref="NameReader"/>).
+/// The names of the vector base map on a map that draws it (the chart and the
+/// History map): of harbours, airports, reserves, towns, islands, bays and
+/// rivers (<see cref="OsmBaseNames"/>), read from its tiles as those are
+/// decoded (<see cref="NameReader"/>).
 ///
 /// <para><b>Apart from the other labels.</b> The names of the map must never
 /// cost a vessel, a mark or an alarm its label. They have an atlas of their own
@@ -109,6 +110,8 @@ public sealed class MapNames : IWakeSource, IDisposable
 
     /// <summary>The names on the chart (tests).</summary>
     internal ReadOnlySpan<PlacedLabel> Placed => _placer.Placed;
+
+    internal bool IsDisposed => _disposed;
 
     /// <summary>Their batch (tests).</summary>
     internal BatchHandle Batch => _batch;

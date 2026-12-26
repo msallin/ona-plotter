@@ -70,7 +70,7 @@ public sealed class StyleMatcher
                 || rule.Layer.Length == 0 || !index.LayerNamed(tile, layer, rule.Layer)) continue;
             int key = rule.Match.AnyOf.Length == 0 ? Absent : index.KeyIndex(tile, layer, rule.Match.Key);
             if (key == Absent && rule.Match.AnyOf.Length > 0) continue;
-            _bound[_boundCount++] = new BoundRule(i, rule.Part == StylePart.Fill ? MvtGeometryType.Polygon : MvtGeometryType.LineString, key, excepts);
+            _bound[_boundCount++] = new BoundRule(i, rule.Part == StylePart.Line ? MvtGeometryType.LineString : MvtGeometryType.Polygon, key, excepts);
             foreach (var tag in rule.Match.Except) _exceptKeys[excepts++] = index.KeyIndex(tile, layer, tag.Key);
         }
         if (_boundCount == 0) return false;

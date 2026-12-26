@@ -95,16 +95,16 @@ public static class BuiltInCharts
         },
     ];
 
-    /// <summary>The vector base map: a reference map of roads, coastline and
-    /// land cover from OpenStreetMap, the only vector tiles Ona has a style
-    /// for.</summary>
+    /// <summary>The vector base map: a reference map of coastline, land, roads,
+    /// runways, nature reserves and names from OpenStreetMap, the only vector
+    /// tiles Ona has a style for.</summary>
     /// <param name="tileUrl">Its tile address; null while none is known, and
     /// the chart is then listed but not drawn.</param>
     public static SignalkChart VectorBase(string? tileUrl) => new()
     {
         Identifier = OsmVectorIdentifier,
         Name = "OpenStreetMap vector",
-        Description = "Reference map from OpenStreetMap: coastline, land, roads, names. Not a nautical chart: no depths, buoys or lights.",
+        Description = "Reference map from OpenStreetMap: coastline, land, roads, airports, nature reserves, names. Not a nautical chart: no depths, buoys or lights.",
         // Said outright, so the chart is a vector one without an address too.
         Format = "pbf",
         Url = tileUrl,

@@ -18,6 +18,7 @@
 @inject OnaPlotter.Services.State.MapChromeState MapChrome
 @inject IPageVisibility PageVisibility
 @inject OnaPlotter.Services.Map.IMapSessionHolder OpenMap
+@inject OnaPlotter.Services.Map.PageTheme PageTheme
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -874,8 +875,9 @@
 
     /// <summary>
     /// Pushes the theme and night-mode classes (and data-bs-theme) to
-    /// <c>&lt;html&gt;</c> when the palette changed, then kicks the map's
-    /// palette cache so construction-time colours (own boat and its COG
+    /// <c>&lt;html&gt;</c> when the palette changed, then announces it
+    /// (<see cref="OnaPlotter.Services.Map.PageTheme"/>), on which the page's
+    /// map reads its palette again so construction-time colours (own boat and its COG
     /// vector, current arrow, laylines, course line, active route, anchor,
     /// measure line) pick up the new --map-* tokens; AIS targets take
     /// theirs from the palette when next redrawn. The palette is
@@ -897,8 +899,13 @@
         _appliedSystemDark = systemDark;
         await themeModule.InvokeVoidQuietAsync("setTheme", theme);
         await themeModule.InvokeVoidQuietAsync("setNightMode", night);
-        try { OpenMap.Current?.Layers.Style.RefreshPalette(); }
-        catch (Exception ex) { Logger.LogHandledError("[layout] the chart did not take the theme", ex); }
+        AnnounceTheme();
+    }
+
+    private void AnnounceTheme()
+    {
+        try { PageTheme.Announce(); }
+        catch (Exception ex) { Logger.LogHandledError("[layout] a map did not take the theme", ex); }
     }
 
     // Topbar zoom and search act on the Map page's live map
@@ -1153,11 +1160,12 @@
                     themeModule = await JS.ImportModuleAsync("./js/platform/themeApply.js");
                     // The theme first, so a failing scheme observer below
                     // cannot leave the page on the boot script's classes.
-                    // No palette refresh: a Map page reads it in its init.
                     _appliedTheme = EffectiveTheme;
                     _appliedNight = Settings.NightMode;
                     await themeModule.InvokeVoidAsync("setTheme", _appliedTheme);
                     await themeModule.InvokeVoidAsync("setNightMode", _appliedNight);
+                    // A page may have its map by now.
+                    AnnounceTheme();
                 }
                 catch (JSException ex) { WarnWiringFailed("Theme", ex); }
                 if (themeModule is not null)

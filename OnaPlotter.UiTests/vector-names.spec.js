@@ -37,7 +37,12 @@ const TOWN = { layer: 'place', kind: 'town', name: 'Testhafen', at: at(0.65, 0.4
 const BAY = { layer: 'water_name', kind: 'bay', name: 'Test Bay', at: at(0.05, 0.4), to: at(0.45, 0.4) };
 const MARINA = { layer: 'poi', kind: 'marina', name: 'Marina Test', at: at(0.65, 0.6) };
 /** Where each is drawn. */
-const PLACES = { town: { ...TOWN.at, color: INK }, bay: { ...at(0.25, 0.4), color: WATER_INK }, marina: { ...MARINA.at, color: INK } };
+const PLACES = {
+    town: { ...TOWN.at, color: INK },
+    bay: { ...at(0.25, 0.4), color: WATER_INK },
+    // Its name has the anchor before it, which leaves thinner letters around the middle.
+    marina: { ...MARINA.at, color: INK, tolerance: 60 },
+};
 
 /** Which of the names are drawn, by their ink. */
 const seen = page => withoutChrome(page, async () => {

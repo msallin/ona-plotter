@@ -73,6 +73,41 @@ public class VectorBaseMapTests
         await Assert.That(settings.VectorBaseTileUrl).IsEqualTo("");
     }
 
+    [Test]
+    public async Task A_Page_That_Holds_It_Has_Its_Address_Whatever_The_Chart_Chose()
+    {
+        int requests = 0;
+        var map = ApiTestHelpers.VectorBase(new FakeSettings(), Answering(() => requests++));
+
+        var page = map.Hold();
+        await Eventually.Is(() => map.Chart.GetTileUrl() == Build2);
+        // Switched off on the chart, it is still the page's.
+        map.SetWanted(false);
+        map.Hold().Dispose();
+        await Assert.That(requests).IsEqualTo(1);
+
+        page.Dispose();
+        page.Dispose();
+        // Nobody left: the next one starts over.
+        using var again = map.Hold();
+        await Eventually.Is(() => requests == 2);
+    }
+
+    [Test]
+    public async Task A_Page_That_Leaves_Keeps_The_Chart_S_Choice()
+    {
+        int requests = 0;
+        var map = ApiTestHelpers.VectorBase(new FakeSettings(), Answering(() => requests++));
+        map.SetWanted(true);
+        await Eventually.Is(() => requests == 1);
+
+        map.Hold().Dispose();
+        map.SetWanted(true);
+
+        // Never stopped, so never started again.
+        await Assert.That(requests).IsEqualTo(1);
+    }
+
     private static HttpClient Answering(Action onRequest) => ApiTestHelpers.MockClient(_ =>
     {
         onRequest();

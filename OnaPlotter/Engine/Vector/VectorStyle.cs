@@ -9,6 +9,8 @@ public enum StylePart : byte
     Fill = 0,
     /// <summary>Lines.</summary>
     Line = 1,
+    /// <summary>The edges of polygons as lines, without their inside.</summary>
+    Border = 2,
 }
 
 /// <summary>A colour a style names; <see cref="StylePalette"/> has its
@@ -18,12 +20,12 @@ public enum StylePart : byte
 // exchanging one palette's for another's.
 public enum PaletteColor : byte
 {
-    Land, Water, Coast, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMinor, Ferry,
+    Land, Water, Coast, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMinor, Ferry, Reserve,
 }
 
 /// <summary>The value of every <see cref="PaletteColor"/>.</summary>
 public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Coast, Rgba Ice, Rgba Sand,
-    Rgba Wetland, Rgba BuiltUp, Rgba RoadMajor, Rgba RoadMinor, Rgba Ferry)
+    Rgba Wetland, Rgba BuiltUp, Rgba RoadMajor, Rgba RoadMinor, Rgba Ferry, Rgba Reserve)
 {
     public Rgba this[PaletteColor color] => color switch
     {
@@ -37,6 +39,7 @@ public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Coast, Rg
         PaletteColor.RoadMajor => RoadMajor,
         PaletteColor.RoadMinor => RoadMinor,
         PaletteColor.Ferry => Ferry,
+        PaletteColor.Reserve => Reserve,
         _ => throw new ArgumentOutOfRangeException(nameof(color), color, "not a palette colour"),
     };
 
@@ -56,7 +59,7 @@ public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Coast, Rg
     public StylePalette WithOpacity(double opacity) => new(
         Land.WithOpacity(opacity), Water.WithOpacity(opacity), Coast.WithOpacity(opacity), Ice.WithOpacity(opacity),
         Sand.WithOpacity(opacity), Wetland.WithOpacity(opacity), BuiltUp.WithOpacity(opacity),
-        RoadMajor.WithOpacity(opacity), RoadMinor.WithOpacity(opacity), Ferry.WithOpacity(opacity));
+        RoadMajor.WithOpacity(opacity), RoadMinor.WithOpacity(opacity), Ferry.WithOpacity(opacity), Reserve.WithOpacity(opacity));
 }
 
 /// <summary>A width in CSS px, linear between two data zooms and constant

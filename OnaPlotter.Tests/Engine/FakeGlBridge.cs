@@ -525,8 +525,11 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>What <see cref="IsLightTheme"/> answers.</summary>
     public bool LightTheme { get; set; }
 
+    public bool ThrowOnIsLightTheme { get; set; }
+
     public bool IsLightTheme()
     {
+        if (ThrowOnIsLightTheme) throw new InvalidOperationException("isLightTheme failed");
         Log.Add("isLightTheme");
         return LightTheme;
     }

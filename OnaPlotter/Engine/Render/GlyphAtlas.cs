@@ -303,6 +303,9 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// or left out, a rebuild.</summary>
     public long MetricsVersion { get; private set; }
 
+    /// <summary>The looks the labels are drawn in (tests).</summary>
+    internal LabelLooks Looks => _looks;
+
     /// <summary>Entries in the texture (live and stale, pills included).</summary>
     public int ResidentCount { get; private set; }
 

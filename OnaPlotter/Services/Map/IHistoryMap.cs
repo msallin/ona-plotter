@@ -40,6 +40,19 @@ public interface IHistoryMap : IDisposable
     /// page; the track and the markers keep their colours.</summary>
     void SetNightMode(bool enabled);
 
+    /// <summary>The page's theme classes changed: the map's colours are read
+    /// again.</summary>
+    void RefreshPalette();
+
+    /// <summary>Bigger names on the vector base map, as on the chart
+    /// page.</summary>
+    void SetBigType(bool enabled);
+
+    /// <summary>Draws the vector base layer from <paramref name="url"/>, or
+    /// from there on; the old address's tiles stay until the new ones cover
+    /// them. Nothing without such a layer.</summary>
+    void SetVectorTileUrl(string url);
+
     void SetView(double lat, double lon, int zoom);
 
     void SetBoatMarker(double lat, double lon, string color);

@@ -45,8 +45,11 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// which settles both. A rebuild into the other slot (base to overlay) is a
 /// removal and an add. A staged edition that stalls (past its deadline,
 /// nothing left to load; the host runs a frame for it) is cancelled with a
-/// warning and the drawn edition, and its credit, stay. An add of an id that
-/// is drawn, with no removal before it, is ignored.</item>
+/// warning and the drawn edition, and its credit, stay; it is staged again
+/// at a sign that it may load (<see cref="StalledSwapRetry"/>), its link up,
+/// at a move only after a growing wait (<see cref="StalledAddress"/>).
+/// An add of an id that is drawn, with no removal before it, is
+/// ignored.</item>
 /// <item><b>One chart in the place of another.</b> A removal that names the
 /// chart taking over (<c>coveredBy</c>) waits until that one covers the view,
 /// so a slow or dead link leaves the old chart, not a blank. Meanwhile the
@@ -74,6 +77,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private readonly MapAttribution _attribution;
     private readonly ILogger _logger;
     private readonly SlotColorFilters _filters;
+    private readonly StalledSwapRetry _retry;
     private readonly List<Chart> _charts = [];
     private readonly Dictionary<string, Chart> _byId = new(StringComparer.Ordinal);
     private (int? ZIndex, bool Overlay)[] _stack = new (int?, bool)[8];
@@ -93,6 +97,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _filters = new SlotColorFilters(host, nightWash: true);
+        _retry = new StalledSwapRetry(host);
         host.AddStage(FramePhase.Layers, this);
         host.AddWakeSource(this);
     }
@@ -201,6 +206,20 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
             Restack();
         }
         if (_swapsPending) CheckSwaps();
+        var sign = _retry.Take();
+        if (sign != RetrySign.None) RetryStalled(sign, t);
+    }
+
+    private void RetryStalled(RetrySign sign, double t)
+    {
+        bool waiting = false;
+        foreach (var chart in _charts)
+        {
+            if (chart.Stalled is not { } want || chart.Removing) continue;
+            if (!chart.Stall.MayAsk(sign, t) || _host.Tiles.IsOffline(want.Url)) waiting = true;
+            else Stage(chart, want);
+        }
+        _retry.Waiting = waiting;
     }
 
     /// <summary>The next frame, for a chart whose successor came to cover the
@@ -232,23 +251,27 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         foreach (var chart in _charts)
         {
             if (!chart.Staged) continue;
-            if (!tiles.IsSwapPending(chart.Batch))
+            var state = tiles.SettleSwap(chart.Batch);
+            if (state == SwapState.Pending)
+            {
+                pending = true;
+                continue;
+            }
+            if (state == SwapState.Done)
             {
                 chart.Staged = false;
                 chart.Drawn = chart.Descriptor;
                 continue;
             }
-            if (!tiles.IsSwapStalled(chart.Batch))
-            {
-                pending = true;
-                continue;
-            }
-            tiles.CancelReplacement(chart.Batch);
             chart.Staged = false;
-            // The drawn edition stays, and so does its credit; the same
-            // descriptor asked again stages it again.
+            // The drawn edition stays, and so does its credit.
+            chart.Stalled = chart.Descriptor;
+            _retry.Waiting = true;
+            string url = chart.Descriptor.Url;
+            bool logged = chart.Stall.Url == url;
+            chart.Stall = chart.Stall.Stalled(url, _ranAtMs);
             SetDescriptor(chart, chart.Drawn);
-            _logger.LogWarning("[chart] {Id}: the new edition's tiles did not load; the edition drawn stays", chart.Id);
+            if (!logged) _logger.LogWarning("[chart] {Id}: the new edition's tiles did not load; the edition drawn stays", chart.Id);
         }
         _swapsPending = pending;
     }
@@ -266,9 +289,14 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private void Stage(Chart chart, Descriptor want)
     {
         var had = chart.Descriptor;
-        if (had == want) return;
-        if (!had.TilesEqual(want)) StageTiles(chart, want);
-        SetDescriptor(chart, want);
+        if (had != want)
+        {
+            if (!had.TilesEqual(want)) StageTiles(chart, want);
+            SetDescriptor(chart, want);
+        }
+        // What was asked for last is what counts; only now: a call that threw
+        // leaves the stalled edition waiting.
+        chart.Stalled = null;
     }
 
     private void StageTiles(Chart chart, Descriptor want)
@@ -353,6 +381,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveWakeSource(this);
+        _retry.Dispose();
         for (int i = _charts.Count - 1; i >= 0; i--) RemoveNow(_charts[i]);
     }
 
@@ -371,6 +400,9 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         public Descriptor Descriptor { get; set; } = descriptor;
         public Descriptor Drawn { get; set; } = descriptor;
         public bool Staged { get; set; }
+        // A stalled edition, to stage again.
+        public Descriptor? Stalled { get; set; }
+        public StalledAddress Stall { get; set; }
         public BatchHandle Batch { get; set; }
         public int Z { get; set; } = ChartStack.DefaultZIndex;
         // The layer's paint order.

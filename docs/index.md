@@ -38,8 +38,10 @@ and enter your SignalK server's URL. Two requirements on the server side:
 ## Features
 
 - **Charts**: raster charts from your SignalK server, overzoomed past
-  their native max zoom; OpenStreetMap as a raster or a vector base map;
-  OpenSeaMap seamarks and rain radar.
+  their native max zoom; OpenStreetMap as a raster or a vector base map,
+  the latter down to the deepest zoom, with harbours, marinas, airports and
+  nature reserves where OpenStreetMap has them (a missing one means
+  nothing); OpenSeaMap seamarks and rain radar.
 - **Follow mode** with more chart ahead of the boat than astern, clear of
   the cards at every screen size, and back to the boat by itself after a
   pan if you want (*Settings*, *Map elements*).
@@ -73,7 +75,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Radar overlay** from Mayara with HUD controls, and its ARPA targets
   alongside AIS.
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
-  replay, passage stats, live SignalK path inventory.
+  replay on the vector base map, passage stats, live SignalK path inventory.
 - **Units**: every reading, entry and alarm text in the units of the server's
   preset (*Server*, *Settings*, *Unit Preferences* in its admin UI), your own if
   you are signed in, or in a set you pick on the device (*Settings*,
