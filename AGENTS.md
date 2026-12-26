@@ -190,6 +190,17 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
   plugin says "plugin vX.Y+ required" in a toast and on the Paths page, and
   stops. No client-side shadow implementation that drifts from the server.
 - **`sealed` by default.**
+- **No reflection and no IL emit, anywhere.** All code must be trimmable and
+  compile with native AOT. That holds for app code, tools and whatever a
+  dependency does on our behalf: don't add one that needs either. Where .NET
+  offers a source generator or a hand-written form, take it (JSON:
+  `JsonSerializerContext` and `JsonTypeInfo`; regex: `[GeneratedRegex]`). A
+  trim or AOT warning is fixed, not silenced; a suppression is only for what the
+  framework does itself, and says why it is safe. The trim and AOT analyzers
+  (`OnaPlotter.csproj`; `PublishAot` in the server) fail the build, but miss
+  `RegexOptions.Compiled` and a type of ours passed through `InvokeAsync`: pass
+  primitives, `JsonObject` or `JsonElement` there (`JsAnswer`). Blazor's own
+  reflection (interop, router, DI) stays.
 - **Persistence through `IKeyValueStore`**, settings keys declared in
   `SettingKeys` (versioning is described there). Settings are never
   migrated. No raw `localStorage` outside `keyValueStore.js` and the boot
