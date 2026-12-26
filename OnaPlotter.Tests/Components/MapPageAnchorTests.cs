@@ -282,6 +282,8 @@ public class MapPageAnchorTests
         var (page, _) = await PageAsync(new() { [Position] = () => answer.Task }, Boat, Pin, Radius("50"));
         await using var __ = page;
         var raising = await RaiseAsync(page);
+        // The wait counts from here, not from the tap.
+        await page.Until(() => page.LastCall("SetAnchorRaising") is [true]);
         // A timeout comes later than the wait for the anchor to go.
         page.Time.Advance(TimeSpan.FromSeconds(6));
         await page.ReceiveAsync(Self, Boat);
