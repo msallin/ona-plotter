@@ -3,10 +3,10 @@
 // opens from.
 // Run with: node --test OnaPlotter/wwwroot/js/hudLayout.test.js
 
-import { describe, it, afterEach } from 'node:test';
+import { describe, it, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { bottomStackOffset, sideStackOffset, anchorRightOffset, observeBottomStack, detachBottomStack, measureOverlays,
-    observeOverlays } from './hudLayout.js';
+    observeOverlays, RETRY_MS } from './hudLayout.js';
 
 describe('bottomStackOffset', () => {
     it('is zero for an empty stack', () => {
@@ -657,7 +657,8 @@ describe('observeOverlays', () => {
 
     // A 1000 x 800 chart with `cards` over it, in one stack: attached, its
     // boxes reported to `told`.
-    function attached(cards, banners = []) {
+    // `answer` is what C# makes of a report.
+    function attached(cards, banners = [], answer = () => Promise.resolve()) {
         observers = installObserverStub();
         const { container } = fakeMap(0);
         const stack = {};
@@ -667,7 +668,7 @@ describe('observeOverlays', () => {
         const told = [];
         const generation = observeBottomStack('mapDiv', doc);
         const [sizes, changes] = [observers.length, observers.mutation.length];
-        observeOverlays('mapDiv', { invokeMethodAsync: (name, boxes) => { told.push([name, ...boxes]); return Promise.reject(new Error('left')); } }, doc);
+        observeOverlays('mapDiv', { invokeMethodAsync: (name, boxes) => { told.push([name, ...boxes]); return answer(); } }, doc);
         return { container, stack, told, doc, generation, sizes: observers[sizes], changes: observers.mutation[changes] };
     }
 
@@ -715,6 +716,59 @@ describe('observeOverlays', () => {
         asked.length = 0;
         measureOverlays('mapDiv', doc);
         assert.doesNotMatch(asked[0], /chart-panel/);
+    });
+
+    // Lets the answers of C# come in.
+    const answered = () => new Promise(resolve => { setImmediate(resolve); });
+
+    it('sends a report that failed again until C# has it', async () => {
+        mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            let fails = 2;
+            const { told, sizes } = attached([card(0, 0, 10, 10)], [],
+                () => (fails-- > 0 ? Promise.reject(new Error('busy')) : Promise.resolve()));
+            const after = async (ms) => { mock.timers.tick(ms); observers.frames.flush(); await answered(); };
+            await answered();
+            await after(RETRY_MS - 1);
+            assert.equal(told.length, 1);
+            await after(1);
+            assert.equal(told.length, 2);
+            await after(RETRY_MS);
+            assert.equal(told.length, 2, 'twice as long the next time');
+            await after(RETRY_MS);
+            assert.equal(told.length, 3);
+            assert.deepEqual(told[2], told[0]);
+            // Taken: the same HUD is not sent again.
+            await after(60_000);
+            sizes.cb();
+            observers.frames.flush();
+            assert.equal(told.length, 3);
+        } finally { mock.timers.reset(); }
+    });
+
+    it('sends nothing again once a later report is out or the page has left', async () => {
+        mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            const cards = [card(0, 0, 10, 10)];
+            const answers = [Promise.reject(new Error('busy')), Promise.resolve()];
+            const { told, sizes, generation } = attached(cards, [], () => answers.shift() ?? Promise.reject(new Error('left')));
+            cards.push(card(0, 0, 20, 20));
+            sizes.cb();
+            observers.frames.flush();
+            await answered();
+            mock.timers.tick(60_000);
+            observers.frames.flush();
+            assert.equal(told.length, 2);
+
+            cards.pop();
+            sizes.cb();
+            observers.frames.flush();
+            detachBottomStack(generation);
+            await answered();
+            mock.timers.tick(60_000);
+            observers.frames.flush();
+            assert.equal(told.length, 3);
+        } finally { mock.timers.reset(); }
     });
 
     it('ends with the attachment', () => {

@@ -14,7 +14,7 @@ namespace OnaPlotter.Services.Js;
 /// The page owns it, not the map engine: the HUD is the page's own markup
 /// and stays up when the engine fails.
 /// <code>
-/// _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes);
+/// _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes, Time);
 /// _ = _hudLayout.AttachAsync("mapDiv");   // once the page has rendered
 /// var free = await _hudLayout.FreeAreaAsync();
 /// _map.Layers.View.FitBounds(south, west, north, east, free);
@@ -26,8 +26,17 @@ namespace OnaPlotter.Services.Js;
 /// its unmeasured layout (app.css's fallbacks), and a fit takes the whole
 /// chart.</param>
 /// <param name="onBoxes">Told when <see cref="Boxes"/> changed.</param>
-public sealed class HudLayout(IJSRuntime js, ILogger logger, Action onBoxes) : IAsyncDisposable
+/// <param name="time">Paces the repeats of a failed start of the
+/// reports.</param>
+public sealed class HudLayout(IJSRuntime js, ILogger logger, Action onBoxes, TimeProvider time) : IAsyncDisposable
 {
+    /// <summary>How long after the reports failed to start they are asked for
+    /// again; twice as long each time, up to <see cref="MaxRetryDelay"/>.</summary>
+    public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>The longest wait between two tries.</summary>
+    public static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
+
     /// <summary>Module path below the app base.</summary>
     public const string ModulePath = "./js/hudLayout.js";
 
@@ -38,6 +47,7 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger, Action onBoxes) : I
     private string _mapElementId = "";
     private DotNetObjectReference<HudLayout>? _self;
     private bool _disposed;
+    private readonly CancellationTokenSource _left = new();
 
     /// <summary>Where the HUD lies over the chart as last reported, laid out
     /// as <see cref="FreeArea.Find"/> takes it; empty until measured.</summary>
@@ -77,17 +87,26 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger, Action onBoxes) : I
         }
     }
 
-    // On its own: without the reports the HUD is still laid out.
+    // On its own: without the reports the HUD is still laid out. Until they
+    // start, a followed boat may lie under a card.
     private async Task ReportBoxesAsync(IJSObjectReference module)
     {
-        try
+        _self = DotNetObjectReference.Create(this);
+        for (var delay = RetryDelay; ; delay = delay * 2 < MaxRetryDelay ? delay * 2 : MaxRetryDelay)
         {
-            _self = DotNetObjectReference.Create(this);
-            await module.InvokeVoidAsync("observeOverlays", _mapElementId, _self);
-        }
-        catch (JSException ex)
-        {
-            logger.LogHandledError("[map] the HUD is not reported; a followed boat may lie under a card", ex);
+            try
+            {
+                await module.InvokeVoidAsync("observeOverlays", _mapElementId, _self);
+                return;
+            }
+            catch (JSException ex)
+            {
+                // Said once, not at every try.
+                if (delay == RetryDelay)
+                    logger.LogHandledError("[map] the HUD is not reported yet; a followed boat may lie under a card", ex);
+            }
+            try { await Task.Delay(delay, time, _left.Token); }
+            catch (OperationCanceledException) { return; }
         }
     }
 
@@ -122,6 +141,7 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger, Action onBoxes) : I
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        _left.Cancel();
         var module = _module;
         _module = null;
         await EndAsync(module, _attachment);

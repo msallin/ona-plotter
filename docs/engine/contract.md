@@ -347,7 +347,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - "The middle" is that of the part of the chart the HUD leaves free, and the
     boat keeps 48 px from its edges. The page reports the HUD's boxes whenever
     one changes (`observeOverlays` in `hudLayout.js`, then `HudLayout.Boxes`,
-    then `SetHudBoxes`); `HudBoxes` picks the largest free rectangle and stays
+    then `SetHudBoxes`; a report counts once C# took it, and one that failed is
+    sent again); `HudBoxes` picks the largest free rectangle and stays
     with one that is still free until another is 1.25 times as large, or, once
     the HUD has been still for 10 s, holds all of it. The Layers panel counts as
     HUD here, not for a fit, which comes as the panel closes. Where none
@@ -380,8 +381,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 - **Hold.** While the helm edits, measures, moves the anchor, reads a popup
   (`SetPopupOpen`, from `MapPopupLayer`) or has a menu, panel, drawer or dialog
   open, on the page or in the layout around it (`SetHelmBusy`; each has
-  `<HoldsChart />` in its markup, which counts in `ChartHold`), nothing here
-  moves the chart:
+  `<HoldsChart />` in its markup, which counts in `ChartHold` while CSS shows
+  it), nothing here moves the chart:
   the resume stands still and starts anew after it, and the follow anchor stays
   where it is, a shift under way included. Two things still do: follow keeps the
   boat on its anchor as it sails, and a boat that would be hidden (a HUD box

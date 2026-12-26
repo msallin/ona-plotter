@@ -327,6 +327,12 @@ export function detachBottomStack(generation) {
     if (generation === hud.generation) detachAll();
 }
 
+/** How long a report of the HUD that failed waits for its first repeat. */
+export const RETRY_MS = 1000;
+
+/** The longest wait between two repeats. */
+export const RETRY_MAX_MS = 30_000;
+
 /**
  * Tells `listener` where the HUD and the Layers panel lie over the chart of the
  * attachment there is (as measureOverlays, in whole px), at once and each time it changed:
@@ -337,6 +343,11 @@ export function detachBottomStack(generation) {
  * the big type). All of them wait for the next animation frame, so a burst is
  * measured once, after the layout it led to.
  *
+ * A report counts once C# has taken it. One that failed is sent again, as the
+ * HUD lies then, after RETRY_MS and twice as long each time up to
+ * RETRY_MAX_MS: the HUD may not change again for hours, and a boat would lie
+ * under a card all the while.
+ *
  * @param {string} mapElementId  the page's map element, e.g. 'mapDiv'
  * @param {{ invokeMethodAsync: Function }} listener  C# HudLayout
  * @param {Document} [doc]  the page
@@ -346,7 +357,11 @@ export function observeOverlays(mapElementId, listener, doc = globalThis.documen
     if (!container || !hud.observer) return;
     hud.endOverlays?.();
     let frame = 0;
-    let reported = [];
+    // The boxes C# has, or that are on their way to it; null when it lacks them.
+    let reported = null;
+    let retry = 0;
+    let retryMs = RETRY_MS;
+    let ended = false;
     let observed = new Set();
     const stacks = new Set();
     const schedule = () => { frame ||= requestAnimationFrame(report); };
@@ -358,10 +373,18 @@ export function observeOverlays(mapElementId, listener, doc = globalThis.documen
         const elements = overlayElements(container, doc, `${OVERLAYS}, ${LAYERS_PANEL}`);
         watch(elements);
         const boxes = boxesOver(container, elements).map(Math.round);
-        if (boxes.length === reported.length && boxes.every((v, i) => v === reported[i])) return;
+        if (reported && boxes.length === reported.length && boxes.every((v, i) => v === reported[i])) return;
         reported = boxes;
-        // The page may have left: nobody is there to tell.
-        listener.invokeMethodAsync('OnOverlays', boxes).catch(() => {});
+        listener.invokeMethodAsync('OnOverlays', boxes).then(
+            () => { retryMs = RETRY_MS; },
+            () => {
+                // A later report, or the end, makes this one moot.
+                if (reported !== boxes || ended) return;
+                reported = null;
+                clearTimeout(retry);
+                retry = setTimeout(schedule, retryMs);
+                retryMs = Math.min(2 * retryMs, RETRY_MAX_MS);
+            });
     }
     // Moves the watches to the elements there now. A watch on a stack that
     // left goes with its element.
@@ -380,6 +403,8 @@ export function observeOverlays(mapElementId, listener, doc = globalThis.documen
     sizes.observe(container);
     changes.observe(container, { childList: true, attributes: true, attributeFilter: ['style', 'class'] });
     hud.endOverlays = () => {
+        ended = true;
+        clearTimeout(retry);
         if (frame) cancelAnimationFrame(frame);
         sizes.disconnect();
         changes.disconnect();
