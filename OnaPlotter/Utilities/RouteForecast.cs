@@ -106,7 +106,8 @@ public static class RouteForecast
     /// <summary>
     /// The record nearest <paramref name="etaUtc"/>; null when the ETA
     /// lies more than <see cref="RecordSpan"/> past the last record
-    /// (beyond the forecast) or the list is empty.
+    /// (beyond the forecast) or the list is empty. Of two as near, the
+    /// earlier one. The records are in the order of their time.
     /// <code>
     /// records 12:00, 13:00; ETA 12:40 -> 13:00; ETA 13:20 -> 13:00; ETA 13:31 -> null
     /// </code>
@@ -114,18 +115,18 @@ public static class RouteForecast
     public static WeatherPoint? NearestPoint(IReadOnlyList<WeatherPoint> points, DateTime etaUtc)
     {
         if (points.Count == 0 || etaUtc > points[^1].TimeUtc + RecordSpan) return null;
-        WeatherPoint best = points[0];
-        var bestGap = (best.TimeUtc - etaUtc).Duration();
-        foreach (var p in points)
+        // The first record at or after the ETA, or the last one.
+        int from = 0, to = points.Count - 1;
+        while (from < to)
         {
-            var gap = (p.TimeUtc - etaUtc).Duration();
-            if (gap < bestGap)
-            {
-                best = p;
-                bestGap = gap;
-            }
+            int mid = (from + to) / 2;
+            if (points[mid].TimeUtc < etaUtc) from = mid + 1;
+            else to = mid;
         }
-        return best;
+        var after = points[from];
+        if (from == 0) return after;
+        var before = points[from - 1];
+        return etaUtc - before.TimeUtc <= (after.TimeUtc - etaUtc).Duration() ? before : after;
     }
 
     /// <summary>

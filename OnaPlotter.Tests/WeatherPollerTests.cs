@@ -721,6 +721,29 @@ public class WeatherPollerTests
     }
 
     [Test]
+    [Arguments("OpenWeather", null, true)] // another provider after a time without one
+    [Arguments("OpenMeteo", null, false)] // the same one is back
+    [Arguments("OpenMeteo", "http://other-boat.local:3000", true)] // of the same name on another server
+    public async Task ProviderBackAfterItWasGone_ForgetsTheForecastsOfAnotherOne(string name, string? server, bool forgets)
+    {
+        var rig = Create();
+        await rig.Tick();
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders();
+        rig.Client.Connect();
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders(name);
+        if (server is not null) rig.Server.BaseUrl = server;
+        rig.Advance(WeatherPoller.ProbeRetryUnavailable);
+        await rig.Tick();
+
+        // The forecast is not half an hour old, so the same provider's still serves.
+        await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(forgets ? 2 : 1);
+        await Assert.That(rig.Store.OwnForecast).IsNotNull();
+    }
+
+    [Test]
     public async Task WarningsTransientFailure_BacksOff_AndKeepsTheHeldList()
     {
         var rig = Create();
