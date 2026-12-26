@@ -62,5 +62,29 @@ export const chartTile = (areas) => Buffer.from(areas.flatMap(({ depth, west = 0
     ? area('LNDARE', { key: 'OBJNAM', value: text(1, 'Island') }, west, east)
     : area('DEPARE', { key: 'DRVAL1', value: double(depth) }, west, east)));
 
+// The points of one layer of a chart: its keys and values once each.
+function points(name, marks) {
+    const keys = [], values = [];
+    const index = (list, item) => {
+        const at = list.indexOf(item);
+        return at >= 0 ? at : list.push(item) - 1;
+    };
+    const features = marks.flatMap(({ at: [x, y], tags = {} }) => {
+        const geometry = [...varint(9), ...zigzag(Math.round(x * EXTENT)), ...zigzag(Math.round(y * EXTENT))];
+        const tagged = Object.entries(tags).flatMap(([key, value]) => [index(keys, key), index(values, value)]);
+        return block(2, [...block(2, tagged), ...number(3, 1), ...block(4, geometry)]);
+    });
+    return block(3, [...text(1, name), ...features, ...keys.flatMap(key => text(3, key)),
+        ...values.flatMap(value => block(4, typeof value === 'number' ? double(value) : text(1, value))),
+        ...number(5, EXTENT), ...number(15, 2)]);
+}
+
+/**
+ * A tile of an electronic chart with marks: `areas` as chartTile takes them, and
+ * `marks`, each { layer, at: [x, y] in shares of the tile, tags }.
+ */
+export const marksTile = (areas, marks) => Buffer.concat([chartTile(areas),
+    Buffer.from([...new Set(marks.map(m => m.layer))].flatMap(layer => points(layer, marks.filter(m => m.layer === layer))))]);
+
 /** Where a tile shows what, in shares of its width. */
 export const PLACES = Object.freeze({ water: 0.25, land: 0.625, wood: 0.875 });
