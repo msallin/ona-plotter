@@ -192,6 +192,30 @@ public class RenderPartsTests
     }
 
     [Test]
+    public async Task The_Chart_Symbols_Match_The_Chart_Sprites_Module()
+    {
+        // ChartBuoyCan -> SHAPE_CHART_BUOY_CAN.
+        var js = ReadJs("glChartSprites.js");
+        var shapes = Enum.GetValues<SpriteShape>().Where(s => s >= SpriteShape.ChartIslet).ToArray();
+        foreach (var shape in shapes)
+        {
+            string name = "SHAPE_" + Regex.Replace(shape.ToString(), "(?<=[a-z])(?=[A-Z])", "_").ToUpperInvariant();
+            await Assert.That(Regex.Match(js, name + @" = (\d+);").Groups[1].Value).IsEqualTo(((int)shape).ToString())
+                .Because(name);
+        }
+        // isChartSprite's range is exactly these.
+        await Assert.That(shapes.Last()).IsEqualTo(SpriteShape.ChartObstructionDanger);
+        await Assert.That(shapes.Length).IsEqualTo(SpriteShape.ChartObstructionDanger - SpriteShape.ChartIslet + 1);
+        await Assert.That(js).Contains("shape >= SHAPE_CHART_ISLET && shape <= SHAPE_CHART_OBSTRUCTION_DANGER");
+        foreach (var pattern in Enum.GetValues<SpritePattern>())
+        {
+            string name = "PATTERN_" + Regex.Replace(pattern.ToString(), "(?<=[a-z])(?=[A-Z])", "_").ToUpperInvariant();
+            await Assert.That(Regex.Match(js, name + @" = (\d+);").Groups[1].Value).IsEqualTo(((int)pattern).ToString())
+                .Because(name);
+        }
+    }
+
+    [Test]
     [Arguments(SceneSlot.BaseCharts, true)]
     [Arguments(SceneSlot.WeatherTiles, true)]
     [Arguments(SceneSlot.ChartOverlays, true)]
@@ -220,7 +244,7 @@ public class RenderPartsTests
         await Assert.That(s.U1 - s.U0).IsEqualTo(36f / 256);
         await Assert.That(atlas.SpriteRect(1).IsEmpty).IsTrue();
         await Assert.That(atlas.SpriteRect(-1).IsEmpty).IsTrue();
-        await Assert.That(bridge.AtlasSprites).IsEquivalentTo(new double[] { 0, 14, 2, Rgba.White.Packed, Rgba.Black.Packed, 0, 0 }, CollectionOrdering.Matching);
+        await Assert.That(bridge.AtlasSprites).IsEquivalentTo(new double[] { 0, 14, 2, Rgba.White.Packed, Rgba.Black.Packed, 0, 0, 0, 0, 0 }, CollectionOrdering.Matching);
         await Assert.That(atlas.Version).IsEqualTo(1L);
     }
 
@@ -238,7 +262,7 @@ public class RenderPartsTests
 
         await Assert.That(a).IsNotEqualTo(b);
         await Assert.That(bridge.AtlasSprites.Skip(SpriteSpec.Stride).ToArray()).IsEquivalentTo(
-            new double[] { 2, 28, 0, Rgba.White.Packed, Rgba.White.Packed, 0, (int)ShipCategory.Fish }, CollectionOrdering.Matching);
+            new double[] { 2, 28, 0, Rgba.White.Packed, Rgba.White.Packed, 0, (int)ShipCategory.Fish, 0, 0, 0 }, CollectionOrdering.Matching);
         await Assert.That(bridge.AtlasSprites[5]).IsEqualTo((double)SpriteVariant.Own);
     }
 

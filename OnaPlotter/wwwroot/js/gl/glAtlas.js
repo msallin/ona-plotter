@@ -11,9 +11,10 @@
 // can upload one new label into its own slot without touching the rest.
 
 import { drawAnnotationSprite, isAnnotationSprite } from './glAnnotationSprites.js';
+import { drawChartSprite, isChartSprite } from './glChartSprites.js';
 import { drawMarkSprite, isMarkSprite } from './glMarkSprites.js';
 
-export const SPRITE_STRIDE = 7;
+export const SPRITE_STRIDE = 10;
 // The layout array of buildSprites (SpriteAtlas.LayoutHeader): sheet w, h,
 // drawn w, h, then x, y, w, h per sprite.
 export const SPRITE_LAYOUT_HEADER = 4;
@@ -236,6 +237,14 @@ function drawSprite(ctx, specs, i, x, y, px, dpr) {
     }
     if (isMarkSprite(shape)) {
         drawMarkSprite(ctx, shape, specs[o + 1], specs[o + 5], dpr);
+        ctx.restore();
+        return;
+    }
+    if (isChartSprite(shape)) {
+        // A transparent colour is none.
+        const color = (word) => (word >>> 24 === 0 ? null : cssRgba(word));
+        drawChartSprite(ctx, shape, color(specs[o + 3]), color(specs[o + 7]), color(specs[o + 8]), cssRgba(specs[o + 4]),
+            specs[o + 9], dpr);
         ctx.restore();
         return;
     }

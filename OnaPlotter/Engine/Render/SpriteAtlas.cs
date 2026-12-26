@@ -112,6 +112,94 @@ public enum SpriteShape
     /// <summary>The place-search pin: a 14 px dot edged in
     /// <see cref="SpriteSpec.Stroke"/> in a light blue halo.</summary>
     SearchPin = 32,
+
+    // The symbols of an electronic chart (glChartSprites.js), one for each
+    // S57Shape in the same order. Fill, Fill2 and Fill3 are the colours of a
+    // mark's bands or a hazard's fill, a transparent one none, and Stroke is its
+    // edge. SizePx is the box, centred on the position of the mark.
+
+    /// <summary>The symbol of an islet.</summary>
+    ChartIslet = 33,
+    /// <summary>The symbol of a beacon on a stake.</summary>
+    ChartStake = 34,
+    /// <summary>The symbol of a beacon tower.</summary>
+    ChartTower = 35,
+    /// <summary>The symbol of a can buoy.</summary>
+    ChartBuoyCan = 36,
+    /// <summary>The symbol of a conical buoy.</summary>
+    ChartBuoyCone = 37,
+    /// <summary>The symbol of a spherical buoy.</summary>
+    ChartBuoySphere = 38,
+    /// <summary>The symbol of a pillar buoy.</summary>
+    ChartBuoyPillar = 39,
+    /// <summary>The symbol of a spar buoy.</summary>
+    ChartBuoySpar = 40,
+    /// <summary>The symbol of a barrel buoy.</summary>
+    ChartBuoyBarrel = 41,
+    /// <summary>The symbol of a super-buoy.</summary>
+    ChartBuoySuper = 42,
+    /// <summary>The symbol of a buoy of another shape.</summary>
+    ChartBuoy = 43,
+    /// <summary>The symbol of a triangle pointing up.</summary>
+    ChartTopTriangleUp = 44,
+    /// <summary>The symbol of a triangle pointing down.</summary>
+    ChartTopTriangleDown = 45,
+    /// <summary>The symbol of a sphere.</summary>
+    ChartTopSphere = 46,
+    /// <summary>The symbol of two spheres.</summary>
+    ChartTopTwoSpheres = 47,
+    /// <summary>The symbol of a can.</summary>
+    ChartTopCan = 48,
+    /// <summary>The symbol of an X.</summary>
+    ChartTopX = 49,
+    /// <summary>The symbol of an upright cross.</summary>
+    ChartTopCross = 50,
+    /// <summary>The symbol of two cones point to point.</summary>
+    ChartTopConesPoint = 51,
+    /// <summary>The symbol of two cones base to base.</summary>
+    ChartTopConesBase = 52,
+    /// <summary>The symbol of a diamond.</summary>
+    ChartTopDiamond = 53,
+    /// <summary>The symbol of a square.</summary>
+    ChartTopSquare = 54,
+    /// <summary>The symbol of two cones pointing up.</summary>
+    ChartTopConesUp = 55,
+    /// <summary>The symbol of two cones pointing down.</summary>
+    ChartTopConesDown = 56,
+    /// <summary>The symbol of a board.</summary>
+    ChartTopBoard = 57,
+    /// <summary>The symbol of the flare of a white or yellow light.</summary>
+    ChartFlareWhite = 58,
+    /// <summary>The symbol of the flare of a red light.</summary>
+    ChartFlareRed = 59,
+    /// <summary>The symbol of the flare of a green light.</summary>
+    ChartFlareGreen = 60,
+    /// <summary>The symbol of the flare of a light of another colour.</summary>
+    ChartFlareOther = 61,
+    /// <summary>The symbol of a wreck that is deep or called not dangerous.</summary>
+    ChartWreckDeep = 62,
+    /// <summary>The symbol of a deep rock.</summary>
+    ChartRockDeep = 63,
+    /// <summary>The symbol of a deep obstruction.</summary>
+    ChartObstructionDeep = 64,
+    /// <summary>The symbol of a wreck that shows.</summary>
+    ChartWreckShowing = 65,
+    /// <summary>The symbol of a rock awash.</summary>
+    ChartRockAwash = 66,
+    /// <summary>The symbol of a rock that covers and uncovers.</summary>
+    ChartRockCovers = 67,
+    /// <summary>The symbol of a rock that is dry.</summary>
+    ChartRockDry = 68,
+    /// <summary>The symbol of an obstruction that covers and uncovers.</summary>
+    ChartObstructionCovers = 69,
+    /// <summary>The symbol of an obstruction that is dry.</summary>
+    ChartObstructionDry = 70,
+    /// <summary>The symbol of a dangerous wreck.</summary>
+    ChartWreckDanger = 71,
+    /// <summary>The symbol of a dangerous rock.</summary>
+    ChartRockDanger = 72,
+    /// <summary>The symbol of a dangerous obstruction.</summary>
+    ChartObstructionDanger = 73,
 }
 
 /// <summary>The looks a shape comes in: <see cref="SpriteShape.Chevron"/>'s
@@ -144,13 +232,34 @@ public enum ShipCategory
     Service = 4,
 }
 
+/// <summary>How the colours of a chart symbol lie in it.</summary>
+public enum SpritePattern
+{
+    /// <summary>Bands on top of each other, the first colour uppermost; with one
+    /// colour, that colour.</summary>
+    Horizontal = 0,
+    /// <summary>Upright stripes.</summary>
+    Vertical = 1,
+    /// <summary>Two halves split by a diagonal.</summary>
+    Diagonal = 2,
+    /// <summary>Two by two squares of the first two colours.</summary>
+    Squares = 3,
+    /// <summary>The second colour inside a border of the first.</summary>
+    Border = 4,
+    /// <summary>Squares of the second and third colour inside a border of the
+    /// first.</summary>
+    BorderedSquares = 5,
+}
+
 /// <summary>One sprite to rasterise. Colours are straight alpha.</summary>
 public readonly record struct SpriteSpec(SpriteShape Shape, double SizePx, double StrokePx, Rgba Fill, Rgba Stroke,
-    SpriteVariant Variant = SpriteVariant.Target, ShipCategory Category = ShipCategory.None)
+    SpriteVariant Variant = SpriteVariant.Target, ShipCategory Category = ShipCategory.None,
+    Rgba Fill2 = default, Rgba Fill3 = default, SpritePattern Pattern = default)
 {
     /// <summary>Doubles per sprite in the <c>buildSprites</c> spec array:
-    /// shape, size, stroke, fill word, stroke word, variant, category.</summary>
-    public const int Stride = 7;
+    /// shape, size, stroke, fill word, stroke word, variant, category, the
+    /// second and third fill words and the pattern.</summary>
+    public const int Stride = 10;
 }
 
 /// <summary>
@@ -389,6 +498,9 @@ public sealed class SpriteAtlas
             d[4] = s.Stroke.Packed;
             d[5] = (int)s.Variant;
             d[6] = (int)s.Category;
+            d[7] = s.Fill2.Packed;
+            d[8] = s.Fill3.Packed;
+            d[9] = (int)s.Pattern;
             _sizes[2 * count] = _sizes[2 * count + 1] = SizePx(s, devicePixelRatio);
             _sent[count++] = i;
         }

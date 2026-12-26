@@ -70,7 +70,7 @@ test('cssRgba reads Rgba.Packed: little-endian R, G, B, A', () => {
 
 test('sprites are drawn into their squares at the ratio, into a canvas of the drawn size', () => {
     const f = fakeCanvasFactory();
-    const specs = Float64Array.of(SHAPE_CIRCLE, 14, 2, 0xff0000ff | 0, 0xff00ff00 | 0, 0, 0, SHAPE_CIRCLE, 20, 1.5, -1, -1, 0, 0);
+    const specs = Float64Array.of(SHAPE_CIRCLE, 14, 2, 0xff0000ff | 0, 0xff00ff00 | 0, 0, 0, 0, 0, 0, SHAPE_CIRCLE, 20, 1.5, -1, -1, 0, 0, 0, 0, 0);
 
     const canvas = rasterizeSprites(f.create, 90, 50, 2, specs, Float64Array.of(1, 1, 36, 36, 38, 1, 48, 48));
 
@@ -80,7 +80,7 @@ test('sprites are drawn into their squares at the ratio, into a canvas of the dr
     assert.deepEqual(ops.filter((o) => o[0] === 'translate'), [['translate', 19, 19], ['translate', 62, 25]]);
     assert.ok(ops.some((o) => o[0] === 'arc' && o[3] === 14));
     assert.equal(ops.filter((o) => o[0] === 'fillText').length, 0, 'no text in the sprite atlas');
-    assert.equal(SPRITE_STRIDE, 7);
+    assert.equal(SPRITE_STRIDE, 10);
 });
 
 test('a sprite with an empty rect is not drawn', () => {
@@ -92,7 +92,7 @@ test('a sprite with an empty rect is not drawn', () => {
 });
 
 const circles = (count, sizePx) =>
-    Float64Array.from({ length: count * SPRITE_STRIDE }, (_, k) => [SHAPE_CIRCLE, sizePx, 0, -1, -1, 0, 0][k % SPRITE_STRIDE]);
+    Float64Array.from({ length: count * SPRITE_STRIDE }, (_, k) => [SHAPE_CIRCLE, sizePx, 0, -1, -1, 0, 0, 0, 0, 0][k % SPRITE_STRIDE]);
 
 test('added sprites are each drawn into the slot canvas, padding included, and uploaded at their rect', () => {
     const f = fakeCanvasFactory();
@@ -109,8 +109,8 @@ test('added sprites are each drawn into the slot canvas, padding included, and u
 test('a chevron is the vessel polygon, outlined by variant, with its ship glyph', () => {
     const f = fakeCanvasFactory();
     const specs = Float64Array.of(
-        SHAPE_CHEVRON, 28, 0, -1, -1, VARIANT_OWN, CATEGORY_SAIL,
-        SHAPE_CHEVRON, 28, 0, -1, -1, 0, CATEGORY_COMMERCIAL);
+        SHAPE_CHEVRON, 28, 0, -1, -1, VARIANT_OWN, CATEGORY_SAIL, 0, 0, 0,
+        SHAPE_CHEVRON, 28, 0, -1, -1, 0, CATEGORY_COMMERCIAL, 0, 0, 0);
 
     raster(f, 2, specs, 60, 60);
 
@@ -130,7 +130,7 @@ test('a chevron is the vessel polygon, outlined by variant, with its ship glyph'
 test('a radar target is an open triangle over a halo, with a centre dot, in the tone', () => {
     const f = fakeCanvasFactory();
     const tone = (0xb0 | (0x8d << 8) | (0x5a << 16) | (255 << 24)) | 0;
-    const specs = Float64Array.of(SHAPE_RADAR_TARGET, 26, 0, tone, 0, 0, 0);
+    const specs = Float64Array.of(SHAPE_RADAR_TARGET, 26, 0, tone, 0, 0, 0, 0, 0, 0);
 
     raster(f, 1, specs, 28);
 
@@ -149,10 +149,10 @@ test('a radar target is an open triangle over a halo, with a centre dot, in the 
 test('a beacon is the red bullseye with its glow, and reads its category', () => {
     const f = fakeCanvasFactory();
     const specs = Float64Array.of(
-        SHAPE_SART_BEACON, 44, 0, 0, 0, 0, 0,
-        SHAPE_MOB_BEACON, 44, 0, 0, 0, 0, 0,
-        SHAPE_EPIRB_BEACON, 44, 0, 0, 0, 0, 0,
-        SHAPE_BEACON, 44, 0, 0, 0, 0, 0);
+        SHAPE_SART_BEACON, 44, 0, 0, 0, 0, 0, 0, 0, 0,
+        SHAPE_MOB_BEACON, 44, 0, 0, 0, 0, 0, 0, 0, 0,
+        SHAPE_EPIRB_BEACON, 44, 0, 0, 0, 0, 0, 0, 0, 0,
+        SHAPE_BEACON, 44, 0, 0, 0, 0, 0, 0, 0, 0);
 
     raster(f, 2, specs, 124, 124, 124, 124);
 
@@ -169,7 +169,7 @@ test('a beacon is the red bullseye with its glow, and reads its category', () =>
 test('a cross is the bold severity "×" under its two dark shadows', () => {
     const f = fakeCanvasFactory();
     const red = (0xef | (0x44 << 8) | (0x44 << 16) | (255 << 24)) | 0;
-    raster(f, 1, Float64Array.of(SHAPE_CROSS, 18, 0, red, 0, 0, 0), 28);
+    raster(f, 1, Float64Array.of(SHAPE_CROSS, 18, 0, red, 0, 0, 0, 0, 0, 0), 28);
 
     const ops = f.canvases.at(-1).ctx.ops;
     assert.deepEqual(ops.filter((o) => o[0] === 'fillText').map((o) => o[1]), ['\u00d7', '\u00d7']);
@@ -182,7 +182,7 @@ test('a cross is the bold severity "×" under its two dark shadows', () => {
 test('the own boat without a heading is a ring: halo, white, the fill, then the outlined dot', () => {
     const f = fakeCanvasFactory();
     const pink = (0xec | (0x48 << 8) | (0x99 << 16) | (255 << 24)) | 0;
-    raster(f, 2, Float64Array.of(SHAPE_OWN_RING, 30, 0, pink, -1, 0, 0), 64);
+    raster(f, 2, Float64Array.of(SHAPE_OWN_RING, 30, 0, pink, -1, 0, 0, 0, 0, 0), 64);
 
     const ops = f.canvases.at(-1).ctx.ops;
     // r = h - 6 = 9 for the three rings, 2.2 for the dot.
