@@ -177,6 +177,7 @@
                     </tr>
                 }
             </ResourceTable>
+            <TemporaryRoutes Routes="temporaryRoutes" OnKeep="KeepRoute" OnDelete="(r) => DeleteRoute(r.Id, r.Name)" />
         }
         else if (activeTab == "waypoints")
         {
@@ -386,7 +387,9 @@
     private static readonly string[] NoteColumns     = ["Title", "Position", "Description"];
     private static readonly string[] RegionColumns   = ["Name", "Vertices", "Description"];
 
+    // Without the temporary ones, which are listed apart.
     private List<SignalkRoute> routes = [];
+    private List<SignalkRoute> temporaryRoutes = [];
     private List<SignalkWaypoint> waypoints = [];
     private List<SignalkNote> notes = [];
     private List<SignalkRegion> regions = [];
@@ -480,7 +483,8 @@
     {
         // List<>(IEnumerable) copies each entry into a fresh list so
         // the page can mutate (sort, group) without aliasing the store.
-        routes    = new List<SignalkRoute>(ResourceStore.Routes);
+        routes    = [.. ResourceStore.Routes.Where(r => !r.IsTemporary)];
+        temporaryRoutes = [.. ResourceStore.Routes.Where(r => r.IsTemporary)];
         waypoints = new List<SignalkWaypoint>(ResourceStore.Waypoints);
         notes     = new List<SignalkNote>(ResourceStore.Notes);
         regions   = new List<SignalkRegion>(ResourceStore.Regions);
@@ -524,6 +528,10 @@
         string name = NameOrId(label, id);
         if (await Confirm($"Delete {kind} '{name}'?")) await Toasts.DeleteAsync(kind, name, () => delete(id));
     }
+
+    private Task KeepRoute(SignalkRoute route) =>
+        Toasts.CommandAsync("Keep route", () => ResourceStore.UpdateRouteAsync(route.Id, RouteChanges.Keep),
+            success: $"Kept route '{NameOrId(route.Name, route.Id)}'");
 
     private Task DeleteRoute(string id, string? name) =>
         DeleteAsync("route", id, name, ResourceStore.DeleteRouteAsync);

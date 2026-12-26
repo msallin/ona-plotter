@@ -43,6 +43,8 @@ internal sealed class FakeRouteApi : IRouteApi
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
         Task.FromResult(CreateHook?.Invoke(id, name)
             ?? ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
+    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, JsonObject body, CancellationToken ct = default) =>
+        throw new NotSupportedException();
     public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
         Task.FromResult(Routes.Find(r => r.Id == id) is { } route
             ? ApiResult<SignalkRoute>.Ok(route)
@@ -161,6 +163,8 @@ internal sealed class ThrowingRouteApi : IRouteApi
     public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
         Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
+    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, JsonObject body, CancellationToken ct = default) =>
+        throw new NotSupportedException();
     public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
         Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
 

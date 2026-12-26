@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
+using OnaPlotter.Utilities;
 
 /// <summary>HTTP client for the SignalK v2 Course API
 /// (<c>/signalk/v2/api/vessels/self/navigation/course/...</c>). Owns the
@@ -75,6 +76,11 @@ public sealed class CourseApi : ICourseApi
         return ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseActiveRoutePath), body, ct);
     }
 
+    public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) =>
+        // The server keeps the arrival circle that the body does not name.
+        ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseActiveRoutePath),
+            new { href = $"/resources/routes/{Uri.EscapeDataString(routeId)}", pointIndex, reverse = false }, ct);
+
     public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
     {
         // SignalK v2 Course API: PUT /activeRoute/pointIndex with body
@@ -90,7 +96,13 @@ public sealed class CourseApi : ICourseApi
 
     public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) =>
         ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger,
-            static course => new ServerCourse(ParseActiveRoute(course), ServerAutoAdvance.Read(course)), ct);
+            static course => new ServerCourse(ParseActiveRoute(course), ServerAutoAdvance.Read(course),
+                ParsePoint(course, "nextPoint"), ParsePoint(course, "previousPoint")), ct);
+
+    // {"nextPoint":{"type":"RoutePoint","position":{"latitude":54.6,"longitude":11.3}}} -> (54.6, 11.3)
+    private static (double Latitude, double Longitude)? ParsePoint(JsonElement course, string name) =>
+        course.ValueKind == JsonValueKind.Object && course.TryGetProperty(name, out var point)
+            && point.TryGetLatLon(out double lat, out double lon) ? (lat, lon) : null;
 
     /// <summary>What the helm reads when the server refuses the setting for
     /// lack of write access (HTTP 401 / 403: not logged in, or a read-only

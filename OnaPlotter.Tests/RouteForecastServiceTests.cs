@@ -34,6 +34,7 @@ public class RouteForecastServiceTests
         IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
             Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = "new-1", Name = name }));
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
+        public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, System.Text.Json.Nodes.JsonObject body, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
 

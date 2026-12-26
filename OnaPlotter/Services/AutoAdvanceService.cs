@@ -140,6 +140,10 @@ public sealed class AutoAdvanceService : IDisposable
     /// helm.</summary>
     private RouteLeg _lastLeg;
 
+    /// <summary>The last leg of a route the data held in full, and its
+    /// waypoint, see <see cref="FollowRouteSwitch"/>.</summary>
+    private (RouteLeg Leg, (double? Lat, double? Lon) End) _heldLeg;
+
     /// <summary>Since when the flags are true for a leg that no arrival is
     /// known of; null once they are reset or the helm was told.</summary>
     private DateTimeOffset? _movedOnAt;
@@ -190,6 +194,7 @@ public sealed class AutoAdvanceService : IDisposable
     {
         try
         {
+            FollowRouteSwitch();
             FollowLeg();
             var advance = DetectArrival();
             ClearPassedWaypoints();
@@ -323,6 +328,27 @@ public sealed class AutoAdvanceService : IDisposable
             }
         }
         OnOffersChanged?.Invoke();
+    }
+
+    /// <summary>A route replaced by another on the way to the same waypoint is
+    /// the same leg, as when the route is ended early
+    /// (<see cref="Routes.RouteEndFlow"/>), here or on another plotter: an
+    /// arrival at its end that was told is not told again, and one that is
+    /// still to be acted on counts for the route followed now.</summary>
+    private void FollowRouteSwitch()
+    {
+        var data = _signalk.Data;
+        var leg = RouteLeg.Of(data);
+        if (leg is not { RouteId.Length: > 0, Index: not null }) return;
+        var (was, end) = _heldLeg;
+        _heldLeg = (leg, (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
+        if (was.Index is null || leg.RouteId == was.RouteId || !NavigationData.IsSameWaypoint(end, _heldLeg.End)) return;
+        foreach (var (path, raisedOn) in _raisedOn)
+            if (raisedOn == was) _raisedOn[path] = leg;
+        if (_arrival is { } arrival && arrival.Leg == was) _arrival = arrival with { Leg = leg };
+        if (_lastLeg != was) return;
+        _lastLeg = leg;
+        _movedOnAt = null;
     }
 
     /// <summary>False also after the clock was set back, so that no wait
@@ -471,6 +497,14 @@ public sealed class AutoAdvanceService : IDisposable
         bool serverLeftIt = r.Success && (r.Value?.Route is not { } at || RouteLeg.Of(at) != arrival.Leg);
         if (serverLeftIt || RouteLeg.Of(_signalk.Data) != arrival.Leg)
         {
+            // Another route to the same waypoint, which the data may not tell
+            // yet: the arrival is still to be acted on, there.
+            if (_lastLeg != arrival.Leg || r.Value is { Route: { } switched, NextPoint: { } to }
+                && RouteLeg.Of(switched).RouteId != arrival.Leg.RouteId && NavigationData.IsSameWaypoint(_heldLeg.End, to))
+            {
+                _arrival ??= arrival with { Leg = _lastLeg, Doubtful = true };
+                return false;
+            }
             // Mostly another plotter was quicker and the server resets its
             // flags in a moment. If it does not, the boat is at the end of
             // the new leg, and the helm hears of it.

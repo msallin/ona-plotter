@@ -122,12 +122,14 @@ internal static class ResourceContentEquality
             && a.IsMobActive == b.IsMobActive
             && a.MobAlarmId == b.MobAlarmId
             && a.CreatedAt == b.CreatedAt
-            && CoordinatesMetaEquals(a.CoordinatesMeta, b.CoordinatesMeta);
+            && OptionalJsonEquals(a.CoordinatesMeta, b.CoordinatesMeta)
+            && OptionalJsonEquals(a.OnaPlotter, b.OnaPlotter);
     }
 
-    // Route point names / descriptions: another client may change only
-    // these (same geometry), and the tooltips must follow.
-    private static bool CoordinatesMetaEquals(JsonElement? a, JsonElement? b)
+    // Route point names / descriptions, or the mark of a temporary route:
+    // another client may change only these (same geometry), and the tooltips
+    // and lists must follow.
+    private static bool OptionalJsonEquals(JsonElement? a, JsonElement? b)
     {
         if (a is null && b is null) return true;
         if (a is null || b is null) return false;

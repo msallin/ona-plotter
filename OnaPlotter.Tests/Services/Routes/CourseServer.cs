@@ -41,6 +41,9 @@ internal sealed class CourseServer : HttpMessageHandler
     /// gives is given instead of carrying it out.</summary>
     public Func<string, HttpResponseMessage?>? Before { get; set; }
 
+    /// <summary>What a request waits for before it is carried out.</summary>
+    public Func<string, Task>? Hold { get; set; }
+
     /// <summary>Requests that start with one of these are carried out, but
     /// their answer is lost.</summary>
     public HashSet<string> Unanswered { get; } = [];
@@ -53,6 +56,30 @@ internal sealed class CourseServer : HttpMessageHandler
     public (double Lat, double Lon)? Next { get; private set; }
     public (double Lat, double Lon)? Previous { get; private set; }
     public (double Lat, double Lon) Boat { get; set; }
+    public double ArrivalCircle { get; set; }
+
+    /// <summary>The course: the route, the next waypoint's index, where it is
+    /// and where the leg to it starts.</summary>
+    public (string? Id, int Index, (double, double)? Next, (double, double)? Previous) State =>
+        (ActiveId, Index, Next, Previous);
+
+    /// <summary>What another client makes of a route, null for its
+    /// removal.</summary>
+    public void Change(string id, JsonNode? route)
+    {
+        if (route is null) Routes.Remove(id);
+        else Routes[id] = route;
+        TellOf(id);
+        // The server reads the active route again.
+        if (id == ActiveId && Points(id, Reverse) is { } points) Go(Index, points, keepsStart: true);
+    }
+
+    private void TellOf(string id)
+    {
+        foreach (var plotter in _plotters)
+            if (plotter.IsConnected)
+                plotter.RaiseResourceDelta("routes", id, Routes.TryGetValue(id, out var kept) ? kept.ToJsonString() : "null");
+    }
 
     /// <summary>A plotter that hears of every change from now on.</summary>
     public FakeSignalkClient Join()
@@ -84,7 +111,7 @@ internal sealed class CourseServer : HttpMessageHandler
                 ["properties"] = properties,
             },
         };
-        foreach (var plotter in _plotters) plotter.RaiseResourceDelta("routes", id, Routes[id].ToJsonString());
+        TellOf(id);
     }
 
     /// <summary>Follows a route, as any client may.</summary>
@@ -117,11 +144,11 @@ internal sealed class CourseServer : HttpMessageHandler
         TellAll();
     }
 
-    private bool Go(int to, (double Lat, double Lon)[] points)
+    private bool Go(int to, (double Lat, double Lon)[] points, bool keepsStart = false)
     {
         Index = Math.Clamp(to, 0, points.Length - 1);
         Next = points[Index];
-        Previous = Index == 0 ? Boat : points[Index - 1];
+        if (!keepsStart) Previous = Index == 0 ? Boat : points[Index - 1];
         TellAll();
         return true;
     }
@@ -149,6 +176,7 @@ internal sealed class CourseServer : HttpMessageHandler
             : path == CoursePath + "/activeRoute/pointIndex" ? $"PUT pointIndex {body!["value"]}"
             : path == CoursePath + "/restart" ? "PUT restart"
             : throw new NotSupportedException(path);
+        if (Hold is { } hold) await hold(name);
         if (Before?.Invoke(name) is { } instead) return instead;
         if (request.Method != HttpMethod.Get) Changes.Add(name);
 
@@ -157,9 +185,7 @@ internal sealed class CourseServer : HttpMessageHandler
         {
             answer = await _routes.AnswerAsync(request, ct);
             string id = request.RequestUri.Segments[^1];
-            if (request.Method != HttpMethod.Get && answer.IsSuccessStatusCode)
-                foreach (var plotter in _plotters)
-                    plotter.RaiseResourceDelta("routes", id, Routes.TryGetValue(id, out var kept) ? kept.ToJsonString() : "null");
+            if (request.Method != HttpMethod.Get && answer.IsSuccessStatusCode) TellOf(id);
         }
         else if (request.Method == HttpMethod.Get)
         {
@@ -167,6 +193,7 @@ internal sealed class CourseServer : HttpMessageHandler
         }
         else
         {
+            if ((double?)body?["arrivalCircle"] is { } circle) ArrivalCircle = circle;
             bool done = name switch
             {
                 "DELETE course" => Clear(),

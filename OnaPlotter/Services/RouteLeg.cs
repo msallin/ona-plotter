@@ -31,6 +31,10 @@ public static class RouteLegMoves
     /// helm saw.</summary>
     internal const string LegUnknown = "the server does not tell which waypoint is next";
 
+    /// <summary>Why a move onto the place where the leg began is refused
+    /// (<see cref="TemporaryRoute.IsLegStart"/>).</summary>
+    internal const string LegStart = "the leg began there, it is not a waypoint of the route";
+
     /// <summary>
     /// Makes waypoint <paramref name="to"/> the next one, if the server is
     /// on the leg the helm saw. The held course can be old (a resume, a

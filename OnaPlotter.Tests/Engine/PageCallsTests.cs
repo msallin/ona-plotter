@@ -63,6 +63,7 @@ public class PageCallsTests
         public Task ActivateRouteById(string id) => Task.CompletedTask;
         public Task StartRouteAt(string id, int pointIndex) => Task.CompletedTask;
         public int? NearestRouteWaypoint(string id) => null;
+        public bool IsTemporaryRoute(string id) => false;
         public void ShowRoutePoints(string id) { }
         public PointProgress ProgressTo(string routeId, int pointIndex) => default;
         public Task DeleteRouteById(string id) => Task.CompletedTask;

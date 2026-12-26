@@ -106,6 +106,7 @@ public class ActiveRouteControllerTests
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
             Task.FromResult(ApiResult.Ok);
 
+        public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, System.Text.Json.Nodes.JsonObject body, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
 

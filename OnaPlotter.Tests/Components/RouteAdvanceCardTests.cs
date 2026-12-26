@@ -32,6 +32,7 @@ public class RouteAdvanceCardTests
         public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => throw new NotSupportedException();

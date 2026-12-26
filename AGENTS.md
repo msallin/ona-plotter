@@ -427,6 +427,37 @@ finds it in the step to the next leg. Each course path is a message of its own a
 none names its waypoint: nothing may count on index, next point and distance being
 of one leg. Which belongs to which is written down there.
 
+**A route ends early through a copy.** The server follows a route to its last
+point, for the autopilot and every plotter, so `RouteEndFlow` stores a temporary
+copy that ends there and has the server follow that. The stored route is never
+written.
+
+- The boat keeps its next waypoint, and its line on every leg but the first, which
+  the server starts at the boat again. One request touches the course, the last
+  one; whatever fails before it leaves the route followed as it was.
+- A copy belongs to exactly the leg the server was on when it was made. Ask again
+  right before that request, and unless the answer is the same follow nothing: on
+  another leg the start of the old one may lie ahead of the boat.
+- Every waypoint keeps its number and its name. Where the leg began at the boat,
+  its start takes the place of the waypoint just passed. That point has a mark of
+  its own, and no move of the helm's makes it the next one.
+- On the first leg a boat past WP 1 is refused, by its position too: not every
+  server has the plugin that tells `perpendicularPassed`.
+- The switch is no new leg: an arrival at the same waypoint is told once, and moves
+  on the route followed by then (`AutoAdvanceService`).
+- The copy has this app's mark (`TemporaryRoute`), never Freeboard's `temporary`:
+  Freeboard keeps only the newest route with that, and would delete its user's.
+  For the same reason a route edited or renamed in Ona loses both marks.
+- `TemporaryRouteSweeper` deletes only a copy that nobody has followed for ten
+  minutes in a row, and that still is what this app wrote. One that was renamed or
+  edited, in any app, is an ordinary route.
+- Known gaps, as the Course API has no conditional write: a move made by hand on
+  another plotter between the last question and the request is lost, and a course
+  stopped there comes back as the copy. A helm who goes back two waypoints or more on
+  a copy comes by the place where the leg began on the way forward. A copy
+  started again in the moment it is deleted is followed to its next waypoint and
+  no further.
+
 **Radar needs Radar API 3.4.0+.**
 
 - `RadarOverlayManager` decides, the engine draws. Status and range come from the

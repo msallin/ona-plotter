@@ -403,6 +403,9 @@ public class MapPopupHostTests
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, true));
 
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active");
+        rig.Page.TemporaryRoutes.Add("r1");
+        rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, true));
+        await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active · temporary");
         await Assert.That(rig.Cut.FindAll(".route-activate-btn")).IsEmpty();
         rig.Cut.Find(".route-delete-btn").Click();
         rig.Cut.Find(".route-delete-btn").Click();

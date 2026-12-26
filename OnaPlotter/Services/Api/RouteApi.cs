@@ -57,6 +57,9 @@ public sealed class RouteApi : IRouteApi
             : CopyBody(copyOf, name, coordsLatLon, pointMeta), ct);
     }
 
+    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, JsonObject body, CancellationToken ct = default) =>
+        PutAsync(id, body, ct);
+
     public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(
         SignalkRoute stored, RouteChanges changes, CancellationToken ct = default)
     {
@@ -135,6 +138,8 @@ public sealed class RouteApi : IRouteApi
         // the wrong place.
         if (startMoved) body.Remove("start");
         if (endMoved) body.Remove("end");
+        // What the helm has worked on, or copied, is an ordinary route.
+        TemporaryRoute.Remove(body);
         return body;
     }
 

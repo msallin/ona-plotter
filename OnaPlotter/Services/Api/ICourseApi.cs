@@ -13,7 +13,11 @@ public sealed record ActiveRoutePoint(string Href, int? PointIndex, bool Reverse
 /// <summary>The server's course, as far as this app asks for it.</summary>
 /// <param name="Route">Null when no route is active.</param>
 /// <param name="AutoAdvance">Null when the answer is no course at all.</param>
-public sealed record ServerCourse(ActiveRoutePoint? Route, ServerAutoAdvance? AutoAdvance);
+/// <param name="NextPoint">Where the boat heads for; null without a
+/// course.</param>
+/// <param name="PreviousPoint">Where the current leg starts.</param>
+public sealed record ServerCourse(ActiveRoutePoint? Route, ServerAutoAdvance? AutoAdvance,
+    (double Latitude, double Longitude)? NextPoint = null, (double Latitude, double Longitude)? PreviousPoint = null);
 
 /// <summary>
 /// Controls the active navigation course: set destination to a waypoint,
@@ -39,6 +43,12 @@ public interface ICourseApi
     /// so every client can start the same route.</summary>
     Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0,
         bool reverse = false, CancellationToken ct = default);
+
+    /// <summary>Follows route <paramref name="routeId"/> forwards to its
+    /// waypoint <paramref name="pointIndex"/> instead of the active one, with
+    /// everything else of the course as it is: the arrival circle can be another
+    /// plotter's.</summary>
+    Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default);
 
     /// <summary>Jumps the active route to an absolute leg index. A move
     /// the helm asks for goes through

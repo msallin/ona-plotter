@@ -69,6 +69,40 @@ public class ResourcesPageTests
     }
 
     [Test]
+    public async Task TemporaryRoutes_AreListedApart_AndKeptOrDeleted_ButNotWhileOneIsFollowed()
+    {
+        var server = new FakeResourceServer("routes");
+        foreach (var id in new[] { "saved", "copy", "other" })
+        {
+            var route = JsonNode.Parse($$$"""
+                {"name":"{{{id}}}","feature":{"type":"Feature","properties":{},
+                 "geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]} } }
+                """)!.AsObject();
+            if (id != "saved") TemporaryRoute.Set(route, "Day sail");
+            server.Server[id] = route;
+        }
+        var routes = new RouteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", routes);
+        f.Client.Data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/copy");
+        var cut = await f.RenderAsync();
+        await Assert.That(cut.Find(".resources-tab-count").TextContent).IsEqualTo("1");
+        await Assert.That(cut.Find(".temporary-routes summary").TextContent).IsEqualTo("Temporary routes (2)");
+
+        await ClickInAsync("copy", "Delete");
+        await Assert.That(f.Toasts.Active.Single().Message).StartsWith("This route is being followed");
+        await ClickInAsync("other", "Delete");
+        await ClickInAsync("copy", "Keep");
+
+        await Assert.That(server.Server.Keys).IsEquivalentTo(["saved", "copy"]);
+        f.Time.Advance(TimeSpan.FromSeconds(1));
+        cut.WaitForState(() => cut.FindAll(".temporary-routes").Count == 0);
+        await Assert.That(cut.Find(".resources-tab-count").TextContent).IsEqualTo("2");
+
+        Task ClickInAsync(string route, string button) => cut.InvokeAsync(() => cut.FindAll(".temporary-routes tbody tr")
+            .Single(r => r.TextContent.Contains(route)).QuerySelectorAll("button").Single(b => b.TextContent == button).ClickAsync(new()));
+    }
+
+    [Test]
     public async Task TheFilter_ShowsTheMatchingRows()
     {
         var waypoints = new FakeWaypointApi();
@@ -331,15 +365,16 @@ public class ResourcesPageTests
         /// shows once the test moves it on.</summary>
         public FakeTimeProvider Time { get; } = new();
         public ToastService Toasts { get; } = new();
+        public FakeSignalkClient Client { get; } = new();
         public ResourceStore Store => _store;
         public IEnumerable<string> StoredWaypoints => _store.Waypoints.Select(w => w.Name ?? "");
 
-        public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, FakeRouteApi? routes = null,
+        public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, IRouteApi? routes = null,
             FakeRegionApi? regions = null)
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             var settings = new FakeSettings();
-            var client = new FakeSignalkClient();
+            var client = Client;
             routes ??= new FakeRouteApi();
             regions ??= new FakeRegionApi();
             _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance);
@@ -370,6 +405,7 @@ public class ResourcesPageTests
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default) => throw new NotSupportedException();
     }

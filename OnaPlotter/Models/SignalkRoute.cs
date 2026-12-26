@@ -28,6 +28,14 @@ public sealed class SignalkRoute : IStoredResource
 
     [JsonPropertyName("feature")]
     public GeoJsonFeature? Feature { get; set; }
+
+    /// <summary>A copy this app made, on this plotter or another, that nobody
+    /// has changed since: the only routes it deletes by itself
+    /// (<see cref="TemporaryRoute"/>). Worked out once; a changed route comes as
+    /// another object.</summary>
+    [JsonIgnore]
+    public bool IsTemporary => _isTemporary ??= TemporaryRoute.Is(this);
+    private bool? _isTemporary;
 }
 
 public sealed class GeoJsonFeature
@@ -113,6 +121,12 @@ public sealed class GeoJsonProperties
     [JsonPropertyName("coordinatesMeta")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public System.Text.Json.JsonElement? CoordinatesMeta { get; set; }
+
+    /// <summary>Route-only: the mark of a temporary route
+    /// (<see cref="TemporaryRoute"/>).</summary>
+    [JsonPropertyName(TemporaryRoute.Mark)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.JsonElement? OnaPlotter { get; set; }
 
     /// <summary>Typed, lenient view of <see cref="CoordinatesMeta"/>
     /// (see <see cref="RoutePointMeta.ReadArray"/>); null when the

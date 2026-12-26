@@ -108,6 +108,13 @@ public static class RouteProgress
             && GeoMath.HaversineMeters(lat, lon, last[0], last[1]) <= RoundTripMeters ? 0 : join;
     }
 
+    /// <summary>Whether a boat on the leg from <paramref name="from"/> to
+    /// <paramref name="to"/> has reached its end or is past it, however far to
+    /// the side: beyond the line through <paramref name="to"/> at a right angle
+    /// to the leg.</summary>
+    public static bool IsPastLeg(double[] from, double[] to, double lat, double lon) =>
+        LegFrom(from, to, lat, lon).Part >= 1;
+
     /// <summary>How far the boat is from the leg <paramref name="a"/> to
     /// <paramref name="b"/>, and which part of it, 0 to 1, lies before the
     /// point nearest to the boat.</summary>

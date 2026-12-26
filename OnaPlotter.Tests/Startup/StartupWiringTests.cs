@@ -100,6 +100,9 @@ public class StartupWiringTests
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
         services.AddSingleton<OnaPlotter.Services.Api.ISignalKBaseUrl>(new FakeBaseUrl());
         services.AddSingleton(ApiTestHelpers.VectorBase(new FakeSettings()));
+        services.AddSingleton<OnaPlotter.Services.Api.ICourseApi>(new OnaPlotter.Tests.Services.Routes.CourseServer().Course);
+        services.AddSingleton<OnaPlotter.Services.Api.IRouteApi>(new OnaPlotter.Tests.Services.Resources.FakeRouteApi());
+        services.AddSingleton(OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore());
         return services.BuildServiceProvider();
     }
 

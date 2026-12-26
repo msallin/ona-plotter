@@ -88,6 +88,10 @@ public interface IMapPageCallbacks
     /// route that can be read.</summary>
     int? NearestRouteWaypoint(string id);
 
+    /// <summary>Whether the route is stored only as long as it is
+    /// followed.</summary>
+    bool IsTemporaryRoute(string id);
+
     /// <summary>Lists the route's points, the active one's or a saved
     /// one's.</summary>
     void ShowRoutePoints(string id);

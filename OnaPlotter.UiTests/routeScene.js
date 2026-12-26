@@ -1,5 +1,5 @@
 // A three-waypoint route without a SignalK server, for the route specs
-// (active-route-nav, route-popup, route-wp-next): the stubs that serve it
+// (active-route-nav, route-popup, route-wp-next, route-following): the stubs that serve it
 // saved or active, and how a spec finds it: by where the chart draws its
 // points (window.__onaMap).
 
@@ -17,6 +17,9 @@ export const ROUTE = {
         { latitude: 48.1, longitude: 7.87 },
     ],
 };
+
+/** Where the boat was when the active route was started. */
+export const LEG_START = { latitude: 47.98, longitude: 7.84 };
 
 /** The popup of a saved or the active route. */
 export const ROUTE_POPUP = popup(POPUP.route);
@@ -47,31 +50,40 @@ const RESOURCE = {
  * (its first by default), or only saved and enabled on the chart
  * (`active: false`). The own boat has no fix, so nothing pulls the view;
  * `values` (path/value pairs) are the first delta the stream sends. A
- * pointIndex PUT ("Make WP N next") moves the course as on a server, which
- * tells of it over the stream. The rest of the server is empty
- * (`stubEmptyServer`), and chart tiles are refused. A more specific
- * `page.route` registered after this wins.
+ * pointIndex PUT ("Make WP N next") moves the course as on a server, and a PUT
+ * of a route or of the active route is taken; it tells of each over the stream.
+ * The rest of the server is empty (`stubEmptyServer`), and chart tiles are
+ * refused. A more specific `page.route` registered after this wins.
  * With `autoAdvance` the server has that setting; it moves on when told
  * (`moveOn`).
- * Returns the bodies of the pointIndex PUTs, in order, `send`, a further
- * delta (path/value pairs) of the stream, and `moveOn`, the server's own step
- * to the next waypoint.
+ * Returns the bodies of the pointIndex PUTs, in order, `courseChanges`, what
+ * else was PUT to the course ({ path, body }), `routes`, the routes stored by
+ * id, `send`, a further delta (path/value pairs) of the stream, and `moveOn`,
+ * the server's own step to the next waypoint.
  */
 export async function mockRoute(page, { active = true, next = 1, values = [], autoAdvance } = {}) {
     const pointIndexPuts = [];
+    const courseChanges = [];
+    const routes = { [ROUTE.id]: RESOURCE };
+    let activeId = active ? ROUTE.id : null;
     let pointIndex = next - 1;
     let stream = null;
-    const course = () => ({
-        activeRoute: {
-            href: `/resources/routes/${ROUTE.id}`,
-            name: ROUTE.name,
-            reverse: false,
-            pointIndex,
-            pointTotal: ROUTE.points.length,
-        },
-        nextPoint: { type: 'RoutePoint', position: ROUTE.points[pointIndex] },
-        ...(autoAdvance && { autoAdvance }),
-    });
+    const position = ([longitude, latitude]) => ({ latitude, longitude });
+    const course = () => {
+        const route = routes[activeId];
+        const points = route?.feature.geometry.coordinates;
+        return {
+            activeRoute: route ? {
+                href: `/resources/routes/${activeId}`,
+                name: route.name,
+                reverse: false,
+                pointIndex,
+                pointTotal: points.length,
+            } : null,
+            nextPoint: route ? { type: 'RoutePoint', position: position(points[pointIndex]) } : null,
+            ...(autoAdvance && { autoAdvance }),
+        };
+    };
     const send = pairs => {
         try {
             stream?.send(JSON.stringify({
@@ -88,21 +100,38 @@ export async function mockRoute(page, { active = true, next = 1, values = [], au
     };
     await blockBaseTiles(page);
     await stubEmptyServer(page);
-    await page.route(/\/signalk\/v2\/api\/resources\/routes$/, route => fulfillJson(route, 200, { [ROUTE.id]: RESOURCE }));
-    await page.route(new RegExp(`/signalk/v[12]/api/resources/routes/${ROUTE.id}\\b.*`), route => fulfillJson(route, 200, RESOURCE));
-    if (active) {
-        await page.route(/\/signalk\/v2\/api\/vessels\/self\/navigation\/course$/, route => fulfillJson(route, 200, {
-            ...course(),
-            previousPoint: { type: 'VesselPosition', position: { latitude: 47.98, longitude: 7.84 } },
-        }));
-        await page.route(/\/navigation\/course\/activeRoute\/pointIndex$/, route => {
-            const body = route.request().postDataJSON();
-            pointIndexPuts.push(body);
-            pointIndex = body.value;
+    await page.route(/\/signalk\/v2\/api\/resources\/routes$/, route => fulfillJson(route, 200, routes));
+    await page.route(/\/signalk\/v[12]\/api\/resources\/routes\/[^/]+$/, route => {
+        const id = new URL(route.request().url()).pathname.split('/').at(-1);
+        if (route.request().method() === 'PUT') {
+            routes[id] = route.request().postDataJSON();
+            send([{ path: `resources.routes.${id}`, value: routes[id] }]);
+        }
+        return fulfillJson(route, routes[id] ? 200 : 404, routes[id] ?? {});
+    });
+    await page.route(/\/signalk\/v2\/api\/vessels\/self\/navigation\/course$/, route => fulfillJson(route, 200, {
+        ...course(),
+        previousPoint: activeId ? { type: 'VesselPosition', position: LEG_START } : null,
+    }));
+    await page.route(/\/navigation\/course\/(activeRoute|restart)$/, route => {
+        const path = new URL(route.request().url()).pathname.split('/').at(-1);
+        const body = route.request().postDataJSON();
+        courseChanges.push({ path, body });
+        if (path === 'activeRoute') {
+            activeId = body.href.split('/').at(-1);
+            pointIndex = body.pointIndex;
             sendCourse();
-            return fulfillJson(route, 200, {});
-        });
-    } else {
+        }
+        return fulfillJson(route, 200, {});
+    });
+    await page.route(/\/navigation\/course\/activeRoute\/pointIndex$/, route => {
+        const body = route.request().postDataJSON();
+        pointIndexPuts.push(body);
+        pointIndex = body.value;
+        sendCourse();
+        return fulfillJson(route, 200, {});
+    });
+    if (!active) {
         await page.addInitScript(id => localStorage.setItem('ona.enabledRouteIds.v1', id), ROUTE.id);
     }
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => {
@@ -111,7 +140,7 @@ export async function mockRoute(page, { active = true, next = 1, values = [], au
         // After the client's subscribe, as a server answers it.
         if (values.length > 0) setTimeout(() => send(values), 200);
     });
-    return { pointIndexPuts, send, moveOn };
+    return { pointIndexPuts, courseChanges, routes, send, moveOn };
 }
 
 /** Opens the chart on the route, north up. */
@@ -151,10 +180,10 @@ function legPixels(page, color = LEG_COLOR) {
 }
 
 /** Waits until every leg of the active route is drawn at full strength, in
- * the day's colour unless told another. The view must show them
- * (`viewRoute`). */
-export async function expectActiveRoute(page, color) {
-    await expect.poll(async () => Math.min(...(await legPixels(page, color)).map(s => s.colored)),
+ * the day's colour unless told another; with `legs` only its first ones. The
+ * view must show them (`viewRoute`). */
+export async function expectActiveRoute(page, color, legs) {
+    await expect.poll(async () => Math.min(...(await legPixels(page, color)).slice(0, legs).map(s => s.colored)),
         { timeout: 15_000, message: 'the active route on the chart' }).toBeGreaterThanOrEqual(LEG_PIXELS);
 }
 

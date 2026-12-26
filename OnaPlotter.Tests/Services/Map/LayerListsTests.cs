@@ -38,9 +38,27 @@ public class LayerListsTests
         """);
 
     private void Update(GeoBounds? view = null, string filter = "", bool allCharts = false, params SignalkChart[] charts) =>
-        _lists.Update(charts, view, filter, allCharts);
+        _lists.Update(charts, view, filter, allCharts, activeRouteHref: null);
 
     private static SignalkChart Chart(string name, params double[]? bounds) => new() { Identifier = name, Name = name, Bounds = bounds };
+
+    [Test]
+    public async Task A_Temporary_Route_Is_Listed_Only_While_It_Is_Followed()
+    {
+        PutRoute("saved", "a", "[[8.1,47.5],[8.2,47.5]]");
+        var copy = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"name":"a → WP 2","feature":{"type":"Feature","properties":{},
+             "geometry":{"type":"LineString","coordinates":[[8.1,47.5],[8.2,47.5]]}}}
+            """)!.AsObject();
+        TemporaryRoute.Set(copy, "a");
+        Put("routes", "copy", copy.ToJsonString());
+
+        Update(View);
+        await Assert.That(Routes).IsEquivalentTo(["saved"]);
+
+        _lists.Update([], View, "", false, activeRouteHref: "/resources/routes/copy");
+        await Assert.That(Routes).IsEquivalentTo(["saved", "copy"]);
+    }
 
     private string[] Charts => [.. _lists.Charts.Select(c => c.Name)];
     private string[] Routes => [.. _lists.Routes.Select(r => r.Id)];
@@ -132,7 +150,7 @@ public class LayerListsTests
         Update(View, "harbour", allCharts: false, charts);
         await Assert.That(Charts).IsEmpty();
 
-        _lists.Update(charts, View, "harbour", allCharts: true);
+        _lists.Update(charts, View, "harbour", allCharts: true, activeRouteHref: null);
 
         await Assert.That(Charts).IsEquivalentTo(["Far harbour"]);
     }
@@ -142,21 +160,21 @@ public class LayerListsTests
     {
         PutWaypoint("w", "Buoy", 47.5, 8.5);
         SignalkChart[] charts = [Chart("a"), Chart("b")];
-        _lists.Update(charts, View, "", false);
+        _lists.Update(charts, View, "", false, activeRouteHref: null);
         var waypoints = _lists.Waypoints;
 
         // Less than the rows can tell apart.
-        _lists.Update(charts, View with { East = 9.00001 }, "", false);
+        _lists.Update(charts, View with { East = 9.00001 }, "", false, activeRouteHref: null);
         await Assert.That(_lists.Waypoints).IsSameReferenceAs(waypoints);
 
         PutWaypoint("w2", "Buoy", 47.5, 8.5);
-        _lists.Update(charts, View, "", false);
+        _lists.Update(charts, View, "", false, activeRouteHref: null);
         await Assert.That(Waypoints).IsEquivalentTo(["w", "w2"]);
 
-        _lists.Update([charts[1], charts[0]], View, "", false);
+        _lists.Update([charts[1], charts[0]], View, "", false, activeRouteHref: null);
         await Assert.That(Charts).IsEquivalentTo(["b", "a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
 
-        _lists.Update(charts, View with { West = 8.6 }, "", false);
+        _lists.Update(charts, View with { West = 8.6 }, "", false, activeRouteHref: null);
         await Assert.That(Waypoints).IsEmpty();
     }
 }

@@ -251,7 +251,7 @@ jobs:
             smoke dom-hooks actions phone-hud module-import-failure
             active-route-nav course-arrival osm-attribution
             reload-probe
-            anchor-incomplete route-popup route-wp-next
+            anchor-incomplete route-popup route-wp-next route-following
             first-fix follow measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
             ais aton charts popups anchor notes-regions

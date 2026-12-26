@@ -6,7 +6,7 @@
 
 <div class="route-popup-body">
     <div class="route-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? "Route " + PopupText.Prefix(Popup.Id, 6) : Popup.Name)</div>
-    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @PopupText.Fixed(Popup.TotalNm, 1) nm@(Popup.Active ? " · active" : "")</div>
+    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @PopupText.Fixed(Popup.TotalNm, 1) nm@(Popup.Active ? " · active" : "")@(Host.Callbacks.IsTemporaryRoute(Popup.Id) ? " · temporary" : "")</div>
     <div class="route-popup-actions">
         @if (Popup.Active)
         {

@@ -1176,6 +1176,18 @@ h2 {
     white-space: nowrap;
 }
 
+/* Resources page: the routes stored only while they are followed, folded up
+   under the helm's own. */
+.temporary-routes { margin-top: 16px; }
+.temporary-routes summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+}
+.temporary-routes summary::before { content: "▸"; margin-right: 8px; }
+.temporary-routes[open] summary::before { content: "▾"; }
+
 /* Resources page active-route pin. Sits between the page header and
    the tabs strip; visible regardless of which tab is open so a helm
    who activated a route from another plotter can spot it + tap Stop
