@@ -467,8 +467,10 @@ same routes and the same course; a waypoint's number alone is then another place
   the route as it was seen (`RoutePoints`), never an id and a number: ask the server,
   then look at what the stream told meanwhile (`RouteWatch`), and await nothing
   between that and the request.
-- A step to the waypoint after or before the next one (`RouteLegMoves.MoveLegAsync`)
-  goes by the leg and by the place of its waypoint (`SeenLeg`).
+- A step to the waypoint after or before the next one (`RouteLegMoves.MoveLegAsync`,
+  auto-advance) goes by the leg and by the place of its waypoint (`SeenLeg`).
+- The server tells a route first and its next point after it: until then the point
+  held is the one of the route before (`NextPointRevision`).
 - Open, without conditional writes: a change that another client makes while the
   request itself is on its way.
 

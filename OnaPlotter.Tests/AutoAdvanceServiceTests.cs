@@ -893,6 +893,64 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
     }
 
+    /// <summary>The server tells a route first and its next point after it: the
+    /// point held until then is the one of the route before.</summary>
+    [Test]
+    [Arguments(3)]
+    [Arguments(4)]
+    public async Task ABanner_IsNotOfferedOnAnotherRoute_BeforeOrAfterItsWaypointIsTold(int next)
+    {
+        var f = await OnLeg3();
+        f.Settings.AutoAdvanceWaypoints = false;
+        var banner = ServerBanner(f);
+
+        f.Data.ApplyString("navigation.course.activeRoute.href", EarlyEnd);
+        f.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
+        f.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+        await Tick(f);
+        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
+        // Moved on already, to a spot the route before had as its next.
+        f.Data.Apply("navigation.course.activeRoute.pointIndex", next);
+        await Tick(f);
+        f.Data.ApplyCourseNextPointPosition(next == 3 ? 52.0 : 50.0, 8.0);
+        await Tick(f);
+
+        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
+    }
+
+    /// <summary>The client's own banner goes by the point held, which is the one
+    /// of the route before for a moment.</summary>
+    [Test]
+    public async Task NextWaypointByHand_DoesNotSkipTheWaypointOfAnotherRoute()
+    {
+        var f = await OnLeg3();
+        f.Settings.AutoAdvanceWaypoints = false;
+        f.Alarms.Evaluate(f.Data, []);
+        f.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/b");
+        f.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
+        f.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+
+        await f.Service.NextWaypointAsync(f.Alarms.ActiveAlarm!);
+
+        await Assert.That(f.Course.Asked).IsEqualTo(1);
+        await Assert.That(f.Course.Calls).IsEmpty();
+    }
+
+    /// <summary>Another plotter puts a waypoint in before the one the boat is at:
+    /// it has that one's number now.</summary>
+    [Test]
+    public async Task AnArrivalOnARouteThatWasChanged_SkipsNoWaypoint()
+    {
+        var f = await OnLeg3();
+        f.Data.ApplyCourseNextPointPosition(50.5, 8.0);
+        await Tick(f);
+
+        await Flag(f, Arrival, true);
+
+        await Assert.That(f.Course.Asked).IsEqualTo(1);
+        await Assert.That(f.Course.Calls).IsEmpty();
+    }
+
     [Test]
     public async Task TheServersBanner_MovesOnTheRouteThatEndsEarly()
     {
