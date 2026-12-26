@@ -86,10 +86,15 @@ internal sealed class ChartCallRecorder
             // Reading a property, or listening to an event, asks the chart for nothing.
             if (!method!.IsSpecialName)
             {
-                Recorder.Calls.Enqueue(new(method.Name, [.. args ?? []]));
+                Recorder.Calls.Enqueue(new(method.Name, [.. (args ?? []).Select(Snapshot)]));
                 if (Recorder.Answers.TryGetValue(method.Name, out var answer)) return answer();
             }
             return method.Invoke(Target, BindingFlags.DoNotWrapExceptions, null, args, null);
         }
+
+        // A forecast refills one list for every push: what a call was made
+        // with must not change with the next one.
+        private static object? Snapshot(object? argument) =>
+            argument is IReadOnlyList<FlowSymbol> symbols ? symbols.ToArray() : argument;
     }
 }
