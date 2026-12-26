@@ -12,9 +12,11 @@
      setter's.
 
    A text field, not type="number": there a browser drops the comma of "10,5"
-   and hands over 105. *@
+   and hands over 105. The role gives a screen reader what it lacks: that the
+   arrow keys step, the value and its limits. *@
 
 <input id="@Id" type="text" inputmode="decimal" autocomplete="off" class="@CssClass"
+       role="spinbutton" aria-valuenow="@ValueNow" aria-valuemin="@Text(StoredIn.To(_unit, Min))" aria-valuemax="@Text(StoredIn.To(_unit, Max))"
        aria-label="@(Label is null ? null : $"{Label} in {_unit.Name}")"
        placeholder="@Placeholder" disabled="@Disabled"
        @bind:get="_text" @bind:set="OnTyped" @bind:event="oninput"
@@ -116,8 +118,15 @@
         if (Write(stored) != _text) await OnChange.InvokeAsync(stored);
     }
 
+    // The number of the text, also while it is typed; null for none.
+    private string? ValueNow => NumberText.TryParse(_text, out double now) && now >= 0 ? Text(now) : null;
+
+    // The page's key listener (index.html, spinbutton) keeps the cursor where it
+    // is for these same keys: only the page can, as Blazor hears of a key too
+    // late to stop it.
     private Task OnKeyAsync(KeyboardEventArgs e) => e.Key switch
     {
+        _ when e.ShiftKey || e.CtrlKey || e.AltKey || e.MetaKey => Task.CompletedTask,
         "ArrowUp" => StepAsync(+1),
         "ArrowDown" => StepAsync(-1),
         _ => Task.CompletedTask,

@@ -232,6 +232,14 @@
             hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
         };
 
+        // Up and Down step a field for a value with a unit (UnitInput.razor)
+        // and must not move its cursor as well.
+        document.addEventListener('keydown', e => {
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown')
+                && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+                && e.target.matches?.('input[role="spinbutton"]')) e.preventDefault();
+        });
+
         // Scrolls as little as shows the `height` px at `top` of what `el` holds,
         // which a virtual list comes to hold only some frames after it is drawn.
         window.revealInElement = function (el, top, height, frames = 30) {
