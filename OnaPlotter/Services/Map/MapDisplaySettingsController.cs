@@ -108,10 +108,8 @@ public sealed class MapDisplaySettingsController(
             () => layers.Style.SetBigType(now.BigType));
         Set(l.PositionFormat != now.PositionFormat, "Set the position format",
             () => layers.Waypoints.SetPositionFormat(now.PositionFormat));
-        ReadOnlySpan<IShowsUnits> labelled =
-            [layers.View, layers.OwnShip, layers.Ais, layers.Waypoints, layers.Radar, layers.Edit];
-        foreach (var layer in labelled)
-            Set(l.Units != now.Units, "Set the units", () => layer.SetUnits(now.Units));
+        Set(l.Units != now.Units, "Set the units",
+            () => layers.SetUnits(now.Units));
         Set(l.ChartFilter != now.ChartFilter, SetFilter,
             () => layers.Charts.SetChartFilter(now.ChartFilter));
         return sent;

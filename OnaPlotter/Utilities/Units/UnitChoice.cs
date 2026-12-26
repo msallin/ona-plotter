@@ -41,11 +41,21 @@ public static class UnitChoices
     public static string ToSetting(UnitChoice choice) => Row(choice).Setting;
 
     /// <summary>The choice of a stored text; the server's for any other.</summary>
-    public static UnitChoice Parse(string? setting) =>
-        Array.Find(Table, row => row.Setting == setting).Choice;
+    public static UnitChoice Parse(string? setting)
+    {
+        foreach (var row in Table)
+        {
+            if (row.Setting == setting) return row.Choice;
+        }
+        return UnitChoice.Server;
+    }
 
-    private static (UnitChoice Choice, string Setting, string Label, UnitSystem? Units) Row(UnitChoice choice) =>
-        Array.Find(Table, row => row.Choice == choice) is { Setting: not null } row
-            ? row
-            : throw new ArgumentOutOfRangeException(nameof(choice), choice, null);
+    private static (UnitChoice Choice, string Setting, string Label, UnitSystem? Units) Row(UnitChoice choice)
+    {
+        foreach (var row in Table)
+        {
+            if (row.Choice == choice) return row;
+        }
+        throw new ArgumentOutOfRangeException(nameof(choice), choice, null);
+    }
 }

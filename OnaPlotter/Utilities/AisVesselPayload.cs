@@ -167,9 +167,9 @@ public sealed record AisVesselPayload
 
     public AisCpaOverlay CpaOverlay { get; init; }
 
-    /// <summary>CPA (nm, 2 decimals) and TCPA (min, whole), present only
-    /// for a closing target (TCPA &gt; 0).</summary>
-    public double? CpaNm { get; init; }
+    /// <summary>CPA and TCPA (min, whole), present only for a closing target
+    /// (TCPA &gt; 0).</summary>
+    public Figure? Cpa { get; init; }
     public double? TcpaMin { get; init; }
 
     /// <summary>Target's projected position at TCPA, present whenever
@@ -196,16 +196,16 @@ public sealed record AisVesselPayload
     /// snoozed.</summary>
     public string? SnoozedUntil { get; init; }
 
-    /// <summary>Popup values, rounded to their display precision so an
+    /// <summary>Speed over ground. The popup's values are as printed, so an
     /// unchanged reading doesn't count as a change.</summary>
-    public double? SogKn { get; init; }
+    public Figure? Sog { get; init; }
     /// <summary>COG and heading as printed, in the helm's course
     /// reference with its T / M (<see cref="Directions"/>),
     /// e.g. <c>"212°M"</c>; <c>"--°"</c> when not reported.</summary>
     public string CogText { get; init; } = "--°";
     public string HeadingText { get; init; } = "--°";
-    /// <summary>Range (nm) from own ship; null without an own fix.</summary>
-    public double? RangeNm { get; init; }
+    /// <summary>Range from own ship; null without an own fix.</summary>
+    public Figure? Range { get; init; }
     /// <summary>Bearing from own ship as printed, like
     /// <see cref="CogText"/>; null without an own fix.</summary>
     public string? BearingText { get; init; }

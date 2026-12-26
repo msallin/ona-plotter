@@ -28,11 +28,7 @@ public enum AisLabelKind : byte
 /// the chip's placement depends on the segment's length on screen.</param>
 /// <param name="OpenWarnChip">Context of the CPA-warning target whose chip
 /// the helm opened with a tap, or null. Alarm chips are always open.</param>
-public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, double Zoom, string? OpenWarnChip = null)
-{
-    /// <summary>The unit of the distance on a CPA chip.</summary>
-    public Unit Distance { get; init; } = Unit.NauticalMiles;
-}
+public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, double Zoom, string? OpenWarnChip = null);
 
 /// <summary>
 /// The AIS layer's labels for the placer (<see cref="ILabelSource"/>),
@@ -77,7 +73,7 @@ public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, 
 /// within a priority: beacon names, alarm chips, alarm names, alarm
 /// symbols (together the <see cref="DangerCount"/> prefix), warning chips,
 /// warning names, other names; within each, the
-/// nearest target first (<see cref="AisVesselPayload.RangeNm"/>, unknown
+/// nearest target first (<see cref="AisVesselPayload.Range"/>, unknown
 /// range last), then by slot.</para>
 ///
 /// <para><b>Fading.</b> Candidates carry no opacity. The layer fades a
@@ -135,7 +131,7 @@ public sealed class AisLabelCandidates : ILabelSource
     private sbyte[] _compact = [];
     private string?[] _chipText = [];
     private string?[] _chipTitle = [];
-    private double[] _chipCpaNm = [];
+    private Figure?[] _chipCpa = [];
     private double[] _chipTcpaMin = [];
 
     private bool _hasBuilt;
@@ -144,13 +140,13 @@ public sealed class AisLabelCandidates : ILabelSource
 
     /// <summary>Sort key: tier, then range, then slot and kind, so no two
     /// candidates tie and the order does not depend on the sort.</summary>
-    private readonly record struct OrderKey(int Tier, double RangeNm, int Slot, AisLabelKind Kind) : IComparable<OrderKey>
+    private readonly record struct OrderKey(int Tier, double Range, int Slot, AisLabelKind Kind) : IComparable<OrderKey>
     {
         public int CompareTo(OrderKey other)
         {
             int c = Tier.CompareTo(other.Tier);
             if (c != 0) return c;
-            c = RangeNm.CompareTo(other.RangeNm);
+            c = Range.CompareTo(other.Range);
             if (c != 0) return c;
             c = Slot.CompareTo(other.Slot);
             return c != 0 ? c : Kind.CompareTo(other.Kind);
@@ -187,9 +183,6 @@ public sealed class AisLabelCandidates : ILabelSource
         if (!double.IsFinite(view.Zoom)) throw new ArgumentOutOfRangeException(nameof(view), view.Zoom, "zoom must be finite");
         if (_hasBuilt && _builtSceneVersion == _scene.Version && _builtView == view) return;
 
-        // A text remembers its figures, not their unit.
-        if (_hasBuilt && _builtView.Distance != view.Distance) Array.Clear(_chipText);
-
         int slots = _scene.SlotCount;
         EnsureSlots(slots);
         bool names = view.LabelsVisible && !view.HarborMode && view.Zoom >= MinLabelZoom;
@@ -217,7 +210,7 @@ public sealed class AisLabelCandidates : ILabelSource
             var band = bands[slot];
             var overlay = overlays[slot];
             bool beacon = identity.IsBeacon;
-            double range = payload.RangeNm is double r && double.IsFinite(r) ? r : double.PositiveInfinity;
+            double range = payload.Range?.Value ?? double.PositiveInfinity;
 
             bool chip = false;
             if (overlay == AisCpaOverlay.None || !hasOwnCpa[slot])
@@ -243,7 +236,7 @@ public sealed class AisLabelCandidates : ILabelSource
                     Add(ref n, new LabelCandidate(KeyOf(slot, generation, AisLabelKind.CpaChip), middle,
                         0, compact ? -ChipCompactLiftPx : 0, compact ? LabelAlign.Above : LabelAlign.Center,
                         alarm ? LabelPriority.Danger : LabelPriority.Warn, alarm ? LabelLook.CpaDanger : LabelLook.CpaWarn,
-                        ChipText(slot, identity, payload, view.Distance), 0),
+                        ChipText(slot, identity, payload), 0),
                         new OrderKey(alarm ? TierAlarmChip : TierWarnChip, range, slot, AisLabelKind.CpaChip));
                 }
             }
@@ -336,21 +329,20 @@ public sealed class AisLabelCandidates : ILabelSource
     /// <summary>The chip's two lines, e.g. "Freya\n0.12nm  T -9′",
     /// or the title alone when a figure is missing or not finite;
     /// formatted again only when the title or a figure changes.</summary>
-    private string ChipText(int slot, AisVesselStatic identity, AisVesselPayload payload, Unit distance)
+    private string ChipText(int slot, AisVesselStatic identity, AisVesselPayload payload)
     {
         // NaN stands for a missing figure; NaN.Equals(NaN) keeps the cache.
-        double cpaNm = payload.CpaNm is double c && double.IsFinite(c) ? c : double.NaN;
         double tcpaMin = payload.TcpaMin is double t && double.IsFinite(t) ? t : double.NaN;
         var text = _chipText[slot];
         if (text is not null && ReferenceEquals(_chipTitle[slot], identity.Title)
-            && _chipCpaNm[slot].Equals(cpaNm) && _chipTcpaMin[slot].Equals(tcpaMin))
+            && _chipCpa[slot] == payload.Cpa && _chipTcpaMin[slot].Equals(tcpaMin))
             return text;
-        text = double.IsNaN(cpaNm) || double.IsNaN(tcpaMin)
-            ? identity.Title
-            : string.Create(CultureInfo.InvariantCulture, $"{identity.Title}\n{distance.Text(cpaNm * Format.MetersPerNm, 2)}{distance.Symbol}  T -{tcpaMin:F0}′");
+        text = payload.Cpa is { } cpa && !double.IsNaN(tcpaMin)
+            ? string.Create(CultureInfo.InvariantCulture, $"{identity.Title}\n{cpa.Number}{cpa.Unit.Symbol}  T -{tcpaMin:F0}′")
+            : identity.Title;
         _chipText[slot] = text;
         _chipTitle[slot] = identity.Title;
-        _chipCpaNm[slot] = cpaNm;
+        _chipCpa[slot] = payload.Cpa;
         _chipTcpaMin[slot] = tcpaMin;
         return text;
     }
@@ -403,7 +395,7 @@ public sealed class AisLabelCandidates : ILabelSource
         Array.Resize(ref _compact, capacity);
         Array.Resize(ref _chipText, capacity);
         Array.Resize(ref _chipTitle, capacity);
-        Array.Resize(ref _chipCpaNm, capacity);
+        Array.Resize(ref _chipCpa, capacity);
         Array.Resize(ref _chipTcpaMin, capacity);
     }
 }

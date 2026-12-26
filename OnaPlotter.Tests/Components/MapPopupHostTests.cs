@@ -75,10 +75,10 @@ public class MapPopupHostTests
         var v = new AisVesselPayload
         {
             Context = "vessels.urn:mrn:imo:mmsi:211000001",
-            SogKn = 5.24,
+            Sog = new(5.2, Unit.Knots, 1),
             CogText = "212°M",
             HeadingText = "210°M",
-            RangeNm = 1.234,
+            Range = new(1.23, Unit.NauticalMiles, 2),
             BearingText = "45°M",
             LastAisSeen = "2026-12-21T11:58:00Z",
         };
@@ -100,7 +100,7 @@ public class MapPopupHostTests
     public async Task The_Ais_Popup_Shows_The_Vessels_Numbers()
     {
         using var rig = new Rig();
-        var box = rig.Show(new AisPopup(Vessel(v => v with { CpaNm = 0.42, TcpaMin = 7.4, CpaThreat = Cpa.Threat.Alarm }),
+        var box = rig.Show(new AisPopup(Vessel(v => v with { Cpa = new(0.42, Unit.NauticalMiles, 2), TcpaMin = 7.4, CpaThreat = Cpa.Threat.Alarm }),
             Identity(), "http://sk:3000/"));
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("ais");
@@ -130,7 +130,7 @@ public class MapPopupHostTests
     public async Task The_Ais_Popup_Without_Fix_Or_Mmsi_Prints_Dashes_And_Offers_No_Lookups()
     {
         using var rig = new Rig();
-        var box = rig.Show(new AisPopup(Vessel(v => v with { SogKn = null, RangeNm = null, BearingText = null, LastAisSeen = "" }),
+        var box = rig.Show(new AisPopup(Vessel(v => v with { Sog = null, Range = null, BearingText = null, LastAisSeen = "" }),
             Identity(mmsi: null, name: null) with { Title = "Radar 3", Subtitle = null }, null));
 
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
@@ -709,10 +709,13 @@ public class MapPopupHostTests
     public async Task In_Feet_And_Miles_The_Popups_Are_Too()
     {
         using var rig = new Rig(UnitSystem.ImperialUs);
-        var ais = rig.Show(new AisPopup(Vessel(v => v with { CpaNm = 0.42, TcpaMin = 7.4 }), Identity(), null));
+        var ais = rig.Show(new AisPopup(Vessel(v => v with
+        {
+            Cpa = new(0.48, Unit.Miles, 2), TcpaMin = 7.4, Sog = new(6, Unit.MilesPerHour, 1), Range = null,
+        }), Identity(), null));
         await Assert.That(ais.TextContent).Contains("0.48mi in 7min");
         await Assert.That(ais.TextContent).Contains("SOG6.0 mph");
-        await Assert.That(ais.TextContent).Contains("Dist1.42 mi");
+        await Assert.That(ais.TextContent).Contains("Dist-- mi");
 
         var own = rig.Show(new OwnBoatPopup(new FramePos(47.5, -8.25, null, null, 2.5, null, default), null, null, null), 8);
         await Assert.That(own.TextContent).Contains("SOG5.6 mph");

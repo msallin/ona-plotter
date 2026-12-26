@@ -211,7 +211,7 @@ public class AisLabelCandidatesTests
         yield return () => Threat(v, AisCpaOverlay.Alarm, ownLat: null, ownLon: null);
         // The band held by hysteresis past TCPA: not closing, so no overlay
         // and no figures.
-        yield return () => v with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true, TcpaMin = null, CpaNm = null };
+        yield return () => v with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true, TcpaMin = null, Cpa = null };
     }
 
     [Test]
@@ -310,9 +310,6 @@ public class AisLabelCandidatesTests
         var own = scene.OwnCpaPoints[0];
         var target = scene.CpaPoints[0];
         await Assert.That(chip.Text).IsEqualTo("Freya\n0.12nm  T -9′");
-        // Another unit: the same scene, another text.
-        labels.Rebuild(Open with { Distance = OnaPlotter.Utilities.Unit.Kilometers });
-        await Assert.That(labels.LabelCandidates[0].Text).IsEqualTo("Freya\n0.22km  T -9′");
         await Assert.That(chip.Priority).IsEqualTo(LabelPriority.Danger);
         await Assert.That(chip.Look).IsEqualTo(LabelLook.CpaDanger);
         await Assert.That(chip.Align).IsEqualTo(LabelAlign.Center);
@@ -375,12 +372,12 @@ public class AisLabelCandidatesTests
     [Test]
     public async Task ChipText_WithoutFigures_IsTheTitle()
     {
-        var v = Threat(Vessel(A, identity: Identity(title: "Freya")), AisCpaOverlay.Alarm) with { CpaNm = null };
+        var v = Threat(Vessel(A, identity: Identity(title: "Freya")), AisCpaOverlay.Alarm) with { Cpa = null };
         var (scene, labels) = Build(v);
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya");
-        scene.Apply(Delta(2, 1, [v with { CpaNm = 0.3, TcpaMin = double.PositiveInfinity }]));
+        scene.Apply(Delta(2, 1, [v with { Cpa = new(0.3, Unit.NauticalMiles, 2), TcpaMin = double.PositiveInfinity }]));
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya");
-        scene.Apply(Delta(3, 2, [v with { CpaNm = 0.3 }]));
+        scene.Apply(Delta(3, 2, [v with { Cpa = new(0.3, Unit.NauticalMiles, 2) }]));
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya\n0.30nm  T -9′");
     }
 
@@ -475,7 +472,8 @@ public class AisLabelCandidatesTests
     {
         // Beacon names, alarm chips, alarm names, alarm symbols, warning
         // chips, warning names, other names; the nearer target first.
-        static AisVesselPayload At(string context, double range, AisVesselPayload v) => v with { Context = context, RangeNm = range };
+        static AisVesselPayload At(string context, double? range, AisVesselPayload v) =>
+            v with { Context = context, Range = Figure.Of(range, Unit.NauticalMiles, Unit.NauticalMiles, 2) };
         string Ctx(int i) => $"vessels.urn:mrn:imo:mmsi:{213000000 + i}";
         var plain = Vessel(A, identity: Identity("Plain"));
         var (_, labels) = Build(
@@ -563,7 +561,7 @@ public class AisLabelCandidatesTests
         await Assert.That(labels.LabelVersion).IsEqualTo(v0);
 
         // A payload that changes nothing a label shows.
-        scene.Apply(Delta(2, 1, [v with { SogKn = 7 }]));
+        scene.Apply(Delta(2, 1, [v with { Sog = new(7, Unit.Knots, 1) }]));
         labels.Rebuild(in Open);
         await Assert.That(labels.LabelVersion).IsEqualTo(v0);
 

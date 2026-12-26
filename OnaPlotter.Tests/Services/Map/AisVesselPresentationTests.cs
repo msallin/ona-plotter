@@ -173,17 +173,6 @@ public class AisVesselPresentationTests
     }
 
     [Test]
-    public async Task RoundAsShown_RoundsInTheUnitOnScreen_AndGivesTheValueBackInItsOwn()
-    {
-        // 50 m: hundredths of a mile would make 56 m of it, 0.06 km.
-        double? miles = AisVesselPresentation.RoundAsShown(50 / 1852.0, Unit.NauticalMiles, Unit.Kilometers, 2);
-        await Assert.That(Unit.Kilometers.Text(Unit.NauticalMiles.ToSi(miles), 2)).IsEqualTo("0.05");
-        await Assert.That(AisVesselPresentation.RoundAsShown(0.127, Unit.NauticalMiles, Unit.NauticalMiles, 2)).IsEqualTo(0.13);
-        await Assert.That(AisVesselPresentation.RoundAsShown(double.NaN, Unit.Knots, Unit.Knots, 1)).IsNull();
-        await Assert.That(AisVesselPresentation.RoundAsShown(null, Unit.Knots, Unit.Feet, 1)).IsNull();
-    }
-
-    [Test]
     public async Task Subtitle_InFeet() =>
         await Assert.That(AisVesselPresentation.Subtitle(null, null, null, 12.5, 4.2, Unit.Feet)).IsEqualTo("41.0 × 13.8 ft");
 }

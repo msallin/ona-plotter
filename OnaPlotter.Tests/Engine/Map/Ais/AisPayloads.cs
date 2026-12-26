@@ -62,7 +62,7 @@ internal static class AisPayloads
     {
         CpaOverlay = overlay,
         CpaThreat = overlay == AisCpaOverlay.Alarm ? Cpa.Threat.Alarm : Cpa.Threat.Warn,
-        CpaNm = cpaNm,
+        Cpa = new(cpaNm, Unit.NauticalMiles, 2),
         TcpaMin = tcpaMin,
         CpaPointLat = cpaLat,
         CpaPointLon = cpaLon,

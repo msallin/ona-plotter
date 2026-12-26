@@ -119,13 +119,6 @@ public static class AisVesselPresentation
             ? Math.Round(d, decimals, MidpointRounding.AwayFromZero)
             : null;
 
-    /// <summary>Rounds a value to <paramref name="decimals"/> of the unit it
-    /// will be shown in, and gives it back in its own: the figure on screen is
-    /// rounded once, and one too small to read changes nothing.
-    /// <code>(0.027 nm, shown in km, 2) -> 0.05 km as nautical miles</code></summary>
-    public static double? RoundAsShown(double? value, Unit unit, Unit shown, int decimals) =>
-        value is double v && Round(unit.To(shown, v), decimals) is double rounded ? shown.To(unit, rounded) : null;
-
     /// <summary>True when the target is a radar ARPA track.</summary>
     public static bool IsRadar(AisVessel v) => v.Source == TargetSource.Radar;
 }

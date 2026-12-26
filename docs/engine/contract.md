@@ -1917,8 +1917,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   hide flag and units.
 - **Units.** The page sets the helm's `UnitSystem` on every layer with a
   figure in its labels (`IShowsUnits`): the view (range scale), the own ship
-  (COG vector, distance rings), the AIS (CPA chips), the waypoints (MOB line),
-  the radar (its rings) and the edit tools. Only texts follow it: what a layer
+  (COG vector, distance rings), the waypoints (MOB line), the radar (its rings)
+  and the edit tools (`MapLayers.SetUnits`). An AIS target's figures come with
+  their unit, as read (`Figure`). Only texts follow it: what a layer
   draws, and what the page hands it, stays in metres, m/s and nautical miles.
 - **State.** What the page sets is kept by the layer that draws it.
 - **Radar** is on the chart (§10.5). The session attaches its radar
