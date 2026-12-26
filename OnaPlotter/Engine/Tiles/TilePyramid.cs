@@ -20,6 +20,12 @@ namespace OnaPlotter.Engine.Tiles;
 /// <c>MinZoom..MaxZoom</c> hides the chart. A source of tiles made for
 /// 512 CSS px takes the zoom below (<see cref="ChartTileSource.ZoomOffset"/>).</para>
 ///
+/// <para><b>Holes.</b> Where the server has no tile, a source with
+/// <see cref="MissingTile.Coarser"/> shows the nearest coarser one there is,
+/// down to its first zoom. Usually that is loaded; else the selection asks for
+/// the next one up (<see cref="TileSelection.Coarser"/>), one level at a time,
+/// until one is there or none is left.</para>
+///
 /// <para><b>Opacity.</b> The draw list mixes zooms and overlaps (an
 /// ancestor under its loaded children), so a stacked chart's opacity
 /// (<see cref="Charts.ChartStack"/>) must be applied to the chart as a whole: the
@@ -30,8 +36,10 @@ namespace OnaPlotter.Engine.Tiles;
 public static class TilePyramid
 {
     /// <summary>How many levels up a pending tile may borrow a loaded
-    /// ancestor from. Five levels is a 32x stretch: blurry but it keeps a
-    /// coastline on screen instead of a hole while tiles load.</summary>
+    /// ancestor from, except in a source that fills its holes
+    /// (<see cref="ChartTileSource.Missing"/>). Five levels is a 32x stretch:
+    /// blurry but it keeps a coastline on screen instead of a hole while tiles
+    /// load.</summary>
     public const int MaxFallbackLevels = 5;
 
     /// <summary>Highest tile zoom the pyramid addresses; 2^30 keeps tile
@@ -73,8 +81,9 @@ public static class TilePyramid
     // camera is not visible, or when it would take more than MaxCandidates.
     //
     // `stateOf` reports each tile's residency (the host's view of the
-    // TileCache and failed requests); it decides the draw list only, never the
-    // request set. Pass a delegate created once, not a fresh lambda per frame.
+    // TileCache and failed requests); it decides the draw list and which coarser
+    // tiles are asked for, never the visible set and the rings. Pass a delegate
+    // created once, not a fresh lambda per frame.
     //
     // Returns whether the selection was replaced. With `keepIfSameTiles` it is
     // not when the tile zoom and the tiles are the same as before: the draw
@@ -95,7 +104,7 @@ public static class TilePyramid
             ring.Clear();
         }
         if (keepIfSameTiles && into.NextEqualsCurrent(z)) return false;
-        into.CommitNext(z);
+        into.CommitNext(z, source.FallbackLevels);
         if (z is not null) BuildDrawList(into, source, stateOf);
         return true;
     }
@@ -167,48 +176,60 @@ public static class TilePyramid
     }
 
     // Loaded visible tiles draw; a pending tile borrows its loaded
-    // children and its nearest loaded ancestor (one draw per ancestor);
-    // a failed tile draws nothing.
+    // children and its nearest loaded ancestor (one draw per ancestor). A
+    // hole, a tile that failed or is bare, draws nothing more, or with
+    // MissingTile.Coarser borrows as a pending one does and has its coarser
+    // tiles asked for.
     private static void BuildDrawList(TileSelection sel, ChartTileSource source, Func<TileId, TileState> stateOf)
     {
         var set = sel.DrawSet;
         int floor = Math.Max(0, source.MinZoom);
+        bool fillsHoles = source.Missing == MissingTile.Coarser;
         foreach (var t in sel.Visible)
         {
             var state = stateOf(t.Id);
-            if (state == TileState.Loaded)
-            {
-                set.Add(t);
-                continue;
-            }
-            if (state == TileState.Failed) continue;
-            if (t.Id.Z < source.MaxNativeZoom && t.Id.Z < MaxTileZoom)
+            if (state is TileState.Loaded or TileState.Bare) set.Add(t);
+            if (state == TileState.Loaded || (state != TileState.Pending && !fillsHoles)) continue;
+            if (state != TileState.Bare && t.Id.Z < source.MaxNativeZoom && t.Id.Z < MaxTileZoom)
             {
                 int cz = t.Id.Z + 1;
                 for (int dy = 0; dy < 2; dy++)
                 for (int dx = 0; dx < 2; dx++)
                 {
                     var child = new PlacedTile(new TileId(cz, t.Id.X * 2 + dx, t.Id.Y * 2 + dy), t.UnwrappedX * 2 + dx);
-                    if (stateOf(child.Id) == TileState.Loaded) set.Add(child);
+                    if (stateOf(child.Id) is TileState.Loaded or TileState.Bare) set.Add(child);
                 }
             }
             // Children may cover only part of the tile, so the ancestor
             // still goes underneath them.
-            var cur = t;
-            for (int level = 1; level <= MaxFallbackLevels && cur.Id.Z - 1 >= floor; level++)
-            {
-                // Arithmetic shift floors negative unwrapped X too.
-                cur = new PlacedTile(cur.Id.Parent(), cur.UnwrappedX >> 1);
-                if (stateOf(cur.Id) == TileState.Loaded)
-                {
-                    set.Add(cur);
-                    break;
-                }
-            }
+            bool filled = BorrowAncestor(sel, source, stateOf, t, floor, isHole: state != TileState.Pending);
+            if (filled && state == TileState.Failed) sel.FilledHoles++;
         }
         var draw = sel.DrawBuffer;
         foreach (var t in set) draw.Add(t);
         draw.Sort(DrawOrder);
+    }
+
+    // Draws the nearest loaded ancestor of a tile, and any bare one on the way
+    // to it; false when none is loaded. For a hole it notes which
+    // ancestors it needs: those that failed, whose failure must be remembered,
+    // and the first that is not here yet, to be asked for.
+    private static bool BorrowAncestor(TileSelection sel, ChartTileSource source, Func<TileId, TileState> stateOf,
+        PlacedTile tile, int floor, bool isHole)
+    {
+        int last = Math.Max(floor, tile.Id.Z - source.FallbackLevels);
+        while (tile.Id.Z > last)
+        {
+            // Arithmetic shift floors negative unwrapped X too.
+            tile = new PlacedTile(tile.Id.Parent(), tile.UnwrappedX >> 1);
+            var state = stateOf(tile.Id);
+            if (state is TileState.Loaded or TileState.Bare) sel.DrawSet.Add(tile);
+            if (state == TileState.Loaded || (state == TileState.Bare && source.Missing == MissingTile.Nothing)) return true;
+            if (!isHole || state == TileState.Bare) continue;
+            sel.AddCoarser(tile);
+            if (state == TileState.Pending) isHole = false;
+        }
+        return false;
     }
 
     // Lower zoom underneath; within a zoom any stable order. A cached

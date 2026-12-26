@@ -20,10 +20,10 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// view, and two at the native cap downshift the chart
 /// (<c>ChartNativeZoomCalibrator</c>). The tile pyramid, its zoom coercion,
 /// bounds and antimeridian are <see cref="ChartTileSource"/>'s.</item>
-/// <item><b>Vector charts.</b> A chart with a vector style (the reference map,
-/// <see cref="OsmBaseStyle"/>) is a layer like the others whose tiles are drawn
-/// by <see cref="VectorTiles"/>. A style Ona does not have draws
-/// nothing.</item>
+/// <item><b>Vector charts.</b> A chart with a vector style
+/// (<see cref="VectorStyles"/>, among them the reference map) is a layer like
+/// the others whose tiles are drawn by <see cref="VectorTiles"/>. A style Ona
+/// does not have draws nothing.</item>
 /// <item><b>Order and opacity.</b> A new chart is at z 50; the draw order
 /// sets 50 + its rank (ids not drawn are skipped), the paint order within the
 /// slot, ties in add order. The opacities are <see cref="ChartStack"/>'s
@@ -114,19 +114,19 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     {
         var (id, tileUrl, overlay) = (source.Id, source.TileUrl, source.Overlay);
         if (_disposed || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(tileUrl)) return;
-        if (source.VectorStyle is not (null or OsmBaseStyle.Id))
+        var style = source.VectorStyle is { } named ? VectorStyles.Find(named) : null;
+        if (style is null && source.VectorStyle is not null)
         {
             _logger.LogWarning("[chart] {Id} is not drawn: there is no vector style {Style}", id, source.VectorStyle);
             return;
         }
-        bool vector = source.VectorStyle is not null;
         var want = new Descriptor(tileUrl, source.MinZoom, source.MaxZoom,
-            vector ? VectorTiles.OverzoomLevels : Math.Max(0, source.UpscaleLevels),
-            BoundsOf(source.Bounds), source.Attribution, overlay, vector);
+            style is not null ? 0 : Math.Max(0, source.UpscaleLevels),
+            BoundsOf(source.Bounds), source.Attribution, overlay, style);
         if (_byId.TryGetValue(id, out var held))
         {
             if (!held.Removing) return;
-            if (held.Descriptor.Overlay == overlay && held.Descriptor.Vector == vector)
+            if (held.Descriptor.Overlay == overlay && held.Descriptor.Style == style)
             {
                 Rebuild(held, want);
                 return;
@@ -135,8 +135,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         }
         var chart = new Chart(id, want);
         var slot = overlay ? SceneSlot.ChartOverlays : SceneSlot.BaseCharts;
-        chart.Batch = _host.Tiles.Add(tileUrl, SourceOf(want), slot, chart.Order, chart.Opacity,
-            vector ? TileSourceKind.Bytes : TileSourceKind.Texture);
+        chart.Batch = _host.Tiles.Add(tileUrl, SourceOf(want), slot, chart.Order, chart.Opacity, style);
         _charts.Add(chart);
         _byId.Add(id, chart);
         try
@@ -314,8 +313,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         _swapsPending = true;
     }
 
-    private static ChartTileSource SourceOf(Descriptor want) => want.Vector
-        ? VectorTiles.SourceOf(want.MinZoom, want.MaxZoom, want.Bounds)
+    private static ChartTileSource SourceOf(Descriptor want) => want.Style is { } style
+        ? VectorTiles.SourceOf(style, want.MinZoom, want.MaxZoom, want.Bounds)
         : new ChartTileSource(want.MinZoom, want.MaxZoom, want.Upscale, want.Bounds);
 
     // The descriptor asked for, and its credit on the attribution line.
@@ -386,7 +385,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     }
 
     private readonly record struct Descriptor(string Url, int MinZoom, int MaxZoom, int Upscale, GeoBounds? Bounds,
-        string Attribution, bool Overlay, bool Vector)
+        string Attribution, bool Overlay, VectorChartStyle? Style)
     {
         public bool TilesEqual(Descriptor o) => string.Equals(Url, o.Url, StringComparison.Ordinal) && MinZoom == o.MinZoom
             && MaxZoom == o.MaxZoom && Upscale == o.Upscale && Bounds == o.Bounds;

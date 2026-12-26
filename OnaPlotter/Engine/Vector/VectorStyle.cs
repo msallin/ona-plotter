@@ -13,53 +13,39 @@ public enum StylePart : byte
     Border = 2,
 }
 
-/// <summary>A colour a style names; <see cref="StylePalette"/> has its
-/// value.</summary>
-// A new colour also needs its place in StylePalette and in every palette of
-// OsmBaseStyle. The colours of a palette all differ: tiles are painted anew by
-// exchanging one palette's for another's.
-public enum PaletteColor : byte
+/// <summary>
+/// The colours of a style on one background of the page, each at the number
+/// the style's rules name it by. Every palette of a style has the same
+/// colours in the same places, and those of one palette all differ: tiles are
+/// painted anew by exchanging one palette's for another's.
+/// </summary>
+public sealed class StylePalette
 {
-    Land, Water, Coast, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMinor, Ferry, Reserve,
-}
+    private readonly int[] _packed;
 
-/// <summary>The value of every <see cref="PaletteColor"/>.</summary>
-public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Coast, Rgba Ice, Rgba Sand,
-    Rgba Wetland, Rgba BuiltUp, Rgba RoadMajor, Rgba RoadMinor, Rgba Ferry, Rgba Reserve)
-{
-    public Rgba this[PaletteColor color] => color switch
+    public StylePalette(ReadOnlySpan<Rgba> colors)
     {
-        PaletteColor.Land => Land,
-        PaletteColor.Water => Water,
-        PaletteColor.Coast => Coast,
-        PaletteColor.Ice => Ice,
-        PaletteColor.Sand => Sand,
-        PaletteColor.Wetland => Wetland,
-        PaletteColor.BuiltUp => BuiltUp,
-        PaletteColor.RoadMajor => RoadMajor,
-        PaletteColor.RoadMinor => RoadMinor,
-        PaletteColor.Ferry => Ferry,
-        PaletteColor.Reserve => Reserve,
-        _ => throw new ArgumentOutOfRangeException(nameof(color), color, "not a palette colour"),
-    };
-
-    /// <summary>How many colours there are.</summary>
-    public static int Count { get; } = Enum.GetValues<PaletteColor>().Length;
-
-    /// <summary>Writes every colour as records have it
-    /// (<see cref="Rgba.Packed"/>), in the order of
-    /// <see cref="PaletteColor"/>.</summary>
-    public void CopyPacked(Span<int> into)
-    {
-        for (int i = 0; i < Count; i++) into[i] = this[(PaletteColor)i].Packed;
+        _packed = new int[colors.Length];
+        for (int i = 0; i < colors.Length; i++) _packed[i] = colors[i].Packed;
     }
+
+    public Rgba this[byte color] => Rgba.FromPacked(_packed[color]);
+
+    /// <summary>Every colour as records have it
+    /// (<see cref="Rgba.Packed"/>).</summary>
+    public ReadOnlySpan<int> Packed => _packed;
+
+    /// <summary>Whether both have the same colours.</summary>
+    public bool SameAs(StylePalette other) => ReferenceEquals(this, other) || Packed.SequenceEqual(other.Packed);
 
     /// <summary>Every alpha multiplied by <paramref name="opacity"/>, for a
     /// chart drawn see-through.</summary>
-    public StylePalette WithOpacity(double opacity) => new(
-        Land.WithOpacity(opacity), Water.WithOpacity(opacity), Coast.WithOpacity(opacity), Ice.WithOpacity(opacity),
-        Sand.WithOpacity(opacity), Wetland.WithOpacity(opacity), BuiltUp.WithOpacity(opacity),
-        RoadMajor.WithOpacity(opacity), RoadMinor.WithOpacity(opacity), Ferry.WithOpacity(opacity), Reserve.WithOpacity(opacity));
+    public StylePalette WithOpacity(double opacity)
+    {
+        var colors = new Rgba[_packed.Length];
+        for (int i = 0; i < colors.Length; i++) colors[i] = this[(byte)i].WithOpacity(opacity);
+        return new StylePalette(colors);
+    }
 }
 
 /// <summary>A width in CSS px, linear between two data zooms and constant
@@ -75,21 +61,41 @@ public readonly record struct WidthStops(byte Zoom0, float Width0, byte Zoom1, f
 /// <summary>A tag of a feature, e.g. <c>class</c> = <c>river</c>.</summary>
 public readonly record struct StyleTag(string Key, string Value);
 
+/// <summary>The numbers from <paramref name="From"/> up to, but not
+/// including, <paramref name="Below"/>. They are compared as
+/// <see cref="float"/>s, so 1.8 is in the range that starts there whichever of
+/// a tile's number types it was written in.</summary>
+/// <param name="OrMissing">Whether a feature without the tag is in it too, or
+/// one whose value is no finite number.</param>
+public readonly record struct StyleRange(float From, float Below, bool OrMissing = false)
+{
+    /// <param name="number">NaN for a missing one.</param>
+    internal bool Has(float number) => float.IsNaN(number) ? OrMissing : number >= From && number < Below;
+}
+
 /// <summary>Which features a rule takes: those whose tag
-/// <paramref name="Key"/> is one of <paramref name="AnyOf"/> (none: every
-/// feature), except those with a tag of <paramref name="Except"/>.</summary>
-public readonly record struct StyleMatch(string Key, string[] AnyOf, params StyleTag[] Except);
+/// <paramref name="Key"/> is one of <paramref name="AnyOf"/> or a number in
+/// <see cref="Range"/> (with neither: every feature), except those with a tag
+/// of <paramref name="Except"/>.</summary>
+public readonly record struct StyleMatch(string Key, string[] AnyOf, params StyleTag[] Except)
+{
+    public StyleRange? Range { get; init; }
+
+    /// <summary>Every feature, whatever its tags.</summary>
+    internal bool TakesAll => AnyOf.Length == 0 && Range is null;
+}
 
 /// <summary>The line around the areas a rule fills. Areas of a layer that
 /// meet or overlap have none between them, also those of two rules with
 /// outlines, and none runs along the tile's edge.</summary>
+/// <param name="Color">Its place in the <see cref="StylePalette"/>.</param>
 /// <param name="FullAtPx">An area narrower than this on screen, on average,
 /// has a line as much thinner, down to <see cref="LeastShare"/>, so the two
 /// sides of a ditch do not run into one bold line. 0 for the same line around
 /// every area.</param>
 /// <param name="HasCuts">Its areas are pieces of one that was cut up when the
 /// tiles were made: a line along such a cut is none.</param>
-public sealed record StyleOutline(PaletteColor Color, WidthStops Width, float FullAtPx = 0, bool HasCuts = false)
+public sealed record StyleOutline(byte Color, WidthStops Width, float FullAtPx = 0, bool HasCuts = false)
 {
     /// <summary>The least share of the width a narrow area has.</summary>
     public const float LeastShare = 0.35f;
@@ -101,7 +107,8 @@ public sealed record StyleOutline(PaletteColor Color, WidthStops Width, float Fu
 /// <param name="MinZoom">The first data zoom (the tile's own) it draws
 /// at.</param>
 /// <param name="MaxZoom">The last one.</param>
-/// <param name="Color">The fill's or the line's colour.</param>
+/// <param name="Color">The fill's or the line's colour, its place in the
+/// <see cref="StylePalette"/>.</param>
 /// <param name="Width">Of lines.</param>
 /// <param name="DashPx">Of lines; 0 draws solid.</param>
 /// <param name="Outline">Of fills. Triangles have no anti-aliasing and lines
@@ -111,7 +118,7 @@ public readonly record struct StyleRule(
     StyleMatch Match,
     byte MinZoom, byte MaxZoom,
     StylePart Part,
-    PaletteColor Color,
+    byte Color,
     WidthStops Width = default,
     float DashPx = 0, float GapPx = 0,
     StyleOutline? Outline = null)
@@ -122,7 +129,7 @@ public readonly record struct StyleRule(
 }
 
 /// <summary>
-/// How a vector chart looks, as data: its rules from the bottom of the
+/// The rules a vector chart is drawn by, as data, listed from the bottom of the
 /// picture to the top. A feature takes the first rule that matches it and
 /// draws its geometry (polygons are filled, lines are drawn), so of a layer's
 /// rules that overlap the particular one comes first. Within one batch the renderer keeps
@@ -142,9 +149,14 @@ public sealed class VectorStyle
         _rules = rules.ToArray();
         _fillWriteOrder = TopFirst(static rule => rule.Part == StylePart.Fill);
         _lineWriteOrder = TopFirst(static rule => rule.DrawsLines);
+        foreach (var rule in _rules) LastZoom = Math.Max(LastZoom, rule.MaxZoom);
     }
 
     public string Id { get; }
+
+    /// <summary>The last data zoom its rules draw at; deeper views stretch
+    /// its tiles.</summary>
+    public int LastZoom { get; }
 
     /// <summary>Bottom to top.</summary>
     public ReadOnlySpan<StyleRule> Rules => _rules;

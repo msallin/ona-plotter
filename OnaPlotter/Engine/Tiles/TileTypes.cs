@@ -63,6 +63,18 @@ public static class TileReply
     public const int Unusable = -1;
 }
 
+/// <summary>What a source shows where the server has no tile.</summary>
+public enum MissingTile : byte
+{
+    /// <summary>Nothing: a blank stays blank rather than showing a stretched
+    /// ancestor for ever.</summary>
+    Nothing,
+    /// <summary>The next coarser tile there is, for a chart whose detail is
+    /// not everywhere the same: it is asked for level by level, and drawn
+    /// however far it is stretched.</summary>
+    Coarser,
+}
+
 /// <summary>Residency of one tile, as the host tracks it.</summary>
 public enum TileState : byte
 {
@@ -72,10 +84,14 @@ public enum TileState : byte
     /// <summary>It can be drawn: its texture or its records are
     /// resident.</summary>
     Loaded,
-    /// <summary>The request failed. Treated as done: the tile draws nothing
-    /// and nothing stands in for it, so a blank stays blank rather than
-    /// showing a stretched ancestor forever.</summary>
+    /// <summary>The request failed. Treated as done: the tile draws nothing,
+    /// and what shows in its place is the source's
+    /// <see cref="MissingTile"/>.</summary>
     Failed,
+    /// <summary>It can be drawn, but has no areas of its own, only lines or
+    /// marks: the ground under them is missing as in a
+    /// <see cref="Failed"/> one.</summary>
+    Bare,
 }
 
 /// <summary>A tile of one tile source: which chart (or weather source) it

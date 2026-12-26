@@ -1,8 +1,9 @@
 namespace OnaPlotter.Engine.Vector;
 
 /// <summary>
-/// Makes records of the tiles <see cref="VectorTileStore"/> says are next, one
-/// tile at a time and in small steps: it reads the file, has
+/// Makes records of the tiles of one style, those
+/// <see cref="VectorTileStore"/> says are next, one tile at a time and in
+/// small steps: it reads the file, has
 /// <see cref="TileGeometryBuilder"/> build it and <see cref="NameReader"/> read
 /// its names. A tile that went back to the
 /// queue meanwhile, or came anew, is started over. Not thread safe.
@@ -19,11 +20,13 @@ public sealed class VectorTileDecoder
     // The records are made and the names are being read.
     private bool _built;
 
-    public VectorTileDecoder(VectorTileStore store, VectorStyle style)
+    public VectorTileDecoder(VectorTileStore store, VectorChartStyle style)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(style);
         _store = store;
-        Tile = new TileGeometryBuilder(style);
+        Tile = new TileGeometryBuilder(style.Rules, new BuilderOptions(DisplayTilePx: style.DisplayTilePx));
+        Palette = style.Light;
     }
 
     /// <summary>The records of the tile <see cref="Step"/> finished, until its
@@ -48,7 +51,7 @@ public sealed class VectorTileDecoder
     /// own.</param>
     /// <param name="cameraBusy">A gesture or an animated move runs: the tile
     /// is parked at a large polygon.</param>
-    public bool Step(VectorTileEntry entry, in StylePalette palette, bool cameraBusy)
+    public bool Step(VectorTileEntry entry, StylePalette palette, bool cameraBusy)
     {
         ArgumentNullException.ThrowIfNull(entry);
         var file = entry.Bytes.AsSpan(0, entry.ByteLength);

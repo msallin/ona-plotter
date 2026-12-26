@@ -124,7 +124,7 @@ internal sealed class TileCache
     // Stored inline in its list node: one node is the only object a tile
     // costs, and nodes are recycled, so a load allocates nothing once
     // the cache has been full.
-    private readonly record struct Entry(TileKey Key, long Bytes, Group Source, Group Page);
+    private readonly record struct Entry(TileKey Key, long Bytes, bool Bare, Group Source, Group Page);
 
     // Front = most recently used.
     private readonly LinkedList<Entry> _lru = new();
@@ -173,6 +173,11 @@ internal sealed class TileCache
 
     public bool Contains(TileKey key) => _index.ContainsKey(key);
 
+    /// <summary><see cref="TileState.Loaded"/> or <see cref="TileState.Bare"/>
+    /// for a resident tile, else null.</summary>
+    public TileState? StateOf(TileKey key) =>
+        !_index.TryGetValue(key, out var node) ? null : node.Value.Bare ? TileState.Bare : TileState.Loaded;
+
     /// <summary>Whether the last <see cref="Retain"/> named the key.</summary>
     public bool IsRetained(TileKey key) => _retained.Contains(key);
 
@@ -180,7 +185,7 @@ internal sealed class TileCache
     public long BytesOf(int source) => _sources.TryGetValue(source, out var group) ? group.Bytes : 0;
 
     /// <summary>A tile texture the renderer just uploaded:
-    /// <see cref="Add(TileKey, long, int, int)"/> with its RGBA
+    /// <see cref="Add(TileKey, long, int, int, bool)"/> with its RGBA
     /// bytes.</summary>
     public ReadOnlySpan<TileKey> Add(TileKey key, int widthPx, int heightPx, int page, int pageLayers)
     {
@@ -202,7 +207,8 @@ internal sealed class TileCache
     /// <param name="page">The page the tile is a layer of. Ids are
     /// not reused while a tile of the page is resident.</param>
     /// <param name="pageLayers">Layers that page was allocated with.</param>
-    public ReadOnlySpan<TileKey> Add(TileKey key, long bytes, int page, int pageLayers)
+    /// <param name="bare">It is <see cref="TileState.Bare"/>.</param>
+    public ReadOnlySpan<TileKey> Add(TileKey key, long bytes, int page, int pageLayers, bool bare = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageLayers);
@@ -223,7 +229,7 @@ internal sealed class TileCache
         if (_retained.Contains(key)) CountRetained(source, pageGroup, 1);
 
         if (!_spareNodes.TryPop(out var node)) node = new LinkedListNode<Entry>(default);
-        node.Value = new Entry(key, bytes, source, pageGroup);
+        node.Value = new Entry(key, bytes, bare, source, pageGroup);
         _lru.AddFirst(node);
         _index[key] = node;
         Evict();
@@ -344,7 +350,7 @@ internal sealed class TileCache
 
     private void RemoveNode(LinkedListNode<Entry> node)
     {
-        var (key, bytes, source, page) = node.Value;
+        var (key, bytes, _, source, page) = node.Value;
         _lru.Remove(node);
         _spareNodes.Push(node);
         _index.Remove(key);

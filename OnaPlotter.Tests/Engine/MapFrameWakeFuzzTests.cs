@@ -10,8 +10,9 @@ namespace OnaPlotter.Tests.Engine;
 /// <see cref="MapFrame.Tick"/>, <see cref="MapFrame.NextWakeMs"/> is null or
 /// ahead, an offline origin probes at most once per grid interval and
 /// within one longest backoff, and every run settles once the links are back.
-/// The charts are rotated, on high-density screens, across the date line and
-/// up to the edge of the Mercator world. <c>ONA_FUZZ_SEEDS</c> sets the
+/// Every other chart fills its holes from coarser tiles. The charts are
+/// rotated, on high-density screens, across the date line and up to the edge
+/// of the Mercator world. <c>ONA_FUZZ_SEEDS</c> sets the
 /// number of seeds; each policy runs a quarter of them, as a run is long.
 /// </summary>
 public class MapFrameWakeFuzzTests
@@ -70,7 +71,8 @@ public class MapFrameWakeFuzzTests
             void Add()
             {
                 int h = nextHandle++;
-                frame.AddChart(h, new ChartTileSource(1, 8 + rng.Next(8), rng.Next(3)), rng.Next(3), Template(h), policy);
+                var source = new ChartTileSource(1, 8 + rng.Next(8), rng.Next(3)) { Missing = h % 2 == 0 ? MissingTile.Coarser : MissingTile.Nothing };
+                frame.AddChart(h, source, rng.Next(3), Template(h), policy);
                 drawn.Add(h);
                 handles.Add(h);
             }
@@ -228,9 +230,9 @@ public class MapFrameWakeFuzzTests
             var missing = sink.Requests.Where(q => notFound.Contains(q.Id)).Select(q => q.Key).ToHashSet();
             if (!frame.IsOverBudget)
                 foreach (var chart in frame.Charts)
-                    foreach (var t in (PlacedTile[])[.. chart.Selection.Visible, .. chart.Selection.Ring])
+                    foreach (var t in (PlacedTile[])[.. chart.Selection.Visible, .. chart.Selection.Coarser, .. chart.Selection.Ring])
                         if (frame.StateOf(new TileKey(chart.Source, t.Id)) == TileState.Pending
-                            && (chart.Selection.IsVisible(t.Id) || !missing.Contains(new TileKey(chart.Source, t.Id))))
+                            && (chart.Selection.IsWanted(t.Id) || !missing.Contains(new TileKey(chart.Source, t.Id))))
                             throw new InvalidOperationException($"run {run}: tile {t.Id} of {chart.Source} left pending ({policy})");
         }
         await Assert.That(ticks).IsEqualTo(Runs * 300);

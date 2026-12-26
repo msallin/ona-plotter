@@ -7,7 +7,7 @@ namespace OnaPlotter.Engine.Vector;
 /// <summary>How <see cref="TileGeometryBuilder"/> works.</summary>
 /// <param name="ThinPx">Points nearer than this on screen are dropped
 /// (<see cref="PointThinning"/>), at the tile's own zoom. A tile of the last
-/// data zoom (<see cref="OsmBaseStyle.MaxZoom"/>) keeps every point but a
+/// data zoom (<see cref="VectorStyle.LastZoom"/>) keeps every point but a
 /// repeated one: it is stretched to the deepest zoom, where what was half a
 /// pixel is some hundred.</param>
 /// <param name="DisplayTilePx">The CSS px a tile is drawn over at its own
@@ -91,7 +91,7 @@ public sealed class TileGeometryBuilder
     private Step _step;
     private int _dataZoom;
     private double _tileSize;
-    private StylePalette _palette;
+    private StylePalette _palette = null!;
     private int _layerCount;
     private int _pointsDecoded;
     private long _recordBytes;
@@ -155,6 +155,11 @@ public sealed class TileGeometryBuilder
     /// included.</summary>
     public ReadOnlySpan<float> Lines => _step == Step.Done ? _lines.Items : [];
 
+    /// <summary>Whether there is any area in the tile's own square. A tile at
+    /// the edge of the data may have only what reaches over from the next
+    /// one, and lines.</summary>
+    public bool HasGround => FillBatches > 0;
+
     /// <summary>The size of the fills and lines together.</summary>
     public long RecordBytes => _step == Step.Done ? sizeof(float) * ((long)_fills.Floats + _lines.Count) : 0;
 
@@ -167,9 +172,10 @@ public sealed class TileGeometryBuilder
     /// <param name="index">What <see cref="MvtReader.Index"/> found in
     /// it.</param>
     /// <param name="dataZoom">Its zoom, 0 to 30.</param>
-    public void Start(MvtTileIndex index, int dataZoom, in StylePalette palette)
+    public void Start(MvtTileIndex index, int dataZoom, StylePalette palette)
     {
         ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(palette);
         ArgumentOutOfRangeException.ThrowIfNegative(dataZoom);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(dataZoom, 30);
         Reset();
@@ -287,7 +293,7 @@ public sealed class TileGeometryBuilder
             _extent = layer.Extent;
             _scale = new TileScale(layer.Extent, _tileSize);
             _reach = PointThinning.DistanceFor(_options.ThinPx, layer.Extent, _options.DisplayTilePx);
-            _minDistance = _dataZoom < OsmBaseStyle.MaxZoom ? _reach : Math.Min(_reach, SamePoint);
+            _minDistance = _dataZoom < _style.LastZoom ? _reach : Math.Min(_reach, SamePoint);
             _nextFeature = 0;
             _step = Step.Feature;
         }

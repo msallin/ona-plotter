@@ -171,16 +171,19 @@ public interface IMapFrameSink
 /// its probe, so the rule leaves them alone.</para>
 ///
 /// <para><b>Cancelling.</b> A request whose tile leaves the retained set
-/// (Visible, Ring and Draw of every chart) before it loaded is
+/// (Visible, Ring, Draw and Coarser of every chart) before it loaded is
 /// cancelled in that frame's retain: panning on, or changing tile zoom,
 /// aborts what is no longer wanted.</para>
 ///
 /// <para><b>Failures.</b> Only an HTTP 404 means "no such tile":
 /// <list type="bullet">
-///   <item>A visible tile's 404 marks it failed: it draws nothing and is
-///   not borrowed for. Under <see cref="SwapPolicy.Coverage"/> it is not
-///   requested again while it stays retained and counts towards the
-///   chart's downshift (applied by the chart, see <see cref="ChartTiles.Chart"/>);
+///   <item>A visible tile's 404 marks it failed: it draws nothing, and
+///   nothing is borrowed for it unless its source fills its holes. Then the
+///   next coarser tile that is not known to be missing is asked for, which
+///   counts as visible in all of this. Under
+///   <see cref="SwapPolicy.Coverage"/> it is not requested again while it
+///   stays retained and counts towards the chart's downshift (applied by the
+///   chart, see <see cref="ChartTiles.Chart"/>);
 ///   under <see cref="SwapPolicy.Freshness"/> it never downshifts and is
 ///   asked again by a refresh in the retry backoff (so
 ///   <see cref="NextWakeMs"/> covers it): first <see cref="TileRetryPolicy.RefreshBaseMs"/>,
@@ -256,7 +259,7 @@ public interface IMapFrameSink
 ///
 /// <para><b>Tiles of data</b> (<see cref="TileSourceKind.Bytes"/>). Their
 /// files reach the engine as they came (<see cref="OnTileArrived"/>) and are
-/// loaded once decoded (<see cref="OnTileLoaded(int, long, double)"/>), some
+/// loaded once decoded (<see cref="OnTileLoaded(int, long, double, bool)"/>), some
 /// frames later. In between such a tile is in flight, so it can be cancelled,
 /// holds the rings and is not asked for again; but its origin has answered, so
 /// a dead link found meanwhile does not drop it, and its decoding says nothing
@@ -530,7 +533,7 @@ public sealed class MapFrame
         {
             if (_inFlight.Contains(key)) continue;
             // A held ring tile's wait is served when the rings go out.
-            if (ChartOf(key.Source) is { RingsOwed: true } chart && !chart.Selection.IsVisible(key.Tile)) continue;
+            if (ChartOf(key.Source) is { RingsOwed: true } chart && !chart.Selection.IsWanted(key.Tile)) continue;
             next = Math.Min(next, _links.WakeFor(retry.Origin, retry.DueMs));
         }
         return next;
@@ -702,10 +705,11 @@ public sealed class MapFrame
         _retainStale = true;
     }
 
-    /// <summary>Whether the tile is on screen, not only near it.</summary>
-    public bool IsVisible(TileKey key) => ChartOf(key.Source) is { } chart && chart.Selection.IsVisible(key.Tile);
+    /// <summary>Whether the tile is on screen, or wanted for a hole there, not
+    /// only near it.</summary>
+    public bool IsVisible(TileKey key) => ChartOf(key.Source) is { } chart && chart.Selection.IsWanted(key.Tile);
 
-    /// <summary>A tile's residency: loaded, failed, or pending (not yet
+    /// <summary>A tile's residency: loaded, bare, failed, or pending (not yet
     /// requested, or in flight).</summary>
     internal TileState StateOf(TileKey key) => _retries.StateOf(key);
 
@@ -737,7 +741,7 @@ public sealed class MapFrame
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
         }
-        OnTileLoaded(id, (long)widthPx * heightPx * 4, page, pageLayers, nowMs);
+        OnTileLoaded(id, (long)widthPx * heightPx * 4, page, pageLayers, nowMs, bare: false);
     }
 
     /// <summary>The tile of request <paramref name="id"/>, of a
@@ -747,10 +751,11 @@ public sealed class MapFrame
     /// <param name="bytes">The memory its records take, in every copy; 0 for
     /// one with nothing to draw.</param>
     /// <param name="nowMs">Frame time.</param>
+    /// <param name="bare">It is <see cref="TileState.Bare"/>.</param>
     // Counted as a page of its own: JS numbers its pages from 1.
-    public void OnTileLoaded(int id, long bytes, double nowMs) => OnTileLoaded(id, bytes, page: -id, pageLayers: 1, nowMs);
+    public void OnTileLoaded(int id, long bytes, double nowMs, bool bare = false) => OnTileLoaded(id, bytes, page: -id, pageLayers: 1, nowMs, bare);
 
-    private void OnTileLoaded(int id, long bytes, int page, int pageLayers, double nowMs)
+    private void OnTileLoaded(int id, long bytes, int page, int pageLayers, double nowMs, bool bare)
     {
         ThrowIfInSink();
         Advance(nowMs);
@@ -767,7 +772,7 @@ public sealed class MapFrame
         if (ChartOf(key.Source) is { Kind: TileSourceKind.Texture } answered) LinkAnswered(answered.Origin, key);
         else _links.ForgetProbe(key, _nowMs);
         _retries.OnLoaded(key);
-        foreach (var evicted in _cache.Add(key, bytes, page, pageLayers)) Retire(evicted, _frees);
+        foreach (var evicted in _cache.Add(key, bytes, page, pageLayers, bare)) Retire(evicted, _frees);
         if (ChartOf(key.Source) is { } chart)
         {
             chart.OnTileLoaded(key.Tile);
@@ -780,7 +785,7 @@ public sealed class MapFrame
     /// <summary>The file of request <paramref name="id"/>, of a
     /// <see cref="TileSourceKind.Bytes"/> source, is here: its origin answers,
     /// and the tile stays in flight until
-    /// <see cref="OnTileLoaded(int, long, double)"/> or
+    /// <see cref="OnTileLoaded(int, long, double, bool)"/> or
     /// <see cref="OnTileFailed"/>. False for a stale id, whose bytes nobody
     /// wants.</summary>
     /// <param name="key">The tile it is of.</param>
@@ -839,7 +844,7 @@ public sealed class MapFrame
             _retries.OnTransientFailure(key, chart.Origin, _nowMs);
             return;
         }
-        bool visible = chart.Selection.IsVisible(key.Tile);
+        bool visible = chart.Selection.IsWanted(key.Tile);
         _retries.OnNotFound(key, visible, chart.Policy == SwapPolicy.Freshness, chart.Origin, _nowMs);
         if (visible) chart.MarkTileChanged(key.Tile);
         chart.OnTileFailed(key.Tile, httpStatus, visible);
@@ -891,7 +896,7 @@ public sealed class MapFrame
             _inFlight.Remove(key);
             Cancel(key);
             // The view did not just bring it, so it makes no demand.
-            if (ChartOf(key.Source)!.Selection.IsVisible(key.Tile)) _links.NoteHeldInView(origin, key);
+            if (ChartOf(key.Source)!.Selection.IsWanted(key.Tile)) _links.NoteHeldInView(origin, key);
         }
         CallSink(SinkCall.Cancel, null);
     }
@@ -943,6 +948,7 @@ public sealed class MapFrame
         {
             if (!_links.IsOffline(chart.Origin)) continue;
             foreach (var t in chart.Selection.Visible) _links.NoteHeldInView(chart.Origin, new TileKey(chart.Source, t.Id));
+            foreach (var t in chart.Selection.Coarser) _links.NoteHeldInView(chart.Origin, new TileKey(chart.Source, t.Id));
         }
         foreach (var (key, retry) in _retries) _links.NoteHeldInView(retry.Origin, key);
         foreach (var key in _retries.NotFoundKeys)
@@ -963,11 +969,12 @@ public sealed class MapFrame
     /// <param name="bytes">The memory its records take, in every copy; they
     /// must be uploaded with the next frame. Null for a tile not decoded
     /// yet.</param>
+    /// <param name="bare">It is <see cref="TileState.Bare"/>.</param>
     /// <returns>False when the frame does not want it: its source is gone, or
     /// there is no room for it.</returns>
     /// <exception cref="InvalidOperationException">Not after a restore: what
     /// was uploaded before a loss is no longer there.</exception>
-    public bool Restore(TileKey key, long? bytes, out int id)
+    public bool Restore(TileKey key, long? bytes, out int id, bool bare = false)
     {
         ThrowIfInSink();
         if (!_invalidated) throw new InvalidOperationException("tiles are taken back only after a context restore, before the next tick");
@@ -985,7 +992,7 @@ public sealed class MapFrame
             return true;
         }
         _frees.Clear();
-        foreach (var evicted in _cache.Add(key, records, page: -id, pageLayers: 1)) Retire(evicted, _frees);
+        foreach (var evicted in _cache.Add(key, records, page: -id, pageLayers: 1, bare)) Retire(evicted, _frees);
         CallSink(SinkCall.Free, null);
         return _cache.Contains(key);
     }
@@ -1115,7 +1122,7 @@ public sealed class MapFrame
     {
         int room = RingPortion;
         foreach (var key in _inFlight)
-            if (ChartOf(key.Source) is { } chart && chart.Origin == origin && !chart.Selection.IsVisible(key.Tile)) room--;
+            if (ChartOf(key.Source) is { } chart && chart.Origin == origin && !chart.Selection.IsWanted(key.Tile)) room--;
         return Math.Max(room, 0);
     }
 
@@ -1127,17 +1134,16 @@ public sealed class MapFrame
         foreach (var key in _inFlight)
         {
             if (_retries.TryGet(key, out _)) continue;
-            if (ChartOf(key.Source) is { } chart && !_links.IsOffline(chart.Origin) && chart.Selection.IsVisible(key.Tile)) return false;
+            if (ChartOf(key.Source) is { } chart && !_links.IsOffline(chart.Origin) && chart.Selection.IsWanted(key.Tile)) return false;
         }
         return true;
     }
 
     // Requests the pending visible tiles of every chart whose selection
-    // changed, then, once they may go, ring tiles of the charts that owe
-    // them, as far as their origin has room; each chart's nearest the
-    // centre first. An offline origin's
-    // tiles hold; each armed one sends its one probe, chosen across all its
-    // charts.
+    // changed, with the coarser ones its holes need, then, once they may go,
+    // ring tiles of the charts that owe them, as far as their origin has room;
+    // each chart's nearest the centre first. An offline origin's tiles hold;
+    // each armed one sends its one probe, chosen across all its charts.
     private void Request()
     {
         _retryWakeMs = null;
@@ -1149,6 +1155,7 @@ public sealed class MapFrame
             chart.RequestsStale = false;
             chart.RingsOwed = !chart.Selection.Ring.IsEmpty;
             AppendRequests(chart, chart.Selection.Visible, visible: true);
+            AppendRequests(chart, chart.Selection.Coarser, visible: true);
         }
         bool ringsMayGo = AnyRingsOwed() && RingsMayGo();
         foreach (var chart in _charts)
@@ -1201,7 +1208,9 @@ public sealed class MapFrame
                 _retries.NoteWaiting(retry.DueMs);
                 continue;
             }
-            double dx = t.UnwrappedX + 0.5 - cx, dy = t.Id.Y + 0.5 - cy;
+            // In tiles of the tile zoom, of which a coarser one spans several.
+            double span = dim / t.Id.Dimension;
+            double dx = (t.UnwrappedX + 0.5) * span - cx, dy = (t.Id.Y + 0.5) * span - cy;
             _candidates.Add(new Candidate(dx * dx + dy * dy, t.Id, Fresh: !hasRetry && !failed));
         }
         if (offline)

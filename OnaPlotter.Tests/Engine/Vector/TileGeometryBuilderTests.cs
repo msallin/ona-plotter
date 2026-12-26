@@ -479,6 +479,18 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.Count).IsEqualTo(3);
     }
 
+    // Which zoom is the last is the style's.
+    [Test]
+    [Arguments(14, 2)]
+    [Arguments(16, 3)]
+    public async Task A_Style_With_Deeper_Data_Is_Thinned_Up_To_Its_Own_Last_Zoom(int zoom, int segments)
+    {
+        var style = new VectorStyle("deep", [new("coast", new("", []), 0, 16, StylePart.Line, 0, new(0, 1, 16, 1))]);
+        var built = BuiltTile.Of(Tile("coast", l => l.Line([[0, 100, 100, 100, 101, 100, 101, 100, 200, 100]])), zoom, style);
+
+        await Assert.That(built.LineSegments.Count).IsEqualTo(segments);
+    }
+
     // What the tiles' cut through a reserve leaves lies past the tile and is
     // not drawn.
     [Test]
@@ -653,5 +665,46 @@ public class TileGeometryBuilderTests
         var steps = BuiltTile.Of(tile, 8, quantum: () => 1);
         await Assert.That(steps.Calls).IsGreaterThan(10);
         await Assert.That(steps.SameRecordsAs(whole)).IsTrue();
+    }
+
+    // --- Ground ----------------------------------------------------------------------------------
+
+    // Areas of one layer, and lines, on nothing.
+    private static readonly VectorStyle NoBackground = new("s",
+    [
+        new("land", new("", []), 0, 16, StylePart.Fill, 0),
+        new("coast", new("", []), 0, 16, StylePart.Line, 1, new(0, 1, 16, 1)),
+    ]);
+
+    [Test]
+    [Arguments(100, 100, 200, 200, true)]
+    // What reaches over from the next tile, and what only touches this one.
+    [Arguments(4100, 0, 4300, 4096, false)]
+    [Arguments(4096, 0, 4300, 4096, false)]
+    [Arguments(-1280, -1280, 0, 0, false)]
+    [Arguments(4000, 0, 4300, 4096, true)]
+    public async Task A_Tile_Has_Ground_If_An_Area_Lies_In_Its_Own_Square(int x0, int y0, int x1, int y1, bool expected)
+    {
+        byte[] tile = new MvtWriter()
+            .Layer("land", l => l.Polygon([TestRings.Rect(x0, y0, x1, y1)]))
+            .Layer("coast", l => l.Line([[0, 0, 4096, 4096]]))
+            .ToArray();
+        var built = BuiltTile.Of(tile, 16, NoBackground);
+        await Assert.That(built.HasGround).IsEqualTo(expected);
+        await Assert.That(built.LineSegments.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Any_Tile_Of_The_Base_Map_Has_Ground() => await Assert.That(BuiltTile.Of([], 14).HasGround).IsTrue();
+
+    [Test]
+    public async Task A_Chart_Of_100_Layers_Is_Built_Whole()
+    {
+        var writer = new MvtWriter();
+        for (int i = 0; i < 99; i++) writer.Layer($"class{i}", l => l.Points([1, 1], ("n", i)));
+        byte[] tile = writer.Layer("land", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)])).ToArray();
+        var built = BuiltTile.Of(tile, 12, NoBackground);
+        await Assert.That(built.Failure).IsEqualTo(DecodeFailure.None);
+        await Assert.That(built.Area(Palette[0])).IsEqualTo(1).Within(1e-9);
     }
 }

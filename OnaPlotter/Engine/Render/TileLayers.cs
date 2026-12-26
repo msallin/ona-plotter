@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
 
 namespace OnaPlotter.Engine.Render;
 
@@ -123,10 +124,11 @@ public sealed class TileLayers
 
     /// <summary><see cref="Add(string, double, double, int, GeoBounds?, SceneSlot, int, double, int, SwapPolicy)"/>
     /// for a pyramid of any kind.</summary>
-    /// <param name="kind"><see cref="TileSourceKind.Bytes"/> makes a vector
-    /// layer; its pyramid is of <see cref="VectorTiles.SourceOf"/>.</param>
+    /// <param name="style">What the tiles of a vector layer are drawn in; its
+    /// pyramid is of <see cref="VectorTiles.SourceOf"/>. Null for
+    /// images.</param>
     public BatchHandle Add(string urlTemplate, ChartTileSource source, SceneSlot slot, int order, double opacity,
-        TileSourceKind kind = TileSourceKind.Texture, SwapPolicy policy = SwapPolicy.Coverage)
+        VectorChartStyle? style = null, SwapPolicy policy = SwapPolicy.Coverage)
     {
         ArgumentNullException.ThrowIfNull(urlTemplate);
         if (!SceneBuffers.IsTileSlot(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a tile slot");
@@ -134,14 +136,14 @@ public sealed class TileLayers
         // remove the layer.
         _requestFrame();
         int handle = ++_lastSource;
-        var tiles = _frame.AddChart(handle, source, rings: 0, urlTemplate, policy, kind);
+        var tiles = _frame.AddChart(handle, source, rings: 0, urlTemplate, policy, style is null ? TileSourceKind.Texture : TileSourceKind.Bytes);
         var batch = _scene.Create(slot, BatchKind.TexturedQuads);
         _layers.Add(new TileLayer
         {
             Batch = batch, Source = handle, Slot = slot, Order = order,
-            Opacity = opacity, Tint = Rgba.White.WithOpacity(opacity), Tiles = tiles,
+            Opacity = opacity, Tint = Rgba.White.WithOpacity(opacity), Tiles = tiles, Style = style,
         });
-        HasVector |= kind == TileSourceKind.Bytes;
+        HasVector |= style is not null;
         _ringsStale = true;
         _activeStale = true;
         return batch;
@@ -409,11 +411,18 @@ public sealed class TileLayer
     // (VectorTiles).
     internal int? RingsPricedAtZoom;
 
+    // The colours of the style last faded to this opacity (VectorTiles).
+    internal (StylePalette Of, double Opacity, StylePalette Palette)? Faded;
+
     public BatchHandle Batch { get; internal set; }
+
+    /// <summary>What its tiles are drawn in, where they are data; null for
+    /// images.</summary>
+    public VectorChartStyle? Style { get; internal init; }
 
     /// <summary>Its tiles are data, drawn by <see cref="VectorTiles"/>;
     /// <see cref="Batch"/> then only names the layer.</summary>
-    public bool IsVector => Tiles.Kind == TileSourceKind.Bytes;
+    public bool IsVector => Style is not null;
 
     /// <summary>The drawn source handle; changes on a swap.</summary>
     public int Source { get; internal set; }

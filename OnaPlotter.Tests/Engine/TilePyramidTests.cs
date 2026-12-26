@@ -557,6 +557,79 @@ public class TilePyramidTests
         await Assert.That(into.TileZoom).IsNotNull();
     }
 
+    // --- Holes filled from coarser tiles ----------------------------------------
+
+    [Test]
+    public async Task Select_FillingHoles_DrawsTheNearestLoadedAncestor_AndAsksForTheNextOneUp()
+    {
+        // For random views and states: a hole draws every bare ancestor up to
+        // the nearest loaded one, however far up, and needs the ones on the way
+        // that failed and the first pending one, no other. A pending tile
+        // borrows the same way and asks for nothing.
+        var source = new ChartTileSource(2, 18, 0) { Missing = MissingTile.Coarser };
+        var rng = new Random(Seed + 10);
+        var into = new TileSelection();
+        int farthest = 0;
+        for (int i = 0; i < 200; i++)
+        {
+            var cam = Camera(320 + rng.NextDouble() * 1500, 320 + rng.NextDouble() * 1000,
+                new WorldPoint(rng.NextDouble(), 0.2 + rng.NextDouble() * 0.6), 4 + rng.NextDouble() * 14, rng.NextDouble() * 360);
+            uint seed = (uint)rng.Next();
+            // Mostly holes, so some are filled from far up.
+            TileState StateOf(TileId id)
+            {
+                uint h = unchecked(seed ^ (uint)id.Z * 0x9E3779B1u ^ (uint)id.X * 0x85EBCA77u ^ (uint)id.Y * 0xC2B2AE3Du);
+                h ^= h >> 15;
+                h *= 0x2C1B3C6Du;
+                h ^= h >> 12;
+                return (h & 15) switch { < 10 => TileState.Failed, < 12 => TileState.Bare, 12 => TileState.Pending, _ => TileState.Loaded };
+            }
+            var sel = TilePyramid.Select(cam, source, 1, StateOf, into);
+            HashSet<PlacedTile> draw = [], coarser = [];
+            int filled = 0;
+            foreach (var t in sel.Visible)
+            {
+                var state = StateOf(t.Id);
+                if (state is TileState.Loaded or TileState.Bare) draw.Add(t);
+                if (state == TileState.Loaded) continue;
+                if (state != TileState.Bare && t.Id.Z < source.MaxNativeZoom)
+                    for (int child = 0; child < 4; child++)
+                    {
+                        var c = new PlacedTile(new TileId(t.Id.Z + 1, t.Id.X * 2 + child % 2, t.Id.Y * 2 + child / 2), t.UnwrappedX * 2 + child % 2);
+                        if (StateOf(c.Id) is TileState.Loaded or TileState.Bare) draw.Add(c);
+                    }
+                bool asks = state != TileState.Pending;
+                for (var up = t; up.Id.Z > source.MinZoom;)
+                {
+                    up = new PlacedTile(up.Id.Parent(), up.UnwrappedX >> 1);
+                    var there = StateOf(up.Id);
+                    if (there is TileState.Loaded or TileState.Bare) draw.Add(up);
+                    else if (asks) coarser.Add(up);
+                    asks &= there != TileState.Pending;
+                    if (there != TileState.Loaded) continue;
+                    if (state == TileState.Failed) filled++;
+                    farthest = Math.Max(farthest, t.Id.Z - up.Id.Z);
+                    break;
+                }
+            }
+            if (!draw.SetEquals(sel.Draw.ToArray()) || draw.Count != sel.Draw.Length) throw new InvalidOperationException($"draw list, case {i}");
+            if (!coarser.SetEquals(sel.Coarser.ToArray()) || coarser.Count != sel.Coarser.Length) throw new InvalidOperationException($"coarser tiles, case {i}");
+            if (sel.FilledHoles != filled) throw new InvalidOperationException($"{sel.FilledHoles} holes filled, not {filled}, case {i}");
+            foreach (var t in sel.Coarser)
+                if (!sel.IsWanted(t.Id) || sel.IsVisible(t.Id) || !sel.DependsOn(t.Id)) throw new InvalidOperationException($"{t} is not wanted, case {i}");
+        }
+        await Assert.That(farthest).IsGreaterThan(TilePyramid.MaxFallbackLevels);
+    }
+
+    [Test]
+    public async Task Select_NotFillingHoles_TakesABareTileForALoadedOne()
+    {
+        var cam = Camera(1024, 768, new WorldPoint(0.5, 0.5), 10, 0);
+        var sel = TilePyramid.Select(cam, World, 0, id => id.Z == 10 ? TileState.Bare : TileState.Loaded, new TileSelection());
+        await Assert.That(sel.Draw.SequenceEqual(sel.Visible)).IsTrue();
+        await Assert.That(sel.Coarser.Length).IsEqualTo(0);
+    }
+
     private static bool Overlaps(PlacedTile a, PlacedTile b)
     {
         var oa = a.Origin;

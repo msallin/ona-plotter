@@ -201,18 +201,20 @@ internal sealed class SwapCoordinator
         return queued;
     }
 
-    /// <summary>The loaded share of the chart's visible tiles, 0 to 1; 1
-    /// for a chart showing nothing at this zoom (nothing to wait for).</summary>
+    /// <summary>The share of the chart's visible tiles that are loaded, or
+    /// filled from a coarser one, 0 to 1; 1 for a chart showing nothing at this
+    /// zoom (nothing to wait for).</summary>
     public double Coverage(ChartTiles chart)
     {
         int visible = chart.Selection.Visible.Length;
-        return visible == 0 ? 1 : (double)LoadedVisible(chart) / visible;
+        return visible == 0 ? 1 : (double)Shown(chart) / visible;
     }
 
     /// <summary>Every tile of the chart in the view is loaded, and there is
-    /// one. A 404 is a hole; a file that came empty is not.</summary>
+    /// one. A 404 is a hole, unless a coarser tile fills it; a file that came
+    /// empty is not.</summary>
     public bool CoversView(ChartTiles chart) =>
-        chart.Selection.Visible.Length is > 0 and var visible && LoadedVisible(chart) == visible;
+        chart.Selection.Visible.Length is > 0 and var visible && Shown(chart) == visible;
 
     // Covers what the drawn chart shows, and is complete or past the
     // deadline.
@@ -221,10 +223,13 @@ internal sealed class SwapCoordinator
 
     // No visible tile is in flight or waiting for a retry it has not yet
     // failed StallAfterFailures times: nothing can still change the swap.
-    private bool NothingLeftToLoad(ChartTiles staged)
+    private bool NothingLeftToLoad(ChartTiles staged) =>
+        NothingLeftToLoad(staged, staged.Selection.Visible) && NothingLeftToLoad(staged, staged.Selection.Coarser);
+
+    private bool NothingLeftToLoad(ChartTiles staged, ReadOnlySpan<PlacedTile> tiles)
     {
         bool offline = _links.IsOffline(staged.Origin);
-        foreach (var t in staged.Selection.Visible)
+        foreach (var t in tiles)
         {
             var key = new TileKey(staged.Source, t.Id);
             if (_retries.StateOf(key) != TileState.Pending) continue;
@@ -240,35 +245,38 @@ internal sealed class SwapCoordinator
     private bool Covers(ChartTiles staged, ChartTiles drawn)
     {
         if (staged.Policy == SwapPolicy.Freshness) return InShare(staged) >= InShare(drawn);
-        if (staged.Selection.Visible.Length > 0 && LoadedVisible(staged) == 0) return false;
+        if (staged.Selection.Visible.Length > 0 && Shown(staged) == 0) return false;
         // At one tile zoom: every tile the drawn chart has loaded is loaded
-        // or 404'd on the staged one, and the staged one has as many loaded.
-        // At different zooms the tiles do not correspond: the loaded shares.
+        // or 404'd on the staged one, and the staged one shows as many.
+        // At different zooms the tiles do not correspond: the shares shown.
         if (staged.Selection.TileZoom is not { } z || drawn.Selection.TileZoom != z)
             return Coverage(staged) >= Coverage(drawn);
-        int drawnLoaded = 0;
+        int drawnShown = drawn.Selection.FilledHoles;
         foreach (var t in drawn.Selection.Visible)
         {
             if (!_cache.Contains(new TileKey(drawn.Source, t.Id))) continue;
-            drawnLoaded++;
+            drawnShown++;
             if (_retries.StateOf(new TileKey(staged.Source, t.Id)) == TileState.Pending) return false;
         }
-        return LoadedVisible(staged) >= drawnLoaded;
+        return Shown(staged) >= drawnShown;
     }
 
-    private int LoadedVisible(ChartTiles chart)
+    // The visible tiles that are loaded or have a coarser one in their place.
+    private int Shown(ChartTiles chart)
     {
-        int loaded = 0;
+        int shown = chart.Selection.FilledHoles;
         foreach (var t in chart.Selection.Visible)
-            if (_cache.Contains(new TileKey(chart.Source, t.Id))) loaded++;
-        return loaded;
+            if (_cache.Contains(new TileKey(chart.Source, t.Id))) shown++;
+        return shown;
     }
 
-    private bool Complete(ChartTiles chart)
+    private bool Complete(ChartTiles chart) => !AnyPending(chart, chart.Selection.Visible) && !AnyPending(chart, chart.Selection.Coarser);
+
+    private bool AnyPending(ChartTiles chart, ReadOnlySpan<PlacedTile> tiles)
     {
-        foreach (var t in chart.Selection.Visible)
-            if (_retries.StateOf(new TileKey(chart.Source, t.Id)) == TileState.Pending) return false;
-        return true;
+        foreach (var t in tiles)
+            if (_retries.StateOf(new TileKey(chart.Source, t.Id)) == TileState.Pending) return true;
+        return false;
     }
 
     // Share of the visible tiles that are in: loaded or 404'd ("no data").

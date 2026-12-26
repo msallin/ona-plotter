@@ -21,7 +21,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// (<see cref="OnaPlotter.Models.SignalkChart.IsOverlay"/>); base charts are
 /// drawn below it.</param>
 /// <param name="VectorStyle">The style of a chart of vector tiles
-/// (<see cref="OnaPlotter.Engine.Vector.OsmBaseStyle.Id"/>), null for one of
+/// (<see cref="OnaPlotter.Engine.Vector.VectorStyles"/>), null for one of
 /// images.</param>
 public sealed record ChartSource(
     string Id,
