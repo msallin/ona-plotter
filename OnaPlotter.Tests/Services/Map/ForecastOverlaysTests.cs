@@ -21,7 +21,8 @@ namespace OnaPlotter.Tests.Services.Map;
 public class ForecastOverlaysTests
 {
     private const double Zoom = 9;
-    private static readonly GeoBounds View = new(54, 9.5, 54.6, 10.7);
+    // Less than whole steps of the lattice wide and high, so it takes the finer step.
+    private static readonly GeoBounds View = new(54, 9.5, 54.59, 10.69);
     private static readonly GeoBounds Harbour = new(54.31, 10.09, 54.32, 10.11);
     private static readonly TimeSpan Refresh = WindOverlayController.RefreshAfter;
 
