@@ -1,5 +1,6 @@
 using Bunit;
 using OnaPlotter.Components.Map;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -63,8 +64,8 @@ public class AnchorEditPanelTests
         bool canMove = false,
         bool moveActive = false,
         Action<bool>? onToggleMove = null,
-        int chainLengthMeters = 0,
-        Action<int>? onChainLengthChanged = null)
+        double chainLengthMeters = 0,
+        Action<double>? onChainLengthChanged = null)
     {
         return ctx.Render<AnchorEditPanel>(p => p
             .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
@@ -80,7 +81,7 @@ public class AnchorEditPanelTests
             .Add(x => x.OnToggleMove, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<bool>(p, v => onToggleMove?.Invoke(v)))
             .Add(x => x.OnChainLengthChanged, Microsoft.AspNetCore.Components.EventCallback.Factory
-                .Create<int>(p, v => onChainLengthChanged?.Invoke(v)))
+                .Create<double>(p, v => onChainLengthChanged?.Invoke(v)))
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<int>(p, r => onPreviewRadius?.Invoke(r)))
             // Most existing tests only care about the radius value; surface
@@ -752,26 +753,27 @@ public class AnchorEditPanelTests
     public async Task SetRadiusMode_ChainInput_Change_FiresParsedValue()
     {
         using var ctx = new Bunit.BunitContext();
-        var changes = new List<int>();
+        var changes = new List<double>();
         var cut = RenderSetRadius(ctx, initial: 30, onChainLengthChanged: v => changes.Add(v));
 
         cut.Find(".anchor-edit-chain-input").Change("45");
 
-        await Assert.That(changes).IsEquivalentTo([45]);
+        await Assert.That(changes).IsEquivalentTo(new double[] { 45 });
     }
 
     [Test]
-    public async Task SetRadiusMode_ChainInput_EmptyOrInvalid_FiresZero()
+    public async Task SetRadiusMode_ChainInput_Emptied_FiresZero_WhatIsNoNumberKeepsTheLength()
     {
-        // Cleared field / non-numeric collapses to 0 ("not entered")
-        // rather than throwing or leaving a stale value.
+        // An empty field is "not entered"; a slip must not take the
+        // chain out of the Auto radius.
         using var ctx = new Bunit.BunitContext();
-        var changes = new List<int>();
+        var changes = new List<double>();
         var cut = RenderSetRadius(ctx, initial: 30, chainLengthMeters: 40,
             onChainLengthChanged: v => changes.Add(v));
 
+        cut.Find(".anchor-edit-chain-input").Change("40x");
         cut.Find(".anchor-edit-chain-input").Change("");
-        await Assert.That(changes).IsEquivalentTo([0]);
+        await Assert.That(changes).IsEquivalentTo(new double[] { 0 });
     }
 
     [Test]
@@ -818,5 +820,21 @@ public class AnchorEditPanelTests
         actives = cut.FindAll(".anchor-edit-chips .map-btn.active");
         await Assert.That(actives.Count).IsEqualTo(1);
         await Assert.That(actives[0].TextContent).Contains("75");
+    }
+
+    [Test]
+    public async Task InFeet_TheChipsReadFeet_AndMetresAreSent()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.ShowIn(UnitSystem.NauticalImperialUs);
+        var sent = new List<int>();
+        var cut = RenderSetRadius(ctx, initial: 30, autoPreview: 45, chainLengthMeters: 45.72, onSetRadius: r => sent.Add(r));
+        await Assert.That(cut.FindAll(".anchor-edit-chips button").Select(b => b.TextContent.Trim()))
+            .IsEquivalentTo(["Auto:\u00A0148ft", "66ft", "98ft", "164ft", "246ft", "328ft"]);
+        await Assert.That(cut.Find(".anchor-edit-chain-input").GetAttribute("value")).IsEqualTo("150");
+
+        cut.FindAll(".anchor-edit-chips button")[3].Click();
+        cut.Find(".anchor-edit-set").Click();
+        await Assert.That(sent.Single()).IsEqualTo(50);
     }
 }

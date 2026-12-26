@@ -287,7 +287,7 @@
                          CanMove="@(_anchorSync?.ServerAnchorDrawn == true)"
                          MoveActive="@_anchor.IsMoving"
                          OnToggleMove="_anchor.SetMoving"
-                         ChainLengthMeters="@((int)Math.Round(Settings.AnchorChainLengthMeters))"
+                         ChainLengthMeters="Settings.AnchorChainLengthMeters"
                          OnChainLengthChanged="SetAnchorChainAsync"
                          OnDrop="_anchor.DropAsync"
                          OnPreviewRadius="_anchor.PreviewRadius"

@@ -158,6 +158,56 @@ public sealed class SettingsPageTests
         await Assert.That(page.Find("#standalonePasswordInput").GetAttribute("value") ?? "").IsEqualTo("");
     }
 
+    [Test]
+    public async Task EveryLimitWithAUnit_IsShownAndTakenInTheHelms_AndLookingAtThePageStoresNothing()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        await settings.SetCpaSailingAreaAsync(OnaPlotter.Utilities.CpaSailingArea.Custom);
+        var stored = ((InMemoryKv)ctx.Services.GetRequiredService<IKeyValueStore>()).Values;
+        var before = stored.ToArray();
+        var units = (FakeUnitPreferences)ctx.Services.GetRequiredService<IUnitPreferences>();
+        units.Set(OnaPlotter.Utilities.UnitSystem.ImperialUs);
+        var page = ctx.Render<Settings>();
+        (string Id, string Shown, string Unit, Func<double> Stored)[] limits =
+        [
+            ("depth-alarm", "6.56", "ft", () => settings.DepthAlarmThreshold),
+            ("wind-shift-min", "5.75", "mph", () => settings.WindShiftMinTrueWindSpeed),
+            ("anchor-tide-margin", "1.64", "ft", () => settings.AnchorTideSafetyMargin),
+            ("anchor-auto-margin", "16.4", "ft", () => settings.AnchorAutoRadiusSafetyMargin),
+            ("distance-ring-spacing", "0.575", "mi", () => settings.DistanceRingsBaseNm),
+            ("arrival-circle-input", "164.04", "ft", () => settings.ArrivalCircleMeters),
+            ("cpa-alarm-nm", "0.288", "mi", () => settings.CpaAlarmNm),
+            ("cpa-warn-nm", "0.575", "mi", () => settings.CpaWarnNm),
+        ];
+
+        foreach (var (id, shown, unit, _) in limits)
+        {
+            var input = page.Find("#" + id);
+            await Assert.That(input.GetAttribute("value")).IsEqualTo(shown).Because(id);
+            await Assert.That(input.NextElementSibling!.TextContent.Trim()).StartsWith(unit).Because(id);
+            input.Focus();
+            input.Change(shown);
+            input.Blur();
+        }
+        units.Set(OnaPlotter.Utilities.UnitSystem.NauticalMetric);
+        await Assert.That(stored).IsEquivalentTo(before);
+
+        units.Set(OnaPlotter.Utilities.UnitSystem.ImperialUs);
+        foreach (var (id, _, unit, value) in limits)
+        {
+            // Each to its own setting, 1 ft / 1 mph / 1 mi as it is stored.
+            await page.Find("#" + id).ChangeAsync(new() { Value = id == "arrival-circle-input" ? "100" : "1" });
+            double expected = id == "arrival-circle-input" ? 30.48 : unit switch
+            {
+                "ft" => 0.3048,
+                "mph" => 0.44704 * 1.94384,
+                _ => 1609.344 / 1852,
+            };
+            await Assert.That(value()).IsEqualTo(expected).Within(1e-9).Because(id);
+        }
+    }
+
     private static AppSettingsService AddServices(BunitContext ctx)
     {
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
