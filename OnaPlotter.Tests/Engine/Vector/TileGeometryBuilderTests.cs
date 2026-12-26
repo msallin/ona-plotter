@@ -503,6 +503,22 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.Count).IsEqualTo(segments);
     }
 
+    // A shape that ends right at the tile's edge goes on in the next tile.
+    [Test]
+    [Arguments(StylePart.Fill)]
+    [Arguments(StylePart.Border)]
+    public async Task Dashes_Do_Not_Run_Along_The_Tiles_Edge(StylePart part)
+    {
+        var rule = new StyleRule("a", new("", []), 0, 16, part, 0, new(0, 2, 1, 2), 6, 4);
+        var style = new VectorStyle("s", [part == StylePart.Fill ? rule with { Outline = new(1, new(0, 2, 1, 2), DashPx: 6, GapPx: 4) } : rule]);
+        byte[] tile = Tile("a", l => l.Polygon([Rect(0, 1024, 4096, 2048)]).Polygon([Rect(1024, 0, 2048, 512)]));
+        var built = BuiltTile.Of(tile, 16, style, options: new(DisplayTilePx: 256));
+        await Assert.That(built.LineSegments.Count).IsEqualTo(2 + 3);
+        await Assert.That(built.LineSegments.Any(s => s.X0 == s.X1 && s.X0 is 0 or 1 || s.Y0 == s.Y1 && s.Y0 is 0 or 1)).IsFalse();
+        // The two long sides are lines of their own.
+        await Assert.That(built.LineSegments.Take(2).All(s => s.Length == 0 && s.Dash == 6)).IsTrue();
+    }
+
     // Points reach far beyond the tile: those are the next tile's, and one on the
     // border between two is drawn by one of them.
     [Test]

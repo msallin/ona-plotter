@@ -119,7 +119,7 @@ public static class S57Style
     public static StylePalette LightPalette { get; } = Palette(
         Deep: Rgb(0xF4FAFD), Medium: Rgb(0xCDE5F5), Shallow: Rgb(0xA3CFEF), VeryShallow: Rgb(0x72B2E4),
         Drying: Rgb(0x94BF96), Land: Rgb(0xEBD79C), Unsurveyed: Rgb(0xA3ADB6), UnsurveyedEdge: Rgb(0x5F6A74),
-        InlandWater: Rgb(0x93ABB8), Hazard: Rgb(0x7CB6E2), HazardEdge: Rgb(0x0C1114),
+        InlandWater: Rgb(0x93ABB8), Hazard: Rgb(0x6AABDD), HazardEdge: Rgb(0x0C1114),
         Structure: Rgb(0xB58A58), StructureEdge: Rgb(0x5A4126), Contour: Rgb(0x7F97A8), DredgedEdge: Rgb(0x5E7686), Coast: Rgb(0x27323A), Enlarged: Rgb(0x66707A));
 
     /// <summary>The colours on its dark theme: the deeper the water, the nearer to

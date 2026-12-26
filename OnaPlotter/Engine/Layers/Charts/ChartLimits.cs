@@ -19,7 +19,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// enlarged is not told.
 ///
 /// <para><b>What is seen.</b> The view is cut into squares, the tiles of its
-/// zoom, and each square into columns of points. From the finest tile down to
+/// zoom, and each square into points. From the finest tile down to
 /// the coarsest, the first one with an area at a point is what is seen there; a
 /// coarse tile that only lies under a finer one does not count. A
 /// tile that is still coming leaves the points below it undecided: no line, and
@@ -29,7 +29,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 ///
 /// <para><b>When.</b> The lines are written anew when the squares in view, their
 /// tiles or the theme change, also during a gesture. The notice follows in a
-/// frame at rest and only counts what is on screen and not hidden by an opaque
+/// frame at rest, goes by every point and not by the lines, so it also comes for
+/// a strip between two of them, and only counts what is on screen and not hidden by an opaque
 /// chart above; one that lets it through hides nothing.</para>
 ///
 /// <para><b>A failure</b> of any of this is logged and costs the lines, not the
@@ -40,19 +41,21 @@ public sealed class ChartLimits : IFrameStage, IDisposable
 {
     // Lines in a square, which is 180 to 360 CSS px wide.
     private const int Columns = 8;
-    private const int Rows = TileCoverage.Side;
     private const float LineWidth = 1;
-    // From the middle of a column to just inside its sides, in its widths.
-    private const double NearSide = 7.0 / 16;
+    // The points of a square, as many as a tile's gaps are told by.
+    private const int Side = TileCoverage.Side, SideBits = 6;
     // Along each side of what the view and a chart's bounds share.
     private const int PlacesAcross = 8;
 
-    // The points of one column from Top on, in world units and drawn 2^Levels
-    // times too large; Missing for those nobody knows.
-    private readonly record struct Piece(WorldPoint Top, double Length, int Levels)
+    // A rectangle of points, in world units, drawn 2^Levels times too large;
+    // Missing for those nobody knows.
+    private readonly record struct Place(WorldPoint NorthWest, int Columns, double ColumnWidth, double Height, int Levels)
     {
         public const int Missing = -1;
     }
+
+    // A line over what is enlarged.
+    private readonly record struct Stripe(WorldPoint Top, double Length);
 
     private sealed class Chart(TileLayer layer, BatchHandle lines)
     {
@@ -61,11 +64,13 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         // The squares in view, and those of the frame that runs.
         public List<PlacedTile> Squares = [];
         public List<PlacedTile> Next = [];
-        public List<Piece> Pieces = [];
+        // What there is to tell, and the lines drawn over it.
+        public readonly List<Place> Places = [];
+        public List<Stripe> Stripes = [];
         // Those of the look before.
-        public List<Piece> Last = [];
+        public List<Stripe> Last = [];
         public bool IsUndecided { get; set; }
-        // What the pieces were made for besides the squares.
+        // What the places were found for besides the squares.
         public (ChartTiles? Tiles, long Generation, long Trouble) Seen { get; set; }
         // How the lines were written.
         public (int Order, StylePalette? Palette) Look { get; set; }
@@ -106,7 +111,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     /// last frame show.</summary>
     public void Run(double t)
     {
-        if (!_host.Tiles.HasVector && _charts.Count == 0 && !_failed) return;
+        if (!_host.Tiles.HasVector && _charts.Count == 0 && !_failed && !_noticeIsStale) return;
         if (_failed)
         {
             foreach (var layer in _host.Tiles.Layers) if (layer.Style?.EnlargedLine is not null) return;
@@ -207,15 +212,16 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         {
             chart.Seen = seen;
             _noticeIsStale = true;
-            (chart.Pieces, chart.Last) = (chart.Last, chart.Pieces);
-            chart.Pieces.Clear();
+            (chart.Stripes, chart.Last) = (chart.Last, chart.Stripes);
+            chart.Stripes.Clear();
+            chart.Places.Clear();
             chart.IsUndecided = false;
             foreach (var square in chart.Squares) Look(chart, square);
         }
         // An answer for another chart, or of a tile that is not in view, changes
         // nothing.
         var look = (chart.Layer.Order, _host.VectorTiles.PaletteOf(chart.Layer, chart.Layer.Style!));
-        if (look == chart.Look && (!isStale || CollectionsMarshal.AsSpan(chart.Pieces).SequenceEqual(CollectionsMarshal.AsSpan(chart.Last)))) return;
+        if (look == chart.Look && (!isStale || CollectionsMarshal.AsSpan(chart.Stripes).SequenceEqual(CollectionsMarshal.AsSpan(chart.Last)))) return;
         chart.Look = look;
         Write(chart);
     }
@@ -229,9 +235,9 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     private void Look(Chart chart, PlacedTile square)
     {
         var tiles = chart.Layer.Tiles;
-        // A column each: the points nothing was found for yet, the northernmost
-        // the lowest bit.
-        Span<ulong> open = stackalloc ulong[Columns];
+        // A row each: the points nothing was found for yet, the westernmost the
+        // lowest bit.
+        Span<ulong> open = stackalloc ulong[Side];
         open.Fill(ulong.MaxValue);
         for (int zoom = Math.Min(square.Id.Z, tiles.Chart.MaxNativeZoom); zoom >= tiles.Chart.MinZoom; zoom--)
         {
@@ -240,11 +246,11 @@ public sealed class ChartLimits : IFrameStage, IDisposable
             var state = _host.Frame.StateOf(key);
             if (state is TileState.Loaded or TileState.Gapped)
             {
-                if (_host.VectorTiles.LacksAreas(key)) AddMissing(chart, square, open);
+                if (_host.VectorTiles.LacksAreas(key)) AddPlaces(chart, square, open, Place.Missing);
                 if (TakeAreas(chart, square, levels, state == TileState.Gapped ? _host.VectorTiles.GapsOf(key) : [], open)) return;
             }
             // Whatever is found below, this one may show more.
-            else if (_host.Frame.HasTrouble(key)) AddMissing(chart, square, open);
+            else if (_host.Frame.HasTrouble(key)) AddPlaces(chart, square, open, Place.Missing);
             else if (state == TileState.Pending)
             {
                 chart.IsUndecided = true;
@@ -253,51 +259,89 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         }
     }
 
-    private static void AddMissing(Chart chart, PlacedTile square, ReadOnlySpan<ulong> open)
-    {
-        for (int column = 0; column < Columns; column++) AddPieces(chart, square, column, open[column], Piece.Missing);
-    }
-
     // Takes the points a tile has an area at; true when none is left.
     private static bool TakeAreas(Chart chart, PlacedTile square, int levels, ReadOnlySpan<ulong> gaps, Span<ulong> open)
     {
         // Where the square lies in the tile, in squares.
         int across = 1 << levels;
         long x = square.Id.X & (across - 1), y = square.Id.Y & (across - 1);
-        ulong left = 0;
-        for (int column = 0; column < Columns; column++)
+        Span<ulong> taken = stackalloc ulong[Side];
+        ulong left = 0, isGap = 0;
+        long stretched = -1;
+        for (int row = 0; row < Side; row++)
         {
-            ulong isGap = 0;
-            if (!gaps.IsEmpty)
+            long from = (y * Side + row) >> levels;
+            if (!gaps.IsEmpty && from != stretched)
             {
-                // The middles of the column and of the row, in the tile's points.
-                int point = (int)((2 * (x * Columns + column) + 1) * TileCoverage.Side / (2 * Columns) >> levels);
-                for (int row = 0; row < Rows; row++)
-                    isGap |= ((gaps[(int)((2 * (y * Rows + row) + 1) * TileCoverage.Side / (2 * Rows) >> levels)] >> point) & 1) << row;
+                stretched = from;
+                isGap = Stretch(gaps[(int)from] >> (int)(x * Side >> levels), levels);
             }
-            if (levels > 0) AddPieces(chart, square, column, open[column] & ~isGap, levels);
-            left |= open[column] &= isGap;
+            taken[row] = open[row] & ~isGap;
+            left |= open[row] &= isGap;
+        }
+        if (levels > 0)
+        {
+            AddPlaces(chart, square, taken, levels);
+            AddStripes(chart, square, taken);
         }
         return left == 0;
     }
 
-    // A piece for each run of points.
-    private static void AddPieces(Chart chart, PlacedTile square, int column, ulong points, int levels)
+    // The lowest bits, as many as stay in the 64, each written 2^times times.
+    // 0b101 once more: 0b110011.
+    private static ulong Stretch(ulong bits, int times)
+    {
+        if (times >= SideBits) return (bits & 1) == 0 ? 0 : ulong.MaxValue;
+        for (; times > 0; times--)
+        {
+            bits &= 0xFFFF_FFFF;
+            bits = (bits | bits << 16) & 0x0000_FFFF_0000_FFFF;
+            bits = (bits | bits << 8) & 0x00FF_00FF_00FF_00FF;
+            bits = (bits | bits << 4) & 0x0F0F_0F0F_0F0F_0F0F;
+            bits = (bits | bits << 2) & 0x3333_3333_3333_3333;
+            bits = (bits | bits << 1) & 0x5555_5555_5555_5555;
+            bits |= bits << 1;
+        }
+        return bits;
+    }
+
+    // A place for each run of points in a row, and in the rows below that are the
+    // same.
+    private static void AddPlaces(Chart chart, PlacedTile square, ReadOnlySpan<ulong> points, int levels)
     {
         var corner = square.Origin;
-        double size = square.Size, x = corner.X + size * (column + 0.5) / Columns;
-        int row = 0;
-        while (points != 0)
+        double point = square.Size / Side;
+        for (int row = 0, next; row < Side; row = next)
         {
-            int skipped = BitOperations.TrailingZeroCount(points);
-            points >>= skipped;
-            row += skipped;
-            int run = BitOperations.TrailingZeroCount(~points);
-            chart.Pieces.Add(new Piece(new WorldPoint(x, corner.Y + size * row / Rows), size * run / Rows, levels));
-            // A shift by 64 is none.
-            points = run == Rows ? 0 : points >> run;
-            row += run;
+            for (next = row + 1; next < Side && points[next] == points[row]; next++) { }
+            for (int from = 0; NextRun(points[row], ref from, out int run); from += run)
+                chart.Places.Add(new Place(new WorldPoint(corner.X + point * from, corner.Y + point * row), run, point, point * (next - row), levels));
         }
+    }
+
+    // A stripe down the middle of each column, for each run of points.
+    private static void AddStripes(Chart chart, PlacedTile square, ReadOnlySpan<ulong> points)
+    {
+        var corner = square.Origin;
+        double point = square.Size / Side;
+        for (int at = Side / Columns / 2; at < Side; at += Side / Columns)
+        {
+            ulong column = 0;
+            for (int row = 0; row < Side; row++) column |= ((points[row] >> at) & 1) << row;
+            for (int from = 0; NextRun(column, ref from, out int run); from += run)
+                chart.Stripes.Add(new Stripe(new WorldPoint(corner.X + point * at, corner.Y + point * from), point * run));
+        }
+    }
+
+    // The next bits set in a row, from a bit on: where they start, and how many.
+    private static bool NextRun(ulong bits, ref int from, out int run)
+    {
+        run = 0;
+        // A shift by 64 is none.
+        if (from >= Side || bits >> from == 0) return false;
+        from += BitOperations.TrailingZeroCount(bits >> from);
+        run = Math.Min(BitOperations.TrailingZeroCount(~(bits >> from)), Side - from);
+        return true;
     }
 
     // Over all of the chart, and under the one above it.
@@ -305,13 +349,12 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     {
         var origin = chart.Squares.Count > 0 ? chart.Squares[0].Origin : default;
         var color = chart.Look.Palette![chart.Layer.Style!.EnlargedLine!.Value];
-        Buffers.EnsureCapacityDiscarding(ref _records, chart.Pieces.Count * LineRecord.Floats);
+        Buffers.EnsureCapacityDiscarding(ref _records, chart.Stripes.Count * LineRecord.Floats);
         int n = 0;
-        foreach (var piece in chart.Pieces)
+        foreach (var stripe in chart.Stripes)
         {
-            if (piece.Levels == Piece.Missing) continue;
-            float x = (float)(piece.Top.X - origin.X), y = (float)(piece.Top.Y - origin.Y);
-            LineRecord.Write(_records.AsSpan(n++ * LineRecord.Floats), x, y, x, y + (float)piece.Length, 0, LineWidth, 0, 0, color);
+            float x = (float)(stripe.Top.X - origin.X), y = (float)(stripe.Top.Y - origin.Y);
+            LineRecord.Write(_records.AsSpan(n++ * LineRecord.Floats), x, y, x, y + (float)stripe.Length, 0, LineWidth, 0, 0, color);
         }
         _host.Scene.SetOrRemove(chart.Lines, origin, _records.AsSpan(0, n * LineRecord.Floats),
             ChartOrder.Of(chart.Look.Order, TilePyramid.MaxTileZoom, ChartTilePart.Lines));
@@ -324,11 +367,10 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         foreach (var chart in _charts)
         {
             isUndecided |= chart.IsUndecided;
-            double columnWidth = chart.Squares.Count > 0 ? chart.Squares[0].Size / Columns : 0;
-            foreach (var piece in chart.Pieces)
+            foreach (var place in chart.Places)
             {
-                var says = piece.Levels == Piece.Missing ? new ChartNotice(ChartNoticeKind.PartsMissing) : new ChartNotice(ChartNoticeKind.Enlarged, 1 << piece.Levels);
-                if (says.CompareTo(notice) > 0 && IsSeen(chart.Layer, piece, columnWidth)) notice = says;
+                var says = place.Levels == Place.Missing ? new ChartNotice(ChartNoticeKind.PartsMissing) : new ChartNotice(ChartNoticeKind.Enlarged, 1 << place.Levels);
+                if (says.CompareTo(notice) > 0 && IsSeen(chart.Layer, place)) notice = says;
             }
         }
         // Another chart on its way may show the place.
@@ -341,19 +383,24 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         return isUndecided && Notice.Kind is ChartNoticeKind.Enlarged or ChartNoticeKind.PartsMissing ? ChartNotice.Worse(notice, Notice) : notice;
     }
 
-    // Whether any of a piece is on screen and not hidden. It stands for the width
-    // of its column, so both sides of that count too.
-    private bool IsSeen(TileLayer layer, Piece piece, double columnWidth) =>
-        IsSeenAt(layer, piece, piece.Top.X) || IsSeenAt(layer, piece, piece.Top.X - columnWidth * NearSide) || IsSeenAt(layer, piece, piece.Top.X + columnWidth * NearSide);
+    // Whether any of a place is on screen and not hidden, by a line down each of its
+    // columns of points.
+    private bool IsSeen(TileLayer layer, Place place)
+    {
+        for (int column = 0; column < place.Columns; column++)
+            if (IsSeenAt(layer, place, place.NorthWest.X + place.ColumnWidth * (column + 0.5))) return true;
+        return false;
+    }
 
-    private bool IsSeenAt(TileLayer layer, Piece piece, double x)
+    private bool IsSeenAt(TileLayer layer, Place place, double x)
     {
         var camera = _host.Camera;
-        ScreenPoint top = camera.WorldToScreen(piece.Top with { X = x }), bottom = camera.WorldToScreen(new(x, piece.Top.Y + piece.Length));
+        double north = place.NorthWest.Y;
+        ScreenPoint top = camera.WorldToScreen(new(x, north)), bottom = camera.WorldToScreen(new(x, north + place.Height));
         double from = 0, to = 1;
         ClipTo(top.X, bottom.X, camera.ViewportWidth, ref from, ref to);
         ClipTo(top.Y, bottom.Y, camera.ViewportHeight, ref from, ref to);
-        double y = piece.Top.Y + piece.Length * from, end = piece.Top.Y + piece.Length * to;
+        double y = north + place.Height * from, end = north + place.Height * to;
         // From one tile above it, or gap in one, to the next.
         while (y < end)
         {
