@@ -145,23 +145,27 @@ test('after a pan the chart comes back to the boat, later when the helm goes on'
 });
 
 test('the boat comes out from under the Layers panel and goes back after it', async ({ page }) => {
-    await page.setViewportSize({ width: 393, height: 852 });
-    await followBoat(page, { orientation: 'course' });
-    await expect.poll(() => inSight(page), { timeout: 15_000 }).toBe(true);
+    // Low enough that the panel reaches over the boat's place in any font.
+    await page.setViewportSize({ width: 375, height: 667 });
+    await followBoat(page, { orientation: 'course', clock: true });
+    // The cards have their size, and the boat its place among them.
+    await pass(page, 14);
+    const y = async () => (await boatOnChart(page)).y;
+    const before = await y();
 
     await button(page, 'Layers').click();
     const panel = page.locator('.chart-panel');
-    await expect(panel).toBeVisible();
-    const box = await panel.boundingBox();
-    await expect.poll(async () => {
-        const { x, y } = await boatOnChart(page);
-        return x > box.x - 16 && x < box.x + box.width + 16 && y > box.y - 16 && y < box.y + box.height + 16;
-    }).toBe(false);
+    await pass(page, 4);
+    const top = (await panel.boundingBox()).y;
+    expect(before).toBeGreaterThan(top);
+    // The place in the free part above the panel keeps 48 px from its edge.
+    expect(await y()).toBeLessThan(top - 46);
 
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
-    // Down again, where the panel was.
-    await expect.poll(async () => (await boatOnChart(page)).y - box.y).toBeGreaterThan(0);
+    // Longer than the free part takes to grow back.
+    await pass(page, 14);
+    expect(Math.abs(await y() - before)).toBeLessThan(2);
 });
 
 test('unless the helm asked for it, a panned chart stays', async ({ page }) => {
