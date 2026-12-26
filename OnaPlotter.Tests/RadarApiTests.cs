@@ -610,6 +610,22 @@ public class RadarApiTests
     }
 
     [Test]
+    public async Task SetControl_WithoutAValue_SendsNoNull()
+    {
+        // mayara answers 400 to a field that is null.
+        string? body = null;
+        var api = new RadarApi(ApiTestHelpers.MockClient(req =>
+        {
+            body = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+
+        await api.SetControlAsync("nav0231A", "range", new ControlValue());
+
+        await Assert.That(body).IsEqualTo("{}");
+    }
+
+    [Test]
     [Arguments(null, null)]
     [Arguments("", "")]
     [Arguments("Failed to set control", "Failed to set control")]

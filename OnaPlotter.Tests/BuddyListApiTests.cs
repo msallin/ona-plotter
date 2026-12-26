@@ -75,9 +75,11 @@ public class BuddyListApiTests
     public async Task AddAsync_200_Posts()
     {
         HttpRequestMessage? captured = null;
+        string? body = null;
         var client = ApiTestHelpers.MockClient(req =>
         {
             captured = req;
+            body = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
         });
         var api = NewApi(client);
@@ -87,6 +89,7 @@ public class BuddyListApiTests
         await Assert.That(r.Success).IsTrue();
         await Assert.That(captured!.Method).IsEqualTo(HttpMethod.Post);
         await Assert.That(captured.RequestUri!.PathAndQuery).IsEqualTo("/signalk/v2/api/resources/buddies");
+        await Assert.That(body).IsEqualTo("""{"urn":"urn:mrn:imo:mmsi:1234","name":"Test Boat"}""");
     }
 
     [Test]

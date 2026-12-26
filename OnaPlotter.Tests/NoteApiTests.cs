@@ -43,6 +43,30 @@ public class NoteApiTests
         await Assert.That(capturedBody.Contains("\"geometry\"")).IsFalse();
     }
 
+    // The server gets exactly this: the keys in this order, and text outside
+    // plain ASCII escaped.
+    [Test]
+    [Arguments("", "\"\"")]
+    [Arguments("ä ' + <", "\"\\u00E4 \\u0027 \\u002B \\u003C\"")]
+    public async Task Create_SendsExactlyThisBody(string description, string written)
+    {
+        (string? Type, string Body) sent = default;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            sent = (req.Content!.Headers.ContentType?.ToString(), req.Content.ReadAsStringAsync().Result);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var time = TestClock.New();
+        var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), time, NullLogger<NoteApi>.Instance);
+
+        await api.CreateAsync(new("n1", "Kelp", description, 47.4, 8.5));
+
+        var createdAt = OnaPlotter.Utilities.SignalkTimestamp.FormatUtc(TestClock.FixedUtcNow);
+        await Assert.That(sent.Body).IsEqualTo(
+            $$$"""{"title":"Kelp","description":{{{written}}},"position":{"latitude":47.4,"longitude":8.5},"createdAt":"{{{createdAt}}}"}""");
+        await Assert.That(sent.Type).IsEqualTo("application/json; charset=utf-8");
+    }
+
     [Test]
     public async Task GetAll_ParsesPositionAndKeyAsId()
     {

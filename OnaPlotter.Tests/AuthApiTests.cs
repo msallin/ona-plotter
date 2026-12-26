@@ -62,6 +62,18 @@ public class AuthApiTests
     }
 
     [Test]
+    public async Task Login_Sends_The_Credentials_As_Json_Without_A_Charset()
+    {
+        // signalk-server compares the content type strictly.
+        (string? Type, string Body) sent = default;
+        await Api("", onRequest: req => sent = (req.Content!.Headers.ContentType?.ToString(),
+            req.Content.ReadAsStringAsync().Result)).LoginAsync(ApiTestHelpers.TestBase, "ona", "p\"w");
+
+        await Assert.That(sent.Body).IsEqualTo("""{"username":"ona","password":"p\u0022w"}""");
+        await Assert.That(sent.Type).IsEqualTo("application/json");
+    }
+
+    [Test]
     public async Task LoginStatus_Probe_Bypasses_The_Browser_Http_Cache()
     {
         // Auth state comes from the network: a cached answer offline

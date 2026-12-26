@@ -289,6 +289,54 @@ public class RegionApiTests
     }
 
     [Test]
+    public async Task ANewRegion_WritesItsCreationTimeAsTheSerializerDoes()
+    {
+        // Not SignalkTimestamp's seven digits, which waypoints and notes write.
+        string? body = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            body = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
+            new DateTimeOffset(2026, 1, 2, 3, 4, 5, 123, TimeSpan.Zero));
+        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), time, NullLogger<RegionApi>.Instance);
+
+        await api.CreatePolygonAsync(new NewRegion("r1", "R", ""), [[47.40, 8.50], [47.41, 8.51], [47.42, 8.50]]);
+
+        await Assert.That(body).Contains(
+            """
+            "createdAt":"2026-01-02T03:04:05.123Z","centerLat":null,"centerLon":null,"radiusMeters":null
+            """);
+    }
+
+    [Test]
+    public async Task AnEditedRing_IsClosedByItsFirstPoint_AndTheRestGoesBackAsStored()
+    {
+        const string Regions = """
+            { "r1": { "feature": { "type": "Feature", "geometry": { "type": "MultiPolygon", "coordinates": [
+              [ [[8.50,47.40,3.0],[8.51,47.41],[8.50,47.42],[8.50,47.40,3.0]], [[8.501,47.401],[8.502,47.401],[8.501,47.402],[8.501,47.401]] ],
+              [ [[9.0,47.0],[9.1,47.0],[9.0,47.1],[9.0,47.0]] ] ] } } } }
+            """;
+        string? body = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            if (req.Method == HttpMethod.Get)
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Regions) };
+            body = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var region = (await api.GetAllAsync()).Single();
+
+        await api.UpdatePolygonAsync(region, new RegionEdit(
+            [[47.40, 8.50], [47.41, 8.52], [47.42, 8.50]], region.OuterRings));
+
+        await Assert.That(JsonDocument.Parse(body!).RootElement.GetProperty("feature").GetProperty("geometry").GetRawText())
+            .IsEqualTo("""{"type":"MultiPolygon","coordinates":[[[[8.50,47.40,3.0],[8.52,47.41],[8.50,47.42],[8.50,47.40,3.0]],[[8.501,47.401],[8.502,47.401],[8.501,47.402],[8.501,47.401]]],[[[9.0,47.0],[9.1,47.0],[9.0,47.1],[9.0,47.0]]]]}""");
+    }
+
+    [Test]
     public async Task CreatePolygon_Rejects_Fewer_Than_Three_Vertices()
     {
         // A single-vertex "polygon" would round-trip as a degenerate ring
