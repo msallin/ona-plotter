@@ -35,8 +35,9 @@ public enum ChartRenderKind
 
 /// <summary>
 /// Helm-facing text for a chart that is not raster or cannot be drawn: the
-/// short badge on its Layers row, what a chart that is drawn does not show, the toast shown when enabling it is
-/// refused, and why a chart Ona could draw has no tiles.
+/// short badge on its Layers row, what a chart that is drawn does not show,
+/// the toast shown when enabling it is refused, and why a chart Ona could draw
+/// has no tiles.
 /// </summary>
 public static class ChartRenderKindText
 {
@@ -64,7 +65,7 @@ public static class ChartRenderKindText
     /// </summary>
     // When a layer that is named here gets drawn, take it out.
     public static string? NotShown(SignalkChart chart) =>
-        chart.IsS57 ? "Depth areas and land only: buoys, lights, wrecks, rocks and soundings are not shown" : null;
+        chart.IsS57 ? "Depth areas and land only: buoys, lights, wrecks, rocks, obstructions and soundings are not shown" : null;
 
     /// <summary>
     /// Toast message (shown after the chart name) when enabling

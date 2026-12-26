@@ -65,7 +65,7 @@ public sealed class TileGeometryBuilder
     // off but take twice the memory.
     private const int EarWork = 500_000;
 
-    /// <summary>Points of a feature's lines written per step.</summary>
+    /// <summary>Points of a feature's lines or dots written per step.</summary>
     internal const int LinePointsPerStep = 5_000;
 
     // Kept from tile to tile: room for polygons several times the largest
@@ -76,7 +76,7 @@ public sealed class TileGeometryBuilder
     private const long KeptOutlineBytes = 8 * 1024 * 1024;
 
     // What the next step does.
-    private enum Step : byte { Idle, Layer, Feature, Lines, Polygon, StartFill, Fill, Outline, Join, Done }
+    private enum Step : byte { Idle, Layer, Feature, Lines, Dots, Polygon, StartFill, Fill, Outline, Join, Done }
 
     private readonly VectorStyle _style;
     private PolygonFill _fill = new(EarWork);
@@ -100,7 +100,8 @@ public sealed class TileGeometryBuilder
     private long _recordBytes;
 
     // Where it is: the layer, the feature of it that comes next, the part of
-    // the current feature that comes next, and that feature's rule.
+    // the current feature that comes next (of dots, the point), and that
+    // feature's rule.
     private int _layer;
     private int _extent;
     private TileScale _scale;
@@ -155,7 +156,7 @@ public sealed class TileGeometryBuilder
         return _fills[batch];
     }
 
-    /// <summary><see cref="LineRecord"/>s, outlines of fills
+    /// <summary><see cref="LineRecord"/>s, outlines of fills and dots
     /// included.</summary>
     public ReadOnlySpan<float> Lines => _step == Step.Done ? _lines.Items : [];
 
@@ -289,6 +290,7 @@ public sealed class TileGeometryBuilder
             case Step.Layer: return NextLayer(tile, index);
             case Step.Feature: return NextFeature(tile, index);
             case Step.Lines: return NextLines();
+            case Step.Dots: return NextDots();
             case Step.Polygon: return NextPolygon();
             case Step.StartFill:
                 _fill.Start(Points, RingStarts);
@@ -344,7 +346,12 @@ public sealed class TileGeometryBuilder
         if (_rule >= 0)
         {
             _nextPart = 0;
-            _step = _style.Rules[_rule].Part == StylePart.Fill ? Step.Polygon : Step.Lines;
+            _step = _style.Rules[_rule].Part switch
+            {
+                StylePart.Fill => Step.Polygon,
+                StylePart.Dot => Step.Dots,
+                _ => Step.Lines,
+            };
         }
         return 1 + _feature.PointCount;
     }
@@ -562,6 +569,27 @@ public sealed class TileGeometryBuilder
             WritePiece();
         }
         if (_nextPart == _feature.PartCount) _step = Step.Feature;
+        if (HasTooManyRecords) Fail(DecodeFailure.TooManyRecords);
+        return read;
+    }
+
+    // Writes the feature's next points: a line without length is a dot. One
+    // outside the tile's own square is the next tile's.
+    private int NextDots()
+    {
+        var rule = _style.Rules[_rule];
+        float width = rule.Width.At(_dataZoom);
+        var color = _palette[rule.Color];
+        int end = Math.Min(_feature.PointCount, _nextPart + LinePointsPerStep), read = end - _nextPart;
+        for (; _nextPart < end; _nextPart++)
+        {
+            int x = _feature.Points[2 * _nextPart], y = _feature.Points[2 * _nextPart + 1];
+            if (x < 0 || y < 0 || x >= _extent || y >= _extent) continue;
+            var at = _scale.ToWorld(new WorldPoint(x, y));
+            LineRecord.Write(_ruleLines[_rule].Append(LineRecord.Floats), (float)at.X, (float)at.Y, (float)at.X, (float)at.Y, 0, width, 0, 0, color);
+            _recordBytes += LineBytes;
+        }
+        if (_nextPart == _feature.PointCount) _step = Step.Feature;
         if (HasTooManyRecords) Fail(DecodeFailure.TooManyRecords);
         return read;
     }

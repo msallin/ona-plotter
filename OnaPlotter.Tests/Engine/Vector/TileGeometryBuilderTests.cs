@@ -503,6 +503,24 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.Count).IsEqualTo(segments);
     }
 
+    // Points reach far beyond the tile: those are the next tile's, and one on the
+    // border between two is drawn by one of them.
+    [Test]
+    public async Task Points_Are_Dots_Of_A_Fixed_Size_Once_Each_However_The_Work_Is_Divided()
+    {
+        var style = new VectorStyle("s", [new("a", new("", []), 0, 16, StylePart.Dot, 0, new(0, 4, 1, 4))]);
+        int[] many = [.. Enumerable.Range(0, 2 * 3 * TileGeometryBuilder.LinePointsPerStep).Select(i => i * 7 % 4096)];
+        byte[] tile = new MvtWriter().Layer("a", l => l
+            .Points([0, 0, 4095, 4095, 4096, 5, 5, 4096, -1, 5, 5, -1, 2048, 1024]).Points(many)
+            .Line([[0, 0, 100, 100]]).Polygon([TestRings.Rect(0, 0, 100, 100)])).ToArray();
+        var built = BuiltTile.Of(tile, 3, style);
+        await Assert.That(built.LineSegments.Take(3).Select(d => (d.X0 * 4096, d.Y0 * 4096, d.Width))).IsEquivalentTo([(0.0, 0.0, 4f), (4095.0, 4095.0, 4f), (2048.0, 1024.0, 4f)]);
+        await Assert.That(built.LineSegments.Count).IsEqualTo(3 + many.Length / 2);
+        await Assert.That(built.LineSegments.All(d => d.X0 == d.X1 && d.Y0 == d.Y1)).IsTrue();
+        await Assert.That(built.HasGaps).IsTrue();
+        await Assert.That(built.SameRecordsAs(BuiltTile.Of(tile, 3, style, quantum: () => 1))).IsTrue();
+    }
+
     // A dashed edge runs round each area of a feature and round its holes, but
     // not along the tile's edge, and the area below it is filled.
     [Test]
