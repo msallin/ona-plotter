@@ -128,15 +128,21 @@ an official chart system.
 
 - **Shown so far**: depth areas in four shades (from 0, 1.8, 5 and 9.1 m), what
   dries (green), contours, dredged and unsurveyed areas, land, coast, and what
-  is built in the water. Islets, piles, mooring posts, platforms and the like that
+  is built in the water. Piles, mooring posts, platforms and the like that
   the chart has as a point are plain dots: whether one shows above the water, or by
   how much, the dot does not say. The shades say how deep it is on the chart, not where
   your boat may go: OnaPlotter does not compare them with your draught.
+- **Marks**: buoys, beacons, daymarks and topmarks in their shape and colours,
+  lights as a flare in their colour, wrecks, rocks, obstructions and islets.
+  A hazard filled and ringed with dots is dangerous or of unknown depth, one
+  without fill is known to be 20 m deep or more, or a wreck the chart calls not
+  dangerous. Filled with green it covers and uncovers, filled with land or brown
+  it shows. Where charts of several scales overlap, a hazard may show twice.
 - **Where charts of several scales overlap**, the shallowest is shown. At a
   zoom of 14 or less a dredged channel can so disappear under a rougher
   chart's shoal. Zoom in to see it.
-- **Not shown yet**: buoys, beacons and lights; wrecks, rocks and obstructions
-  that are points; breakers and overfalls; kelp; dumping grounds; landmarks; soundings; clearances of
+- **Not shown yet**: the depth over a hazard; sectors and rhythm of lights;
+  breakers and overfalls; kelp; dumping grounds; landmarks; soundings; clearances of
   bridges and cables; restricted, anchorage and caution areas and traffic
   separation; submarine cables and pipelines, recommended tracks, currents; the
   nature of the seabed; names and notes; the quality of the survey; and whatever
