@@ -10,9 +10,21 @@
          base. Trade-off is a longer publish
          (the cross-compiler + linker step adds 1 to 3 min on top of
          the WASM AOT compilation in the referenced OnaPlotter
-         project). Gate on Release so `dotnet run` and Debug
-         publishes stay fast for local dev. -->
-    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
+         project). Only a publish compiles ahead of time. Set in every
+         configuration, because it adds packages to the restore and one
+         packages.lock.json serves all configurations. A Debug build so
+         runs with the feature switches and analyzers of the shipped
+         binary. -->
+    <PublishAot>true</PublishAot>
+    <!-- PublishAot turns startup hooks off, and `dotnet watch` needs
+         them for hot reload. -->
+    <StartupHookSupport Condition="'$(Configuration)' != 'Release'">true</StartupHookSupport>
+    <!-- The architectures of the Docker image and no other: the SDK would
+         add the building machine's, and the lock file would differ from
+         one machine to the next. A restore downloads the runtime packs of
+         both. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <AppendPublishRuntimeIdentifierToRuntimeIdentifiers>false</AppendPublishRuntimeIdentifierToRuntimeIdentifiers>
     <!-- Smaller binary; matches the WASM client's invariant culture
          posture so a Spanish helm sees the same number formatting
          in standalone server logs as the WASM bundle uses. -->
@@ -35,7 +47,7 @@
          file middleware tuned for Blazor's _framework/ directory
          (correct MIME types, cache headers, brotli precompressed
          negotiation). -->
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="11.0.*-*" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
   </ItemGroup>
 
   <!-- Publishing this host copies the client's wwwroot into

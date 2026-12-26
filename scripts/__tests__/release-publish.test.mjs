@@ -161,7 +161,10 @@ describe('MSBuild and Docker wiring', () => {
             return m.index;
         };
         // Both csproj import the targets file, so the restore needs it.
-        const restoreCopy = at(/^COPY OnaPlotter\/OnaPlotter\.csproj OnaPlotter\/OnaPlotter\.PublishAssets\.targets OnaPlotter\/$/m);
+        // The restore is locked: versions and lock files go with it.
+        at(/^COPY OnaPlotter\.slnx global\.json Directory\.Build\.props Directory\.Packages\.props \.\/$/m);
+        at(/^COPY OnaPlotter\.Server\/OnaPlotter\.Server\.csproj OnaPlotter\.Server\/packages\.lock\.json OnaPlotter\.Server\/$/m);
+        const restoreCopy = at(/^COPY OnaPlotter\/OnaPlotter\.csproj OnaPlotter\/packages\.lock\.json OnaPlotter\/OnaPlotter\.PublishAssets\.targets OnaPlotter\/$/m);
         const restore = at(/^RUN dotnet workload install wasm-tools[^\n]*\\\n\s*&& dotnet restore /m);
         const scriptsCopy = at(/^COPY scripts\/ scripts\/$/m);
         const publish = at(/^RUN dotnet publish OnaPlotter\.Server\/OnaPlotter\.Server\.csproj \\\n\s*-c Release \\\n\s*-o \/app\/publish$/m);

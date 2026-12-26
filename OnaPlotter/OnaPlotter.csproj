@@ -11,6 +11,10 @@
          dead weight. Saves ~500 KB brotli / 2 MB raw on first load,
          a meaningful chunk of cold-start on marine 4G. -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The SDK sets this when it sees a .razor file. The Docker build
+         restores before it copies the sources, and the restore has to
+         match packages.lock.json there too. -->
+    <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
     <!-- The [JSImport] / [JSExport] generator (Engine/Interop/GlBridge.cs)
          emits unsafe marshalling stubs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -68,7 +72,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.*-*" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
   </ItemGroup>
 
   <ItemGroup>
