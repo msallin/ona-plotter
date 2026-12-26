@@ -51,6 +51,11 @@ public class WeatherHereSheetTests
         }, TimeSpan.FromSeconds(10));
         await Assert.That(cut.Find(".wx-card-title").TextContent).IsEqualTo("47°30.000'N 008°15.000'W");
         await Assert.That(cut.Find(".wx-footer").TextContent).StartsWith("OpenMeteo");
+
+        // Another position format: the title follows, the forecast stays.
+        cut.Render(p => p.Add(x => x.PositionFormat, OnaPlotter.Utilities.CoordinateFormat.Dd));
+        await Assert.That(cut.Find(".wx-card-title").TextContent).IsEqualTo("47.50000°N 008.25000°W");
+        await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(WeatherHereSheet.Rows);
         await Assert.That(api.ForecastCalls.Single()).IsEqualTo((47.5, -8.25, WeatherPoller.ForecastCount));
     }
 
