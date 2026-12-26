@@ -67,7 +67,8 @@
                     </button>
                     @if (BigHud)
                     {
-                        <span class="hud-card-progress">WP @(idx + 1) of @total</span>
+                        <button class="hud-card-progress" title="List the route's points"
+                                @onclick="OnShowPoints" @onclick:stopPropagation>WP @(idx + 1) of @total</button>
                     }
                     <button class="route-wp-step-btn"
                             disabled="@(idx + 1 >= total)"
@@ -192,6 +193,10 @@
     /// <summary>Fires when the helm taps the &gt; button. Map.razor
     /// moves the course one leg on.</summary>
     [Parameter] public EventCallback OnNextWaypoint { get; set; }
+
+    /// <summary>Fires when the helm taps the WP-progress chip, for the list
+    /// of the route's points.</summary>
+    [Parameter] public EventCallback OnShowPoints { get; set; }
 
     /// <summary>True when the helm has Big HUD mode enabled (Settings
     /// page - "Big type"). The small layout drops the route name and

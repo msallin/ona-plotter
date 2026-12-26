@@ -73,6 +73,7 @@
                    OnToggle="OnToggleRoute"
                    OnEdit="OnEditRoute"
                    OnNavigate="OnNavigateRoute"
+                   OnPoints="OnRoutePoints"
                    OnDelete="OnDeleteRoute" />
 
     <WaypointsSection Waypoints="FilteredWaypoints"
@@ -260,6 +261,7 @@
     [Parameter] public EventCallback<(SignalkRoute route, bool enabled)> OnToggleRoute { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnEditRoute { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnNavigateRoute { get; set; }
+    [Parameter] public EventCallback<SignalkRoute> OnRoutePoints { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnDeleteRoute { get; set; }
     [Parameter] public EventCallback<SignalkWaypoint> OnFocusWaypoint { get; set; }
     [Parameter] public EventCallback<SignalkWaypoint> OnNavigateToWaypoint { get; set; }

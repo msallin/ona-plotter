@@ -1,4 +1,5 @@
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests;
 
@@ -242,5 +243,15 @@ public class RouteProgressTests
         double[][] route = [[0, 0], [0, 1], [0, 1], [0, 2]];
         await Assert.That(RouteProgress.JoinIndex(route, 0.1, 1.5)).IsEqualTo(3);
         await Assert.That(RouteProgress.JoinIndex([[0, 0], [0, 0]], 1, 1)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AlongMeters_AddsUpTheLegs()
+    {
+        double[][] route = [[47, 8], [47.1, 8], [47.1, 8], [47, 8]];
+        double leg = GeoMath.HaversineMeters(47, 8, 47.1, 8);
+
+        await Assert.That(RouteProgress.AlongMeters(route)).IsEquivalentTo([0, leg, leg, 2 * leg], CollectionOrdering.Matching);
+        await Assert.That(RouteProgress.AlongMeters([])).IsEmpty();
     }
 }

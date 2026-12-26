@@ -1,0 +1,221 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using OnaPlotter.Services.Map
+@inject ISignalkClient Client
+@inject INavigationAverages Averages
+@inject TimeProvider Time
+@inject IJSRuntime JS
+
+@* The points of a route. Of the active one in the order it is followed, with
+   distance, time and arrival at each; the helm chooses one and makes it the
+   next. Of a saved one with the distance from its start; the helm chooses
+   where to start it. A point is chosen first and acted on in the foot: a row
+   is wide enough to hit on a rocking boat, and a stray tap re-routes nothing.
+   Same dismissal contract as the Legend. *@
+<div class="shortcuts-overlay" @onclick="OnDismiss">
+    <div class="shortcuts-card route-points-card @(_shown?.Next is null ? "route-points-saved" : "")" role="dialog" aria-label="Route points" @onclick:stopPropagation>
+        <h5>@(string.IsNullOrEmpty(Title) ? "Route points" : Title)</h5>
+        @if (_shown is not { } points)
+        {
+            <p class="route-points-none">The route cannot be read right now.</p>
+        }
+        else
+        {
+            bool followed = points.Next is not null;
+            int passed = points.Next ?? 0;
+            <div class="route-point-row route-points-head" aria-hidden="true">
+                <span class="route-point-name">WP</span>
+                <span class="route-point-leg">Leg</span>
+                <span>@(followed ? "Dist" : "From start")</span>
+                @if (followed)
+                {
+                    <span>In</span>
+                    <span class="route-point-eta">ETA</span>
+                }
+            </div>
+            <div class="route-points-list" tabindex="-1" @ref="_list">
+                @if (passed > 0)
+                {
+                    <button type="button" class="route-points-passed" aria-expanded="@(_showsPassed ? "true" : "false")"
+                            @onclick="TogglePassed">
+                        @(_showsPassed ? "▾" : "▸") @(passed == 1 ? "1 waypoint passed" : $"{passed} waypoints passed")
+                    </button>
+                }
+                <Virtualize Items="_visible" ItemSize="RowHeight" Context="row">
+                    <button type="button" @key="row.Index" aria-pressed="@(row.Index == _chosen ? "true" : "false")"
+                            class="route-point-row @(row.Index < passed ? "route-point-passed" : "") @(row.Index == points.Next ? "route-point-next" : "")"
+                            @onclick="() => Choose(row.Index)">
+                        <span class="route-point-name">
+                            <span class="route-point-number">@(row.Index + 1)</span>
+                            <span class="route-point-label">@row.Label</span>
+                            @if (MarkOf(row.Index) is { } mark)
+                            {
+                                <span class="route-point-mark route-point-mark-@mark">@mark</span>
+                            }
+                        </span>
+                        <span class="route-point-leg">@(row.LegMeters is { } leg ? Format.Nm(leg) : "")</span>
+                        <span>@(row.Index < passed ? "" : Format.Nm(row.Progress.Meters))</span>
+                        @if (followed)
+                        {
+                            <span>@(row.Index < passed ? "" : TimeTo(row.Progress.Seconds))</span>
+                            <span class="route-point-eta">@(row.Index < passed ? "" : Format.Eta(row.Progress.Seconds, _rows.AsOf))</span>
+                        }
+                    </button>
+                </Virtualize>
+            </div>
+            @if (Missing is { } missing)
+            {
+                <p class="route-points-none" role="status">@missing</p>
+            }
+        }
+        <div class="route-points-foot">
+            @if (_shown is not null && _chosen is { } index)
+            {
+                @* In full: its row may have cut it. *@
+                @if (_shown.Labels?[index] is { } label)
+                {
+                    <span class="route-points-chosen">@(index + 1) · @label</span>
+                }
+                @if (_shown.Next is null)
+                {
+                    <button class="map-btn active" @onclick="() => OnStart.InvokeAsync(index)">Start at WP @(index + 1)</button>
+                }
+                else if (index != _shown.Next)
+                {
+                    <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(_shown.Pressed(index))">
+                        Make WP @(index + 1) next
+                    </button>
+                }
+            }
+            else if (_shown is not null)
+            {
+                <span class="route-points-hint">Choose a waypoint</span>
+            }
+            <button class="map-btn route-points-close" @onclick="OnDismiss">Close</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    /// <summary>The route as it is now, the same object until it changes; null
+    /// while it cannot be told.</summary>
+    [Parameter, EditorRequired] public Func<RoutePoints?> Points { get; set; } = null!;
+
+    /// <summary>The route's name.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    /// <summary>Of a saved route the waypoint where the boat would join it,
+    /// chosen when the list opens.</summary>
+    [Parameter] public int? Nearest { get; set; }
+
+    /// <summary>A Stop Navigation is under way: the course is not to be
+    /// changed.</summary>
+    [Parameter] public bool Stopping { get; set; }
+
+    /// <summary>Starts a saved route at the 0-based index.</summary>
+    [Parameter] public EventCallback<int> OnStart { get; set; }
+
+    /// <summary>Makes a waypoint of the active route the next one.</summary>
+    [Parameter] public EventCallback<PressedWaypoint> OnMakeNext { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }
+
+    private readonly RoutePointRows _rows = new();
+    private RoutePoints? _shown;
+    private readonly List<RoutePointRow> _visible = [];
+    private int? _chosen;
+    private bool _showsPassed;
+    private bool _dirty = true;
+    private ElementReference _list;
+    // The row to scroll to once it is drawn.
+    private int? _reveal;
+
+    // As in app.css (.route-point-row).
+    private const float RowHeight = 44;
+    private (string? Title, bool Stopping) _parameters;
+
+    protected override void OnInitialized()
+    {
+        _chosen = _reveal = Nearest;
+        Refresh();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (_parameters == (Title, Stopping)) return;
+        _parameters = (Title, Stopping);
+        _dirty = true;
+    }
+
+    // The page renders on every data tick; this only when it reads differently.
+    protected override bool ShouldRender() => _dirty;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        _dirty = false;
+        // The foot takes room from the list for what is chosen.
+        if (_reveal is not { } index || _shown is null) return;
+        _reveal = null;
+        int first = _showsPassed ? 0 : _shown.Next ?? 0;
+        if (index < first) return;
+        double top = (index - first + (_shown.Next is > 0 ? 1 : 0)) * RowHeight;
+        try { await JS.InvokeVoidAsync("revealInElement", _list, top, RowHeight); }
+        catch (JSException) { }   // It stays where it is.
+        catch (JSDisconnectedException) { }
+    }
+
+    /// <summary>Takes up the route and the boat as they are now; the page calls
+    /// it on each data tick.</summary>
+    public void Refresh()
+    {
+        var points = Points();
+        var boat = points?.Next is { } next
+            ? RouteApproach.Of(Client.Data, points.Coords[next], Averages.SogMean30Sec ?? Client.Data.SpeedOverGround)
+            : default;
+        // The number chosen is another place in another route.
+        if (_shown is not null && !ReferenceEquals(points?.Coords, _shown.Coords)) _chosen = null;
+        if (!_rows.Update(points, boat, Time.GetLocalNow())) return;
+        _shown = points;
+        ShowRows();
+    }
+
+    private void ShowRows()
+    {
+        int first = _showsPassed ? 0 : _shown?.Next ?? 0;
+        _visible.Clear();
+        for (int i = first; i < _rows.All.Count; i++) _visible.Add(_rows.All[i]);
+        _dirty = true;
+        StateHasChanged();
+    }
+
+    private void TogglePassed()
+    {
+        _showsPassed = !_showsPassed;
+        ShowRows();
+    }
+
+    private void Choose(int index)
+    {
+        _chosen = _reveal = index;
+        _dirty = true;
+    }
+
+    // The route card may still show the server's last word.
+    private string? Missing => _shown?.Next is not { } next || next >= _rows.All.Count ? null
+        : _rows.All[next].Progress switch
+        {
+            { Meters: null } => "No live position: distances and times are not known",
+            { Seconds: null } => "Too slow to tell the times",
+            _ => null,
+        };
+
+    private string? MarkOf(int index) =>
+        index == _shown?.Next ? "next" : _shown?.Next is null && index == Nearest ? "nearest" : null;
+
+    // "<1m", "42m", "3h05"
+    private static string TimeTo(double? seconds) => seconds switch
+    {
+        null => "--",
+        < 60 => "<1m",
+        { } s => Format.Interval(DateTime.UnixEpoch.AddSeconds(s), DateTime.UnixEpoch),
+    };
+}

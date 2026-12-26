@@ -1,3 +1,4 @@
+using OnaPlotter.Utilities;
 using System.Collections.Concurrent;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers;
@@ -81,6 +82,11 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     /// <summary>Where the boat would join a saved route.</summary>
     public int? Nearest { get; set; }
     public int? NearestRouteWaypoint(string id) => Nearest;
+    public void ShowRoutePoints(string id) => Calls.Enqueue($"ShowRoutePoints {id}");
+    /// <summary>The boat's way to the active route's waypoints, by
+    /// index.</summary>
+    public Dictionary<int, PointProgress> Progress { get; } = [];
+    public PointProgress ProgressTo(string routeId, int pointIndex) => Progress.GetValueOrDefault(pointIndex);
     public Task DeleteRouteById(string id) => Record($"DeleteRouteById {id}");
     public Task EditRouteById(string id) => Record($"EditRouteById {id}");
     public Task DeactivateActiveRoute() => Record("DeactivateActiveRoute");

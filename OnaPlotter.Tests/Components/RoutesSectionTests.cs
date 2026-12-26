@@ -8,8 +8,8 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// bUnit tests for RoutesSection. The section has three action
-/// buttons (Go, Edit, Delete) so the wiring between the row-local
+/// bUnit tests for RoutesSection. The section has four action
+/// buttons (Go, Points, Edit, Delete) so the wiring between the row-local
 /// callbacks and the parent's OnToggle / OnEdit / OnNavigate /
 /// OnDelete is worth pinning - misrouting any of them silently
 /// activates the wrong flow.
@@ -89,7 +89,8 @@ public class RoutesSectionTests
 
     [Test]
     [Arguments(0, "navigate r1")]
-    [Arguments(1, "edit r1")]
+    [Arguments(1, "points r1")]
+    [Arguments(2, "edit r1")]
     public async Task ActionButtons_FireWithTheSameRoute(int button, string expected)
     {
         var (ctx, _) = Context();
@@ -98,6 +99,7 @@ public class RoutesSectionTests
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("r1", "R1") })
             .Add(x => x.OnNavigate, r => fired.Add($"navigate {r.Id}"))
+            .Add(x => x.OnPoints, r => fired.Add($"points {r.Id}"))
             .Add(x => x.OnEdit, r => fired.Add($"edit {r.Id}")));
 
         cut.Find(".section-toggle").Click();
@@ -119,7 +121,7 @@ public class RoutesSectionTests
                 this, r => captured = r)));
         cut.Find(".section-toggle").Click();
 
-        cut.FindAll(".route-action-btn")[2].Click();
+        cut.FindAll(".route-action-btn")[3].Click();
 
         await Assert.That(captured).IsNotNull();
         await Assert.That(captured!.Id).IsEqualTo("r1");
@@ -139,7 +141,7 @@ public class RoutesSectionTests
                 this, _ => fired = true)));
         cut.Find(".section-toggle").Click();
 
-        cut.FindAll(".route-action-btn")[2].Click();
+        cut.FindAll(".route-action-btn")[3].Click();
         await Assert.That(fired).IsFalse();
     }
 }

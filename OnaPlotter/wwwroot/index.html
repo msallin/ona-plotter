@@ -239,6 +239,15 @@
         // don't pay an import round-trip on every mount. Defensive
         // against missing element or detached node so a stale call
         // doesn't throw out of Blazor's render path.
+        // Scrolls as little as shows the `height` px at `top` of what `el` holds,
+        // which a virtual list comes to hold only some frames after it is drawn.
+        window.revealInElement = function (el, top, height, frames = 30) {
+            if (!el) return;
+            if (el.scrollHeight < top + height && frames > 0)
+                requestAnimationFrame(() => window.revealInElement(el, top, height, frames - 1));
+            else if (top < el.scrollTop) el.scrollTop = top;
+            else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight;
+        };
         window.scrollElementToBottom = function (el, behavior = 'smooth') {
             try {
                 if (el && typeof el.scrollTo === 'function') {

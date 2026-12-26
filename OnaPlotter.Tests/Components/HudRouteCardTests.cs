@@ -53,15 +53,19 @@ public class HudRouteCardTests
     [Test]
     public async Task WpProgress_Shown_InBigHud_WhenBothIndexAndTotalPresent()
     {
+        int listed = 0;
         using var ctx = new Bunit.BunitContext();
         ctx.Services.AddSingleton(TimeProvider.System);
         var cut = ctx.Render<HudRouteCard>(p => p
             .Add(x => x.Snapshot, Snap(pointIndex: 2, pointTotal: 7))
+            .Add(x => x.OnShowPoints, () => listed++)
             .Add(x => x.BigHud, true));
         // pointIndex is 0-based from SK so the label shows idx+1. Only
         // shown in Big HUD; small HUD drops the chip to free
         // horizontal real estate on landscape iPad.
-        await Assert.That(cut.Markup).Contains("WP 3 of 7");
+        await Assert.That(cut.Find(".hud-card-progress").TextContent).IsEqualTo("WP 3 of 7");
+        cut.Find(".hud-card-progress").Click();
+        await Assert.That(listed).IsEqualTo(1);
     }
 
     [Test]

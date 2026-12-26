@@ -102,8 +102,10 @@ public sealed record WaypointTooltip(string Id, string Name, double Lat, double 
 public sealed record RouteVertexTooltip(string Text) : MapTooltip;
 
 /// <summary>An active-route waypoint under the mouse: "3 · Buoy A", and its
-/// forecast ("14:20 · 14 kn g20"), which a compact map leaves out.</summary>
-public sealed record RouteWaypointTooltip(string Text, string? Forecast) : MapTooltip;
+/// forecast ("14:20 · 14 kn g20"), which a compact map leaves out. The host adds
+/// how far it is as the tooltip opens
+/// (<see cref="IMapPageCallbacks.ProgressTo"/>).</summary>
+public sealed record RouteWaypointTooltip(string RouteId, int Index, string Text, string? Forecast) : MapTooltip;
 
 /// <summary>A note's hover tooltip: its title.</summary>
 public sealed record NoteTooltip(string? Title) : MapTooltip;

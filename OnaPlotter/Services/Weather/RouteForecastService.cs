@@ -48,6 +48,7 @@ public sealed class RouteForecastService
     private string? _coordsHref;
     // In the travel order of _coordsReverse.
     private double[][] _coords = [];
+    private double[] _along = [];
     private bool _coordsReverse;
     private DateTime _coordsRetryUtc = DateTime.MinValue;
     private string? _plannedHref;
@@ -133,7 +134,7 @@ public sealed class RouteForecastService
         }
         var data = _client.Data;
         string? href = data.ActiveRouteHref;
-        if (string.IsNullOrEmpty(href) || data.Latitude is not double lat || data.Longitude is not double lon)
+        if (string.IsNullOrEmpty(href) || data.Latitude is null || data.Longitude is null)
         {
             if (string.IsNullOrEmpty(href)) _coordsHref = null;
             Clear();
@@ -153,6 +154,7 @@ public sealed class RouteForecastService
                 return;
             }
             _coords = coords;
+            _along = RouteProgress.AlongMeters(coords);
             _coordsReverse = false;
             _coordsHref = href;
             // Another route meanwhile: its leg is not one of these points.
@@ -163,11 +165,13 @@ public sealed class RouteForecastService
         if (reverse != _coordsReverse)
         {
             _coords = RouteProgress.InTravelOrder(_coords, reverse: true);
+            _along = RouteProgress.AlongMeters(_coords);
             _coordsReverse = reverse;
             _plannedHref = null;
         }
         if (RouteProgress.ResolveLegIndex(data.ActiveRoutePointIndex, _coords,
-                data.CourseNextPointLatitude, data.CourseNextPointLongitude) is not int leg)
+                data.CourseNextPointLatitude, data.CourseNextPointLongitude) is not int leg
+            || leg >= _coords.Length)
         {
             // Which waypoints are ahead is not known.
             Clear();
@@ -179,9 +183,8 @@ public sealed class RouteForecastService
         _plannedLeg = leg;
         _plannedUtc = now;
 
-        var plan = RouteForecast.PlanWaypoints(_coords, leg, lat, lon,
-            _speedMs(), data.CourseNextPointTimeToGo,
-            data.ActiveRouteTimeToGo, now, MaxWaypoints);
+        var plan = RouteForecast.PlanWaypoints(_coords, _along, leg,
+            RouteApproach.Of(data, _coords[leg], _speedMs()), now, MaxWaypoints);
         int count = CountFor(plan, now);
         var fetched = new Dictionary<int, IReadOnlyList<WeatherPoint>>();
         foreach (var wp in plan)

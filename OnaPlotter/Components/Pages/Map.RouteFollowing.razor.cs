@@ -1,3 +1,4 @@
+using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
@@ -8,8 +9,10 @@ namespace OnaPlotter.Components.Pages;
 
 /// <summary>
 /// Map-page partial: following a route. It starts at its first waypoint
-/// (Activate, Go) or at any other: the one pressed on the chart, or the one
-/// where the boat would join it.
+/// (Activate, Go) or at any other: the one pressed on the chart, the one where
+/// the boat would join it, or one from the list of its points
+/// (<see cref="RoutePointsSheet"/>), which for the active route tells how far
+/// and how long it is to each.
 /// </summary>
 public partial class Map
 {
@@ -31,6 +34,89 @@ public partial class Map
             && _routes.Find(id) is { } route && RouteShape.Of(route).Line is { Length: > 1 } line
             ? RouteProgress.JoinIndex(line, lat, lon)
             : null;
+
+    // --- The list of a route's points ------------------------------------------
+
+    private RoutePointsSheet? _routePointsSheet;
+    private bool _routePointsOpen;
+    // The saved route listed; null for the active one, whichever that is.
+    private string? _listedRouteId;
+    private int? _listedNearest;
+    // The points of a saved route are put together once for each version of it.
+    private (SignalkRoute Route, RoutePoints? Points)? _listedSaved;
+
+    // Made once: the page renders on every data tick.
+    private readonly Func<RoutePoints?> _listedPoints;
+
+    private void ShowActiveRoutePoints() => OpenRoutePoints(null);
+
+    public void ShowRoutePoints(string id) => OpenRoutePoints(IsActiveRoute(id) ? null : id);
+
+    private void ListRouteFromMenu()
+    {
+        contextMenuVisible = false;
+        ShowActiveRoutePoints();
+    }
+
+    private void OpenRoutePoints(string? savedId)
+    {
+        _listedRouteId = savedId;
+        _listedNearest = savedId is null ? null : NearestRouteWaypoint(savedId);
+        _routePointsOpen = true;
+        StateHasChanged();
+    }
+
+    private void CloseRoutePoints()
+    {
+        _routePointsOpen = false;
+        _listedSaved = null;
+    }
+
+    private string? ListedRouteName => _listedRouteId is { } id ? _routes.Find(id)?.Name : Data.ActiveRouteName;
+
+    private RoutePoints? ListedPoints()
+    {
+        if (_listedRouteId is not { } id) return _activeRouteSync?.DrawnPoints(Data);
+        if (_routes.Find(id) is not { } route) return null;
+        if (!ReferenceEquals(route, _listedSaved?.Route)) _listedSaved = (route, RouteShape.PointsOf(route));
+        return _listedSaved?.Points;
+    }
+
+    /// <summary>On each data tick. The list goes with what it lists: an active
+    /// route that is stopped, a saved one that is deleted, or
+    /// started.</summary>
+    private void RefreshRoutePoints()
+    {
+        if (!_routePointsOpen) return;
+        bool isGone = _listedRouteId is { } id
+            ? IsActiveRoute(id) || _routes.Find(id) is null
+            : string.IsNullOrEmpty(Data.ActiveRouteHref);
+        if (isGone)
+        {
+            CloseRoutePoints();
+            StateHasChanged();
+        }
+        else _routePointsSheet?.Refresh();
+    }
+
+    private Task StartListedRouteAsync(int index)
+    {
+        var id = _listedRouteId;
+        CloseRoutePoints();
+        return id is null ? Task.CompletedTask : StartRouteAt(id, index);
+    }
+
+    private Task MakeListedNextAsync(PressedWaypoint waypoint)
+    {
+        CloseRoutePoints();
+        return SetNextWaypointAsync(waypoint, confirm: false);
+    }
+
+    public PointProgress ProgressTo(string routeId, int pointIndex) =>
+        _activeRouteSync?.DrawnPoints(Data) is { Next: { } next } points && points.RouteId == routeId
+            ? new RoutePointProgress(points.Along, next,
+                RouteApproach.Of(Data, points.Coords[next], Avg.SogMean30Sec ?? Data.SpeedOverGround)).At(pointIndex)
+            : default;
 
     private Task StartRouteFromMenu()
     {
@@ -98,7 +184,7 @@ public partial class Map
                 success: $"Navigating route '{RouteLabel(route)}'{(pointIndex > 0 ? $" from WP {pointIndex + 1}" : "")}"))
             return;
         if (!started.IsLegFromBoat)
-            Toasts.Info($"The leg to WP {pointIndex + 1} starts at WP {pointIndex}, not at the boat: the server did not start it anew");
+            Toasts.Warning($"The leg to WP {pointIndex + 1} starts at WP {pointIndex}, not at the boat: the server did not start it anew");
 
         // Reminder, not an action: if the helm activates a
         // route while still anchored, the boat will start

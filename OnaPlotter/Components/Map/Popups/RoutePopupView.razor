@@ -1,8 +1,8 @@
 @* A route's popup: a saved route's (Activate from its first waypoint, or
    from the one where the boat would join it, closing once the server has the
-   course) or the active one's (Deactivate, closing first). Edit closes first
-   (the edit toolbar takes the chart); Delete confirms. No ETA: the route card
-   shows it. *@
+   course) or the active one's (Deactivate, closing first). Edit and Points
+   close first (they take the chart); Delete confirms. No ETA: the route card
+   and the list of the points show it. *@
 
 <div class="route-popup-body">
     <div class="route-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? "Route " + PopupText.Prefix(Popup.Id, 6) : Popup.Name)</div>
@@ -22,6 +22,7 @@
                 @(_nearest is { } index ? $"From WP {index + 1}" : "From nearest")
             </button>
         }
+        <button class="route-points-btn" type="button" @onclick="ShowPoints">Points</button>
         <button class="route-edit-btn" type="button" @onclick="Edit">Edit</button>
         <PopupConfirmButton CssClass="route-delete-btn"
                             OnConfirm="() => Host.Call(p => p.DeleteRouteById(Popup.Id), WhatDelete)" />
@@ -59,6 +60,13 @@
     {
         Host.ClosePopup();
         return Host.Call(p => p.DeactivateActiveRoute(), "route deactivate");
+    }
+
+    private void ShowPoints()
+    {
+        var id = Popup.Id;
+        Host.ClosePopup();
+        Host.Callbacks.ShowRoutePoints(id);
     }
 
     private Task Edit()

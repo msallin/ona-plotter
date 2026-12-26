@@ -366,6 +366,20 @@ public class MapPopupHostTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Points_Closes_The_Popup_And_Lists_Them(bool active)
+    {
+        using var rig = new Rig();
+        rig.Show(new RoutePopup("r1", "A", 5, 12, active), 1);
+
+        rig.Cut.Find(".route-points-btn").Click();
+
+        await Assert.That(rig.Page.Calls).Contains("ShowRoutePoints r1");
+        await Assert.That(rig.Cut.FindAll("[data-ona-popup]")).IsEmpty();
+    }
+
+    [Test]
     public async Task An_Activation_That_Answers_Late_Closes_Its_Own_Popup_Only()
     {
         using var rig = new Rig();
@@ -518,12 +532,21 @@ public class MapPopupHostTests
         await Assert.That(vertex.TextContent.Trim()).IsEqualTo("Run [3] · <b>Buoy</b>");
 
         // The compact layout hides .route-wx-label (app.css).
-        var wp = rig.Show(new RouteWaypointTooltip("3 · Pier", "15:00 · 9 kn"), 2);
+        var wp = rig.Show(new RouteWaypointTooltip("r1", 2, "3 · Pier", "15:00 · 9 kn"), 2);
         await Assert.That(wp.ClassList).Contains("route-wp-tooltip");
         await Assert.That(wp.QuerySelector(".route-wx-label")!.TextContent).IsEqualTo(" · 15:00 · 9 kn");
         await Assert.That(System.Text.RegularExpressions.Regex.Replace(wp.TextContent.Trim(), @"\s+", " ")).IsEqualTo("3 · Pier · 15:00 · 9 kn");
 
-        var bare = rig.Show(new RouteWaypointTooltip("3", null), 3);
+        // How far it is as the tooltip opens; the forecast says when.
+        rig.Page.Progress[2] = new(12.4 * 1852, 3600);
+        await Assert.That(rig.Show(new RouteWaypointTooltip("r1", 2, "3 · Pier", "15:00 · 9 kn"), 4).TextContent.Trim())
+            .StartsWith("3 · Pier · 12.4 nm").And.EndsWith("15:00 · 9 kn").And.DoesNotContain("ETA");
+        string eta = rig.Time.GetLocalNow().AddHours(1).ToString("HH:mm");
+        await Assert.That(rig.Show(new RouteWaypointTooltip("r1", 2, "3 · Pier", null), 5).TextContent.Trim())
+            .IsEqualTo($"3 · Pier · 12.4 nm · ETA {eta}");
+        rig.Page.Progress.Clear();
+
+        var bare = rig.Show(new RouteWaypointTooltip("r1", 2, "3", null), 3);
         await Assert.That(bare.QuerySelector(".route-wx-label")).IsNull();
     }
 

@@ -20,7 +20,12 @@ public class RouteForecastTests
 
     private static IReadOnlyList<RouteWaypointEta> Plan(
         double[][] coords, int leg = 1, double? speed = SixKnots, double? ttgNext = null, double? routeTtg = null, int max = 8) =>
-        RouteForecast.PlanWaypoints(coords, leg, 54.0, 11.0, speed, ttgNext, routeTtg, Now, max);
+        RouteForecast.PlanWaypoints(coords, RouteProgress.AlongMeters(coords), leg,
+            new(FromTheFirst(coords, leg), ttgNext, routeTtg, speed), Now, max);
+
+    // The boat is at the first waypoint, wherever it heads for.
+    private static double FromTheFirst(double[][] coords, int leg) =>
+        coords.ElementAtOrDefault(leg) is { } next ? GeoMath.HaversineMeters(coords[0][0], coords[0][1], next[0], next[1]) : 0;
 
     private static double Hours(DateTime? eta) => (eta!.Value - Now).TotalHours;
 
@@ -48,17 +53,21 @@ public class RouteForecastTests
         await Assert.That(Hours(plan[1].EtaUtc)).IsEqualTo(1.5).Within(0.01);
     }
 
+    /// <summary>The route card shows the server's times to the next waypoint
+    /// and to the end: here they are the same, whatever the speed says.</summary>
     [Test]
-    public async Task RouteTtgFarOff_ScalesEveryOffset_CloseByIsLeftAlone()
+    [Arguments(null, 4.5, 1.5, 3.0)]
+    [Arguments(null, 3.1, 1.033, 2.067)]     // close to the speed's 3 h, and still the server's
+    [Arguments(0.5, 4.5, 0.5, 2.5)]
+    [Arguments(5.0, 4.5, 5.0, 6.0)]          // of another fix: it cannot be there before the next one
+    public async Task TheServersTimes_AreTheOnesOfTheNextWaypointAndOfTheEnd(
+        double? toNext, double toEnd, double first, double second)
     {
-        // SOG chain says 3 h; the server says 4.5 h (a foul tide): scaled.
-        var scaled = Plan(North(4), routeTtg: 4.5 * 3600);
-        await Assert.That(Hours(scaled[2].EtaUtc)).IsEqualTo(4.5).Within(1e-6);
-        await Assert.That(Hours(scaled[0].EtaUtc)).IsEqualTo(1.5).Within(0.01);
+        var plan = Plan(North(4), ttgNext: toNext * 3600, routeTtg: toEnd * 3600);
 
-        // 3.9 h is within 25 % (of the server's figure): the chain stands.
-        var kept = Plan(North(4), routeTtg: 3.9 * 3600);
-        await Assert.That(Hours(kept[2].EtaUtc)).IsEqualTo(3.0).Within(0.01);
+        await Assert.That(Hours(plan[0].EtaUtc)).IsEqualTo(first).Within(0.01);
+        await Assert.That(Hours(plan[1].EtaUtc)).IsEqualTo(second).Within(0.01);
+        if (toNext is null or < 4.5) await Assert.That(Hours(plan[2].EtaUtc)).IsEqualTo(toEnd).Within(1e-6);
     }
 
     [Test]
@@ -77,7 +86,7 @@ public class RouteForecastTests
     [Test]
     public async Task HalfAKnot_StillGetsEtas()
     {
-        var plan = Plan(North(2), speed: RouteForecast.MinSpeedMs);
+        var plan = Plan(North(2), speed: RoutePointProgress.MinSpeedMs);
         await Assert.That(plan[0].EtaUtc).IsNotNull();
     }
 
@@ -222,7 +231,9 @@ public class RouteForecastFuzzTests
             double? ttg = rng.Next(3) == 0 ? null : rng.NextDouble() * 20000;
             double? routeTtg = rng.Next(3) == 0 ? null : rng.NextDouble() * 200000;
 
-            var plan = RouteForecast.PlanWaypoints(coords, leg, coords[0][0], coords[0][1], speed, ttg, routeTtg, now, max);
+            var plan = RouteForecast.PlanWaypoints(coords, RouteProgress.AlongMeters(coords), leg,
+                new(GeoMath.HaversineMeters(coords[0][0], coords[0][1], coords[leg][0], coords[leg][1]), ttg, routeTtg, speed),
+                now, max);
 
             string ctx = $"run {run}: n={n} leg={leg} max={max} speed={speed} ttg={ttg} routeTtg={routeTtg}";
             if (plan.Count == 0 || plan.Count > max) throw new InvalidOperationException($"count {plan.Count}, {ctx}");
@@ -234,7 +245,7 @@ public class RouteForecastFuzzTests
                 if (plan[i].EtaUtc < plan[i - 1].EtaUtc) throw new InvalidOperationException($"ETA went back, {ctx}");
             }
             if (plan.Any(w => w.EtaUtc < now)) throw new InvalidOperationException($"ETA in the past, {ctx}");
-            bool slow = speed is not double s || s < RouteForecast.MinSpeedMs;
+            bool slow = speed is not double s || s < RoutePointProgress.MinSpeedMs;
             if (slow != plan.All(w => w.EtaUtc is null)) throw new InvalidOperationException($"ETA presence, {ctx}");
             checkedRuns++;
         }

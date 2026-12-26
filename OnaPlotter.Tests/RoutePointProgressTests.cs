@@ -1,0 +1,86 @@
+using OnaPlotter.Models;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests;
+
+/// <summary>Distance and time to each waypoint of the active route. The times
+/// the weather goes by, among them the server's time to go and the scaling to
+/// its time for the route, are in RouteForecastTests.</summary>
+public class RoutePointProgressTests
+{
+    private const double Nm = Format.MetersPerNm;
+    private const double SixKnots = 6 / Format.MsToKnots;
+
+    // Legs of 6, 12 and 6 nm.
+    private static readonly double[] Along = [0, 6 * Nm, 18 * Nm, 24 * Nm];
+
+    [Test]
+    [Arguments(0, null, null)]      // passed
+    [Arguments(1, 3.0, 0.5)]
+    [Arguments(2, 15.0, 2.5)]
+    [Arguments(3, 21.0, 3.5)]
+    [Arguments(4, null, null)]      // no such waypoint
+    public async Task Each_Waypoint_Is_The_Next_One_And_The_Legs_Behind_It_Away(int index, double? nm, double? hours)
+    {
+        var at = new RoutePointProgress(Along, 1, new(3 * Nm, null, null, SixKnots)).At(index);
+
+        if (nm is null) await Assert.That(at).IsEqualTo(default(PointProgress));
+        else
+        {
+            await Assert.That(at.Meters!.Value / Nm).IsEqualTo(nm.Value).Within(1e-9);
+            await Assert.That(at.Seconds!.Value / 3600).IsEqualTo(hours!.Value).Within(1e-3);
+        }
+    }
+
+    [Test]
+    [Arguments(0.4, false)]
+    [Arguments(0.6, true)]
+    [Arguments(null, false)]
+    [Arguments(double.NaN, false)]
+    public async Task A_Boat_Too_Slow_To_Tell_Has_Distances_Only(double? knots, bool hasTime)
+    {
+        var at = new RoutePointProgress(Along, 1, new(3 * Nm, 600, 7200, knots / Format.MsToKnots)).At(3);
+
+        await Assert.That(at.Meters).IsEqualTo(21 * Nm);
+        await Assert.That(at.Seconds is not null).IsEqualTo(hasTime);
+    }
+
+    [Test]
+    public async Task On_The_Last_Waypoint_There_Is_No_Way_Left()
+    {
+        var at = new RoutePointProgress(Along, 3, new(0, null, 60, SixKnots)).At(3);
+
+        await Assert.That(at).IsEqualTo(new PointProgress(0, 0));
+    }
+
+    private static NavigationData Boat(TimeProvider time)
+    {
+        var data = new NavigationData(time);
+        data.ApplyPosition(47.0, 8.0);
+        return data;
+    }
+
+    [Test]
+    public async Task The_Approach_Takes_The_Servers_Distance_Or_Else_Its_Own()
+    {
+        var data = Boat(TimeProvider.System);
+        double own = GeoMath.HaversineMeters(47, 8, 47.1, 8);
+        await Assert.That(RouteApproach.Of(data, [47.1, 8], 3)).IsEqualTo(new RouteApproach(own, null, null, 3));
+
+        data.ApplyCourseNextPointPosition(47.1, 8);
+        data.Apply(SkPaths.Navigation.Course.CalcValues.Distance, 11_000);
+        await Assert.That(RouteApproach.Of(data, [47.1, 8], 3).MetersToNext).IsEqualTo(11_000);
+    }
+
+    [Test]
+    public async Task Without_A_Live_Position_Nothing_Is_Known()
+    {
+        await Assert.That(RouteApproach.Of(new NavigationData(), [47.1, 8], 3)).IsEqualTo(default(RouteApproach));
+
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = Boat(time);
+        time.Advance(TimeSpan.FromMinutes(1));
+        data.RefreshFreshness();
+        await Assert.That(RouteApproach.Of(data, [47.1, 8], 3)).IsEqualTo(default(RouteApproach));
+    }
+}

@@ -10,17 +10,32 @@ namespace OnaPlotter.Services.Map;
 /// a changed one comes as another object.</summary>
 /// <param name="Line">The points its line is drawn through, each
 /// <c>[lat, lon]</c>. Empty when one of them cannot be read.</param>
+/// <param name="Along">Metres from the first of them to each one.</param>
 /// <param name="Bounds">The box round the points that can be read; null
 /// without any.</param>
-internal sealed record RouteShape(double[][] Line, GeoBounds? Bounds)
+internal sealed record RouteShape(double[][] Line, double[] Along, GeoBounds? Bounds)
 {
     private static readonly ConditionalWeakTable<SignalkRoute, RouteShape> Read = [];
 
     public static RouteShape Of(SignalkRoute route) => Read.GetValue(route, static r =>
     {
         var points = ReadablePoints(r);
-        return new(RouteGeometry.IsWhole(r, points) ? points : [], BoundsOf(points));
+        double[][] line = RouteGeometry.IsWhole(r, points) ? points : [];
+        return new(line, RouteProgress.AlongMeters(line), BoundsOf(points));
     });
+
+    /// <summary>The points of a saved route for their list; null when they
+    /// cannot be read.</summary>
+    public static RoutePoints? PointsOf(SignalkRoute route) =>
+        Of(route) is { Line.Length: > 1 } shape
+            ? new(route.Id, shape.Line, shape.Along, LabelsOf(route), Next: null, Reverse: false)
+            : null;
+
+    /// <summary>Name and description of each point of the line; null when none
+    /// has any, so a plain route holds nothing extra.</summary>
+    public static string?[]? LabelsOf(SignalkRoute route) =>
+        RoutePointLabels.Build(RoutePointMetaMerge.ForParsedRoute(route), Of(route).Line.Length) is { } labels
+            && RoutePointLabels.Any(labels) ? labels : null;
 
     /// <summary>The points of a route as <c>[lat, lon]</c> pairs, a new array
     /// at every call. A position the helm can't use (null or string member,
