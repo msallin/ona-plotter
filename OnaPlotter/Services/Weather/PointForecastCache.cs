@@ -99,7 +99,8 @@ public sealed class PointForecastCache
 
     /// <summary>Stores the points fetched for the position with
     /// <paramref name="count"/> requested records, replacing the cell's
-    /// previous entry. Not when they were asked for in an earlier
+    /// previous entry, unless that holds more: a reader asks for as many as
+    /// are held, so a shorter series is a late answer. Nor when they were asked for in an earlier
     /// <paramref name="generation"/>: what <see cref="Clear"/> forgot does
     /// not come back with a late answer.</summary>
     public void Put(double lat, double lon, int count, IReadOnlyList<WeatherPoint> points, DateTime fetchedUtc,
@@ -109,7 +110,12 @@ public sealed class PointForecastCache
         lock (_gate)
         {
             if (generation is { } asked && asked != _generation) return;
-            if (_byCell.Remove(cell, out var old)) _lru.Remove(old);
+            if (_byCell.TryGetValue(cell, out var old))
+            {
+                if (old.Value.Count > count) return;
+                _lru.Remove(old);
+                _byCell.Remove(cell);
+            }
             var node = _lru.AddFirst(new Entry(cell, points, fetchedUtc, count));
             _byCell[cell] = node;
             while (_byCell.Count > Capacity)

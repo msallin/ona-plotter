@@ -64,19 +64,31 @@ public class PointForecastCacheTests
     }
 
     [Test]
-    public async Task Put_SameCell_Replaces()
+    public async Task Put_SameCell_Replaces_WithAsManyRecordsOrMore()
     {
         var (cache, _) = Create();
         IReadOnlyList<WeatherPoint> newer = [new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: 9)];
-        cache.Put(47.35, 8.55, 72, Points, TestClock.FixedUtcNow);
+        cache.Put(47.35, 8.55, 36, Points, TestClock.FixedUtcNow);
         cache.Put(47.351, 8.549, 36, newer, TestClock.FixedUtcNow);
 
         cache.TryGet(47.35, 8.55, 36, TimeSpan.FromHours(1), out var points, out _);
 
         await Assert.That(points).IsSameReferenceAs(newer);
         await Assert.That(cache.Count).IsEqualTo(1);
-        // The replacement was fetched with fewer records.
-        await Assert.That(cache.TryGet(47.35, 8.55, 72, TimeSpan.FromHours(1), out _, out _)).IsFalse();
+    }
+
+    // Two requests for one cell were out, and the shorter one is answered last.
+    [Test]
+    public async Task Put_FewerRecords_LeavesTheLongerSeries()
+    {
+        var (cache, _) = Create();
+        IReadOnlyList<WeatherPoint> shorter = [new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: 9)];
+        cache.Put(47.35, 8.55, 53, Points, TestClock.FixedUtcNow);
+        cache.Put(47.35, 8.55, 36, shorter, TestClock.FixedUtcNow);
+
+        cache.TryGet(47.35, 8.55, 53, TimeSpan.FromHours(1), out var points, out _);
+
+        await Assert.That(points).IsSameReferenceAs(Points);
     }
 
     [Test]
