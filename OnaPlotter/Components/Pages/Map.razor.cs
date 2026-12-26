@@ -447,7 +447,7 @@ public partial class Map
         // there whether for good, so only here the switch is forgotten.
         bool wasEnabled = EnabledRoutes.Contains(id);
         bool isGone = await Toasts.DeleteAsync("route", label, 
-            () => isTemporary ? RouteRequests.DeleteTemporaryAsync(id) : ResourceStore.DeleteRouteAsync(id));
+            () => isTemporary ? RouteRequests.DeleteTemporaryAsync(id) : RouteRequests.DeleteAsync(id));
         if (isGone && wasEnabled && _savedRoutes is not null) await _savedRoutes.ForgetAsync(id);
     }
 

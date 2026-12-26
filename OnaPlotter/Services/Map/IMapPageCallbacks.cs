@@ -100,6 +100,7 @@ public interface IMapPageCallbacks
     /// route.</summary>
     PointProgress ProgressTo(string routeId, int pointIndex);
 
+    /// <summary>Deletes a route that is not followed.</summary>
     /// <param name="id">The route's id.</param>
     /// <param name="isTemporary">The helm was asked about a route that is stored
     /// only as long as it is followed; one that is kept by now stays.</param>

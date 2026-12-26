@@ -97,6 +97,11 @@ public class ResourcesPageTests
         await ClickInAsync("resumed", "Delete");
         await Assert.That(f.Toasts.Active.Select(t => t.Message)).Contains("Delete route 'resumed' failed: it is being followed, stop the navigation first");
         await ClickInAsync("resumed", "Keep");
+        // The same for a route of the helm's own.
+        f.Confirmations.WhileAsked = () => server.Follow("saved", 1);
+        await cut.InvokeAsync(() => cut.FindAll("button")
+            .Single(b => b.TextContent == "Delete" && b.Closest(".temporary-routes") is null).ClickAsync(new()));
+        cut.WaitForState(() => f.Toasts.Active.Any(t => t.Message.StartsWith("Delete route 'saved' failed: it is being followed")));
         await ClickInAsync("copy", "Keep");
 
         await Assert.That(server.Routes.Keys).IsEquivalentTo(["saved", "copy", "resumed"]);
