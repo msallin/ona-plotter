@@ -23,7 +23,7 @@ ARG DOTNET_VERSION=11.0
 # The exact SDK global.json pins (rollForward: disable). The floating
 # sdk:11.0 tag moves on with every SDK release, and any SDK other than
 # the pinned one refuses to build the solution.
-ARG DOTNET_SDK_VERSION=11.0.100
+ARG DOTNET_SDK_VERSION=11.0.101
 
 # -------- Build stage --------
 FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_SDK_VERSION}-resolute AS build
@@ -44,13 +44,16 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=optional
 
 # .NET restore next, again as its own layer. Copying just the
-# project files (not sources) lets a code change reuse the restored
-# package cache. Both projects import OnaPlotter.PublishAssets.targets,
+# project and package files (not sources) lets a code change reuse the
+# restored package cache. Both projects import OnaPlotter.PublishAssets.targets,
 # so it has to be there for the restore to evaluate them.
-COPY OnaPlotter.slnx global.json ./
-COPY OnaPlotter/OnaPlotter.csproj OnaPlotter/OnaPlotter.PublishAssets.targets OnaPlotter/
-COPY OnaPlotter.Server/OnaPlotter.Server.csproj OnaPlotter.Server/
-RUN dotnet workload install wasm-tools \
+# CI=true makes every restore keep to packages.lock.json
+# (Directory.Build.props).
+ENV CI=true
+COPY OnaPlotter.slnx global.json Directory.Build.props Directory.Packages.props ./
+COPY OnaPlotter/OnaPlotter.csproj OnaPlotter/packages.lock.json OnaPlotter/OnaPlotter.PublishAssets.targets OnaPlotter/
+COPY OnaPlotter.Server/OnaPlotter.Server.csproj OnaPlotter.Server/packages.lock.json OnaPlotter.Server/
+RUN dotnet workload install wasm-tools --skip-manifest-update \
  && dotnet restore OnaPlotter.Server/OnaPlotter.Server.csproj
 
 # Source. Order keeps the layer cache: only this and later layers
@@ -66,8 +69,8 @@ COPY OnaPlotter.Server/ OnaPlotter.Server/
 #      optimisation from its own csproj.
 #   2. OnaPlotter.Server (the Kestrel host) - IL to native code
 #      for the container arch, single-file self-contained.
-# Both projects' AOT settings already gate on Configuration=Release,
-# so this is the only switch needed. The client's post-publish pipeline
+# Both projects compile ahead of time on a Release publish, so this is
+# the only switch needed. The client's post-publish pipeline
 # (minify, interop bundle, service worker precache list + CACHE_NAME)
 # runs from OnaPlotter.PublishAssets.targets, imported by the Server
 # project.

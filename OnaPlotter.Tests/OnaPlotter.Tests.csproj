@@ -24,21 +24,16 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Pin to the 1.37.x minor TUnit line. A floating "Version=*"
-         would let a bad release break reproducible builds the moment it
-         ships. Bump intentionally when we want a new feature. -->
-    <PackageReference Include="TUnit" Version="1.37.*" />
+    <PackageReference Include="TUnit" />
     <!-- bUnit for Blazor component-level tests. Gives us DOM snapshot
          assertions, event dispatch, service mocks - catches regressions
          in Razor markup that neither the C# unit tests nor Playwright
-         would surface cheaply. Same reasoning as TUnit: floor to the
-         current minor rather than the whole 2.x major. 2.x is also the
-         line that depends on a patched AngleSharp (GHSA-pgww-w46g-26qg). -->
-    <PackageReference Include="bunit" Version="2.15.*" />
+         would surface cheaply. -->
+    <PackageReference Include="bunit" />
     <!-- FakeTimeProvider for deterministic clock control in tests
          that exercise the MOB retry-loop backoff schedule. Avoids
          hand-rolling the CreateTimer plumbing. -->
-    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.*" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
   <ItemGroup>

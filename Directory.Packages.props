@@ -1,0 +1,22 @@
+<!--
+  The one place that names NuGet package versions; a project's
+  PackageReference carries none. Every project has a packages.lock.json
+  beside it: after a change here, `dotnet restore` with the
+  force-evaluate switch rewrites them.
+-->
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="11.0.1" />
+  </ItemGroup>
+  <!-- Tests. -->
+  <ItemGroup>
+    <!-- The 2.x line depends on a patched AngleSharp (GHSA-pgww-w46g-26qg). -->
+    <PackageVersion Include="bunit" Version="2.15.2" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
+    <PackageVersion Include="TUnit" Version="1.37.36" />
+  </ItemGroup>
+</Project>

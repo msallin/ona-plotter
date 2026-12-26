@@ -147,6 +147,19 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
 - Alarm severity is a token (`--sev-ok`, `--sev-warn`, `--sev-danger`), never a
   hardcoded colour.
 
+### Packages
+
+NuGet versions live in `Directory.Packages.props`, exact; a `PackageReference`
+has none. Each project's `packages.lock.json` pins the whole graph, and with
+`CI=true` (CI, the Docker build) a restore fails where it would differ. After
+changing a version or the SDK (`global.json` and the `Dockerfile` together), run
+`dotnet restore OnaPlotter.slnx --force-evaluate` and commit the lock files.
+Install `wasm-tools` with `--skip-manifest-update`: a newer workload manifest
+brings other WebAssembly packs than the SDK's, and rewrites the lock files. So
+does one that another SDK of the same feature band left in the same install
+directory, which is why the workflows install theirs apart. An explicit `-r`
+does not match the lock files either.
+
 ### Release build
 
 `dotnet publish -c Release` needs `npm ci` first. It bundles the interop

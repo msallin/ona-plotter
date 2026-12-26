@@ -9,6 +9,13 @@
   <PropertyGroup>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <!-- packages.lock.json pins the whole dependency graph
+       (Directory.Packages.props). CI restores exactly that graph and fails
+       where it would differ. -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
   <!-- The SDK writes the commit into every assembly's version attribute and
        into its source link file, so each commit recompiles all projects. A
        Debug build does without both; the app shows its commit from BuildInfo
