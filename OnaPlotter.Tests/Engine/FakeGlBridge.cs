@@ -91,8 +91,10 @@ internal sealed class FakeGlBridge : IGlBridge
     public int AtlasAdditions { get; private set; }
     /// <summary>The specs of the sprites in the atlas, by place.</summary>
     public double[] AtlasSprites { get; private set; } = [];
-    /// <summary>Device px size the fake gives every sprite.</summary>
-    public double AtlasEntryPx { get; set; } = 20;
+    /// <summary>The layout of the last build or addition.</summary>
+    public double[] AtlasLayout { get; private set; } = [];
+    // The top left corner of each entry of AtlasSprites, as texture coordinates.
+    private List<(double U, double V)> AtlasPlaces { get; } = [];
 
     // --- The label atlas, as glAtlas.js / glRenderer.js keep it ---------------------
 
@@ -144,9 +146,6 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool RaisesContextEvents { get; set; } = true;
     /// <summary>The last tooltip position.</summary>
     public (double X, double Y)? TooltipAt { get; private set; }
-    /// <summary>Sprites that fit, in the order sent; the rest come back
-    /// empty, as from a full atlas.</summary>
-    public int AtlasCapacity { get; set; } = int.MaxValue;
     /// <summary>Failure injection: the next calls of these throw.</summary>
     public bool ThrowOnBuildAtlas { get; set; }
     public bool ThrowOnUpload { get; set; }
@@ -499,28 +498,25 @@ internal sealed class FakeGlBridge : IGlBridge
         Log.Add(reset ? "drawLabels reset" : "drawLabels");
     }
 
-    public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut)
+    public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, ReadOnlySpan<double> layout)
     {
         if (ThrowOnBuildAtlas) throw new InvalidOperationException("atlas failed");
-        if (IsLost) return false;
-        int held = reset ? 0 : AtlasSprites.Length / SpriteSpec.Stride;
-        int entries = sprites.Length / SpriteSpec.Stride;
-        if (!reset && (held == 0 || held + entries > AtlasCapacity)) return false;
+        if (IsLost || (!reset && AtlasSprites.Length == 0)) return false;
         if (reset) AtlasBuilds++;
         else AtlasAdditions++;
+        if (reset) AtlasPlaces.Clear();
         AtlasSprites = reset ? sprites.ToArray() : [.. AtlasSprites, .. sprites];
-        rectsOut[0] = 1024;
-        rectsOut[1] = 1024;
-        for (int i = 0; i < Math.Min(entries, AtlasCapacity); i++)
-        {
-            rectsOut[2 + i * 4] = ((held + i) % 32) * 32;
-            rectsOut[3 + i * 4] = ((held + i) / 32) * 32;
-            rectsOut[4 + i * 4] = AtlasEntryPx;
-            rectsOut[5 + i * 4] = AtlasEntryPx;
-        }
+        AtlasLayout = layout.ToArray();
+        for (int i = 4; i < layout.Length; i += 4)
+            AtlasPlaces.Add((layout[i] / layout[0], layout[i + 1] / layout[1]));
         Log.Add("atlas");
         return true;
     }
+
+    /// <summary>The entry of <see cref="AtlasSprites"/> whose top left corner
+    /// is at these texture coordinates.</summary>
+    public int AtlasEntryAt(float u0, float v0) =>
+        AtlasPlaces.FindIndex(p => (float)p.U == u0 && (float)p.V == v0);
 
     /// <summary>What <see cref="IsLightTheme"/> answers.</summary>
     public bool LightTheme { get; set; }
@@ -605,6 +601,7 @@ internal sealed class FakeGlBridge : IGlBridge
         Textures.Clear();
         CreatedTextures.Clear();
         AtlasSprites = [];
+        AtlasPlaces.Clear();
         LabelTexture = MapNameTexture = default;
         LabelSlots.Clear();
         MapNameSlots.Clear();

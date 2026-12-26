@@ -49,12 +49,19 @@ internal abstract class ChartRig(FakeGlBridge? bridge = null)
     public ScreenPoint LineEnd(BatchHandle batch, int i = 0) => Points(batch, LineRecord.Floats, LineRecord.X1)[i];
 
     /// <summary>The sprite a quad draws, as the atlas was asked for it
-    /// (<see cref="SpriteSpec"/>'s layout): the fake packs entry i at
-    /// ((i % 32) * 32, (i / 32) * 32) of a 1024 px atlas.</summary>
+    /// (<see cref="SpriteSpec"/>'s layout).</summary>
     public ReadOnlySpan<double> SpriteSpecOf(ReadOnlySpan<float> quad)
     {
-        int i = (int)Math.Round(quad[QuadRecord.V0] * 32) * 32 + (int)Math.Round(quad[QuadRecord.U0] * 32);
+        int i = Bridge.AtlasEntryAt(quad[QuadRecord.U0], quad[QuadRecord.V0]);
         return Bridge.AtlasSprites.AsSpan(i * SpriteSpec.Stride, SpriteSpec.Stride);
+    }
+
+    /// <summary>Leaves the sprite atlas room for the sprites it has and no
+    /// more.</summary>
+    public void FillSpriteAtlas()
+    {
+        int held = Bridge.AtlasSprites.Length / SpriteSpec.Stride;
+        CappedPacking.On(Host.Atlas, held, held);
     }
 
     /// <summary>What the placer placed for a source.</summary>

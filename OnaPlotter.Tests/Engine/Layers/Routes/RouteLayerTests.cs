@@ -977,7 +977,7 @@ public class RouteLayerTests
         rig.Run();
         await Assert.That(Markers()).DoesNotContain("");
 
-        rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
+        rig.FillSpriteAtlas();
         var red = Rgba.FromPacked(unchecked((int)0xff0000ff));
         rig.Bridge.Colors[OwnShipColors.BearingToken] = red.Packed;
         rig.Bridge.Colors[OwnShipColors.OwnToken] = red.Packed;

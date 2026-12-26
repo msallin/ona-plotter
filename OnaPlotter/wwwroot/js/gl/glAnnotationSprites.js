@@ -25,11 +25,6 @@ export function isAnnotationSprite(shape) {
     return shape >= SHAPE_NOTE_PIN && shape <= SHAPE_SEARCH_PIN;
 }
 
-/** CSS px the shadow or glow of `shape` reaches past its box on each side. */
-export function annotationMargin(shape) {
-    return shape === SHAPE_SEARCH_PIN ? 8 : 4;
-}
-
 function shadow(ctx, color, offsetY, blur, dpr) {
     ctx.shadowColor = color;
     ctx.shadowOffsetX = 0;

@@ -138,8 +138,9 @@ internal sealed partial class GlBridge : IGlBridge
 
     public bool TakeTileBytes(int id, Span<byte> into) => TakeTileBytesJs(_renderer, id, into);
 
-    public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut) =>
-        BuildSpritesJs(_renderer, devicePixelRatio, reset, Writable(sprites), rectsOut);
+    public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites,
+        ReadOnlySpan<double> layout) =>
+        BuildSpritesJs(_renderer, devicePixelRatio, reset, Writable(sprites), Writable(layout));
 
     public int MaxAtlasSize() => MaxAtlasSizeJs(_renderer);
 
@@ -257,7 +258,7 @@ internal sealed partial class GlBridge : IGlBridge
     [JSImport("buildSprites", ModuleName)]
     private static partial bool BuildSpritesJs(int renderer, double devicePixelRatio, bool reset,
         [JSMarshalAs<JSType.MemoryView>] Span<double> sprites,
-        [JSMarshalAs<JSType.MemoryView>] Span<double> rectsOut);
+        [JSMarshalAs<JSType.MemoryView>] Span<double> layout);
 
     [JSImport("maxAtlasSize", ModuleName)]
     private static partial int MaxAtlasSizeJs(int renderer);

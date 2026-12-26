@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { rasterizeSprites } from '../gl/glAtlas.js';
 import { circle } from '../gl/glMarkSprites.js';
 import {
-    annotationMargin, isAnnotationSprite, SHAPE_NOTE_PIN, SHAPE_REGION_HAZARD, SHAPE_SEARCH_PIN,
+    isAnnotationSprite, SHAPE_NOTE_PIN, SHAPE_REGION_HAZARD, SHAPE_SEARCH_PIN,
 } from '../gl/glAnnotationSprites.js';
 
 globalThis.Path2D = class { constructor(d) { this.d = d; } };
@@ -41,11 +41,16 @@ function fakeCanvasFactory() {
     return { create, canvases };
 }
 
-// One sprite rasterised alone: its rect and the ops that drew it.
+// CSS px the atlas leaves around each shape's box for its shadow or glow.
+const MARGIN = { [SHAPE_NOTE_PIN]: 4, [SHAPE_REGION_HAZARD]: 4, [SHAPE_SEARCH_PIN]: 8 };
+
+// One sprite rasterised alone into its square: the ops that drew it.
 function draw(shape, box, dpr = 1) {
     const f = fakeCanvasFactory();
-    const r = rasterizeSprites(f.create, 4096, dpr, Float64Array.of(shape, box, 0, FILL, STROKE, 0, 0));
-    return { rect: Array.from(r.rects.subarray(0, 4)), ops: f.canvases.at(-1).ctx.ops };
+    const side = (box + 2 + 2 * MARGIN[shape]) * dpr;
+    const canvas = rasterizeSprites(f.create, side + 2, side + 2, dpr, Float64Array.of(shape, box, 0, FILL, STROKE, 0, 0),
+        Float64Array.of(1, 1, side, side));
+    return { ops: canvas.ctx.ops };
 }
 
 // Each path painted, in order: what painted it, its style, the line width of
@@ -69,15 +74,6 @@ test('the three annotation shapes are annotation sprites, and nothing else is', 
     for (const s of [SHAPE_NOTE_PIN, SHAPE_REGION_HAZARD, SHAPE_SEARCH_PIN]) assert.ok(isAnnotationSprite(s));
     assert.ok(!isAnnotationSprite(SHAPE_NOTE_PIN - 1));
     assert.ok(!isAnnotationSprite(SHAPE_SEARCH_PIN + 1));
-});
-
-test('a sprite has room for its shadow or glow on every side, at the device pixel ratio', () => {
-    for (const [shape, box] of [[SHAPE_NOTE_PIN, 28], [SHAPE_REGION_HAZARD, 24], [SHAPE_SEARCH_PIN, 14]]) {
-        for (const dpr of [1, 2]) {
-            const side = (box + 2 + 2 * annotationMargin(shape)) * dpr;
-            assert.deepEqual(draw(shape, box, dpr).rect.slice(2), [side, side], `shape ${shape} at ${dpr}`);
-        }
-    }
 });
 
 test('the note pin is a pin with a sheet of paper, the tip at the bottom of the box', () => {
@@ -117,6 +113,6 @@ test('the search pin is a dot in a halo in a glow that has faded out within its 
         ['stroke', circle(0, 0, 11), 8], ['stroke', circle(0, 0, 9), 4], ['fill', circle(0, 0, 7), 0], ['stroke', circle(0, 0, 6), 2],
     ]);
     const glow = p[0].style;
-    assert.equal(glow.args.at(-1), 14 / 2 + annotationMargin(SHAPE_SEARCH_PIN));
+    assert.equal(glow.args.at(-1), 15);
     assert.deepEqual(glow.stops.at(-1), [1, 'rgba(56,189,248,0)']);
 });

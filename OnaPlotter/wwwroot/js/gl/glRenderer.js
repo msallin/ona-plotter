@@ -46,7 +46,8 @@ import { createTilePool } from './glTilePool.js';
 import { createTextureStore } from './glTextures.js';
 import { createSlotMatrices } from './glColorMatrix.js';
 import { createTileLoader } from './glTiles.js';
-import { rasterizeSprites, addSprites, measureLabels, rasterizeLabels, drawLabel, PADDING, PLACEMENT_STRIDE } from './glAtlas.js';
+import { rasterizeSprites, addSprites, measureLabels, rasterizeLabels, drawLabel, PADDING, PLACEMENT_STRIDE,
+    SPRITE_LAYOUT_HEADER } from './glAtlas.js';
 import { attachInput } from './glInput.js';
 import { createChrome } from './glChrome.js';
 import { cameraToHandle, cameraScreenPoint, CAM_LENGTH } from './glCamera.js';
@@ -145,8 +146,6 @@ export function createGlRenderer(env, net) {
     let wakeId = 0;
     let restoreId = 0;
     let atlas = null;
-    // The sprite atlas texture's { width, height, end } (rasterizeSprites).
-    let sheet = null;
     // The label atlases' textures, by what the records call them.
     const LABEL_UNITS = { [GLYPH_TEXTURE]: UNIT_GLYPHS, [MAP_NAME_TEXTURE]: UNIT_MAP_NAMES };
     const labelTextures = { [GLYPH_TEXTURE]: null, [MAP_NAME_TEXTURE]: null };
@@ -163,7 +162,6 @@ export function createGlRenderer(env, net) {
     let targetHeight = 1;
     let interactive = false;
     const measured = new Float64Array(3);
-    let rectsScratch = new Float64Array(0);
     let ints = new Int32Array(0);
     const colorCanvas = env.createCanvas(1, 1).getContext('2d');
     // Text is measured on a 1 x 1 canvas made once; only its font changes.
@@ -267,7 +265,6 @@ export function createGlRenderer(env, net) {
         textures.forgetAll();
         store.forgetAll();
         atlas = null;
-        sheet = null;
         forgetLabelTextures();
         net.ContextLost(env.now());
         if (reiniting) {
@@ -472,7 +469,6 @@ export function createGlRenderer(env, net) {
                 for (const texture of Object.values(labelTextures)) if (texture) gl.deleteTexture(texture);
             }
             atlas = null;
-            sheet = null;
             forgetLabelTextures();
             // Let the drawing buffer go also when the context is lost (no
             // extension call can reach a lost context); the canvas is
@@ -522,44 +518,34 @@ export function createGlRenderer(env, net) {
         takeTileBytes(id, view) { return loader.takeBytes(id, view); },
 
         /**
-         * Sprites into the sprite atlas, their rects into outView (see
-         * IGlBridge.BuildSprites). reset: a new texture of them all, uploaded
-         * once. Otherwise each is uploaded alone into the free room; false
-         * when that does not hold them all.
+         * Sprites into the sprite atlas where C# placed them (see
+         * IGlBridge.BuildSprites). reset: a new texture of the sheet's size,
+         * what is drawn of it uploaded once. Otherwise each is uploaded alone
+         * into the free room; false without a texture.
          */
-        buildSprites(dpr, reset, specsView, outView) {
-            if (lost) return false;
+        buildSprites(dpr, reset, specsView, layoutView) {
+            if (lost || (!reset && !atlas)) return false;
             const specs = specsView.slice();
-            let rects;
+            const layout = layoutView.slice();
+            const rects = layout.subarray(SPRITE_LAYOUT_HEADER);
             if (reset) {
                 if (atlas) gl.deleteTexture(atlas);
-                sheet = null;
                 atlas = createAtlasTexture(UNIT_ATLAS);
-                const built = rasterizeSprites(env.createCanvas, atlasMax, dpr, specs);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, built.width, built.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-                uploadCanvas(built.canvas, 0, 0);
-                release(built.canvas);
-                sheet = { width: built.width, height: built.height, end: built.end };
-                rects = built.rects;
+                const canvas = rasterizeSprites(env.createCanvas, layout[2], layout[3], dpr, specs, rects);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, layout[0], layout[1], 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+                uploadCanvas(canvas, 0, 0);
+                release(canvas);
             } else {
-                if (!sheet) return false;
                 gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
                 gl.bindTexture(gl.TEXTURE_2D, atlas);
                 const slot = env.createCanvas(1, 1);
-                rects = addSprites(sheet, slot, dpr, specs, uploadCanvas);
+                addSprites(slot, dpr, specs, rects, uploadCanvas);
                 release(slot);
-                if (!rects) return false;
             }
-            const length = 2 + rects.length;
-            if (rectsScratch.length < length) rectsScratch = new Float64Array(length);
-            rectsScratch[0] = sheet.width;
-            rectsScratch[1] = sheet.height;
-            rectsScratch.set(rects, 2);
-            outView.set(rectsScratch.subarray(0, Math.min(length, outView.length)));
             return true;
         },
 
-        /** The largest label atlas side (GlyphAtlas sizes its texture within it). */
+        /** The largest atlas side (the atlases are sized within it). */
         maxAtlasSize() { return atlasMax; },
 
         /** The GPU's MAX_TEXTURE_SIZE: the largest side of a created texture. */

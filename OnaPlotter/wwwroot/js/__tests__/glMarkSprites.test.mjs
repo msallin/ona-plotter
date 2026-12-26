@@ -33,11 +33,13 @@ function fakeCanvasFactory() {
     return { create, canvases };
 }
 
-// One sprite rasterised alone: its rect and the ops that drew it.
+// One sprite rasterised alone into its square: the ops that drew it.
 function draw(shape, box, variant = 0, dpr = 1) {
     const f = fakeCanvasFactory();
-    const r = rasterizeSprites(f.create, 4096, dpr, Float64Array.of(shape, box, 0, 0, 0, variant, 0));
-    return { rect: Array.from(r.rects.subarray(0, 4)), ops: f.canvases.at(-1).ctx.ops };
+    const side = (box + 2) * dpr;
+    const canvas = rasterizeSprites(f.create, side + 2, side + 2, dpr, Float64Array.of(shape, box, 0, 0, 0, variant, 0),
+        Float64Array.of(1, 1, side, side));
+    return { ops: canvas.ctx.ops };
 }
 
 // The fill colour in force at each fill of a path, in order.
@@ -65,9 +67,8 @@ test('circle is SVG path data of two half arcs from 3 o\'clock, clockwise, as SV
 });
 
 test('a mark draws in its SVG viewBox, centred in its sprite at the ratio', () => {
-    const { rect, ops } = draw(SHAPE_ATON_NORTH, 28, 0, 2);
-    // (28 + 0 + 2) x 2 device px square.
-    assert.deepEqual(rect.slice(2), [60, 60]);
+    const { ops } = draw(SHAPE_ATON_NORTH, 28, 0, 2);
+    assert.deepEqual(ops.find((o) => o[0] === 'translate'), ['translate', 31, 31]);
     const i = ops.findIndex((o) => o[0] === 'scale');
     assert.deepEqual(ops[i], ['scale', 2, 2]);
     assert.deepEqual(ops[i + 1], ['translate', -14, -14]);
@@ -124,10 +125,9 @@ test('every mark shape draws something in its own save and restore', () => {
     const specs = [];
     for (let s = SHAPE_ATON_NORTH; s <= SHAPE_POI_PUMP_OUT; s++) specs.push(s, 28, 0, 0, 0, 0, 0);
     const f = fakeCanvasFactory();
-    const r = rasterizeSprites(f.create, 4096, 1, Float64Array.from(specs));
-    const ops = f.canvases.at(-1).ctx.ops;
     const count = specs.length / SPRITE_STRIDE;
-    assert.equal(r.dropped, 0);
+    const rects = Float64Array.from(Array.from({ length: count }, (_, i) => [1 + i * 31, 1, 30, 30]).flat());
+    const { ctx: { ops } } = rasterizeSprites(f.create, 1024, 32, 1, Float64Array.from(specs), rects);
     assert.equal(ops.filter((o) => o[0] === 'save').length, count);
     assert.equal(ops.filter((o) => o[0] === 'restore').length, count);
     assert.ok(fills(ops).length >= count);

@@ -152,7 +152,7 @@ internal static class SessionScene
     // The spec of the sprite the fake atlas put at these corners.
     private static string Sprite(FakeGlBridge bridge, float u0, float v0)
     {
-        int entry = (int)(u0 * 32) + 32 * (int)(v0 * 32);
+        int entry = bridge.AtlasEntryAt(u0, v0);
         var spec = bridge.AtlasSprites.AsSpan(entry * SpriteSpec.Stride, SpriteSpec.Stride);
         var text = new StringBuilder();
         foreach (double d in spec) text.Append(CultureInfo.InvariantCulture, $"{d} ");

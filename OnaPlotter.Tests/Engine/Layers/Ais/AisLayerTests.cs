@@ -402,10 +402,16 @@ public class AisLayerTests
         var beacon = Rig.Quad(animated, 0);
         var ring = Rig.Quad(animated, 1);
         await Assert.That(rig.SpriteOf(beacon).Shape).IsEqualTo(SpriteShape.SartBeacon);
-        await Assert.That((double)beacon[QuadRecord.OffsetW]).IsEqualTo(rig.Bridge.AtlasEntryPx);
-        await Assert.That(ring[QuadRecord.OffsetW]).IsEqualTo((float)(rig.Bridge.AtlasEntryPx * AisPulse.StillRingScale / AisPulse.RingMaxScale));
+        await Assert.That((double)beacon[QuadRecord.OffsetW]).IsEqualTo(SidePx(beacon));
+        await Assert.That(ring[QuadRecord.OffsetW]).IsEqualTo((float)(SidePx(ring) * AisPulse.StillRingScale / AisPulse.RingMaxScale));
         await Assert.That(Alpha(ring)).IsEqualTo(255);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        double SidePx(float[] quad)
+        {
+            var d = rig.SpriteSpecOf(quad);
+            return SpriteAtlas.SizePx(new SpriteSpec((SpriteShape)(int)d[0], d[1], d[2], default, default), 1);
+        }
     }
 
     [Test]

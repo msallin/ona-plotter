@@ -175,7 +175,7 @@ public class NotesAndPinsTests
         var rig = new AnnotationRig();
         Note(rig, "n", 500, 300);
         rig.Bridge.Settle();
-        rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
+        rig.FillSpriteAtlas();
         rig.Bridge.Colors[NoteLayer.FillToken] = new Rgba(80, 30, 10, 255).Packed;
         rig.Host.Theme.Refresh();
         rig.Bridge.Frame();
@@ -368,14 +368,14 @@ public class NotesAndPinsTests
     {
         var rig = new AnnotationRig(reducedMotion: true);
         rig.Bridge.LoseContext();
-        rig.Bridge.AtlasCapacity = 0;
+        var room = CappedPacking.On(rig.Host.Atlas, 0);
         rig.Bridge.RestoreContext();
         rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Layer.SearchPin.Batch)).IsFalse();
 
         rig.Bridge.LoseContext();
-        rig.Bridge.AtlasCapacity = int.MaxValue;
+        room.Capacity = int.MaxValue;
         rig.Bridge.RestoreContext();
         rig.Bridge.Settle();
         await Assert.That(rig.Sprite(rig.Layer.SearchPin.Batch).Shape).IsEqualTo(SpriteShape.SearchPin);

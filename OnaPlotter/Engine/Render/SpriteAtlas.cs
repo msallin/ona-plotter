@@ -5,7 +5,8 @@ namespace OnaPlotter.Engine.Render;
 /// <summary>Shapes the renderer rasterises into the atlas (<c>glAtlas.js</c>
 /// draws each with Canvas 2D at the device pixel ratio, synchronously).
 /// When adding a shape: add it here, then its drawing in <c>glAtlas.js</c>
-/// <c>drawSprite</c>.</summary>
+/// <c>drawSprite</c>, and any glow or shadow room in
+/// <c>SpriteAtlas.MarginPx</c>.</summary>
 public enum SpriteShape
 {
     /// <summary>A disc of diameter <see cref="SpriteSpec.SizePx"/> with a
@@ -154,15 +155,16 @@ public readonly record struct SpriteSpec(SpriteShape Shape, double SizePx, doubl
 
 /// <summary>
 /// The sprites the layers draw (markers, vessel chevrons, dots, AtoN and
-/// marine POI symbols), rasterised into one texture by the renderer, and
-/// where each landed. Labels are not here: they live in the
+/// marine POI symbols), rasterised into one texture. C# sizes each
+/// (<see cref="SizePx"/>) and places it (<see cref="ShelfPacker"/>); the
+/// renderer draws it there. Labels are not here: they live in the
 /// <see cref="GlyphAtlas"/>, which evicts strings one at a time.
 ///
 /// <para><b>Room.</b> A new sprite is drawn into the texture's free room; the
 /// ones there stay where they are. With no room left the texture is built
 /// again, whole, with room to spare. It is at most 4096 px a side (less
-/// where the GPU's textures are smaller); a sprite that does not fit comes
-/// back empty and is not drawn.</para>
+/// where the GPU's textures are smaller); a sprite that does not fit has an
+/// empty rect and is not drawn.</para>
 ///
 /// <para><b>Themes.</b> A whole build leaves out the sprites nobody asked
 /// for or read since the theme changed (<see cref="ThemeChanged"/>): the
@@ -177,10 +179,16 @@ public readonly record struct SpriteSpec(SpriteShape Shape, double SizePx, doubl
 /// </summary>
 public sealed class SpriteAtlas
 {
-    // Rects come back as [atlasWidth, atlasHeight, then x, y, w, h per
-    // sprite] in device px.
-    private const int RectHeader = 2;
+    /// <summary>The <c>buildSprites</c> layout array starts with the sheet's
+    /// size and the extent drawn of a new one ([sheetW, sheetH, drawnW,
+    /// drawnH]); <c>[x, y, w, h]</c> per sprite follow, in device px.</summary>
+    internal const int LayoutHeader = 4;
     private const int RectStride = 4;
+    // The sheet's least side, where the GPU allows it.
+    private const int MinSheetPx = 256;
+
+    // The texture the renderer holds: its size and its free room.
+    private readonly record struct Sheet(int Width, int Height, ShelfPacker.Cursor End);
 
     private enum Place : byte
     {
@@ -206,7 +214,10 @@ public sealed class SpriteAtlas
     private int _count;
     private readonly Dictionary<SpriteSpec, int> _index = [];
     private double[] _specs = [];
-    private double[] _rects = [];
+    private double[] _layout = [];
+    private int[] _sizes = [];
+    private long[] _order = [];
+    private Sheet? _sheet;
     private int[] _sent = [];
     private long _builtForPixelRatioVersion = -1;
     private bool _wanted;
@@ -221,6 +232,9 @@ public sealed class SpriteAtlas
     public long Version { get; private set; }
 
     internal int SpriteCount => _count;
+
+    /// <summary>Places the sprites; tests put a smaller atlas here.</summary>
+    internal ShelfPacker.Packing Pack { get; set; } = ShelfPacker.Pack;
 
     /// <summary>The index of a sprite, for good; it is drawn into the
     /// atlas in the next frame when it is not there.</summary>
@@ -301,10 +315,55 @@ public sealed class SpriteAtlas
         return true;
     }
 
-    // Has the renderer draw the wanted sprites into the free room, or (whole)
-    // every sprite of this theme into a new texture. False when there was no
-    // room for the wanted ones, and nothing was drawn; `complete`: every
-    // sprite sent fitted.
+    /// <summary>The device px side of a sprite's square at the ratio: its size
+    /// and stroke, a pixel on each side, and the room of its shadow or
+    /// glow.</summary>
+    internal static int SizePx(in SpriteSpec spec, double devicePixelRatio) =>
+        (int)Math.Ceiling((spec.SizePx + spec.StrokePx + 2 + 2 * MarginPx(spec.Shape)) * devicePixelRatio);
+
+    // CSS px a shape's glow or shadow reaches past its box on each side: the
+    // beacon's 6 px red drop shadow, the cross's 4 px text shadow, the shadow
+    // or glow of an annotation's symbol (glAnnotationSprites.js).
+    private static int MarginPx(SpriteShape shape) => shape switch
+    {
+        SpriteShape.Beacon or SpriteShape.SartBeacon or SpriteShape.MobBeacon or SpriteShape.EpirbBeacon => 8,
+        SpriteShape.SearchPin => 8,
+        SpriteShape.Cross or SpriteShape.NotePin or SpriteShape.RegionHazard => 4,
+        _ => 0,
+    };
+
+    // The first of min, 2 min, 4 min, ... that is at least `value`, at most `max`.
+    private static int PowerOfTwo(double value, int min, int max)
+    {
+        int side = min;
+        while (side < value && side < max) side *= 2;
+        return Math.Min(side, max);
+    }
+
+    // Places the sprites in a new sheet, only as much of it drawn as they
+    // need, with free room for more: sides that are powers of two (but for the
+    // GPU's limit) holding twice the sprites' area and a shelf below the last.
+    private Sheet PackNewSheet(ReadOnlySpan<int> sizes, Span<double> layout, int maxSize)
+    {
+        double area = 0;
+        int tallest = 0;
+        for (int i = 0; i < sizes.Length; i += 2)
+        {
+            area += (double)sizes[i] * sizes[i + 1];
+            tallest = Math.Max(tallest, sizes[i + 1]);
+        }
+        int width = PowerOfTwo(Math.Max(Math.Sqrt(2 * area), tallest + 2 * ShelfPacker.Padding),
+            Math.Min(MinSheetPx, maxSize), maxSize);
+        var packed = Pack(sizes, layout[LayoutHeader..], width, maxSize, ShelfPacker.Cursor.Start, _order);
+        int height = PowerOfTwo(packed.Height + tallest, width, maxSize);
+        (layout[0], layout[1], layout[2], layout[3]) = (width, height, Math.Max(1, packed.Width), packed.Height);
+        return new Sheet(width, height, packed.End);
+    }
+
+    // Places the wanted sprites in the free room of the sheet and has the
+    // renderer draw them, or (whole) every sprite of this theme into a new
+    // sheet. False when there was no room for the wanted ones (or no
+    // texture), and nothing was drawn; `complete`: every sprite sent fitted.
     private bool Send(IGlBridge bridge, double devicePixelRatio, bool whole, out bool complete)
     {
         complete = true;
@@ -312,7 +371,9 @@ public sealed class SpriteAtlas
         {
             _sent = new int[_entries.Length];
             _specs = new double[_entries.Length * SpriteSpec.Stride];
-            _rects = new double[RectHeader + _entries.Length * RectStride];
+            _layout = new double[LayoutHeader + _entries.Length * RectStride];
+            _sizes = new int[_entries.Length * 2];
+            _order = new long[_entries.Length];
         }
         int count = 0;
         for (int i = 0; i < _count; i++)
@@ -328,22 +389,51 @@ public sealed class SpriteAtlas
             d[4] = s.Stroke.Packed;
             d[5] = (int)s.Variant;
             d[6] = (int)s.Category;
+            _sizes[2 * count] = _sizes[2 * count + 1] = SizePx(s, devicePixelRatio);
             _sent[count++] = i;
         }
-        var rects = _rects.AsSpan(0, RectHeader + count * RectStride);
-        rects.Clear();
-        if (count > 0 && !bridge.BuildSprites(devicePixelRatio, whole, _specs.AsSpan(0, count * SpriteSpec.Stride), rects) && !whole)
-            return false;
+        var layout = _layout.AsSpan(0, LayoutHeader + count * RectStride);
+        layout.Clear();
+        if (count > 0)
+        {
+            var sizes = _sizes.AsSpan(0, 2 * count);
+            Sheet next;
+            if (whole)
+            {
+                next = PackNewSheet(sizes, layout, bridge.MaxAtlasSize());
+            }
+            else
+            {
+                if (_sheet is not { } sheet) return false;
+                var packed = Pack(sizes, layout[LayoutHeader..], sheet.Width, sheet.Height, sheet.End, _order);
+                if (packed.Dropped > 0) return false;
+                (layout[0], layout[1]) = (sheet.Width, sheet.Height);
+                next = sheet with { End = packed.End };
+            }
+            // Kept only once the renderer has drawn it: a build that throws
+            // leaves the free room as it was.
+            if (bridge.BuildSprites(devicePixelRatio, whole, _specs.AsSpan(0, count * SpriteSpec.Stride), layout))
+            {
+                _sheet = next;
+            }
+            else
+            {
+                // No texture to add to, or no context to make one in.
+                if (!whole) return false;
+                layout.Clear();
+                _sheet = null;
+            }
+        }
 
         if (whole)
         {
             for (int i = 0; i < _count; i++) (_entries[i].Rect, _entries[i].Place) = (default, Place.Dropped);
         }
-        double atlasW = rects[0], atlasH = rects[1];
+        double atlasW = layout[0], atlasH = layout[1];
         double dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
         for (int k = 0; k < count; k++)
         {
-            var r = rects.Slice(RectHeader + k * RectStride, RectStride);
+            var r = layout.Slice(LayoutHeader + k * RectStride, RectStride);
             double x = r[0], y = r[1], w = r[2], h = r[3];
             bool fits = atlasW > 0 && atlasH > 0 && w > 0 && h > 0;
             complete &= fits;

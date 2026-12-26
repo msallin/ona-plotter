@@ -560,6 +560,8 @@ test('a hidden page, which runs no frames, uploads its tiles as they come', asyn
 
 // One 14 px circle sprite (SpriteSpec.Stride doubles).
 const CIRCLE = Float64Array.of(SHAPE_CIRCLE, 14, 2, -1, -1, 0, 0);
+// buildSprites' layout for it: a 256 x 128 sheet, 20 x 20 drawn, at (1, 1).
+const LAYOUT = Float64Array.of(256, 128, 20, 20, 1, 1, 18, 18);
 
 // The look table of LabelLooks.Dark: the Name pill, then the two chips.
 const LOOKS = Float64Array.of(
@@ -677,7 +679,7 @@ test('the label atlas keeps within the GPU\'s largest texture', () => {
 test('a draw binds the sprite atlas and both label atlases on their units', () => {
     const r = rig();
     r.renderer.mount('map');
-    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(new Float64Array(6)));
+    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(LAYOUT));
     for (const atlas of [GLYPH_TEXTURE, MAP_NAME_TEXTURE]) {
         r.renderer.drawLabels(atlas, 1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
     }
@@ -719,17 +721,17 @@ test('unmount while the context is lost still lets the drawing buffer go', () =>
     assert.ok(!r.gl.calls.some((c) => c[0] === 'loseContext'), 'a lost context is not lost again');
 });
 
-test('the sprite atlas uploads premultiplied, then lets its canvas go', () => {
+test('the sprite atlas is a texture of the sheet\'s size, its drawn part uploaded premultiplied, the canvas let go', () => {
     const r = rig();
     r.renderer.mount('map');
-    const out = new Float64Array(2 + 4);
 
-    r.renderer.buildSprites(2, true, memoryView(CIRCLE), memoryView(out));
+    r.renderer.buildSprites(2, true, memoryView(CIRCLE), memoryView(LAYOUT));
 
+    assert.deepEqual(r.gl.state.units[UNIT_ATLAS].get(r.gl.TEXTURE_2D).size, { w: 256, h: 128 });
     const [, , x, y, w, h, premultiplied] = r.gl.calls.filter((c) => c[0] === 'texSubImage2D').at(-1);
     assert.equal(premultiplied, true);
     assert.deepEqual([x, y], [0, 0]);
-    assert.ok(w >= out[2] + out[4] && h >= out[3] + out[5], 'the canvas holds the sprite');
+    assert.deepEqual([w, h], [20, 20]);
     assert.equal(r.atlasCanvases.at(-1).width, 0);
     assert.equal(r.atlasCanvases.at(-1).height, 0);
 });
@@ -737,23 +739,20 @@ test('the sprite atlas uploads premultiplied, then lets its canvas go', () => {
 test('a sprite added later uploads alone into the same texture; without a texture there is nothing to add to', () => {
     const r = rig();
     r.renderer.mount('map');
-    const out = new Float64Array(2 + 4);
-    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(out)), false);
-    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(out));
-    const first = Array.from(out);
+    const added = Float64Array.of(256, 128, 0, 0, 20, 1, 18, 18);
+    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(added)), false);
+    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(LAYOUT));
     const before = r.gl.calls.length;
 
-    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(out)), true);
+    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(added)), true);
 
     const calls = r.gl.calls.slice(before);
     assert.ok(!calls.some((c) => ['createTexture', 'texImage2D', 'deleteTexture'].includes(c[0])));
     const uploads = calls.filter((c) => c[0] === 'texSubImage2D');
-    assert.deepEqual(uploads.map((c) => c.slice(2, 6)), [[out[2] - 1, out[3] - 1, out[4] + 2, out[5] + 2]]);
-    assert.deepEqual(Array.from(out.subarray(0, 2)), first.slice(0, 2));
-    assert.ok(out[2] >= first[2] + first[4] + 1 || out[3] >= first[3] + first[5] + 1);
+    assert.deepEqual(uploads.map((c) => c.slice(2, 6)), [[19, 0, 20, 20]]);
 
     r.canvas.fire('webglcontextlost');
-    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(out)), false);
+    assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(added)), false);
 });
 
 test('colours resolve theme tokens and pack as little-endian RGBA', () => {

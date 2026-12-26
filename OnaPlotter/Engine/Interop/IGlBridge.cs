@@ -95,15 +95,16 @@ public interface IGlBridge
     bool TakeTileBytes(int id, Span<byte> into);
 
     /// <summary>Rasterises the sprites (<see cref="Render.SpriteSpec.Stride"/>
-    /// doubles each) into the sprite atlas texture and writes
-    /// <c>[atlasW, atlasH, then x, y, w, h per sprite]</c> in device px into
-    /// <paramref name="rectsOut"/>. <paramref name="reset"/>: into a new
-    /// texture, where a sprite that did not fit is all zero. Otherwise into
-    /// the free room of the one there; false, and nothing drawn, when that
-    /// does not hold them all or there is no texture.</summary>
-    bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut);
+    /// doubles each) into the sprite atlas texture, each at its rect in
+    /// <paramref name="layout"/>: <c>[sheetW, sheetH, drawnW, drawnH, then
+    /// x, y, w, h per sprite]</c> in device px, an empty rect for one that is
+    /// not drawn. <paramref name="reset"/>: into a new texture of the sheet's
+    /// size, <c>drawnW</c> x <c>drawnH</c> of it drawn. Otherwise into the
+    /// free room of the one there. False, and nothing drawn, when there is no
+    /// texture to draw into (or no context).</summary>
+    bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, ReadOnlySpan<double> layout);
 
-    /// <summary>The largest side the label atlas texture may have: 4096,
+    /// <summary>The largest side an atlas texture may have: 4096,
     /// or the GPU's <c>MAX_TEXTURE_SIZE</c> when that is smaller.</summary>
     int MaxAtlasSize();
 

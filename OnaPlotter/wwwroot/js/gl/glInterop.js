@@ -103,7 +103,9 @@ export function cancelTiles(id, view) { live(id)?.cancelTiles(view); }
 export function freeTiles(id, view) { live(id)?.freeTiles(view); }
 export function takeTileBytes(id, tile, out) { return live(id)?.takeTileBytes(tile, out) ?? false; }
 
-export function buildSprites(id, dpr, reset, sprites, out) { return live(id)?.buildSprites(dpr, reset, sprites, out) ?? false; }
+export function buildSprites(id, dpr, reset, sprites, layout) {
+    return live(id)?.buildSprites(dpr, reset, sprites, layout) ?? false;
+}
 export function maxAtlasSize(id) { return live(id)?.maxAtlasSize() ?? 0; }
 
 export function measureLabels(id, dpr, family, looks, texts, lookOf, count, out) {
