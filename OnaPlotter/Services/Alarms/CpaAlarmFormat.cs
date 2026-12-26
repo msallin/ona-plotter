@@ -17,12 +17,12 @@ internal static class CpaAlarmFormat
     /// time-to-encounter as one phrase.
     /// A closest approach already behind (an alarm held a little past it)
     /// reads "passing" instead of a countdown.
-    /// <code>("ALPHA", 0.4213, 5.4, " - Crossing, give way") -> "ALPHA: CPA 0.42nm T -5′ - Crossing, give way"
-    /// ("ALPHA", 0.0108, -0.2, "")                       -> "ALPHA: CPA 0.01nm passing"</code></summary>
-    public static string Message(string name, double cpaNm, double tcpaMin, string colregsSuffix)
+    /// <code>("ALPHA", 780, 5.4, " - Crossing, give way", nm) -> "ALPHA: CPA 0.42nm T -5′ - Crossing, give way"
+    /// ("ALPHA", 20, -0.2, "", nm)                       -> "ALPHA: CPA 0.01nm passing"</code></summary>
+    public static string Message(string name, double cpaMeters, double tcpaMin, string colregsSuffix, UnitSystem units)
         => tcpaMin < 0
-            ? $"{name}: CPA {cpaNm:F2}nm passing{colregsSuffix}"
-            : $"{name}: CPA {cpaNm:F2}nm T -{tcpaMin:F0}′{colregsSuffix}";
+            ? $"{name}: CPA {units.Distance.Text(cpaMeters, 2)}{units.Distance.Symbol} passing{colregsSuffix}"
+            : $"{name}: CPA {units.Distance.Text(cpaMeters, 2)}{units.Distance.Symbol} T -{tcpaMin:F0}′{colregsSuffix}";
 
     /// <summary>
     /// COLREGS classification + own role for the banner, e.g.

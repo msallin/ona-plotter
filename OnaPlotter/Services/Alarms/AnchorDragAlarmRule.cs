@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
@@ -80,22 +81,22 @@ public sealed class AnchorDragAlarmRule : IAlarmRule
         {
             // Clear only once safely back inside the band.
             if (cur < lower) { _alarmed = false; return null; }
-            return BuildInfo(cur, max);
+            return BuildInfo(cur, max, ctx.Units.Length);
         }
 
         // Not currently alarmed. Trip when we punch through the upper band.
         if (cur > upper)
         {
             _alarmed = true;
-            return BuildInfo(cur, max);
+            return BuildInfo(cur, max, ctx.Units.Length);
         }
         return null;
     }
 
-    private AlarmInfo BuildInfo(double cur, double max) => new(
+    private AlarmInfo BuildInfo(double cur, double max, Unit unit) => new(
         RuleId: Id,
         Title: Title,
-        Message: $"Dragging: {cur:F0}m / {max:F0}m radius",
+        Message: $"Dragging: {unit.Text(cur, 0)}{unit.Symbol} / {unit.Text(max, 0)}{unit.Symbol} radius",
         Severity: AlarmSeverity.Danger,
         TimeToEventMinutes: 0);
 }

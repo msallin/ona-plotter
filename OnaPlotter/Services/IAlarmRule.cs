@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
 
@@ -116,4 +117,10 @@ public readonly record struct AlarmEvaluationContext(
     IReadOnlyCollection<AisVessel> Vessels,
     IAppSettings Settings,
     DateTime Now,
-    Func<string, bool> IsSnoozed);
+    Func<string, bool> IsSnoozed)
+{
+    /// <summary>The helm's units, for the text of an alarm and nothing else:
+    /// a rule judges in the units of <see cref="Data"/> and
+    /// <see cref="Settings"/>.</summary>
+    public UnitSystem Units { get; init; } = UnitSystem.NauticalMetric;
+}

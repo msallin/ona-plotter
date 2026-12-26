@@ -27,12 +27,12 @@ public static class AlarmReadiness
     /// stays quiet until the danger has cleared for a while
     /// (<see cref="IAlarmRule.IsWaitingToRearm"/>).</param>
     public static AlarmReadinessLine? For(AlarmRuleId rule, IAppSettings settings, NavigationData data,
-        WeatherForecastStore weather, DateTime nowUtc, bool waitingToRearm = false)
+        WeatherForecastStore weather, DateTime nowUtc, UnitSystem units, bool waitingToRearm = false)
     {
         if (rule.IsDisabledIn(settings.DisabledAlarmRules)) return null;
         return rule switch
         {
-            AlarmRuleId.Shallow => Shallow(settings, data, waitingToRearm),
+            AlarmRuleId.Shallow => Shallow(settings, data, waitingToRearm, units.Depth),
             AlarmRuleId.DepthLost => DepthLost(settings, data),
             AlarmRuleId.PositionLost => data.Latitude is null || data.Longitude is null
                 ? Blocked("Not working: no GPS position received yet.") : null,
@@ -49,7 +49,7 @@ public static class AlarmReadiness
         };
     }
 
-    private static AlarmReadinessLine? Shallow(IAppSettings settings, NavigationData data, bool waitingToRearm)
+    private static AlarmReadinessLine? Shallow(IAppSettings settings, NavigationData data, bool waitingToRearm, Unit unit)
     {
         if (settings.DepthAlarmThreshold <= 0) return Blocked("Off: the depth is set to 0.");
         if (data.GroundingDepth is not { } depth) return Blocked("Not working: no depth data.");
@@ -62,7 +62,7 @@ public static class AlarmReadiness
             DepthReference.Surface => "from the water surface, not the keel",
             _ => throw new ArgumentOutOfRangeException(nameof(data), depth.From, null),
         };
-        return new($"Measured {from}: now {depth.Meters.ToString("F1", CultureInfo.InvariantCulture)} m.", Blocked: false);
+        return new($"Measured {from}: now {unit.Text(depth.Meters)} {unit.Symbol}.", Blocked: false);
     }
 
     private static AlarmReadinessLine? DepthLost(IAppSettings settings, NavigationData data)

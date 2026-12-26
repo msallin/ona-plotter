@@ -117,7 +117,7 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
         if (_alarmedFor.Lat is not null) return null;
 
         _alarmedFor = (wpLat, wpLon);
-        return Alarm(wpLat.Value, wpLon.Value, $"{dist:F0} m to {ctx.Data.ActiveRouteName ?? "waypoint"}");
+        return Alarm(wpLat.Value, wpLon.Value, $"{ctx.Units.Length.Text(dist, 0)} {ctx.Units.Length.Symbol} to {ctx.Data.ActiveRouteName ?? "waypoint"}");
     }
 
     private AlarmInfo? CheckServers(CourseArrival arrival, AlarmEvaluationContext ctx)

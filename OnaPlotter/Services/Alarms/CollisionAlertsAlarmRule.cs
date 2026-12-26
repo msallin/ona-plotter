@@ -103,7 +103,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             string suffix = vessel is not null && AisDeadReckoning.PositionAt(vessel, ctx.Now) is { } tgt
                 ? CpaAlarmFormat.ColregsSuffix(ctx, vessel, tgt.Latitude, tgt.Longitude)
                 : "";
-            message = CpaAlarmFormat.Message(name, c.CpaMetres / Format.MetersPerNm, tcpaMin.Value, suffix);
+            message = CpaAlarmFormat.Message(name, c.CpaMetres, tcpaMin.Value, suffix, ctx.Units);
         }
         else
         {
