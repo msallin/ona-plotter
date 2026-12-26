@@ -136,6 +136,40 @@ public class ForecastOverlaysTests
         await Assert.That(rig.Layer.Shown.All(s => s.Lat > 54.3 && float.IsNaN(s.DirectionRad))).IsTrue();
     }
 
+    // What answers north of 54.3 and what south of it, and the state for it.
+    [Test]
+    [Arguments(5.0, 1.0, 5.0, 1.0, ForecastState.Ready)]
+    [Arguments(5.0, 1.0, 1.0, double.NaN, ForecastState.Ready)] // a calm needs no direction
+    [Arguments(5.0, 1.0, double.NaN, 1.0, ForecastState.Incomplete)] // no speed
+    [Arguments(5.0, 1.0, 5.0, double.NaN, ForecastState.Incomplete)] // a wind without a direction
+    [Arguments(5.0, double.NaN, 5.0, double.NaN, ForecastState.NoForecast)]
+    public async Task A_Place_Without_Wind_To_Draw_Is_Not_All_Of_The_View(
+        double northSpeed, double northDirection, double southSpeed, double southDirection, ForecastState state)
+    {
+        var rig = new Rig();
+        rig.Api.Forecast = (lat, _, _) =>
+        {
+            var (speed, direction) = lat > 54.3 ? (northSpeed, northDirection) : (southSpeed, southDirection);
+            return ApiResult<IReadOnlyList<WeatherPoint>>.Ok([new WeatherPoint(TestClock.FixedUtcNow,
+                double.IsNaN(speed) ? null : speed, double.IsNaN(direction) ? null : direction)]);
+        };
+
+        rig.On();
+
+        await Assert.That(rig.State).IsEqualTo(state);
+    }
+
+    [Test]
+    public async Task A_Place_Whose_Provider_Says_Nothing_Is_Missing_From_The_View()
+    {
+        var rig = new Rig();
+        rig.Api.Forecast = (lat, _, count) => lat > 54.3 ? rig.Hours(count) : ApiResult<IReadOnlyList<WeatherPoint>>.Ok([]);
+
+        rig.On();
+
+        await Assert.That(rig.State).IsEqualTo(ForecastState.Incomplete);
+    }
+
     [Test]
     public async Task A_Harbour_Shows_The_Wind_Of_Its_Cells()
     {
