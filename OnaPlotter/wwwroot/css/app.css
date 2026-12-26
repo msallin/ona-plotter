@@ -6021,7 +6021,7 @@ html:fullscreen .chart-panel {
 }
 
 /* Weather (rain radar) opacity slider sitting under the radar
-   checkbox in the Misc section. Hidden until the radar checkbox
+   checkbox in the Weather section. Hidden until the radar checkbox
    is on - a slider for an inactive overlay reads as broken. Inset
    alignment matches the existing chart-item lefthand padding so
    the row reads as a child control of the checkbox above. */

@@ -32,7 +32,7 @@ test.describe('Night mode over the base chart', () => {
         await serve(/tiles\.openseamap\.org\//, halfPng(DAY), 'seamarks');
         await serve(/tilecache\.rainviewer\.com\//, solidPng(DAY), 'rain');
         await openChartWithoutServer(page);
-        await (await openLayersAt(page, 'Misc', 'Rain radar')).locator('input').check();
+        await (await openLayersAt(page, 'Weather', 'Rain radar')).locator('input').check();
         // Only the map shows; the Night button is pressed from the page.
         await page.addStyleTag({ content: MAP_ONLY });
         const map = page.locator('[data-ona-map]');
