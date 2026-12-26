@@ -3,7 +3,7 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// How a chart's tiles would have to be drawn, as derived by
 /// <see cref="SignalkChart.RenderKind"/>. Only <see cref="RasterXyz"/> and
-/// Ona's own vector base map (<see cref="SignalkChart.IsRenderable"/>)
+/// the vector charts Ona has a style for (<see cref="SignalkChart.IsRenderable"/>)
 /// reach a map engine; every other chart is listed in the Layers panel
 /// and refused when the helm tries to enable it, because the raster tile
 /// layer would draw it blank without raising an error.
@@ -21,20 +21,21 @@ public enum ChartRenderKind
     RasterXyz,
 
     /// <summary>Mapbox vector tiles (pbf / mvt), drawn only with a style of
-    /// Ona's (<see cref="SignalkChart.HasVectorStyle"/>).</summary>
+    /// Ona's (<see cref="SignalkChart.VectorStyleId"/>).</summary>
     VectorPbf,
 
     /// <summary>A MapLibre / Mapbox style document (SignalK type "mapstyleJSON").</summary>
     StyleJson,
 
-    /// <summary>A known non-tile type (S-57, WMS, WMTS, tileJSON), an explicit
+    /// <summary>A known non-tile type (WMS, WMTS, tileJSON), S-57 without
+    /// vector tiles, an explicit
     /// format that is neither raster nor vector, or a ".json" tile URL.</summary>
     Unsupported,
 }
 
 /// <summary>
 /// Helm-facing text for a chart that is not raster or cannot be drawn: the
-/// short badge on its Layers row, the toast shown when enabling it is
+/// short badge on its Layers row, what a chart that is drawn does not show, the toast shown when enabling it is
 /// refused, and why a chart Ona could draw has no tiles.
 /// </summary>
 public static class ChartRenderKindText
@@ -44,17 +45,26 @@ public static class ChartRenderKindText
     /// Unsupported charts show what the server called them, so the helm
     /// can tell an S-57 chart from a WMS layer.
     /// <para>Example: format "pbf" -> "Vector"; type "mapstyleJSON" -> "Style";
-    /// type "S-57" -> "S-57"; type "tilelayer", format "tiff" -> "TIFF";
+    /// an S-57 chart -> "S-57"; type "tilelayer", format "tiff" -> "TIFF";
     /// no type or format -> "Unsupported".</para>
     /// </summary>
     public static string? Badge(SignalkChart chart, ChartRenderKind kind) => kind switch
     {
         ChartRenderKind.RasterXyz => null,
-        ChartRenderKind.VectorPbf => "Vector",
+        ChartRenderKind.VectorPbf => chart.IsS57 ? "S-57" : "Vector",
         ChartRenderKind.StyleJson => "Style",
         ChartRenderKind.Unsupported => UnsupportedLabel(chart),
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
+
+    /// <summary>
+    /// What an electronic chart has that Ona does not draw, shown on its Layers row:
+    /// without its marks and hazards it looks complete and is not. Null for any
+    /// other chart.
+    /// </summary>
+    // When a layer that is named here gets drawn, take it out.
+    public static string? NotShown(SignalkChart chart) =>
+        chart.IsS57 ? "Depth areas and land only: buoys, lights, wrecks, rocks and soundings are not shown" : null;
 
     /// <summary>
     /// Toast message (shown after the chart name) when enabling
@@ -64,7 +74,7 @@ public static class ChartRenderKindText
     public static string? Refusal(SignalkChart chart) => chart.RenderKind switch
     {
         _ when chart.IsRenderable => null,
-        ChartRenderKind.VectorPbf => "vector charts are not supported yet",
+        ChartRenderKind.VectorPbf => "only S-57 vector charts are supported",
         ChartRenderKind.StyleJson => "style charts are not supported yet",
         ChartRenderKind.Unsupported => "this chart format is not supported",
         var kind => throw new ArgumentOutOfRangeException(nameof(chart), kind, null),
@@ -79,7 +89,7 @@ public static class ChartRenderKindText
     /// </summary>
     public static string? MissingTiles(SignalkChart chart) =>
         chart.GetTileUrl() is not null ? null
-        : chart.HasVectorStyle ? "looking up its tiles; it appears once the internet answers"
+        : chart.IsVectorBase ? "looking up its tiles; it appears once the internet answers"
         : "the server gives no tile address for it";
 
     private static string UnsupportedLabel(SignalkChart chart)

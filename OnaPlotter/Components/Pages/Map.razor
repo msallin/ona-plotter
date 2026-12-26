@@ -3,6 +3,7 @@
 @page "/map"
 @using OnaPlotter.Components.Map
 @using OnaPlotter.Engine
+@using OnaPlotter.Engine.Charts
 @using OnaPlotter.Engine.Facades
 @using OnaPlotter.Engine.Layers
 @using OnaPlotter.Models
@@ -522,6 +523,7 @@
        bright ocean tile. *@
     @if (Settings.HarborMode || CollisionPause.ShownQuiet != CollisionAlertsQuiet.None
          || RotationFallback != ChartRotationFallback.None
+         || _chartNotice != ChartNotice.None
          || (_charts is not null && _charts.QuickBarCharts.Count > 0))
     {
         <div class="chart-quick-bar">
@@ -549,6 +551,7 @@
             @* Course-up / head-up without a true angle shows north up; the
                orientation switch is in the More menu, so say it here. *@
             <RotationFallbackChip Fallback="RotationFallback" />
+            <ChartNoticeChip Notice="_chartNotice" />
             @if (_charts is not null)
             {
             @foreach (var chart in QuickBarChartsSorted())
@@ -2133,6 +2136,14 @@
     public Task SetFollowWaiting(bool value)
     {
         _followWaiting = value;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private ChartNotice _chartNotice = ChartNotice.None;
+
+    public Task OnChartNotice(ChartNotice notice)
+    {
+        _chartNotice = notice;
         return InvokeAsync(StateHasChanged);
     }
 

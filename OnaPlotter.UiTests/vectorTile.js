@@ -1,7 +1,8 @@
 // A Mapbox vector tile for the specs, in the layers OpenMapTiles has: seen
 // from the west, half of it is water, a quarter bare land and a quarter wood;
-// with names, if asked for. Written by hand as protobuf, so a spec needs neither a library nor the
-// internet.
+// with names, if asked for. And one of an electronic chart (S-57), with depths
+// and land. Written by hand as protobuf, so a spec needs neither a library nor
+// the internet.
 
 const EXTENT = 4096;
 
@@ -17,15 +18,25 @@ const block = (field, bytes) => [...varint((field << 3) | 2), ...varint(bytes.le
 const text = (field, value) => block(field, [...Buffer.from(value)]);
 const zigzag = (value) => varint((value << 1) ^ (value >> 31));
 
-/** A layer with one feature of `kind` (its "class"): the tile from `west` to `east`, in shares of its width. */
-function band(name, kind, west, east) {
+/** A layer with one area: the tile from `west` to `east`, in shares of its width; `tag` is its one tag, the value encoded. */
+function area(name, tag, west, east) {
     const x = west * EXTENT, width = (east - west) * EXTENT;
     // MoveTo the corner, three LineTo round it, ClosePath.
     const geometry = [...varint(9), ...zigzag(x), ...zigzag(0), ...varint(26),
         ...zigzag(width), ...zigzag(0), ...zigzag(0), ...zigzag(EXTENT), ...zigzag(-width), ...zigzag(0), ...varint(15)];
     const feature = [...block(2, [0, 0]), ...number(3, 3), ...block(4, geometry)];
-    return block(3, [...text(1, name), ...block(2, feature), ...text(3, 'class'), ...block(4, text(1, kind)),
+    return block(3, [...text(1, name), ...block(2, feature), ...text(3, tag.key), ...block(4, tag.value),
         ...number(5, EXTENT), ...number(15, 2)]);
+}
+
+/** A layer with one area of `kind` (its "class"). */
+const band = (name, kind, west, east) => area(name, { key: 'class', value: text(1, kind) }, west, east);
+
+/** An MVT value: a double. */
+function double(value) {
+    const bytes = Buffer.alloc(8);
+    bytes.writeDoubleLE(value);
+    return [...varint((3 << 3) | 1), ...bytes];
 }
 
 /** A layer with one named feature: a point, or with `to` a line. Places are in shares of the tile, and may be outside it. */
@@ -45,6 +56,11 @@ export const vectorTile = (names = []) => Buffer.from(
 
 /** A tile that is water from edge to edge. */
 export const waterTile = () => Buffer.from(band('water', 'ocean', 0, 1));
+
+/** A tile of an electronic chart: depth areas and land, each { depth (its least, in metres; left out: land), west, east }, in this order. */
+export const chartTile = (areas) => Buffer.from(areas.flatMap(({ depth, west = 0, east = 1 }) => depth === undefined
+    ? area('LNDARE', { key: 'OBJNAM', value: text(1, 'Island') }, west, east)
+    : area('DEPARE', { key: 'DRVAL1', value: double(depth) }, west, east)));
 
 /** Where a tile shows what, in shares of its width. */
 export const PLACES = Object.freeze({ water: 0.25, land: 0.625, wood: 0.875 });

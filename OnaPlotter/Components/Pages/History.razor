@@ -646,8 +646,9 @@
             // empty list - the Charts button just doesn't render.
             try
             {
-                // The vector base map is this map's base layer already.
-                availableCharts = [.. (await ChartApi.GetAllAsync()).Where(c => !c.HasVectorStyle)];
+                // The vector base map is this map's base layer already, and
+                // S-57 charts are not drawn here.
+                availableCharts = [.. (await ChartApi.GetAllAsync()).Where(c => c.VectorStyleId is null)];
             }
             catch (HttpRequestException) { availableCharts = []; }
 

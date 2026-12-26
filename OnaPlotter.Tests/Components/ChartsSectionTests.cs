@@ -154,9 +154,9 @@ public class ChartsSectionTests
 
         await Assert.That(vec.ClassList.Contains("chart-item-unsupported")).IsTrue();
         await Assert.That(vec.QuerySelector(".chart-format-badge")!.TextContent).IsEqualTo("Vector");
-        await Assert.That(vec.GetAttribute("title")).IsEqualTo("Vector: vector charts are not supported yet");
+        await Assert.That(vec.GetAttribute("title")).IsEqualTo("Vector: only S-57 vector charts are supported");
         // Visible text too: the helm's touch screens show no tooltip.
-        await Assert.That(vec.QuerySelector(".chart-refusal")!.TextContent).IsEqualTo("vector charts are not supported yet");
+        await Assert.That(vec.QuerySelector(".chart-refusal")!.TextContent).IsEqualTo("only S-57 vector charts are supported");
         await Assert.That(raster.QuerySelector(".chart-refusal")).IsNull();
         var vecBox = vec.QuerySelector("input[type=checkbox]")!;
         await Assert.That(vecBox.HasAttribute("disabled")).IsTrue();
@@ -204,7 +204,7 @@ public class ChartsSectionTests
             .Add(x => x.Enabled, new HashSet<string>())
             .Add(x => x.SavedNotDrawn, new[]
             {
-                new OnaPlotter.Services.Map.ChartLayerController.SavedChart("v1", "Vector", "vector charts are not supported yet"),
+                new OnaPlotter.Services.Map.ChartLayerController.SavedChart("v1", "Vector", "only S-57 vector charts are supported"),
             }));
 
         await Assert.That(cut.FindAll(".section-toggle").Count).IsEqualTo(1);
@@ -229,7 +229,7 @@ public class ChartsSectionTests
         var cut = RenderExpanded(ctx, [Chart("a", "A"), Chart("b", "B")], ["a"]);
 
         cut.Render(p => p.Add(x => x.SavedNotDrawn,
-            [new OnaPlotter.Services.Map.ChartLayerController.SavedChart("a", "A", "vector charts are not supported yet")]));
+            [new OnaPlotter.Services.Map.ChartLayerController.SavedChart("a", "A", "only S-57 vector charts are supported")]));
 
         await Assert.That(cut.FindAll(".chart-item").Count).IsEqualTo(2);
         await Assert.That(cut.FindAll(".chart-saved-item").Count).IsEqualTo(1);
@@ -253,5 +253,21 @@ public class ChartsSectionTests
         await Assert.That(row.QuerySelector(".chart-format-badge")!.TextContent).IsEqualTo("Vector");
         await Assert.That(row.TextContent).Contains("Not a nautical chart");
         await Assert.That(row.TextContent.Contains(Waiting)).IsEqualTo(switchedOn);
+    }
+
+    [Test]
+    public async Task An_S57_Chart_Can_Be_Ticked_And_Says_What_It_Does_Not_Show()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var enc = Chart("enc", "NOAA ENC");
+        (enc.Type, enc.Format) = ("S-57", "pbf");
+        var cut = RenderExpanded(ctx, [enc, Chart("a", "A")], []);
+
+        var row = cut.Find(".chart-item");
+        await Assert.That(row.QuerySelector("input")!.HasAttribute("disabled")).IsFalse();
+        await Assert.That(row.QuerySelector(".chart-format-badge")!.TextContent).IsEqualTo("S-57");
+        await Assert.That(row.QuerySelector(".chart-not-shown")!.TextContent).Contains("rocks and soundings are not shown");
+        // Of other charts nobody expects it.
+        await Assert.That(cut.FindAll(".chart-not-shown").Count).IsEqualTo(1);
     }
 }

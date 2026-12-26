@@ -337,6 +337,25 @@ public class MapNamesTests
         await Assert.That(rig.Drawn).IsEquivalentTo(["West", "East"]);
     }
 
+    // The electronic chart has the east only: a name on it could lie on a wreck.
+    [Test]
+    public async Task Names_Go_Where_An_Electronic_Chart_Draws_A_Tile()
+    {
+        var rig = new Rig().With("town", "Westhaven", -300).With("town", "Easthaven", 300);
+        var (_, lon) = Projection.ToLatLon(Center);
+        var names = rig.Bridge.TileFile;
+        rig.Bridge.TileFile = tile => !rig.Bridge.Sources[tile.Source].Contains("enc") ? names(tile)
+            : new MvtWriter().Layer("LNDARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)])).ToArray();
+        rig.Charts.AddChartLayer(new ChartSource("enc", "https://enc/{z}/{x}/{y}", 9, 16, [lon + 0.02, 53, lon + 1, 55], 0, "", false, S57Style.Id));
+        rig.Charts.SetChartLayerOrder(["base", "enc"]);
+        rig.Settle();
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Westhaven"]);
+
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Settle();
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Westhaven", "Easthaven"]);
+    }
+
     [Test]
     public async Task Seamarks_And_Rain_Over_The_Map_Are_No_Chart()
     {

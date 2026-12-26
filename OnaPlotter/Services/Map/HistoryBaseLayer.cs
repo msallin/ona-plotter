@@ -28,5 +28,5 @@ public sealed record HistoryBaseLayer(string Url, int MaxZoom, double Opacity, s
     private static SignalkChart BuiltIn(string id) => BuiltInCharts.All.Single(c => c.Identifier == id);
 
     private static HistoryBaseLayer Of(SignalkChart c) =>
-        new(c.Url ?? "", c.MaxZoom ?? 19, c.Opacity, c.Attribution, c.IsOverlay, c.HasVectorStyle);
+        new(c.Url ?? "", c.MaxZoom ?? 19, c.Opacity, c.Attribution, c.IsOverlay, c.IsVectorBase);
 }

@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -96,8 +97,7 @@ public static class BuiltInCharts
     ];
 
     /// <summary>The vector base map: a reference map of coastline, land, roads,
-    /// runways, nature reserves and names from OpenStreetMap, the only vector
-    /// tiles Ona has a style for.</summary>
+    /// runways, nature reserves and names from OpenStreetMap.</summary>
     /// <param name="tileUrl">Its tile address; null while none is known, and
     /// the chart is then listed but not drawn.</param>
     public static SignalkChart VectorBase(string? tileUrl) => new()
@@ -108,7 +108,7 @@ public static class BuiltInCharts
         // Said outright, so the chart is a vector one without an address too.
         Format = "pbf",
         Url = tileUrl,
-        HasVectorStyle = true,
+        VectorStyleId = OsmBaseStyle.Id,
         // The zooms the tiles have data for.
         MinZoom = 0,
         MaxZoom = 14,

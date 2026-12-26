@@ -1,3 +1,5 @@
+using System.Text.Json;
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -214,16 +216,109 @@ public class SignalkChartRenderKindTests
 
     [Test]
     [Arguments("png", false, null)]
-    [Arguments("pbf", false, "vector charts are not supported yet")]
+    [Arguments("pbf", false, "only S-57 vector charts are supported")]
     [Arguments("pbf", true, null)]
     // The style is for vector tiles; it makes nothing else drawable.
     [Arguments("tiff", true, "this chart format is not supported")]
     public async Task Only_Raster_Charts_And_Vector_Ones_With_A_Style_Are_Drawn(string format, bool styled, string? refusal)
     {
-        var chart = new SignalkChart { Url = Plain, Format = format, HasVectorStyle = styled };
+        var chart = new SignalkChart { Url = Plain, Format = format, VectorStyleId = styled ? OsmBaseStyle.Id : null };
 
         await Assert.That(ChartRenderKindText.Refusal(chart)).IsEqualTo(refusal);
         await Assert.That(chart.IsRenderable).IsEqualTo(refusal is null);
+    }
+
+    // ---- Electronic charts
+
+    // The entry of one chart as each server lists it.
+    private const string ProviderSimple = """
+        { "identifier": "noaa-enc", "name": "NOAA ENC", "type": "S-57", "format": "pbf", "minzoom": 9, "maxzoom": 16,
+          "url": "/plugins/charts-provider-simple/noaa-enc/{z}/{x}/{y}", "layers": ["BOYLAT", "DEPARE", "SOUNDG"] }
+        """;
+    private const string Plugin310 = """
+        { "identifier": "noaa-enc", "type": "S-57", "format": "pbf", "scale": 250000,
+          "tilemapUrl": "/signalk/chart-tiles/noaa-enc/{z}/{x}/{y}", "chartLayers": ["ACHARE", "LNDARE"] }
+        """;
+    private const string Plugin39V1 = """
+        { "identifier": "noaa-enc", "type": "tilelayer", "format": "pbf",
+          "tilemapUrl": "/signalk/chart-tiles/noaa-enc/{z}/{x}/{y}", "chartLayers": ["ACHARE", "COALNE"] }
+        """;
+    private const string Plugin39V2 = """
+        { "identifier": "noaa-enc", "type": "tilelayer", "format": "pbf",
+          "url": "/signalk/chart-tiles/noaa-enc/{z}/{x}/{y}", "layers": ["DEPCNT"] }
+        """;
+
+    [Test]
+    [Arguments(ProviderSimple)]
+    [Arguments(Plugin310)]
+    [Arguments(Plugin39V1)]
+    [Arguments(Plugin39V2)]
+    public async Task An_S57_Chart_Of_Every_Server_Is_Drawn(string json)
+    {
+        var chart = JsonSerializer.Deserialize<SignalkChart>(json)!;
+
+        await Assert.That(chart.VectorStyleId).IsEqualTo(S57Style.Id);
+        await Assert.That(chart.IsRenderable && chart.IsS57 && !chart.IsVectorBase).IsTrue();
+        await Assert.That(ChartRenderKindText.Badge(chart, chart.RenderKind)).IsEqualTo("S-57");
+        await Assert.That(ChartRenderKindText.NotShown(chart)).Contains("wrecks");
+    }
+
+    [Test]
+    [Arguments("tilelayer", "pbf", Plain, "water", ChartRenderKind.VectorPbf)]
+    [Arguments("tilelayer", "pbf", Plain, null, ChartRenderKind.VectorPbf)]
+    [Arguments("tilelayer", "png", Plain, "DEPARE", ChartRenderKind.RasterXyz)]
+    [Arguments("WMS", "pbf", Plain, "DEPARE", ChartRenderKind.Unsupported)]
+    [Arguments("S-57", null, Plain, "DEPARE", ChartRenderKind.Unsupported)]
+    [Arguments("S-57", "png", Plain, null, ChartRenderKind.Unsupported)]
+    public async Task What_Is_No_S57_Chart_In_Vector_Tiles_Has_No_Style(string type, string? format, string url, string? layer, ChartRenderKind kind)
+    {
+        var chart = new SignalkChart { Type = type, Format = format, Url = url, Layers = layer is null ? null : [layer] };
+
+        await Assert.That(chart.VectorStyleId).IsNull();
+        await Assert.That(chart.RenderKind).IsEqualTo(kind);
+        await Assert.That(ChartRenderKindText.NotShown(chart)).IsNull();
+    }
+
+    [Test]
+    [Arguments("s-57", "mvt", Plain)]
+    [Arguments(" S-57 ", null, Ext + ".pbf")]
+    public async Task The_Type_And_Vector_Tiles_Are_Enough(string type, string? format, string url) =>
+        await Assert.That(new SignalkChart { Type = type, Format = format, Url = url }.IsS57).IsTrue();
+
+    [Test]
+    public async Task An_S57_Chart_Is_No_Overlay_Whatever_Its_Name()
+    {
+        var chart = new SignalkChart { Identifier = "seamark-overlay", Type = "tilelayer", Format = "pbf", Url = Plain };
+        await Assert.That(chart.IsOverlay).IsTrue();
+
+        chart.Layers = ["SOUNDG"];
+        await Assert.That(chart.IsOverlay).IsFalse();
+    }
+
+    [Test]
+    // A list of anything else must not cost the helm the whole chart list.
+    [Arguments("\"DEPARE\"")]
+    [Arguments("{\"a\": [1]}")]
+    [Arguments("7")]
+    [Arguments("null")]
+    [Arguments("[]")]
+    [Arguments("[1, null, [\"DEPARE\"], {\"id\": \"DEPARE\"}]")]
+    public async Task A_List_Of_Layers_That_Is_None_Is_Passed_Over(string layers)
+    {
+        var chart = JsonSerializer.Deserialize<SignalkChart>($$"""{ "layers": {{layers}}, "format": "pbf", "name": "After it" }""")!;
+
+        await Assert.That(chart.Name).IsEqualTo("After it");
+        await Assert.That(chart.IsS57).IsFalse();
+    }
+
+    [Test]
+    public async Task A_List_Of_Layers_Is_Written_As_It_Was_Read()
+    {
+        var chart = JsonSerializer.Deserialize<SignalkChart>("""{ "layers": ["DEPARE", 7, "SOUNDG"] }""")!;
+        using var written = JsonDocument.Parse(JsonSerializer.Serialize(chart));
+
+        await Assert.That(written.RootElement.GetProperty("layers").GetRawText()).IsEqualTo("[\"DEPARE\",\"SOUNDG\"]");
+        await Assert.That(written.RootElement.GetProperty("chartLayers").ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 
     [Test]

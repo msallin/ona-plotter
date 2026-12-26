@@ -1,5 +1,6 @@
 using OnaPlotter.Utilities;
 using System.Collections.Concurrent;
+using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Services.Map;
@@ -39,6 +40,15 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     public Task SetFollowWaiting(bool value)
     {
         Waiting.Add(value);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>What the page heard of the electronic charts.</summary>
+    public List<ChartNotice> ChartNotices { get; } = [];
+
+    public Task OnChartNotice(ChartNotice notice)
+    {
+        ChartNotices.Add(notice);
         return Task.CompletedTask;
     }
 

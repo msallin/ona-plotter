@@ -86,10 +86,12 @@ public sealed class VectorTiles
 
     /// <summary>The pyramid of a chart in this style, with data from
     /// <paramref name="minZoom"/> to <paramref name="maxZoom"/>, and drawn to
-    /// the map's deepest zoom. Its edges stay crisp, drawn anew at every zoom (a
-    /// tile of the style's last zoom is not thinned, so its shapes are as exact
-    /// as the data), so this is not the helm's chart upscaling, which
-    /// blurs.</summary>
+    /// the map's deepest zoom. Its edges stay crisp, drawn anew at every zoom,
+    /// so this is not the helm's chart upscaling, which blurs. Tiles that may be
+    /// stretched are not thinned (<see cref="BuilderOptions"/>), so their shapes
+    /// are as exact as the data: those of the style's last zoom, and all of a
+    /// chart whose coarser tiles stand in for missing ones, wherever that chart
+    /// ends.</summary>
     public static ChartTileSource SourceOf(VectorChartStyle style, int minZoom, int maxZoom, GeoBounds? bounds) =>
         new(minZoom, maxZoom, ChartUpscale.MapMaxZoom + style.ZoomOffset - maxZoom, bounds, style.DisplayTilePx, style.ZoomOffset)
         {
@@ -137,6 +139,11 @@ public sealed class VectorTiles
                 _tiles.Add(key, tile);
                 tile.Fill(key.Tile, decoder.Tile, layer.Order, decoder.Palette);
                 tile.Names = decoder.Names.ToArray();
+                if (style.EnlargedLine is not null) tile.Gaps = decoder.Tile.Gaps();
+                tile.LacksAreas = decoder.Tile.LostPolygons > 0;
+                if (tile.LacksAreas)
+                    _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is drawn without {Count} areas too large or tangled",
+                        key.Tile.Z, key.Tile.X, key.Tile.Y, decoder.Tile.LostPolygons);
             }
             else _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is left out: {Failure}", key.Tile.Z, key.Tile.X, key.Tile.Y, decoder.Failure);
         }
@@ -173,7 +180,8 @@ public sealed class VectorTiles
     /// <summary>The styles with a decoder (tests).</summary>
     internal int DecoderCount => _decoders.Count;
 
-    private StylePalette PaletteOf(TileLayer layer, VectorChartStyle style)
+    /// <summary>The colours a layer has on the page's theme.</summary>
+    internal StylePalette PaletteOf(TileLayer layer, VectorChartStyle style)
     {
         var full = _theme.IsNight ? style.Night : _theme.IsLight ? style.Light : style.Dark;
         if (!style.MayFade || layer.Opacity == 1) return full;
@@ -204,6 +212,23 @@ public sealed class VectorTiles
     /// <summary>The names on a tile; none for one that is not
     /// decoded.</summary>
     internal ReadOnlySpan<TileName> NamesOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Names : [];
+
+    /// <summary>Where a tile that is here has no area
+    /// (<see cref="TileCoverage.CopyGapsTo"/>); empty for one without gaps, and
+    /// for a style that does not tell what is enlarged.</summary>
+    internal ReadOnlySpan<ulong> GapsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Gaps : [];
+
+    /// <summary>Whether a place in a tile, in shares of its side, is in one of
+    /// <see cref="GapsOf"/>.</summary>
+    internal bool IsGap(TileKey key, double x, double y)
+    {
+        var gaps = GapsOf(key);
+        return !gaps.IsEmpty && ((gaps[(int)(y * TileCoverage.Side)] >> (int)(x * TileCoverage.Side)) & 1) != 0;
+    }
+
+    /// <summary>Whether a tile that is here is drawn without some of its areas
+    /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>
+    internal bool LacksAreas(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksAreas;
 
     // Prices the chart's rings by the tiles in view; a view at the same zoom
     // that is not complete yet keeps the price of the last. The new metadata
