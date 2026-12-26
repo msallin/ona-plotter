@@ -559,7 +559,7 @@ export function createGlRenderer(env, net) {
         },
         freeTexture(texture) { if (!lost) textures.free(texture); },
         /** Kept while lost: a matrix is the renderer's, not the GPU's. */
-        setSlotColorMatrix(slot, view) { matrices.set(slot, view); },
+        setSlotColorMatrix(slot, view, stages, stamp) { matrices.set(slot, view, stages, stamp); },
 
         measureLabels(dpr, family, looksView, texts, lookView, count, outView) {
             const looks = looksView.slice();

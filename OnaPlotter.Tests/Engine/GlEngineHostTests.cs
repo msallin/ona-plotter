@@ -1731,7 +1731,7 @@ public class GlEngineHostTests
         rig.Settle();
         int draws = rig.Bridge.Draws;
         float[] two = [.. ColorMatrixLayout.Identity, .. ColorMatrixLayout.Identity];
-        two[0] = 0.5f;
+        two[ColorMatrixLayout.Length] = 0.5f;
 
         rig.Host.SetSlotColorMatrix(SceneSlot.BaseCharts, two);
         rig.Bridge.Frame();
@@ -1827,6 +1827,17 @@ public class GlEngineHostTests
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.Draws).IsEqualTo(draws + 1);
+    }
+
+    [Test]
+    [Arguments(13)]
+    [Arguments(-1)]
+    public async Task A_Slot_Chain_Of_No_Scene_Slot_Throws_And_Sends_Nothing(int slot)
+    {
+        var rig = new Rig();
+
+        await Assert.That(() => rig.Host.SetSlotColorMatrix((SceneSlot)slot, ColorMatrixLayout.Identity)).Throws<ArgumentException>();
+        await Assert.That(rig.Bridge.SlotMatrixSets).IsEqualTo(0);
     }
 
     [Test]

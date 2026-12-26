@@ -344,7 +344,7 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public int MaxAtlasSize() => MaxAtlasSizePx;
 
-    // --- Created textures and slot colour matrices, as glTextures.js / glColorMatrix.js keep them ---
+    // --- Created textures and slot colour chains, as glTextures.js / glColorMatrix.js keep them ---
 
     /// <summary>What <see cref="MaxTextureSize"/> answers (the GPU's limit).</summary>
     public int MaxTextureSizePx { get; set; } = 4096;
@@ -357,8 +357,11 @@ internal sealed class FakeGlBridge : IGlBridge
     /// this fake raised). As glRenderer.js, it then holds nothing the GPU
     /// held (<see cref="ForgetGpu"/>) and takes nothing for it.</summary>
     public bool IsLost { get; private set; }
-    /// <summary>Each slot's colour matrix; a slot never set is the identity.</summary>
+    /// <summary>Each slot's colour chain, stage by stage as set; a slot never
+    /// set is the identity.</summary>
     public Dictionary<SceneSlot, float[]> SlotMatrices { get; } = [];
+    /// <summary>Each set slot's stamp.</summary>
+    public Dictionary<SceneSlot, int> SlotStamps { get; } = [];
     /// <summary>Slot colour chains set, every slot counted.</summary>
     public int SlotMatrixSets { get; private set; }
 
@@ -406,11 +409,21 @@ internal sealed class FakeGlBridge : IGlBridge
         FreedTextures.Add(texture);
     }
 
-    public void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> matrix)
+    public void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> uniforms, int stages, int stamp)
     {
-        if (!ColorMatrixLayout.IsChainLength(matrix.Length))
-            throw new InvalidOperationException($"a slot colour chain is 1 to {ColorMatrixLayout.MaxStages} stages of {ColorMatrixLayout.Length} floats, not {matrix.Length} floats");
-        SlotMatrices[slot] = matrix.ToArray();
+        if (uniforms.Length != SlotColorChains.UniformLength)
+            throw new InvalidOperationException($"a slot colour chain's uniforms are {SlotColorChains.UniformLength} floats, not {uniforms.Length}");
+        // Back to rows, as the chain was set: its stages, the identity alone when off.
+        var chain = new float[Math.Max(stages, 1) * ColorMatrixLayout.Length];
+        for (int i = 0; i < chain.Length; i++)
+        {
+            int stage = i / ColorMatrixLayout.Length, row = i % ColorMatrixLayout.Length / 5, col = i % 5;
+            chain[i] = col < 4
+                ? uniforms[stage * 16 + col * 4 + row]
+                : uniforms[ColorMatrixLayout.MaxStages * 16 + stage * 4 + row];
+        }
+        SlotMatrices[slot] = chain;
+        SlotStamps[slot] = stamp;
         SlotMatrixSets++;
         Log.Add("slotColorMatrix");
     }

@@ -166,15 +166,15 @@ public interface IGlBridge
     /// <summary>Frees a texture; one the renderer does not hold is a no-op.</summary>
     void FreeTexture(int texture);
 
-    /// <summary>The colour chain of every batch in <paramref name="slot"/>:
-    /// one to <see cref="Render.ColorMatrixLayout.MaxStages"/> stages of
-    /// <see cref="Render.ColorMatrixLayout.Length"/> floats in
-    /// <see cref="Render.ColorMatrixLayout"/>'s layout, each clamped;
-    /// <see cref="Render.ColorMatrixLayout.Identity"/> (the start) turns it
-    /// off. It is the renderer's state, not the GPU's, so it survives a
-    /// context loss: send it once per change. Owners call
+    /// <summary>The colour chain of every batch in <paramref name="slot"/>, as
+    /// <see cref="Render.SlotColorChains"/> lays it out: the uniforms
+    /// (<see cref="Render.SlotColorChains.UniformLength"/> floats), how many
+    /// stages the shader runs (0 turns it off; every slot starts so), and the
+    /// stamp that names the values: a program holding it needs no upload. It
+    /// is the renderer's state, not the GPU's, so it survives a context loss:
+    /// send it once per change. Owners call
     /// <see cref="GlEngineHost.SetSlotColorMatrix"/>, which also redraws.</summary>
-    void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> matrix);
+    void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> uniforms, int stages, int stamp);
 
     /// <summary>Whether the page renders its light palette (the
     /// <c>theme-effective-light</c> class themeApply.js sets): the label

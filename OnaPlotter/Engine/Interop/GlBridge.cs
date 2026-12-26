@@ -163,8 +163,8 @@ internal sealed partial class GlBridge : IGlBridge
 
     public void FreeTexture(int texture) => FreeTextureJs(_renderer, texture);
 
-    public void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> matrix) =>
-        SetSlotColorMatrixJs(_renderer, (int)slot, Writable(matrix));
+    public void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> uniforms, int stages, int stamp) =>
+        SetSlotColorMatrixJs(_renderer, (int)slot, Writable(uniforms), stages, stamp);
 
     public int ResolveColor(string cssColor) => ResolveColorJs(_renderer, cssColor);
 
@@ -290,7 +290,8 @@ internal sealed partial class GlBridge : IGlBridge
     private static partial void FreeTextureJs(int renderer, int texture);
 
     [JSImport("setSlotColorMatrix", ModuleName)]
-    private static partial void SetSlotColorMatrixJs(int renderer, int slot, [JSMarshalAs<JSType.MemoryView>] Span<float> matrix);
+    private static partial void SetSlotColorMatrixJs(int renderer, int slot, [JSMarshalAs<JSType.MemoryView>] Span<float> uniforms,
+        int stages, int stamp);
 
     [JSImport("isLightTheme", ModuleName)]
     private static partial bool IsLightThemeJs(int renderer);

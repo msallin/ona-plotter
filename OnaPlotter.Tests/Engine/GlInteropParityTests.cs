@@ -184,11 +184,8 @@ public class GlInteropParityTests
 
         await Assert.That(JsConst(js, "SLOT_COUNT")).IsEqualTo(slots.Length);
         for (int i = 0; i < slots.Length; i++) await Assert.That((int)slots[i]).IsEqualTo(i);
-        await Assert.That(JsConst(js, "MATRIX_LENGTH")).IsEqualTo(ColorMatrixLayout.Length);
+        await Assert.That(JsConst(js, "UNIFORM_LENGTH")).IsEqualTo(SlotColorChains.UniformLength);
         await Assert.That(JsConst(js, "MAX_STAGES")).IsEqualTo(ColorMatrixLayout.MaxStages);
-        var identity = Regex.Match(js, @"const IDENTITY = Object\.freeze\(\[([^\]]*)\]\)").Groups[1].Value
-            .Split(',').Select(v => float.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
-        await Assert.That(identity).IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

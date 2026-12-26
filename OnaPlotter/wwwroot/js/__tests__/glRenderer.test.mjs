@@ -19,6 +19,7 @@ import {
 } from '../gl/glRenderer.js';
 import { BATCH_LINES, GLYPH_TEXTURE, LINE_FLOATS, MAP_NAME_TEXTURE, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES } from '../gl/glPrograms.js';
 import { SHAPE_CIRCLE } from '../gl/glAtlas.js';
+import { UNIFORM_LENGTH } from '../gl/glColorMatrix.js';
 import { SOURCE_BYTES } from '../gl/glTiles.js';
 
 class FakeElement {
@@ -838,8 +839,9 @@ test('unmount deletes the created textures it holds', () => {
 test('a slot colour matrix outlives a context loss: the restored programs draw with it', () => {
     const r = rig();
     r.renderer.mount('map');
-    const matrix = Float32Array.from({ length: 20 }, (_, i) => (i % 6 === 0 ? 0.5 : 0));
-    r.renderer.setSlotColorMatrix(5, memoryView(matrix));
+    const uniforms = new Float32Array(UNIFORM_LENGTH);
+    uniforms[0] = 0.5;
+    r.renderer.setSlotColorMatrix(5, memoryView(uniforms), 1, 1);
     r.canvas.fire('webglcontextlost');
     r.canvas.fire('webglcontextrestored');
 

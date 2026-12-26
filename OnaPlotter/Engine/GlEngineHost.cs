@@ -124,6 +124,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private readonly List<IHitSource> _hitSources = [];
     private readonly List<IWakeSource> _wakeSources = [];
     private readonly HitTester _hits = new();
+    private readonly Render.SlotColorChains _colorChains = new();
     private LogGate _hitFailure = LogGate.UntilRecovered();
     private int[] _drawOrder = new int[64];
     private int _pointerLength;
@@ -460,14 +461,14 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// the renderer's state, so a lost context keeps it and a call while
     /// lost draws at the restore. Allocates nothing.
     /// </summary>
-    /// <exception cref="ArgumentException">Not one to
+    /// <exception cref="ArgumentException">No such slot, or not one to
     /// <see cref="Render.ColorMatrixLayout.MaxStages"/> whole stages.</exception>
     public void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> chain)
     {
-        if (!Render.ColorMatrixLayout.IsChainLength(chain.Length))
-            throw new ArgumentException($"a slot colour chain is 1 to {Render.ColorMatrixLayout.MaxStages} stages of {Render.ColorMatrixLayout.Length} floats, not {chain.Length} floats", nameof(chain));
+        Render.SlotColorChains.Validate(slot, chain);
         if (!_mounted || _disposed) return;
-        _bridge.SetSlotColorMatrix(slot, chain);
+        var uniforms = _colorChains.Set(slot, chain, out int stages, out int stamp);
+        _bridge.SetSlotColorMatrix(slot, uniforms, stages, stamp);
         Redraw();
     }
 
