@@ -91,6 +91,7 @@ public class HudLayoutTests
 
     private readonly Script _script = new();
     private readonly RecordingLogger<HudLayoutTests> _log = new();
+    private readonly TimerAwareFakeTimeProvider _time = new(TestClock.FixedUtcNow);
 
     private string CallsInOrder => string.Join(", ", _script.Calls);
 
@@ -100,7 +101,7 @@ public class HudLayoutTests
     private HudLayout NewLayout()
     {
         HudLayout? layout = null;
-        layout = new(new Runtime(_script), _log, onBoxes: () => _reported.Add(layout!.Boxes));
+        layout = new(new Runtime(_script), _log, onBoxes: () => _reported.Add(layout!.Boxes), _time);
         return layout;
     }
 
@@ -265,15 +266,34 @@ public class HudLayoutTests
     }
 
     [Test]
-    public async Task Without_The_Reports_The_Hud_Is_Laid_Out_All_The_Same()
+    public async Task Reports_That_Fail_To_Start_Are_Asked_For_Again()
+    {
+        int fails = 2;
+        _script.OnReportStart = () => { if (fails-- > 0) throw new JSException("no observer"); };
+        var layout = NewLayout();
+
+        var attach = layout.AttachAsync("mapDiv");
+        await _time.AdvanceWhenArmedAsync(1, HudLayout.RetryDelay);
+        await _time.AdvanceWhenArmedAsync(2, 2 * HudLayout.RetryDelay);
+        await attach;
+
+        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}, {Report}, {Report}");
+        await Assert.That(_log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
+        layout.OnOverlays([1000, 800]);
+        await Assert.That(_reported.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Page_That_Leaves_Is_Not_Asked_For_Reports_Again()
     {
         _script.OnReportStart = () => throw new JSException("no observer");
         var layout = NewLayout();
+        var attach = layout.AttachAsync("mapDiv");
 
-        await layout.AttachAsync("mapDiv");
         await layout.DisposeAsync();
+        await attach;
 
-        await Assert.That(_log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
+        // The HUD was laid out all the same, and that ends.
         await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}, detachBottomStack 3, dispose");
     }
 

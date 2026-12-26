@@ -1190,7 +1190,7 @@
         {
         // Not awaited: the chart does not wait for the HUD's measuring,
         // which reports its own failures.
-        _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes);
+        _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes, Time);
         _ = _hudLayout.AttachAsync(MapElementId);
         var map = await MapEngines.CreateAsync(Logger);
         // Navigated away while the engine was loading: DisposeAsync has
