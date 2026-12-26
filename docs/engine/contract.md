@@ -479,7 +479,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   chip (`.ona-range-scale`) in the
   chart's upright `.map-viewport`: shown from a zoom's first frame, it
   follows the zoom with `RangeScale.ForCamera` (the ground distance across
-  200 px at the centre's latitude) and fades 700 ms after the camera rests
+  200 px at the centre's latitude, a round step of the helm's distance unit) and fades 700 ms after the camera rests
   (`MapCamera.BoundsChanged`; a programmatic move rests before its first
   frame and still fades). A pan does not show it.
   `SetRangeScaleHidden` asks for a frame, in which the chip takes
@@ -1914,7 +1914,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   own-ship layer draws it, so the boat is drawn in the view that follows it.
   `MapSessionTests.The_View_Is_On_The_Chart_And_Reads_The_Pages_Frame`
   guards it. The range scale reads the view's
-  hide flag.
+  hide flag and units.
+- **Units.** The page sets the helm's `UnitSystem` on every layer with a
+  figure in its labels (`IShowsUnits`): the view (range scale), the own ship
+  (COG vector, distance rings), the AIS (CPA chips), the waypoints (MOB line),
+  the radar (its rings) and the edit tools. Only texts follow it: what a layer
+  draws, and what the page hands it, stays in metres, m/s and nautical miles.
 - **State.** What the page sets is kept by the layer that draws it.
 - **Radar** is on the chart (§10.5). The session attaches its radar
   layer to the app's `RadarOverlayHost` while the engine runs.

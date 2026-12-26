@@ -98,11 +98,7 @@ test('settings page persists the depth-alarm threshold across reload', async ({ 
     await depthInput.fill('4.5');
     await depthInput.blur();
 
-    // Settings.OnDepthChanged is an async event handler that awaits
-    // AppSettings.SetDepthAlarmThresholdAsync, which writes through to
-    // localStorage using invariant-culture F1 format - 4.5 stays "4.5"
-    // but 3 is stored as "3.0". The poll parses the string to a number
-    // so the test doesn't care about the exact string form.
+    // The setting reaches localStorage some time after the field is left.
     const readDepthKv = () => page.evaluate(() =>
         localStorage.getItem('ona.depthAlarmThreshold.v1'));
     await expect.poll(async () => Number.parseFloat(await readDepthKv()),
