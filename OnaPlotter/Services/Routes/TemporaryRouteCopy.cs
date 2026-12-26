@@ -83,7 +83,7 @@ internal static class TemporaryRouteCopy
                 },
             },
         };
-        TemporaryRoute.Set(copy, source);
+        TemporaryRoute.Set(copy, source, (route.IsTemporary ? TemporaryRoute.SourceIdOf(route) : null) ?? route.Id);
         return copy;
     }
 

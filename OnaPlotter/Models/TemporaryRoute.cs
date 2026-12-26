@@ -12,7 +12,7 @@ namespace OnaPlotter.Models;
 /// early (<see cref="Services.Routes.TemporaryRouteCopy"/>), stored only as long
 /// as it is followed. It is in the route's <c>feature.properties</c>:
 /// <code>
-/// "onaPlotter": { "copyOf": "Day sail", "content": "9F86D081884C7D65" }
+/// "onaPlotter": { "copyOf": "Day sail", "copyOfId": "6b1f…", "content": "9F86D081884C7D65" }
 /// </code>
 /// <para><c>content</c> stands for everything else the route has. A route that
 /// somebody renamed, edited or added anything to, in this app or another, has
@@ -32,6 +32,7 @@ public static class TemporaryRoute
     public const string FreeboardMark = "temporary";
 
     private const string CopyOf = "copyOf";
+    private const string CopyOfId = "copyOfId";
     private const string Content = "content";
     private const string LegStart = "legStart";
 
@@ -43,6 +44,9 @@ public static class TemporaryRoute
     /// without the mark.</summary>
     internal static string? SourceNameOf(SignalkRoute route) => TextOf(route, CopyOf);
 
+    /// <summary>The id of that route.</summary>
+    internal static string? SourceIdOf(SignalkRoute route) => TextOf(route, CopyOfId);
+
     private static string? TextOf(SignalkRoute route, string key) =>
         route.Feature?.Properties?.OnaPlotter is { ValueKind: JsonValueKind.Object } mark
             && mark.TryGetProperty(key, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
@@ -50,9 +54,11 @@ public static class TemporaryRoute
     /// <summary>Marks a route, which is complete but for that.</summary>
     /// <param name="body">The resource as it is to be written.</param>
     /// <param name="sourceName">The name of the route it is a copy of.</param>
-    internal static void Set(JsonObject body, string sourceName) => body["feature"]!["properties"]![Mark] = new JsonObject
+    /// <param name="sourceId">Its id.</param>
+    internal static void Set(JsonObject body, string sourceName, string sourceId) => body["feature"]!["properties"]![Mark] = new JsonObject
     {
         [CopyOf] = sourceName,
+        [CopyOfId] = sourceId,
         [Content] = ContentOf(JsonSerializer.SerializeToElement(body)),
     };
 
@@ -78,15 +84,27 @@ public static class TemporaryRoute
         [Mark] = new JsonObject { [LegStart] = true },
     };
 
-    /// <summary>Whether a point of the route is where a leg began
-    /// (<see cref="LegStartEntry"/>).</summary>
+    /// <summary>The last point of the route that is where a leg began
+    /// (<see cref="LegStartEntry"/>), as 0-based index in the direction of travel;
+    /// null without one.</summary>
     /// <param name="route">The route.</param>
-    /// <param name="index">0-based index in the direction of travel.</param>
-    /// <param name="reverse">The route is followed from its end.</param>
-    internal static bool IsLegStart(SignalkRoute route, int index, bool reverse) =>
+    /// <param name="reverse">It is followed from its end.</param>
+    internal static int? LegStartIndex(SignalkRoute route, bool reverse)
+    {
+        if (route.Feature?.Properties?.CoordinatesMeta is not { ValueKind: JsonValueKind.Array } entries) return null;
+        int count = entries.GetArrayLength();
+        for (int i = count - 1; i >= 0; i--)
+            if (IsLegStart(route, reverse ? count - 1 - i : i)) return i;
+        return null;
+    }
+
+    /// <summary>Whether a point of the route is where a leg began.</summary>
+    /// <param name="route">The route.</param>
+    /// <param name="index">0-based index in the stored order.</param>
+    internal static bool IsLegStart(SignalkRoute route, int index) =>
         route.Feature?.Properties?.CoordinatesMeta is { ValueKind: JsonValueKind.Array } entries
-        && index >= 0 && index < entries.GetArrayLength()
-        && entries[reverse ? entries.GetArrayLength() - 1 - index : index] is { ValueKind: JsonValueKind.Object } entry
+        && index < entries.GetArrayLength()
+        && entries[index] is { ValueKind: JsonValueKind.Object } entry
         && entry.TryGetProperty(Mark, out var mark) && mark.ValueKind == JsonValueKind.Object
         && mark.TryGetProperty(LegStart, out var isStart) && isStart.ValueKind == JsonValueKind.True;
 
