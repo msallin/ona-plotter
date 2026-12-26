@@ -32,11 +32,10 @@
         {
             <div class="ctrl-more-menu" @onclick:stopPropagation>
                 @* === Phone overflow items ===
-                   On viewports that match the phone breakpoint the bar
-                   hides every secondary control to keep itself a single
-                   tappable button; the same actions land here instead.
-                   CSS-only visibility split: bigger viewports show them
-                   in the bar and hide them here, phones do the reverse.
+                   On a compact map, and in Big screen mode on a medium one,
+                   the bar hides every secondary control; the same actions
+                   land here instead. CSS-only visibility split: a wider map
+                   shows them in the bar and hides them here.
                    Ordering follows bar-left-to-right so a helm trained
                    on the desktop layout finds the same items in the
                    same logical groups (navigation -> safety -> view ->
@@ -45,11 +44,11 @@
                    ("snap chart back to the boat") that doesn't
                    deserve a menu indirection on a phone, so it sits
                    in the always-visible bar; the
-                   .ctrl-more-mobile-hide class suppresses this
-                   menu row on phones so the bar version isn't
+                   .ctrl-more-follow class suppresses this
+                   menu row wherever the bar is folded so the bar version isn't
                    duplicated. Desktop / iPad still show this row in
                    the menu via the desktop overflow path. *@
-                <button class="ctrl-more-item ctrl-more-overflow ctrl-more-mobile-hide @(Follow ? "ctrl-more-active" : "")"
+                <button class="ctrl-more-item ctrl-more-overflow ctrl-more-mobile-hide ctrl-more-follow @(Follow ? "ctrl-more-active" : "")"
                         @onclick="() => Select(OnToggleFollow)"
                         title="Follow boat (F)">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Follow)</span>
@@ -337,7 +336,7 @@
     @* Measure sits immediately right of Add, next to the
        create-bucket, since both are "shape work I'm doing on the
        chart"; between Follow and Centre it would interrupt the
-       navigation grouping. On narrow viewports it folds into the
+       navigation grouping. On a narrow map it folds into the
        More menu like the other .ctrl-btn-overflow buttons. *@
     <button class="ctrl-btn ctrl-btn-overflow @(MeasureActive ? "active" : "")"
             @onclick="OnToggleMeasure"

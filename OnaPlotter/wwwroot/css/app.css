@@ -10,7 +10,8 @@
                                         the map's children for the few
                                         components that must know
        @container map (min-width: 720px) and (max-width: 1023px)
-                                        medium map: full, slimmer bar
+                                        medium map: full, slimmer bar;
+                                        in Big screen mode the 4-button one
        @container map (max-width: 1279px)
                                         bottom corner cards lift above
                                         the bar and the centre stack
@@ -1399,7 +1400,9 @@ h2 {
     height: var(--content-height);
     width: 100%;
     border-radius: 0;
-    overflow: hidden;
+    /* Clipped, not hidden: a hidden box still scrolls, and the browser shifts
+       the whole chart when the focus goes to something over its edge. */
+    overflow: clip;
     /* Size container for every overlay on the chart: map-side layout
        (compact control bar, chip band, lifted bottom corners, panel
        heights) keys on how much chart is actually left after the
@@ -4845,16 +4848,6 @@ html, body {
     /* Prefixed: the base .ctrl-more-item rules (and their coarse-pointer
        sizes) come later in the file. */
     .map-container .ctrl-more-item { min-height: 48px; font-size: 1rem; }
-    /* The More menu is sized to the map, never the viewport: anything
-       taller scrolls inside the menu instead of being clipped by the
-       map's overflow:hidden. */
-    .ctrl-more-menu {
-        max-height: calc(100cqb - var(--panel-bottom) - var(--hud-edge));
-        overflow-y: auto;
-        max-width: calc(100cqi - 2 * var(--hud-edge));
-        overflow-x: auto;
-        overscroll-behavior: contain;
-    }
 
     /* === Compact HUD ===
        Cards stay anchored to their corners (same positions as desktop /
@@ -4953,11 +4946,10 @@ html, body {
        the --hud-font-route token .route-value reads. */
     .route-panel {
         padding: 4px 8px !important;
-        /* Never wider than the bottom-centre stack, which is capped to
-           the map. */
-        max-width: 100%;
     }
-    .map-container .route-panel { --hud-font-route: 0.85rem; }
+    /* Never wider than the bottom-centre stack, which a short map caps to the
+       corners' room. */
+    .map-container .route-panel { --hud-font-route: 0.85rem; max-width: 100%; }
     /* Big HUD keeps its glance-size route values and footer (the base
        sizes); the 2x2 grid has the width for them. */
     .map-container.big-type .route-panel { --hud-font-route: 1.1rem; }
@@ -5277,6 +5269,18 @@ html, body {
         padding-right: 6px;
     }
 }
+/* With Big screen mode's buttons the full bar is wider than this map: it folds
+   into the More menu as on a compact map. There is room for the whole menu
+   here, so all of them are in it but Follow, which the bar keeps. */
+@container map (min-width: 720px) and (max-width: 1023px) and (min-height: 441px) {
+    .map-container.big-type .ctrl-btn-overflow,
+    .map-container.big-type .ctrl-sep { display: none !important; }
+    .map-container.big-type .ctrl-more-overflow { display: flex !important; }
+    .map-container.big-type div.ctrl-more-overflow { display: block !important; }
+    .map-container.big-type .ctrl-more-follow { display: none !important; }
+    /* Nor do the route card's six values always fit in one row. */
+    .map-container.big-type .route-info-row { flex-wrap: wrap; }
+}
 
 /* Default (non-phone): show the full alarm-log text label, hide
    the icon-only form. The phone block above inverts it with
@@ -5557,7 +5561,7 @@ html, body {
     max-width: min(var(--layers-panel-max-w), calc(100cqi - var(--layers-left) - var(--layers-right)));
     /* Sized to the map, never the viewport: everything between its
        bottom and the top edge of the chart, so no row ever ends up
-       clipped by the map's overflow:hidden where it can't be scrolled
+       clipped at the map's edge where it can't be scrolled
        to. */
     max-height: calc(100cqb - var(--layers-bottom) - var(--hud-edge));
     overflow-y: auto;
@@ -6609,6 +6613,10 @@ button.hud-card-progress {
     text-align: right;
 }
 
+/* Never wider than the map: a long route name is cut short, and the buttons
+   beside it stay in reach. The card may be wider than its stack. */
+.route-panel { max-width: calc(100cqi - 2 * var(--hud-edge)); }
+
 /* Prev / Next waypoint step buttons in the route HUD card. Sit
    either side of the WP-progress chip and round-trip through
    SignalK's course API (RouteLegMoves.MoveLegAsync).
@@ -6867,6 +6875,13 @@ button.hud-card-progress {
     bottom: calc(100% + 6px);
     left: 0;
     min-width: 200px;
+    /* Sized to the map, never the viewport: anything taller scrolls inside the
+       menu instead of being clipped at the map's edge. */
+    max-height: calc(100cqb - var(--panel-bottom) - var(--hud-edge));
+    overflow-y: auto;
+    max-width: calc(100cqi - 2 * var(--hud-edge));
+    overflow-x: auto;
+    overscroll-behavior: contain;
     padding: 4px;
     background: var(--panel-bg-strong);
     color: var(--panel-text);

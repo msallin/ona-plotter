@@ -1355,10 +1355,6 @@ const chartPosition = page => page.evaluate(() => {
  * that the chart stays where it is, and returns the boxes the checks need.
  */
 async function openLayers(page, { expand = false } = {}) {
-    // A click scrolls its target into view, which scrolls the map container
-    // where the bar is wider than the map: do that first, so only the
-    // panel's opening is measured.
-    await layersButton(page).scrollIntoViewIfNeeded();
     const chartBefore = await chartPosition(page);
     await layersButton(page).click();
     await expect(page.locator('.chart-panel')).toBeVisible();
@@ -1503,4 +1499,56 @@ test.describe('Layers panel opens from its button', () => {
             });
         });
     }
+});
+
+test.describe('The control bar in Big screen mode', () => {
+    test.use({ hasTouch: true });
+
+    test('has every control in reach on a tablet, and the chart never shifts', async ({ page }) => {
+        await page.addInitScript(() => {
+            localStorage.setItem('ona.bigType.v1', 'true');
+            // Its button would change its word when the boat's position comes.
+            localStorage.setItem('ona.followBoat.v1', 'false');
+            // With the race timer: as many buttons as there are.
+            localStorage.setItem('ona.sailingMode.v1', 'race');
+        });
+        await openMap(page, { width: 1600, height: 1180 }, buildDelta({ depth: 6.4, extra: [
+            { path: 'navigation.course.nextPoint.position', value: { latitude: 54.5, longitude: 10.2 } },
+        ] }));
+        const controls = page.locator('.map-controls');
+        const shown = () => controls.locator('.ctrl-btn:visible').locator('.ctrl-lbl').allTextContents();
+        await expect.poll(shown).toContain('Stop');
+        const label = text => text.replace(/\s*\(\w\)$/, '');
+        const all = (await shown()).map(label).filter(l => l !== 'More');
+        expect(all).toEqual(expect.arrayContaining(['Free', 'Centre', 'Anchor', 'MOB', 'Fit', 'Add', 'Measure', 'Race', 'Layers']));
+        // The names they have in the menu.
+        const inMenu = { Anchor: 'Drop Anchor', Fit: 'Fit Track', Add: 'Add Waypoint' };
+        const map = page.locator('.map-container');
+
+        for (const width of [768, 784, 820, 834, 868, 900, 1024]) {
+            await page.setViewportSize({ width, height: 1180 });
+            await twoFrames(page);
+            const box = await map.boundingBox();
+            const inside = r => r.x >= box.x && r.x + r.width <= box.x + box.width && r.y >= box.y;
+            const bar = (await shown()).map(label);
+            await controls.locator('.ctrl-btn', { hasText: 'More' }).click();
+            const menu = page.locator('.ctrl-more-menu');
+            for (const name of all) {
+                const control = bar.includes(name) ? controls.locator('.ctrl-btn:visible', { hasText: name })
+                    : menu.locator('.ctrl-more-item:visible', { hasText: new RegExp(`${inMenu[name] ?? name}\\s*$`) });
+                // On a compact map these two are left out.
+                if (box.width < 720 && ['Centre', 'Fit'].includes(name)) continue;
+                await control.scrollIntoViewIfNeeded();
+                expect(inside(await control.boundingBox()), `${name} at ${width}`).toBe(true);
+                await expectTappable(control, `${name} at ${width}`);
+            }
+            await controls.locator('.ctrl-btn', { hasText: 'More' }).click();
+        }
+
+        // Whatever lies over the chart's edge and takes the focus, the chart
+        // stays.
+        await controls.evaluate(el => { el.style.left = '100%'; });
+        await controls.locator('.ctrl-btn-layers').focus();
+        expect(await map.evaluate(el => el.scrollLeft), 'the chart has shifted').toBe(0);
+    });
 });
