@@ -183,6 +183,7 @@ builder.Services.AddScoped(sp =>
     var toasts = sp.GetRequiredService<IToastService>();
     return new StopNavigationFlow(
         sp.GetRequiredService<CourseQueue>(),
+        sp.GetRequiredService<OnaPlotter.Services.Routes.RouteRequests>(),
         sp.GetRequiredService<ISignalkClient>(),
         warning: msg => toasts.Warning(msg),
         sp.GetRequiredService<TimeProvider>());

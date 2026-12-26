@@ -390,7 +390,7 @@ public class ResourcesPageTests
             routes ??= new FakeRouteApi();
             regions ??= new FakeRegionApi();
             _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance);
-            _ctx.Services.AddSingleton(new StopNavigationFlow(new CourseQueue(new NoCourseApi(), client), client, _ => { }, Time));
+            _ctx.Services.AddSingleton(Plotter.StopOf(new NoCourseApi(), client, _ => { }, Time));
             _ctx.Services.AddSingleton(new RouteRequests(new CourseQueue(course ?? new NoCourseApi(), client), routes, _store, client));
             _ctx.Services.AddSingleton<IToastService>(Toasts);
             _ctx.Services.AddSingleton<ISignalkClient>(client);

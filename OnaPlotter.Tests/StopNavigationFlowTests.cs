@@ -1,3 +1,5 @@
+using OnaPlotter.Tests.Services.Resources;
+using OnaPlotter.Tests.Services.Routes;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -25,7 +27,9 @@ public class StopNavigationFlowTests
     private sealed class FakeCourseApi : ICourseApi
     {
         public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        /// <summary>The clear has reached the server.</summary>
+        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) =>
+            Task.FromResult(ApiResult<ServerCourse>.Ok(new(null, ServerAutoAdvance.Absent)));
         public int ClearCalls { get; private set; }
         public ApiResult ClearResult { get; set; } = ApiResult.Ok;
         public Exception? ClearThrows { get; set; }
@@ -68,6 +72,7 @@ public class StopNavigationFlowTests
         public FakeCourseApi Api { get; } = new();
         public FakeSignalkClient Client { get; } = new();
         public List<string> Warnings { get; } = [];
+        public FakeRouteApi Routes { get; } = new();
         public int ChangedCount { get; private set; }
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         public StopNavigationFlow Flow { get; }
@@ -76,7 +81,7 @@ public class StopNavigationFlowTests
         public Rig()
         {
             Client.Connect();
-            Flow = new StopNavigationFlow(new CourseQueue(Api, Client), Client, Warnings.Add, Time);
+            Flow = Plotter.StopOf(Api, Client, Warnings.Add, Time, Routes);
             Flow.Changed += () => ChangedCount++;
         }
 
@@ -86,6 +91,18 @@ public class StopNavigationFlowTests
         public void Route(string href, double lat, double lon, int? pointIndex, bool? reverse = null)
         {
             SetRoute(Data, href, lat, lon, pointIndex, reverse);
+            // Six waypoints; the next one is where the course says.
+            double[][] points = [.. Enumerable.Range(0, 6).Select(i => i == pointIndex ? new[] { lon, lat } : [8.0, 40.0 + i])];
+            Routes.Routes.Clear();
+            Routes.Routes.Add(new SignalkRoute
+            {
+                Id = SignalKUrls.ExtractRouteId(href),
+                Feature = new() { Geometry = new()
+                {
+                    Type = "LineString",
+                    Coordinates = System.Text.Json.JsonSerializer.SerializeToElement(RouteProgress.InTravelOrder(points, reverse == true)),
+                } },
+            });
             Client.RaiseDataChanged();
         }
 
@@ -298,7 +315,7 @@ public class StopNavigationFlowTests
         client.Connect();
         var warnings = new List<string>();
         var api = new FakeCourseApi();
-        using var flow = new StopNavigationFlow(new CourseQueue(api, client), client, warnings.Add, time);
+        using var flow = Plotter.StopOf(api, client, warnings.Add, time);
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
         await flow.RequestStopAsync();
 

@@ -1,3 +1,5 @@
+using OnaPlotter.Tests.Services.Resources;
+using OnaPlotter.Tests.Services.Routes;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
@@ -42,7 +44,7 @@ public class CourseStopDimTests
         var client = new FakeSignalkClient();
         client.Connect();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-        var flow = new StopNavigationFlow(new CourseQueue(new ClearingCourseApi(), client), client, _ => { }, time);
+        var flow = Plotter.StopOf(new ClearingCourseApi(), client, _ => { }, time);
         return (flow, client, time);
     }
 
@@ -104,7 +106,7 @@ public class CourseStopDimTests
         client.Connect();
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
         var api = new GatedCourseApi();
-        var flow = new StopNavigationFlow(new CourseQueue(api, client), client, _ => { }, new FakeTimeProvider());
+        var flow = Plotter.StopOf(api, client, _ => { }, new FakeTimeProvider());
         var (dim, chart) = NewDim(flow);
 
         var request = flow.RequestStopAsync();

@@ -1,3 +1,5 @@
+using OnaPlotter.Tests.Services.Resources;
+using OnaPlotter.Tests.Services.Routes;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,7 +68,7 @@ public sealed class ActiveRoutePinTests
         {
             _ctx.Services.AddSingleton<ISignalkClient>(Client);
             _ctx.Services.AddSingleton<IToastService>(new ToastService());
-            _ctx.Services.AddSingleton(new StopNavigationFlow(new CourseQueue(Course, Client), Client, _ => { }, new FakeTimeProvider()));
+            _ctx.Services.AddSingleton(Plotter.StopOf(Course, Client, _ => { }, new FakeTimeProvider()));
             Cut = _ctx.Render<ActiveRoutePin>();
         }
 
