@@ -34,7 +34,7 @@ public class FollowFuzzTests
     public async Task TheBoatStaysInSight_AndTheChartComesBackOnlyWhenItMay()
     {
         var reached = new SortedDictionary<string, int>();
-        for (int run = 0; run < Runs; run++) await Assert.That(new Fuzz(0x6F01_0000 + run, reached).Run()).IsNull();
+        for (int run = 0; run < Runs; run++) await Assert.That(Fuzz.Run(0x6F01_0000 + run, reached)).IsNull();
         foreach (string path in (string[])["resumed", "held", "ended by another move", "clear of the HUD", "slid out while busy"])
             await Assert.That(reached.GetValueOrDefault(path)).IsGreaterThan(0).Because(path);
     }
@@ -60,7 +60,25 @@ public class FollowFuzzTests
         // The helm did not switch follow off.
         private bool _followWanted = true;
 
-        public Fuzz(int seed, SortedDictionary<string, int> reached)
+        /// <summary>What went wrong with this seed, an exception included, or
+        /// null.</summary>
+        public static string? Run(int seed, SortedDictionary<string, int> reached)
+        {
+            Fuzz? fuzz = null;
+            try
+            {
+                fuzz = new Fuzz(seed, reached);
+                return fuzz.Run();
+            }
+            catch (Exception ex)
+            {
+                return $"seed 0x{seed:X}{fuzz?.Position}: threw {ex}";
+            }
+        }
+
+        private string Position => $", step {_actions.Count}, after: {string.Join("; ", _actions.TakeLast(40))}";
+
+        private Fuzz(int seed, SortedDictionary<string, int> reached)
         {
             _seed = seed;
             _reached = reached;
@@ -86,10 +104,10 @@ public class FollowFuzzTests
 
         private void Check(bool ok, string message)
         {
-            if (!ok) _failure ??= $"seed 0x{_seed:X}, step {_actions.Count}: {message}\nafter: {string.Join("; ", _actions.TakeLast(40))}";
+            if (!ok) _failure ??= $"seed 0x{_seed:X}{Position}: {message}";
         }
 
-        public string? Run()
+        private string? Run()
         {
             for (int step = 0; step < Steps && _failure is null; step++)
             {
