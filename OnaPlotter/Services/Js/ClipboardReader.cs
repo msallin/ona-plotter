@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -30,7 +31,7 @@ public sealed class ClipboardReader(IJSRuntime js, ILogger<ClipboardReader> logg
         if (await ModuleAsync() is { } module) await module.InvokeVoidQuietAsync("focusUnlessMovedOn", input, button);
     }
 
-    private async Task<T?> CallAsync<T>(string function)
+    private async Task<T?> CallAsync<[DynamicallyAccessedMembers(JsAnswer.ResultMembers)] T>(string function)
     {
         try
         {

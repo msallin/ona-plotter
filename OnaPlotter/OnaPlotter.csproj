@@ -18,6 +18,13 @@
     <!-- The [JSImport] / [JSExport] generator (Engine/Interop/GlBridge.cs)
          emits unsafe marshalling stubs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The app's own code stays trimmable and fit for native AOT: a call
+         that needs reflection or IL emit is a warning, and so fails the
+         build. Not IsAotCompatible, which also marks the assembly trimmable
+         (partial trimming then cuts it, and drops the pages only the router
+         finds) and leaves the trim analyzer off under the Blazor SDK. -->
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <!-- Fails the build on an unused using (IDE0005, .editorconfig) and on a
          cref or param that names nothing. The compiler checks both only when
          it writes the documentation file. Not asked for: a comment on every

@@ -40,6 +40,36 @@ public class OnaJsonContextTests
         await Assert.That(delta.Updates[0].Values![0].Path).IsEqualTo("navigation.speedOverGround");
     }
 
+    // These records name no member: they bind only by the context's
+    // case-insensitive matching.
+    [Test]
+    public async Task ScreenProbe_ReadsWhatThePageSends()
+    {
+        var probe = JsonSerializer.Deserialize(
+            """{"width":1920,"height":1080,"coarsePrimaryPointer":true}""", OnaJsonContext.Default.ScreenProbe);
+
+        await Assert.That(probe).IsEqualTo(new OnaPlotter.Services.ScreenProbe(1920, 1080, true));
+    }
+
+    [Test]
+    public async Task NavigatorProbe_ReadsWhatThePageSends()
+    {
+        var probe = JsonSerializer.Deserialize(
+            """{"hardwareConcurrency":4,"userAgent":"armv7l"}""", OnaJsonContext.Default.NavigatorProbe);
+
+        await Assert.That(probe).IsEqualTo(new OnaPlotter.Services.NavigatorProbe(4, "armv7l"));
+    }
+
+    [Test]
+    public async Task OpenFreeMapTileJson_ReadsTheTileAddresses()
+    {
+        var tiles = JsonSerializer.Deserialize(
+            """{"tilejson":"3.0.0","tiles":["https://tiles.example/{z}/{x}/{y}.pbf"]}""",
+            OnaJsonContext.Default.OpenFreeMapTileJson);
+
+        await Assert.That(tiles!.Tiles).IsEquivalentTo(["https://tiles.example/{z}/{x}/{y}.pbf"]);
+    }
+
     [Test]
     public async Task LoginStatus_CaseInsensitive_Matches_Earlier_Reflection_Behaviour()
     {
