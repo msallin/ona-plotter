@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Bunit;
 using OnaPlotter.Tests.Services.Routes;
+using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Components;
@@ -337,6 +338,32 @@ public class MapPageRouteFollowingTests
         await Assert.That(page.Told).Contains(m => m.StartsWith("End route at WP 2: no answer from the server"));
     }
 
+    /// <summary>What a copy is told by is its content: it must be the same
+    /// whatever the helm reads, and stay the app's own when that
+    /// changes.</summary>
+    [Test]
+    public async Task A_Copy_Is_The_Same_In_Every_Unit_And_Stays_One_When_The_Units_Change()
+    {
+        var copies = new List<string>();
+        foreach (var choice in new[] { UnitChoice.NauticalMetric, UnitChoice.ImperialUs })
+        {
+            await using var page = await OpenAsync(followed: "r1", index: 1);
+            await page.Cut.InvokeAsync(() => page.Units.Set(choice.Units()!));
+            ShareRoutes(page);
+            await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+            await MenuAt(page, 47.1);
+            await page.ClickAsync("End route here (WP 2)");
+            string id = _course.ActiveId!;
+            copies.Add(_course.Routes[id].ToJsonString());
+
+            await page.Cut.InvokeAsync(() => page.Units.Set(UnitSystem.Metric));
+            await Assert.That(page.Cut.Instance.IsTemporaryRoute(id)).IsTrue();
+            await Assert.That(_course.Routes[id].ToJsonString()).IsEqualTo(copies[^1]);
+        }
+
+        await Assert.That(copies[1]).IsEqualTo(copies[0]);
+    }
+
     // --- The list of a route's points ---
 
     /// <summary>What the list shows of each point: its number, label and mark,
@@ -396,6 +423,41 @@ public class MapPageRouteFollowingTests
         await page.Until(() => Rows(page)[0][^1] == Eta(900) && Rows(page)[1][^1] == Eta(4900));
         await page.Until(() => page.Cut.Find(".route-total-row").TextContent.Contains("ETA " + Eta(4900)));
         await Assert.That(page.Cut.FindAll(".route-info-item-leg-time").Last().TextContent).Contains(Eta(900));
+    }
+
+    /// <summary>The units change while the list is open, without a new
+    /// fix.</summary>
+    [Test]
+    public async Task In_Every_Unit_The_List_And_The_Route_Card_Tell_The_Same()
+    {
+        await using var page = await ListActiveAsync();
+        await page.ReceiveAsync("vessels.self",
+            ("navigation.course.calcValues.distance", "8010"),
+            ("navigation.course.calcValues.timeToGo", "900"),
+            ("navigation.course.calcValues.route.distance", "19130"),
+            ("navigation.course.calcValues.route.timeToGo", "4900"));
+        await page.Until(() => Rows(page)[0].Contains("4.33"));
+        string[] Times() => [.. Rows(page).SelectMany(r => r[^2..])];
+        string[] times = Times();
+
+        foreach (var (choice, next, last) in new[]
+        {
+            (UnitChoice.Metric, "8.01", "19.1"), (UnitChoice.ImperialUs, "4.98", "11.9"), (UnitChoice.NauticalImperialUk, "4.33", "10.3"),
+        })
+        {
+            var units = choice.Units()!;
+            await page.Cut.InvokeAsync(() => page.Units.Set(units));
+
+            await page.Until(() => Rows(page)[0].Contains(next));
+            string[][] rows = Rows(page);
+            await Assert.That(rows[1]).Contains(last);
+            await Assert.That(Times()).IsEquivalentTo(times, CollectionOrdering.Matching);
+            await Assert.That(page.Cut.Find(".route-points-head").TextContent).Contains("Dist " + units.Distance.Symbol);
+            await Assert.That(page.Cut.Find(".route-point-next").GetAttribute("aria-label"))
+                .IsEqualTo($"WP 2, next, {next} {units.Distance.Name}, in {rows[0][^2]}, ETA {rows[0][^1]}");
+            await page.Until(() => page.Cut.FindAll(".route-info-item .route-value")[0].TextContent == next + units.Distance.Symbol);
+            await Assert.That(page.Cut.FindAll(".route-info-item-leg-time").Last().TextContent).Contains(rows[0][^1]);
+        }
     }
 
     [Test]

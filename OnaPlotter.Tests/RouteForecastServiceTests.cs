@@ -49,7 +49,7 @@ public class RouteForecastServiceTests
         public Task Tick() => Service.TickAsync(CancellationToken.None);
     }
 
-    private static Rig Create(double? speedMs = 3.0)
+    private static Rig Create(double? speedMs = 3.0, FakeUnitPreferences? units = null)
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         time.SetLocalTimeZone(TimeZoneInfo.Utc);
@@ -63,7 +63,7 @@ public class RouteForecastServiceTests
         var client = new FakeSignalkClient();
         client.Data.ApplyPosition(53.95, 11.0);
         var source = new PointForecastSource(weather, new PointForecastCache(time), time);
-        var service = new RouteForecastService(routes, source, client, () => speedMs, time,
+        var service = new RouteForecastService(routes, source, client, units ?? new FakeUnitPreferences(), () => speedMs, time,
             NullLogger<RouteForecastService>.Instance);
         var rig = new Rig(service, routes, weather, client, time);
         service.Changed += () => rig.Raised++;
@@ -337,5 +337,26 @@ public class RouteForecastServiceTests
         await Assert.That(RouteForecastService.CountFor([At(40.2)], now)).IsEqualTo(43);
         await Assert.That(RouteForecastService.CountFor([At(100)], now)).IsEqualTo(72);
         await Assert.That(RouteForecastService.CountFor([new RouteWaypointEta(0, 0, 0, null)], now)).IsEqualTo(36);
+    }
+
+    [Test]
+    public async Task AnotherUnit_WritesTheLabelsAgain_WithoutAskingForAForecast()
+    {
+        var units = new FakeUnitPreferences();
+        var rig = Create(units: units);
+        units.Set(UnitSystem.Metric);
+        await Assert.That(rig.Raised).IsEqualTo(0).Because("there is no route yet");
+        units.Set(UnitSystem.NauticalMetric);
+        Activate(rig.Client, 1);
+        await rig.Tick();
+        await Assert.That(rig.Service.Legs[0].ShortLabel).IsEqualTo("14 kn");
+        int asked = rig.Weather.ForecastCalls.Count;
+
+        units.Set(UnitSystem.ImperialUs);
+
+        await Assert.That(rig.Service.Legs.All(l => l.ShortLabel == "16 mph")).IsTrue();
+        await Assert.That(rig.Service.Legs[0].Label).Contains("16\u00A0mph");
+        await Assert.That(rig.Raised).IsEqualTo(2);
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(asked);
     }
 }

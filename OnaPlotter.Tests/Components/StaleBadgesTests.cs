@@ -226,7 +226,7 @@ public class StaleBadgesTests
         ctx.Services.AddSingleton<TimeProvider>(clock);
         ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.WeatherForecastStore());
         ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
-            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), source, new FakeSignalkClient(), () => null, clock,
+            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), source, new FakeSignalkClient(), new FakeUnitPreferences(), () => null, clock,
             NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
     }
 }

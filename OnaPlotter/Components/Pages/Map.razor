@@ -455,10 +455,10 @@
                           @bind="newRegionDescription" @bind:event="oninput"></textarea>
                 <div class="hud-label" style="margin-top:10px;">Radius</div>
                 <div class="region-radius-chips">
-                    @foreach (var (m, label) in RegionRadiusPresets)
+                    @foreach (double m in RegionRadiusPresets)
                     {
                         <button class="map-btn @(newRegionRadiusMeters == m ? "active" : "")"
-                                @onclick="() => PickRegionRadius(m)" type="button">@label</button>
+                                @onclick="() => PickRegionRadius(m)" type="button">@RegionRadiusLabel(m)</button>
                     }
                 </div>
                 @* Hazard toggle. Lives in the dialog rather than in

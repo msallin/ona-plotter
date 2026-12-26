@@ -94,7 +94,7 @@ public class StartupWiringTests
             weatherApi, new OnaPlotter.Services.Weather.PointForecastCache(TimeProvider.System), TimeProvider.System);
         services.AddSingleton(forecasts);
         services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
-            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), forecasts, new FakeSignalkClient(), () => null,
+            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), forecasts, new FakeSignalkClient(), new FakeUnitPreferences(), () => null,
             TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();

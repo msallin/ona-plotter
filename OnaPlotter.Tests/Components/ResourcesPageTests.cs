@@ -114,6 +114,29 @@ public class ResourcesPageTests
     }
 
     [Test]
+    public async Task TheRoutesLengths_TheTemporaryOnesToo_AreInTheHelmsDistances()
+    {
+        var server = new FakeResourceServer("routes");
+        foreach (var id in new[] { "saved", "copy" })
+        {
+            var route = JsonNode.Parse("""
+                {"name":"R","distance":18520,"feature":{"type":"Feature","properties":{},
+                 "geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]} } }
+                """)!.AsObject();
+            if (id == "copy") TemporaryRoute.Set(route, "Day sail", "r1");
+            server.Server[id] = route;
+        }
+        var routes = new RouteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", routes);
+        f.ShowIn(OnaPlotter.Utilities.UnitSystem.ImperialUs);
+
+        var cut = await f.RenderAsync();
+
+        var lengths = cut.FindAll("td").Select(d => d.TextContent).Where(t => t.EndsWith(" mi") || t.EndsWith(" nm"));
+        await Assert.That(lengths).IsEquivalentTo(["11.51 mi", "11.51 mi"]);
+    }
+
+    [Test]
     public async Task TheFilter_ShowsTheMatchingRows()
     {
         var waypoints = new FakeWaypointApi();
@@ -400,6 +423,8 @@ public class ResourcesPageTests
             _ctx.Services.AddSingleton<IConfirmationService>(Confirmations);
             Confirmations.AutoPromptValue = promptAnswer;
         }
+
+        public void ShowIn(OnaPlotter.Utilities.UnitSystem units) => _ctx.ShowIn(units);
 
         public async Task<IRenderedComponent<Resources>> RenderAsync()
         {

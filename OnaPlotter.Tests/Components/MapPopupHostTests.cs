@@ -44,7 +44,7 @@ public class MapPopupHostTests
     {
         public Rig(UnitSystem? units = null)
         {
-            Ctx.ShowIn(units ?? UnitSystem.NauticalMetric);
+            Units = Ctx.ShowIn(units ?? UnitSystem.NauticalMetric);
             Ctx.Services.AddSingleton<TimeProvider>(Time);
             Ctx.Services.AddSingleton<ILogger<MapPopupHost>>(Log);
             Cut = Ctx.Render<MapPopupHost>(p => p.Add(x => x.Callbacks, Page));
@@ -52,6 +52,7 @@ public class MapPopupHostTests
         }
 
         public BunitContext Ctx { get; } = new();
+        public FakeUnitPreferences Units { get; }
         public FakeTimeProvider Time { get; } = new(Now);
         public FakeMapPageCallbacks Page { get; } = new();
         public RecordingLogger<MapPopupHost> Log { get; } = new();
@@ -706,6 +707,22 @@ public class MapPopupHostTests
     // --- The helm's units ------------------------------------------------------------------------
 
     [Test]
+    public async Task Another_Unit_Changes_What_An_Open_Route_Popup_Says_Not_What_It_Does()
+    {
+        using var rig = new Rig();
+        rig.Page.Nearest = 2;
+        rig.Page.TemporaryRoutes.Add("r1");
+        rig.Show(new RoutePopup("r1", "A", 5, 10, false));
+        rig.Page.Nearest = 3;
+        rig.Page.TemporaryRoutes.Clear();
+
+        rig.Units.Set(UnitSystem.Metric);
+
+        await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("5 WP · 18.5 km · temporary");
+        await Assert.That(rig.Cut.FindAll(".route-activate-btn")[1].TextContent.Trim()).IsEqualTo("From WP 3");
+    }
+
+    [Test]
     public async Task In_Feet_And_Miles_The_Popups_Are_Too()
     {
         using var rig = new Rig(UnitSystem.ImperialUs);
@@ -723,5 +740,12 @@ public class MapPopupHostTests
         var region = rig.Show(new RegionPopup("g1", "Shoal", null, true, 24_000, 47.4, 8.55, 250.4, 47.4, 8.55, 32, null), 9);
         await Assert.That(region.TextContent).Contains("Area: 5.9 ac");
         await Assert.That(region.TextContent).Contains(", r 822 ft");
+
+        var route = rig.Show(new RoutePopup("abc", "Bermuda", 5, 10, false), 10);
+        await Assert.That(route.TextContent).Contains("5 WP · 11.5 mi");
+
+        rig.Page.Progress[2] = new(12.4 * 1852, 3600);
+        var waypoint = rig.Show(new RouteWaypointTooltip("r1", 2, "3 · Pier", null), 11);
+        await Assert.That(waypoint.TextContent.Trim()).StartsWith("3 · Pier · 14.3 mi · ETA");
     }
 }

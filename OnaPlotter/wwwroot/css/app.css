@@ -6554,6 +6554,7 @@ button.hud-card-progress {
     color: var(--panel-text-muted);
     flex-shrink: 0;
 }
+.route-points-unit { text-transform: none; }
 .route-point-name {
     display: flex;
     align-items: center;

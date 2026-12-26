@@ -7,7 +7,7 @@
 
 <div class="route-popup-body">
     <div class="route-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? "Route " + PopupText.Prefix(Popup.Id, 6) : Popup.Name)</div>
-    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @PopupText.Fixed(Popup.TotalNm, 1) nm@(Popup.Active ? " · active" : "")@(_isTemporary ? " · temporary" : "")</div>
+    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @Units.Distance.Text(Unit.NauticalMiles.ToSi(Popup.TotalNm), 1) @Units.Distance.Symbol@(Popup.Active ? " · active" : "")@(_isTemporary ? " · temporary" : "")</div>
     <div class="route-popup-actions">
         @if (Popup.Active)
         {
@@ -34,6 +34,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private const string WhatDelete = "route delete";
 
     [Parameter, EditorRequired] public RoutePopup Popup { get; set; } = null!;
@@ -44,9 +46,13 @@
     // is started or deleted, also when the boat sails on meanwhile.
     private PressedSavedWaypoint? _nearest;
     private bool _isTemporary;
+    private RoutePopup? _taken;
 
     protected override void OnParametersSet()
     {
+        // Another unit is no other route.
+        if (ReferenceEquals(Popup, _taken)) return;
+        _taken = Popup;
         _nearest = Popup.Active ? null : Host.Callbacks.NearestRouteWaypoint(Popup.Id);
         _isTemporary = Host.Callbacks.IsTemporaryRoute(Popup.Id);
     }

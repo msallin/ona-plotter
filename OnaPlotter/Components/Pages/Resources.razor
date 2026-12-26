@@ -161,7 +161,7 @@
                     <tr>
                         <td>@NameOrId(r.Name, r.Id)</td>
                         <td>@CountRouteWaypoints(r)</td>
-                        <td>@(r.Distance is double d ? $"{d / Format.MetersPerNm:F2} nm" : "-")</td>
+                        <td>@(r.Distance is double d ? $"{Units.Distance.Text(d, 2)} {Units.Distance.Symbol}" : "-")</td>
                         <td class="text-end">
                             <div class="resource-actions" role="group" aria-label="Route actions">
                                 <button class="btn btn-sm btn-outline-secondary"
@@ -287,6 +287,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     // Tab labels live in a small list so the header + active-class
     // wiring stays declarative. Count lambdas read the already-loaded
     // collections; they're recomputed on every render but these are

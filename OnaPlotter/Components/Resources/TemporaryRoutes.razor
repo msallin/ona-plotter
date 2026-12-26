@@ -17,7 +17,7 @@
             {
                 <tr @key="route.Id">
                     <td>@(string.IsNullOrEmpty(route.Name) ? route.Id : route.Name)</td>
-                    <td>@(route.Distance is { } meters ? $"{meters / Format.MetersPerNm:F2} nm" : "-")</td>
+                    <td>@(route.Distance is { } meters ? $"{Units.Distance.Text(meters, 2)} {Units.Distance.Symbol}" : "-")</td>
                     <td class="text-end">
                         <div class="resource-actions" role="group" aria-label="Temporary route actions">
                             <button class="btn btn-sm btn-outline-secondary" @onclick="() => OnKeep.InvokeAsync(route)">Keep</button>
@@ -31,6 +31,8 @@
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private static readonly string[] Columns = ["Name", "Distance"];
 
     [Parameter, EditorRequired] public IReadOnlyList<SignalkRoute> Routes { get; set; } = [];

@@ -18,7 +18,7 @@
                 <div class="chart-name">@(route.Name ?? ShortId(route.Id))@(route.IsTemporary ? " (temporary)" : "")</div>
                 @if (route.Distance is not null)
                 {
-                    <div class="chart-desc">@((route.Distance.Value / Format.MetersPerNm).ToString("F1")) nm</div>
+                    <div class="chart-desc">@Units.Distance.Text(route.Distance, 1) @Units.Distance.Symbol</div>
                 }
             </div>
         </label>
@@ -40,6 +40,8 @@
 </CrudSection>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public IReadOnlyList<SignalkRoute> Routes { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlySet<string> Enabled { get; set; } = new HashSet<string>();
     [Parameter] public EventCallback<(SignalkRoute route, bool enabled)> OnToggle { get; set; }

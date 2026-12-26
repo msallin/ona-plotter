@@ -20,5 +20,11 @@ public partial class Map
         _writtenIn = Units;
         _displaySettings?.PushChanged();
         if (_regionEdit is not null) polygonEditStats = RegionStats(polygonEditCoords);
+        if (_routeEdit is not null) routeEditStats = RouteStats(routeEditCoords);
     }
+
+    // The presets are round in metres and miles: "250 m", "1 nm"; "820 ft".
+    private string RegionRadiusLabel(double meters) => UnitSystem.IsNear(meters)
+        ? $"{Units.Length.Text(meters, 0)} {Units.Length.Symbol}"
+        : $"{Units.Distance.Brief(meters)} {Units.Distance.Symbol}";
 }

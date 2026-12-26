@@ -138,25 +138,24 @@ public static class RouteForecast
     /// </code>
     /// </summary>
     public static string LabelFor(DateTime? etaUtc, WeatherPoint? point, bool beyondForecast,
-        DateTime nowUtc, TimeZoneInfo zone)
+        DateTime nowUtc, TimeZoneInfo zone, UnitSystem units)
     {
         string when = etaUtc is DateTime eta ? WeatherFormat.Clock(eta, nowUtc, zone) : "ETA --";
         if (beyondForecast) return $"{when} · beyond forecast";
         if (point is null) return $"{when} · no forecast";
-        string text = $"{when} · {WeatherFormat.WindSummary(point, UnitSystem.NauticalMetric)}";
-        string waves = point.WaveHeightM is double h && double.IsFinite(h)
-            ? h.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m"
-            : "";
+        string text = $"{when} · {WeatherFormat.WindSummary(point, units)}";
+        string waves = point.WaveHeightM is double h && double.IsFinite(h) ? WeatherFormat.WaveHeight(h, units) : "";
         return waves.Length > 0 ? $"{text} · {waves}" : text;
     }
 
     /// <summary>Wind only, for a label that stays on screen:
     /// "14 kn g20"; null without a forecast.</summary>
-    public static string? ShortLabelFor(WeatherPoint? point)
+    public static string? ShortLabelFor(WeatherPoint? point, UnitSystem units)
     {
         if (point is null) return null;
-        string gust = WeatherFormat.Gust(point.GustMs, point.WindSpeedMs, UnitSystem.NauticalMetric);
-        return gust.Length > 0 ? $"{WeatherFormat.Wind(point.WindSpeedMs, UnitSystem.NauticalMetric)} kn {gust}" : $"{WeatherFormat.Wind(point.WindSpeedMs, UnitSystem.NauticalMetric)} kn";
+        string gust = WeatherFormat.Gust(point.GustMs, point.WindSpeedMs, units);
+        string wind = $"{WeatherFormat.Wind(point.WindSpeedMs, units)} {units.Speed.Symbol}";
+        return gust.Length > 0 ? $"{wind} {gust}" : wind;
     }
 
     /// <summary>Joins a plan with the forecasts fetched for its waypoints
@@ -165,7 +164,7 @@ public static class RouteForecast
     public static IReadOnlyList<RouteLegForecast> Combine(
         IReadOnlyList<RouteWaypointEta> plan,
         Func<RouteWaypointEta, IReadOnlyList<WeatherPoint>?> forecastFor,
-        DateTime nowUtc, TimeZoneInfo zone)
+        DateTime nowUtc, TimeZoneInfo zone, UnitSystem units)
     {
         var legs = new List<RouteLegForecast>(plan.Count);
         foreach (var wp in plan)
@@ -180,11 +179,21 @@ public static class RouteForecast
             }
             legs.Add(new RouteLegForecast(wp.Index, wp.Latitude, wp.Longitude, wp.EtaUtc, point,
                 BeyondForecast: beyond,
-                Label: LabelFor(wp.EtaUtc, point, beyond, nowUtc, zone),
-                ShortLabel: ShortLabelFor(point)));
+                Label: LabelFor(wp.EtaUtc, point, beyond, nowUtc, zone, units),
+                ShortLabel: ShortLabelFor(point, units)));
         }
         return legs;
     }
+
+    /// <summary>The legs with their labels written again, for another
+    /// unit.</summary>
+    public static IReadOnlyList<RouteLegForecast> Relabel(IReadOnlyList<RouteLegForecast> legs,
+        DateTime nowUtc, TimeZoneInfo zone, UnitSystem units) =>
+        [.. legs.Select(leg => leg with
+        {
+            Label = LabelFor(leg.EtaUtc, leg.Point, leg.BeyondForecast, nowUtc, zone, units),
+            ShortLabel = ShortLabelFor(leg.Point, units),
+        })];
 
     /// <summary>
     /// The HUD route card's one-liner for the next waypoint, e.g.

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -143,5 +144,18 @@ public class RoutesSectionTests
 
         cut.FindAll(".route-action-btn")[3].Click();
         await Assert.That(fired).IsFalse();
+    }
+
+    [Test]
+    public async Task ARoutesLength_IsInTheHelmsDistances()
+    {
+        var (ctx, _) = Context();
+        using var _ctx = ctx;
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
+        var cut = ctx.Render<RoutesSection>(p => p.Add(x => x.Routes, new[] { Route("r1", "Home", 18_520) }));
+        cut.Find(".section-toggle").Click();
+        await Assert.That(cut.Find(".chart-desc").TextContent).IsEqualTo("10.0 nm");
+        units.Set(UnitSystem.Metric);
+        await Assert.That(cut.Find(".chart-desc").TextContent).IsEqualTo("18.5 km");
     }
 }
