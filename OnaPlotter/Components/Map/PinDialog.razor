@@ -1,29 +1,36 @@
 @* The dialog for a new waypoint or note, and for an edit of one: the name, an
    optional description, and a waypoint's position, typed or pasted in any
-   notation. The line under the position says how it was understood. *@
+   notation. The line under the position says how it was understood. What
+   another plotter shared (SharedPin) can be pasted as a whole into the name,
+   either position field or through Paste. *@
+@using OnaPlotter.Models
+@implements IDisposable
 @inject ClipboardReader Clipboard
 @inject IToastService Toasts
+@inject TimeProvider Time
 
 <div class="waypoint-dialog note-dialog">
     <div class="hud-label" style="margin-bottom:8px;">@Header</div>
     <input type="text" class="route-name-input" aria-label="@(Draft.IsWaypoint ? "Waypoint name" : "Note title")"
-           placeholder="@(Draft.IsWaypoint ? "Name" : "Title")" @bind="Draft.Name" @bind:event="oninput" />
+           placeholder="@(Draft.IsWaypoint ? "Name" : "Title")" @onpaste="OnPaste"
+           @bind:get="Draft.Name" @bind:set="(string? text) => OnName(text)" @bind:event="oninput" />
     @if (Draft.Position is { } entry)
     {
         <div class="position-entry" role="group" aria-label="Position">
             <div class="position-entry-tools">
-                <div class="btn-group" role="group" aria-label="Position format">
+                <div class="position-format" role="group" aria-label="Position format">
                     @foreach (var format in CoordinateFormats.All)
                     {
-                        <button type="button" class="map-btn @(entry.Format == format ? "active" : "")"
+                        <button type="button" class="position-format-option @(entry.Format == format ? "active" : "")"
                                 aria-pressed="@(entry.Format == format ? "true" : "false")"
                                 @onclick="() => entry.SetFormat(format)">@format.Label()</button>
                     }
                 </div>
                 @if (_canPaste)
                 {
-                    <button type="button" class="map-btn position-paste" title="Paste a whole position"
-                            @onclick="() => PasteAsync(entry)">Paste</button>
+                    <button type="button" class="map-btn position-paste" title="Paste a position or a shared waypoint"
+                            @ref="_pasteButton"
+                            @onclick="() => PasteAsync(entry)">@((MarkupString)Icons.Paste)<span>Paste</span></button>
                 }
             </div>
             @* The text keyboard: the number pads of phones have no N, S, E, W,
@@ -40,9 +47,16 @@
                 </label>
             }
             @* What is said aloud leaves out the part that changes as the boat moves. *@
-            <div class="position-reading @(entry.Reason is null ? "" : "position-refused")">
-                <span id="position-reading" role="status">@(entry.ReadAsHalf switch { CoordinateAxis.Latitude => "Read as latitude: ", CoordinateAxis.Longitude => "Read as longitude: ", _ => "" })@(entry.Value is { } at ? CoordinateText.Position(at.Lat, at.Lon, entry.Format) : entry.Reason)</span>
-                @if (entry.Value is { } place)
+            <div class="position-reading @(_isAsking || entry.Reason is null ? "" : "position-refused")">
+                <span id="position-reading" role="status">@if (_isAsking)
+                    {
+                        @("If your browser shows a small Paste button, press it.")
+                    }
+                    else
+                    {
+                        @(entry.ReadAsHalf switch { CoordinateAxis.Latitude => "Read as latitude: ", CoordinateAxis.Longitude => "Read as longitude: ", _ => "" })@(entry.Value is { } at ? CoordinateText.Position(at.Lat, at.Lon, entry.Format) : entry.Reason)
+                    }</span>
+                @if (!_isAsking && entry.Value is { } place)
                 {
                     <OffsetFromBoat Latitude="place.Lat" Longitude="place.Lon" />
                 }
@@ -89,6 +103,17 @@
     // anything else.
     private bool _isPasting;
 
+    // Some browsers hold the clipboard until the helm confirms in a popup of
+    // their own, which is easy to take for a glitch: a read that takes this
+    // long gets a hint. One answered at once would only make it flash.
+    private static readonly TimeSpan s_hintAfter = TimeSpan.FromMilliseconds(300);
+
+    private ElementReference _pasteButton;
+
+    // The clipboard was asked for and no answer is there; and it takes long.
+    private bool _isReading, _isAsking;
+    private bool _isDisposed;
+
     private string Header => (Draft.IsWaypoint, Draft.IsEdit) switch
     {
         (true, false) => "Create Waypoint",
@@ -114,8 +139,34 @@
         _isPasting = false;
     }
 
+    private void OnName(string? text)
+    {
+        if (!_isPasting || !Draft.IsWaypoint || text is null || !SharedPin.HoldsFeature(text)) Draft.Name = text ?? "";
+        else if (TakeShared(text) && Draft.IsEdit)
+        {
+            // The fields that moved it are not the one pasted into.
+            Toasts.Info("Position taken from the shared text: Save moves the waypoint there");
+        }
+    }
+
+    private bool TakeShared(string text)
+    {
+        if (!SharedPin.TryRead(text, out var shared))
+        {
+            Toasts.Warning("This is not a shared waypoint or note with a position");
+            return false;
+        }
+        Draft.Take(shared);
+        return true;
+    }
+
     private void OnInput(PositionEntry entry, CoordinateAxis axis, string? text)
     {
+        if (_isPasting && text is not null && SharedPin.IsMeant(text))
+        {
+            TakeShared(text);
+            return;
+        }
         entry.Enter(axis, text, _isPasting);
         // What is typed is written out when the helm leaves the field, not
         // under the fingers.
@@ -124,11 +175,33 @@
 
     private async Task PasteAsync(PositionEntry entry)
     {
-        int asked = entry.Version;
-        string? text = await Clipboard.ReadAsync();
-        // The helm typed while the browser asked for permission.
-        if (entry.Version != asked) return;
-        if (text is null) Toasts.Warning("The browser did not allow reading the clipboard");
+        if (_isReading) return;
+        _isReading = true;
+        var asked = (Draft.Name, Draft.Description, entry.Version);
+        // Asked within the press: a browser refuses a later request.
+        var read = Clipboard.ReadAsync();
+        if (await Task.WhenAny(read, Task.Delay(s_hintAfter, Time)) != read && !_isDisposed)
+        {
+            _isAsking = true;
+            StateHasChanged();
+        }
+        string? text = await read;
+        _isReading = _isAsking = false;
+        // The dialog was closed or saved, or the helm typed, while the browser
+        // asked for permission.
+        if (_isDisposed || Saving || asked != (Draft.Name, Draft.Description, entry.Version)) return;
+        if (text is null) await OfferOwnPasteAsync();
+        else if (SharedPin.IsMeant(text)) TakeShared(text);
         else if (!entry.Paste(text)) Toasts.Info("There is no text on the clipboard");
     }
+
+    // Not refused for good: the popup was passed by, or the browser wants its
+    // own paste, which a focused field takes.
+    private Task OfferOwnPasteAsync()
+    {
+        Toasts.Show("Nothing pasted. Use your browser's own Paste in Latitude.", ToastLevel.Info, durationSec: 8);
+        return Clipboard.FocusUnlessMovedOnAsync(_fields[(int)CoordinateAxis.Latitude], _pasteButton);
+    }
+
+    public void Dispose() => _isDisposed = true;
 }

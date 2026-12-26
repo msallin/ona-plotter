@@ -16,10 +16,10 @@
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject Microsoft.JSInterop.IJSRuntime JS
+@inject ShareService ShareService
 @inject OnaPlotter.Services.Routes.RouteRequests RouteRequests
 @inject OnaPlotter.Services.IAppSettings Settings
 @inject ILogger<Resources> Logger
-@using OnaPlotter.Services.Json
 @implements IAsyncDisposable
 
 <PageTitle>Resources</PageTitle>
@@ -820,11 +820,8 @@
         await DownloadAsync(content, NameOrId(w.Name, w.Id), format);
     }
 
-    /// <summary>Resources-page Share for waypoints. Mirror of
-    /// <see cref="ShareNote"/>: GeoJSON Feature with name +
-    /// createdAt properties, routed through fileTransfer.shareOrCopy
-    /// (system share sheet on iPad / Android, clipboard on desktop).
-    /// </summary>
+    /// <summary>Resources-page Share for waypoints: the text another plotter
+    /// can paste (<see cref="SharedPin"/>), as the popup's Share.</summary>
     private async Task ShareWaypoint(SignalkWaypoint w)
     {
         if (w.Latitude is not double lat || w.Longitude is not double lon)
@@ -832,30 +829,7 @@
             Toasts.Error("Nothing to share - this waypoint has no position.");
             return;
         }
-        var feature = new GeoJsonShareWaypointFeature(
-            "Feature",
-            new GeoJsonPointGeometry("Point", [lon, lat]),
-            new GeoJsonShareWaypointProperties(
-                Name: w.Name,
-                CreatedAt: w.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture)));
-        string json = System.Text.Json.JsonSerializer.Serialize(
-            feature, OnaGeoJsonContext.Default.GeoJsonShareWaypointFeature);
-
-        try
-        {
-            var fileTransfer = await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
-            string title = NameOrId(w.Name, w.Id);
-            string outcome = await fileTransfer.InvokeAsync<string>("shareOrCopy", title, json);
-            switch (outcome)
-            {
-                case "shared":      Toasts.Success("Shared"); break;
-                case "copied":      Toasts.Success("Copied to clipboard"); break;
-                case "cancelled":   /* helm tapped cancel */ break;
-                default:            Toasts.Error("Couldn't share or copy."); break;
-            }
-        }
-        catch (Microsoft.JSInterop.JSDisconnectedException) { }
-        catch (Microsoft.JSInterop.JSException ex) { Toasts.LogException(ex, "Share"); }
+        await ShareService.ShareTextAsync(NameOrId(w.Name, w.Id), SharedPin.Text(w, lat, lon));
     }
 
     private async Task ExportNote(SignalkNote n)
@@ -893,45 +867,17 @@
             success: $"Renamed to '{trimmed}'");
     }
 
-    /// <summary>Resources-page Share for notes. Builds a GeoJSON
-    /// Feature (point + title / description / createdAt properties)
-    /// and routes through the file-transfer helper's shareOrCopy -
-    /// system share sheet on iPad / Android, clipboard fallback on
-    /// desktop. Mirror of the popup-side <c>NoteShare</c>
-    /// on Map.razor.cs so the helm gets the same affordance from
-    /// either surface.</summary>
+    /// <summary>Resources-page Share for notes, as
+    /// <see cref="ShareWaypoint"/>.</summary>
     private async Task ShareNote(SignalkNote n)
     {
-        if (n.Position is null)
+        if (n.Position is not { } at)
         {
             Toasts.Error("Nothing to share - this note has no position.");
             return;
         }
-        var feature = new GeoJsonShareNoteFeature(
-            "Feature",
-            new GeoJsonPointGeometry("Point", [n.Position.Longitude, n.Position.Latitude]),
-            new GeoJsonShareNoteProperties(
-                Title: n.Title,
-                Description: n.Description,
-                CreatedAt: n.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture)));
-        string json = System.Text.Json.JsonSerializer.Serialize(
-            feature, OnaGeoJsonContext.Default.GeoJsonShareNoteFeature);
-
-        try
-        {
-            var fileTransfer = await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
-            string title = NameOrId(n.Title, n.Id);
-            string outcome = await fileTransfer.InvokeAsync<string>("shareOrCopy", title, json);
-            switch (outcome)
-            {
-                case "shared":      Toasts.Success("Shared"); break;
-                case "copied":      Toasts.Success("Copied to clipboard"); break;
-                case "cancelled":   /* helm tapped cancel */ break;
-                default:            Toasts.Error("Couldn't share or copy."); break;
-            }
-        }
-        catch (Microsoft.JSInterop.JSDisconnectedException) { }
-        catch (Microsoft.JSInterop.JSException ex) { Toasts.LogException(ex, "Share"); }
+        await ShareService.ShareTextAsync(NameOrId(n.Title, n.Id),
+            SharedPin.Text(n, at.Latitude, at.Longitude));
     }
 
     /// <summary>Regions always export as GeoJSON (GPX 1.1 has no

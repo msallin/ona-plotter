@@ -167,7 +167,7 @@ public class OnaJsonContextTests
         var feature = new GeoJsonShareWaypointFeature(
             "Feature",
             new GeoJsonPointGeometry("Point", [8.5, 47.4]),
-            new GeoJsonShareWaypointProperties(Name: null, CreatedAt: null));
+            new GeoJsonShareWaypointProperties(Name: null, Description: null, CreatedAt: null));
         var json = JsonSerializer.Serialize(
             feature,
             OnaPlotter.Services.Json.OnaGeoJsonContext.Default.GeoJsonShareWaypointFeature);
@@ -180,7 +180,7 @@ public class OnaJsonContextTests
         // Sanity check: a non-null Name renders.
         var named = feature with
         {
-            Properties = new GeoJsonShareWaypointProperties(Name: "Buoy", CreatedAt: null),
+            Properties = new GeoJsonShareWaypointProperties(Name: "Buoy", Description: null, CreatedAt: null),
         };
         var json2 = JsonSerializer.Serialize(
             named,

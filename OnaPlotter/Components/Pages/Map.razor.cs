@@ -1,7 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Json;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Services.Routes;
@@ -81,27 +80,17 @@ public partial class Map
         return Task.CompletedTask;
     }
 
-    /// <summary>Popup-side Share: build a GeoJSON Feature for the
-    /// waypoint (point + name / createdAt properties) and hand it to
-    /// <see cref="ShareService"/> which owns the file-transfer +
-    /// toast surface shared with the Note and MOB share paths.</summary>
+    /// <summary>Popup-side Share: the waypoint as the text another plotter
+    /// can paste (<see cref="SharedPin"/>).</summary>
     public async Task WaypointShare(string id)
     {
         var wp = _waypoints.Find(id);
-        if (wp?.Latitude is null || wp.Longitude is null)
+        if (wp?.Latitude is not { } lat || wp.Longitude is not { } lon)
         {
             Toasts.Warning("Waypoint not found"); return;
         }
-        var feature = new GeoJsonShareWaypointFeature(
-            "Feature",
-            new GeoJsonPointGeometry("Point", [wp.Longitude.Value, wp.Latitude.Value]),
-            new GeoJsonShareWaypointProperties(
-                Name: wp.Name,
-                CreatedAt: wp.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture)));
-        string json = System.Text.Json.JsonSerializer.Serialize(
-            feature, OnaGeoJsonContext.Default.GeoJsonShareWaypointFeature);
         string title = string.IsNullOrWhiteSpace(wp.Name) ? "Waypoint" : wp.Name!;
-        await ShareService.ShareTextAsync(title, json);
+        await ShareService.ShareTextAsync(title, SharedPin.Text(wp, lat, lon));
     }
 
     // ---- Note (delete, go, edit, share, focus, show/hide) ------------
@@ -142,31 +131,14 @@ public partial class Map
         return Task.CompletedTask;
     }
 
-    /// <summary>Run by the popup's Share button: build a
-    /// GeoJSON Feature for the note (point geometry + title /
-    /// description / createdAt properties) and hand it to
-    /// <see cref="ShareService"/>. The helm gets the system share
-    /// sheet on iPad / Android Chrome; on the desktop the JSON
-    /// copies to clipboard with a toast.</summary>
+    /// <summary>Run by the popup's Share button, as
+    /// <see cref="WaypointShare"/>.</summary>
     public async Task NoteShare(string id)
     {
         var note = _notes.Find(id);
-        if (note?.Position is null) { Toasts.Warning("Note not found"); return; }
-
-        // Inline GeoJSON build: notes are a small one-off shape, no
-        // benefit to reusing ResourceExporter (which targets routes /
-        // tracks). Coordinates per GeoJSON spec are [lon, lat].
-        var feature = new GeoJsonShareNoteFeature(
-            "Feature",
-            new GeoJsonPointGeometry("Point", [note.Position.Longitude, note.Position.Latitude]),
-            new GeoJsonShareNoteProperties(
-                Title: note.Title,
-                Description: note.Description,
-                CreatedAt: note.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture)));
-        string json = System.Text.Json.JsonSerializer.Serialize(
-            feature, OnaGeoJsonContext.Default.GeoJsonShareNoteFeature);
+        if (note?.Position is not { } at) { Toasts.Warning("Note not found"); return; }
         string title = string.IsNullOrWhiteSpace(note.Title) ? "Note" : note.Title!;
-        await ShareService.ShareTextAsync(title, json);
+        await ShareService.ShareTextAsync(title, SharedPin.Text(note, at.Latitude, at.Longitude));
     }
 
     private async Task FocusNote(SignalkNote note)

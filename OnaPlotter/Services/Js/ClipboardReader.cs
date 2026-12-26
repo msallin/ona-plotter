@@ -23,6 +23,13 @@ public sealed class ClipboardReader(IJSRuntime js, ILogger<ClipboardReader> logg
         if (await ModuleAsync() is { } module) await module.InvokeVoidQuietAsync("replaceOnPaste", input);
     }
 
+    /// <summary>Focuses <paramref name="input"/> if the focus is still on
+    /// <paramref name="button"/> or nowhere.</summary>
+    public async Task FocusUnlessMovedOnAsync(ElementReference input, ElementReference button)
+    {
+        if (await ModuleAsync() is { } module) await module.InvokeVoidQuietAsync("focusUnlessMovedOn", input, button);
+    }
+
     private async Task<T?> CallAsync<T>(string function)
     {
         try

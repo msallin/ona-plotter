@@ -65,6 +65,9 @@ public static class Icons
     // sized to read at 14 px without losing the dot.
     private const string PathWarning = "<path d=\"M12 3 L22 20 L2 20 Z\"/><line x1=\"12\" y1=\"10\" x2=\"12\" y2=\"15\"/><circle cx=\"12\" cy=\"17.5\" r=\"0.7\" fill=\"currentColor\" stroke=\"none\"/>";
 
+    // A clipboard, for the dialog's Paste.
+    private const string PathPaste = "<path d=\"M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2\"/><rect x=\"9\" y=\"3\" width=\"6\" height=\"4\" rx=\"1\"/>";
+
     /// <summary>
     /// Build the full <c>&lt;svg&gt;</c> wrapper at an arbitrary
     /// pixel size around the given inner path. Use sparingly; prefer
@@ -89,6 +92,7 @@ public static class Icons
 
     // 20-px icons (the original public surface). Existing callers
     // continue to read `Icons.Anchor`, `Icons.Plus`, etc.
+    public static readonly string Paste = Render(PathPaste, 16);
     public static readonly string Follow = Render(PathFollow, 20);
     public static readonly string Compass = Render(PathCompass, 20);
     public static readonly string Moon = Render(PathMoon, 20);
