@@ -44,6 +44,29 @@ internal sealed class CourseServer : HttpMessageHandler
     /// <summary>What a request waits for before it is carried out.</summary>
     public Func<string, Task>? Hold { get; set; }
 
+    /// <summary>The stream is behind: it tells nothing of the course until it is
+    /// set back.</summary>
+    public bool IsStreamBehind
+    {
+        get => _isStreamBehind;
+        set
+        {
+            _isStreamBehind = value;
+            if (!value) TellAll();
+        }
+    }
+    private bool _isStreamBehind;
+
+    /// <summary>A server that starts every route at its first waypoint.</summary>
+    public bool StartsAtTheFirst { get; init; }
+
+    /// <summary>A server that does not tell where a leg starts.</summary>
+    public bool TellsNoStart { get; init; }
+
+    /// <summary>The answer to a question about the course, as it is now: what
+    /// happens then overtakes it.</summary>
+    public HttpResponseMessage CourseNow() => new(HttpStatusCode.OK) { Content = new StringContent(CourseJson()) };
+
     /// <summary>Requests that start with one of these are carried out, but
     /// their answer is lost.</summary>
     public HashSet<string> Unanswered { get; } = [];
@@ -120,7 +143,7 @@ internal sealed class CourseServer : HttpMessageHandler
         if (Points(id, reverse) is not { } points) return false;
         ActiveId = id;
         Reverse = reverse;
-        return Go(index, points);
+        return Go(StartsAtTheFirst ? 0 : index, points);
     }
 
     /// <summary>Makes a waypoint of the active route the next one, as any
@@ -132,6 +155,7 @@ internal sealed class CourseServer : HttpMessageHandler
     {
         if (Next is null) return false;
         Previous = Boat;
+        TellAll();
         return true;
     }
 
@@ -189,7 +213,7 @@ internal sealed class CourseServer : HttpMessageHandler
         }
         else if (request.Method == HttpMethod.Get)
         {
-            answer = new(HttpStatusCode.OK) { Content = new StringContent(CourseJson()) };
+            answer = CourseNow();
         }
         else
         {
@@ -219,7 +243,7 @@ internal sealed class CourseServer : HttpMessageHandler
         {
           "activeRoute": {{(ActiveId is null ? "null" : $$"""{"href":"/resources/routes/{{ActiveId}}","pointIndex":{{Index}},"reverse":{{(Reverse ? "true" : "false")}}}""")}},
           "nextPoint": {{Point(Next)}},
-          "previousPoint": {{Point(Previous)}}
+          "previousPoint": {{Point(TellsNoStart ? null : Previous)}}
         }
         """;
 
@@ -235,7 +259,7 @@ internal sealed class CourseServer : HttpMessageHandler
 
     private void Tell(FakeSignalkClient plotter)
     {
-        if (!plotter.IsConnected) return;
+        if (!plotter.IsConnected || IsStreamBehind) return;
         var data = plotter.Data;
         if (Next is not { } next) data.ClearCourse();
         else
@@ -248,6 +272,7 @@ internal sealed class CourseServer : HttpMessageHandler
                 data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, Index);
             }
             data.ApplyCourseNextPointPosition(next.Lat, next.Lon);
+            if (!TellsNoStart && Previous is { } start) data.ApplyCoursePreviousPointPosition(start.Lat, start.Lon);
         }
         plotter.RaiseDataChanged();
     }

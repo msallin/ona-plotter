@@ -437,7 +437,9 @@ written.
   one; whatever fails before it leaves the route followed as it was.
 - A copy belongs to exactly the leg the server was on when it was made. Ask again
   right before that request, and unless the answer is the same follow nothing: on
-  another leg the start of the old one may lie ahead of the boat.
+  another leg the start of the old one may lie ahead of the boat. Nor is a copy
+  followed that is not the one that was sent, or one of a leg whose start the server
+  does not tell.
 - Every waypoint keeps its number and its name. Where the leg began at the boat,
   its start takes the place of the waypoint just passed. That point has a mark of
   its own. No move of the helm's goes back to it or before it, from where the copy
@@ -452,27 +454,26 @@ written.
 - `TemporaryRouteSweeper` deletes only a copy that nobody has followed for ten
   minutes in a row, and that still is what this app wrote. One that was renamed or
   edited, in any app, is an ordinary route.
-- Known gaps, as the Course API has no conditional write: a move made by hand on
-  another plotter between the last question and the request is lost, and a course
-  stopped there comes back as the copy. A copy
-  started again in the moment it is deleted is followed to its next waypoint and
-  no further.
 
 **What the helm saw is compared once more right before a request acts on it.** A
 question, to the helm or to the server, takes time, and other plotters change the
 same routes and the same course; a waypoint's number alone is then another place.
 
-- Requests about a chosen waypoint, and the delete of a temporary route, go through
-  `RouteRequests` (ending early through `RouteEndFlow`, by the same rule). They take
-  the route as it was seen (`RoutePoints`), never an id and a number: ask the server,
-  then look at what the stream told meanwhile (`RouteWatch`), and await nothing
-  between that and the request.
-- A step to the waypoint after or before the next one (`RouteLegMoves.MoveLegAsync`,
-  auto-advance) goes by the leg and by the place of its waypoint (`SeenLeg`).
+- Requests about a chosen waypoint, a step, and the delete of a temporary route go
+  through `RouteRequests` (ending early through `RouteEndFlow`). They take what the
+  helm saw, the route (`RoutePoints`) or the leg with the place of its waypoint
+  (`SeenLeg`), never an id and a number.
+- One `CourseWatch` asks the server and sends. In between it holds the course, the
+  routes and what else is required against what the stream told since the question:
+  the answer can be overtaken on its way. What the stream was only behind with is no
+  change. Never send past it.
 - The server tells a route first and its next point after it: until then the point
   held is the one of the route before (`NextPointRevision`).
-- Open, without conditional writes: a change that another client makes while the
-  request itself is on its way.
+- Open, as Signal K has no conditional write: what another client does while a
+  request itself is on its way. A move or a Stop is lost under an early end or a
+  start, a new start of the leg can hit another course, and a copy that is changed
+  or followed in the moment it is deleted is gone; it is followed to its next
+  waypoint and no further. No further check closes these.
 
 **Radar needs Radar API 3.4.0+.**
 

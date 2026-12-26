@@ -163,6 +163,107 @@ public class RouteEndFlowTests
         await Assert.That(_server.Changes).DoesNotContain(c => c.StartsWith("PUT activeRoute"));
     }
 
+    /// <summary>The answer is of the leg before, and the stream has told of the
+    /// next one, or of a new start.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task An_Answer_That_Was_Overtaken_Is_Not_Believed(bool startedAnew)
+    {
+        _server.Follow("r1", 3);
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", () =>
+        {
+            var answer = _server.CourseNow();
+            _ = startedAnew ? _server.Restart() : _server.Step(4);
+            return answer;
+        }, time: 2);
+
+        await Assert.That((await ona.EndAtAsync(5)).Error).IsEqualTo(RouteLegMoves.CourseChanged);
+        await Assert.That(_server.ActiveId).IsEqualTo("r1");
+    }
+
+    /// <summary>The stream catches up with a leg that the server was on
+    /// already.</summary>
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task A_Stream_That_Was_Only_Behind_Is_No_Change(int time)
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        var shown = ona.Shown();
+        _server.IsStreamBehind = true;
+        _server.Step(3);
+        On("GET course", () => { _server.IsStreamBehind = false; return null; }, time);
+
+        await Assert.That((await ona.End.EndAtAsync(shown, 5)).IsEnded).IsTrue();
+        await Assert.That((_server.ActiveId, _server.Index)).IsEqualTo((CopyId, 3));
+    }
+
+    /// <summary>The copy is there for all to see before it is followed.</summary>
+    [Test]
+    [Arguments("GET course", true)]
+    [Arguments("GET route", false)]
+    public async Task A_Copy_Changed_Before_It_Is_Followed_Is_Not_Followed_Nor_Deleted(string during, bool heard)
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        On(during, () =>
+        {
+            var changed = _server.Routes[CopyId!].DeepClone();
+            changed["feature"]!["geometry"]!["coordinates"]![2]![1] = 47.35;
+            if (heard) _server.Change(CopyId!, changed);
+            else _server.Routes[CopyId!] = changed;
+            return null;
+        }, time: 2);
+
+        await Assert.That((await ona.EndAtAsync(4)).Error).IsEqualTo(RouteRequests.CopyChanged);
+        await Assert.That(_server.ActiveId).IsEqualTo("r1");
+        await Assert.That(CopyId).IsNotNull();
+    }
+
+    [Test]
+    public async Task A_Copy_Another_Plotter_Follows_By_Then_Stays()
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", () => { _server.Follow(CopyId!, 1); return null; }, time: 2);
+
+        await Assert.That((await ona.EndAtAsync(4)).IsEnded).IsFalse();
+        await Assert.That((_server.ActiveId, _server.Index)).IsEqualTo((CopyId, 1));
+    }
+
+    [Test]
+    public async Task A_Copy_Changed_While_The_Answer_Was_Lost_Is_Not_Told_As_The_End()
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        _server.Unanswered.Add("PUT activeRoute");
+        On("GET course", () => { _server.Routes[CopyId!]["name"] = "Tonight"; return null; }, time: 3);
+
+        var ended = await ona.EndAtAsync(4);
+
+        await Assert.That((ended.IsEnded, ended.IsUnknown)).IsEqualTo((false, true));
+        await Assert.That(CopyId).IsNotNull();
+    }
+
+    /// <summary>Without the start the leg would get the line from the waypoint
+    /// before. The first leg the server starts at the boat anyway.</summary>
+    [Test]
+    [Arguments(2, RouteEndFlow.LineUnknown)]
+    [Arguments(0, null)]
+    public async Task A_Leg_Whose_Start_Is_Not_Told_Is_Not_Copied(int next, string? why)
+    {
+        var server = new CourseServer { TellsNoStart = true };
+        server.Store("r1", 47.0, 47.1, 47.2, 47.3);
+        server.Follow("r1", next);
+        using var ona = await Plotter.OnAsync(server);
+
+        await Assert.That((await ona.EndAtAsync(2)).Error).IsEqualTo(why);
+        await Assert.That(server.ActiveId == "r1").IsEqualTo(why is not null);
+    }
+
     public enum Meanwhile { PastTheEnd, AnotherRoute, TurnedRound, GoTo, Stopped, StartedAnew, Changed, Removed }
 
     /// <summary>What the helm chose is not there any more: nothing is sent to

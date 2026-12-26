@@ -43,8 +43,11 @@ public readonly record struct RouteEndResult(bool IsEnded, string? Error, bool I
 /// move made in that moment is lost. When the boat had reached the waypoint, who
 /// moved the route on does it again, as the leg is the same.</para>
 ///
+/// <para>The copy is stored for all to see before it is followed, so it is read
+/// once more: only the one that was sent is followed.</para>
+///
 /// <para>A copy that is not followed is deleted, unless the server may still
-/// come to follow it; what stays <see cref="TemporaryRouteSweeper"/> clears
+/// come to follow it, or somebody has it in use; what stays <see cref="TemporaryRouteSweeper"/> clears
 /// up.</para>
 /// </summary>
 /// <param name="course">The server's course.</param>
@@ -57,6 +60,7 @@ public sealed class RouteEndFlow(
 {
     internal const string NoAccess = "it needs a login with write access on the server";
     internal const string LegChanged = "the route moved on meanwhile, try again";
+    internal const string LineUnknown = "the server does not tell where the leg began, its line could not be kept";
     internal const string PastFirst = "the boat is past WP 1, make the next waypoint next first";
 
     private bool _isRunning;
@@ -77,11 +81,12 @@ public sealed class RouteEndFlow(
 
     private async Task<RouteEndResult> EndAsync(RoutePoints route, int end)
     {
-        var watch = requests.Watch(route.RouteId);
-        var before = await AskAsync(route, end);
+        var watch = requests.Watch();
+        var before = await AskAsync(watch, route, end);
         if (before.Refusal is { } moved) return RouteEndResult.Refused(moved);
+        if (before is { Next: > 0, Start: null }) return RouteEndResult.Refused(LineUnknown);
 
-        var (stored, changed) = await requests.ReadAsync(route);
+        var (stored, changed) = await requests.ReadAsync(watch, route);
         if (stored is null) return RouteEndResult.Refused(changed!);
 
         var copy = TemporaryRouteCopy.Of(stored, route.Coords, route.Reverse, end, before.Next, before.Start);
@@ -91,25 +96,29 @@ public sealed class RouteEndFlow(
             return RouteEndResult.Refused(made.Outcome is WriteOutcome.Unknown ? "no answer from the server"
                 : made.StatusCode is 401 or 403 ? NoAccess : made.Error);
 
-        var now = await AskAsync(route, end);
-        string? refusal = now.Refusal
-            ?? (watch.HasChanged ? RouteRequests.RouteChanged
-                : now != before ? LegChanged
-                : now.Next == 0 && IsPastFirst(route, now.Start) ? PastFirst
-                : stop.StopInProgress ? "navigation is being stopped"
-                : null);
+        string? refusal = await requests.CheckCopyAsync(watch, id, copy);
+        if (refusal is null)
+        {
+            var now = await AskAsync(watch, route, end);
+            refusal = now.Refusal
+                ?? (now != before ? LegChanged
+                    : now.Next == 0 && IsPastFirst(route, now.Start) ? PastFirst
+                    : stop.StopInProgress ? "navigation is being stopped"
+                    : watch.WhyNot());
+        }
         if (refusal is not null)
         {
-            await store.DeleteRouteAsync(id);
+            await requests.DeleteTemporaryAsync(id);
             return RouteEndResult.Refused(refusal);
         }
 
         bool isOutcomeUnknown = false;
         var followed = await stop.SupersedeWithAsync(async () =>
         {
-            var set = await course.ReplaceActiveRouteAsync(id, now.Next);
+            var set = await watch.SendAsync(() => course.ReplaceActiveRouteAsync(id, before.Next));
             if (!set.IsOutcomeUnknown) return set;
-            if ((await course.AskAsync(client.Data)).Value?.Route is { } at && RouteLeg.Of(at).RouteId == id) return ApiResult.Ok;
+            if ((await watch.AskAsync()).Value?.Route is { } at && RouteLeg.Of(at).RouteId == id
+                && await requests.CheckCopyAsync(watch, id, copy) is null) return ApiResult.Ok;
             isOutcomeUnknown = true;
             return set;
         });
@@ -117,7 +126,7 @@ public sealed class RouteEndFlow(
         // The request may still arrive, and a course on a route that is gone
         // stops at its next waypoint.
         if (isOutcomeUnknown) return new(false, followed.Error ?? "no answer from the server", IsUnknown: true);
-        await store.DeleteRouteAsync(id);
+        await requests.DeleteTemporaryAsync(id);
         return RouteEndResult.Refused(followed.StatusCode is 401 or 403 ? NoAccess : followed.Error ?? "server rejected");
     }
 
@@ -131,9 +140,9 @@ public sealed class RouteEndFlow(
     /// <summary>Asks where the server is on <paramref name="route"/>. That it
     /// has moved on since the helm looked is no refusal as long as the end is
     /// ahead: that is what the helm chose.</summary>
-    private async Task<Leg> AskAsync(RoutePoints route, int end)
+    private static async Task<Leg> AskAsync(CourseWatch watch, RoutePoints route, int end)
     {
-        var asked = await course.AskAsync(client.Data);
+        var asked = await watch.AskAsync();
         if (asked.Value is not { } answer) return Refused(asked.Error ?? "the server did not tell its course");
         if (answer.Route is not { } point) return Refused(RouteLegMoves.CourseChanged);
         var at = RouteLeg.Of(point);

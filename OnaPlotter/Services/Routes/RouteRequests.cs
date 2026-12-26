@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
@@ -23,12 +24,9 @@ public readonly record struct RouteStartResult(ApiResult Course, bool IsLegFromB
 /// time, and another plotter works on the same routes and the same course. A
 /// number alone says nothing: in a route changed since it is another place. So
 /// these take the route as it was seen (<see cref="RoutePoints"/>), never its id
-/// and a number. The server is asked first, for the stream can lag; then what
-/// was heard meanwhile is looked at (<see cref="RouteWatch"/>), with nothing
-/// awaited between that and the request.</para>
-///
-/// <para>Signal K has no conditional write: what another client changes while the
-/// request itself is on its way goes unseen.</para>
+/// and a number. The server is asked, for the stream can lag; then one
+/// <see cref="CourseWatch"/> holds the routes and the course against what was
+/// heard since the question, and sends.</para>
 /// </summary>
 /// <param name="course">The server's course.</param>
 /// <param name="routes">Reads a route.</param>
@@ -37,6 +35,7 @@ public readonly record struct RouteStartResult(ApiResult Course, bool IsLegFromB
 public sealed class RouteRequests(ICourseApi course, IRouteApi routes, ResourceStore store, ISignalkClient client)
 {
     internal const string RouteChanged = "the route was changed on another plotter, choose the waypoint again";
+    internal const string CopyChanged = "the shortened route was changed on another plotter, try again";
     internal const string Followed = "it is being followed, stop the navigation first";
     internal const string Ordinary = "it was kept or changed meanwhile, it is an ordinary route now";
 
@@ -52,28 +51,37 @@ public sealed class RouteRequests(ICourseApi course, IRouteApi routes, ResourceS
     /// <param name="index">0-based index of the waypoint in the stored
     /// order.</param>
     /// <param name="replaced">The course when the helm chose.</param>
-    public async Task<RouteStartResult> StartAsync(string id, RoutePoints? seen, int index, SeenCourse replaced)
+    public async Task<RouteStartResult> StartAsync(string id, RoutePoints? seen, int index, SeenLeg replaced)
     {
-        var watch = Watch(id);
-        if (seen is not null && (await ReadAsync(seen)).Refusal is { } changed) return NotStarted(changed);
-        if (watch.HasChanged) return NotStarted(RouteChanged);
-        if (replaced.IsReplacedIn(client.Data)) return NotStarted(RouteLegMoves.CourseChanged);
+        var watch = Watch();
+        if (seen is not null && (await ReadAsync(watch, seen)).Refusal is { } changed) return NotStarted(changed);
+        var asked = await watch.AskAsync();
+        if (asked.Value is not { } before) return NotStarted(asked.Error ?? "the server did not tell its course");
+        if (replaced.IsReplacedBy(SeenLeg.Of(before))) return NotStarted(RouteLegMoves.CourseChanged);
 
         var leg = new RouteLeg(id, Reverse: false, index);
-        var started = await course.SetActiveRouteAsync(id, index);
-        if (started.IsOutcomeUnknown && (await course.AskAsync(client.Data)).Value?.Route is { } at && RouteLeg.Of(at) == leg)
+        var started = await watch.SendAsync(() => course.SetActiveRouteAsync(id, index));
+        if (started.IsOutcomeUnknown && (await watch.AskAsync()).Value?.Route is { } at && RouteLeg.Of(at) == leg)
             started = ApiResult.Ok;
         if (!started.Success) return new(started, false);
         if (index == 0) return new(started, true);
 
         // It is the course's leg that is started anew, whosever it is by now.
-        if ((await course.AskAsync(client.Data)).Value is not { } now) return new(started, false);
+        if ((await watch.AskAsync()).Value is not { } now) return new(started, false);
         if (now.Route is not { } point || RouteLeg.Of(point) with { Index = index } != leg) return NotStarted(RouteLegMoves.CourseChanged);
+        if (point.PointIndex is not { } first) return new(started, false);
+        // Not every server takes the waypoint asked for.
+        if (first < index) return NotStarted($"the server started it at WP {first + 1} instead. Make WP {index + 1} next");
         // Moved on by itself, from a waypoint the boat was at already.
-        if (point.PointIndex != index) return new(started, true);
-        return new(started, (await course.RestartAsync()).Success);
+        if (first > index) return new(started, true);
+        if (watch.WhyNot() is not null)
+        {
+            var heard = RouteLeg.Of(client.Data);
+            return heard.RouteId == id ? new(started, heard.Index > index) : NotStarted(RouteLegMoves.CourseChanged);
+        }
+        return new(started, (await watch.SendAsync(() => course.RestartAsync())).Success);
 
-        static RouteStartResult NotStarted(string why) => new(Refused(why), false);
+        static RouteStartResult NotStarted(string why) => new(CourseWatch.NotSent(why), false);
     }
 
     /// <summary>Makes a waypoint of the active route the next one.</summary>
@@ -84,12 +92,17 @@ public sealed class RouteRequests(ICourseApi course, IRouteApi routes, ResourceS
     /// travel.</param>
     public async Task<ApiResult> MakeNextAsync(RoutePoints seen, int? from, int to)
     {
-        var watch = Watch(seen.RouteId);
-        if ((await ReadAsync(seen)).Refusal is { } changed) return Refused(changed);
+        var watch = Watch();
+        if ((await ReadAsync(watch, seen)).Refusal is { } changed) return CourseWatch.NotSent(changed);
         (double, double)? end = from is { } i && i < seen.Coords.Length ? (seen.Coords[i][0], seen.Coords[i][1]) : null;
-        return await course.MoveLegAsync(client.Data, new(new(seen.RouteId, seen.Reverse, from), end), to,
-            () => watch.HasChanged ? RouteChanged : null);
+        return await course.MoveLegAsync(watch, new(new(seen.RouteId, seen.Reverse, from), end), to);
     }
+
+    /// <summary>Makes the waypoint after or before the next one the next.</summary>
+    /// <param name="seen">The leg the helm saw.</param>
+    /// <param name="to">0-based index of the waypoint in the direction of
+    /// travel.</param>
+    public Task<ApiResult> StepAsync(SeenLeg seen, int to) => course.MoveLegAsync(client.Data, seen, to);
 
     /// <summary>Deletes a copy this app made (<see cref="TemporaryRoute"/>),
     /// unless the server follows it, or somebody has made it their own.</summary>
@@ -97,32 +110,30 @@ public sealed class RouteRequests(ICourseApi course, IRouteApi routes, ResourceS
     /// <param name="isStillDue">Asked last; null for always.</param>
     public async Task<ApiResult> DeleteTemporaryAsync(string id, Func<bool>? isStillDue = null)
     {
-        var watch = Watch(id);
+        var watch = Watch();
+        Require(watch, id, static route => route.IsTemporary, Ordinary);
+        watch.Require(() => store.IsRouteBeingUpdated(id) ? Ordinary : null);
+        watch.Require(() => isStillDue?.Invoke() == false ? "it is not to be deleted any more" : null);
         var kept = await routes.GetAsync(id);
-        if (kept.Value is not { } route) return Refused(kept.Error ?? "the server did not send the route");
-        if (!route.IsTemporary) return Refused(Ordinary);
-        var asked = await course.AskAsync(client.Data);
+        if (kept.Value is not { } route) return CourseWatch.NotSent(kept.Error ?? "the server did not send the route");
+        if (!route.IsTemporary) return CourseWatch.NotSent(Ordinary);
+        var asked = await watch.AskAsync();
         // Without the setting an answer is no course: it tells nothing.
         if (asked.Value is not { AutoAdvance: not null } answer)
-            return Refused(asked.Error ?? "the server did not tell its course");
+            return CourseWatch.NotSent(asked.Error ?? "the server did not tell its course");
         if (answer.Route is { } at && RouteLeg.Of(at).RouteId == id || RouteLeg.Of(client.Data).RouteId == id)
-            return Refused(Followed);
-        if (watch.HasChanged || store.IsRouteBeingUpdated(id)) return Refused(Ordinary);
-        if (isStillDue?.Invoke() == false) return Refused("it is not to be deleted any more");
-        return await store.DeleteRouteAsync(id);
+            return CourseWatch.NotSent(Followed);
+        return await watch.SendAsync(() => store.DeleteRouteAsync(id));
     }
 
-    // Nothing was sent; without a status it would count as sent, with no answer.
-    private static ApiResult Refused(string why) => ApiResult.Fail(why, (int)HttpStatusCode.Conflict);
-
-    /// <summary>Notes the route as the stream has told it so far. Taken before
-    /// anything is awaited.</summary>
-    internal RouteWatch Watch(string id) => new(store, id, store.GetRoute(id));
+    /// <summary>For one request, or several in a row.</summary>
+    internal CourseWatch Watch() => new(course, client.Data);
 
     /// <summary>Reads the route from the server, and compares it with what the
-    /// helm saw.</summary>
-    internal async Task<(SignalkRoute? Stored, string? Refusal)> ReadAsync(RoutePoints seen)
+    /// helm saw; the watch goes on comparing.</summary>
+    internal async Task<(SignalkRoute? Stored, string? Refusal)> ReadAsync(CourseWatch watch, RoutePoints seen)
     {
+        Require(watch, seen.RouteId, IsAsSeen, RouteChanged);
         var read = await routes.GetAsync(seen.RouteId);
         if (read.Value is not { } stored)
             return (null, read.StatusCode switch
@@ -131,33 +142,30 @@ public sealed class RouteRequests(ICourseApi course, IRouteApi routes, ResourceS
                 (int)HttpStatusCode.OK => RouteChanged,
                 _ => read.Error ?? "the server did not send the route",
             });
-        return RouteGeometry.Of(stored).Value is { } geometry
-            && StoredPoints.Same(RouteProgress.InTravelOrder(geometry.Coords, seen.Reverse), seen.Coords)
-            ? (stored, null) : (null, RouteChanged);
+        return IsAsSeen(stored) ? (stored, null) : (null, RouteChanged);
+
+        bool IsAsSeen(SignalkRoute route) => RouteGeometry.Of(route).Value is { } geometry
+            && StoredPoints.Same(RouteProgress.InTravelOrder(geometry.Coords, seen.Reverse), seen.Coords);
     }
-}
 
-/// <summary>A route as it was when something about it was asked.</summary>
-internal readonly struct RouteWatch(ResourceStore store, string id, SignalkRoute? held)
-{
-    /// <summary>The stream has told another version since, or its end.</summary>
-    public bool HasChanged => !ReferenceEquals(store.GetRoute(id), held);
-}
+    /// <summary>Whether a copy is on the server as it was sent; the watch goes on
+    /// comparing. Null when it is, else why not.</summary>
+    /// <param name="watch">The watch of the request that follows it.</param>
+    /// <param name="id">The copy's id.</param>
+    /// <param name="copy">The copy as it was sent.</param>
+    internal async Task<string?> CheckCopyAsync(CourseWatch watch, string id, JsonObject copy)
+    {
+        watch.Require(() => store.GetRoute(id) is { } heard && TemporaryRoute.IsSame(heard, copy) ? null : CopyChanged);
+        var read = await routes.GetAsync(id);
+        return read.Value is not { } stored ? read.Error ?? "the server did not send the route"
+            : TemporaryRoute.IsSame(stored, copy) ? null : CopyChanged;
+    }
 
-/// <summary>The course the helm saw when choosing another one.</summary>
-/// <param name="RouteHref">The active route; null for none.</param>
-/// <param name="Latitude">The next point's latitude.</param>
-/// <param name="Longitude">Its longitude.</param>
-public readonly record struct SeenCourse(string? RouteHref, double? Latitude, double? Longitude)
-{
-    /// <summary>The course <paramref name="data"/> holds.</summary>
-    public static SeenCourse Of(NavigationData data) =>
-        new(data.ActiveRouteHref, data.CourseNextPointLatitude, data.CourseNextPointLongitude);
-
-    /// <summary>Whether somebody has set another course since. One that has
-    /// ended, or whose route has moved on, is not another.</summary>
-    public bool IsReplacedIn(NavigationData data) => data.HasActiveCourse
-        && (data.ActiveRouteHref is { } href ? href != RouteHref
-            // The end of a route comes in two halves, the next point last.
-            : !NavigationData.IsSameWaypoint((Latitude, Longitude), (data.CourseNextPointLatitude, data.CourseNextPointLongitude)));
+    // What the stream had not told yet when this starts is no news.
+    private void Require(CourseWatch watch, string id, Func<SignalkRoute, bool> isAsSeen, string why)
+    {
+        var held = store.GetRoute(id);
+        watch.Require(() => store.GetRoute(id) is var now
+            && (ReferenceEquals(now, held) || now is not null && isAsSeen(now)) ? null : why);
+    }
 }
