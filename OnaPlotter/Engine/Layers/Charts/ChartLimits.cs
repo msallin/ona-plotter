@@ -36,6 +36,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <para><b>A failure</b> of any of this is logged and costs the lines, not the
 /// chart, and the page hears that nothing was checked, until every such chart was
 /// off.</para>
+///
+/// <para>The notice also says that the marks of such a chart are not drawn
+/// (<see cref="S57Marks.HasFailed"/>).</para>
 /// </summary>
 public sealed class ChartLimits : IFrameStage, IDisposable
 {
@@ -77,6 +80,8 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     }
 
     private readonly GlEngineHost _host;
+    private readonly S57Marks _marks;
+    private bool _marksFailed;
     private readonly PageCalls _page;
     private readonly ILogger _logger;
     private readonly List<Chart> _charts = [];
@@ -88,9 +93,12 @@ public sealed class ChartLimits : IFrameStage, IDisposable
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="page">Told the notice whenever it is another one.</param>
+    /// <param name="marks">Draws the charts' marks, before this
+    /// runs.</param>
     /// <param name="logger">The page's logger.</param>
-    public ChartLimits(GlEngineHost host, IMapPageCallbacks page, ILogger logger)
+    public ChartLimits(GlEngineHost host, IMapPageCallbacks page, S57Marks marks, ILogger logger)
     {
+        _marks = marks ?? throw new ArgumentNullException(nameof(marks));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _page = new PageCalls(page, logger);
@@ -111,6 +119,11 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     /// last frame show.</summary>
     public void Run(double t)
     {
+        if (_marks.HasFailed != _marksFailed)
+        {
+            _marksFailed = _marks.HasFailed;
+            _noticeIsStale = true;
+        }
         if (!_host.Tiles.HasVector && _charts.Count == 0 && !_failed && !_noticeIsStale) return;
         if (_failed)
         {
@@ -362,7 +375,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
 
     private ChartNotice NoticeOfView()
     {
-        var notice = ChartNotice.None;
+        var notice = _marksFailed ? new ChartNotice(ChartNoticeKind.MarksMissing) : ChartNotice.None;
         bool isUndecided = false;
         foreach (var chart in _charts)
         {

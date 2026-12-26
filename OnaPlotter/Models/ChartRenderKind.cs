@@ -65,7 +65,7 @@ public static class ChartRenderKindText
     /// </summary>
     // When a layer that is named here gets drawn, take it out.
     public static string? NotShown(SignalkChart chart) =>
-        chart.IsS57 ? "Depth areas and land only: buoys, lights, wrecks, rocks, obstructions and soundings are not shown" : null;
+        chart.IsS57 ? "Soundings, the depths over wrecks and rocks, what the lights show, landmarks and restricted areas are not shown" : null;
 
     /// <summary>
     /// Toast message (shown after the chart name) when enabling

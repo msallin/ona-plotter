@@ -21,6 +21,7 @@ public class ChartNoticeChipTests
     [Test]
     [Arguments(ChartNoticeKind.Enlarged, 8, "Chart enlarged ×8", "where lined", "up to about 8 times larger")]
     [Arguments(ChartNoticeKind.PartsMissing, 1, "Parts missing", "of the S-57 chart", "dangers may be missing")]
+    [Arguments(ChartNoticeKind.MarksMissing, 1, "Marks missing", "of the S-57 chart", "could not draw the buoys")]
     [Arguments(ChartNoticeKind.BelowFirstZoom, 1, "Zoom in", "for the S-57 chart", "may show no depths")]
     [Arguments(ChartNoticeKind.Unchecked, 1, "Not checked", "whether the S-57 chart is complete", "could not find out")]
     public async Task Each_Notice_Is_A_Status_Line_That_Says_What_It_Means(ChartNoticeKind kind, int factor, string label, string detail, string means)
@@ -39,7 +40,7 @@ public class ChartNoticeChipTests
     public async Task Of_Two_Notices_The_More_Serious_One_Stays()
     {
         ChartNotice[] mildestFirst =
-            [ChartNotice.None, new(ChartNoticeKind.BelowFirstZoom), new(ChartNoticeKind.Enlarged, 2), new(ChartNoticeKind.Enlarged, 16), new(ChartNoticeKind.PartsMissing), new(ChartNoticeKind.Unchecked)];
+            [ChartNotice.None, new(ChartNoticeKind.BelowFirstZoom), new(ChartNoticeKind.Enlarged, 2), new(ChartNoticeKind.Enlarged, 16), new(ChartNoticeKind.PartsMissing), new(ChartNoticeKind.MarksMissing), new(ChartNoticeKind.Unchecked)];
         foreach (var (milder, worse) in mildestFirst.Zip(mildestFirst.Skip(1)))
         {
             await Assert.That(ChartNotice.Worse(milder, worse)).IsEqualTo(worse);

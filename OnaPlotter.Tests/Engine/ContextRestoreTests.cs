@@ -10,6 +10,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Tests.Engine.Radar;
+using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
 
@@ -42,6 +43,7 @@ public class ContextRestoreTests
         yield return ("vector base map", c => c.AddChart("base", v, vector: true));
         yield return ("vector base map on top, with its names",
             c => c.Session.Layers.Charts.SetChartLayerOrder(v == 0 ? ["b", "a", "base"] : ["a", "b", "base"]));
+        yield return ("S-57 chart, with its marks", c => c.AddChart("enc", v, vector: true, style: S57Style.Id));
         yield return ("chart overlay", c => c.AddChart("seamarks", v, overlay: true));
         yield return ("weather", c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
         yield return ("wind forecast", c => c.Session.Layers.Wind.Set([new FlowSymbol(Lat + d, Lon + 0.001, 8 + 3 * v, 1)]));
@@ -129,7 +131,7 @@ public class ContextRestoreTests
             await Assert.That(SessionScene.Difference(before, after)).IsNotNull().Because(name + " is on the chart");
             before = after;
         }
-        await Assert.That(Enum.GetValues<SceneSlot>().Where(s => s != SceneSlot.ChartMarks && !drawn.Contains(s))).IsEmpty();
+        await Assert.That(Enum.GetValues<SceneSlot>().Where(s => !drawn.Contains(s))).IsEmpty();
 
         chart.Bridge.LoseContext();
         await Assert.That(chart.Bridge.Batches).IsEmpty();
@@ -237,9 +239,9 @@ public class ContextRestoreTests
             foreach (var (_, push) in Layers(v)) push(this);
         }
 
-        public void AddChart(string id, int v, bool vector = false, bool overlay = false) =>
+        public void AddChart(string id, int v, bool vector = false, bool overlay = false, string style = OsmBaseStyle.Id) =>
             Session.Layers.Charts.AddChartLayer(new ChartSource(id, $"http://charts/{id}{v}/{{z}}/{{x}}/{{y}}{(vector ? ".pbf" : "")}", 0, 16, null, 2,
-                "© " + id, overlay, vector ? OsmBaseStyle.Id : null));
+                "© " + id, overlay, vector ? style : null));
 
         public void Frame(int v)
         {
@@ -270,7 +272,7 @@ public class ContextRestoreTests
         public void Clear()
         {
             var s = Session;
-            foreach (string id in (string[])["a", "b", "base", "seamarks"]) s.Layers.Charts.RemoveChartLayer(id);
+            foreach (string id in (string[])["a", "b", "base", "enc", "seamarks"]) s.Layers.Charts.RemoveChartLayer(id);
             s.Layers.Weather.ClearWeatherOverlay();
             s.Layers.Wind.Clear();
             s.Layers.Current.Clear();
