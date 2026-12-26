@@ -6000,6 +6000,50 @@ html:fullscreen .chart-panel {
     flex: 1;
 }
 
+/* ===== Slider =====
+   Every range input of the app. Drawn here: the browser's own track is
+   white next to a red accent, which glares at night. */
+.range-slider {
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+}
+/* One rule per engine: a selector list with a part the browser doesn't know
+   is dropped as a whole. */
+.range-slider::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hud-btn-border-hover);
+}
+.range-slider::-moz-range-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hud-btn-border-hover);
+}
+.range-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: var(--sk-accent);
+}
+.range-slider::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 50%;
+    background: var(--sk-accent);
+}
+.range-slider:focus-visible {
+    outline: 2px solid var(--sk-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
 /* A label, a slider and its value on one line in the Layers panel. */
 .slider-row {
     display: flex;
@@ -6012,7 +6056,6 @@ html:fullscreen .chart-panel {
 .slider-row-input {
     flex: 1 1 auto;
     min-width: 80px;
-    accent-color: var(--sk-accent);
 }
 .slider-row-value {
     flex: 0 0 auto;
@@ -7786,9 +7829,7 @@ button.hud-card-progress {
     .trip-action-btn { min-height: 36px; padding: 6px 10px; font-size: 0.78rem; }
 }
 
-.history-controls .form-range {
-    accent-color: var(--sk-accent);
-}
+.history-scrub { width: 100%; }
 
 /* History page: in-controls chart-toggle panel. Drops below the
    button row, scrolls if the SK server has a long chart list (rare
@@ -10350,45 +10391,7 @@ div.chart-notice-chip { cursor: default; }
     flex: 1 1 auto;
     min-width: 0;
     height: var(--hud-touch-min);
-    margin: 0;
-    /* Drawn here: the browser's own track is white next to a red accent,
-       which glares at night. */
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
     touch-action: none;
-}
-/* One rule per engine: a selector list with a part the browser doesn't know
-   is dropped as a whole. */
-.forecast-bar-slider::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--hud-btn-border-hover);
-}
-.forecast-bar-slider::-moz-range-track {
-    height: 6px;
-    border-radius: 3px;
-    background: var(--hud-btn-border-hover);
-}
-.forecast-bar-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 24px;
-    height: 24px;
-    margin-top: -9px;
-    border-radius: 50%;
-    background: var(--sk-accent);
-}
-.forecast-bar-slider::-moz-range-thumb {
-    width: 24px;
-    height: 24px;
-    border: none;
-    border-radius: 50%;
-    background: var(--sk-accent);
-}
-.forecast-bar-slider:focus-visible {
-    outline: 2px solid var(--sk-accent);
-    outline-offset: 2px;
-    border-radius: 6px;
 }
 .forecast-bar-problem {
     font-size: 0.8rem;
