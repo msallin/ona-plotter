@@ -232,13 +232,6 @@
             hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
         };
 
-        // Tiny scroll-to-bottom helper used by the route-edit waypoint
-        // list when the parent appends a new entry, and by the raw stream,
-        // which grows too fast to glide ('instant'). Lives here (inline
-        // global) rather than in a JS module so they
-        // don't pay an import round-trip on every mount. Defensive
-        // against missing element or detached node so a stale call
-        // doesn't throw out of Blazor's render path.
         // Scrolls as little as shows the `height` px at `top` of what `el` holds,
         // which a virtual list comes to hold only some frames after it is drawn.
         window.revealInElement = function (el, top, height, frames = 30) {
@@ -248,6 +241,13 @@
             else if (top < el.scrollTop) el.scrollTop = top;
             else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight;
         };
+        // Tiny scroll-to-bottom helper used by the route-edit waypoint
+        // list when the parent appends a new entry, and by the raw stream,
+        // which grows too fast to glide ('instant'). Lives here (inline
+        // global) rather than in a JS module so they
+        // don't pay an import round-trip on every mount. Defensive
+        // against missing element or detached node so a stale call
+        // doesn't throw out of Blazor's render path.
         window.scrollElementToBottom = function (el, behavior = 'smooth') {
             try {
                 if (el && typeof el.scrollTo === 'function') {

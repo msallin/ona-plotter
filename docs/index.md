@@ -58,12 +58,14 @@ and enter your SignalK server's URL. Two requirements on the server side:
   be read in two ways is refused, not guessed. GPX import and export, with
   route point names and descriptions.
 - **Following a route** from any waypoint on: press the waypoint on the chart,
-  pick it in the route's **Points**, or start at the nearest leg. The list tells
-  how far it is to each waypoint, how long it takes and when you are there.
+  pick it in the route's **Points**, or start at the nearest leg. The list has each
+  waypoint's distance from the start; for the route you follow, how far it is to
+  each waypoint ahead, how long it takes and when you are there.
   **End route here** follows the route no further than that waypoint, also for the
   autopilot and the other plotters: they get a temporary copy that ends there,
-  your route stays as it is. The copy goes by itself once nobody has followed it
-  for ten minutes, or keep it on the Resources page.
+  your route stays as it is. A connected OnaPlotter deletes the copy once it has
+  seen for ten minutes that nobody follows it. One that you keep on the Resources
+  page, rename or edit is your own and stays.
 - **Weather**: forecasts on the chart, the Dashboard and for any position
   ("Forecast here"), along the active route per waypoint, and weather
   warnings as alarms.
