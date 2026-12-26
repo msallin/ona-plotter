@@ -9,7 +9,8 @@ public enum StylePart : byte
     Fill = 0,
     /// <summary>Lines.</summary>
     Line = 1,
-    /// <summary>The edges of polygons as lines, without their inside.</summary>
+    /// <summary>The edges of polygons as lines, without their inside; none along
+    /// the tile's edge.</summary>
     Border = 2,
     /// <summary>Points, as round dots.</summary>
     Dot = 3,

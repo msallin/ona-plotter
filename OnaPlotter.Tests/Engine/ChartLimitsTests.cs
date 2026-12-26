@@ -168,6 +168,18 @@ public class ChartLimitsTests
         await Assert.That(places).IsEquivalentTo([9d, 11, 13, 15]);
     }
 
+    // Eight pixels wide, and none of the lines runs there.
+    [Test]
+    [Arguments(12, 2)]
+    [Arguments(14, 8)]
+    public async Task A_Strip_Between_Two_Lines_Is_Told(double zoom, int factor)
+    {
+        var rig = new Rig(zoom, chart: false) { Server = (_, _, _) => Depths(1.0 / 64) };
+        rig.Add("enc", first: 11, last: 11);
+        rig.Look(zoom, dx: -0.5 / 1024 / 4);
+        await Assert.That(await rig.Told()).IsEquivalentTo([Enlarged(factor)]);
+    }
+
     // What no tile has an area for is the map's below.
     [Test]
     public async Task Where_The_Chart_Has_Nothing_Nothing_Is_Lined()
@@ -482,6 +494,25 @@ public class ChartLimitsTests
         rig.Settle();
         await Assert.That(rig.Lines()).IsNotEmpty();
         await Assert.That(rig.Limits.Notice).IsEqualTo(Enlarged(4));
+    }
+
+    // The base is of images: no vector chart is left to look at.
+    [Test]
+    public async Task Switched_Off_During_A_Gesture_It_Takes_The_Notice_Along_After_It()
+    {
+        var rig = new Rig(15).Settle();
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 500, 300);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 560, 300, atMs: 20);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.IsCameraBusy).IsTrue();
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        rig.Bridge.Frame();
+
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 560, 300, atMs: 400);
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
     }
 
     [Test]

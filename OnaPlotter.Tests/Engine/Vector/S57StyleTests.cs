@@ -317,7 +317,7 @@ public class S57StyleTests
         await Assert.That(Bright(S57Color.Hazard)).IsGreaterThanOrEqualTo(Bright(S57Color.VeryShallow));
     }
 
-    // A lake or a river without a depth can lie over the shoal of another chart in
+    // A wreck or an obstruction, a lake or a river without a depth can lie over the shoal of another chart in
     // the tile: it must not look deeper than the shallowest water.
     [Test]
     public async Task What_Has_No_Depth_Looks_As_Shallow_As_The_Shallowest()
@@ -325,7 +325,8 @@ public class S57StyleTests
         foreach (var (palette, deepIsBright) in new[] { (S57Style.LightPalette, true), (S57Style.DarkPalette, false), (S57Style.NightPalette, false) })
         {
             double Bright(S57Color c) => Luminance(palette[(byte)c]);
-            await Assert.That(deepIsBright ? Bright(S57Color.InlandWater) <= Bright(S57Color.VeryShallow) : Bright(S57Color.InlandWater) >= Bright(S57Color.VeryShallow)).IsTrue();
+            foreach (var unknown in new[] { S57Color.InlandWater, S57Color.Hazard })
+                await Assert.That(deepIsBright ? Bright(unknown) <= Bright(S57Color.VeryShallow) : Bright(unknown) >= Bright(S57Color.VeryShallow)).IsTrue().Because($"{unknown}");
             // It lies over what is deeper than 1.8 m only.
             await Assert.That(deepIsBright ? Bright(S57Color.Unsurveyed) < Bright(S57Color.Shallow) : Bright(S57Color.Unsurveyed) > Bright(S57Color.Shallow)).IsTrue();
         }

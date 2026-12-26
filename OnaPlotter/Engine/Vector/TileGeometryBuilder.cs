@@ -552,13 +552,16 @@ public sealed class TileGeometryBuilder
             Buffers.EnsureCapacityDiscarding(ref _points, line.Length / 2 + 1);
             _pointCount = 0;
             // A polygon's ring, of a border or a dashed outline, has no point
-            // for its closing edge.
-            int end = _feature.Type == MvtGeometryType.Polygon ? line.Length + 2 : line.Length;
+            // for its closing edge, and goes on in the next tile where it runs
+            // along the edge of this one.
+            bool isRing = _feature.Type == MvtGeometryType.Polygon;
+            int end = isRing ? line.Length + 2 : line.Length;
             for (int i = 2; i < end; i += 2)
             {
                 int next = i % line.Length;
                 double x0 = line[i - 2], y0 = line[i - 1], x1 = line[next], y1 = line[next + 1];
                 if (!TileClip.ClipSegment(ref x0, ref y0, ref x1, ref y1, _extent)) continue;
+                if (isRing && (IsAlongEdge(x0, x1) || IsAlongEdge(y0, y1))) continue;
                 WorldPoint from = new(x0, y0), to = new(x1, y1);
                 // Where the line came back into the tile, the next piece
                 // starts.
