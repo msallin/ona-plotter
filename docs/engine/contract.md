@@ -371,7 +371,7 @@ binds units 3 to 8 sets 1 active again before the next batch.
 - `GlInteropParityTests` matches the `[JSImport]` names and arities against
   the JS exports and the `[JSExport]`s against the renderer's `net.` calls,
   both ways, and the numbers both sides share: `TextureFormat`, the
-  `SceneSlot` count, the colour matrix length, stage count and identity, the
+  `SceneSlot` count, the colour uniform length and stage count, the
   texture units and the quad texture values.
 
 ### 5.2 Sprite atlas
@@ -482,12 +482,17 @@ binds units 3 to 8 sets 1 active again before the next batch.
   redraws; the layout is `ColorMatrixLayout`'s (one to four 4 x 5 stages as
   `feColorMatrix` `values`, clamped after each as a CSS filter chain is).
   `ColorMatrixLayout.Identity` turns it off.
+- **Uniforms.** `Render/SlotColorChains` lays each chain out as the shader
+  takes it (column-major mat4s, then offsets, identity stages padding),
+  counts the stages up to the last that is not the identity (0: off) and
+  stamps the values; `SetSlotColorMatrix` on the bridge carries those, and
+  JS only keeps and uploads them.
 - **One path** (`glColorMatrix.js`). Every fragment shader includes
   `COLOR_MATRIX_GLSL` and ends with
   `if (u_batch.w > 0.5) o_color = applySlotColor(o_color);`; the radar
-  program (`RADAR_FS`) does the same. Slots that share a chain upload it
-  once per program (stamps); a slot at the identity costs no upload and no
-  fragment work, and a steady frame uploads no chain.
+  program (`RADAR_FS`) does the same. Slots that share a chain share its
+  stamp, so a program uploads it once; a slot at the identity costs no upload
+  and no fragment work, and a steady frame uploads no chain.
 - **Composing** is `Render/ColorChain`'s: exact against the CSS chain,
   folding only where it provably is. The chain touches only drawn
   fragments, so a non-zero alpha offset does not fill the gaps, which show
@@ -498,7 +503,8 @@ binds units 3 to 8 sets 1 active again before the next batch.
   keep their C# night palettes, so the alarm colours are never filtered.
 - It is the renderer's state, not the GPU's: it survives a context loss,
   and C# sends it once per change.
-- See `glColorMatrix.test.mjs`, `glRenderer.test.mjs`, `ColorChainTests`
+- See `SlotColorChainsTests`, `glColorMatrix.test.mjs`,
+  `glRenderer.test.mjs`, `ColorChainTests`
   (against a CSS evaluator, and against Chromium's own filters through
   `fixtures/css-filter`).
 

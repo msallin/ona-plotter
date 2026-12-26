@@ -122,7 +122,9 @@ export function updateTextureRows(id, texture, firstRow, rowCount, view) {
     live(id)?.updateTextureRows(texture, firstRow, rowCount, view);
 }
 export function freeTexture(id, texture) { live(id)?.freeTexture(texture); }
-export function setSlotColorMatrix(id, slot, view) { live(id)?.setSlotColorMatrix(slot, view); }
+export function setSlotColorMatrix(id, slot, view, stages, stamp) {
+    live(id)?.setSlotColorMatrix(slot, view, stages, stamp);
+}
 
 export function resolveColor(id, spec) { return live(id)?.resolveColor(spec) ?? 0; }
 export function isLightTheme(id) { return live(id)?.isLightTheme() ?? false; }

@@ -15,7 +15,8 @@ namespace OnaPlotter.Engine.Render;
 /// premultiplied again. The offsets (column 5) are in 0..1 units, as
 /// <c>feColorMatrix</c>'s. One chain per <see cref="SceneSlot"/> covers every
 /// batch of that slot, whatever its program (<c>glColorMatrix.js</c>);
-/// <see cref="Identity"/> turns it off (the renderer then skips it).
+/// <see cref="Identity"/> turns it off (the renderer then skips it). The
+/// renderer gets it as <see cref="SlotColorChains"/> lays it out.
 /// Composing a CSS filter chain into stages is <see cref="ColorChain"/>'s.
 /// </summary>
 public static class ColorMatrixLayout
