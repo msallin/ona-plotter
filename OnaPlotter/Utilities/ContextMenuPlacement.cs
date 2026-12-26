@@ -17,17 +17,19 @@ public static class ContextMenuPlacement
     /// Inline style for <c>.map-context-menu</c>. Coordinates are layout
     /// pixels inside the map container.
     /// <para>Example: (120, 100, 800) ->
-    /// <c>left:120px;top:100px;--ctx-room:calc(100cqb - 100px - var(--panel-bottom) - 8px)</c>;
+    /// <c>left:min(120px, 100cqi - var(--ctx-width, 0px));top:100px;--ctx-room:calc(100cqb - 100px - var(--panel-bottom) - 8px)</c>;
     /// (120, 600, 800) ->
-    /// <c>left:120px;bottom:200px;--ctx-room:calc(600px - var(--hud-edge))</c>.</para>
+    /// <c>left:...;bottom:200px;--ctx-room:calc(600px - var(--hud-edge))</c>.
+    /// <c>--ctx-width</c> is the width app.css keeps for the menu on a short
+    /// map.</para>
     /// </summary>
     public static string Style(double x, double y, double mapHeight)
     {
-        string X = Px(x);
+        string left = $"left:min({Px(x)}, 100cqi - var(--ctx-width, 0px))";
         bool openUpward = mapHeight > 0 && y > mapHeight / 2;
         return openUpward
-            ? $"left:{X};bottom:{Px(mapHeight - y)};--ctx-room:calc({Px(y)} - var(--hud-edge))"
-            : $"left:{X};top:{Px(y)};--ctx-room:calc(100cqb - {Px(y)} - var(--panel-bottom) - 8px)";
+            ? $"{left};bottom:{Px(mapHeight - y)};--ctx-room:calc({Px(y)} - var(--hud-edge))"
+            : $"{left};top:{Px(y)};--ctx-room:calc(100cqb - {Px(y)} - var(--panel-bottom) - 8px)";
     }
 
     private static string Px(double v) =>

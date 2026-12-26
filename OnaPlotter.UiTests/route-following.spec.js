@@ -11,8 +11,9 @@
 //     npx playwright test route-following.spec.js
 
 import { test, expect } from './fixtures.js';
+import { screenPointOf } from './helpers.js';
 import {
-    LEG_START, ROUTE, expectActiveRoute, mockRoute, openActiveRoutePopup, openChart, openSavedRoutePopup, waypointAt,
+    LEG_START, ROUTE, ROUTE_POPUP, expectActiveRoute, mockRoute, openActiveRoutePopup, openChart, openSavedRoutePopup, viewRoute, waypointAt,
 } from './routeScene.js';
 
 // The app's service worker controls the page from its second load on, and
@@ -74,4 +75,98 @@ test('End route here follows a copy that ends there, and leaves the stored route
     expect(copy.feature.properties).not.toHaveProperty('temporary');
     expect(copy.feature.properties.onaPlotter).toMatchObject({ copyOf: ROUTE.name });
     expect(JSON.stringify(routes[ROUTE.id])).toBe(stored);
+});
+
+test.describe('on a phone', () => {
+    test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+
+    /** Twelve waypoints with long names; the boat is near the seventh. */
+    async function mockLongRoute(page, options) {
+        const boat = { latitude: 48.121, longitude: 7.85 };
+        const mocked = await mockRoute(page, { ...options, values: [{ path: 'navigation.position', value: boat }] });
+        const route = mocked.routes[ROUTE.id] = structuredClone(mocked.routes[ROUTE.id]);
+        route.name = 'Kieler Woche, from the lighthouse round Stollergrund and Schleimünde to the harbour';
+        route.feature.geometry.coordinates = Array.from({ length: 12 }, (_, i) => [7.85, 48 + i * 0.02]);
+        route.feature.properties.coordinatesMeta = Array.from({ length: 12 }, (_, i) => ({ name: `Stollergrund ${i + 1}` }));
+        // Its position is live from the second fix on.
+        await page.addInitScript(() => localStorage.setItem('ona.followBoat.v1', 'false'));
+        return { ...mocked, fix: () => mocked.send([{ path: 'navigation.position', value: boat }]) };
+    }
+
+    const inside = (inner, outer) => inner.y >= outer.y - 1 && inner.y + inner.height <= outer.y + outer.height + 1
+        && inner.x >= outer.x - 1 && inner.x + inner.width <= outer.x + outer.width + 1;
+
+    test('held sideways, the active route\'s popup and the menu are in reach over the route card', async ({ page }) => {
+        await mockLongRoute(page);
+        await openChart(page);
+        // Halfway between two waypoints: one of those asks to skip to it.
+        const at = await screenPointOf(page, { latitude: 48.05, longitude: 7.85 });
+        const popup = page.locator(ROUTE_POPUP);
+        await expect.poll(async () => {
+            if (await popup.isVisible()) return true;
+            await page.mouse.click(at.x, at.y);
+            return popup.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false);
+        }, { timeout: 30_000, message: 'the popup of the active route' }).toBe(true);
+
+        await expect(page.locator('.route-panel')).toBeHidden();
+        for (const button of await popup.locator('.route-popup-actions button').all()) {
+            await button.click({ trial: true });
+            expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(43.9);
+        }
+        await popup.locator('.ona-popup-close-button').click();
+        await expect(page.locator('.route-panel')).toBeVisible();
+
+        // The popup had the chart make room for it.
+        await viewRoute(page);
+        const wp = await screenPointOf(page, { latitude: 48.06, longitude: 7.85 });
+        await page.mouse.click(wp.x, wp.y, { button: 'right' });
+        const menu = page.locator('.map-context-menu');
+        await expect(menu.locator('.ctx-menu-item', { hasText: 'Stop Navigation' })).toBeVisible();
+        const box = await menu.boundingBox();
+        for (const item of await menu.locator('.ctx-menu-item').all())
+            expect(inside(await item.boundingBox(), box), await item.textContent()).toBe(true);
+    });
+
+    test('the smallest phone tells the routes in Layers apart by name', async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await mockLongRoute(page, { active: false });
+        await openChart(page);
+        await page.locator('.ctrl-btn', { hasText: 'Layers' }).click();
+        await page.locator('.section-toggle', { hasText: 'Routes' }).click();
+        const row = page.locator('.chart-item', { hasText: 'Kieler Woche' });
+        const panel = await page.locator('.chart-panel').boundingBox();
+        // Room for some twenty letters, and no button over them.
+        const name = await row.locator('.chart-name').boundingBox();
+        expect(name.width).toBeGreaterThan(150);
+        expect(inside(name, panel)).toBe(true);
+        for (const button of await row.locator('.route-action-btn').all()) {
+            const box = await button.boundingBox();
+            expect(inside(box, panel)).toBe(true);
+            expect(box.y).toBeGreaterThanOrEqual(name.y + name.height);
+        }
+    });
+
+    test('the list of a saved route opens on the nearest waypoint, and Layers keeps a long name in its row', async ({ page }) => {
+        const { fix } = await mockLongRoute(page, { active: false });
+        await openChart(page);
+        await page.locator('.ctrl-btn', { hasText: 'Layers' }).click();
+        await page.locator('.section-toggle', { hasText: 'Routes' }).click();
+        const row = page.locator('.chart-item', { hasText: 'Kieler Woche' });
+        const panel = await page.locator('.chart-panel').boundingBox();
+        expect(await row.locator('.chart-name').evaluate(e => e.getBoundingClientRect().right)).toBeLessThanOrEqual(panel.x + panel.width);
+        for (const button of await row.locator('.route-action-btn').all())
+            expect((await button.boundingBox()).x + (await button.boundingBox()).width).toBeLessThanOrEqual(panel.x + panel.width);
+
+        await expect(async () => {
+            fix();
+            await row.locator('.route-action-btn', { hasText: 'Points' }).click();
+            await expect(page.locator('.route-point-mark-nearest')).toHaveCount(1, { timeout: 500 });
+        }).toPass();
+        const list = page.locator('.route-points-list');
+        const nearest = list.locator('.route-point-row[aria-pressed="true"]');
+        await expect(nearest).toContainText('nearest');
+        await expect.poll(async () => inside(await nearest.boundingBox(), await list.boundingBox())).toBe(true);
+        for (const target of await page.locator('.route-points-foot .map-btn, .route-points-list .route-point-row').all())
+            expect((await target.boundingBox()).height).toBeGreaterThanOrEqual(43.9);
+    });
 });
