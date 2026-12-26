@@ -10,7 +10,8 @@ namespace OnaPlotter.Engine.Layers.Forecast;
 /// down before the turn.</param>
 /// <param name="RotationRad">The turn clockwise from true north.</param>
 /// <param name="Mirrored">Drawn as in a mirror, left for right.</param>
-internal readonly record struct FlowMark(SpriteShape Shape, float OffsetYPx, float RotationRad, bool Mirrored);
+/// <param name="Scale">Its size, of the size of its sprite.</param>
+internal readonly record struct FlowMark(SpriteShape Shape, float OffsetYPx, float RotationRad, bool Mirrored, float Scale);
 
 /// <summary>What a <see cref="FlowLayer"/> draws its symbols as: the one
 /// thing that differs between two kinds of flow.</summary>
@@ -62,9 +63,9 @@ internal sealed class WindBarbs : IFlowLook
     public FlowMark? MarkOf(in FlowSymbol symbol)
     {
         var shape = ShapeFor(symbol.SpeedMs);
-        if (shape == SpriteShape.WindBarb0) return new FlowMark(shape, 0, 0, false);
+        if (shape == SpriteShape.WindBarb0) return new FlowMark(shape, 0, 0, false, 1);
         if (!float.IsFinite(symbol.DirectionRad)) return null;
-        return new FlowMark(shape, -FootPx, symbol.DirectionRad, Mirrored: symbol.Lat < 0);
+        return new FlowMark(shape, -FootPx, symbol.DirectionRad, Mirrored: symbol.Lat < 0, 1);
     }
 
     /// <summary>

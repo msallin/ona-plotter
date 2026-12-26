@@ -281,7 +281,7 @@ public interface IChartLayers
 /// <param name="Lon">See <paramref name="Lat"/>.</param>
 /// <param name="SpeedMs">How fast it flows.</param>
 /// <param name="DirectionRad">Its direction from true north, in the convention
-/// of its kind: a wind comes FROM it. NaN when it is not known.</param>
+/// of its kind: a wind comes FROM it, a current goes TO it. NaN when it is not known.</param>
 public readonly record struct FlowSymbol(double Lat, double Lon, float SpeedMs, float DirectionRad);
 
 /// <summary>A forecast flow drawn as a symbol at each of a number of
@@ -296,6 +296,10 @@ public interface IFlowLayer
     /// <summary>Takes every symbol off the chart.</summary>
     void Clear();
 }
+
+/// <summary>The current: a <see cref="FlowSymbol.DirectionRad"/> is where the
+/// water goes TO, and its drift is written beside the arrow.</summary>
+public interface ICurrentLayer : IFlowLayer, IShowsUnits;
 
 /// <summary>The weather radar tiles.</summary>
 public interface IWeatherLayer
@@ -692,6 +696,7 @@ public sealed record MapLayers
     public required IChartLayers Charts { get; init; }
     public required IWeatherLayer Weather { get; init; }
     public required IFlowLayer Wind { get; init; }
+    public required ICurrentLayer Current { get; init; }
     public required IWaypointLayer Waypoints { get; init; }
     public required INotesRegionsLayer NotesRegions { get; init; }
     public required IRouteLayer Routes { get; init; }
@@ -710,6 +715,7 @@ public sealed record MapLayers
     {
         View.SetUnits(units);
         OwnShip.SetUnits(units);
+        Current.SetUnits(units);
         Waypoints.SetUnits(units);
         Radar.SetUnits(units);
         Edit.SetUnits(units);
@@ -722,7 +728,7 @@ public sealed record MapLayers
     private static MapLayers All(NoOpLayers layers) => new()
     {
         View = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
-        Charts = layers, Weather = layers, Wind = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
+        Charts = layers, Weather = layers, Wind = layers, Current = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
         Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };
 }

@@ -879,7 +879,7 @@ public class GlyphAtlasTests
         await Assert.That(() => new LabelLooks(" ", LabelLooks.Dark.NameStyle, LabelLooks.Dark.CpaDangerStyle, LabelLooks.Dark.CpaWarnStyle,
             LabelLooks.Dark.VectorStyle, LabelLooks.Dark.RangeRingStyle, LabelLooks.Dark.RadarRingStyle, LabelLooks.Dark.RadarRingActiveStyle,
             LabelLooks.Dark.RouteWaypointStyle, LabelLooks.Dark.EditNumberStyle, LabelLooks.Dark.MeasureStyle, LabelLooks.Dark.RouteLegStyle,
-            LabelLooks.Dark.MapCityStyle, LabelLooks.Dark.MapNameStyle, LabelLooks.Dark.WaterNameStyle))
+            LabelLooks.Dark.MapCityStyle, LabelLooks.Dark.MapNameStyle, LabelLooks.Dark.WaterNameStyle, LabelLooks.Dark.DriftStyle))
             .Throws<ArgumentException>();
     }
 

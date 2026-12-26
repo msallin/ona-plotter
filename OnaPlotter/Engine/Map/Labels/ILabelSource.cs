@@ -105,17 +105,20 @@ public enum LabelLook : byte
     /// <summary>A name on the map's water: italic, in the ink of the
     /// water.</summary>
     WaterName = 13,
+    /// <summary>The drift beside the arrow of a current: no box, in the ink
+    /// and the halo of the arrow.</summary>
+    Drift = 14,
 }
 
 /// <summary>The set of <see cref="LabelLook"/> values: a look is valid when
 /// below <see cref="Count"/>. Adding a look moves it here, in one place.</summary>
 public static class LabelLookSet
 {
-    public const int Count = (int)LabelLook.WaterName + 1;
+    public const int Count = (int)LabelLook.Drift + 1;
 
     /// <summary>The first ones are of labels on the chart; those from here on
-    /// only the names of the map itself have, which are left out where they
-    /// cannot be drawn and need no stand-in.</summary>
+    /// only the names of the map itself and other lower labels have, which are
+    /// left out where they cannot be drawn and need no stand-in.</summary>
     public const int FirstOfMap = (int)LabelLook.MapCity;
 }
 

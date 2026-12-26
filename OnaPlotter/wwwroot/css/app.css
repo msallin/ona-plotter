@@ -149,6 +149,8 @@
     --map-current-rgb:  167, 139, 250;
     --map-wind:         #1e3a8a;     /* forecast wind barbs; no alarm colour, whatever the speed */
     --map-wind-halo:    rgba(255, 255, 255, 0.85); /* their edge, on any chart */
+    --map-current-ink:  #6d28d9;     /* tidal-current arrows over the chart: --map-current, dark enough for light water */
+    --map-current-halo: rgba(255, 255, 255, 0.85);
     --map-bearing:      #06b6d4;     /* cyan bearing-to-WP line */
     --map-bearing-rgb:  6, 182, 212;
     /* MOB pin + anchor-drag share the severity-danger hue. Both
@@ -4723,6 +4725,8 @@ html, body {
        leaves the barbs themselves alone. */
     --map-wind: #ff9a7a;
     --map-wind-halo: rgba(20, 6, 5, 0.8);
+    --map-current-ink: #ffc27a;
+    --map-current-halo: rgba(20, 6, 5, 0.8);
     --map-buddy: #ffb06a;
     --map-anchor-ok: #ff9a9a;
     --map-own: #ff6f6f;

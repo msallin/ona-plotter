@@ -200,6 +200,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             new OwnBoatPopups(ownShip, ais), new AisPopups(ais), new WaypointPopups(waypoints, ownShip),
             MarkPopups.Atons(atons), MarkPopups.MarinePois(pois),
             new NotePopups(notes), new RegionPopups(notes), new RoutePopups(routes)));
+        var wind = context.Own(new FlowLayer(context.Host, WindBarbs.Look, FlowLayer.WindOrder));
         return new MapLayers
         {
             View = view,
@@ -210,7 +211,9 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             MarinePoi = pois,
             Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger)),
             Weather = context.Own(new WeatherLayer(context.Host, attribution, context.Logger)),
-            Wind = context.Own(new FlowLayer(context.Host, WindBarbs.Look, FlowLayer.WindOrder)),
+            Wind = wind,
+            Current = context.Own(new CurrentLayer(context.Host, context.Glyphs, above: names.Labels,
+                around: new BarbObstacles(context.Host.Camera, wind))),
             Waypoints = waypoints,
             NotesRegions = notes,
             Routes = routes,

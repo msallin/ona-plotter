@@ -193,11 +193,13 @@ public class RenderPartsTests
     }
 
     [Test]
-    public async Task The_Wind_Barbs_Match_The_Flow_Sprites_Module()
+    public async Task The_Flows_Match_The_Flow_Sprites_Module()
     {
         var js = ReadJs("glFlowSprites.js");
         await Assert.That(js).Contains($"SHAPE_WIND_BARB_0 = {(int)SpriteShape.WindBarb0};");
         await Assert.That(js).Contains($"SHAPE_WIND_BARB_100 = {(int)SpriteShape.WindBarb100};");
+        await Assert.That(js).Contains($"SHAPE_CURRENT_ARROW = {(int)SpriteShape.CurrentArrow};");
+        await Assert.That(js).Contains($"SHAPE_CURRENT_SLACK = {(int)SpriteShape.CurrentSlack};");
         await Assert.That(js).Contains($"STAFF_FOOT = {WindBarbs.FootPx};");
     }
 

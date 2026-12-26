@@ -550,7 +550,7 @@ public class MapSessionTests
             return new MapLayers
             {
                 View = context.Own(notYet), OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet,
-                MarinePoi = notYet, Charts = notYet, Weather = notYet, Wind = notYet, Waypoints = notYet, NotesRegions = notYet,
+                MarinePoi = notYet, Charts = notYet, Weather = notYet, Wind = notYet, Current = notYet, Waypoints = notYet, NotesRegions = notYet,
                 Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, Style = notYet,
                 Disposables = context.Owned,
             };

@@ -1,12 +1,12 @@
-// Tests for gl/glFlowSprites.js: the wind barbs, rasterised into the sprite
-// atlas (glAtlas.js rasterizeSprites) on a fake 2D canvas. Their feathers add
-// up to the speed, and every one stays inside its box.
+// Tests for gl/glFlowSprites.js: the wind barbs and current arrows, rasterised
+// into the sprite atlas (glAtlas.js rasterizeSprites) on a fake 2D canvas. The
+// feathers of a barb add up to the speed, and every one stays inside its box.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glFlowSprites.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rasterizeSprites } from '../gl/glAtlas.js';
-import { isWindBarb, SHAPE_WIND_BARB_0, SHAPE_WIND_BARB_100, STAFF_FOOT, windBarbPaths } from '../gl/glFlowSprites.js';
+import { isFlowSprite, SHAPE_CURRENT_ARROW, SHAPE_CURRENT_SLACK, SHAPE_WIND_BARB_0, SHAPE_WIND_BARB_100, STAFF_FOOT, windBarbPaths } from '../gl/glFlowSprites.js';
 
 globalThis.Path2D = class { constructor(d) { this.d = d; } };
 
@@ -75,7 +75,18 @@ test('the ink goes over the halo, and a pennant is filled', () => {
     assert.equal(storm[1][1], calm[1][1]);
 });
 
-test('the barbs are the shapes from calm to 100 kn, and nothing else is', () => {
-    assert.ok(isWindBarb(SHAPE_WIND_BARB_0) && isWindBarb(SHAPE_WIND_BARB_100));
-    assert.ok(!isWindBarb(SHAPE_WIND_BARB_0 - 1) && !isWindBarb(SHAPE_WIND_BARB_100 + 1));
+test('a current is filled over its halo: an arrow with its tip up, a dot when it stands', () => {
+    const arrow = painted(SHAPE_CURRENT_ARROW);
+    assert.deepEqual(arrow.map(([op]) => op), ['stroke', 'fill']);
+    assert.notEqual(arrow[0][1], arrow[1][1]);
+    assert.ok(arrow[1][2].startsWith('M0,-15 '));
+
+    const slack = painted(SHAPE_CURRENT_SLACK);
+    assert.deepEqual(slack.map(([op, colour]) => [op, colour]), arrow.map(([op, colour]) => [op, colour]));
+    assert.notEqual(slack[1][2], arrow[1][2]);
+});
+
+test('the flows are the shapes from calm to standing water, and nothing else is', () => {
+    assert.ok(isFlowSprite(SHAPE_WIND_BARB_0) && isFlowSprite(SHAPE_CURRENT_SLACK));
+    assert.ok(!isFlowSprite(SHAPE_WIND_BARB_0 - 1) && !isFlowSprite(SHAPE_CURRENT_SLACK + 1));
 });

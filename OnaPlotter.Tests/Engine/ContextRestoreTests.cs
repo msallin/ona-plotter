@@ -45,6 +45,7 @@ public class ContextRestoreTests
         yield return ("chart overlay", c => c.AddChart("seamarks", v, overlay: true));
         yield return ("weather", c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
         yield return ("wind forecast", c => c.Session.Layers.Wind.Set([new FlowSymbol(Lat + d, Lon + 0.001, 8 + 3 * v, 1)]));
+        yield return ("tidal current", c => c.Session.Layers.Current.Set([new FlowSymbol(Lat - d, Lon + 0.002, 0.5f + v, 2)]));
         yield return ("chart filter", c => c.Session.Layers.Charts.SetChartFilter(new ChartFilter(120 + v, 100, 100)));
         yield return ("radar", c => c.Radar(v));
         yield return ("radar range rings", c => c.RadarRings(3 + v));
@@ -272,6 +273,7 @@ public class ContextRestoreTests
             foreach (string id in (string[])["a", "b", "base", "seamarks"]) s.Layers.Charts.RemoveChartLayer(id);
             s.Layers.Weather.ClearWeatherOverlay();
             s.Layers.Wind.Clear();
+            s.Layers.Current.Clear();
             s.Layers.Charts.SetChartFilter(ChartFilter.None);
             _radar!.Dispose();
             s.Layers.NotesRegions.ClearRegions();

@@ -89,6 +89,9 @@ public sealed record LabelLookStyle(
 /// ink in a halo of the land's colour, both from <c>--map-name-*</c> tokens
 /// (night mode redefines them); 13 px weight 600 for a city, else 11 px, weight
 /// 500 on land and italic on water.</item>
+/// <item><see cref="LabelLook.Drift"/>: the drift of a current: as a map name,
+/// 11 px weight 600, in the colours of its arrow
+/// (<c>--map-current-ink</c>, <c>--map-current-halo</c>) in every theme.</item>
 /// </list>
 /// Each comes in the dark and light theme and in big type
 /// (<see cref="For"/>). Spaces collapse as in HTML (<c>glAtlas.js</c>).
@@ -166,6 +169,10 @@ public sealed class LabelLooks
     private const string LightInk = "var(--map-name-ink, #2b2b2b)", LightWaterInk = "var(--map-name-water-ink, #24516e)",
         LightHalo = "var(--map-name-halo, rgba(255, 250, 235, 0.85))";
 
+    // The same in both themes, as its arrow.
+    private static LabelLookStyle DriftFigure(bool big) => OnMap(big ? 13.5 : 11, 600, "var(--map-current-ink, #6d28d9)",
+        "var(--map-current-halo, rgba(255, 255, 255, 0.85))");
+
     private static LabelLooks DarkOf(bool big) => new(MapFontFamily,
         Name("rgb(15, 18, 25)", "#cbd5e1", big),
         Chip("rgba(10, 12, 18, 0.88)", "#fecaca", "var(--sev-danger, #ef4444)", big),
@@ -180,7 +187,8 @@ public sealed class LabelLooks
         RouteLegPanel("rgba(15, 17, 22, 0.82)", "var(--sk-text, #e2e8f0)", "rgba(167, 139, 250, 0.35)"),
         OnMap(big ? 16 : 13, 600, DarkInk, DarkHalo),
         OnMap(big ? 13.5 : 11, 500, DarkInk, DarkHalo),
-        OnMap(big ? 13.5 : 11, 400, DarkWaterInk, DarkHalo, italic: true));
+        OnMap(big ? 13.5 : 11, 400, DarkWaterInk, DarkHalo, italic: true),
+        DriftFigure(big));
 
     private static LabelLooks LightOf(bool big) => new(MapFontFamily,
         Name("#ffffff", "#1e293b", big),
@@ -196,7 +204,8 @@ public sealed class LabelLooks
         RouteLegPanel("rgba(255, 255, 255, 0.92)", "var(--sk-text, #0f172a)", "var(--sk-border, #94a3b8)"),
         OnMap(big ? 16 : 13, 600, LightInk, LightHalo),
         OnMap(big ? 13.5 : 11, 500, LightInk, LightHalo),
-        OnMap(big ? 13.5 : 11, 400, LightWaterInk, LightHalo, italic: true));
+        OnMap(big ? 13.5 : 11, 400, LightWaterInk, LightHalo, italic: true),
+        DriftFigure(big));
 
     /// <summary>The default (dark) theme: a dark pill, light ink.</summary>
     public static LabelLooks Dark { get; } = DarkOf(big: false);
@@ -218,7 +227,7 @@ public sealed class LabelLooks
     public LabelLooks(string fontFamily, LabelLookStyle name, LabelLookStyle cpaDanger, LabelLookStyle cpaWarn,
         LabelLookStyle vector, LabelLookStyle rangeRing, LabelLookStyle radarRing, LabelLookStyle radarRingActive,
         LabelLookStyle routeWaypoint, LabelLookStyle editNumber, LabelLookStyle measure, LabelLookStyle routeLeg,
-        LabelLookStyle mapCity, LabelLookStyle mapName, LabelLookStyle waterName)
+        LabelLookStyle mapCity, LabelLookStyle mapName, LabelLookStyle waterName, LabelLookStyle drift)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fontFamily);
         FontFamily = fontFamily;
@@ -236,6 +245,7 @@ public sealed class LabelLooks
         MapCityStyle = mapCity ?? throw new ArgumentNullException(nameof(mapCity));
         MapNameStyle = mapName ?? throw new ArgumentNullException(nameof(mapName));
         WaterNameStyle = waterName ?? throw new ArgumentNullException(nameof(waterName));
+        DriftStyle = drift ?? throw new ArgumentNullException(nameof(drift));
     }
 
     public string FontFamily { get; }
@@ -268,6 +278,8 @@ public sealed class LabelLooks
 
     public LabelLookStyle WaterNameStyle { get; }
 
+    public LabelLookStyle DriftStyle { get; }
+
     /// <exception cref="ArgumentOutOfRangeException">An undefined look.</exception>
     public LabelLookStyle Of(LabelLook look) => look switch
     {
@@ -285,6 +297,7 @@ public sealed class LabelLooks
         LabelLook.MapCity => MapCityStyle,
         LabelLook.MapName => MapNameStyle,
         LabelLook.WaterName => WaterNameStyle,
+        LabelLook.Drift => DriftStyle,
         _ => throw new ArgumentOutOfRangeException(nameof(look), look, "unknown label look"),
     };
 
