@@ -449,7 +449,7 @@ public class MapSessionTests
         await Assert.That((at - cam.FollowAnchor).Length).IsLessThan(0.01);
         // The range scale is wired too: the page's hide flag asks for the
         // frame that applies it.
-        rig.Session.Layers.View.SetRangeScaleHidden(true);
+        rig.Session.Layers.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, true);
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame();
 

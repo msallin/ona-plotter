@@ -165,10 +165,12 @@
 
     <WeatherSection WeatherVisible="WeatherOverlayVisible"
                     WeatherOpacityPercent="WeatherOverlayOpacityPercent"
+                    WindForecastVisible="WindForecastVisible"
                     RouteForecastLabels="RouteForecastLabels"
                     OnToggleWeather="OnToggleWeatherOverlay"
                     OnWeatherOpacityPreview="OnWeatherOpacityPreview"
                     OnWeatherOpacityCommit="OnWeatherOpacityCommit"
+                    OnToggleWindForecast="OnToggleWindForecast"
                     OnToggleRouteForecastLabels="OnToggleRouteForecastLabels" />
 
     @* Lives at the bottom of the panel so the sections of one subject
@@ -229,6 +231,7 @@
     [Parameter] public bool RegionsVisible { get; set; } = true;
     [Parameter] public bool AtonsVisible { get; set; } = true;
     [Parameter] public bool AisLabelsVisible { get; set; } = true;
+    [Parameter] public bool WindForecastVisible { get; set; }
     [Parameter] public bool RouteForecastLabels { get; set; } = true;
     [Parameter] public bool ShowDefaultHud { get; set; } = true;
     [Parameter] public bool ShowAutopilotHud { get; set; }
@@ -288,6 +291,7 @@
     [Parameter] public EventCallback<int> OnWeatherOpacityCommit { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAtonsVisible { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAisLabelsVisible { get; set; }
+    [Parameter] public EventCallback<bool> OnToggleWindForecast { get; set; }
     [Parameter] public EventCallback<bool> OnToggleRouteForecastLabels { get; set; }
 
     // Marine-services category flags + callbacks. Threaded through to

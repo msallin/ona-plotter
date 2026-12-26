@@ -15,7 +15,9 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test layout-matrix.spec.js
 
 import { test, expect } from './fixtures.js';
-import { atEachViewport, expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork } from './helpers.js';
+import {
+    atEachViewport, expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork, weatherForecast,
+} from './helpers.js';
 
 // The app's service worker controls the page from its second load on, and
 // WebKit does not show a worker's requests to page.route.
@@ -117,7 +119,8 @@ async function expectOverlaysFit(page) {
 
 async function expectTouchTargets(page) {
     const small = await page.evaluate(() => {
-        const sel = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card';
+        const sel = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card, '
+            + '.forecast-bar-btn, .forecast-bar-slider';
         return [...document.querySelectorAll(sel)]
             .filter(el => el.offsetParent !== null)
             .map(el => ({ t: (el.textContent || el.getAttribute('aria-label') || '').trim(), r: el.getBoundingClientRect() }))
@@ -154,14 +157,17 @@ for (const { name, touch, mobile, viewports } of DEVICES) {
         test(`chart overlays fit${touch ? ' and are touch-sized' : ''}`, async ({ page }) => {
             // A weather provider and a position, so the bottom-right
             // weather card is on the chart with a real forecast summary.
+            // The wind forecast is on, for its time bar.
+            await page.addInitScript(() => localStorage.setItem('ona.windForecastVisible.v1', 'true'));
             await page.clock.install();
-            await mockWeather(page);
+            await mockWeather(page, { forecast: weatherForecast(50) });
             await stubSelfDelta(page, [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }]);
             await page.goto('map');
             await waitForMapReady(page);
 
             await atEachViewport(page, viewports, async () => {
                 await expectWeather(page, 'kn');
+                await expect(page.locator('.forecast-bar')).toBeVisible();
                 await expectOverlaysFit(page);
                 if (touch) {
                     await expectTouchTargets(page);

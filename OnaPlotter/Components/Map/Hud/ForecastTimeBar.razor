@@ -1,0 +1,109 @@
+@* The time of the forecasts on the chart: now, an hour either way, or
+   any hour on the slider. Shows while a forecast is on the chart, and
+   says there what is wrong with it.
+
+   Any other time than now is highlighted: the barbs look the same for
+   both, and the helm must not steer by tomorrow's wind.
+
+   It renders on its own events (another time, another state), not with
+   the HUD around it, which renders at every reading. *@
+
+@using OnaPlotter.Services.Map
+@implements IDisposable
+@inject TimeProvider Clock
+
+@if (Forecasts is { AnyEnabled: true } forecasts)
+{
+    var now = Clock.GetUtcNow().UtcDateTime;
+    var zone = Clock.LocalTimeZone;
+    int step = forecasts.Time.Step;
+    bool later = step > 0;
+    string time = ForecastBarText.Time(forecasts.Time.ChosenUtc, now, zone);
+    string? problem = ForecastBarText.Wind(forecasts.Wind.Status, now, zone);
+    <div class="hud-card forecast-bar @(later ? "forecast-bar-later" : "")" role="group" aria-label="Forecast time">
+        <div class="forecast-bar-head">
+            <span class="hud-card-name">Wind forecast</span>
+            @if (forecasts.Wind.Status.State == ForecastState.Loading)
+            {
+                <span class="forecast-bar-loading">Loading</span>
+            }
+            <span class="forecast-bar-time">@time</span>
+        </div>
+        <div class="forecast-bar-controls">
+            <button type="button" class="forecast-bar-btn @(later ? "" : "active")" aria-pressed="@(later ? "false" : "true")"
+                    @onclick="() => Choose(0)">Now</button>
+            <button type="button" class="forecast-bar-btn" disabled="@(!later)" aria-label="One hour earlier"
+                    @onclick="() => Move(-1)">-1 h</button>
+            <input type="range" class="forecast-bar-slider" min="0" max="@ForecastTime.MaxSteps" step="1" value="@step"
+                   aria-label="Forecast time" aria-valuetext="@time"
+                   @oninput="OnSlide" />
+            <button type="button" class="forecast-bar-btn" disabled="@(step >= ForecastTime.MaxSteps)" aria-label="One hour later"
+                    @onclick="() => Move(1)">+1 h</button>
+        </div>
+        @if (problem is not null)
+        {
+            <div class="forecast-bar-problem" role="status">@problem</div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The forecasts on the chart; null until the chart is
+    /// there.</summary>
+    [Parameter] public ForecastOverlays? Forecasts { get; set; }
+
+    /// <summary>The helm chose a time, in steps from now. Not an
+    /// <see cref="EventCallback"/>, which would render the page and its HUD at
+    /// every hour the slider passes.</summary>
+    [Parameter] public Action<int>? OnChoose { get; set; }
+
+    private ForecastOverlays? _heard;
+    private bool _changed = true;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(Forecasts, _heard)) return;
+        StopHearing();
+        _heard = Forecasts;
+        if (_heard is not null)
+        {
+            _heard.Time.Changed += Rerender;
+            _heard.Wind.StatusChanged += Rerender;
+        }
+        _changed = true;
+    }
+
+    protected override bool ShouldRender() => _changed;
+
+    protected override void OnAfterRender(bool firstRender) => _changed = false;
+
+    public void Dispose() => StopHearing();
+
+    private void Choose(int step) => OnChoose?.Invoke(step);
+
+    // From the step of this moment: the clock may have gone on since the
+    // bar was rendered.
+    private void Move(int steps)
+    {
+        if (Forecasts is { } forecasts) Choose(forecasts.Time.Step + steps);
+    }
+
+    private void OnSlide(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int step)) Choose(step);
+    }
+
+    private void Rerender() => _ = InvokeAsync(() =>
+    {
+        _changed = true;
+        StateHasChanged();
+    });
+
+    private void StopHearing()
+    {
+        if (_heard is null) return;
+        _heard.Time.Changed -= Rerender;
+        _heard.Wind.StatusChanged -= Rerender;
+        _heard = null;
+    }
+}

@@ -517,7 +517,7 @@ public sealed class ActiveRouteController
         // Hide the bottom-centre range-scale chip while a route
         // is active; the route HUD card occupies the same vertical
         // slot. Restored when the route deactivates.
-        _map.Layers.View.SetRangeScaleHidden(active);
+        _map.Layers.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, active);
 
         // The active route's own drawing would otherwise sit on top of the
         // regular polyline for the same route id, producing a visible

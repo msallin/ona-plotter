@@ -90,6 +90,7 @@ public class MapPageLayersPanelTests
 
     [Test]
     public Task Weather() => FlipAsync("Weather",
+        ("Wind forecast", nameof(FakeSettings.WindForecastVisible)),
         ("Forecast on route waypoints", nameof(FakeSettings.RouteForecastLabels)));
 
     [Test]

@@ -43,7 +43,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void ClearSearchPin() { }
     public Task EnableKeyboardShortcutsAsync(string[] keys) => Task.CompletedTask;
     public (double Lat, double Lon)? GetMapCenter() => null;
-    public void SetRangeScaleHidden(bool hidden) { }
+    public void SetRangeScaleCovered(RangeScaleCover card, bool covered) { }
 
     // Style
     public void SetBigType(bool enabled) { }

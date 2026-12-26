@@ -266,6 +266,8 @@ SetWeatherOverlayOpacityAsync(12.5) => weatherOverlayOpacity.v1=0.95;
 SetWeatherOverlayOpacityAsync(-7.3) => weatherOverlayOpacity.v1=0.05;
 SetWeatherOverlayOpacityAsync(99999.9) => weatherOverlayOpacity.v1=0.95;
 SetWeatherOverlayOpacityAsync(NaN) => weatherOverlayOpacity.v1=NaN;
+SetWindForecastVisibleAsync(True) => windForecastVisible.v1=true;
+SetWindForecastVisibleAsync(False) => windForecastVisible.v1=false;
 SetWindHeroModeAsync(x) => windHeroMode.v1=apparent;
 SetWindHeroModeAsync(headingMagnetic) => windHeroMode.v1=apparent;
 SetWindHeroModeAsync() => windHeroMode.v1=apparent;

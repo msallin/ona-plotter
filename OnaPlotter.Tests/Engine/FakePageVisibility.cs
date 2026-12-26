@@ -14,7 +14,8 @@ internal sealed class FakePageVisibility : IPageVisibility
 
     public IDisposable Watch(Action<bool> onHidden)
     {
-        OnHidden = onHidden;
+        // The engine and the page each watch.
+        OnHidden += onHidden;
         if (Initially is { } hidden) onHidden(hidden);
         return new Stop(this);
     }

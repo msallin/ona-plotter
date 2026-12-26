@@ -614,7 +614,7 @@
                     WeatherPlugins + " on signalk-server 2.10+",
                     GetValue: _ => WeatherProvidersValue(Weather)),
                 new(SignalKUrls.WeatherPointForecastPath,
-                    "Weather HUD card, Dashboard forecast, route waypoint forecast, Forecast here",
+                    "Weather HUD card, Dashboard forecast, wind forecast on the chart, route waypoint forecast, Forecast here",
                     WeatherPlugins,
                     GetValue: _ => WeatherForecastValue(Weather, Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone)),
                 new(SignalKUrls.WeatherWarningsPath,

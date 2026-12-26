@@ -27,7 +27,8 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
   `sharedAt`).
 - **Following a route** from any waypoint on and no further than you like,
   with distance, time and arrival at every waypoint.
-- **Weather** forecasts at any position and along the active route.
+- **Weather** forecasts at any position and along the active route, and the
+  forecast wind on the chart up to 48 hours ahead.
 - **Radar overlay** and radar targets from Mayara.
 - **Instruments**, **alarms** and **night modes**.
 - **Units** as your SignalK server is set to, or a set of your own on each

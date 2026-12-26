@@ -129,7 +129,7 @@ public class RangeScaleLayerTests
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls).IsEmpty();
 
-        rig.View.SetRangeScaleHidden(true);
+        rig.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, true);
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls).IsEquivalentTo(new[] { "hidden True" });
 
