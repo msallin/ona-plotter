@@ -27,6 +27,10 @@ namespace OnaPlotter.Models;
 /// <para>Undecided without an own position: a distance that comes before the
 /// step is known to be complete. It then counts for either waypoint, as an
 /// arrival told too much is better than one missed.</para>
+/// <para>For the same reason a distance after both halves of a step still counts
+/// for the waypoint left where it fits. The price: a step by hand on a bend, with
+/// the boat about as far from the one waypoint as from the next and abeam of the
+/// next, is told as an arrival. The route is not touched by it.</para>
 /// </summary>
 internal sealed class RouteStepWatch
 {
