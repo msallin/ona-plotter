@@ -31,6 +31,7 @@ public sealed class RouteForecastService
 
     private readonly IRouteApi _routes;
     private readonly PointForecastSource _forecasts;
+    private readonly IUnitPreferences _units;
     private readonly ISignalkClient _client;
     private readonly Func<double?> _speedMs;
     private readonly TimeProvider _time;
@@ -61,6 +62,7 @@ public sealed class RouteForecastService
         IRouteApi routes,
         PointForecastSource forecasts,
         ISignalkClient client,
+        IUnitPreferences units,
         Func<double?> speedMs,
         TimeProvider time,
         ILogger<RouteForecastService> logger)
@@ -68,6 +70,8 @@ public sealed class RouteForecastService
         _routes = routes;
         _forecasts = forecasts;
         _client = client;
+        _units = units;
+        _units.Changed += Relabel;
         _speedMs = speedMs;
         _time = time;
         _logger = logger;
@@ -200,7 +204,17 @@ public sealed class RouteForecastService
             fetched[wp.Index] = result.Value.Points;
         }
         Publish(href, RouteForecast.Combine(plan,
-            wp => fetched.GetValueOrDefault(wp.Index), now, _time.LocalTimeZone), reverse, generation);
+            wp => fetched.GetValueOrDefault(wp.Index), now, _time.LocalTimeZone, _units.Current), reverse, generation);
+    }
+
+    private void Relabel()
+    {
+        lock (_publishGate)
+        {
+            if (Legs.Count == 0) return;
+            Legs = RouteForecast.Relabel(Legs, _time.GetUtcNow().UtcDateTime, _time.LocalTimeZone, _units.Current);
+        }
+        Changed?.Invoke();
     }
 
     /// <summary>Hourly records to ask for: enough to reach two hours past

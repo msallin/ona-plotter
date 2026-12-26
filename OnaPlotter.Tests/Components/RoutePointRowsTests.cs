@@ -21,7 +21,7 @@ public class RoutePointRowsTests
     {
         var rows = new RoutePointRows();
 
-        await Assert.That(rows.Update(Route, Boat(4_000), Noon)).IsTrue();
+        await Assert.That(rows.Update(Route, Boat(4_000), Noon, Unit.NauticalMiles)).IsTrue();
 
         await Assert.That(rows.All).IsEquivalentTo(new RoutePointRow[]
         {
@@ -41,9 +41,22 @@ public class RoutePointRowsTests
     public async Task They_Change_When_The_Helm_Would_Read_Something_Else(double metersToNext, double secondsLater, bool changed)
     {
         var rows = new RoutePointRows();
-        rows.Update(Route, Boat(4_000), Noon);
+        rows.Update(Route, Boat(4_000), Noon, Unit.NauticalMiles);
 
-        await Assert.That(rows.Update(Route, Boat(metersToNext), Noon.AddSeconds(secondsLater))).IsEqualTo(changed);
+        await Assert.That(rows.Update(Route, Boat(metersToNext), Noon.AddSeconds(secondsLater), Unit.NauticalMiles)).IsEqualTo(changed);
+    }
+
+    [Test]
+    public async Task What_Is_Another_Distance_Depends_On_The_Unit_And_Another_Unit_Is_One()
+    {
+        var rows = new RoutePointRows();
+        rows.Update(Route, Boat(4_006), Noon, Unit.NauticalMiles);
+        await Assert.That(rows.Update(Route, Boat(3_998), Noon, Unit.NauticalMiles)).IsFalse();
+
+        await Assert.That(rows.Update(Route, Boat(4_006), Noon, Unit.Kilometers)).IsTrue();
+        await Assert.That(rows.Update(Route, Boat(4_006), Noon, Unit.Kilometers)).IsFalse();
+        await Assert.That(rows.Update(Route, Boat(3_998), Noon, Unit.Kilometers)).IsTrue();
+        await Assert.That(rows.All[1].Progress.Meters).IsEqualTo(3_998);
     }
 
     /// <summary>An arrival at one in the night has tomorrow's date until
@@ -53,33 +66,33 @@ public class RoutePointRowsTests
     {
         var beforeMidnight = new DateTimeOffset(2026, 6, 1, 23, 59, 58, TimeSpan.Zero);
         var rows = new RoutePointRows();
-        rows.Update(Route, Boat(18_150), beforeMidnight);
+        rows.Update(Route, Boat(18_150), beforeMidnight, Unit.NauticalMiles);
 
-        await Assert.That(rows.Update(Route, Boat(18_150), beforeMidnight.AddSeconds(1))).IsFalse();
-        await Assert.That(rows.Update(Route, Boat(18_150), beforeMidnight.AddSeconds(4))).IsTrue();
+        await Assert.That(rows.Update(Route, Boat(18_150), beforeMidnight.AddSeconds(1), Unit.NauticalMiles)).IsFalse();
+        await Assert.That(rows.Update(Route, Boat(18_150), beforeMidnight.AddSeconds(4), Unit.NauticalMiles)).IsTrue();
         await Assert.That(rows.AsOf.Day).IsEqualTo(2);
-        rows.Update(null, default, beforeMidnight);
-        await Assert.That(rows.Update(null, default, beforeMidnight.AddDays(3))).IsFalse();
+        rows.Update(null, default, beforeMidnight, Unit.NauticalMiles);
+        await Assert.That(rows.Update(null, default, beforeMidnight.AddDays(3), Unit.NauticalMiles)).IsFalse();
     }
 
     [Test]
     public async Task They_Follow_Another_Leg_Another_Route_And_None()
     {
         var rows = new RoutePointRows();
-        rows.Update(Route, Boat(4_000), Noon);
+        rows.Update(Route, Boat(4_000), Noon, Unit.NauticalMiles);
 
-        await Assert.That(rows.Update(Route with { Next = 2 }, Boat(4_000), Noon)).IsTrue();
+        await Assert.That(rows.Update(Route with { Next = 2 }, Boat(4_000), Noon, Unit.NauticalMiles)).IsTrue();
         await Assert.That(rows.All[1].Progress).IsEqualTo(default(PointProgress));
-        await Assert.That(rows.Update(null, default, Noon)).IsTrue();
+        await Assert.That(rows.Update(null, default, Noon, Unit.NauticalMiles)).IsTrue();
         await Assert.That(rows.All).IsEmpty();
-        await Assert.That(rows.Update(null, default, Noon)).IsFalse();
+        await Assert.That(rows.Update(null, default, Noon, Unit.NauticalMiles)).IsFalse();
     }
 
     [Test]
     public async Task A_Saved_Route_Is_Measured_From_Its_Start()
     {
         var rows = new RoutePointRows();
-        rows.Update(Route with { Next = null }, default, Noon);
+        rows.Update(Route with { Next = null }, default, Noon, Unit.NauticalMiles);
         await Assert.That(rows.All.Select(r => r.Progress.Meters)).IsEquivalentTo(new double?[] { 0, 10_000, 22_000 }, CollectionOrdering.Matching);
     }
 }

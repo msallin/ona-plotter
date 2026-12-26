@@ -256,6 +256,7 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<IRouteApi>(),
         sp.GetRequiredService<PointForecastSource>(),
         sp.GetRequiredService<ISignalkClient>(),
+        sp.GetRequiredService<IUnitPreferences>(),
         () => sp.GetRequiredService<INavigationAverages>().SogMean30Sec
               ?? sp.GetRequiredService<NavigationData>().SpeedOverGround,
         sp.GetRequiredService<TimeProvider>(),

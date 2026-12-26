@@ -64,8 +64,9 @@ public sealed class ActiveRoutePinTests
         public IRenderedComponent<ActiveRoutePin> Cut { get; }
         public string Uri => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
 
-        public Rig()
+        public Rig(UnitSystem? units = null)
         {
+            _ctx.ShowIn(units ?? UnitSystem.NauticalMetric);
             _ctx.Services.AddSingleton<ISignalkClient>(Client);
             _ctx.Services.AddSingleton<IToastService>(new ToastService());
             _ctx.Services.AddSingleton(Plotter.StopOf(Course, Client, _ => { }, new FakeTimeProvider()));
@@ -94,7 +95,7 @@ public sealed class ActiveRoutePinTests
     private static ActiveRoutePin.Banner Snap(
         bool active = true, string? href = "/resources/routes/abc", string? name = "Solent",
         int? idx = 2, int? total = 8, double? metres = 1852.0)
-        => ActiveRoutePin.BannerOf(active, href, name, idx, total, metres);
+        => ActiveRoutePin.BannerOf(active, href, name, idx, total, metres, Unit.NauticalMiles);
 
     [Test]
     public async Task NoActiveCourse_IgnoresEveryOtherField()

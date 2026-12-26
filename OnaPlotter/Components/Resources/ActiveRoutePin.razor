@@ -21,9 +21,9 @@
             {
                 <span class="active-route-pin-progress">WP @(index + 1) of @total</span>
             }
-            @if (_banner.NextPointNm is double nm)
+            @if (_banner.NextPoint is double next)
             {
-                <span class="active-route-pin-meta">@($"{nm:F2} nm to next")</span>
+                <span class="active-route-pin-meta">@next.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) @Units.Distance.Symbol to next</span>
             }
         </div>
         <div class="active-route-pin-actions">
@@ -45,36 +45,40 @@
 }
 
 @code {
-    /// <summary>Everything the pin shows, at its display precision. Self
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    /// <summary>Everything the pin shows, at its display precision and in the
+    /// helm's unit. Self
     /// deltas arrive 25-35 times a second and almost none of them change
     /// it; the pin renders only when this does.</summary>
     internal readonly record struct Banner(
         bool HasActiveCourse, string? Href, string? Name,
-        int? PointIndex, int? PointTotal, double? NextPointNm);
+        int? PointIndex, int? PointTotal, double? NextPoint);
 
     private Banner _banner;
 
     internal static Banner BannerOf(
         bool hasActiveCourse, string? href, string? name,
-        int? pointIndex, int? pointTotal, double? nextPointMetres) =>
+        int? pointIndex, int? pointTotal, double? nextPointMetres, Unit distance) =>
         hasActiveCourse
             ? new(true, href, name, pointIndex, pointTotal,
-                nextPointMetres is double m ? Math.Round(m / Format.MetersPerNm, 2) : null)
+                nextPointMetres is double m ? Math.Round(distance.FromSi(m), 2) : null)
             : default;
 
     private Banner CurrentBanner()
     {
         var d = SignalkClient.Data;
         return BannerOf(d.HasActiveCourse, d.ActiveRouteHref, d.ActiveRouteName,
-            d.ActiveRoutePointIndex, d.ActiveRoutePointTotal, d.CourseNextPointDistance);
+            d.ActiveRoutePointIndex, d.ActiveRoutePointTotal, d.CourseNextPointDistance, Units.Distance);
     }
 
     protected override void OnInitialized()
     {
-        _banner = CurrentBanner();
         SignalkClient.OnDataChanged += HandleNavigationDataChanged;
         StopFlow.Changed += HandleStopChanged;
     }
+
+    protected override void OnParametersSet() => _banner = CurrentBanner();
 
     private void HandleNavigationDataChanged()
     {

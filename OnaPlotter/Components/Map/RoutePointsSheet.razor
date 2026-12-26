@@ -24,8 +24,8 @@
             int passed = points.Next ?? 0;
             <div class="route-point-row route-points-head" aria-hidden="true">
                 <span class="route-point-name">WP</span>
-                <span class="route-point-leg">Leg</span>
-                <span>@(followed ? "Dist" : "From start")</span>
+                <span class="route-point-leg">Leg <span class="route-points-unit">@Units.Distance.Symbol</span></span>
+                <span>@(followed ? "Dist" : "From start") <span class="route-points-unit">@Units.Distance.Symbol</span></span>
                 @if (followed)
                 {
                     <span>In</span>
@@ -41,7 +41,7 @@
                     </button>
                 }
                 <Virtualize Items="_visible" ItemSize="RowHeight" Context="row">
-                    <button type="button" @key="row.Index" aria-pressed="@(row.Index == _chosen ? "true" : "false")"
+                    <button type="button" @key="row.Index" aria-pressed="@(row.Index == _chosen ? "true" : "false")" aria-label="@Spoken(row, points)"
                             class="route-point-row @(row.Index < passed ? "route-point-passed" : "") @(row.Index == points.Next ? "route-point-next" : "")"
                             @onclick="() => Choose(row.Index)">
                         <span class="route-point-name">
@@ -52,8 +52,8 @@
                                 <span class="route-point-mark route-point-mark-@mark">@mark</span>
                             }
                         </span>
-                        <span class="route-point-leg">@(row.LegMeters is { } leg ? Format.Nm(leg) : "")</span>
-                        <span>@(row.Index < passed ? "" : Format.Nm(row.Progress.Meters))</span>
+                        <span class="route-point-leg">@(row.LegMeters is { } leg ? Units.Distance.Text(leg) : "")</span>
+                        <span>@(row.Index < passed ? "" : Units.Distance.Text(row.Progress.Meters))</span>
                         @if (followed)
                         {
                             <span>@(row.Index < passed ? "" : TimeTo(row.Progress.Seconds))</span>
@@ -104,6 +104,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     /// <summary>The route as it is now, the same object until it changes; null
     /// while it cannot be told.</summary>
     [Parameter, EditorRequired] public Func<RoutePoints?> Points { get; set; } = null!;
@@ -144,6 +146,7 @@
     // As in app.css (.route-point-row).
     private const float RowHeight = 44;
     private (string? Title, bool Stopping) _parameters;
+    private Unit? _shownIn;
 
     protected override void OnInitialized()
     {
@@ -153,6 +156,7 @@
 
     protected override void OnParametersSet()
     {
+        if (Units.Distance != _shownIn) Refresh();
         if (_parameters == (Title, Stopping)) return;
         _parameters = (Title, Stopping);
         _dirty = true;
@@ -185,7 +189,8 @@
             : default;
         // A number is another place in another route.
         if (_shown is not null && !ReferenceEquals(points?.Coords, _shown.Coords)) _chosen = _nearest = null;
-        if (!_rows.Update(points, boat, Time.GetLocalNow())) return;
+        _shownIn = Units.Distance;
+        if (!_rows.Update(points, boat, Time.GetLocalNow(), _shownIn)) return;
         _shown = points;
         ShowRows();
     }
@@ -219,6 +224,28 @@
             { Seconds: null } => "Too slow to tell the times",
             _ => null,
         };
+
+    // A row as a screen reader says it, which has no heads to go by:
+    // "WP 3, Buoy A, next, 0.73 nautical miles, in 7m, ETA 14:20".
+    private string Spoken(in RoutePointRow row, RoutePoints points)
+    {
+        var said = new System.Text.StringBuilder("WP ").Append(row.Index + 1);
+        Say(row.Label);
+        if (row.Index < points.Next) Say("passed");
+        else
+        {
+            Say(MarkOf(row.Index));
+            if (row.Progress.Meters is { } meters) Say($"{Units.Distance.Text(meters)} {Units.Distance.Name}");
+            if (points.Next is null) said.Append(" from the start");
+            else if (row.Progress.Seconds is { } s) Say($"in {TimeTo(s)}, ETA {Format.Eta(s, _rows.AsOf)}");
+        }
+        return said.ToString();
+
+        void Say(string? what)
+        {
+            if (!string.IsNullOrEmpty(what)) said.Append(", ").Append(what);
+        }
+    }
 
     private string? MarkOf(int index) =>
         index == _shown?.Next ? "next" : _shown?.Next is null && index == _nearest ? "nearest" : null;

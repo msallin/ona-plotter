@@ -19,10 +19,8 @@ public readonly record struct RoutePointRow(int Index, string? Label, double? Le
 /// </summary>
 public sealed class RoutePointRows
 {
-    // What two decimals of a nautical mile show (Format.Nm).
-    private const double ShownMeters = Format.MetersPerNm / 100;
-
     private RoutePoints? _points;
+    private Unit? _distance;
     private RoutePointRow[] _all = [];
 
     /// <summary>Every point, in the route's order.</summary>
@@ -36,10 +34,12 @@ public sealed class RoutePointRows
     /// <param name="boat">The boat's way to the next waypoint; not used for a
     /// saved route.</param>
     /// <param name="nowLocal">Local time.</param>
+    /// <param name="distance">The unit the distances are read in.</param>
     /// <returns>Whether the list reads differently.</returns>
-    public bool Update(RoutePoints? points, in RouteApproach boat, DateTimeOffset nowLocal)
+    public bool Update(RoutePoints? points, in RouteApproach boat, DateTimeOffset nowLocal, Unit distance)
     {
-        bool changed = !ReferenceEquals(points, _points);
+        bool changed = !ReferenceEquals(points, _points) || distance != _distance;
+        _distance = distance;
         _points = points;
         if (points is null)
         {
@@ -50,7 +50,7 @@ public sealed class RoutePointRows
         // An arrival on another day than today is shown with its date.
         changed |= nowLocal.Date != AsOf.Date;
         var progress = points.Next is { } next ? new RoutePointProgress(points.Along, next, boat) : default;
-        for (int i = 0; !changed && i < _all.Length; i++) changed = !ReadsTheSame(_all[i].Progress, ProgressAt(i), nowLocal);
+        for (int i = 0; !changed && i < _all.Length; i++) changed = !ReadsTheSame(_all[i].Progress, ProgressAt(i), nowLocal, distance);
         if (!changed) return false;
         for (int i = 0; i < _all.Length; i++)
             _all[i] = new(i, points.Labels?[i], i > 0 ? points.Along[i] - points.Along[i - 1] : null, ProgressAt(i));
@@ -60,12 +60,14 @@ public sealed class RoutePointRows
         PointProgress ProgressAt(int i) => points.Next is null ? new(points.Along[i], null) : progress.At(i);
     }
 
-    private bool ReadsTheSame(in PointProgress shown, in PointProgress now, DateTimeOffset nowLocal) =>
-        Hundredths(shown.Meters) == Hundredths(now.Meters)
+    private bool ReadsTheSame(in PointProgress shown, in PointProgress now, DateTimeOffset nowLocal, Unit distance) =>
+        Hundredths(shown.Meters, distance) == Hundredths(now.Meters, distance)
         && Minutes(shown.Seconds) == Minutes(now.Seconds)
         && Arrival(shown.Seconds, AsOf) == Arrival(now.Seconds, nowLocal);
 
-    private static long? Hundredths(double? meters) => meters is { } m ? (long)Math.Round(m / ShownMeters) : null;
+    // No distance shows more than two decimals (Unit.Text).
+    private static long? Hundredths(double? meters, Unit distance) =>
+        meters is { } m ? (long)Math.Round(distance.FromSi(m) * 100) : null;
 
     // As Format.Interval and Format.Eta cut them.
     private static long? Minutes(double? seconds) => seconds is { } s ? (long)(s / 60) : null;

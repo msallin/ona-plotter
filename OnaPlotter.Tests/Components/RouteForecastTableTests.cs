@@ -80,4 +80,16 @@ public class RouteForecastTableTests
         await Assert.That(cut.Find(".wx-message").TextContent).Contains("Waiting for the route forecast");
         await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task InImperialUnits_TheWindItsHeadAndTheWavesAre()
+    {
+        using var ctx = new BunitContext();
+        ctx.ShowIn(UnitSystem.ImperialUs);
+        var point = new WeatherPoint(Now.AddHours(2), WindSpeedMs: 7.2, WaveHeightM: 1.2);
+        var cut = Render(ctx, new RouteLegForecast(2, 54, 11, Now.AddMinutes(138), point, false, ""));
+        await Assert.That(cut.Find(".wx-head").TextContent).Contains("Wind mph");
+        await Assert.That(cut.Find(".wx-kn").TextContent).IsEqualTo("16");
+        await Assert.That(cut.Find(".wx-row .wx-waves").TextContent).IsEqualTo("3.9 ft");
+    }
 }

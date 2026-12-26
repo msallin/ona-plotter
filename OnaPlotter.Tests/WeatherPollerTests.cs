@@ -50,7 +50,7 @@ public class WeatherPollerTests
         if (withPosition) client.Data.ApplyPosition(Lat, Lon);
         var settings = new FakeSettings();
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
-        var route = new RouteForecastService(new Services.Resources.FakeRouteApi(), source, client, () => null,
+        var route = new RouteForecastService(new Services.Resources.FakeRouteApi(), source, client, new FakeUnitPreferences(), () => null,
             time, NullLogger<RouteForecastService>.Instance);
         var server = new SwitchableServer();
         var poller = new WeatherPoller(api, source, store, route, client, server, settings, time,
@@ -776,7 +776,7 @@ public class WeatherPollerTests
         var routes = new RouteForecastServiceTests.CoordsRouteApi();
         routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
-        var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
+        var route = new RouteForecastService(routes, source, client, new FakeUnitPreferences(), () => 3.0, time, NullLogger<RouteForecastService>.Instance);
         var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
             NullLogger<WeatherPoller>.Instance);
         return (poller, api, store, route, routes, time);

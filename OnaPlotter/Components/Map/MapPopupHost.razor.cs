@@ -27,6 +27,8 @@ public partial class MapPopupHost
     /// <summary>How the popups and the tooltip write a position.</summary>
     [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
 
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Inject] private ILogger<MapPopupHost> Logger { get; set; } = null!;
     [Inject] private TimeProvider Time { get; set; } = null!;
 
@@ -35,7 +37,7 @@ public partial class MapPopupHost
     private Shown<MapTooltip>? _tooltip;
     private bool _disposed;
     private bool _dirty = true;
-    private CoordinateFormat _drawnFormat;
+    private (CoordinateFormat Format, UnitSystem Units) _drawnIn;
 
     /// <summary>The id of the popup shown, or null: an action that closes its
     /// popup once done takes it first (<see cref="ClosePopup(int?)"/>).</summary>
@@ -125,8 +127,8 @@ public partial class MapPopupHost
 
     protected override void OnParametersSet()
     {
-        if (PositionFormat == _drawnFormat) return;
-        _drawnFormat = PositionFormat;
+        if (_drawnIn == (PositionFormat, Units)) return;
+        _drawnIn = (PositionFormat, Units);
         _dirty = true;
     }
 
@@ -169,7 +171,7 @@ public partial class MapPopupHost
     {
         var (meters, seconds) = Callbacks.ProgressTo(waypoint.RouteId, waypoint.Index);
         if (meters is null) return null;
-        string distance = $"{Format.Nm(meters)} nm";
+        string distance = $"{Units.Distance.Text(meters)} {Units.Distance.Symbol}";
         return seconds is null || waypoint.TellsForecast || waypoint.Forecast is { Length: > 0 }
             ? distance
             : $"{distance} · ETA {Format.Eta(seconds, Time.GetLocalNow())}";

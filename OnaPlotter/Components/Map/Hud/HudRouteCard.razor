@@ -88,7 +88,7 @@
             <div class="route-info-row">
                 <div class="route-info-item">
                     <div class="hud-label">DTW</div>
-                    <div class="hud-value route-value">@Format.Nm(Snapshot.Distance)<span class="hud-unit">nm</span></div>
+                    <div class="hud-value route-value">@Units.Distance.Text(Snapshot.Distance)<span class="hud-unit">@Units.Distance.Symbol</span></div>
                 </div>
                 <div class="route-info-item">
                     <div class="hud-label">BRG</div>
@@ -96,7 +96,7 @@
                 </div>
                 @if (Snapshot.Xte is not null)
                 {
-                    var xte = Format.Xte(Snapshot.Xte);
+                    var xte = Units.Xte(Snapshot.Xte);
                     <div class="route-info-item">
                         <div class="hud-label">XTE</div>
                         <div class="hud-value route-value @Format.XteClass(Snapshot.Xte)">@xte.Magnitude@if (xte.Unit.Length > 0) {<span class="hud-unit">@xte.Unit</span>}@if (xte.Side.Length > 0) {<span class="hud-unit">@xte.Side</span>}</div>
@@ -106,7 +106,7 @@
                 {
                     <div class="route-info-item">
                         <div class="hud-label">VMG</div>
-                        <div class="hud-value route-value">@Format.Speed(Snapshot.Vmg)<span class="hud-unit">kn</span></div>
+                        <div class="hud-value route-value">@Units.Speed.Text(Snapshot.Vmg)<span class="hud-unit">@Units.Speed.Symbol</span></div>
                     </div>
                 }
                 @if (Snapshot.TimeToGo is not null)
@@ -154,12 +154,12 @@
                     @if (hasTotal)
                     {
                         <span class="route-total-value">
-                            @Format.Nm(passedM) / @Format.Nm(totalM)<span class="hud-unit">nm</span>
+                            @Units.Distance.Text(passedM) / @Units.Distance.Text(totalM)<span class="hud-unit">@Units.Distance.Symbol</span>
                         </span>
                     }
                     else if (Snapshot.RouteDistanceRemaining is not null)
                     {
-                        <span class="route-total-value">@Format.Nm(Snapshot.RouteDistanceRemaining)<span class="hud-unit">nm</span></span>
+                        <span class="route-total-value">@Units.Distance.Text(Snapshot.RouteDistanceRemaining)<span class="hud-unit">@Units.Distance.Symbol</span></span>
                     }
                     @if (Snapshot.RouteTimeToGo is not null)
                     {
@@ -183,6 +183,8 @@
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public RouteHudSnapshot Snapshot { get; set; }
 
     /// <summary>Fires when the helm taps the &lt; button next to the

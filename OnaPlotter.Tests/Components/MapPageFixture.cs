@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using OnaPlotter.Components;
 using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
@@ -119,6 +120,8 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
         s.AddSingleton<IAppSettings>(Settings);
         s.AddSingleton<IUnitPreferences>(Units);
+        // As Program.cs has it.
+        s.AddCascadingValue(_ => CascadingUnits.Of(Units));
         s.AddSingleton<IMapDisplaySettings>(Settings);
         s.AddSingleton<INavPreferences>(Settings);
         s.AddSingleton<IChartSettings>(Settings);
@@ -192,7 +195,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<PointForecastSource>();
         s.AddSingleton<WeatherForecastStore>();
         s.AddSingleton(sp => new RouteForecastService(sp.GetRequiredService<IRouteApi>(), sp.GetRequiredService<PointForecastSource>(),
-            sp.GetRequiredService<ISignalkClient>(), () => null, Time,
+            sp.GetRequiredService<ISignalkClient>(), sp.GetRequiredService<IUnitPreferences>(), () => null, Time,
             sp.GetRequiredService<ILogger<RouteForecastService>>()));
 
         s.AddSingleton<RadarOverlayHost>();

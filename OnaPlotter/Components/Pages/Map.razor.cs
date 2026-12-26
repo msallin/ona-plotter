@@ -217,14 +217,7 @@ public partial class Map
     // Radius presets for circle-region creation. Covers typical
     // anchorage / watch-area / no-go scales without a free-form input
     // that would require validation. 1 nm = 1852 m.
-    private static readonly (double Meters, string Label)[] RegionRadiusPresets =
-    [
-        (100, "100 m"),
-        (250, "250 m"),
-        (500, "500 m"),
-        (1_852, "1 nm"),
-        (3_704, "2 nm"),
-    ];
+    private static readonly double[] RegionRadiusPresets = [100, 250, 500, 1_852, 3_704];
 
     private void CreateRegionHere()
     {

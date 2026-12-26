@@ -45,15 +45,6 @@ public static class Format
         return deg < 0 ? deg + 360 : deg;
     }
 
-    /// <summary>A speed in knots, for the surfaces without the helm's units.</summary>
-    public static string Speed(double? ms) => Unit.Knots.Text(ms);
-
-    /// <summary>A distance in nautical miles, for the surfaces without the helm's units.</summary>
-    public static string Nm(double? meters) => Unit.NauticalMiles.Text(meters);
-
-    /// <summary>Cross-track error, for the surfaces without the helm's units.</summary>
-    public static XteText Xte(double? meters) => UnitSystem.NauticalMetric.Xte(meters);
-
     /// <summary>Formats remaining time in seconds as "1h23m" or "5m30s".</summary>
     public static string TimeToGo(double? seconds)
     {

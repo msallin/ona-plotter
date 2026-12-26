@@ -155,10 +155,10 @@ public class RouteForecastTests
         var p = new WeatherPoint(Now, WindSpeedMs: 7.2, WindDirectionRad: Math.PI, GustMs: 10.3, WaveHeightM: 1.24);
         var utc = TimeZoneInfo.Utc;
 
-        await Assert.That(RouteForecast.LabelFor(Now.AddHours(2.5), p, false, Now, utc)).IsEqualTo("14:30 · 14\u00A0kn\u00A0180°T\u00A0g20 · 1.2 m");
-        await Assert.That(RouteForecast.LabelFor(null, p with { WaveHeightM = null }, false, Now, utc)).IsEqualTo("ETA -- · 14\u00A0kn\u00A0180°T\u00A0g20");
-        await Assert.That(RouteForecast.LabelFor(Now.AddHours(40), null, true, Now, utc)).IsEqualTo("15.12 04:00 · beyond forecast");
-        await Assert.That(RouteForecast.LabelFor(Now.AddHours(1), null, false, Now, utc)).IsEqualTo("13:00 · no forecast");
+        await Assert.That(RouteForecast.LabelFor(Now.AddHours(2.5), p, false, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("14:30 · 14\u00A0kn\u00A0180°T\u00A0g20 · 1.2 m");
+        await Assert.That(RouteForecast.LabelFor(null, p with { WaveHeightM = null }, false, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("ETA -- · 14\u00A0kn\u00A0180°T\u00A0g20");
+        await Assert.That(RouteForecast.LabelFor(Now.AddHours(40), null, true, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("15.12 04:00 · beyond forecast");
+        await Assert.That(RouteForecast.LabelFor(Now.AddHours(1), null, false, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("13:00 · no forecast");
     }
 
     [Test]
@@ -172,7 +172,7 @@ public class RouteForecastTests
             new RouteWaypointEta(4, 54.4, 11, Now.AddHours(1)),
         };
 
-        var legs = RouteForecast.Combine(plan, wp => wp.Index == 4 ? null : TwoRecords, Now, TimeZoneInfo.Utc);
+        var legs = RouteForecast.Combine(plan, wp => wp.Index == 4 ? null : TwoRecords, Now, TimeZoneInfo.Utc, UnitSystem.NauticalMetric);
 
         await Assert.That(legs[0].Point!.WindSpeedMs).IsEqualTo(9);
         await Assert.That(legs[1].Point!.WindSpeedMs).IsEqualTo(5);
@@ -189,10 +189,10 @@ public class RouteForecastTests
     [Test]
     public async Task ShortLabel_WindAndGustOnly()
     {
-        await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 7.2, GustMs: 10.3, WaveHeightM: 1))).IsEqualTo("14 kn g20");
-        await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 7.2))).IsEqualTo("14 kn");
-        await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 6.2, GustMs: 6.2))).IsEqualTo("12 kn");
-        await Assert.That(RouteForecast.ShortLabelFor(null)).IsNull();
+        await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 7.2, GustMs: 10.3, WaveHeightM: 1), UnitSystem.NauticalMetric)).IsEqualTo("14 kn g20");
+        await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 7.2), UnitSystem.NauticalMetric)).IsEqualTo("14 kn");
+        await Assert.That(RouteForecast.ShortLabelFor(new WeatherPoint(Now, WindSpeedMs: 6.2, GustMs: 6.2), UnitSystem.NauticalMetric)).IsEqualTo("12 kn");
+        await Assert.That(RouteForecast.ShortLabelFor(null, UnitSystem.NauticalMetric)).IsNull();
     }
 
     [Test]

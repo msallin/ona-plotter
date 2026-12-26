@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Hud;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -255,5 +256,19 @@ public class HudRouteCardTests
         var cut = ctx.Render<HudRouteCard>(p => p
             .Add(x => x.Snapshot, Snap() with { Shown = shown }));
         await Assert.That(cut.Markup).Contains(expected);
+    }
+
+    [Test]
+    public async Task InFeetAndMiles_EveryFigureIs()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.ShowIn(UnitSystem.ImperialUs);
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var cut = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, Snap(xte: -100, routeDist: 9000) with { RouteDistanceTotal = 20_000 }));
+        var values = cut.FindAll(".route-value").Select(v => v.TextContent.Trim()).ToArray();
+        await Assert.That(values).Contains("0.93mi");
+        await Assert.That(values).Contains("328ftPORT");
+        await Assert.That(values).Contains("7.8mph");
+        await Assert.That(cut.Find(".route-total-value").TextContent.Trim()).IsEqualTo("6.84 / 12.4mi");
     }
 }

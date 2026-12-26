@@ -14,7 +14,7 @@ else
             <div class="wx-head" role="row">
                 <span role="columnheader">Waypoint</span>
                 <span role="columnheader">ETA</span>
-                <span role="columnheader">Wind kn</span>
+                <span role="columnheader">Wind @Units.Speed.Symbol</span>
                 <span role="columnheader">Gust</span>
                 <span role="columnheader">Waves</span>
             </div>
@@ -34,10 +34,10 @@ else
                     {
                         <span class="wx-wind" role="cell">
                             <WindArrow FromDeg="Format.WholeDegrees(p.WindDirectionRad)" />
-                            <span class="wx-kn">@WeatherFormat.Wind(p.WindSpeedMs, UnitSystem.NauticalMetric)</span>
+                            <span class="wx-kn">@WeatherFormat.Wind(p.WindSpeedMs, Units)</span>
                         </span>
-                        <span class="wx-gust @WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs, UnitSystem.NauticalMetric)" role="cell">@WeatherFormat.Gust(p.GustMs, p.WindSpeedMs, UnitSystem.NauticalMetric)</span>
-                        <span class="wx-waves" role="cell">@WeatherFormat.Waves(p, UnitSystem.NauticalMetric)</span>
+                        <span class="wx-gust @WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs, Units)" role="cell">@WeatherFormat.Gust(p.GustMs, p.WindSpeedMs, Units)</span>
+                        <span class="wx-waves" role="cell">@WeatherFormat.Waves(p, Units)</span>
                     }
                 </div>
             }
@@ -47,6 +47,8 @@ else
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public IReadOnlyList<RouteLegForecast> Legs { get; set; } = [];
 
     /// <summary>"Now" for the ETA clock; the helm's zone comes with it.</summary>

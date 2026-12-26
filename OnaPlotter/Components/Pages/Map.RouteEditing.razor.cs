@@ -30,7 +30,7 @@ public partial class Map
     private IDisposable? _routeEditHold;
     private bool routeEditMode => _routeEdit is not null;
     private string routeEditName = "";
-    private string routeEditStats = "0 WP / 0 nm";
+    private string routeEditStats = "";
     // The drawing as the panel shows it.
     private double[][] routeEditCoords = [];
     // Which point of the source route each one of them is; null before the
@@ -276,8 +276,8 @@ public partial class Map
 
     private static string RouteLabel(SignalkRoute route) => string.IsNullOrEmpty(route.Name) ? route.Id : route.Name;
 
-    private static string RouteStats(double[][] coords) =>
-        $"{coords.Length} WP / {RouteProgress.TotalDistanceMeters(coords) / Format.MetersPerNm:F1} nm";
+    private string RouteStats(double[][] coords) =>
+        $"{coords.Length} WP / {Units.Distance.Text(RouteProgress.TotalDistanceMeters(coords), 1)} {Units.Distance.Symbol}";
 
     /// <summary>Reads the drawing into the panel. It keeps no draft: that
     /// would be a write for every move of a waypoint, and an edit the helm
