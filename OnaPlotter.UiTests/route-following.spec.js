@@ -146,6 +146,33 @@ test.describe('on a phone', () => {
         }
     });
 
+    test('a long route name leaves the route card\'s buttons and values on a tablet\'s chart', async ({ page }) => {
+        await page.addInitScript(() => localStorage.setItem('ona.bigType.v1', 'true'));
+        await page.setViewportSize({ width: 820, height: 1180 });
+        const { send } = await mockLongRoute(page, { next: 6 });
+        await openChart(page);
+        const card = page.locator('.route-panel');
+        const value = (leaf, v) => ({ path: `navigation.course.calcValues.${leaf}`, value: v });
+        await expect(async () => {
+            send([value('distance', 12345), value('bearingTrue', 2.1), value('crossTrackError', 296),
+                value('velocityMadeGood', 5.5), value('timeToGo', 40000)]);
+            await expect(card.locator('.route-info-item')).toHaveCount(6, { timeout: 500 });
+        }).toPass();
+
+        for (const width of [784, 820, 868, 1180]) {
+            await page.setViewportSize({ width, height: 1180 });
+            await expect.poll(async () => {
+                const map = await page.locator('.map-container').boundingBox();
+                const box = await card.boundingBox();
+                const parts = await card.locator('button, .route-info-item').all();
+                return Promise.all(parts.map(async p => {
+                    const at = await p.boundingBox();
+                    return inside(at, box) && inside(at, map);
+                }));
+            }, { message: `in the card and on the chart at ${width}` }).toEqual(Array(9).fill(true));
+        }
+    });
+
     test('the list of a saved route opens on the nearest waypoint, and Layers keeps a long name in its row', async ({ page }) => {
         const { fix } = await mockLongRoute(page, { active: false });
         await openChart(page);
