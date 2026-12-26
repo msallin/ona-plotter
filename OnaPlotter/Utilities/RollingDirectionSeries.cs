@@ -132,6 +132,40 @@ public sealed class RollingDirectionSeries
     }
 
     /// <summary>
+    /// The direction once it has settled: the circular mean of the last
+    /// <paramref name="span"/>, given only while it is within
+    /// <paramref name="within"/> radians of the mean of the span before that.
+    /// Null during a turn and until the mean before has the new direction too,
+    /// and before two spans are covered.
+    /// <para>Example, spans of 10 s within 6°, a boat that tacks from 45° to
+    /// 135° in 10 s: null from the start of the tack until about 16 s after its
+    /// end, then 135°. A yaw about a steady course cancels out: the two means
+    /// agree where each is close to that course.</para>
+    /// </summary>
+    public double? Settled(TimeSpan span, double within)
+    {
+        if (!_buffer.TryPrepareQuery(2 * span, SettledCoverage, out var from)) return null;
+        var half = from + span;
+        double sinNow = 0, cosNow = 0, sinBefore = 0, cosBefore = 0;
+        for (int i = _buffer.End - 1; i >= _buffer.Head; i--)
+        {
+            var s = _buffer[i];
+            if (s.Ts < from) break;
+            var (sin, cos) = Math.SinCos(s.AngleRad);
+            if (s.Ts >= half) (sinNow, cosNow) = (sinNow + sin * s.Weight, cosNow + cos * s.Weight);
+            else (sinBefore, cosBefore) = (sinBefore + sin * s.Weight, cosBefore + cos * s.Weight);
+        }
+        // No samples with weight on one side, or opposite ones that cancel.
+        if ((sinNow == 0 && cosNow == 0) || (sinBefore == 0 && cosBefore == 0)) return null;
+        double now = Math.Atan2(sinNow, cosNow);
+        return Math.Abs(Math.IEEERemainder(now - Math.Atan2(sinBefore, cosBefore), Math.Tau)) <= within ? now : null;
+    }
+
+    // The part of the two spans that has to be covered: the samples come once a
+    // second, so never all of it.
+    private const double SettledCoverage = 0.9;
+
+    /// <summary>
     /// Signed shift rate over <paramref name="window"/>, in degrees
     /// per minute. Positive = veering (clockwise on a compass);
     /// negative = backing. Computed by unwrapping the sample series

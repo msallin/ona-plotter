@@ -53,6 +53,12 @@ public interface INavigationAverages
     /// <c>navigation.courseOverGroundMagnetic</c> in radians. See
     /// <see cref="CogTrueMean30Sec"/> for the per-axis rationale.</summary>
     double? CogMagneticMean30Sec { get; }
+    /// <summary>The true COG (rad) while the boat holds a course, null in a
+    /// turn and until some 16 s after it
+    /// (<see cref="RollingDirectionSeries.Settled"/>).</summary>
+    double? CogTrueSettled { get; }
+    /// <summary><see cref="CogTrueSettled"/> of the magnetic COG.</summary>
+    double? CogMagneticSettled { get; }
     /// <summary>30-second circular mean apparent wind angle (rad,
     /// bow-relative).</summary>
     double? AwaMean30Sec { get; }

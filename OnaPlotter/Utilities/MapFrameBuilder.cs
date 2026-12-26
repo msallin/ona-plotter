@@ -243,8 +243,8 @@ public sealed class MapFrameBuilder
                 sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean),
             HeadingStale: data.IsHeadingStale,
             PositionStale: positionStale,
-            SteadyCourseRad: positionStale ? null : CogSourceResolver.ResolveTrue(
-                CogSource.TrueSmoothed, data, sources.CogTrueMean, sources.CogMagneticMean));
+            SettledCourseRad: positionStale ? null : sources.CogTrueSettled
+                ?? (sources.CogMagneticSettled is { } magnetic ? data.MagneticToTrue(magnetic) : null));
 
         return new FramePayload(pos, track, course, current, laylines, data.ShownReference, rotation);
     }
@@ -322,13 +322,18 @@ public readonly record struct FrameReadout(string Heading, string Cog);
 /// <param name="CogTrueMean">30 s mean of the true COG, or null.</param>
 /// <param name="CogMagneticMean">30 s mean of the magnetic COG, or null.</param>
 /// <param name="SogMean">30 s mean SOG, or null for the live SOG.</param>
+/// <param name="CogTrueSettled">The true COG while the boat holds a course
+/// (<see cref="OnaPlotter.Services.INavigationAverages.CogTrueSettled"/>), or null.</param>
+/// <param name="CogMagneticSettled">The magnetic COG likewise.</param>
 public readonly record struct FrameSources(
     ShipOrientationSource Icon,
     CogSource Vector,
     CogSource Readout,
     double? CogTrueMean,
     double? CogMagneticMean,
-    double? SogMean);
+    double? SogMean,
+    double? CogTrueSettled = null,
+    double? CogMagneticSettled = null);
 
 public readonly record struct FrameCourseLine(
     double WpLat, double WpLon,

@@ -61,7 +61,8 @@ public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func
     /// <summary>Takes the course and speed of <paramref name="frame"/>.</summary>
     public void Update(in ViewFrame frame, OrientationMode mode)
     {
-        _lookAhead.Update(frame.CourseRad, frame.SpeedMps, ChartOrientation.Turns(mode, frame.Up));
+        _lookAhead.Update(frame.Up.CourseUpRad, frame.SettledCourseRad, frame.SpeedMps,
+            ChartOrientation.Turns(mode, frame.Up));
         Place();
     }
 

@@ -45,7 +45,7 @@ public class ChartRotationTests
         nav.Apply("navigation.courseOverGroundTrue", 1.1);
         var frame = new MapFrameBuilder().Build(nav);
         await Assert.That(frame.Pos).IsNull();
-        await Assert.That(frame.Rotation).IsEqualTo(new FrameRotation(1.0, 1.1, SteadyCourseRad: 1.1));
+        await Assert.That(frame.Rotation).IsEqualTo(new FrameRotation(1.0, 1.1));
         await Assert.That(ChartRotation.FallbackFor(OrientationMode.Head, frame.Rotation)).IsEqualTo(ChartRotationFallback.None);
     }
 

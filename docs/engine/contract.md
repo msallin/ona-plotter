@@ -336,9 +336,12 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - On a chart turned to its course or heading, ahead is straight up: a yawing
     bow never moves the boat sideways. On a north-up chart, also one that is
     north up for want of an angle, ahead is the course, and the boat is placed
-    anew once the course is more than 30° off the one it was placed for. That
-    course is the 30 s mean (`FrameRotation.SteadyCourseRad`), also when the
-    helm draws the vector from the live one.
+    anew once it has settled on a course more than 30° off the one it was placed
+    for. It has settled (`FrameRotation.SettledCourseRad`) when the mean course
+    of the last 10 s is within 6° of that of the 10 s before
+    (`RollingDirectionSeries.Settled`): a turn moves the boat once, some 16 s
+    after its end, and yaw, waves and a noisy GPS do not. A turn slower than
+    about 1.5° a second may move it on the way too.
   - Without a live course the boat goes to the middle, and below 0.5 kn, until
     1.5 kn.
   - "The middle" is that of the part of the chart the HUD leaves free, and the

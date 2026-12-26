@@ -143,6 +143,8 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public double? SogMean30Sec => WhileLive(_live?.SpeedOverGround, Sog, TimeSpan.FromSeconds(30));
     public double? CogTrueMean30Sec => WhileLive(_live?.CourseOverGroundTrue, CogTrue, TimeSpan.FromSeconds(30));
     public double? CogMagneticMean30Sec => WhileLive(_live?.CourseOverGroundMagnetic, CogMagnetic, TimeSpan.FromSeconds(30));
+    public double? CogTrueSettled => Settled(_live?.CourseOverGroundTrue, CogTrue);
+    public double? CogMagneticSettled => Settled(_live?.CourseOverGroundMagnetic, CogMagnetic);
     public double? AwaMean30Sec => WhileLive(_live?.WindAngleApparent, Awa, TimeSpan.FromSeconds(30));
     public double? TwaMean30Sec => WhileLive(_live?.WindAngleTrue, Twa, TimeSpan.FromSeconds(30));
 
@@ -154,6 +156,14 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
 
     private double? WhileLive(double? live, RollingDirectionSeries series, TimeSpan window) =>
         _live is null || live is not null ? series.Mean(window) : null;
+
+    // Long enough that the yaw of a boat running before a sea and the noise of
+    // its GPS cancel out, and that a turn of a minute shows as a turn.
+    private static readonly TimeSpan SettledSpan = TimeSpan.FromSeconds(10);
+    private const double SettledWithinRad = 6 * GeoMath.DegToRad;
+
+    private double? Settled(double? live, RollingDirectionSeries series) =>
+        _live is null || live is not null ? series.Settled(SettledSpan, SettledWithinRad) : null;
 
     // ---- Sampling pipeline -------------------------------------
 

@@ -37,6 +37,8 @@ public class MapHudTests
         public double? SogMean30Sec => null;
         public double? CogTrueMean30Sec => null;
         public double? CogMagneticMean30Sec => null;
+        public double? CogTrueSettled => null;
+        public double? CogMagneticSettled => null;
         public double? AwaMean30Sec => null;
         public double? TwaMean30Sec => null;
 

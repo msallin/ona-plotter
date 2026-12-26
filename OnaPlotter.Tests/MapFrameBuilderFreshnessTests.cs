@@ -83,14 +83,14 @@ public class MapFrameBuilderFreshnessTests
         b.Nav.Apply("environment.current.drift", 0.5);
         b.Nav.RefreshFreshness();
         // Smoothed means still on hand must not stand in either.
-        var stale = b.Builder.Build(b.Nav, new FrameSources(default, default, default, 0.8, null, 3.0));
+        var stale = b.Builder.Build(b.Nav, new FrameSources(default, default, default, 0.8, null, 3.0, CogTrueSettled: 0.8));
 
         await Assert.That(stale.Pos!.Value.PositionStale).IsTrue();
         await Assert.That(stale.Pos!.Value.Lat).IsEqualTo(54.0);
         await Assert.That(stale.Pos!.Value.CogTrueRad).IsNull();
         await Assert.That(stale.Pos!.Value.Readout.Cog).IsEqualTo(Directions.Text(null));
         await Assert.That(stale.Rotation.CourseUpRad).IsNull();
-        await Assert.That(stale.Rotation.SteadyCourseRad).IsNull();
+        await Assert.That(stale.Rotation.SettledCourseRad).IsNull();
         await Assert.That(stale.Rotation.PositionStale).IsTrue();
         // The live compass still turns the icon; no COG does.
         await Assert.That(stale.Pos!.Value.IconTrueRad).IsEqualTo(0.7);
