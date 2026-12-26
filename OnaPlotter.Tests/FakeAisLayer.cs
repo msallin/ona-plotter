@@ -40,5 +40,4 @@ internal sealed class FakeAisLayer : IAisLayer
     public void SetAisLabelsVisible(bool visible) { }
     public bool FocusVessel(string context) => false;
     public void SetSignalKBaseUrl(string url) { }
-    public void SetUnits(UnitSystem units) { }
 }

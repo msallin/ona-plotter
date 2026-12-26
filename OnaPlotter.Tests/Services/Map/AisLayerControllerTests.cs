@@ -1075,14 +1075,14 @@ public class AisLayerControllerTests
         await Assert.That(v.Snoozable).IsTrue();
         await Assert.That(v.CpaPointLat).IsNotNull();
         await Assert.That(v.OwnCpaPointLat).IsNotNull();
-        await Assert.That(v.CpaNm).IsNotNull();
+        await Assert.That(v.Cpa).IsNotNull();
         await Assert.That(v.TcpaMin!.Value).IsGreaterThanOrEqualTo(0);
         await Assert.That(v.ColregsLabel).IsNotNull();
         await Assert.That(v.ColregsGiveWay).IsTrue()
             .Because("head-on: both vessels give way");
-        await Assert.That(v.RangeNm!.Value).IsEqualTo(0.3).Within(0.01);
+        await Assert.That(v.Range).IsEqualTo(new Figure(0.3, Unit.NauticalMiles, 2));
         await Assert.That(v.BearingText).IsEqualTo("0°T");
-        await Assert.That(v.SogKn).IsEqualTo(9.7);
+        await Assert.That(v.Sog).IsEqualTo(new Figure(9.7, Unit.Knots, 1));
         await Assert.That(v.CogText).IsEqualTo("180°T");
     }
 
@@ -1106,7 +1106,7 @@ public class AisLayerControllerTests
 
         await Assert.That(layer.Updates.Count).IsEqualTo(2);
         await Assert.That(layer.V(1)[0].Static!.Subtitle).EndsWith("32.8 × 9.8 ft");
-        await Assert.That(Unit.Miles.Text(Unit.NauticalMiles.ToSi(layer.V(1)[0].RangeNm), 3)).IsEqualTo("0.690");
+        await Assert.That(layer.V(1)[0].Range).IsEqualTo(new Figure(0.69, Unit.Miles, 2));
     }
 
     [Test]
@@ -1198,10 +1198,10 @@ public class AisLayerControllerTests
         NewService(store, layer).Push(new NavigationData());
 
         var v = layer.V(0)[0];
-        await Assert.That(v.RangeNm).IsNull();
+        await Assert.That(v.Range).IsNull();
         await Assert.That(v.BearingText).IsNull();
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.None);
-        await Assert.That(v.CpaNm).IsNull();
+        await Assert.That(v.Cpa).IsNull();
         await Assert.That(v.Snoozable).IsFalse();
     }
 

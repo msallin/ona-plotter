@@ -136,7 +136,7 @@ public class MapPopupLayerTests
         Lat = lat,
         Lon = lon,
         RotationRad = 0.5,
-        SogKn = sog,
+        Sog = new(sog, Unit.Knots, 1),
         Static = new AisVesselStatic { Name = "Freya", Mmsi = "211000001", Title = "Freya", DisplayName = "Freya" },
     };
 
@@ -167,7 +167,7 @@ public class MapPopupLayerTests
         rig.Bridge.Settle();
         await rig.Calls();
         await Assert.That(rig.Page.Last.Id).IsEqualTo(id);
-        await Assert.That(((AisPopup)rig.Page.Last.Content).Vessel.SogKn).IsEqualTo(6.4);
+        await Assert.That(((AisPopup)rig.Page.Last.Content).Vessel.Sog!.Value.Value).IsEqualTo(6.4);
 
         // A frame with no change shows nothing new.
         int shown = rig.Page.Shown.Count;

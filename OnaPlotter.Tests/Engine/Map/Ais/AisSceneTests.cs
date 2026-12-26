@@ -369,7 +369,7 @@ public class AisSceneTests
     {
         // The chip then shows the title alone.
         var threat = Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm);
-        var scene = Holding(1, cpaMissing ? threat with { CpaNm = null } : threat with { TcpaMin = null });
+        var scene = Holding(1, cpaMissing ? threat with { Cpa = null } : threat with { TcpaMin = null });
         await Assert.That(scene.CpaOverlays[SlotOf(scene, A)]).IsEqualTo(AisCpaOverlay.Alarm);
     }
 
@@ -540,9 +540,9 @@ public class AisSceneTests
         yield return () => (Threat(v, AisCpaOverlay.Warn), AisSceneChange.Cpa | P);
         yield return () => (v with { CpaThreat = Cpa.Threat.Alarm }, AisSceneChange.Cpa | P);
         // Figures without an overlay show nowhere.
-        yield return () => (v with { CpaNm = 0.5 }, P);
+        yield return () => (v with { Cpa = new(0.5, Unit.NauticalMiles, 2) }, P);
         yield return () => (v with { TcpaMin = 4 }, P);
-        yield return () => (v with { SogKn = 6.1, RangeNm = 1.2 }, P);
+        yield return () => (v with { Sog = new(6.1, Unit.Knots, 1), Range = new(1.2, Unit.NauticalMiles, 2) }, P);
         yield return () => (v with { TrailAppend = [54, 11] }, AisSceneChange.Trail | P);
     }
 

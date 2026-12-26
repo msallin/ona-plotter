@@ -211,16 +211,16 @@ public class AisSceneFuzzTests
             // (a plugin alarm without an own fix has none).
             CpaThreat = (Cpa.Threat)rng.Next(3),
             CpaOverlay = overlay,
-            SogKn = rng.Next(0, 3),
+            Sog = new(rng.Next(0, 3), Unit.Knots, 1),
         };
-        if (rng.NextDouble() < 0.1) v = v with { CpaNm = rng.Next(0, 3) / 10.0 };
+        if (rng.NextDouble() < 0.1) v = v with { Cpa = new(rng.Next(0, 3) / 10.0, Unit.NauticalMiles, 2) };
         if (overlay == AisCpaOverlay.None) return v;
         // Few distinct values, so a point often repeats while another
         // field changes.
         bool own = rng.NextDouble() < 0.7;
         return v with
         {
-            CpaNm = rng.NextDouble() < 0.9 ? rng.Next(0, 3) / 10.0 : null,
+            Cpa = rng.NextDouble() < 0.9 ? new Figure(rng.Next(0, 3) / 10.0, Unit.NauticalMiles, 2) : null,
             TcpaMin = rng.Next(1, 4),
             CpaPointLat = 54 + rng.Next(3) * 0.01,
             CpaPointLon = 11 + rng.Next(3) * 0.01,
@@ -441,7 +441,7 @@ public class AisSceneFuzzTests
         bool chip = a.Overlay != AisCpaOverlay.None || b.Overlay != AisCpaOverlay.None;
         if (a.Band != b.Band || a.Overlay != b.Overlay || a.CpaPoint != b.CpaPoint || a.HasOwnCpaPoint != b.HasOwnCpaPoint
             || a.OwnCpaPoint != b.OwnCpaPoint || a.Static.Title != b.Static.Title
-            || (chip && (a.Payload.CpaNm != b.Payload.CpaNm || a.Payload.TcpaMin != b.Payload.TcpaMin)))
+            || (chip && (a.Payload.Cpa != b.Payload.Cpa || a.Payload.TcpaMin != b.Payload.TcpaMin)))
             d |= AisSceneChange.Cpa;
         if (a.TrailFirst != b.TrailFirst || !a.Trail.SequenceEqual(b.Trail)) d |= AisSceneChange.Trail;
         if (!ReferenceEquals(a.Payload, b.Payload)) d |= AisSceneChange.Payload;
