@@ -669,8 +669,8 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
   under every tile of the view, loaded or not, as a loaded one may have gaps;
   under one that is `TileState.Gapped` lies the next one too, down to the
   source's first zoom. So what a finer tile leaves open shows the coarser
-  one's lines and areas, and whoever draws marks must leave out a coarser
-  tile's where a finer one covers it. `TileSelection.Coarser` has those of them
+  one's lines and areas, and whoever draws marks of them says which of a
+  coarser tile's to leave out (§10.0). `TileSelection.Coarser` has those of them
   that are not loaded: they are requested one level at a time and kept,
   failures included, like visible ones. One that fails 5 times in a row
   (`SwapCoordinator.StallAfterFailures`) is still retried, but the next one up
@@ -749,8 +749,9 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 
 - **Owners.** The pyramid and decoding budget: `VectorTiles`; the next tile:
   `VectorTileStore`; the batches per tile and world copy: `VectorTileBatches`;
-  the names: `NameReader`, drawn by `MapNames` (§6.4); the outlines of waters:
-  `PolygonOutlines`.
+  the names: `NameReader`, drawn by `MapNames` (§6.4); the marks of electronic
+  charts (`VectorChartStyle.HasMarks`, which have no names): `S57MarkReader`,
+  drawn by `S57Marks` (§10.0); the outlines of waters: `PolygonOutlines`.
 - **Styles** (`VectorChartStyle`, listed in `VectorStyles`). A layer has one for
   its life, and everything that differs between vector charts is on it: rules,
   palettes, tile size, holes, whether it may be see-through, and the lines over
@@ -963,6 +964,25 @@ the same for the data and the link, once per waking.
   than its data: only for *off* there is nothing better than the bounds. That a
   chart has nothing at a place within them is not told. A server that fills its holes
   itself, as charts-provider-simple does, does not tell, so nor does the notice.
+- **The marks of electronic charts** (`S57Marks`, `FramePhase.Layers`, before
+  `ChartLimits`): buoys, beacons, lights, wrecks, rocks, obstructions and
+  islets, each a sprite upright over every tile slot (`SceneSlot.ChartMarks`).
+  `S57Symbols` says what a feature looks like, `S57MarkLooks` in which colours of
+  the theme, and `S57MarkList` which are drawn:
+  - A buoy, beacon or light of a coarser tile is left out where a finer tile of
+    the chart that is drawn has an area (`VectorTiles.HasAreaAt`), unless that
+    tile lacks marks. A hazard or an islet is never left out for that: a finer
+    tile may not have it again.
+  - The same mark in two tiles is drawn once: the same symbol and depth at the
+    same place, to a unit of the coarser tile.
+  - None is left out for want of room. Where an opaque chart above has areas they
+    are hidden.
+  - A wreck, rock or obstruction is filled unless the chart proves it deep (or
+    calls a wreck not dangerous): what is not known is dangerous.
+
+  Which marks are chosen again only when what the tiles draw changes. A failure
+  takes the marks off, not the chart, until every such chart was off, and
+  `ChartLimits` says "Marks missing".
 - **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
   `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.
 - **Filter and night** are slot chains (§5.5, `SlotColorFilters`). The

@@ -18,9 +18,9 @@ namespace OnaPlotter.Engine.Render;
 /// the camera is still.</para>
 ///
 /// <para><b>Memory.</b> A tile's records are in the scene and on the GPU; the
-/// frame's budget counts both, but not the tile's names or marks, some kilobytes. Its rings are planned with what the tiles in
-/// view take: tiles run from kilobytes to megabytes. Until a view is complete
-/// that is <see cref="HeaviestTileBytes"/>, so no ring is asked for on a
+/// frame's budget counts both, but not the tile's names or marks, some
+/// kilobytes. Its rings are planned with what the tiles in view take: tiles run
+/// from kilobytes to megabytes. Until a view is complete that is <see cref="HeaviestTileBytes"/>, so no ring is asked for on a
 /// guess.</para>
 ///
 /// <para><b>Failures.</b> A tile that cannot be decoded, or whose decoding
