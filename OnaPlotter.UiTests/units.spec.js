@@ -4,6 +4,9 @@
 import { expect, test } from './fixtures.js';
 import { fulfillJson, mockActiveRoute, waitForMapReady } from './helpers.js';
 
+// WebKit loads past the stubs once the worker controls the page.
+test.use({ serviceWorkers: 'block' });
+
 /** A preset as signalk-server 2.38 answers it, shortened. */
 const IN_FEET = {
     name: 'Nautical Imperial (US)',
@@ -100,4 +103,21 @@ test('units that arrive while the helm types wait until the field is left', asyn
     await expect(unitBeside(input)).toHaveText('ft');
     await expect(input).toHaveValue('13.12');
     expect(await storedDepthLimit(page)).toBe(4);
+});
+
+test('the arrow keys step a limit and leave the cursor', async ({ page }) => {
+    await openServerInFeet(page);
+    await page.goto('settings');
+    const input = depthLimit(page);
+    await expect(unitBeside(input)).toHaveText('ft');
+    await input.fill('163');
+    await page.keyboard.press('ArrowUp');
+    await expect(input).toHaveValue('164');
+
+    // The last step: nothing is written now, so only the browser could move it.
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await expect(input).toHaveValue('164');
+    expect(await input.evaluate(i => i.selectionStart)).toBe(3);
 });
