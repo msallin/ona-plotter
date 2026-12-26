@@ -1401,7 +1401,9 @@ h2 {
     width: 100%;
     border-radius: 0;
     /* Clipped, not hidden: a hidden box still scrolls, and the browser shifts
-       the whole chart when the focus goes to something over its edge. */
+       the whole chart when the focus goes to something over its edge. An
+       engine that does not know clip keeps hidden. */
+    overflow: hidden;
     overflow: clip;
     /* Size container for every overlay on the chart: map-side layout
        (compact control bar, chip band, lifted bottom corners, panel
