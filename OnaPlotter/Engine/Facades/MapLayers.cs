@@ -108,9 +108,20 @@ public interface IViewLayer : IShowsUnits
     /// context-menu handlers already write.</summary>
     (double Lat, double Lon)? GetMapCenter();
 
-    /// <summary>Hides the bottom-centre range scale while the route card
-    /// sits in that slot.</summary>
-    void SetRangeScaleHidden(bool hidden);
+    /// <summary>Says whether <paramref name="card"/> sits in the slot of the
+    /// bottom-centre range scale, which shows while none does.</summary>
+    void SetRangeScaleCovered(RangeScaleCover card, bool covered);
+}
+
+/// <summary>The cards that take the place of the range scale.</summary>
+[Flags]
+public enum RangeScaleCover
+{
+    None = 0,
+    /// <summary>The card of the active route.</summary>
+    RouteCard = 1,
+    /// <summary>The time of the forecasts on the chart.</summary>
+    ForecastBar = 2,
 }
 
 /// <summary>The own boat and its lines: the per-tick frame (position,

@@ -694,12 +694,14 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task SetRangeScaleHidden_Is_Kept_For_The_Range_Scale()
+    public async Task The_Range_Scale_Is_Hidden_While_Any_Card_Covers_It()
     {
         var r = new Rig();
-        r.View.SetRangeScaleHidden(true);
+        r.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, true);
+        r.View.SetRangeScaleCovered(RangeScaleCover.ForecastBar, true);
+        r.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, false);
         await Assert.That(r.View.RangeScaleHidden).IsTrue();
-        r.View.SetRangeScaleHidden(false);
+        r.View.SetRangeScaleCovered(RangeScaleCover.ForecastBar, false);
         await Assert.That(r.View.RangeScaleHidden).IsFalse();
     }
 

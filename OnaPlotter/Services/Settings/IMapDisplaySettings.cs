@@ -182,6 +182,10 @@ public interface IMapDisplaySettings
     /// forecast for each waypoint's ETA (not on a compact map).</summary>
     bool RouteForecastLabels { get; }
 
+    /// <summary>When true, the chart shows the forecast wind, with the bar
+    /// that chooses its time.</summary>
+    bool WindForecastVisible { get; }
+
     /// <summary>When true, the four corner HUD cards (top-left
     /// SOG/COG/Pos, top-right Wind, bottom-left Depth, bottom-right
     /// Heading) are rendered on the map. Defaults to true so the
@@ -327,6 +331,7 @@ public interface IMapDisplaySettings
     Task SetShowRadarHudAsync(bool value);
     Task SetShowWeatherHudAsync(bool value);
     Task SetRouteForecastLabelsAsync(bool value);
+    Task SetWindForecastVisibleAsync(bool value);
     Task SetShowDefaultHudAsync(bool value);
     Task SetOwnCogVectorMinutesAsync(double value);
     Task SetAisCogVectorMinutesAsync(double value);

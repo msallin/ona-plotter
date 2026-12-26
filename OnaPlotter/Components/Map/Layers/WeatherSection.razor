@@ -43,6 +43,16 @@
             <span class="slider-row-value">@WeatherOpacityPercent%</span>
         </div>
     }
+    @* Wind barbs over the whole chart, for now or a later hour: the bar
+       at the bottom of the chart chooses it. *@
+    <label class="chart-item">
+        <input type="checkbox" checked="@WindForecastVisible"
+               @onchange="(e) => OnToggleWindForecast.InvokeAsync((bool)(e.Value ?? false))" />
+        <div class="chart-item-body">
+            <div class="chart-name">Wind forecast</div>
+            <div class="chart-desc">Wind barbs in knots, up to 48 h ahead. Needs a weather provider plugin.</div>
+        </div>
+    </label>
     @* Forecast at each upcoming waypoint of the active route, from the
        server's weather provider plugin; not shown on a compact map. *@
     <label class="chart-item">
@@ -57,6 +67,7 @@
 
 @code {
     [Parameter] public bool WeatherVisible { get; set; }
+    [Parameter] public bool WindForecastVisible { get; set; }
     [Parameter] public bool RouteForecastLabels { get; set; } = true;
     /// <summary>0-100 integer matching the slider input value. The underlying
     /// setting uses 0.0-1.0; conversion happens in OnOpacityInput so the
@@ -64,6 +75,7 @@
     /// glance.</summary>
     [Parameter] public int WeatherOpacityPercent { get; set; } = 50;
     [Parameter] public EventCallback<bool> OnToggleWeather { get; set; }
+    [Parameter] public EventCallback<bool> OnToggleWindForecast { get; set; }
     [Parameter] public EventCallback<bool> OnToggleRouteForecastLabels { get; set; }
     /// <summary>Fires per slider tick during a drag. Drives the
     /// live preview only - helm wants instant feedback on the

@@ -167,9 +167,9 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// <summary>Bumped when <see cref="SearchPin"/> changes.</summary>
     public long SearchPinVersion { get; private set; }
 
-    /// <summary>Whether the page hides the range-scale chip (an active route
-    /// card in its place); the range scale reads it.</summary>
-    public bool RangeScaleHidden { get; private set; }
+    /// <summary>Whether the page hides the range-scale chip (a card is in its
+    /// place); the range scale reads it.</summary>
+    public bool RangeScaleHidden => _rangeScaleCover != RangeScaleCover.None;
 
     /// <summary>The units the range scale is in; it reads them.</summary>
     public UnitSystem Units { get; private set; } = UnitSystem.NauticalMetric;
@@ -335,14 +335,17 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         return (lat, Projection.NormalizeLongitude(lon));
     }
 
-    /// <summary>Hides or shows the range-scale chip; the range scale
-    /// (<c>RangeScaleLayer</c>) applies it in the next frame.</summary>
-    public void SetRangeScaleHidden(bool hidden)
+    /// <summary>Hides the range-scale chip while a card covers it; the range
+    /// scale (<c>RangeScaleLayer</c>) applies it in the next frame.</summary>
+    public void SetRangeScaleCovered(RangeScaleCover card, bool covered)
     {
-        if (_disposed || hidden == RangeScaleHidden) return;
-        RangeScaleHidden = hidden;
-        _host.RequestFrame();
+        if (_disposed) return;
+        bool before = RangeScaleHidden;
+        _rangeScaleCover = covered ? _rangeScaleCover | card : _rangeScaleCover & ~card;
+        if (RangeScaleHidden != before) _host.RequestFrame();
     }
+
+    private RangeScaleCover _rangeScaleCover;
 
     /// <summary>The units of the range scale.</summary>
     public void SetUnits(UnitSystem units)

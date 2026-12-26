@@ -136,6 +136,8 @@
             OnPrevWaypoint="PrevWaypoint"
             OnNextWaypoint="NextWaypoint"
             OnShowRoutePoints="ShowActiveRoutePoints"
+            Forecasts="_forecasts"
+            OnChooseForecastTime="ChooseForecastTime"
             OnAdjustAnchor="_anchor.OpenRadiusPanel" />
 
     <MapControls Follow="follow"
@@ -626,6 +628,7 @@
                      WeatherOverlayOpacityPercent="@((int)Math.Round(Settings.WeatherOverlayOpacity * 100))"
                      AtonsVisible="Settings.AtonsVisible"
                      AisLabelsVisible="Settings.AisLabelsVisible"
+                     WindForecastVisible="@(_forecasts?.Wind.Enabled ?? false)"
                      RouteForecastLabels="Settings.RouteForecastLabels"
                      ShowDefaultHud="Settings.ShowDefaultHud"
                      ShowAutopilotHud="Settings.ShowAutopilotHud"
@@ -658,6 +661,7 @@
                      OnToggleWeatherOverlay="@(v => _weather?.Toggle(v))"
                      OnWeatherOpacityPreview="@(p => _weather?.PreviewOpacity(p))"
                      OnWeatherOpacityCommit="@(p => _weather?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
+                     OnToggleWindForecast="ToggleWindForecast"
                      OnToggleAtonsVisible="Settings.SetAtonsVisibleAsync"
                      OnToggleAisLabelsVisible="Settings.SetAisLabelsVisibleAsync"
                      OnToggleRouteForecastLabels="ToggleRouteForecastLabels"
@@ -1138,6 +1142,7 @@
         // the initial delay, not up to a whole interval later.
         if (SignalkClient.IsConnected) aisTimer?.Restart();
         _anchorSync?.RestartRaiseWait();
+        ConnectForecasts();
         Refresh();
     }
 
@@ -1310,6 +1315,7 @@
         _marinePoi = new MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
         _weather = new WeatherOverlayController(map, Settings);
+        AttachForecasts(map);
         _displaySettings = new MapDisplaySettingsController(Settings, UnitPreferences, map, ReportFailure);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
@@ -1481,6 +1487,7 @@
         Attempt("Follow the boat", () => map.Layers.View.SetFollow(follow));
         Attempt("Turn the chart", () => map.Layers.View.SetMapOrientation(mapOrientation));
         Attempt("Show the ship lines", () => map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
+        ShowForecasts();
         Attempt("Show harbor mode", () => map.Layers.Ais.SetHarborMode(Settings.HarborMode));
         // Every settings-driven renderer value (COG vectors, radar and
         // distance rings, radar bearing options, AtoN and AIS-label
@@ -1837,6 +1844,7 @@
         // / when no category is enabled). Fire-and-forget per the
         // controller's contract.
         _ = _marinePoi?.OnBoundsChangedAsync(west, south, east, north, zoom);
+        MoveForecasts();
     }
 
     /// <summary>MapHud repaints itself from <see cref="HandleDataChanged"/>
@@ -2915,6 +2923,7 @@
         // Cancel any in-flight Overpass debounce / fetch so a
         // straggler doesn't push markers to a chart that is gone.
         if (_marinePoi is not null) await _marinePoi.DisposeAsync();
+        _forecasts?.Dispose();
         await _raceTimer.DisposeAsync();
         if (touchCoachmarkTimer is not null) await touchCoachmarkTimer.DisposeAsync();
         // The engine clears the page's overlays (active route, course

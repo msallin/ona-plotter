@@ -352,7 +352,7 @@ public class ActiveRouteControllerTests
 
         await Assert.That(layer.ActiveRoutes).IsEmpty();
         await Assert.That(sync.ActiveRouteDistanceTotal).IsNull();
-        await Assert.That((bool)chart.Calls.Last(c => c.Function == "SetRangeScaleHidden").Arguments[0]!).IsFalse();
+        await Assert.That((bool)chart.Calls.Last(c => c.Function == "SetRangeScaleCovered").Arguments[1]!).IsFalse();
     }
 
     [Test]
@@ -419,7 +419,7 @@ public class ActiveRouteControllerTests
 
     [Test]
     [Arguments("ClearActiveRoute")]
-    [Arguments("SetRangeScaleHidden")]
+    [Arguments("SetRangeScaleCovered")]
     [Arguments("RemoveRoute")]
     [Arguments("SetActiveRoute")]
     public async Task A_Failed_Chart_Call_Of_A_Switch_Is_Made_Up_For_By_The_Next_Tick(string failing)
@@ -501,7 +501,7 @@ public class ActiveRouteControllerTests
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
-        chart.Answers["SetRangeScaleHidden"] = () => throw new InvalidOperationException("the chart failed");
+        chart.Answers["SetRangeScaleCovered"] = () => throw new InvalidOperationException("the chart failed");
         await Assert.That(async () => await sync.SyncAsync(data, new HashSet<string>(), [], force: true))
             .Throws<InvalidOperationException>();
         chart.Answers.Clear();
@@ -1372,7 +1372,7 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(data, new HashSet<string>(), []);
         var gate = api.Gate = new TaskCompletionSource();
         var fetching = sync.SyncAsync(data, new HashSet<string>(), [], force: true);
-        chart.Answers["SetRangeScaleHidden"] = () => throw new InvalidOperationException("the chart failed");
+        chart.Answers["SetRangeScaleCovered"] = () => throw new InvalidOperationException("the chart failed");
         await Assert.That(async () => await sync.SyncAsync(data, new HashSet<string>(), [],
             changed: StoredRoute("[[7.80,48.00],[7.95,48.05]]"))).Throws<InvalidOperationException>();
         chart.Answers.Clear();
@@ -1394,7 +1394,7 @@ public class ActiveRouteControllerTests
         api.CoordsByHref["/resources/routes/r1"] = api.CoordsByHref["/resources/routes/r2"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.05, 7.95, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
-        chart.Answers["SetRangeScaleHidden"] = () => throw new InvalidOperationException("the chart failed");
+        chart.Answers["SetRangeScaleCovered"] = () => throw new InvalidOperationException("the chart failed");
         await Assert.That(async () => await sync.SyncAsync(data, new HashSet<string>(), [],
             changed: StoredRoute("[[7.80,48.00],[7.95,48.05]]"))).Throws<InvalidOperationException>();
         chart.Answers.Clear();

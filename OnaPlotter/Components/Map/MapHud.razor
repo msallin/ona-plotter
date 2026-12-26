@@ -763,7 +763,7 @@
 }
 </div>
 
-@* === Bottom-center stack: anchor + route ===
+@* === Bottom-center stack: anchor + route + forecast time ===
    Route progress when navigating, anchor watch when at anchor. The
    two are NOT mutually exclusive - a helm planning the next leg
    from the hook still sees both cards (the anchor stays armed until
@@ -776,6 +776,8 @@
    flex column so DOM order = visual stacking order, and the helm
    asked for anchor on top when both are active (peak drift +
    alarm radius is the time-critical readout while at the dock).
+   The forecast time comes last, nearest the thumb: it is the one the
+   helm drags.
 
    Route and anchor are extracted as child components so only the
    section whose data actually changed re-renders. Both take a
@@ -793,6 +795,10 @@
         OnPrevWaypoint="OnPrevWaypoint"
         OnNextWaypoint="OnNextWaypoint"
         OnShowPoints="OnShowRoutePoints" />
+
+    <OnaPlotter.Components.Map.Hud.ForecastTimeBar
+        Forecasts="Forecasts"
+        OnChoose="OnChooseForecastTime" />
 </div>
 
 @code {
@@ -800,6 +806,11 @@
 
     [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
     [Parameter, EditorRequired] public IAutopilotApi Autopilot { get; set; } = null!;
+
+    /// <summary>The forecasts on the chart, for the bar that chooses their
+    /// time; null until the chart is there.</summary>
+    [Parameter] public OnaPlotter.Services.Map.ForecastOverlays? Forecasts { get; set; }
+    [Parameter] public Action<int>? OnChooseForecastTime { get; set; }
 
     /// <summary>Wraps Autopilot.AdjustHeadingAsync with a brief
     /// audit-trail toast so a glove brush in heavy weather doesn't

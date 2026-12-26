@@ -16,7 +16,8 @@ large tap targets.
   appears.
 - **Routes, waypoints, notes and regions** as standard SignalK resources,
   with GPX import and export.
-- **Weather** forecasts at any position and along the active route.
+- **Weather** forecasts at any position and along the active route, and the
+  forecast wind on the chart up to 48 hours ahead.
 - **Radar overlay** and radar targets from Mayara.
 - **Instruments**, **alarms** and **night modes**.
 

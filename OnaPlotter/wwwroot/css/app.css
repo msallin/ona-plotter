@@ -1868,11 +1868,13 @@ h2 {
    The HUD steps aside for the edit overlay (hint banner, waypoint
    list, edit bar). The cards are hidden rather than removed so they
    come back exactly as they were; an emptied stack collapses to zero
-   height, which hudLayout.js publishes like any other height. Two
-   cards stay: an anchor-watch card raising a drag alarm, and the card
+   height, which hudLayout.js publishes like any other height. Three
+   cards stay: an anchor-watch card raising a drag alarm, the card
    of an autopilot that is steering the boat, or may be (it fell
-   silent, .ap-unconfirmed), so the helm keeps sight of it and Stby. */
-.map-container.editing > .hud-stack > :not(.anchor-alarm, .autopilot-panel.ap-engaged, .autopilot-panel.ap-unconfirmed) {
+   silent, .ap-unconfirmed), so the helm keeps sight of it and Stby,
+   and the time of the forecasts, for the barbs stay too and do not
+   tell the wind of tomorrow from that of now. */
+.map-container.editing > .hud-stack > :not(.anchor-alarm, .forecast-bar, .autopilot-panel.ap-engaged, .autopilot-panel.ap-unconfirmed) {
     display: none;
 }
 /* The edit bar sits where the bottom stacks do (above the control bar,
@@ -7096,6 +7098,17 @@ button.hud-card-progress {
     clip-path: polygon(0 50%, 80% 0, 80% 100%, 0 50%, 100% 50%);
 }
 
+/* A barb as on the chart (glFlowSprites.js), on a light ground: its ink is
+   chosen for the chart, not for the panel. */
+.legend-wind {
+    background: var(--map-wind-halo);
+    fill: none;
+    stroke: var(--map-wind);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
 /* Bearing-to-WP: cyan dashed from boat to waypoint. */
 .legend-bearing {
     background: linear-gradient(90deg,
@@ -10274,6 +10287,147 @@ div.chart-notice-chip { cursor: default; }
 .colregs-role { font-weight: 600; }
 .colregs-giveway { color: var(--sev-danger); }   /* we must keep clear */
 .colregs-standon { color: var(--sev-ok); }       /* we hold course */
+
+/* ===== Forecast time bar =====
+   The time of the forecasts on the chart, last in .hud-stack-bc. As wide as
+   the stack may be, up to what a thumb travels over 48 hours. */
+.forecast-bar {
+    box-sizing: border-box;
+    width: 460px;
+    max-width: 100%;
+    border-left: 3px solid transparent;
+}
+/* Another time than now: the helm must see it at a glance. */
+.forecast-bar-later {
+    border-left-color: var(--sk-accent);
+}
+.forecast-bar-later .forecast-bar-time {
+    color: var(--sk-accent);
+}
+.forecast-bar-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    white-space: nowrap;
+}
+.forecast-bar-time {
+    margin-left: auto;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+.forecast-bar-loading {
+    font-size: 0.75rem;
+    color: var(--hud-ink-dim);
+}
+.forecast-bar-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.forecast-bar-btn {
+    flex: 0 0 auto;
+    padding: 0 8px;
+    border: 1px solid var(--hud-btn-border);
+    border-radius: 6px;
+    background: var(--hud-btn-bg);
+    color: var(--hud-ink);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    touch-action: manipulation;
+}
+.forecast-bar-btn:hover:not(:disabled) {
+    background: var(--hud-btn-bg-hover);
+    border-color: var(--hud-btn-border-hover);
+}
+.forecast-bar-btn.active {
+    border-color: var(--sk-accent);
+    color: var(--sk-accent);
+}
+.forecast-bar-btn:disabled {
+    opacity: 0.4;
+}
+.forecast-bar-slider {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: var(--hud-touch-min);
+    margin: 0;
+    /* Drawn here: the browser's own track is white next to a red accent,
+       which glares at night. */
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    touch-action: none;
+}
+/* One rule per engine: a selector list with a part the browser doesn't know
+   is dropped as a whole. */
+.forecast-bar-slider::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hud-btn-border-hover);
+}
+.forecast-bar-slider::-moz-range-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hud-btn-border-hover);
+}
+.forecast-bar-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: var(--sk-accent);
+}
+.forecast-bar-slider::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 50%;
+    background: var(--sk-accent);
+}
+.forecast-bar-slider:focus-visible {
+    outline: 2px solid var(--sk-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+.forecast-bar-problem {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--sev-warn);
+}
+/* Short, wide map (phone in landscape): one row, for the chart above it.
+   The text has a width of its own, or the slider would move under the
+   thumb with every hour. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .map-container .forecast-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: 10px;
+    }
+    .map-container .forecast-bar-head {
+        flex: 0 0 8.4rem;
+        flex-direction: column;
+        gap: 0;
+    }
+    .map-container .forecast-bar-time { margin-left: 0; }
+    /* Loading stands in for the name: there is no room beside it. */
+    .map-container .forecast-bar-head:has(.forecast-bar-loading) .hud-card-name { display: none; }
+    .map-container .forecast-bar-controls { flex: 1 1 0; min-width: 0; }
+    .map-container .forecast-bar-problem { flex: 1 0 100%; }
+}
+/* While a route is edited on a compact map only the time stays, in one
+   line: the waypoint list needs the room. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container.editing .forecast-bar { width: 340px; }
+    .map-container.editing .forecast-bar-controls { display: none; }
+    .map-container.editing .forecast-bar-head {
+        flex: 1 1 auto;
+        flex-direction: row;
+        gap: 10px;
+    }
+    .map-container.editing .forecast-bar-time { margin-left: auto; }
+}
 
 /* ===== Anchor Alarm HUD Panel =====
    Shares the .hud-stack-bc stack with the route card, above it when
