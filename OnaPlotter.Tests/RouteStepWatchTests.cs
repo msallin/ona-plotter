@@ -269,6 +269,22 @@ public class RouteStepWatchTests
         await Assert.That(b.Nav.LastArrival).IsNull();
     }
 
+    /// <summary>The paths below activeRoute can come on their own.</summary>
+    [Test]
+    [Arguments("/resources/routes/b", false)]
+    [Arguments("/resources/routes/a", true)]
+    public async Task AnotherRouteOrDirectionWithinTheStep_IsNoArrival(string href, bool reverse)
+    {
+        var b = new Boat();
+        b.Distance(20);
+        b.Index(2);
+        b.Nav.ApplyString(Course + "activeRoute.href", href);
+        b.Nav.ApplyBool(Course + "activeRoute.reverse", reverse);
+        b.Point(NextLat);
+
+        await Assert.That(b.Nav.LastArrival).IsNull();
+    }
+
     [Test]
     public async Task ARouteStoppedAtAWaypoint_AndStartedFromTheNext_IsNoArrival()
     {
