@@ -41,7 +41,7 @@ public class AnchorDropFlowTests
             return Held?.Task ?? Task.FromResult(new ApiResult(true));
         }
 
-        public Task<ApiResult> SetMaxRadiusAsync(int radiusMeters, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ApiResult> SetMaxRadiusAsync(double radiusMeters, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> RaiseAsync(CancellationToken ct = default)
         {
             Calls.Add("raise");

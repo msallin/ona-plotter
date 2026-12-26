@@ -283,6 +283,7 @@
                          Busy="@_anchor.IsBusy"
                          AutoPreviewRadius="@AutoRadiusPreview()"
                          AutoBreakdown="@AutoRadiusBreakdown()"
+                         AutoMarginMeters="Settings.AnchorAutoRadiusSafetyMargin"
                          ShowCloseButton="@anchorPanel.CanClose"
                          CanMove="@(_anchorSync?.ServerAnchorDrawn == true)"
                          MoveActive="@_anchor.IsMoving"
