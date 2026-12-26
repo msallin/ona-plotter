@@ -25,6 +25,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     // View.
     public void SetMapOrientation(OrientationMode mode) { }
     public void SetFollow(bool follow) { }
+    public void LetGoOfBoat() { }
     public void SetFollowLookAhead(double fraction) { }
     public void SetFollowResume(TimeSpan delay) { }
     public void SetHelmBusy(bool busy) { }

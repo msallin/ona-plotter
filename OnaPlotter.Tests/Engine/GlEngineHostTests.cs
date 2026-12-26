@@ -1502,7 +1502,7 @@ public class GlEngineHostTests
         rig.Settle();
         var centre = rig.Host.Camera.Center;
         int disengaged = 0;
-        rig.Host.Camera.FollowDisengaged += _ => disengaged++;
+        rig.Host.Camera.FollowDisengaged += () => disengaged++;
 
         rig.Host.OnCameraPanBy(120, 80);
         rig.Host.OnCameraJump(43.2, -7.6, 12);

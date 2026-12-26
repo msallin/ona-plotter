@@ -78,11 +78,8 @@ public class MapPageFollowTests
         page.Settings.FollowBoat = false;
         page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
         await page.RenderAsync();
-        int before = page.Calls[nameof(ViewLayer.SetFollow)];
-
         await page.ClickInLayersAsync("Waypoints", "Buoy", "Center the map on this waypoint");
 
-        await Assert.That(page.Calls[nameof(ViewLayer.SetFollow)]).IsEqualTo(before + 1);
-        await Assert.That((bool)page.LastCall(nameof(ViewLayer.SetFollow))![0]!).IsFalse();
+        await Assert.That(page.Calls[nameof(ViewLayer.LetGoOfBoat)]).IsEqualTo(1);
     }
 }

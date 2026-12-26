@@ -98,7 +98,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private WorldPoint _toCenter;
     private double _fromZoom;
     private double _toZoom;
-    private FollowBreak _by;
+    private MovedBy _by;
     private ScreenPoint _pivot;
     // The flight's path, fixed at its start: the larger viewport side, the
     // distance in start-zoom pixels, the curve's start and its length.
@@ -169,9 +169,8 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// moves the other way), over <paramref name="durationMs"/>; during a
     /// zoom, a fit or a fly it goes on to the zoom that move lands on, and jumps
     /// when that is beyond <see cref="ZoomAnimationThreshold"/>.
-    /// <paramref name="by"/> says whose pan it is, for a follow it
-    /// breaks.</summary>
-    public void PanBy(ScreenPoint offset, FollowBreak by, double durationMs = PanDurationMs)
+    /// <paramref name="by"/> says whose pan it is.</summary>
+    public void PanBy(ScreenPoint offset, MovedBy by, double durationMs = PanDurationMs)
     {
         if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y) || (offset.X == 0 && offset.Y == 0)) return;
         var target = _camera.ScreenToWorld(_camera.ViewportCenter + offset);
@@ -395,7 +394,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     }
 
     private void MoveOrJump(WorldPoint target, double zoom, bool near, double panMs, double zoomMs,
-        FollowBreak by = FollowBreak.Program)
+        MovedBy by = MovedBy.Program)
     {
         if (!near || Math.Abs(zoom - _camera.Zoom) > ZoomAnimationThreshold) Jump(target, zoom, by);
         else if (IsCameraZoom(zoom)) StartMove(Move.Pan, target, zoom, panMs, by);
@@ -404,7 +403,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
 
     private bool IsCameraZoom(double zoom) => Math.Abs(zoom - _camera.Zoom) < SameZoom;
 
-    private void StartMove(Move kind, WorldPoint target, double zoom, double durationMs, FollowBreak by = FollowBreak.Program)
+    private void StartMove(Move kind, WorldPoint target, double zoom, double durationMs, MovedBy by = MovedBy.Program)
     {
         _by = by;
         // Before the coast stops: the settle after it may move the camera by
@@ -423,7 +422,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _requestFrame();
     }
 
-    private void Jump(WorldPoint center, double zoom, FollowBreak by = FollowBreak.Program)
+    private void Jump(WorldPoint center, double zoom, MovedBy by = MovedBy.Program)
     {
         StopMoveQuietly();
         _gestures.CancelMotion();

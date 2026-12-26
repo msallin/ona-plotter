@@ -23,7 +23,7 @@ public class CameraAnimatorTests
             Gestures = new GestureRecognizer(Cam);
             A = new CameraAnimator(Cam, Gestures, () => Requests++);
             Cam.BoundsChanged += _ => Settles++;
-            Cam.FollowDisengaged += _ => Disengaged++;
+            Cam.FollowDisengaged += () => Disengaged++;
             Cam.WorldRebased += _ => Rebased = true;
             Cam.Settle();
             Settles = 0;
@@ -88,7 +88,7 @@ public class CameraAnimatorTests
         r.Lift(1, 400, 300);
         await Assert.That(r.Gestures.IsIdle).IsFalse();
 
-        r.A.PanBy(new ScreenPoint(100, 0), FollowBreak.Helm);
+        r.A.PanBy(new ScreenPoint(100, 0), MovedBy.Helm);
 
         await Assert.That(await WidestStepPx(r)).IsLessThan(101);
         await Assert.That(r.Cam.Center.X).IsBetween(0, 1);
@@ -107,7 +107,7 @@ public class CameraAnimatorTests
             r.Frame();
             r.Move(1, x, 300);
         }
-        r.A.PanBy(new ScreenPoint(100, 0), FollowBreak.Helm);
+        r.A.PanBy(new ScreenPoint(100, 0), MovedBy.Helm);
         r.Frame();
         r.Frame();
         r.Lift(1, 400, 300);
@@ -200,20 +200,20 @@ public class CameraAnimatorTests
     {
         // A held arrow key: a new pan at every repeat, each frame moving on.
         var r = new Rig();
-        r.A.PanBy(new ScreenPoint(0, -100), FollowBreak.Helm);
+        r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
         r.Frame();
         r.Frame();
         for (int i = 0; i < 10; i++)
         {
             var before = r.Cam.Center;
-            r.A.PanBy(new ScreenPoint(0, -100), FollowBreak.Helm);
+            r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
             r.Frame(33);
             await Assert.That(r.Cam.Center).IsNotEqualTo(before);
         }
         // From rest the first frame is the start.
         r.RunToRest();
         var still = r.Cam.Center;
-        r.A.PanBy(new ScreenPoint(0, -100), FollowBreak.Helm);
+        r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
         r.Frame();
         await Assert.That(r.Cam.Center).IsEqualTo(still);
     }
@@ -305,7 +305,7 @@ public class CameraAnimatorTests
         await Assert.That(r.Cam.Zoom).IsLessThan(12.5);
         var target = r.Cam.ScreenToWorld(new ScreenPoint(W / 2, H / 2 - 100));
 
-        r.A.PanBy(new ScreenPoint(0, -100), FollowBreak.Helm);
+        r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
         await Assert.That(r.A.IsMoving).IsTrue();
         r.RunToRest();
 
@@ -327,7 +327,7 @@ public class CameraAnimatorTests
         for (int i = 0; i < 300; i++)
         {
             var before = r.Cam.Center;
-            r.A.PanBy(new ScreenPoint(0, -100), FollowBreak.Helm);
+            r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
             r.Frame(repeatMs);
             double moved = Px(r.Cam.WorldToScreen(before), r.Cam.ViewportCenter);
             least = Math.Min(least, moved);
@@ -380,7 +380,7 @@ public class CameraAnimatorTests
     public async Task A_Pan_During_A_Pinch_Leaves_The_Zoom_To_The_Fingers()
     {
         var r = new Rig();
-        r.A.PanBy(new ScreenPoint(0, -100), FollowBreak.Helm);
+        r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
         r.Frame();
         r.Frame();
         // What a pinch does between two frames.
@@ -388,7 +388,7 @@ public class CameraAnimatorTests
         r.Frame();
         await Assert.That(r.Cam.Zoom).IsEqualTo(12.7);
 
-        r.A.PanBy(new ScreenPoint(0, -100), FollowBreak.Helm);
+        r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
         r.RunToRest();
         await Assert.That(r.Cam.Zoom).IsEqualTo(12.7);
     }

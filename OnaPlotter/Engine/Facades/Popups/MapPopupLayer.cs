@@ -278,7 +278,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
         var camera = _host.Camera;
         var pan = PopupPlacement.AutoPan(anchor, feature.GapPx, box.Width, box.Height, camera.ViewportWidth,
             camera.ViewportHeight, _hud);
-        if (pan != default) _view.Animator.PanBy(pan, FollowBreak.Program);
+        if (pan != default) _view.Animator.PanBy(pan, MovedBy.Program);
     }
 
     // --- The page ----------------------------------------------------------------------------

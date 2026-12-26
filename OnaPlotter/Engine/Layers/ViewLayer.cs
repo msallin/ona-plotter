@@ -35,7 +35,9 @@ namespace OnaPlotter.Engine.Layers;
 /// delay, a pan of the helm's own is followed by follow again, that long after
 /// the last touch: the boat goes from where it is on the chart to its anchor. A
 /// boat more than a chart away is shown at once. A move that shows something
-/// else (a fit, a search, a focus, a MOB's GO) ends the wait.</para>
+/// else (a fit, a search, a focus, a MOB's GO) ends the wait, and the helm's
+/// next pan starts one. After the helm switched follow off nothing
+/// does.</para>
 ///
 /// <para><b>Hold.</b> While the helm edits, measures, reads a popup or has a
 /// menu open the chart does not move by itself: no resume, and the follow
@@ -108,6 +110,8 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private readonly double _openedZoom;
     private WorldPoint _reportedCenter;
     private bool _follow;
+    // Follow was on when the chart last left the boat, not switched off.
+    private bool _comesBack;
     private ViewFrame _frame;
     private readonly FollowResume _resume;
     private bool _helmBusy;
@@ -136,13 +140,14 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame);
         time ??= TimeProvider.System;
         _anchor = new FollowAnchor(_camera, _animator, () => _host.Gestures.IsIdle, host.RequestFrame, time);
-        _keyboard = new KeyboardLayer(keyboard, _camera, _animator, _page, logger);
         _contextMenu = new ContextMenuLayer(host, _page, edits, overlay);
         _resume = new FollowResume(time, () => _host.Gestures.IsIdle && !_animator.IsMoving, ResumeFollow,
             () => _page.Post(static (p, resume) => p.SetFollowWaiting(resume.IsArmed), _resume!, "follow resume"));
+        _keyboard = new KeyboardLayer(keyboard, _camera, _animator, _page, logger, _resume.Restart);
         _reportTimer = time.CreateTimer(static s => ((ViewLayer)s!).OnReportDue(), this,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _camera.FollowDisengaged += OnFollowDisengaged;
+        _camera.HelmPanned += OnHelmPanned;
         _camera.BoundsChanged += OnBoundsChanged;
         host.Gesture += OnGesture;
         host.CameraTaken += _animator.Release;
@@ -203,7 +208,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     public void SetFollow(bool follow)
     {
         if (_disposed) return;
-        _follow = follow;
+        _follow = _comesBack = follow;
         _resume.Cancel();
         if (follow)
         {
@@ -211,11 +216,22 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
             if (_frame.HasFix) FollowFix(force: true);
             else _camera.ArmFollow();
         }
-        else if (_camera.IsFollowing || _camera.IsFollowArmed)
-        {
-            _camera.StopFollowing();
-            _host.RequestFrame();
-        }
+        else StopFollowing();
+    }
+
+    public void LetGoOfBoat()
+    {
+        if (_disposed) return;
+        _follow = false;
+        _resume.Cancel();
+        StopFollowing();
+    }
+
+    private void StopFollowing()
+    {
+        if (!_camera.IsFollowing && !_camera.IsFollowArmed) return;
+        _camera.StopFollowing();
+        _host.RequestFrame();
     }
 
     public void SetFollowLookAhead(double fraction)
@@ -354,6 +370,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _resume.Dispose();
         _anchor.Dispose();
         _camera.FollowDisengaged -= OnFollowDisengaged;
+        _camera.HelmPanned -= OnHelmPanned;
         _camera.BoundsChanged -= OnBoundsChanged;
         _host.Gesture -= OnGesture;
         _host.CameraTaken -= _animator.Release;
@@ -460,12 +477,18 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     private WorldPoint Near(WorldPoint p) => new(Projection.UnwrapNear(p.X, _camera.Center.X), p.Y);
 
-    private void OnFollowDisengaged(FollowBreak by)
+    private void OnFollowDisengaged()
     {
         if (!_follow) return;
         _follow = false;
         PostFollow();
-        if (by == FollowBreak.Helm) _resume.Arm();
+    }
+
+    // Also on a chart that a search or a focus took off the boat. Once armed,
+    // the end of the gesture or the key's pan counts.
+    private void OnHelmPanned()
+    {
+        if (_comesBack && !_resume.IsArmed) _resume.Arm();
     }
 
     // As it is when the page hears it: the helm may have switched it meanwhile.
