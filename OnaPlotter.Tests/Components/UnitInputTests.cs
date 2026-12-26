@@ -292,6 +292,37 @@ public class UnitInputTests
         await Assert.That(rig.Stored).IsEqualTo(Unit.Feet.ToSi(18)).Within(1e-12);
     }
 
+    [Test]
+    public async Task ArrowKeysOfTheBrowsersOwn_DoNotStep()
+    {
+        using var rig = new Rig(Depth, UnitSystem.NauticalMetric, stored: 3);
+        rig.Input.Focus();
+        rig.Input.KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowUp", ShiftKey = true });
+        await Assert.That(rig.Stored).IsEqualTo(3.0).Because("this selects");
+    }
+
+    [Test]
+    public async Task AScreenReader_IsToldTheValueAndItsLimits_InTheUnitShown()
+    {
+        using var rig = new Rig(Limits.Single(l => l.Name == "arrival circle"), UnitSystem.NauticalImperialUs, stored: 50);
+        await Assert.That(rig.Input.GetAttribute("role")).IsEqualTo("spinbutton");
+        await Assert.That(Told()).IsEqualTo("164.04 of 16.4 to 3280.84");
+
+        rig.Input.Focus();
+        rig.Input.KeyDown("ArrowUp");
+        await Assert.That(Told()).IsEqualTo("180 of 16.4 to 3280.84");
+        rig.Input.Input("150,5");
+        await Assert.That(Told()).IsEqualTo("150.5 of 16.4 to 3280.84");
+        rig.Input.Input("");
+        await Assert.That(Told()).IsEqualTo(" of 16.4 to 3280.84");
+        rig.Input.Blur();
+
+        rig.Units.Set(UnitSystem.NauticalMetric);
+        await Assert.That(Told()).IsEqualTo("54.864 of 5 to 1000");
+
+        string Told() => $"{rig.Input.GetAttribute("aria-valuenow")} of {rig.Input.GetAttribute("aria-valuemin")} to {rig.Input.GetAttribute("aria-valuemax")}";
+    }
+
     private static readonly UnitSystem[] AllUnits =
     [
         .. Enum.GetValues<UnitChoice>().Select(c => c.Units()).OfType<UnitSystem>(),
