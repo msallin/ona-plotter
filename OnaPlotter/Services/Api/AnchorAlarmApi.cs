@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace OnaPlotter.Services.Api;
 
 /// <summary>Default <see cref="IAnchorAlarmApi"/>. See the interface
@@ -20,7 +22,7 @@ public sealed class AnchorAlarmApi : IAnchorAlarmApi
         // Plugin reads current GPS internally; we don't ship lat/lon.
         ResourceHttp.PostAsync(_http,
             _baseUrl.Combine(SignalKUrls.AnchorAlarmDropAnchorPath),
-            new { }, ct);
+            [], ct);
 
     public Task<ApiResult> SetMaxRadiusAsync(double radiusMeters, CancellationToken ct = default) =>
         // PUT body wrapper: {value: N} (same shape as
@@ -29,17 +31,15 @@ public sealed class AnchorAlarmApi : IAnchorAlarmApi
         // adjust the value in place without raising.
         ResourceHttp.PutAsync(_http,
             _baseUrl.Combine(SignalKUrls.AnchorMaxRadiusPath),
-            new { value = radiusMeters }, ct);
+            new() { ["value"] = radiusMeters }, ct);
 
     public Task<ApiResult> RaiseAsync(CancellationToken ct = default) =>
         // PUT {value: null} on anchor.position is the SK-spec way
-        // to clear an anchor. Cast to (object?) is COMPILE-TIME -
-        // bare `null` has no inferable type for an anonymous-type
-        // member (CS0815). Default JsonSerializerOptions emit JSON
-        // null (tests pin the wire shape).
+        // to clear an anchor. The null is written: a JsonObject keeps
+        // its nulls (tests pin the wire shape).
         ResourceHttp.PutAsync(_http,
             _baseUrl.Combine(SignalKUrls.AnchorPositionPath),
-            new { value = (object?)null }, ct);
+            new() { ["value"] = null }, ct);
 
     public Task<ApiResult> SetPositionAsync(double latitude, double longitude, CancellationToken ct = default) =>
         // PUT {value: {latitude, longitude}} on anchor.position -
@@ -49,5 +49,5 @@ public sealed class AnchorAlarmApi : IAnchorAlarmApi
         // {latitude, longitude} (degrees); tests pin the wire shape.
         ResourceHttp.PutAsync(_http,
             _baseUrl.Combine(SignalKUrls.AnchorPositionPath),
-            new { value = new { latitude, longitude } }, ct);
+            new() { ["value"] = new JsonObject { ["latitude"] = latitude, ["longitude"] = longitude } }, ct);
 }

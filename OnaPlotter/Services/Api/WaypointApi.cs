@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
@@ -25,7 +27,7 @@ public sealed class WaypointApi : IWaypointApi
 
     public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) =>
         ResourceHttp.GetResourcesAsync<SignalkWaypoint>(
-            _http, _baseUrl.Combine(SignalKUrls.WaypointsPath), _logger, ResourceNormalizer.Waypoint, ct);
+            _http, _baseUrl.Combine(SignalKUrls.WaypointsPath), _logger, ResourceNormalizer.ReadWaypoint, ResourceNormalizer.Waypoint, ct);
 
     public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default) =>
         string.IsNullOrEmpty(id)
@@ -35,7 +37,7 @@ public sealed class WaypointApi : IWaypointApi
     private const string NotOnTheChart = "its position is not on the chart";
 
     private static SignalkWaypoint? Read(string id, System.Text.Json.JsonElement value) =>
-        ResourceNormalizer.Read<SignalkWaypoint>(value) is { } wp ? ResourceNormalizer.Waypoint(id, wp) : null;
+        ResourceNormalizer.ReadWaypoint(value) is { } wp ? ResourceNormalizer.Waypoint(id, wp) : null;
 
     public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default) =>
         ChartPosition.IsValid(waypoint.Latitude, waypoint.Longitude)
@@ -80,16 +82,16 @@ public sealed class WaypointApi : IWaypointApi
     // value, and unless the edit moves the pin the geometry as stored (an
     // elevation, a bbox): those belong to the place it was at. A waypoint
     // without a geometry gets the point too.
-    private static object EditedBody(SignalkWaypoint wp, string? name, string? description,
+    private static JsonObject EditedBody(SignalkWaypoint wp, string? name, string? description,
         WaypointMove? move, bool? isMob = null, bool? isActive = null, string? mobAlarmId = null) =>
         ResourceBodyMerge.Merge(wp, GeoJsonBuilder.WaypointEditBody(
             name,
             move is not null ? GeoJsonBuilder.Point(move.Latitude, move.Longitude)
                 : wp.Feature?.Geometry is null ? GeoJsonBuilder.Point(wp.Latitude!.Value, wp.Longitude!.Value)
                 : null,
-            description, isMob, isActive, mobAlarmId));
+            description, isMob, isActive, mobAlarmId), SignalkJsonContext.Default.SignalkWaypoint);
 
-    private Task<ResourceWriteResult<SignalkWaypoint>> PutAsync(string id, object body, CancellationToken ct) =>
+    private Task<ResourceWriteResult<SignalkWaypoint>> PutAsync(string id, JsonObject body, CancellationToken ct) =>
         ResourceHttp.PutResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Waypoint(id)), body,
             json => Read(id, json), ct);
 

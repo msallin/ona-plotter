@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
@@ -13,11 +14,18 @@ namespace OnaPlotter.Tests;
 /// body into a failed result (never an exception into Blazor's
 /// renderer); only a caller-initiated cancel may propagate.
 /// </summary>
-public class ResourceHttpTests
+public partial class ResourceHttpTests
 {
     private const string Url = ApiTestHelpers.TestBase + "/x";
 
     private sealed record Dto(string? Name, int Count);
+
+    // As the app's REST context reads: names in any case.
+    [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
+    [JsonSerializable(typeof(Dto))]
+    [JsonSerializable(typeof(Dictionary<string, Dto>))]
+    [JsonSerializable(typeof(string))]
+    private sealed partial class TestJsonContext : JsonSerializerContext;
 
     /// <summary>Simulates HttpClient's internal timeout: the handler
     /// throws a TaskCanceledException although the caller's token was
@@ -85,7 +93,7 @@ public class ResourceHttpTests
     {
         var http = ApiTestHelpers.JsonClient(_ => """{"name":"a","count":3}""");
 
-        var r = await ResourceHttp.GetJsonAsync<Dto>(http, Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsTrue();
         await Assert.That(r.Value).IsEqualTo(new Dto("a", 3));
@@ -97,7 +105,7 @@ public class ResourceHttpTests
     {
         var http = ApiTestHelpers.JsonClient(_ => "null");
 
-        var r = await ResourceHttp.GetJsonAsync<Dto>(http, Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsTrue();
         await Assert.That(r.Value).IsNull();
@@ -111,7 +119,7 @@ public class ResourceHttpTests
     {
         var http = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(status));
 
-        var r = await ResourceHttp.GetJsonAsync<Dto>(http, Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.StatusCode).IsEqualTo((int)status);
@@ -125,7 +133,7 @@ public class ResourceHttpTests
             _ => """{"state":"FAILED","statusCode":400,"message":"bad bbox"}""",
             HttpStatusCode.BadRequest);
 
-        var r = await ResourceHttp.GetJsonAsync<Dto>(http, Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Error).IsEqualTo("bad bbox");
         await Assert.That(r.StatusCode).IsEqualTo(400);
@@ -134,7 +142,7 @@ public class ResourceHttpTests
     [Test]
     public async Task GetJson_NetworkFailure_FailsWithoutStatus()
     {
-        var r = await ResourceHttp.GetJsonAsync<Dto>(NetworkDownClient(), Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetJsonAsync(NetworkDownClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.StatusCode).IsNull();
@@ -144,7 +152,7 @@ public class ResourceHttpTests
     [Test]
     public async Task GetJson_HttpClientTimeout_Fails()
     {
-        var r = await ResourceHttp.GetJsonAsync<Dto>(TimeoutClient(), Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetJsonAsync(TimeoutClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("request timed out");
@@ -153,7 +161,7 @@ public class ResourceHttpTests
     [Test]
     public async Task GetJson_MalformedBody_Fails()
     {
-        var r = await ResourceHttp.GetJsonAsync<Dto>(MalformedClient(), Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetJsonAsync(MalformedClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("malformed response");
@@ -170,7 +178,7 @@ public class ResourceHttpTests
         });
 
         await Assert.That(async () =>
-                await ResourceHttp.GetJsonAsync<Dto>(http, Url, NullLogger.Instance, cts.Token))
+                await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, TestJsonContext.Default.Dto, cts.Token))
             .Throws<OperationCanceledException>();
     }
 
@@ -216,11 +224,11 @@ public class ResourceHttpTests
     [Test]
     public async Task GetDict_AnyFailure_ReturnsNull()
     {
-        await Assert.That(await ResourceHttp.GetDictAsync<Dto>(NetworkDownClient(), Url, NullLogger.Instance)).IsNull();
-        await Assert.That(await ResourceHttp.GetDictAsync<Dto>(TimeoutClient(), Url, NullLogger.Instance)).IsNull();
-        await Assert.That(await ResourceHttp.GetDictAsync<Dto>(MalformedClient(), Url, NullLogger.Instance)).IsNull();
+        await Assert.That(await ResourceHttp.GetDictAsync(NetworkDownClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
+        await Assert.That(await ResourceHttp.GetDictAsync(TimeoutClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
+        await Assert.That(await ResourceHttp.GetDictAsync(MalformedClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
         var notFound = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
-        await Assert.That(await ResourceHttp.GetDictAsync<Dto>(notFound, Url, NullLogger.Instance)).IsNull();
+        await Assert.That(await ResourceHttp.GetDictAsync(notFound, Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
     }
 
     // --- Clients that read through the policy ----------------------
@@ -354,8 +362,8 @@ public class ResourceHttpTests
     private static Task<ApiResult> Write(string verb, HttpClient http, CancellationToken ct = default) => verb switch
     {
         "DELETE" => ResourceHttp.DeleteAsync(http, Url, ct),
-        "POST" => ResourceHttp.PostAsync(http, Url, new { a = 1 }, ct),
-        _ => ResourceHttp.PutAsync(http, Url, new { a = 1 }, ct),
+        "POST" => ResourceHttp.PostAsync(http, Url, new() { ["a"] = 1 }, ct),
+        _ => ResourceHttp.PutAsync(http, Url, new() { ["a"] = 1 }, ct),
     };
 
     [Test]
@@ -433,15 +441,15 @@ public class ResourceHttpTests
         if (call is "DELETE" or "POST")
         {
             var r = call == "POST"
-                ? await ResourceHttp.PostAsync(http, Url, new { a = 1 }, ct, timeout)
+                ? await ResourceHttp.PostAsync(http, Url, new() { ["a"] = 1 }, ct, timeout)
                 : await ResourceHttp.DeleteAsync(http, Url, ct, timeout);
             return (r.Success, r.Error, r.StatusCode);
         }
         var v = call switch
         {
-            "create" => await ResourceHttp.PostCreateAsync(http, Url, new { a = 1 }, ct, timeout),
+            "create" => await ResourceHttp.PostCreateAsync(http, Url, new() { ["a"] = 1 }, ct, timeout),
             "parse" => await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, static e => e.GetRawText(), ct, timeout),
-            _ => await ResourceHttp.GetJsonAsync<string>(http, Url, NullLogger.Instance, ct, timeout: timeout),
+            _ => await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, TestJsonContext.Default.String, ct, timeout),
         };
         return (v.Success, v.Error, v.StatusCode);
     }
@@ -471,7 +479,7 @@ public class ResourceHttpTests
         var http = ApiTestHelpers.JsonClient(
             _ => """{"state":"COMPLETED","statusCode":201,"id":"abc"}""", HttpStatusCode.Created);
 
-        var r = await ResourceHttp.PostCreateAsync(http, Url, new { a = 1 });
+        var r = await ResourceHttp.PostCreateAsync(http, Url, new() { ["a"] = 1 });
 
         await Assert.That(r.Success).IsTrue();
         await Assert.That(r.Value).IsEqualTo("abc");
@@ -482,7 +490,7 @@ public class ResourceHttpTests
     {
         var http = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.Created));
 
-        var r = await ResourceHttp.PostCreateAsync(http, Url, new { a = 1 });
+        var r = await ResourceHttp.PostCreateAsync(http, Url, new() { ["a"] = 1 });
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("server accepted the create but returned no id");
@@ -495,7 +503,7 @@ public class ResourceHttpTests
             _ => """{"state":"FAILED","statusCode":401,"message":"login required"}""",
             HttpStatusCode.Unauthorized);
 
-        var r = await ResourceHttp.PostCreateAsync(http, Url, new { a = 1 });
+        var r = await ResourceHttp.PostCreateAsync(http, Url, new() { ["a"] = 1 });
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("login required");
@@ -505,8 +513,8 @@ public class ResourceHttpTests
     [Test]
     public async Task PostCreate_NetworkFailureAndTimeout_FailWithoutStatus()
     {
-        var down = await ResourceHttp.PostCreateAsync(NetworkDownClient(), Url, new { a = 1 });
-        var slow = await ResourceHttp.PostCreateAsync(TimeoutClient(), Url, new { a = 1 });
+        var down = await ResourceHttp.PostCreateAsync(NetworkDownClient(), Url, new() { ["a"] = 1 });
+        var slow = await ResourceHttp.PostCreateAsync(TimeoutClient(), Url, new() { ["a"] = 1 });
 
         await Assert.That(down.Error).IsEqualTo("DNS fail");
         await Assert.That(down.StatusCode).IsNull();

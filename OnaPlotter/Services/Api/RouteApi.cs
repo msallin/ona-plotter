@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
@@ -27,20 +28,20 @@ public sealed class RouteApi : IRouteApi
 
     public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default) =>
         ResourceHttp.GetResourcesAsync<SignalkRoute>(
-            _http, _baseUrl.Combine(SignalKUrls.RoutesPath), _logger, ResourceNormalizer.Route, ct);
+            _http, _baseUrl.Combine(SignalKUrls.RoutesPath), _logger, ResourceNormalizer.ReadRoute, ResourceNormalizer.Route, ct);
 
     public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.GetResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Route(id)), _logger, json => Read(id, json), ct);
 
     private static SignalkRoute? Read(string id, JsonElement value) =>
-        ResourceNormalizer.Read<SignalkRoute>(value) is { } route ? ResourceNormalizer.Route(id, route) : null;
+        ResourceNormalizer.ReadRoute(value) is { } route ? ResourceNormalizer.Route(id, route) : null;
 
     public async Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
     {
         var routeId = SignalKUrls.ExtractRouteId(href);
         var url = _baseUrl.Combine(SignalKUrls.Route(routeId));
-        var result = await ResourceHttp.GetJsonAsync<SignalkRoute>(
-            _http, url, _logger, ct, JsonSerializerOptions.Web);
+        var result = await ResourceHttp.GetJsonAsync(
+            _http, url, _logger, SignalkWebJsonContext.Default.SignalkRoute, ct);
         return result.Success
             ? RouteGeometry.Of(result.Value)
             : ApiResult<RouteGeometry>.Fail(result.Error, result.StatusCode);
@@ -78,7 +79,7 @@ public sealed class RouteApi : IRouteApi
         return PutAsync(stored.Id, EditedBody(stored, changes.Name, changes.Coords, changes.PointMeta), ct);
     }
 
-    private Task<ResourceWriteResult<SignalkRoute>> PutAsync(string id, object body, CancellationToken ct) =>
+    private Task<ResourceWriteResult<SignalkRoute>> PutAsync(string id, JsonObject body, CancellationToken ct) =>
         ResourceHttp.PutResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Route(id)), body, json => Read(id, json), ct);
 
     private static Task<ResourceWriteResult<SignalkRoute>> Refused(string error) =>
@@ -111,8 +112,8 @@ public sealed class RouteApi : IRouteApi
     private static JsonObject EditedBody(SignalkRoute stored, string? name, double[][]? coords,
         IReadOnlyList<RoutePointMeta?>? pointMeta)
     {
-        object? geometry = null;
-        object[]? entries = null;
+        JsonObject? geometry = null;
+        JsonArray? entries = null;
         bool startMoved = false, endMoved = false;
         if (coords is not null)
         {
@@ -132,7 +133,7 @@ public sealed class RouteApi : IRouteApi
                 StoredPoints.At(stored.Feature?.Properties?.CoordinatesMeta, storedAt));
         }
         var body = ResourceBodyMerge.Merge(stored, GeoJsonBuilder.RouteEditBody(
-            name, geometry, coords is null ? null : Distance(coords), entries));
+            name, geometry, coords is null ? null : Distance(coords), entries), SignalkJsonContext.Default.SignalkRoute);
         // start / end name the waypoints the route runs between (spec hrefs);
         // once an end point moved, or was left out as unreadable, they name
         // the wrong place.

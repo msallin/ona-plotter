@@ -242,9 +242,8 @@ public class ResourceExportRoundTripTests
     private static SignalkRoute Store(string name, double[][] coordsLatLon, RoutePointMeta?[]? meta,
         string? description = null)
     {
-        var lonLat = coordsLatLon.Select(p => new[] { p[1], p[0] }).ToArray();
         var body = GeoJsonBuilder.RouteFeatureBody(
-            name, new { type = "LineString", coordinates = lonLat }, lonLat.Length, 1000, description, meta);
+            name, GeoJsonBuilder.LineString(coordsLatLon), coordsLatLon.Length, 1000, description, meta);
         return JsonSerializer.Deserialize<SignalkRoute>(JsonSerializer.Serialize(body))!;
     }
 

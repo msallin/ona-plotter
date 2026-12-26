@@ -5,9 +5,8 @@ namespace OnaPlotter.Models;
 // =====================================================================
 // GeoJSON Feature shapes used by ResourceExporter (per-resource exports
 // to RFC 7946) and by the Map / Resources share-blob handlers (system-
-// share-sheet payloads). Named records rather than
-// `JsonSerializer.Serialize(new {...})` anonymous shapes so source-gen
-// can take the serialiser path; see OnaGeoJsonContext.
+// share-sheet payloads). Named records, so their serialiser is generated
+// at compile time; see OnaGeoJsonContext.
 //
 // Two flavours of properties bags are needed:
 //

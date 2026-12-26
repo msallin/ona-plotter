@@ -1,6 +1,7 @@
 namespace OnaPlotter.Services.Api;
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
@@ -36,10 +37,10 @@ public sealed class CourseApi : ICourseApi
         // from helm settings (INavPreferences); the local read-side
         // (NavigationData.CourseArrivalCircleMeters) keeps mirroring
         // the SK delta so a peer plotter overwriting it still propagates.
-        var body = new
+        var body = new JsonObject
         {
-            href = $"/resources/waypoints/{Uri.EscapeDataString(waypointId)}",
-            arrivalCircle = _navPrefs.ArrivalCircleMeters,
+            ["href"] = $"/resources/waypoints/{Uri.EscapeDataString(waypointId)}",
+            ["arrivalCircle"] = _navPrefs.ArrivalCircleMeters,
         };
         return PutAsync(SignalKUrls.CourseDestinationPath, body, ct);
     }
@@ -49,10 +50,10 @@ public sealed class CourseApi : ICourseApi
     /// without having to identify the original waypoint or route.</summary>
     public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default)
     {
-        var body = new
+        var body = new JsonObject
         {
-            position = new { latitude, longitude },
-            arrivalCircle = _navPrefs.ArrivalCircleMeters,
+            ["position"] = new JsonObject { ["latitude"] = latitude, ["longitude"] = longitude },
+            ["arrivalCircle"] = _navPrefs.ArrivalCircleMeters,
         };
         return PutAsync(SignalKUrls.CourseDestinationPath, body, ct);
     }
@@ -66,19 +67,21 @@ public sealed class CourseApi : ICourseApi
         // don't honour pointIndex will default to the first leg,
         // which is still the common case. arrivalCircle plumbs the
         // helm-configured radius into the leg-by-leg APPROACH check.
-        var body = new
-        {
-            href = $"/resources/routes/{Uri.EscapeDataString(routeId)}",
-            pointIndex,
-            reverse,
-            arrivalCircle = _navPrefs.ArrivalCircleMeters,
-        };
+        var body = ActiveRoute(routeId, pointIndex, reverse);
+        body["arrivalCircle"] = _navPrefs.ArrivalCircleMeters;
         return PutAsync(SignalKUrls.CourseActiveRoutePath, body, ct);
     }
 
     public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) =>
         // The server keeps the arrival circle that the body does not name.
-        PutAsync(SignalKUrls.CourseActiveRoutePath, new { href = $"/resources/routes/{Uri.EscapeDataString(routeId)}", pointIndex, reverse = false }, ct);
+        PutAsync(SignalKUrls.CourseActiveRoutePath, ActiveRoute(routeId, pointIndex, reverse: false), ct);
+
+    private static JsonObject ActiveRoute(string routeId, int pointIndex, bool reverse) => new()
+    {
+        ["href"] = $"/resources/routes/{Uri.EscapeDataString(routeId)}",
+        ["pointIndex"] = pointIndex,
+        ["reverse"] = reverse,
+    };
 
     public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
     {
@@ -86,11 +89,11 @@ public sealed class CourseApi : ICourseApi
         // {"value": N} where N is the 0-based absolute leg index.
         // Server clamps out-of-range and recomputes the rest of the
         // course state on its end.
-        return PutAsync(SignalKUrls.CourseActiveRoutePointIndexPath, new { value = pointIndex }, ct);
+        return PutAsync(SignalKUrls.CourseActiveRoutePointIndexPath, new() { ["value"] = pointIndex }, ct);
     }
 
     public Task<ApiResult> RestartAsync(CancellationToken ct = default) =>
-        PutAsync(SignalKUrls.CourseRestartPath, new { }, ct);
+        PutAsync(SignalKUrls.CourseRestartPath, [], ct);
 
     public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) =>
         ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger,
@@ -108,14 +111,14 @@ public sealed class CourseApi : ICourseApi
     /// login.</summary>
     public const string WriteAccessError = "it needs a login with write access on the server";
 
-    private async Task<ApiResult> PutAsync(string path, object body, CancellationToken ct) =>
+    private async Task<ApiResult> PutAsync(string path, JsonObject body, CancellationToken ct) =>
         InWords(await ResourceHttp.PutAsync(_http, _baseUrl.Combine(path), body, ct));
 
     private static ApiResult InWords(ApiResult result) =>
         result.StatusCode is 401 or 403 ? ApiResult.Fail(WriteAccessError, result.StatusCode) : result;
 
     public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) =>
-        PutAsync(SignalKUrls.CourseAutoAdvancePath, new { value = ServerAutoAdvance.WireName(mode) }, ct);
+        PutAsync(SignalKUrls.CourseAutoAdvancePath, new() { ["value"] = ServerAutoAdvance.WireName(mode) }, ct);
 
     /// <code>
     /// {"activeRoute":{"href":"/resources/routes/x","pointIndex":3,"reverse":false}} -> x, 3, forward

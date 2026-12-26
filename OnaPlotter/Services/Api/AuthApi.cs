@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Components.WebAssembly.Http;
 using OnaPlotter.Models;
@@ -64,14 +65,7 @@ public sealed class AuthApi : IAuthApi
         CancellationToken ct = default)
     {
         var url = server + "/signalk/v1/auth/login";
-        // Hand-rolled JSON body so we don't have to add the request
-        // shape to OnaJsonContext (it's only used here, and only with
-        // two fields). System.Text.Json escapes the values for us.
-        var bodyJson = JsonSerializer.Serialize(new[]
-        {
-            new KeyValuePair<string, string>("username", username),
-            new KeyValuePair<string, string>("password", password),
-        }.ToDictionary(kv => kv.Key, kv => kv.Value));
+        var bodyJson = new JsonObject { ["username"] = username, ["password"] = password }.ToJsonString();
         // Content-Type MUST be exactly "application/json" - no charset.
         // signalk-server's /signalk/v1/auth/login does a strict equality
         // check on the Content-Type header (tokensecurity.ts:674): the

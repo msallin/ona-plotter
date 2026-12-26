@@ -6,16 +6,9 @@ namespace OnaPlotter.Models;
 /// SignalK subscribe / unsubscribe envelopes sent over the WebSocket
 /// from the client to the server. Spec: https://signalk.org/specification/1.7.0/doc/subscription_protocol.html
 ///
-/// <para>Named records rather than
-/// <c>JsonSerializer.Serialize(new {...})</c> anonymous shapes in
-/// <see cref="OnaPlotter.Services.SignalkClient"/>, for trim-readiness
-/// (see <c>TrimMode</c> in OnaPlotter.csproj): anonymous types are reachable
-/// from the static call graph, but a <c>TrimMode=full</c>
-/// flip would require either <c>[DynamicDependency]</c> hints or named
-/// types each call site can reference. Named records keep the wire
-/// shape explicit and let the source-gen
-/// <see cref="OnaPlotter.Services.Json.OnaJsonContext"/> generate a
-/// trim-clean serialiser.</para>
+/// <para>Named records keep the wire shape explicit, and
+/// <see cref="OnaPlotter.Services.Json.OnaJsonContext"/> generates their
+/// serialiser.</para>
 /// </summary>
 internal sealed record SignalkSubscribeRequest(
     [property: JsonPropertyName("context")] string Context,

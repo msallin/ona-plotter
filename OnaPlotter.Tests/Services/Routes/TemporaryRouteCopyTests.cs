@@ -24,7 +24,7 @@ public class TemporaryRouteCopyTests
         """;
 
     private static SignalkRoute Route(string json, string id = "r1") =>
-        ResourceNormalizer.Route(id, ResourceNormalizer.Read<SignalkRoute>(JsonElement.Parse(json))!)!;
+        ResourceNormalizer.Route(id, ResourceNormalizer.ReadRoute(JsonElement.Parse(json))!)!;
 
     private static JsonObject Copy(SignalkRoute route, int end, int next, bool reverse = false, (double, double)? legStart = null) =>
         TemporaryRouteCopy.Of(route, RouteProgress.InTravelOrder(RouteGeometry.Of(route).Value!.Coords, reverse),

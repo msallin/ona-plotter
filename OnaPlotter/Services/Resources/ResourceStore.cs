@@ -544,16 +544,16 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
     }
 
     private void HandleRouteDelta(string id, JsonElement value) =>
-        ApplyDelta(id, value, _routeLists, ResourceNormalizer.Route);
+        ApplyDelta(id, value, _routeLists, ResourceNormalizer.ReadRoute, ResourceNormalizer.Route);
 
     private void HandleWaypointDelta(string id, JsonElement value) =>
-        ApplyDelta(id, value, _waypointLists, ResourceNormalizer.Waypoint);
+        ApplyDelta(id, value, _waypointLists, ResourceNormalizer.ReadWaypoint, ResourceNormalizer.Waypoint);
 
     private void HandleNoteDelta(string id, JsonElement value) =>
-        ApplyDelta(id, value, _noteLists, ResourceNormalizer.Note);
+        ApplyDelta(id, value, _noteLists, ResourceNormalizer.ReadNote, ResourceNormalizer.Note);
 
     private void HandleRegionDelta(string id, JsonElement value) =>
-        ApplyDelta(id, value, _regionLists, ResourceNormalizer.Region, ResourceNormalizer.ReadRegion);
+        ApplyDelta(id, value, _regionLists, ResourceNormalizer.ReadRegion, ResourceNormalizer.Region);
 
     // Whether the id is a path to one field of a resource, not a resource
     // whose id has a dot. A field of the feature may look like a resource:
@@ -586,21 +586,21 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
     /// refused either way: a hazard alarm must not go on by an outline the
     /// server no longer has.</summary>
     private void ApplyDelta<T>(string id, JsonElement value,
-        ResourceListReader<T> lists, Func<string, T, T?> normalize,
-        Func<JsonElement, T?>? read = null) where T : class, IStoredResource
+        ResourceListReader<T> lists, Func<JsonElement, T?> read,
+        Func<string, T, T?> normalize) where T : class, IStoredResource
     {
         var cache = lists.Cache;
-        if (IsField(id, value, cache)) ApplyFieldDelta(id, value, lists, normalize, read);
+        if (IsField(id, value, cache)) ApplyFieldDelta(id, value, lists, read, normalize);
         else if (value.ValueKind == JsonValueKind.Null) cache.Remove(id);
         // Clone: the delta's document is the frame's, and the model
         // keeps this JSON (IStoredResource) past the frame.
-        else if (ReadOrNull(id, value.Clone(), cache, normalize, read) is { } entry) cache.Apply(id, entry);
+        else if (ReadOrNull(id, value.Clone(), cache, read, normalize) is { } entry) cache.Apply(id, entry);
         else cache.Refuse(id);
     }
 
     private void ApplyFieldDelta<T>(string id, JsonElement value,
-        ResourceListReader<T> lists, Func<string, T, T?> normalize,
-        Func<JsonElement, T?>? read) where T : class, IStoredResource
+        ResourceListReader<T> lists, Func<JsonElement, T?> read,
+        Func<string, T, T?> normalize) where T : class, IStoredResource
     {
         var cache = lists.Cache;
         if (ParentOf(id, cache) is { } parent)
@@ -630,16 +630,16 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
                 LogUnread(ex, cache.TypeLabel, entryId);
                 return was;
             }
-            return ReadOrNull(entryId, now, cache, normalize, read);
+            return ReadOrNull(entryId, now, cache, read, normalize);
         }
     }
 
     private T? ReadOrNull<T>(string id, JsonElement json, ResourceTypeCache<T> cache,
-        Func<string, T, T?> normalize, Func<JsonElement, T?>? read) where T : class, IStoredResource
+        Func<JsonElement, T?> read, Func<string, T, T?> normalize) where T : class, IStoredResource
     {
         try
         {
-            return (read ?? ResourceNormalizer.Read<T>)(json) is { } doc ? normalize(id, doc) : null;
+            return read(json) is { } doc ? normalize(id, doc) : null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {

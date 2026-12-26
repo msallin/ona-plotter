@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Tests.Services.Mob;
 
@@ -10,11 +11,6 @@ namespace OnaPlotter.Tests.Services.Mob;
 /// can't go missing on a deserialisation gap.</summary>
 public class MobNotificationDeserializationTest
 {
-    private static readonly JsonSerializerOptions s_options = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
     [Test]
     public async Task LiveSignalkResponse_DeserializesMobWithPositionAndCreatedAt()
     {
@@ -62,7 +58,8 @@ public class MobNotificationDeserializationTest
         }
         """;
 
-        var dict = JsonSerializer.Deserialize<Dictionary<string, ServerNotificationEnvelope>>(json, s_options);
+        var dict = JsonSerializer.Deserialize(
+            json, SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope);
 
         await Assert.That(dict).IsNotNull();
         await Assert.That(dict!.Count).IsEqualTo(2);
@@ -99,7 +96,8 @@ public class MobNotificationDeserializationTest
         }
         """;
 
-        var dict = JsonSerializer.Deserialize<Dictionary<string, ServerNotificationEnvelope>>(json, s_options);
+        var dict = JsonSerializer.Deserialize(
+            json, SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope);
 
         await Assert.That(dict!.Count).IsEqualTo(2);
         await Assert.That(dict["a"].Value!.State).IsEqualTo("emergency");
@@ -122,7 +120,8 @@ public class MobNotificationDeserializationTest
                      "value": { "state": "emergency", "location": {{location}}, "id": "a", "message": "MOB" } } }
             """;
 
-        var dict = JsonSerializer.Deserialize<Dictionary<string, ServerNotificationEnvelope>>(json, s_options);
+        var dict = JsonSerializer.Deserialize(
+            json, SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope);
 
         await Assert.That(dict!["a"].Value).IsEqualTo(
             new ServerNotificationDto("a", "emergency", "MOB", null, null, null, Location: expected));

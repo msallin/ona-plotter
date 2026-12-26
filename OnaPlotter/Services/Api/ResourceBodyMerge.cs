@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Services.Api;
@@ -33,21 +33,6 @@ namespace OnaPlotter.Services.Api;
 /// </summary>
 internal static class ResourceBodyMerge
 {
-    // The typed view of a model without stored JSON: no nulls for fields
-    // it lacks. Property names come from the models' [JsonPropertyName]s.
-    private static readonly JsonSerializerOptions s_typedOptions = new()
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
-    // The edit bodies (anonymous objects, as GeoJsonBuilder builds them)
-    // with the web defaults HttpClient's JSON extensions write, minus the
-    // nulls: an absent value keeps the stored one.
-    private static readonly JsonSerializerOptions s_editOptions = new(JsonSerializerOptions.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
-
     // Top-level keys the server stamps on every resource it serves
     // (resources-fs: the file's mtime and the provider's id), not part of
     // the resource itself.
@@ -57,17 +42,21 @@ internal static class ResourceBodyMerge
     /// and no change to the resource.</summary>
     public static bool IsServerStamp(string key) => Array.IndexOf(s_serverStamps, key) >= 0;
 
-    /// <summary><paramref name="edit"/> (an anonymous body, or a
-    /// <see cref="JsonObject"/>) laid over the stored resource
-    /// <paramref name="stored"/> (see the class summary).</summary>
-    public static JsonObject Merge(IStoredResource stored, object edit)
+    /// <summary><paramref name="edit"/> laid over the stored resource
+    /// <paramref name="stored"/> (see the class summary). The edit's nodes are
+    /// moved into the result, which leaves it empty.</summary>
+    /// <param name="stored">The resource to edit.</param>
+    /// <param name="edit">The fields to write.</param>
+    /// <param name="type">Writes the typed view of a model without stored
+    /// JSON, without the fields it lacks
+    /// (<see cref="Json.SignalkJsonContext"/>).</param>
+    public static JsonObject Merge<T>(T stored, JsonObject edit, JsonTypeInfo<T> type) where T : IStoredResource
     {
         var body = stored.Stored is { ValueKind: JsonValueKind.Object } json
             ? ToObject(json)
-            : JsonSerializer.SerializeToNode(stored, stored.GetType(), s_typedOptions) as JsonObject ?? [];
+            : JsonSerializer.SerializeToNode(stored, type) as JsonObject ?? [];
         foreach (var key in s_serverStamps) body.Remove(key);
-        var over = edit as JsonObject ?? JsonSerializer.SerializeToNode(edit, edit.GetType(), s_editOptions) as JsonObject;
-        if (over is not null) Overlay(body, over, EnvelopeLevel.Resource);
+        Overlay(body, edit, EnvelopeLevel.Resource);
         return body;
     }
 
@@ -155,8 +144,13 @@ internal static class ResourceBodyMerge
                 (EnvelopeLevel.Feature, "properties") => EnvelopeLevel.Properties,
                 _ => (EnvelopeLevel?)null,
             };
-            if (inner is { } next && value is JsonObject editInner && target[key] is JsonObject storedInner)
+            if (inner is { } next && value is JsonObject editInner)
+            {
+                // Key by key also where nothing is stored to merge into: the
+                // edit's object assigned whole would bring its nulls along.
+                if (target[key] is not JsonObject storedInner) target[key] = storedInner = [];
                 Overlay(storedInner, editInner, next);
+            }
             else
                 target[key] = value;
             // A feature's bbox bounds its geometry: new geometry, stale box.

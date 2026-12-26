@@ -1,5 +1,5 @@
-using System.Text.Json.Serialization;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Services.Settings;
 
 namespace OnaPlotter.Services.Map;
@@ -213,8 +213,8 @@ public sealed class OpenFreeMapSource : IDisposable
         // Transport and parse failures are logged by ResourceHttp.
         // Asked past the browser's cache, which may hold an answer as old as
         // the refresh interval.
-        var result = await ResourceHttp.GetJsonAsync<OpenFreeMapTileJson>(
-            _http, TileJsonUrl, _logger, ct, OpenFreeMapJsonContext.Default.Options, revalidate: true);
+        var result = await ResourceHttp.GetJsonAsync(
+            _http, TileJsonUrl, _logger, OnaJsonContext.Default.OpenFreeMapTileJson, ct, revalidate: true);
         ct.ThrowIfCancellationRequested();
         if (!result.Success)
         {
@@ -250,7 +250,3 @@ public sealed class OpenFreeMapSource : IDisposable
 
 /// <summary>What is read of OpenFreeMap's TileJSON.</summary>
 internal sealed record OpenFreeMapTileJson(string[]? Tiles);
-
-[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
-[JsonSerializable(typeof(OpenFreeMapTileJson))]
-internal sealed partial class OpenFreeMapJsonContext : JsonSerializerContext;
