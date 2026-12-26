@@ -105,6 +105,8 @@ public class StartupWiringTests
         services.AddSingleton(OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore());
         services.AddSingleton<CourseQueue>();
         services.AddSingleton<OnaPlotter.Services.Routes.RouteRequests>();
+        services.AddSingleton<OnaPlotter.Services.Api.IUnitPreferencesApi, OnaPlotter.Services.Api.UnitPreferencesApi>();
+        services.AddSingleton<UnitPreferences>();
         return services.BuildServiceProvider();
     }
 

@@ -1,0 +1,78 @@
+@* Whose units this device shows: the server's preference or a set of its own,
+   what that comes to now, and what the server said. *@
+
+@implements IDisposable
+@inject IAppSettings AppSettings
+@inject IUnitPreferences Preferences
+@using OnaPlotter.Services.Api
+
+<SettingField Name="Units" For="units">
+    <ChildContent>
+        <select class="form-select form-select-sm" id="units"
+                value="@UnitChoices.ToSetting(AppSettings.Units)"
+                @onchange="e => AppSettings.SetUnitsAsync(UnitChoices.Parse(e.Value?.ToString()))">
+            @foreach (var (choice, label) in UnitChoices.All)
+            {
+                <option value="@UnitChoices.ToSetting(choice)">@label@(choice.Units() is { } units ? $" - {Symbols(units)}" : "")</option>
+            }
+        </select>
+        @if (AppSettings.Units == UnitChoice.Server)
+        {
+            <div class="units-server small text-muted mt-2" role="status">
+                @ServerText
+                <strong class="units-now">@Symbols(Preferences.Current)</strong>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" disabled="@_asking"
+                    @onclick="AskAgainAsync">@(_asking ? "Asking..." : "Ask the server again")</button>
+        }
+    </ChildContent>
+    <Hint>
+        For everything you read and enter here. Your alarm limits stay what they are.
+    </Hint>
+    <More>
+        <p>The server's preference is set in its admin UI under <em>Server &rarr; Settings &rarr; Unit Preferences</em>: one for everybody, and one of your own if you are signed in. This page never changes it.</p>
+        <p>A unit the server has for one path only is not used. Polar files stay in knots, rain in mm, and a radar's ranges as the radar names them.</p>
+    </More>
+</SettingField>
+
+@code {
+    private bool _asking;
+
+    private string ServerText => (Preferences.State, Preferences.Server) switch
+    {
+        (ServerUnitsState.Failed, null) => "The server did not tell its units. Shown for now:",
+        (ServerUnitsState.Failed, { } last) => $"The server does not answer. It told last: {Told(last)}",
+        (_, { } server) => Told(server),
+        (ServerUnitsState.NotOffered, _) => "This server has no unit preference. Shown:",
+        _ => "Waiting for the server. Shown for now:",
+    };
+
+    private static string Told(ServerUnits server) =>
+        $"{server.Name}, {(server.ForUser ? "your own choice" : "for everybody")}."
+        + (server.Unknown.Length > 0 ? $" Ona has no {server.Unknown}." : "") + " Shown:";
+
+    // "kn, nm, ft, inHg"; the lengths' unit too where it is another one.
+    private static string Symbols(UnitSystem units) => string.Join(", ",
+        new[] { units.Speed, units.Distance, units.Depth, units.Length, units.Pressure }.Distinct());
+
+    protected override void OnInitialized()
+    {
+        Preferences.Changed += Draw;
+        AppSettings.OnSettingsChanged += Draw;
+    }
+
+    private async Task AskAgainAsync()
+    {
+        _asking = true;
+        try { await Preferences.RefreshAsync(); }
+        finally { _asking = false; }
+    }
+
+    private void Draw() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Preferences.Changed -= Draw;
+        AppSettings.OnSettingsChanged -= Draw;
+    }
+}

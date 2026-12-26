@@ -237,6 +237,12 @@ builder.Services.AddSingleton<IBuddyListApi, BuddyListApi>();
 // Optional: SignalK Weather API; needs a provider plugin (open-meteo,
 // openweather, GRIB) on the server.
 builder.Services.AddSingleton<IWeatherApi, WeatherApi>();
+// The units on screen. Components take them as a cascading parameter, whose
+// source tells them only of a change.
+builder.Services.AddSingleton<IUnitPreferencesApi, UnitPreferencesApi>();
+builder.Services.AddSingleton<UnitPreferences>();
+builder.Services.AddSingleton<IUnitPreferences>(sp => sp.GetRequiredService<UnitPreferences>());
+builder.Services.AddCascadingValue(sp => CascadingUnits.Of(sp.GetRequiredService<IUnitPreferences>()));
 // Weather state and the shared ~5 km forecast cache; WeatherPoller
 // (started in AddOnaStartup) fills the store.
 builder.Services.AddSingleton<PointForecastCache>();

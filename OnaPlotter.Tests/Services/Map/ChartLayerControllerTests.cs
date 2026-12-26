@@ -208,6 +208,7 @@ public class ChartLayerControllerTests
         public bool HarborMode => false;
         public bool BigType => false;
         public CoordinateFormat PositionFormat { get; set; }
+        public UnitChoice Units { get; set; }
         public bool ExpandAllHud => false;
         public bool ShowAutopilotHud => false;
         public bool ShowRadarHud => false;
@@ -250,6 +251,7 @@ public class ChartLayerControllerTests
         public Task SetHarborModeAsync(bool v) => Task.CompletedTask;
         public Task SetBigTypeAsync(bool v) => Task.CompletedTask;
         public Task SetPositionFormatAsync(CoordinateFormat value) => Task.CompletedTask;
+        public Task SetUnitsAsync(UnitChoice value) => Task.CompletedTask;
         public Task SetExpandAllHudAsync(bool v) => Task.CompletedTask;
         public Task SetShowAutopilotHudAsync(bool v) => Task.CompletedTask;
         public Task SetShowRadarHudAsync(bool v) => Task.CompletedTask;

@@ -26,7 +26,7 @@ public class StartupRegistrationTests
     {
         var descriptors = HostedDescriptors();
 
-        await Assert.That(descriptors.Count).IsEqualTo(9);
+        await Assert.That(descriptors.Count).IsEqualTo(10);
         await Assert.That(descriptors[0].ImplementationType).IsEqualTo(typeof(SettingsBootstrap));
         await Assert.That(descriptors[1].ImplementationType).IsEqualTo(typeof(ConnectionBootstrap));
         await Assert.That(descriptors[2].ImplementationType).IsEqualTo(typeof(SafetyBootstrap));
@@ -39,6 +39,8 @@ public class StartupRegistrationTests
         // The vector base map reads its setting as it starts.
         await Assert.That(descriptors[7].ImplementationFactory).IsNotNull();
         await Assert.That(descriptors[8].ImplementationType).IsEqualTo(typeof(OnaPlotter.Services.Routes.TemporaryRouteSweeper));
+        // The units, a forwarder too.
+        await Assert.That(descriptors[9].ImplementationFactory).IsNotNull();
     }
 
     [Test]
