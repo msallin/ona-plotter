@@ -13,8 +13,12 @@ public sealed class PinDraft
     private string? _shownName, _shownDescription;
     private (double Lat, double Lon)? _shownAt;
 
-    // Where the helm knows an edited one to be on the server.
-    private readonly List<(double Lat, double Lon)?> _knownAt = [];
+    // Where the helm last knew an edited one to be on the server: where it was
+    // when the dialog opened, where a save put it, or where another client did.
+    private (double Lat, double Lon)? _toldAt;
+
+    // Where saves without an answer may have put it since.
+    private readonly List<(double Lat, double Lon)?> _maybeAt = [];
 
     // Where a note is, which the dialog does not change.
     private (double Lat, double Lon)? _noteAt;
@@ -68,24 +72,20 @@ public sealed class PinDraft
         note.Position is { } at ? (at.Latitude, at.Longitude) : null, null, note.Title, note.Description);
 
     private static PinDraft Edit(bool isWaypoint, string id, (double, double)? at, PositionEntry? position,
-        string? name, string? description)
+        string? name, string? description) => new()
     {
-        var draft = new PinDraft
-        {
-            IsWaypoint = isWaypoint,
-            Id = id,
-            IsEdit = true,
-            Position = position,
-            Name = name ?? "",
-            Description = description ?? "",
-            _noteAt = isWaypoint ? null : at,
-            _shownAt = at,
-            _shownName = name ?? "",
-            _shownDescription = description ?? "",
-        };
-        draft._knownAt.Add(at);
-        return draft;
-    }
+        IsWaypoint = isWaypoint,
+        Id = id,
+        IsEdit = true,
+        Position = position,
+        Name = name ?? "",
+        Description = description ?? "",
+        _noteAt = isWaypoint ? null : at,
+        _shownAt = at,
+        _toldAt = at,
+        _shownName = name ?? "",
+        _shownDescription = description ?? "",
+    };
 
     /// <summary>What a save writes.</summary>
     /// <param name="defaultName">For a name left blank.</param>
@@ -103,22 +103,38 @@ public sealed class PinDraft
         if (sent.Description is not null) _shownDescription = null;
         if (sent.At is null) return;
         _shownAt = null;
-        _knownAt.Add(sent.At);
+        _maybeAt.Add(sent.At);
+    }
+
+    /// <summary>The server has what a save sent. The dialog may still be open,
+    /// for more was entered meanwhile.</summary>
+    public void WasStored(PinChanges sent)
+    {
+        MayBeStored(sent);
+        if (sent.At is { } at) WasTold(at);
     }
 
     /// <summary>The move of an edit to where the helm entered; null when it was
     /// not moved.</summary>
     public WaypointMove? MoveTo(PinChanges entered) =>
-        entered.At is { } to ? new WaypointMove(to.Lat, to.Lon, [.. _knownAt]) : null;
+        entered.At is { } to ? new WaypointMove(to.Lat, to.Lon, [_toldAt, .. _maybeAt]) : null;
 
     /// <summary>The helm was told that another client moved it. The next save
-    /// moves it from there.</summary>
+    /// moves it from there, and from nowhere it was before.</summary>
     /// <param name="at">Where it is now; null without a readable
     /// position.</param>
     public void WasMoved((double Lat, double Lon)? at)
     {
         _shownAt = null;
-        _knownAt.Add(at);
+        WasTold(at);
+    }
+
+    // A save from before this that reaches the server only now is told as any
+    // other move.
+    private void WasTold((double Lat, double Lon)? at)
+    {
+        _toldAt = at;
+        _maybeAt.Clear();
     }
 
     /// <summary>Makes the edit of one that is gone from the server a new one.

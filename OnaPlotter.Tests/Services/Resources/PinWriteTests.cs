@@ -257,6 +257,28 @@ public class PinWriteTests
     }
 
     [Test]
+    public async Task AMove_StartsFromWhereTheHelmWasLastTold_OrWhereASaveWithoutAnAnswerPutIt()
+    {
+        var draft = PinDraft.Of(new SignalkWaypoint { Id = Id, Name = "Buoy", Latitude = 1, Longitude = 8 }, CoordinateFormat.Ddm);
+        void Enter(int lat) => draft.Position!.Enter(CoordinateAxis.Latitude, $"{lat} N");
+        (double, double)[] From() => [.. draft.MoveTo(draft.Entered("WPT"))!.From.Select(at => at!.Value)];
+
+        Enter(2);
+        await Assert.That(From()).IsEquivalentTo([(1.0, 8.0)]);
+        draft.MayBeStored(draft.Entered("WPT"));
+        Enter(3);
+        await Assert.That(From()).IsEquivalentTo([(1.0, 8.0), (2.0, 8.0)]);
+
+        draft.WasMoved((9, 9));
+        await Assert.That(From()).IsEquivalentTo([(9.0, 9.0)]);
+
+        draft.MayBeStored(draft.Entered("WPT"));
+        draft.WasStored(draft.Entered("WPT"));
+        Enter(4);
+        await Assert.That(From()).IsEquivalentTo([(3.0, 8.0)]);
+    }
+
+    [Test]
     public async Task AnEditOfOneThatIsGone_GoesOnAsANewOne_WhereItWas()
     {
         var draft = PinDraft.Of(new SignalkNote

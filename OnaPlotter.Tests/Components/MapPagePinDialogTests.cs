@@ -270,6 +270,27 @@ public class MapPagePinDialogTests
     }
 
     [Test]
+    public async Task A_Waypoint_Put_Back_After_The_Helm_Was_Told_Is_Told_Again()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        void MoveElsewhere(double lon, double lat) =>
+            server.Server["w1"]!["feature"]!["geometry"]!["coordinates"] = new JsonArray(lon, lat);
+        await TypeAsync(page, "Latitude", "10 N");
+        MoveElsewhere(9, 47.5);
+        await page.ClickAsync("Save", Dialog);
+
+        // To where it was when the dialog opened.
+        MoveElsewhere(8.123456789, 47.987654321);
+        await page.ClickAsync("Save", Dialog);
+        await Assert.That(server.Writes).IsEqualTo(0);
+        await Assert.That(page.Told).Contains(m => m.Contains("another plotter moved it to 47°59.259'N 008°07.407'E"));
+
+        await page.ClickAsync("Save", Dialog);
+        await Assert.That(server.Writes).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_New_Name_Leaves_A_Position_From_Another_Plotter()
     {
         var (page, server) = await EditDockAsync();
