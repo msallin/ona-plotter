@@ -46,18 +46,22 @@ public sealed class KeyboardLayer : IDisposable
     private readonly CameraAnimator _animator;
     private readonly PageCalls _page;
     private readonly ILogger _logger;
+    private readonly Action _touched;
     private readonly Action<string, bool> _onKey;
     private string[] _keys = [];
     private bool _attached;
     private bool _disposed;
 
-    public KeyboardLayer(IKeyboardInput? input, MapCamera camera, CameraAnimator animator, PageCalls page, ILogger logger)
+    /// <param name="touched">Told of each bound key: the helm is at the
+    /// chart.</param>
+    public KeyboardLayer(IKeyboardInput? input, MapCamera camera, CameraAnimator animator, PageCalls page, ILogger logger, Action touched)
     {
         _input = input;
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _animator = animator ?? throw new ArgumentNullException(nameof(animator));
         _page = page ?? throw new ArgumentNullException(nameof(page));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _touched = touched ?? throw new ArgumentNullException(nameof(touched));
         _onKey = OnKey;
     }
 
@@ -88,12 +92,13 @@ public sealed class KeyboardLayer : IDisposable
         double w = _camera.ViewportWidth, h = _camera.ViewportHeight;
         switch (key)
         {
-            case ArrowUp: _animator.PanBy(new ScreenPoint(0, -h * frac), FollowBreak.Helm, ArrowPanMs); return;
-            case ArrowDown: _animator.PanBy(new ScreenPoint(0, h * frac), FollowBreak.Helm, ArrowPanMs); return;
-            case ArrowLeft: _animator.PanBy(new ScreenPoint(-w * frac, 0), FollowBreak.Helm, ArrowPanMs); return;
-            case ArrowRight: _animator.PanBy(new ScreenPoint(w * frac, 0), FollowBreak.Helm, ArrowPanMs); return;
+            case ArrowUp: _animator.PanBy(new ScreenPoint(0, -h * frac), MovedBy.Helm, ArrowPanMs); return;
+            case ArrowDown: _animator.PanBy(new ScreenPoint(0, h * frac), MovedBy.Helm, ArrowPanMs); return;
+            case ArrowLeft: _animator.PanBy(new ScreenPoint(-w * frac, 0), MovedBy.Helm, ArrowPanMs); return;
+            case ArrowRight: _animator.PanBy(new ScreenPoint(w * frac, 0), MovedBy.Helm, ArrowPanMs); return;
         }
         if (Array.IndexOf(_keys, key) < 0) return;
+        _touched();
         _page.Post(static (p, k) => p.OnKeyShortcut(k), key, "key shortcut");
     }
 

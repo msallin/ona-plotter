@@ -968,33 +968,40 @@ public class ViewLayerTests
         await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
     }
 
+    private static void LookAt(Rig r, string what)
+    {
+        switch (what)
+        {
+            case "fit": r.View.FitBounds(54.4, 10.2, 54.5, 10.3, default); break;
+            case "search": r.View.FlyToSearchResult(54.4, 10.2, 13); break;
+            // As the page shows a waypoint.
+            default: r.View.LetGoOfBoat(); r.View.PanTo(54.33, 10.15); break;
+        }
+        r.Bridge.Settle(200);
+    }
+
     [Test]
     [Arguments("fit")]
     [Arguments("search")]
-    [Arguments("pan to")]
-    public async Task What_The_Helm_Asked_To_See_Stays(string how)
+    [Arguments("focus")]
+    public async Task What_The_Helm_Asked_To_See_Stays_Until_The_Helm_Pans_On(string what)
     {
-        void Show(Rig r)
-        {
-            switch (how)
-            {
-                case "fit": r.View.FitBounds(54.4, 10.2, 54.5, 10.3, default); break;
-                case "search": r.View.FlyToSearchResult(54.4, 10.2, 13); break;
-                // As the page shows a waypoint: it lets go of the boat first.
-                default: r.View.SetFollow(false); r.View.PanTo(54.33, 10.15); break;
-            }
-            r.Bridge.Settle(200);
-        }
         // From a followed boat, and in place of a pan that would have resumed.
         foreach (bool panned in new[] { false, true })
         {
             var r = Resuming();
             if (panned) r.Drag(500, 300, 700, 250);
-            Show(r);
+            LookAt(r, what);
+            r.Wheel(300, 300, -100);
+            r.Bridge.Settle(200);
             var center = r.Cam.Center;
             r.Time.Advance(10 * Delay);
             await Assert.That(r.View.IsFollowing).IsFalse();
             await Assert.That(r.Cam.Center).IsEqualTo(center);
+
+            r.Drag(500, 300, 700, 250);
+            r.Time.Advance(Delay);
+            await Assert.That(r.View.IsFollowing).IsTrue();
         }
     }
 
@@ -1004,9 +1011,11 @@ public class ViewLayerTests
     [Arguments("zoom button")]
     [Arguments("another pan")]
     [Arguments("right click")]
+    [Arguments("shortcut key")]
     public async Task Each_Touch_Of_The_Chart_Starts_The_Wait_Anew(string how)
     {
         var r = Resuming();
+        await r.View.EnableKeyboardShortcutsAsync(["o"]);
         r.Drag(500, 300, 700, 250);
         r.Time.Advance(Delay - TimeSpan.FromSeconds(1));
         switch (how)
@@ -1017,6 +1026,7 @@ public class ViewLayerTests
                 break;
             case "wheel": r.Wheel(300, 300, -100); break;
             case "zoom button": r.View.ZoomByLevels(zoomIn: true, 1); break;
+            case "shortcut key": r.Keys!.Press("o"); break;
             case "another pan": r.Drag(500, 300, 520, 300); break;
             default: r.Pointer(PointerEventType.Down, 2, 300, 300, PointerKind.Mouse, buttons: 2); break;
         }
@@ -1067,6 +1077,11 @@ public class ViewLayerTests
         r.Time.Advance(2 * Delay);
         await Assert.That(r.View.IsFollowing).IsFalse();
         await Assert.That(await FollowHeard(r)).IsEqualTo("False");
+        // Nothing brings back what the helm switched off.
+        LookAt(r, "search");
+        r.Drag(500, 300, 700, 250);
+        r.Time.Advance(2 * Delay);
+        await Assert.That(r.View.IsFollowing).IsFalse();
     }
 
     // --- The chart holds still ------------------------------------------------------------------

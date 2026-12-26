@@ -17,8 +17,8 @@ namespace OnaPlotter.Tests.Engine;
 /// of every card where one free part holds it, whatever the helm is
 /// doing;</item>
 /// <item>the chart follows again by itself only after a pan of the helm's own
-/// that no other move came after, never while the helm is busy, and then it
-/// does within the delay;</item>
+/// that no other move came after, never once the helm switched follow off nor
+/// while the helm is busy, and then it does within the delay;</item>
 /// <item>while the helm is busy and the boat stands still, time alone does not
 /// move the chart, unless a card covers the boat.</item>
 /// </list>
@@ -55,8 +55,10 @@ public class FollowFuzzTests
         private double[] _hud = [];
         private TimeSpan _delay;
         private bool _busy;
-        // The helm panned off the boat last, and a delay was set.
+        // The helm panned last on a chart that was to follow, and a delay was set.
         private bool _mayResume;
+        // The helm did not switch follow off.
+        private bool _followWanted = true;
 
         public Fuzz(int seed, SortedDictionary<string, int> reached)
         {
@@ -117,9 +119,10 @@ public class FollowFuzzTests
                 case 10: Busy(); break;
                 case 11: SetDelay(_rng.Next(4) == 0 ? 0 : _rng.Next(5, 30)); break;
                 case 12:
-                    _actions.Add("follow");
+                    _followWanted = _rng.Next(3) != 0;
+                    _actions.Add($"follow {_followWanted}");
                     _helmFollowed = true;
-                    _view.SetFollow(true);
+                    _view.SetFollow(_followWanted);
                     _mayResume = false;
                     break;
                 default: Wait(); break;
@@ -185,7 +188,6 @@ public class FollowFuzzTests
 
         private void Pan()
         {
-            bool following = _view.IsFollowing;
             if (_rng.Next(3) == 0)
             {
                 _actions.Add("arrow");
@@ -202,8 +204,7 @@ public class FollowFuzzTests
                 _bridge.Pointer(PointerEventType.Up, 1, 160 + dx, 130, buttons: 0);
             }
             Settle();
-            // A pan of a chart that shows something else brings nothing back.
-            if (following && _delay > TimeSpan.Zero) _mayResume = true;
+            if (_followWanted && _delay > TimeSpan.Zero) _mayResume = true;
             Check(!_view.IsFollowing, "a pan left follow on");
         }
 
@@ -219,7 +220,13 @@ public class FollowFuzzTests
         {
             var (lat, lon) = Projection.ToLatLon(_boat);
             _actions.Add("another move");
-            if (_rng.Next(2) == 0) _view.FitBounds(lat + 0.1, lon + 0.1, lat + 0.2, lon + 0.2, default);
+            int how = _rng.Next(3);
+            if (how == 0)
+            {
+                _view.LetGoOfBoat();
+                _view.PanTo(lat + 0.1, lon);
+            }
+            else if (how == 1) _view.FitBounds(lat + 0.1, lon + 0.1, lat + 0.2, lon + 0.2, default);
             else _view.FlyToSearchResult(lat + 0.1, lon, 13);
             if (_mayResume) Count("ended by another move");
             _mayResume = false;

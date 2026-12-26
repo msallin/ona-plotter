@@ -21,8 +21,14 @@ public interface IViewLayer
     void SetMapOrientation(OrientationMode mode);
 
     /// <summary>Toggle follow-boat mode. When on, every position
-    /// update re-centres the chart on own boat.</summary>
+    /// update re-centres the chart on own boat. Off as the helm's choice, it
+    /// stays off.</summary>
     void SetFollow(bool follow);
+
+    /// <summary>Stops following to show something else the helm asked for:
+    /// unlike <see cref="SetFollow"/> false, the helm's next pan may bring the
+    /// boat back (<see cref="SetFollowResume"/>).</summary>
+    void LetGoOfBoat();
 
     /// <summary>How much further ahead than astern a followed boat sees: the
     /// part of the free chart it is moved astern from the middle, 0 for

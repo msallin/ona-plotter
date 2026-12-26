@@ -54,8 +54,8 @@ public static class CameraExport
     public const int ViewportHeight = 6;
 }
 
-/// <summary>Who panned a followed chart off its target.</summary>
-public enum FollowBreak
+/// <summary>Who moves the chart's centre.</summary>
+public enum MovedBy
 {
     /// <summary>The helm: a drag, a fling, an arrow key.</summary>
     Helm,
@@ -189,7 +189,12 @@ public sealed class MapCamera
 
     /// <summary>Raised when a pan breaks follow mode, so the page can turn
     /// its Follow toggle off.</summary>
-    public event Action<FollowBreak>? FollowDisengaged;
+    public event Action? FollowDisengaged;
+
+    /// <summary>Raised for each pan of the helm's own (a drag, a fling, an
+    /// arrow key), following or not; after <see cref="FollowDisengaged"/> when
+    /// it breaks follow.</summary>
+    public event Action? HelmPanned;
 
     /// <summary>Raised when <see cref="Follow"/> takes over the centre from
     /// a camera that was not following, or is armed (<see cref="ArmFollow"/>).
@@ -361,7 +366,8 @@ public sealed class MapCamera
         var v = ScreenVectorToWorld(dx, dy);
         _center = ClampCenter(_center - v);
         Commit(before);
-        if (disengage) FollowDisengaged?.Invoke(FollowBreak.Helm);
+        if (disengage) FollowDisengaged?.Invoke();
+        HelmPanned?.Invoke();
     }
 
     /// <summary>
@@ -423,9 +429,9 @@ public sealed class MapCamera
     /// it breaks follow (<see cref="FollowDisengaged"/>). A move that leaves
     /// the follow target where it is (a zoom about the anchor) keeps follow.
     /// </summary>
-    /// <param name="by">Who a break is put down to.</param>
+    /// <param name="by">Whose move it is.</param>
     /// <exception cref="ArgumentOutOfRangeException">A value is NaN or infinite.</exception>
-    public void MoveTo(WorldPoint center, double zoom, FollowBreak by = FollowBreak.Program)
+    public void MoveTo(WorldPoint center, double zoom, MovedBy by = MovedBy.Program)
     {
         if (!double.IsFinite(center.X) || !double.IsFinite(center.Y))
             throw new ArgumentOutOfRangeException(nameof(center), center, "centre must be finite");
@@ -443,7 +449,8 @@ public sealed class MapCamera
         }
         _center = c;
         Commit(before);
-        if (disengage) FollowDisengaged?.Invoke(by);
+        if (disengage) FollowDisengaged?.Invoke();
+        if (by == MovedBy.Helm && c != before.Center) HelmPanned?.Invoke();
     }
 
     /// <summary>

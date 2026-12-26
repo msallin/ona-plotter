@@ -553,7 +553,7 @@ public partial class Map
     private async Task DisableFollowAsync()
     {
         // Also when it is off already: it may be waiting to come back.
-        _map?.Layers.View.SetFollow(false);
+        _map?.Layers.View.LetGoOfBoat();
         if (!follow) return;
         follow = false;
         await Settings.SetFollowBoatAsync(false);
