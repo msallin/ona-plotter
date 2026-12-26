@@ -349,7 +349,13 @@ public sealed class TileLayers
         BaseChanged();
         if (_layers.Count == 0) _records = NewRecords();
         HasVector = false;
-        foreach (var other in _layers) HasVector |= other.IsVector;
+        bool isStyleUsed = false;
+        foreach (var other in _layers)
+        {
+            HasVector |= other.IsVector;
+            isStyleUsed |= other.Style == layer.Style;
+        }
+        if (layer.Style is { } style && !isStyleUsed) _vectors.ReleaseDecoder(style);
         _ringsStale = true;
         _activeStale = true;
     }

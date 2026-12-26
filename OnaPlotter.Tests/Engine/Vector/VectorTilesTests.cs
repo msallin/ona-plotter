@@ -286,7 +286,7 @@ public class VectorTilesTests
         .ToArray();
 
     // Only the next tile's depths reach over.
-    private static readonly byte[] BareTile = new MvtWriter()
+    private static readonly byte[] EmptyTile = new MvtWriter()
         .Layer("DEPARE", l => l.Polygon([TestRings.Rect(4096, 0, 5000, 4096)], ("DRVAL1", 2.5)))
         .Layer("COALNE", l => l.Line([[0, 2000, 4096, 2000]]))
         .ToArray();
@@ -317,13 +317,13 @@ public class VectorTilesTests
     }
 
     [Test]
-    public async Task Tiles_Without_Ground_And_Unreadable_Ones_Lie_On_The_Coarser_Ones_Also_After_A_Lost_Context()
+    public async Task Tiles_Without_Areas_And_Unreadable_Ones_Lie_On_The_Coarser_Ones_Also_After_A_Lost_Context()
     {
         var rig = new Rig();
         rig.Host.Tiles.Remove(rig.Layer);
         var chart = rig.Add(style: Nautical);
         byte[] damaged = [0x1A, 99];
-        rig.Bridge.TileFile = tile => tile.Z < 9 ? Depths() : (tile.X + tile.Y) % 2 == 0 ? BareTile : damaged;
+        rig.Bridge.TileFile = tile => tile.Z < 9 ? Depths() : (tile.X + tile.Y) % 2 == 0 ? EmptyTile : damaged;
         rig.Settle();
 
         async Task IsFilled()
@@ -340,6 +340,23 @@ public class VectorTilesTests
         await IsFilled();
         rig.Settle();
         await IsFilled();
+    }
+
+    [Test]
+    public async Task A_Style_Comes_And_Goes_With_Its_Last_Chart()
+    {
+        var rig = new Rig();
+        rig.Bridge.TileFile = _ => Depths();
+        BatchHandle first = rig.Add(order: 51, style: Nautical), second = rig.Add(order: 52, style: Nautical);
+        rig.Settle();
+        await Assert.That(rig.Host.VectorTiles.DecoderCount).IsEqualTo(2);
+        rig.Host.Tiles.Remove(first);
+        await Assert.That(rig.Host.VectorTiles.DecoderCount).IsEqualTo(2);
+        rig.Host.Tiles.Remove(second);
+        await Assert.That(rig.Host.VectorTiles.DecoderCount).IsEqualTo(1);
+        rig.Add(order: 51, style: Nautical);
+        rig.Settle();
+        await Assert.That(Colors(rig)).Contains(Nautical.Dark[0]);
     }
 
     [Test]

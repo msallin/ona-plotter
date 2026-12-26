@@ -29,7 +29,7 @@ internal sealed class BuiltTile
     public required DecodeFailure Failure { get; init; }
     public required long RecordBytes { get; init; }
     public required int DroppedPolygons { get; init; }
-    public required bool HasGround { get; init; }
+    public required bool HasGaps { get; init; }
     public required int Calls { get; init; }
     private double Side { get; init; }
 
@@ -55,7 +55,7 @@ internal sealed class BuiltTile
         Failure = builder.Failure,
         RecordBytes = builder.RecordBytes,
         DroppedPolygons = builder.DroppedPolygons,
-        HasGround = builder.HasGround,
+        HasGaps = builder.HasGaps,
         Calls = calls,
         Side = 1.0 / (1 << zoom),
     };

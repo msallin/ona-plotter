@@ -204,14 +204,16 @@ public class TileRetryPolicyTests
     }
 
     [Test]
-    public async Task Clear_ForgetsEverything_AndTheBound()
+    public async Task Forget_TakesWhatIsNamed_AndWithTheLastWaitTheBound()
     {
         var (policy, _) = Make();
         policy.OnTransientFailure(A, Origin, 0);
         policy.OnNotFound(B, visible: true, freshness: false, Origin, 0);
-        policy.Clear();
+        policy.Forget(key => key == A);
+        await Assert.That(policy.StateOf(B)).IsEqualTo(TileState.Failed);
+        await Assert.That(policy.MayBeDue(1e12)).IsFalse();
+        policy.Forget(_ => true);
         await Assert.That(policy.Count).IsEqualTo(0);
         await Assert.That(policy.NotFoundKeys.Count).IsEqualTo(0);
-        await Assert.That(policy.MayBeDue(1e12)).IsFalse();
     }
 }

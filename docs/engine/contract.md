@@ -644,11 +644,19 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
   retried. `TileReply.Unusable` (damaged, too large) is failed while retained,
   in the view as in the ring, and never downshifts.
 - **Holes** (`ChartTileSource.Missing`). Where a tile failed, a source shows
-  nothing, or with `MissingTile.Coarser` the nearest coarser tile there is,
-  down to its first zoom. `TileSelection.Coarser` has the tiles that takes and
-  are not loaded: they are requested one level at a time and kept, failures
-  included, like visible ones. A tile that is `TileState.Bare` is drawn and
-  filled below. A hole that is filled counts as covered (`CoversView`, §8.4).
+  nothing. With `MissingTile.Coarser` the nearest coarser tile there is lies
+  under every tile of the view, loaded or not, as a loaded one may have gaps;
+  under one that is `TileState.Gapped` lies the next one too, down to the
+  source's first zoom. So what a finer tile leaves open shows the coarser
+  one's lines and areas, and whoever draws marks must leave out a coarser
+  tile's where a finer one covers it. `TileSelection.Coarser` has those of them
+  that are not loaded: they are requested one level at a time and kept,
+  failures included, like visible ones. One that fails 5 times in a row
+  (`SwapCoordinator.StallAfterFailures`) is still retried, but the next one up
+  is asked for too.
+- **What covers the view** (`CoversView`, §8.4) is `TileSelection.Shown`: with
+  `MissingTile.Coarser` a loaded tile counts once nothing that belongs under
+  it is still to come, a hole once a coarser tile fills it.
 - **Link down, per origin.** Status-0 failures in a row take an origin
   offline; it then gets one probe at a time on the wake grid. The service
   worker marks its offline responses `X-Ona-Offline: 1`, and `glTiles.js`
@@ -667,7 +675,8 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
   source loads its visible tiles while the drawn one keeps drawing; a swap
   never reduces what the helm sees. When it takes over (`SwapPolicy`
   Coverage for charts, Freshness for weather), and when it is stalled, is on
-  `MapFrame`. A tile past 5 failures (`SwapCoordinator.StallAfterFailures`)
+  `MapFrame`. A hole filled from a coarser tile stands only against a hole of
+  the drawn source, never against a tile it has. A tile past 5 failures (`SwapCoordinator.StallAfterFailures`)
   no longer holds off `IsSwapStalled`; `MapFrameSwapTests` pins that value.
 - **Rules for its callers:**
   - Label the step or edition from the drawn handle.
@@ -690,9 +699,9 @@ replacements', and everything else of §8 holds for both kinds.
   The link hears from the file, not from the decoding. What has arrived is
   neither dropped with the queue of an origin gone offline nor asked anew on
   `OnNetworkOnline`.
-- **Bare.** `OnTileLoaded` and `Restore` say whether a tile has ground, an area
-  in its own square; the store remembers it for a restore
-  (`VectorTileEntry.HasGround`).
+- **Gaps.** `OnTileLoaded` and `Restore` say whether a part of the tile's own
+  square has no area (`TileCoverage`, seen at 64 x 64 points); the store
+  remembers it for a restore (`VectorTileEntry.HasGaps`).
 - **Budget.** Such a tile counts in the same `TileBudget` by the bytes of its
   records in both copies, as a page of its own.
 
@@ -711,7 +720,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 - **Styles** (`VectorChartStyle`, listed in `VectorStyles`). A layer has one for
   its life, and everything that differs between vector charts is on it: rules,
   palettes, tile size, holes, and whether it may be see-through. Each style has
-  its own decoder. A rule takes a feature by a text or by a range of numbers;
+  its own decoder, which goes with its last layer. A rule takes a feature by a text or by a range of numbers;
   both are looked up once per layer of a tile, never per feature.
 - **Palettes.** Those of a style have the same colours in the same places, and
   the colours of one all differ: tiles are painted anew in place.
@@ -726,7 +735,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 - **Failures.** A tile that does not decode is logged and left out
   (`TileReply.Unusable`); the frame goes on.
 - **The address.** Tiles in view missing one after another raise
-  `AddressDoubted`, but not those of a chart that fills its holes. With
+  `AddressDoubted`, but not those of a chart with `MissingTile.Coarser`. With
   `GlEngineHost.NetworkOnline` it is what `MapSession` has the app look the tile
   address up again on; a new one comes as a source swap (§8.4).
 
@@ -758,7 +767,9 @@ picture and nothing else (`GlEngineHost`, "Context loss"; `MapFrame`).
 - **On restore** the host invalidates the sprite atlas, marks the scene
   dirty, invalidates the frame, gives the vector tiles back to it
   (`VectorTiles.OnContextRestored`, `MapFrame.Restore`: nothing fetched, so
-  they show again offline), invalidates the camera export, reports the
+  they show again offline; a source with `MissingTile.Coarser` keeps its
+  failures for that, which tell the coarser tiles it needs), invalidates the
+  camera export, reports the
   bounds, requests a frame and raises `ContextRestored`, on which the
   `GlyphAtlas` rebuilds in that first frame. A `GpuTexture` stopped being
   resident at the loss; its owner's `EnsureCreated` makes it again in that

@@ -178,9 +178,10 @@ public interface IMapFrameSink
 /// <para><b>Failures.</b> Only an HTTP 404 means "no such tile":
 /// <list type="bullet">
 ///   <item>A visible tile's 404 marks it failed: it draws nothing, and
-///   nothing is borrowed for it unless its source fills its holes. Then the
-///   next coarser tile that is not known to be missing is asked for, which
-///   counts as visible in all of this. Under
+///   nothing is borrowed for it unless its source has
+///   <see cref="MissingTile.Coarser"/>. Of that every visible tile needs the
+///   nearest coarser one (<see cref="TileSelection.Coarser"/>), which counts
+///   as visible in all of this. Under
 ///   <see cref="SwapPolicy.Coverage"/> it is not requested again while it
 ///   stays retained and counts towards the chart's downshift (applied by the
 ///   chart, see <see cref="ChartTiles.Chart"/>);
@@ -196,7 +197,9 @@ public interface IMapFrameSink
 ///   tile stays pending) and only stops re-requests while it remains a
 ///   ring tile; once it becomes visible it is requested again.</item>
 ///   <item>Anything else (0 for a network failure or a fetch timeout,
-///   5xx, 429, 403 ...) is transient: the tile stays pending and is
+///   5xx, 429, 403 ...) is transient: the tile stays pending (a coarser one
+///   is passed over after <see cref="SwapCoordinator.StallAfterFailures"/>
+///   in a row, for the next one up) and is
 ///   retried after a backoff of <see cref="TileRetryPolicy.RetryBaseMs"/> doubling per
 ///   failure, measured from the failure's own time (the
 ///   <c>performance.now()</c> JS reports it with), never by a wall clock;
@@ -292,12 +295,16 @@ public interface IMapFrameSink
 ///   inherited by replacements):
 ///   <list type="bullet">
 ///     <item><see cref="SwapPolicy.Coverage"/> (charts): at least one
-///     visible tile loaded; at one tile zoom with the drawn chart, every
-///     tile loaded on the drawn chart is loaded or 404'd on the staged one
-///     and the staged one has at least as many loaded; at different tile
-///     zooms its loaded share (<see cref="CoverageOf"/>) is at least the
-///     drawn one's. A 404 never counts as coverage, so a republish whose
-///     tiles 404 never replaces a drawn chart, even a blank one.</item>
+///     visible tile loaded, or filled from a coarser one; at one tile zoom
+///     with the drawn chart, every tile loaded on the drawn chart is loaded
+///     or 404'd on the staged one, and the staged one has at least as many
+///     loaded; at different tile zooms at least the drawn one's loaded share.
+///     With <see cref="MissingTile.Coarser"/> it also has at least as many
+///     (or that share) that show all there is
+///     (<see cref="TileSelection.Shown"/>). A 404 alone never counts, and a
+///     hole that is filled only against a hole of the drawn chart, so a
+///     republish that lost its tiles never replaces a chart that has
+///     them, nor one without any tile a blank one.</item>
 ///     <item><see cref="SwapPolicy.Freshness"/> (weather): its share of
 ///     visible tiles that are in (loaded or 404'd: "no data here") is at
 ///     least the drawn one's. A frame with holes, or with no data in
@@ -401,6 +408,7 @@ public sealed class MapFrame
     private readonly Predicate<TileKey> _cancelIfOfRemoved;
     private readonly Predicate<TileKey> _cancelIfNotArrived;
     private readonly Predicate<TileKey> _notRetained;
+    private readonly Predicate<TileKey> _isForgottenOnRestore;
     // The chart _stateOf answers for during its Update; the source being
     // removed for _cancelIfOfRemoved.
     private int _stateSource;
@@ -435,7 +443,8 @@ public sealed class MapFrame
         _links = new OriginLinks(_retries);
         _swaps = new SwapCoordinator(_charts, _cache, _retries, _links, _inFlight);
         _sink = sink;
-        _stateOf = id => _retries.StateOf(new TileKey(_stateSource, id));
+        _stateOf = id => _retries.SelectionStateOf(new TileKey(_stateSource, id));
+        _isForgottenOnRestore = key => ChartOf(key.Source) is not { Chart.Missing: MissingTile.Coarser };
         _cancelIfNotRetained = key =>
         {
             if (_cache.IsRetained(key)) return false;
@@ -536,16 +545,16 @@ public sealed class MapFrame
     }
 
     /// <summary>
-    /// The share of a chart's visible tiles that are loaded, 0 to 1 (1 when
-    /// it shows nothing at this zoom); null for an unknown handle. What a
-    /// swap compares, and what a weather facade may show as progress.
-    /// Scans the visible set.
+    /// The share of a chart's visible tiles that show all there is
+    /// (<see cref="TileSelection.Shown"/>), 0 to 1 (1 when it shows nothing at
+    /// this zoom); null for an unknown handle. What a swap compares, and what a
+    /// weather facade may show as progress. Scans the visible set.
     /// </summary>
     public double? CoverageOf(int source) => ChartOf(source) is { } chart ? _swaps.Coverage(chart) : null;
 
-    /// <summary>Whether a chart has every tile of the view: what is below it
-    /// can go without a gap. Not one that shows nothing at this zoom. Scans
-    /// the visible set.</summary>
+    /// <summary>Whether a chart shows all there is in every tile of the view:
+    /// what is below it can go without a gap. Not one that shows nothing at
+    /// this zoom. Scans the visible set.</summary>
     public bool CoversView(int source) => ChartOf(source) is { } chart && _swaps.CoversView(chart);
 
     /// <summary>Whether the chart behind <paramref name="source"/> (any of
@@ -687,11 +696,11 @@ public sealed class MapFrame
         _retainStale = true;
     }
 
-    /// <summary>Whether the tile is on screen, or wanted for a hole there, not
+    /// <summary>Whether the tile is on screen, or to lie under one that is, not
     /// only near it.</summary>
-    public bool IsVisible(TileKey key) => ChartOf(key.Source) is { } chart && chart.Selection.IsWanted(key.Tile);
+    public bool IsWanted(TileKey key) => ChartOf(key.Source) is { } chart && chart.Selection.IsWanted(key.Tile);
 
-    /// <summary>A tile's residency: loaded, bare, failed, or pending (not yet
+    /// <summary>A tile's residency: loaded, gapped, failed, or pending (not yet
     /// requested, or in flight).</summary>
     internal TileState StateOf(TileKey key) => _retries.StateOf(key);
 
@@ -723,7 +732,7 @@ public sealed class MapFrame
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
         }
-        OnTileLoaded(id, (long)widthPx * heightPx * 4, page, pageLayers, nowMs, bare: false);
+        OnTileLoaded(id, (long)widthPx * heightPx * 4, page, pageLayers, nowMs, hasGaps: false);
     }
 
     /// <summary>The tile of request <paramref name="id"/>, of a
@@ -733,11 +742,11 @@ public sealed class MapFrame
     /// <param name="bytes">The memory its records take, in every copy; 0 for
     /// one with nothing to draw.</param>
     /// <param name="nowMs">Frame time.</param>
-    /// <param name="bare">It is <see cref="TileState.Bare"/>.</param>
+    /// <param name="hasGaps">It is <see cref="TileState.Gapped"/>.</param>
     // Counted as a page of its own: JS numbers its pages from 1.
-    public void OnTileLoaded(int id, long bytes, double nowMs, bool bare = false) => OnTileLoaded(id, bytes, page: -id, pageLayers: 1, nowMs, bare);
+    public void OnTileLoaded(int id, long bytes, double nowMs, bool hasGaps = false) => OnTileLoaded(id, bytes, page: -id, pageLayers: 1, nowMs, hasGaps);
 
-    private void OnTileLoaded(int id, long bytes, int page, int pageLayers, double nowMs, bool bare)
+    private void OnTileLoaded(int id, long bytes, int page, int pageLayers, double nowMs, bool hasGaps)
     {
         ThrowIfInSink();
         Advance(nowMs);
@@ -754,7 +763,7 @@ public sealed class MapFrame
         if (ChartOf(key.Source) is { Kind: TileSourceKind.Texture } answered) LinkAnswered(answered.Origin, key);
         else _links.ForgetProbe(key, _nowMs);
         _retries.OnLoaded(key);
-        foreach (var evicted in _cache.Add(key, bytes, page, pageLayers, bare)) Retire(evicted, _frees);
+        foreach (var evicted in _cache.Add(key, bytes, page, pageLayers, hasGaps)) Retire(evicted, _frees);
         if (ChartOf(key.Source) is { } chart)
         {
             chart.OnTileLoaded(key.Tile);
@@ -824,6 +833,8 @@ public sealed class MapFrame
         if (httpStatus != 404)
         {
             _retries.OnTransientFailure(key, chart.Origin, _nowMs);
+            // What it was to lie under asks for the next one up.
+            if (_retries.HasStalled(key) && chart.Selection.IsCoarser(key.Tile)) chart.MarkTileChanged(key.Tile);
             return;
         }
         bool visible = chart.Selection.IsWanted(key.Tile);
@@ -911,7 +922,11 @@ public sealed class MapFrame
 
     /// <summary>The GPU context was restored and holds nothing: forget
     /// every texture, request, id and failure, and redo everything on the
-    /// next <see cref="Tick"/>.</summary>
+    /// next <see cref="Tick"/>. A source with
+    /// <see cref="MissingTile.Coarser"/> keeps its failures: which coarser tile
+    /// is wanted follows from those, and one that is given back
+    /// (<see cref="Restore"/>) would be dropped without them, and be gone
+    /// offline.</summary>
     public void Invalidate()
     {
         ThrowIfInSink();
@@ -935,7 +950,7 @@ public sealed class MapFrame
         foreach (var (key, retry) in _retries) _links.NoteHeldInView(retry.Origin, key);
         foreach (var key in _retries.NotFoundKeys)
             if (ChartOf(key.Source) is { } failedChart) _links.NoteHeldInView(failedChart.Origin, key);
-        _retries.Clear();
+        _retries.Forget(_isForgottenOnRestore);
         foreach (var chart in _charts) chart.Invalidate();
         _retainStale = true;
         _invalidated = true;
@@ -951,12 +966,12 @@ public sealed class MapFrame
     /// <param name="bytes">The memory its records take, in every copy; they
     /// must be uploaded with the next frame. Null for a tile not decoded
     /// yet.</param>
-    /// <param name="bare">It is <see cref="TileState.Bare"/>.</param>
+    /// <param name="hasGaps">It is <see cref="TileState.Gapped"/>.</param>
     /// <returns>False when the frame does not want it: its source is gone, or
     /// there is no room for it.</returns>
     /// <exception cref="InvalidOperationException">Not after a restore: what
     /// was uploaded before a loss is no longer there.</exception>
-    public bool Restore(TileKey key, long? bytes, out int id, bool bare = false)
+    public bool Restore(TileKey key, long? bytes, out int id, bool hasGaps = false)
     {
         ThrowIfInSink();
         if (!_invalidated) throw new InvalidOperationException("tiles are taken back only after a context restore, before the next tick");
@@ -974,7 +989,7 @@ public sealed class MapFrame
             return true;
         }
         _frees.Clear();
-        foreach (var evicted in _cache.Add(key, records, page: -id, pageLayers: 1, bare)) Retire(evicted, _frees);
+        foreach (var evicted in _cache.Add(key, records, page: -id, pageLayers: 1, hasGaps)) Retire(evicted, _frees);
         CallSink(SinkCall.Free, null);
         return _cache.Contains(key);
     }
@@ -1122,7 +1137,7 @@ public sealed class MapFrame
     }
 
     // Requests the pending visible tiles of every chart whose selection
-    // changed, with the coarser ones its holes need, then, once they may go,
+    // changed, with the coarser ones they need, then, once they may go,
     // ring tiles of the charts that owe them, as far as their origin has room;
     // each chart's nearest the centre first. An offline origin's tiles hold;
     // each armed one sends its one probe, chosen across all its charts.

@@ -41,8 +41,8 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 
     /// <summary>
     /// Off-screen rings for one chart at the camera's current view: the
-    /// most rings (up to <see cref="MaxRings"/>) whose tiles, visible set
-    /// included and chart bounds respected, fit in
+    /// most rings (up to <see cref="MaxRings"/>) whose tiles, visible set and
+    /// what lies under it included and chart bounds respected, fit in
     /// <see cref="PerChartBytes"/>, priced at the chart's own tiles
     /// (<see cref="ChartTileSource.RingTileBytes"/>: a 512 px source costs four
     /// times a 256 px one). Returns 0 when even the visible set does not
@@ -62,10 +62,13 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
         ArgumentNullException.ThrowIfNull(source);
         long share = PerChartBytes(chartCount);
         if (!camera.IsVisible || TilePyramid.TileZoomFor(camera.Zoom, source) is not { } z) return 0;
+        // The coarser tiles under the view, mostly of the next zoom.
+        int below = source.Missing == MissingTile.Coarser && z > Math.Max(0, source.MinZoom)
+            ? Math.Max(0, TilePyramid.CountCovering(camera, z - 1, 0, source)) : 0;
         for (int r = MaxRings; r > 0; r--)
         {
             int tiles = TilePyramid.CountCovering(camera, z, r, source);
-            if (tiles >= 0 && tiles * source.RingTileBytes <= share) return r;
+            if (tiles >= 0 && (tiles + below) * source.RingTileBytes <= share) return r;
         }
         return 0;
     }
@@ -124,7 +127,7 @@ internal sealed class TileCache
     // Stored inline in its list node: one node is the only object a tile
     // costs, and nodes are recycled, so a load allocates nothing once
     // the cache has been full.
-    private readonly record struct Entry(TileKey Key, long Bytes, bool Bare, Group Source, Group Page);
+    private readonly record struct Entry(TileKey Key, long Bytes, bool HasGaps, Group Source, Group Page);
 
     // Front = most recently used.
     private readonly LinkedList<Entry> _lru = new();
@@ -173,10 +176,10 @@ internal sealed class TileCache
 
     public bool Contains(TileKey key) => _index.ContainsKey(key);
 
-    /// <summary><see cref="TileState.Loaded"/> or <see cref="TileState.Bare"/>
+    /// <summary><see cref="TileState.Loaded"/> or <see cref="TileState.Gapped"/>
     /// for a resident tile, else null.</summary>
     public TileState? StateOf(TileKey key) =>
-        !_index.TryGetValue(key, out var node) ? null : node.Value.Bare ? TileState.Bare : TileState.Loaded;
+        !_index.TryGetValue(key, out var node) ? null : node.Value.HasGaps ? TileState.Gapped : TileState.Loaded;
 
     /// <summary>Whether the last <see cref="Retain"/> named the key.</summary>
     public bool IsRetained(TileKey key) => _retained.Contains(key);
@@ -207,8 +210,8 @@ internal sealed class TileCache
     /// <param name="page">The page the tile is a layer of. Ids are
     /// not reused while a tile of the page is resident.</param>
     /// <param name="pageLayers">Layers that page was allocated with.</param>
-    /// <param name="bare">It is <see cref="TileState.Bare"/>.</param>
-    public ReadOnlySpan<TileKey> Add(TileKey key, long bytes, int page, int pageLayers, bool bare = false)
+    /// <param name="hasGaps">It is <see cref="TileState.Gapped"/>.</param>
+    public ReadOnlySpan<TileKey> Add(TileKey key, long bytes, int page, int pageLayers, bool hasGaps = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageLayers);
@@ -229,7 +232,7 @@ internal sealed class TileCache
         if (_retained.Contains(key)) CountRetained(source, pageGroup, 1);
 
         if (!_spareNodes.TryPop(out var node)) node = new LinkedListNode<Entry>(default);
-        node.Value = new Entry(key, bytes, bare, source, pageGroup);
+        node.Value = new Entry(key, bytes, hasGaps, source, pageGroup);
         _lru.AddFirst(node);
         _index[key] = node;
         Evict();

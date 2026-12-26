@@ -100,6 +100,7 @@ public sealed class TileGeometryBuilder
     private int _rule;
     // The polygons of the layer whose rules have outlines.
     private readonly PolygonOutlines _outlines = new();
+    private readonly TileCoverage _coverage = new();
 
     // The polygon or line in work, in tile units: its points, and where each
     // ring after the first starts.
@@ -146,10 +147,10 @@ public sealed class TileGeometryBuilder
     /// included.</summary>
     public ReadOnlySpan<float> Lines => _step == Step.Done ? _lines.Items : [];
 
-    /// <summary>Whether there is any area in the tile's own square. A tile at
+    /// <summary>Whether a part of the tile's own square has no area. A tile at
     /// the edge of the data may have only what reaches over from the next
     /// one, and lines.</summary>
-    public bool HasGround => FillBatches > 0;
+    public bool HasGaps => _step == Step.Done && _coverage.HasGaps;
 
     /// <summary>The size of the fills and lines together.</summary>
     public long RecordBytes => _step == Step.Done ? sizeof(float) * ((long)_fills.Floats + _lines.Count) : 0;
@@ -174,6 +175,8 @@ public sealed class TileGeometryBuilder
         _tileSize = 1.0 / (1 << dataZoom);
         _palette = palette;
         _layerCount = index.LayerCount;
+        foreach (var rule in _style.Rules)
+            if (IsBackground(rule)) _coverage.CoverAll();
         _step = Step.Layer;
     }
 
@@ -219,6 +222,7 @@ public sealed class TileGeometryBuilder
         _recordBytes = 0;
         ClearRecords();
         _outlines.Clear();
+        _coverage.Clear();
         GiveUpPolygonRoom();
     }
 
@@ -410,6 +414,7 @@ public sealed class TileGeometryBuilder
         _recordBytes += _fill.Corners.IsEmpty || _pointCount > IndexedTriangles.MaxVertices
             ? _ruleFills[_rule].AddTriangles(_fill.Triangles, _scale, color)
             : _ruleFills[_rule].AddPolygon(Points, _fill.Corners, _scale, color);
+        _coverage.Add(Points, RingStarts, _extent);
         if (rule.Outline is { } outline) _outlines.Add(_rule, OutlineWidth(outline), Points, RingStarts, firstIsExterior: _feature.WindingReliable);
     }
 
@@ -537,7 +542,7 @@ public sealed class TileGeometryBuilder
     {
         foreach (int rule in _style.FillWriteOrder)
         {
-            if (_style.Rules[rule].Layer.Length == 0) WriteBackground(rule);
+            if (IsBackground(_style.Rules[rule])) WriteBackground(rule);
             _fills.Add(_ruleFills[rule]);
         }
         _fills.CloseBatch();
@@ -551,12 +556,12 @@ public sealed class TileGeometryBuilder
         return _fills.Floats + _lines.Count;
     }
 
+    private bool IsBackground(in StyleRule rule) => rule.Layer.Length == 0 && _dataZoom >= rule.MinZoom && _dataZoom <= rule.MaxZoom;
+
     // A quad over the tile, a square of one unit.
     private void WriteBackground(int rule)
     {
-        var style = _style.Rules[rule];
-        if (_dataZoom < style.MinZoom || _dataZoom > style.MaxZoom) return;
         WorldPoint northWest = new(0, 0), northEast = new(1, 0), southEast = new(1, 1), southWest = new(0, 1);
-        _ruleFills[rule].AddTriangles([northWest, northEast, southEast, northWest, southEast, southWest], new TileScale(1, _tileSize), _palette[style.Color]);
+        _ruleFills[rule].AddTriangles([northWest, northEast, southEast, northWest, southEast, southWest], new TileScale(1, _tileSize), _palette[_style.Rules[rule].Color]);
     }
 }

@@ -66,7 +66,7 @@ public class VectorTileStoreTests
         await Assert.That(rig.Store.TryGetById(1, out var same) && same == entry).IsTrue();
         await Assert.That(rig.Store.UndecodedBytes).IsEqualTo(100);
 
-        rig.Store.MarkReady(Key(1), 5000, hasGround: true);
+        rig.Store.MarkReady(Key(1), 5000, hasGaps: false);
         await Assert.That(entry is { State: VectorTileState.Ready, RecordBytes: 5000, Bytes: null }).IsTrue();
         await Assert.That(rig.Next()).IsNull();
         await Assert.That(rig.Store.Count).IsEqualTo(1);
@@ -81,7 +81,7 @@ public class VectorTileStoreTests
         await Assert.That(rig.Next()).IsEqualTo(1);
         rig.Visible.UnionWith([Key(3), Key(4)]);
         await Assert.That(rig.Next()).IsEqualTo(3);
-        rig.Store.MarkReady(Key(3), 1, hasGround: true);
+        rig.Store.MarkReady(Key(3), 1, hasGaps: false);
         await Assert.That(rig.Next()).IsEqualTo(4);
         rig.Visible.Clear();
         await Assert.That(rig.Next()).IsEqualTo(1);
@@ -138,12 +138,12 @@ public class VectorTileStoreTests
         {
             case VectorTileState.Decoding: rig.Store.MarkDecoding(Key(1)); break;
             case VectorTileState.Parked: rig.Store.MarkDecoding(Key(1)); rig.Store.MarkParked(Key(1)); break;
-            case VectorTileState.Ready: rig.Store.MarkReady(Key(1), 9, hasGround: true); break;
+            case VectorTileState.Ready: rig.Store.MarkReady(Key(1), 9, hasGaps: false); break;
         }
         await Assert.That(rig.Store.Free(Key(1))).IsTrue();
 
         // What the builder still says about it is ignored.
-        rig.Store.MarkReady(Key(1), 9, hasGround: true);
+        rig.Store.MarkReady(Key(1), 9, hasGaps: false);
         await Assert.That(rig.Store.TryGet(Key(1), out _) || rig.Store.TryGetById(1, out _)).IsFalse();
         await Assert.That(rig.Next()).IsNull();
         await Assert.That(rig.Store.Count).IsEqualTo(0);
@@ -156,7 +156,7 @@ public class VectorTileStoreTests
     public async Task A_Tile_Held_Already_Is_Not_Queued_Again()
     {
         var rig = new Rig().Queue(1, 2);
-        rig.Store.MarkReady(Key(2), 1, hasGround: true);
+        rig.Store.MarkReady(Key(2), 1, hasGaps: false);
         await Assert.That(rig.Enqueue(Key(1), 7, 50)).IsFalse();
         await Assert.That(rig.Enqueue(Key(2), 8, 50)).IsFalse();
         await Assert.That(rig.Enqueue(Key(9), 1, 50)).IsFalse();
@@ -173,7 +173,7 @@ public class VectorTileStoreTests
     public async Task After_A_Lost_Context_Tiles_Go_On_Under_Their_New_Ids()
     {
         var rig = new Rig().Queue(1, 2, 3, 4);
-        rig.Store.MarkReady(Key(1), 500, hasGround: true);
+        rig.Store.MarkReady(Key(1), 500, hasGaps: false);
         rig.Store.MarkDecoding(Key(2));
 
         rig.Store.ForgetIds();
@@ -264,7 +264,7 @@ public class VectorTileStoreTests
             // Dropped while half built.
             if (entry.Id == 3) rig.Store.Free(Key(3));
             if (!done) continue;
-            rig.Store.MarkReady(entry.Key, builder.RecordBytes, hasGround: true);
+            rig.Store.MarkReady(entry.Key, builder.RecordBytes, hasGaps: false);
             order.Add($"{entry.Id}");
         }
 
