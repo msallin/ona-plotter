@@ -38,8 +38,10 @@ and enter your SignalK server's URL. Two requirements on the server side:
 ## Features
 
 - **Charts**: raster charts from your SignalK server, overzoomed past
-  their native max zoom; OpenStreetMap as a raster or a vector base map;
-  OpenSeaMap seamarks and rain radar.
+  their native max zoom; OpenStreetMap as a raster or a vector base map,
+  the latter down to the deepest zoom, with harbours, marinas, airports and
+  nature reserves where OpenStreetMap has them (a missing one means
+  nothing); OpenSeaMap seamarks and rain radar.
 - **Follow mode** with more chart ahead of the boat than astern, clear of
   the cards at every screen size, and back to the boat by itself after a
   pan if you want (*Settings*, *Map elements*).

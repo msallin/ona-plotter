@@ -48,7 +48,7 @@ public class RealTileTests
 
     [Test]
     [Arguments(8, 132, 90, 105_892, 2.74, 1)]
-    [Arguments(10, 529, 365, 49_077, 4.52, 1)]
+    [Arguments(10, 529, 365, 49_077, 5.44, 1)]
     [Arguments(12, 2127, 1458, 4_315, 15.9, 1)]
     [Arguments(14, 8478, 5867, 2_297, 3.49, 1)]
     [Arguments(14, 8509, 5832, 261, 11.6, 1)]

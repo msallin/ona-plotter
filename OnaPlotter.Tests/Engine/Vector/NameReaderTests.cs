@@ -77,8 +77,48 @@ public class NameReaderTests
 
         await Assert.That(names.Select(n => (n.Text, n.Class, (int)n.Rank))).IsEquivalentTo([
             ("Lugo", NameClass.City, 22), ("Vigo", NameClass.MajorCity, 10), ("Illa do Portelo", NameClass.Island, 12),
-            ("Marina Coruña", NameClass.Marina, 611), ("Peirao do Leste", NameClass.Dock, ushort.MaxValue),
+            ("\u2693\uFE0E Marina Coruña", NameClass.Marina, 611), ("Peirao do Leste", NameClass.Dock, ushort.MaxValue),
             ("Brücke 1", NameClass.FerryTerminal, 946)]);
+    }
+
+    // As the tiles of the Abacos have them: a reserve's area and the point of
+    // its name, an airstrip and a sailing club.
+    [Test]
+    public async Task Reserves_Airports_And_Sailing_Clubs_Are_Named()
+    {
+        var names = Read(t => t
+            .Layer("park", l => l
+                .Points([5, 5], Named("Fowl Cays National Park", "national_park"))
+                .Points([6, 6], Named("Pine forest", "forest_reserve"))
+                .Polygon([TestRings.Rect(0, 0, 90, 90)], Named("The area, not its point", "national_park")))
+            .Layer("aerodrome_label", l => l.Points([7, 7], Named("Scotland Cay Airport", "other")))
+            .Layer("poi", l => l.Points([8, 8], ("class", "sailing"), ("subclass", "sailing"), ("name", "Sailing Club"))));
+
+        await Assert.That(names.Select(n => (n.Text, n.Class))).IsEquivalentTo([
+            ("Fowl Cays National Park", NameClass.Park), ("\u2708\uFE0E Scotland Cay Airport", NameClass.Airport),
+            ("Sailing Club", NameClass.Dock)]);
+    }
+
+    // The class of a reserve is as often the mapper's own words.
+    [Test]
+    public async Task A_Reserve_Is_Named_Whatever_Its_Class_Says_Unless_It_Is_No_Reserve_On_The_Water()
+    {
+        string[] reserves = ["National Wildlife Refuge", "Special Area of Conservation", "Ruhezone I/4", "Vogelschutzgebiet", "State Park", "national park"];
+        var names = Read(t => t.Layer("park", l =>
+        {
+            foreach (var kind in reserves) l.Points([5, 5], Named(kind, kind));
+            foreach (var kind in OsmBaseStyle.NotReserveClasses) l.Points([6, 6], Named(kind, kind));
+        }));
+
+        await Assert.That(names.Select(n => (n.Text, n.Class))).IsEquivalentTo(reserves.Select(r => (r, NameClass.Park)));
+    }
+
+    [Test]
+    public async Task A_Harbour_Master_Is_Named_Without_The_Anchor_Of_A_Harbour()
+    {
+        var names = Read(t => t.Layer("poi", l => l.Points([5, 5], ("class", "office"), ("subclass", "harbour_master"), ("name", "Capitainerie"))));
+
+        await Assert.That(names.Select(n => (n.Text, n.Class))).IsEquivalentTo([("Capitainerie", NameClass.Dock)]);
     }
 
     [Test]
@@ -86,7 +126,7 @@ public class NameReaderTests
     {
         foreach (var rule in OsmBaseNames.Rules.ToArray())
         {
-            var names = Read(t => t.Layer(rule.Layer, l => l.Points([5, 5], (rule.Key, rule.Value), ("name", "N"),
+            var names = Read(t => t.Layer(rule.Layer, l => l.Points([5, 5], (rule.Key, rule.Value == NameRule.AnyValue ? "nature_reserve" : rule.Value), ("name", "N"),
                 ("rank", rule.Class == NameClass.City ? 20 : 1))).Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 9, 9)])));
             await Assert.That(names.Select(n => n.Class)).IsEquivalentTo([rule.Class]);
         }
@@ -317,7 +357,7 @@ public class NameReaderTests
         // The town's own point is in the tile to the west.
         await Assert.That(Of(NameClass.Town)).IsEmpty();
         await Assert.That(Of(NameClass.Suburb)).Contains("City Marina Cuxhaven");
-        await Assert.That(Of(NameClass.Marina)).IsEquivalentTo(["Marina Cuxhaven", "Jachthafen", "LCF - Hafenanlage Amerikahafen"]);
+        await Assert.That(Of(NameClass.Marina)).IsEquivalentTo(["\u2693\uFE0E Marina Cuxhaven", "\u2693\uFE0E Jachthafen", "\u2693\uFE0E LCF - Hafenanlage Amerikahafen"]);
         await Assert.That(Of(NameClass.River)).IsEquivalentTo(["Elbe"]);
         await Assert.That(Of(NameClass.Lake)).Contains("Marina Cuxhaven").And.Contains("Alter Fischereihafen");
         await Assert.That(names.Length).IsLessThan(80);
