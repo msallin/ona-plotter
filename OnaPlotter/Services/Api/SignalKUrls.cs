@@ -176,6 +176,20 @@ public static class SignalKUrls
 
     public static string Buddy(string urn) => $"{BuddiesPath}/{Uri.EscapeDataString(urn)}";
 
+    /// <summary>The currents of the signalk-tidal-currents plugin. Its
+    /// <c>/plugins</c> mount needs an admin, this one a login that may
+    /// read.</summary>
+    public const string CurrentsGridPath = "/signalk/v2/api/currents/grid";
+
+    /// <summary>The currents of an area at a time.
+    /// <code>
+    /// (54, 9.5, 54.6, 10.7), 12:00, 200 ->
+    /// .../currents/grid?bbox=9.500000,54.000000,10.700000,54.600000&amp;time=2026-12-26T12:00:00Z&amp;maxPoints=200
+    /// </code></summary>
+    public static string CurrentsGrid(Engine.GeoBounds area, DateTime timeUtc, int maxPoints) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{CurrentsGridPath}?bbox={area.West:F6},{area.South:F6},{area.East:F6},{area.North:F6}&time={timeUtc:yyyy-MM-ddTHH:mm:ss}Z&maxPoints={maxPoints}");
+
     /// <summary>SignalK Weather API (server 2.10+) provider registry:
     /// <c>{"&lt;pluginId&gt;": {"name": "OpenMeteo", "isDefault": true}}</c>,
     /// <c>{}</c> when no provider plugin is installed, 404 on a server

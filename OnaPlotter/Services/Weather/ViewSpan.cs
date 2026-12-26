@@ -32,4 +32,10 @@ public readonly record struct ViewSpan(double South, double North, double West, 
         if (!(north > south && width > 0)) return null;
         return new ViewSpan(south, north, Projection.NormalizeLongitude(view.West), width);
     }
+
+    /// <summary>Whether a position lies in it.</summary>
+    /// <param name="lat">Decimal degrees.</param>
+    /// <param name="lon">Decimal degrees, from -180 up to 180.</param>
+    public bool Contains(double lat, double lon) =>
+        lat >= South && lat <= North && (lon >= West ? lon - West : lon - West + 360) <= Width;
 }
