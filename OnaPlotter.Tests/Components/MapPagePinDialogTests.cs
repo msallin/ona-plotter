@@ -359,7 +359,8 @@ public class MapPagePinDialogTests
 
         read.SetResult(null!);
         await page.ClickAsync("Paste", Dialog);
-        await Assert.That(page.Told).Contains("The browser did not allow reading the clipboard");
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Nothing pasted."));
+        await Assert.That(clipboard.Invocations["focusUnlessMovedOn"].Count).IsEqualTo(1);
         await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("47°38.250'N");
 
         read.SetResult(" ");
@@ -384,6 +385,168 @@ public class MapPagePinDialogTests
         await page.Cut.InvokeAsync(() => Field(page, "Latitude").PasteAsync(new()));
         await TypeAsync(page, "Latitude", "48.5, -4");
         await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("48.5, -4");
+    }
+
+    [Test]
+    public async Task A_Read_That_Takes_Long_Says_Why_And_Is_Asked_For_Once()
+    {
+        var (page, clipboard, read) = await NewWaypointWithClipboardAsync();
+        await using var _ = page;
+        string Reading() => page.Cut.Find("#position-reading").TextContent.Trim();
+        string before = Reading();
+
+        var first = page.ClickAsync("Paste", Dialog);
+        await page.ClickAsync("Paste", Dialog);
+        await Assert.That(Reading()).IsEqualTo(before);
+        page.Time.Advance(TimeSpan.FromMilliseconds(300));
+        await page.Until(() => Reading() == "If your browser shows a small Paste button, press it.");
+        await page.Cut.InvokeAsync(() => read.SetResult("10 N 20 E"));
+        await first;
+
+        await Assert.That(clipboard.Invocations["readText"].Count).IsEqualTo(1);
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("10°00.000'N");
+    }
+
+    [Test]
+    [Arguments("Waypoint name")]
+    [Arguments("Waypoint description")]
+    public async Task What_Is_Typed_While_The_Clipboard_Is_Asked_For_Stays(string into)
+    {
+        var (page, _, read) = await NewWaypointWithClipboardAsync();
+        await using var _1 = page;
+
+        var late = page.ClickAsync("Paste", Dialog);
+        await EnterAsync(page, into, "Mine");
+        await page.Cut.InvokeAsync(() => read.SetResult(SharedMob));
+        await late;
+
+        await Assert.That(page.Cut.Find($"[aria-label='{into}']").GetAttribute("value")).IsEqualTo("Mine");
+    }
+
+    [Test]
+    public async Task A_Read_That_Ends_After_The_Dialog_Says_Nothing()
+    {
+        var (page, clipboard, read) = await NewWaypointWithClipboardAsync();
+        await using var _ = page;
+
+        var late = page.ClickAsync("Paste", Dialog);
+        await page.ClickAsync("Cancel", Dialog);
+        await page.Cut.InvokeAsync(() => read.SetResult(null!));
+        await late;
+
+        await Assert.That(page.Told).IsEmpty();
+        await Assert.That(clipboard.Invocations["focusUnlessMovedOn"]).IsEmpty();
+    }
+
+    // The dialog for a new waypoint, with a clipboard that answers when told.
+    private static async Task<(MapPageFixture Page, BunitJSModuleInterop Clipboard, JSRuntimeInvocationHandler<string> Read)>
+        NewWaypointWithClipboardAsync()
+    {
+        var page = new MapPageFixture();
+        var clipboard = page.JSInterop.SetupModule("./js/platform/clipboard.js");
+        clipboard.Mode = JSRuntimeMode.Loose;
+        clipboard.Setup<bool>("canReadText").SetResult(true);
+        var read = clipboard.Setup<string>("readText");
+        await page.RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Create Waypoint");
+        await page.Until(() => page.Cut.FindAll(".position-paste").Count == 1);
+        return (page, clipboard, read);
+    }
+
+    [Test]
+    public async Task An_Edit_Says_That_A_Paste_Into_The_Name_Moves_It()
+    {
+        var (page, _) = await EditDockAsync();
+        await using var _1 = page;
+
+        await PasteNameAsync(page, SharedMob);
+
+        await Assert.That(page.Told).Contains("Position taken from the shared text: Save moves the waypoint there");
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("26°30.000'N");
+    }
+
+    [Test]
+    public async Task A_Feature_Pasted_Into_The_Name_That_Cannot_Be_Read_Is_Not_Made_The_Name()
+    {
+        var (page, _) = await EditDockAsync();
+        await using var _1 = page;
+
+        await PasteNameAsync(page, SharedMob[..^3]);
+
+        await Assert.That(page.Told).Contains("This is not a shared waypoint or note with a position");
+        await Assert.That(page.Cut.Find("[aria-label='Waypoint name']").GetAttribute("value")).IsEqualTo("Dock");
+    }
+
+    // The browser raises both in one go.
+    private static Task PasteNameAsync(MapPageFixture page, string text) => page.Cut.InvokeAsync(() =>
+    {
+        _ = page.Cut.Find("[aria-label='Waypoint name']").PasteAsync(new());
+        _ = page.Cut.Find("[aria-label='Waypoint name']").InputAsync(new() { Value = text });
+    });
+
+    private const string SharedMob = """
+        Anna: {
+          "type": "Feature",
+          "geometry": { "type": "Point", "coordinates": [-77.25, 26.5] },
+          "properties": { "name": "MOB 12:58", "description": "Red jacket" }
+        }
+        """;
+
+    [Test]
+    [Arguments("Latitude")]
+    [Arguments("Longitude")]
+    [Arguments("Waypoint name")]
+    [Arguments("the Paste button")]
+    public async Task A_Shared_Pin_Pasted_Anywhere_Fills_The_Dialog_And_Saves_A_Plain_Waypoint(string into)
+    {
+        await using var page = new MapPageFixture();
+        var clipboard = page.JSInterop.SetupModule("./js/platform/clipboard.js");
+        clipboard.Mode = JSRuntimeMode.Loose;
+        clipboard.Setup<bool>("canReadText").SetResult(true);
+        clipboard.Setup<string>("readText").SetResult(SharedMob);
+        NewWaypoint? saved = null;
+        page.Waypoints.CreateHook = wp =>
+        {
+            saved = wp;
+            return ResourceWriteResult<SignalkWaypoint>.Stored(new() { Id = wp.Id, Name = wp.Name, Latitude = wp.Latitude, Longitude = wp.Longitude });
+        };
+        await page.RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Create Waypoint");
+
+        if (into == "the Paste button") await page.ClickAsync("Paste", Dialog);
+        else
+        {
+            var field = () => into == "Waypoint name" ? page.Cut.Find("[aria-label='Waypoint name']") : Field(page, into);
+            // The browser raises both in one go.
+            await page.Cut.InvokeAsync(() =>
+            {
+                _ = field().PasteAsync(new());
+                _ = field().InputAsync(new() { Value = SharedMob });
+            });
+        }
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That((saved!.Name, saved.Description, saved.Latitude, saved.Longitude))
+            .IsEqualTo(("MOB 12:58", "Red jacket", 26.5, -77.25));
+    }
+
+    [Test]
+    public async Task A_Pasted_Feature_That_Cannot_Be_Used_Changes_Nothing()
+    {
+        var (page, _) = await EditDockAsync();
+        await using var _1 = page;
+
+        await page.Cut.InvokeAsync(() =>
+        {
+            _ = Field(page, "Latitude").PasteAsync(new());
+            _ = Field(page, "Latitude").InputAsync(new() { Value = """{"type":"Feature"}""" });
+        });
+
+        await Assert.That(page.Told).Contains("This is not a shared waypoint or note with a position");
+        await Assert.That((Field(page, "Latitude").GetAttribute("value"), Field(page, "Longitude").GetAttribute("value")))
+            .IsEqualTo(("47°59.259'N", "008°07.407'E"));
     }
 
     [Test]

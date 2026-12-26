@@ -416,6 +416,7 @@ public class ResourcesPageTests
             _ctx.Services.AddSingleton(Plotter.StopOf(new NoCourseApi(), client, _ => { }, Time));
             _ctx.Services.AddSingleton(new RouteRequests(new CourseQueue(course ?? new NoCourseApi(), client), routes, _store, client));
             _ctx.Services.AddSingleton<IToastService>(Toasts);
+            _ctx.Services.AddSingleton(new ShareService(_ctx.JSInterop.JSRuntime, Toasts));
             _ctx.Services.AddSingleton<ISignalkClient>(client);
             _ctx.Services.AddSingleton<TimeProvider>(Time);
             _ctx.Services.AddSingleton(_store);

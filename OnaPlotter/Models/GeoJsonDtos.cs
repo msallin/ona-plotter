@@ -149,8 +149,8 @@ internal sealed record GeoJsonRegionMultiPolygonFeature(
 //
 // Distinct from the export shapes: the share blob carries createdAt
 // (so the receiving app shows "shared at X"), and per-field
-// JsonIgnore elides null fields from the share blobs built in
-// Map.razor.cs / Resources.razor.
+// JsonIgnore elides null fields from the share blobs that SharedPin
+// writes and reads back.
 //
 // Wire-order note: the share Feature ctor is (type, geometry,
 // properties), the export Feature ctors above are
@@ -161,6 +161,8 @@ internal sealed record GeoJsonRegionMultiPolygonFeature(
 internal sealed record GeoJsonShareWaypointProperties(
     [property: JsonPropertyName("name"),
         JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name,
+    [property: JsonPropertyName("description"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description,
     [property: JsonPropertyName("createdAt"),
         JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CreatedAt);
 

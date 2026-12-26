@@ -18,6 +18,13 @@ export async function readText() {
     }
 }
 
+/** Focuses `input`, unless the helm has meanwhile gone on from `button` to
+ * another control. */
+export function focusUnlessMovedOn(input, button) {
+    const active = document.activeElement;
+    if (active === button || active === document.body) input?.focus();
+}
+
 /**
  * Makes a paste replace the whole text of `input`, not only the selection: a
  * position pasted into the middle of another one is neither.

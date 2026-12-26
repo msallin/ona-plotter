@@ -58,6 +58,11 @@ and enter your SignalK server's URL. Two requirements on the server side:
   be read in two ways is refused, not guessed. GPX import and export, with
   route point names and descriptions. Drawing a route has an Undo for every
   step.
+- **Passing a place to another boat**: **Share** on a waypoint, MOB or note
+  gives a text to send with any messenger. The other plotter takes it in
+  *Create Waypoint*, through **Paste** or a paste into the name or a position
+  field. The waypoint gets the name, description and position. A shared MOB
+  arrives as a plain waypoint: it raises no alarm.
 - **Following a route** from any waypoint on: press the waypoint on the chart,
   pick it in the route's **Points**, or start at the nearest leg. The list has each
   waypoint's distance from the start; for the route you follow, how far it is to

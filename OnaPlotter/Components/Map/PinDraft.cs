@@ -87,6 +87,25 @@ public sealed class PinDraft
         _shownDescription = description ?? "",
     };
 
+    // What the last Take put into a field, and what the helm had entered there
+    // before it.
+    private (string Filled, string Own)? _takenName, _takenDescription;
+
+    /// <summary>Takes what another plotter shared. What that leaves out is what
+    /// the helm entered, not what a share taken before filled in.</summary>
+    public void Take(SharedPin shared)
+    {
+        string name = _takenName is { } filled && Name == filled.Filled ? filled.Own : Name;
+        Name = shared.Name ?? name;
+        _takenName = (Name, name);
+
+        string description = _takenDescription is { } taken && Description == taken.Filled ? taken.Own : Description;
+        Description = shared.Description ?? description;
+        _takenDescription = (Description, description);
+
+        Position?.Take(shared.Lat, shared.Lon);
+    }
+
     /// <summary>What a save writes.</summary>
     /// <param name="defaultName">For a name left blank.</param>
     public PinChanges Entered(string defaultName) => new(

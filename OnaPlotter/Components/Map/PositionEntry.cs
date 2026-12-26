@@ -93,6 +93,15 @@ public sealed class PositionEntry
         }
     }
 
+    /// <summary>Takes an exact position, such as a shared one.</summary>
+    public void Take(double lat, double lon)
+    {
+        Version++;
+        _pair = null;
+        ReadAsHalf = null;
+        Show(lat, lon);
+    }
+
     /// <summary>Takes a position from the clipboard. Any text that is not a
     /// whole one is put in one field, the longitude's when its letter says so,
     /// and the other field is emptied: a pasted half must not be saved with the

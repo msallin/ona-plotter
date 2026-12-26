@@ -117,6 +117,57 @@ test.describe('Waypoints, notes and circles', () => {
         await expect(dialog.getByLabel('Latitude')).toHaveValue('47°38.250\'N');
     });
 
+    test('what one plotter shares another pastes, also over plain http', async ({ page }) => {
+        // As on a server without TLS: no Web Share and no Clipboard API.
+        await page.addInitScript(() => {
+            for (const name of ['share', 'clipboard']) Object.defineProperty(navigator, name, { value: undefined });
+        });
+        stored.waypoints.w1 = {
+            name: 'MOB 12:58', description: 'Red jacket',
+            feature: { type: 'Feature', properties: { isMob: true }, geometry: { type: 'Point', coordinates: [-77.25, 26.5] } },
+        };
+        await page.goto('resources');
+        await page.getByRole('tab', { name: /Waypoints/ }).click();
+        await page.getByRole('button', { name: 'Share' }).click();
+        await expect(page.locator('.toast-stack')).toContainText('Copied to clipboard');
+
+        const dialog = await createWaypoint(page);
+        await expect(dialog.getByRole('button', { name: 'Paste' })).toHaveCount(0);
+        await dialog.getByLabel('Latitude').click();
+        await page.keyboard.press('ControlOrMeta+v');
+        await expect(dialog.getByLabel('Waypoint name')).toHaveValue('MOB 12:58');
+        await expect(dialog.getByLabel('Waypoint description')).toHaveValue('Red jacket');
+        await expect(dialog.getByLabel('Latitude')).toHaveValue('26°30.000\'N');
+        await expect(dialog.getByLabel('Longitude')).toHaveValue('077°15.000\'W');
+    });
+
+    test('a refused Paste leaves the latitude ready for the browser\'s own', async ({ page }) => {
+        const dialog = await createWaypoint(page);
+        await page.evaluate(() => {
+            navigator.clipboard.readText = () => Promise.reject(new DOMException('', 'NotAllowedError'));
+        });
+        await dialog.getByRole('button', { name: 'Paste' }).click();
+        await expect(page.locator('.toast-stack')).toContainText('Nothing pasted');
+        await expect(dialog.getByLabel('Latitude')).toBeFocused();
+    });
+
+    test('a Paste refused late does not take the typing away from the name', async ({ page }) => {
+        const dialog = await createWaypoint(page);
+        await page.evaluate(() => {
+            navigator.clipboard.readText = () => new Promise((_, reject) => {
+                window.refusePaste = () => reject(new DOMException('', 'NotAllowedError'));
+            });
+        });
+        await dialog.getByRole('button', { name: 'Paste' }).click();
+        await expect(dialog.locator('.position-reading')).toContainText('small Paste button');
+        const name = dialog.getByLabel('Waypoint name');
+        await name.click();
+        await page.evaluate(() => window.refusePaste());
+        await expect(page.locator('.toast-stack')).toContainText('Nothing pasted');
+        await page.keyboard.type('Cove');
+        await expect(name).toHaveValue('Cove');
+    });
+
     test('the distance from the boat follows the boat while the dialog is open', async ({ page }) => {
         const dialog = await createWaypoint(page);
         await dialog.getByLabel('Latitude').fill('48 0.6 N');
