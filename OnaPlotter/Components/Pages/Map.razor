@@ -273,10 +273,11 @@
     @if (_anchor.Panel is { } anchorPanel)
     {
         <HoldsChart />
-        <AnchorEditPanel Mode="@(anchorPanel.Step == AnchorPanelStep.Drop
+        <AnchorEditPanel @key="anchorPanel"
+                         Mode="@(anchorPanel.Step == AnchorPanelStep.Drop
                              ? AnchorEditPanel.AnchorPanelMode.Drop
                              : AnchorEditPanel.AnchorPanelMode.SetRadius)"
-                         InitialRadiusMeters="@(anchorPanel.InitialRadiusMeters
+                         InitialRadiusMeters="@(anchorPanel.RadiusMeters
                              ?? AnchorEditPanel.UnseededInitialRadius)"
                          InitialPickIsAuto="@anchorPanel.IsAutoPicked"
                          SuggestionLabel="@AnchorEyebrow(anchorPanel.Step)"

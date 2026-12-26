@@ -211,13 +211,15 @@ public sealed class AnchorWatchFlow
         Panel = new()
         {
             Step = isFirstArm ? AnchorPanelStep.FirstArm : AnchorPanelStep.Adjust,
-            InitialRadiusMeters = Data.AnchorMaxRadius is double r and > 0 ? r : null,
+            RadiusMeters = ServerRadius,
             IsAutoPicked = _wasSetOnAuto,
             CanClose = true,
             Pin = isFirstArm ? ServerPin : null,
             KnownRadiusMeters = Data.AnchorMaxRadius,
         };
     }
+
+    private double? ServerRadius => Data.AnchorMaxRadius is double r and > 0 ? r : null;
 
     private (double Lat, double Lon)? ServerPin =>
         Data.AnchorLatitude is double lat && Data.AnchorLongitude is double lon ? (lat, lon) : null;
@@ -297,7 +299,7 @@ public sealed class AnchorWatchFlow
         if (Panel == panel)
         {
             panel.Step = AnchorPanelStep.FirstArm;
-            panel.InitialRadiusMeters = null;
+            panel.RadiusMeters = null;
             panel.IsAutoPicked = true;
             panel.Pin = ServerPin;
         }
@@ -609,15 +611,21 @@ public sealed class AnchorWatchFlow
                 await _render();
                 break;
 
-            // The ring keeps showing what Set would send, so say what changed.
-            case AnchorPanelStep.Adjust when Data.AnchorMaxRadius is double now
-                && panel.KnownRadiusMeters is double known && Math.Abs(now - known) >= SameRadiusMeters:
-                panel.KnownRadiusMeters = now;
-                // Only the first change after our Set is its echo; a later one
-                // came from elsewhere, even back to our value.
-                bool isOurs = IsAwaitedEcho(now);
-                _awaitedEcho = null;
-                if (!isOurs) _notify(new AnchorNotice.RadiusChanged(now));
+            // The panel follows, unless the helm picked a radius; what
+            // changed is said either way.
+            case AnchorPanelStep.Adjust when panel.RadiusMeters != ServerRadius:
+                panel.RadiusMeters = ServerRadius;
+                if (Data.AnchorMaxRadius is double now && panel.KnownRadiusMeters is double known
+                    && Math.Abs(now - known) >= SameRadiusMeters)
+                {
+                    panel.KnownRadiusMeters = now;
+                    // Only the first change after our Set is its echo; a later one
+                    // came from elsewhere, even back to our value.
+                    bool isOurs = IsAwaitedEcho(now);
+                    _awaitedEcho = null;
+                    if (!isOurs) _notify(new AnchorNotice.RadiusChanged(now));
+                }
+                await _render();
                 break;
         }
     }

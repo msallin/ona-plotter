@@ -22,9 +22,9 @@ public sealed class AnchorPanel
 {
     public AnchorPanelStep Step { get; internal set; }
 
-    /// <summary>The radius the server had when the panel opened; null when
-    /// there was none.</summary>
-    public double? InitialRadiusMeters { get; internal set; }
+    /// <summary>The server's radius, followed while the panel is open; null
+    /// when there is none.</summary>
+    public double? RadiusMeters { get; internal set; }
 
     /// <summary>Whether the panel starts on Auto.</summary>
     public bool IsAutoPicked { get; internal set; }

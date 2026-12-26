@@ -1,8 +1,9 @@
 // Every limit on the Settings page can be read whole, with its unit beside it,
 // on the narrowest phone, on a phone held sideways and in the two columns of an
-// upright tablet.
+// upright tablet. So can the anchor's radius on the chart.
 
 import { expect, test } from './fixtures.js';
+import { stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const VIEWPORTS = [
     { width: 320, height: 568 },
@@ -63,5 +64,40 @@ for (const viewport of VIEWPORTS) {
 
         await page.getByRole('switch', { name: 'Big screen mode' }).check();
         expect((await page.evaluate(unreadable)).found, 'in big type').toEqual([]);
+    });
+}
+
+for (const bigType of [false, true]) {
+    test(`an anchor radius that is no round number has its chip in the row at 320 px${bigType ? ', in big type' : ''}`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.addInitScript(big => {
+            localStorage.setItem('ona.units.v1', 'nautical-imperial-us');
+            localStorage.setItem('ona.bigType.v1', String(big));
+        }, bigType);
+        const anchor = { latitude: 43.2001, longitude: -7.6 };
+        await stubSelfDelta(page, [
+            { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } },
+            { path: 'navigation.anchor.position', value: anchor },
+            { path: 'navigation.anchor.maxRadius', value: 50 },
+        ]);
+        await page.goto('map');
+        await waitForMapReady(page);
+        await page.locator('.anchor-panel-tappable').click();
+
+        const panel = page.locator('.anchor-edit-bar[role=dialog]');
+        const chips = panel.locator('.anchor-edit-chips > .map-btn');
+        await expect(chips).toHaveText([/Auto/, '75ft', '100ft', '150ft', '164ft', '250ft', '350ft']);
+        await expect(panel.locator('[aria-checked=true]')).toHaveText('164ft');
+        for (const button of await panel.locator('button, input').all()) {
+            const name = (await button.textContent()).trim() || 'chain';
+            const { cut, covered } = await button.evaluate(b => {
+                const r = b.getBoundingClientRect();
+                return {
+                    cut: r.left < 0 || r.right > innerWidth || b.scrollWidth > b.clientWidth + 1,
+                    covered: !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+                };
+            });
+            expect({ name, cut, covered }).toEqual({ name, cut: false, covered: false });
+        }
     });
 }
