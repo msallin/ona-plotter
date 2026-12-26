@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
@@ -180,6 +181,101 @@ public class ResourceBodyMergeTests
         var merged = Merge(built, new { feature = new { geometry = new { type = "Point", coordinates = new[] { 9.0, 48.0 } } } });
 
         await Assert.That(merged["feature"]!["geometry"]!["coordinates"]!.AsArray().Count).IsEqualTo(2);
+    }
+
+    // The edit's envelope is laid over what is stored there; its nulls must not
+    // get onto the wire where nothing is stored to take their place.
+    [Test]
+    [Arguments("""{"name":"A"}""")]
+    [Arguments("""{"name":"A","feature":null}""")]
+    [Arguments("""{"name":"A","feature":7}""")]
+    [Arguments("""{"name":"A","feature":{"type":"Feature","properties":null}}""")]
+    public async Task WithoutAStoredEnvelope_NoNullIsWritten(string stored)
+    {
+        var waypoint = new SignalkWaypoint
+        {
+            Id = "w1", Latitude = 47.4, Longitude = 8.5, Stored = JsonElement.Parse(stored),
+        };
+
+        var body = await PutBody(http => new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            NullLogger<WaypointApi>.Instance).UpdateAsync(waypoint, "B", null));
+
+        await Assert.That(body).DoesNotContain("null");
+        await Assert.That(JsonElement.Parse(body).GetProperty("feature").GetProperty("properties").GetRawText())
+            .IsEqualTo("""{"name":"B"}""");
+    }
+
+    // A model the app built itself has no stored JSON: its typed view is
+    // written, without a null at any depth.
+    [Test]
+    public async Task ARouteWithoutStoredJson_IsWrittenFromItsTypedView()
+    {
+        var route = new SignalkRoute
+        {
+            Id = "r1", Name = "A",
+            Feature = new() { Type = "Feature", Geometry = new() { Type = "LineString" } },
+        };
+
+        var body = await PutBody(http => new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance)
+            .UpdateAsync(route, new RouteChanges(null, null, [], "B")));
+
+        await Assert.That(body).IsEqualTo(
+            """{"name":"B","feature":{"type":"Feature","geometry":{"type":"LineString"},"properties":{"name":"B"}}}""");
+    }
+
+    [Test]
+    public async Task AWaypointWithoutStoredJson_IsWrittenFromItsTypedView()
+    {
+        var waypoint = new SignalkWaypoint
+        {
+            Id = "w1", Name = "A", Latitude = 47.4, Longitude = 8.5,
+            Feature = new() { Type = "Feature", Properties = new() },
+        };
+
+        var body = await PutBody(http => new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            NullLogger<WaypointApi>.Instance).UpdateAsync(waypoint, "B", null));
+
+        await Assert.That(body).IsEqualTo(
+            """{"name":"B","feature":{"type":"Feature","properties":{"name":"B"},"geometry":{"type":"Point","coordinates":[8.5,47.4]}}}""");
+    }
+
+    [Test]
+    public async Task ANoteWithoutStoredJson_IsWrittenFromItsTypedView()
+    {
+        var note = new SignalkNote { Id = "n1", Title = "A", Position = new() { Latitude = 47.4, Longitude = 8.5 } };
+
+        var body = await PutBody(http => new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            NullLogger<NoteApi>.Instance).UpdateAsync(note, "B", null));
+
+        await Assert.That(body).IsEqualTo(
+            """{"title":"B","position":{"latitude":47.4,"longitude":8.5}}""");
+    }
+
+    [Test]
+    public async Task ARegionWithoutStoredJson_IsWrittenFromItsTypedView()
+    {
+        var region = new SignalkRegion
+        {
+            Id = "g1", Name = "A", OuterRings = [[[47.40, 8.50], [47.41, 8.51], [47.42, 8.50], [47.40, 8.50]]],
+            Feature = new() { Type = "Feature" },
+        };
+
+        var body = await PutBody(http => new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            NullLogger<RegionApi>.Instance).UpdatePolygonAsync(region, new RegionEdit(null, [], "B")));
+
+        await Assert.That(body).IsEqualTo(
+            """{"name":"B","isHazard":false,"feature":{"type":"Feature","properties":{"name":"B"}}}""");
+    }
+
+    private static async Task<string> PutBody(Func<HttpClient, Task> write)
+    {
+        string body = "";
+        await write(ApiTestHelpers.MockClient(req =>
+        {
+            body = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        }));
+        return body;
     }
 
     [Test]

@@ -134,6 +134,26 @@ public class NotificationsApiTests
         await Assert.That(data.GetProperty("position").GetProperty("longitude").GetDouble()).IsEqualTo(10.2);
     }
 
+    // The list is the MOB recovery path: other casing reads alike, and a field
+    // of the wrong type costs that field, not the list.
+    [Test]
+    public async Task ListActive_ReadsAnyCasing_AndDropsOnlyAFieldOfTheWrongType()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => """
+            { "n1": { "Path": "notifications.mob.a",
+                      "VALUE": { "State": "emergency", "Message": "MOB", "createdAt": { "at": 1 }, "location": 5,
+                                 "Position": { "Latitude": 54.5, "longitude": 10.2 } } } }
+            """);
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        var entry = (await api.ListActiveAsync())!["n1"];
+
+        await Assert.That((entry.Path, entry.Value!.State, entry.Value.Message))
+            .IsEqualTo(("notifications.mob.a", "emergency", "MOB"));
+        await Assert.That(entry.Value.Position).IsEqualTo(new NotificationPositionDto(54.5, 10.2));
+        await Assert.That((entry.Value.CreatedAt, entry.Value.Location)).IsEqualTo(((DateTime?)null, (string?)null));
+    }
+
     [Test]
     [Arguments(HttpStatusCode.OK, """{"value":{"state":"normal","message":"MOB","id":"x"},"$source":"notificationsApi"}""", "normal")]
     [Arguments(HttpStatusCode.OK, """{"value":null}""", null)]

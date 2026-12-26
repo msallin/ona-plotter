@@ -69,6 +69,21 @@ public class RouteApiTests
         await Assert.That(async () => await api.GetAllAsync()).Throws<HttpRequestException>();
     }
 
+    // Followed by its href, a route may write a number as text; the list
+    // leaves such a route out.
+    [Test]
+    public async Task ADistanceThatIsText_IsReadForTheGeometry_NotForTheRoute()
+    {
+        const string Route = """
+            { "name": "R", "distance": "12.0",
+              "feature": { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }
+            """;
+        var api = new RouteApi(ApiTestHelpers.JsonClient(_ => Route), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        await Assert.That((await api.GetGeometryAsync("/resources/routes/r1")).Value!.Coords.Length).IsEqualTo(2);
+        await Assert.That((await api.GetAsync("r1")).Success).IsFalse();
+    }
+
     [Test]
     public async Task GetGeometry_ReturnsPointMetaLinedUpWithTheCoords()
     {

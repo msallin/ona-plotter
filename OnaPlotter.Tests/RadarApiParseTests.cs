@@ -360,14 +360,18 @@ public class RadarApiParseTests
         await Assert.That(cap.Legend!.Pixels.Length).IsEqualTo(2);
     }
 
-    // Mirror the options bag used by RadarApi.SetControlAsync (see
-    // RadarApi.s_json). Reused across the wire-shape tests below so a
-    // future tweak to the serialiser options propagates everywhere.
-    private static readonly JsonSerializerOptions s_putOptions = new()
+    // The body of a control write as the radar API sends it.
+    private static async Task<string> PutBody(ControlValue value)
     {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-    };
+        string body = "";
+        var api = new RadarApi(ApiTestHelpers.MockClient(req =>
+        {
+            body = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        }), ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<RadarApi>.Instance);
+        await api.SetControlAsync("nav0231A", "range", value);
+        return body;
+    }
 
     [Test]
     public async Task ControlValue_PutBody_IsMinimalSpecShape()
@@ -380,7 +384,7 @@ public class RadarApiParseTests
         // the actual production factory, not a stand-in. The range is
         // a JSON number: mayara snaps a numeric range to the radar's
         // nearest supported range.
-        var wire = JsonSerializer.Serialize(ControlValue.ForRange(1852), s_putOptions);
+        var wire = await PutBody(ControlValue.ForRange(1852));
         await Assert.That(wire).IsEqualTo("""{"value":1852}""");
     }
 
@@ -400,7 +404,7 @@ public class RadarApiParseTests
             // change the digits or punctuation in the string.
             System.Globalization.CultureInfo.CurrentCulture =
                 new System.Globalization.CultureInfo("de-DE");
-            var wire = JsonSerializer.Serialize(ControlValue.ForRange(74080), s_putOptions);
+            var wire = await PutBody(ControlValue.ForRange(74080));
             await Assert.That(wire).IsEqualTo("""{"value":74080}""");
         }
         finally
