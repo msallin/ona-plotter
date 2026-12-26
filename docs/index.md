@@ -136,7 +136,7 @@ an official chart system.
   zoom of 14 or less a dredged channel can so disappear under a rougher
   chart's shoal. Zoom in to see it.
 - **Not shown yet**: buoys, beacons and lights; wrecks, rocks and obstructions
-  that are points; kelp; dumping grounds; landmarks; soundings; clearances of
+  that are points; breakers and overfalls; kelp; dumping grounds; landmarks; soundings; clearances of
   bridges and cables; restricted, anchorage and caution areas and traffic
   separation; submarine cables and pipelines, recommended tracks, currents; the
   nature of the seabed; names and notes; the quality of the survey; and whatever
