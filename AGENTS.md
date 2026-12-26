@@ -440,7 +440,8 @@ written.
   another leg the start of the old one may lie ahead of the boat.
 - Every waypoint keeps its number and its name. Where the leg began at the boat,
   its start takes the place of the waypoint just passed. That point has a mark of
-  its own, and no move of the helm's makes it the next one.
+  its own. No move of the helm's goes back to it or before it, from where the copy
+  would lead on through it: `RouteStepBack` refuses and names the stored route.
 - On the first leg a boat past WP 1 is refused, by its position too: not every
   server has the plugin that tells `perpendicularPassed`.
 - The switch is no new leg: an arrival at the same waypoint is told once, and moves
@@ -453,8 +454,7 @@ written.
   edited, in any app, is an ordinary route.
 - Known gaps, as the Course API has no conditional write: a move made by hand on
   another plotter between the last question and the request is lost, and a course
-  stopped there comes back as the copy. A helm who goes back two waypoints or more on
-  a copy comes by the place where the leg began on the way forward. A copy
+  stopped there comes back as the copy. A copy
   started again in the moment it is deleted is followed to its next waypoint and
   no further.
 

@@ -50,7 +50,7 @@ public class LayerListsTests
             {"name":"a → WP 2","feature":{"type":"Feature","properties":{},
              "geometry":{"type":"LineString","coordinates":[[8.1,47.5],[8.2,47.5]]}}}
             """)!.AsObject();
-        TemporaryRoute.Set(copy, "a");
+        TemporaryRoute.Set(copy, "a", "r1");
         Put("routes", "copy", copy.ToJsonString());
 
         Update(View);

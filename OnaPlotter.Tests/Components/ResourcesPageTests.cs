@@ -78,7 +78,7 @@ public class ResourcesPageTests
                 {"name":"{{{id}}}","feature":{"type":"Feature","properties":{},
                  "geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]} } }
                 """)!.AsObject();
-            if (id != "saved") TemporaryRoute.Set(route, "Day sail");
+            if (id != "saved") TemporaryRoute.Set(route, "Day sail", "r1");
             server.Server[id] = route;
         }
         var routes = new RouteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);

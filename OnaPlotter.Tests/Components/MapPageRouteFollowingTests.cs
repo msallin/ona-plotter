@@ -148,23 +148,28 @@ public class MapPageRouteFollowingTests
         await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
     }
 
-    /// <summary>The leg began in the open: that place is in the route in the
-    /// waypoint's stead, but nobody means to go back there.</summary>
+    /// <summary>The leg began in the open: that place is in the shortened route
+    /// in the waypoint's stead, and from any waypoint before it the route leads on
+    /// through it. The stored route has them all.</summary>
     [Test]
-    [Arguments("button")]
-    [Arguments("list")]
-    [Arguments("tap")]
-    public async Task No_Move_Goes_Back_To_Where_The_Leg_Began(string by)
+    [Arguments("button", 1)]
+    [Arguments("list", 1)]
+    [Arguments("tap", 1)]
+    [Arguments("list", 0)]
+    [Arguments("tap", 0)]
+    public async Task No_Move_Goes_Back_To_Where_The_Leg_Began_Or_Before(string by, int to)
     {
-        await using var page = await OpenAsync(followed: "r1", index: 1);
-        _course.Restart();
+        await using var page = await OpenAsync(followed: "r1", index: 2);
         ShareRoutes(page);
-        _course.Store("r1", 47.0, 47.1, 47.2, 47.3);
+        _course.Store("r1", 46.9, 47.0, 47.1, 47.2, 47.3);
+        _course.Follow("r1", 2);
+        _course.Restart();
         page.Kept("routes").Server["r1"] = _course.Routes["r1"].DeepClone();
         await page.Cut.InvokeAsync(() => page.Resources.RefreshAllAsync());
+        await TellCourseAsync(page);
         await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
         await MenuAt(page, 47.2);
-        await page.ClickAsync("End route here (WP 3)");
+        await page.ClickAsync("End route here (WP 4)");
         await TellCourseAsync(page);
         var before = _course.State;
 
@@ -176,15 +181,16 @@ public class MapPageRouteFollowingTests
             case "list":
                 await page.Cut.InvokeAsync(() => page.Cut.Instance.ShowRoutePoints(_course.ActiveId!));
                 await page.ClickElementAsync(".route-points-passed");
-                await ChooseAsync(page, 0);
-                await page.ClickAsync("Make WP 1 next", within: ".route-points-foot");
+                await ChooseAsync(page, to);
+                await page.ClickAsync($"Make WP {to + 1} next", within: ".route-points-foot");
                 break;
             default:
-                await page.Cut.InvokeAsync(() => page.Cut.Instance.JumpToRouteWaypoint(_course.ActiveId!, 0));
+                await page.Cut.InvokeAsync(() => page.Cut.Instance.JumpToRouteWaypoint(_course.ActiveId!, to));
                 break;
         }
 
-        await Assert.That(page.Told).Contains(m => m.EndsWith("failed: the leg began there, it is not a waypoint of the route"));
+        await Assert.That(page.Told).Contains(m => m.EndsWith(
+            $"failed: this shortened route does not go back to WP {to + 1}. Start 'Route r1' at WP {to + 1} instead"));
         await Assert.That(page.Confirmations.LastMessage).IsNull();
         await Assert.That(_course.State).IsEqualTo(before);
     }

@@ -157,12 +157,6 @@ public partial class Map
                 RouteApproach.Of(Data, points.Coords[next], Avg.SogMean30Sec ?? Data.SpeedOverGround)).At(pointIndex)
             : default;
 
-    /// <summary>Whether <paramref name="index"/> of the active route, in the
-    /// direction of travel, is no waypoint but the place where a leg
-    /// began.</summary>
-    private bool IsLegStart(RouteLeg leg, int index) =>
-        _routes.Find(leg.RouteId) is { } route && TemporaryRoute.IsLegStart(route, index, leg.Reverse);
-
     private Task StartRouteFromMenu()
     {
         contextMenuVisible = false;

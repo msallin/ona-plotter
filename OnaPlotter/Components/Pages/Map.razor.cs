@@ -4,6 +4,7 @@ using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Json;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Resources;
+using OnaPlotter.Services.Routes;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
@@ -389,9 +390,9 @@ public partial class Map
             if (!confirm) Toasts.Info($"WP {wpNumber} is already next");
             return;
         }
-        if (IsLegStart(leg, pointIndex))
+        if (RouteStepBack.RefusalOf(leg, pointIndex, ResourceStore.GetRoute) is { } refusal)
         {
-            Toasts.Error($"Skip to WP {wpNumber} failed: {RouteLegMoves.LegStart}");
+            Toasts.Error($"Skip to WP {wpNumber} failed: {refusal}");
             return;
         }
 

@@ -12,6 +12,7 @@
 @using OnaPlotter.Services.Pois
 @using OnaPlotter.Services.Radar
 @using OnaPlotter.Services.Resources
+@using OnaPlotter.Services.Routes
 @using OnaPlotter.Services.ServerNotifications
 @using OnaPlotter.Services.Startup
 @using OnaPlotter.Services.State
@@ -57,7 +58,7 @@
 @inject IMarinePoiService MarinePois
 @inject MarinePoiCache MarinePoiCache
 @inject StopNavigationFlow StopFlow
-@inject OnaPlotter.Services.Routes.RouteEndFlow RouteEnd
+@inject RouteEndFlow RouteEnd
 @inject AnchorDropFlow AnchorDrop
 @inject HarborModeFlow HarborMode
 @inject ILogger<MarinePoiController> MarinePoiLogger
@@ -2536,9 +2537,9 @@
         var leg = RouteLeg.Of(Data);
         if (leg.Index + step is not int to || to < 0
             || Data.ActiveRoutePointTotal is not int total || to >= total) return;
-        if (IsLegStart(leg, to))
+        if (RouteStepBack.RefusalOf(leg, to, ResourceStore.GetRoute) is { } refusal)
         {
-            Toasts.Error($"{action} failed: {RouteLegMoves.LegStart}");
+            Toasts.Error($"{action} failed: {refusal}");
             return;
         }
         await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(Data, leg, to));
