@@ -7,7 +7,7 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// <summary>
 /// Seeded fuzz for <see cref="RouteEditSession"/>: random adds, inserts
 /// on legs, removals (in and out of range), reverses, drags (ended,
-/// cancelled, or interrupted by another edit or drag), fresh starts and
+/// cancelled, or interrupted by another edit or drag), undos, fresh starts and
 /// reloads, replayed against a plain-list reference model.
 ///
 /// <para>Invariants after every step, compared bit for bit:</para>
@@ -39,6 +39,8 @@ public class RouteEditSessionFuzzTests
         private readonly Random _rng = new(seed);
         private readonly RouteEditSession _session = new();
         private List<RouteVertex> _reference = [];
+        // The reference before each edit that can be taken back.
+        private readonly Stack<RouteVertex[]> _before = [];
         private int _loadedCount;
         private int _step;
         private string? _failure;
@@ -51,7 +53,8 @@ public class RouteEditSessionFuzzTests
                 int op = _rng.Next(1000);
                 if (op < 250) Add();
                 else if (op < 430) Insert();
-                else if (op < 750) Remove();
+                else if (op < 650) Remove();
+                else if (op < 750) Undo();
                 else if (op < 800) Reverse();
                 else if (op < 998) Drag();
                 else if (op < 999) Start();
@@ -92,6 +95,7 @@ public class RouteEditSessionFuzzTests
             _reference = [];
             for (int i = 0; i < n; i++) _reference.Add(new RouteVertex(rows[i][0], rows[i][1], i));
             _loadedCount = n;
+            _before.Clear();
         }
 
         private void Start()
@@ -101,12 +105,14 @@ public class RouteEditSessionFuzzTests
             if (_session.Version <= version) Fail("Start kept the Version");
             _reference = [];
             _loadedCount = 0;
+            _before.Clear();
         }
 
         private void Add()
         {
             (double lat, double lon) = RandomPosition();
             Call(() => _session.Add(lat, lon), true, "Add");
+            _before.Push([.. _reference]);
             _reference.Add(new RouteVertex(lat, lon, RouteVertex.Added));
         }
 
@@ -116,6 +122,7 @@ public class RouteEditSessionFuzzTests
             bool expected = _reference.Count >= 2;
             Call(() => _session.InsertOnSegment(lat, lon), expected, "InsertOnSegment");
             if (!expected) return;
+            _before.Push([.. _reference]);
             _reference.Insert(ReferenceNearestLeg(lat, lon) + 1, new RouteVertex(lat, lon, RouteVertex.Added));
         }
 
@@ -125,6 +132,7 @@ public class RouteEditSessionFuzzTests
             bool expected = index >= 0 && index < _reference.Count;
             Call(() => _session.Remove(index), expected, "Remove");
             if (!expected) return;
+            _before.Push([.. _reference]);
             _reference.RemoveAt(index);
         }
 
@@ -133,7 +141,14 @@ public class RouteEditSessionFuzzTests
             bool expected = _reference.Count >= 2;
             Call(() => _session.Reverse(), expected, "Reverse");
             if (!expected) return;
+            _before.Push([.. _reference]);
             _reference.Reverse();
+        }
+
+        private void Undo()
+        {
+            Call(() => _session.Undo(), _before.Count > 0, "Undo");
+            if (_before.TryPop(out var before)) _reference = [.. before];
         }
 
         private void Drag()
@@ -159,17 +174,21 @@ public class RouteEditSessionFuzzTests
                 CheckInvariants();
             }
             int finish = _rng.Next(10);
+            bool isMoved = _reference[index] != start[index];
             if (finish < 5)
             {
                 Call(() => _session.EndDrag(), true, "EndDrag");
+                if (isMoved) _before.Push(start);
             }
             else if (finish < 7)
             {
-                Call(() => _session.CancelDrag(), true, "CancelDrag");
+                bool undo = _rng.Next(2) == 0;
+                Call(() => undo ? _session.Undo() : _session.CancelDrag(), true, "Undo or CancelDrag of a drag");
                 _reference = [.. start];
             }
             else
             {
+                if (isMoved) _before.Push(start);
                 // Another edit mid-drag ends the drag first, where the vertex is.
                 int kind = _rng.Next(5);
                 if ((kind == 1 || kind == 3) && _reference.Count < 2) kind = 0;
@@ -225,6 +244,7 @@ public class RouteEditSessionFuzzTests
         private void CheckInvariants()
         {
             if (_failure is not null) return;
+            Expect(_session.CanUndo, _before.Count > 0, "CanUndo");
             ReadOnlySpan<RouteVertex> vertices = _session.Vertices;
             if (vertices.Length != _reference.Count)
             {

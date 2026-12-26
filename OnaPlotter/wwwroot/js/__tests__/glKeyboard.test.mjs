@@ -51,6 +51,17 @@ test('nothing while typing or with Ctrl, Cmd or Alt', () => {
     assert.equal(keyAction({ key: 'ArrowUp', altKey: true }, []), null);
 });
 
+test('a key bound with Ctrl or Cmd goes by either, not with Shift or Alt, nor from a field', () => {
+    const undo = { key: 'mod+z', shift: false };
+    assert.deepEqual(keyAction({ key: 'z', ctrlKey: true }, ['mod+z']), undo);
+    assert.deepEqual(keyAction({ key: 'z', metaKey: true }, ['mod+z']), undo);
+    assert.equal(keyAction({ key: 'z' }, ['mod+z']), null);
+    assert.equal(keyAction({ key: 'Z', ctrlKey: true, shiftKey: true }, ['mod+z']), null);
+    assert.equal(keyAction({ key: 'z', ctrlKey: true, altKey: true }, ['mod+z']), null);
+    assert.equal(keyAction({ key: 'z', ctrlKey: true, repeat: true }, ['mod+z']), null);
+    assert.equal(keyAction({ key: 'z', ctrlKey: true, target: { tagName: 'INPUT' } }, ['mod+z']), null);
+});
+
 test('Escape inside a popup is the popup\'s; elsewhere, and any other key there, the page\'s', () => {
     const inside = { tagName: 'BUTTON', closest: (s) => (s === '[data-ona-popup]' ? {} : null) };
     const outside = { tagName: 'BUTTON', closest: () => null };

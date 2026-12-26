@@ -550,4 +550,94 @@ public class RouteEditSessionTests
         foreach (var (step, changed, bumped) in changes)
             await Assert.That(bumped).IsEqualTo(changed).Because(step);
     }
+
+    // ---- Undo ----------------------------------------------------------
+
+    private static bool Drag(RouteEditSession s, int index, double lat, double lon) =>
+        s.BeginDrag(index) && s.DragTo(lat, lon) && s.EndDrag();
+
+    /// <summary>One of each edit, on a route of three waypoints.</summary>
+    [Test]
+    [Arguments("add")]
+    [Arguments("insert")]
+    [Arguments("remove the first")]
+    [Arguments("remove one between")]
+    [Arguments("remove the last")]
+    [Arguments("reverse")]
+    [Arguments("drag")]
+    public async Task Undo_TakesTheLastEditBack_LegsAndOriginsIncluded(string edit)
+    {
+        var s = Loaded(3);
+        var (coords, origins, legs) = (Coords(s), Origins(s), s.LegMeters.ToArray());
+        await Assert.That(edit switch
+        {
+            "add" => s.Add(61, 24),
+            "insert" => s.InsertOnSegment(60.0, 24.5),
+            "remove the first" => s.Remove(0),
+            "remove one between" => s.Remove(1),
+            "remove the last" => s.Remove(2),
+            "reverse" => s.Reverse(),
+            _ => Drag(s, 1, 61, 24),
+        }).IsTrue();
+        await Assert.That(s.ToEditState().CanUndo).IsTrue();
+
+        await Assert.That(s.Undo()).IsTrue();
+
+        await Assert.That(Coords(s)).IsEquivalentTo(coords, CollectionOrdering.Matching);
+        await Assert.That(Origins(s)).IsEquivalentTo(origins, CollectionOrdering.Matching);
+        await Assert.That(s.LegMeters.ToArray()).IsEquivalentTo(legs, CollectionOrdering.Matching);
+        await Assert.That(s.CanUndo).IsFalse();
+    }
+
+    [Test]
+    public async Task Undo_GoesBackToTheRouteAsLoaded_AndNoFurther()
+    {
+        var s = Loaded(3);
+        await Assert.That(s.Undo()).IsFalse();
+        s.Add(61, 24);
+        Drag(s, 0, 62, 24);
+        s.Remove(1);
+        for (int i = 0; i < 3; i++) await Assert.That(s.Undo()).IsTrue();
+
+        await Assert.That(s.Undo()).IsFalse();
+        await Assert.That(Coords(s)).IsEquivalentTo(Flat(Along(3)), CollectionOrdering.Matching);
+
+        s.Add(61, 24);
+        s.Load(Along(2));
+        await Assert.That(s.CanUndo).IsFalse();
+    }
+
+    [Test]
+    public async Task Undo_DuringADragCancelsTheDrag_AndADragThatMovedNothingIsNoEdit()
+    {
+        var s = Loaded(3);
+        s.Add(61, 24);
+        s.BeginDrag(0);
+        s.DragTo(62, 24);
+
+        await Assert.That(s.Undo()).IsTrue();
+        await Assert.That((s.IsDragging, s.Count, s.Vertices[0].Lat)).IsEqualTo((false, 4, 60.0));
+
+        s.BeginDrag(0);
+        s.EndDrag();
+        s.BeginDrag(0);
+        s.DragTo(62, 24);
+        s.CancelDrag();
+        await Assert.That(s.Undo()).IsTrue();
+        await Assert.That(s.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Undo_AfterAnEditMadeDuringADrag_TakesThatBackFirst()
+    {
+        var s = Loaded(3);
+        s.BeginDrag(0);
+        s.DragTo(62, 24);
+        s.Remove(2);
+
+        s.Undo();
+        await Assert.That((s.Count, s.Vertices[0].Lat)).IsEqualTo((3, 62.0));
+        s.Undo();
+        await Assert.That(s.Vertices[0].Lat).IsEqualTo(60.0);
+    }
 }

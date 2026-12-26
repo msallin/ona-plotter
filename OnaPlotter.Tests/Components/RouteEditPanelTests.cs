@@ -118,9 +118,6 @@ public class RouteEditPanelTests
     [Test]
     public async Task CancelButton_Fires_OnCancel()
     {
-        // No "Undo" button: the per-waypoint × on the list rows plus
-        // marker-drag-to-reposition cover the same UX, so Undo would
-        // be redundant chrome. Assert Cancel wires.
         using var ctx = NewContext();
         int cancel = 0;
         var cut = ctx.Render<RouteEditPanel>(p => p
@@ -496,13 +493,33 @@ public class RouteEditPanelTests
 
         var reverse = cut.Find("button.route-edit-reverse");
         await Assert.That(reverse.GetAttribute("aria-label")).IsEqualTo("Reverse waypoint order");
-        await Assert.That(reverse.QuerySelector(".route-edit-reverse-glyph")!.GetAttribute("aria-hidden"))
+        await Assert.That(reverse.QuerySelector(".route-edit-glyph")!.GetAttribute("aria-hidden"))
             .IsEqualTo("true");
-        await Assert.That(reverse.QuerySelector(".route-edit-reverse-label")!.TextContent.Trim())
+        await Assert.That(reverse.QuerySelector(".route-edit-word")!.TextContent.Trim())
             .IsEqualTo("Reverse");
         await Assert.That(reverse.HasAttribute("disabled")).IsFalse();
         reverse.Click();
         await Assert.That(reversed).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true, false, true)]
+    [Arguments(false, false, false)]
+    [Arguments(true, true, false)]
+    public async Task Undo_Is_Offered_Once_There_Is_Something_To_Take_Back(bool canUndo, bool saving, bool offered)
+    {
+        using var ctx = NewContext();
+        int undone = 0;
+        var cut = ctx.Render<RouteEditPanel>(p => p
+            .Add(x => x.Coords, ThreeWaypoints)
+            .Add(x => x.CanUndo, canUndo)
+            .Add(x => x.Saving, saving)
+            .Add(x => x.OnUndo, EventCallback.Factory.Create(this, () => undone++)));
+
+        var undo = cut.Find("button[aria-label='Undo the last change']");
+        await Assert.That(undo.HasAttribute("disabled")).IsEqualTo(!offered);
+        if (offered) undo.Click();
+        await Assert.That(undone).IsEqualTo(offered ? 1 : 0);
     }
 
     [Test]

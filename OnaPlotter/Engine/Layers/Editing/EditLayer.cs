@@ -122,6 +122,8 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
 
     public void ReverseEditRoute() => Edit(static l => l._route.Reverse());
 
+    public void UndoRouteEdit() => Edit(static l => l._route.Undo());
+
     public RouteEditState? GetEditRouteState() =>
         Read(static l => l._route.IsActive ? l._route.ToEditState() : null);
 

@@ -537,6 +537,10 @@ public interface IEditLayer
     /// <summary>Flip the route-edit waypoint order in place.</summary>
     void ReverseEditRoute();
 
+    /// <summary>Take the last edit of the route back, whichever it was;
+    /// nothing before the first one.</summary>
+    void UndoRouteEdit();
+
     /// <summary>Returns the current route-edit vertices together with
     /// each vertex's index in the route as loaded (-1 when added during
     /// the edit), read in one call so the two always describe the same

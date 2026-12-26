@@ -8318,14 +8318,12 @@ div.rotation-fallback-chip { cursor: default; }
     border-radius: 8px;
     padding: 8px 12px;
     border: 1px solid var(--route-edit-border);
-    /* No wrap. With wrap the Cancel button drops to a second row
-       on narrow viewports and the bar doubles in height, covering
-       the chart. Instead let the name input shrink (flex:1 min-w below)
-       and, if everything still doesn't fit, allow horizontal scroll. */
-    flex-wrap: nowrap;
+    /* One row where all of it fits, else a second one: Save and Cancel are
+       always on screen, never past an edge a helm would have to scroll to. */
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
     max-width: 95%;
-    overflow-x: auto;
-    overflow-y: visible;
     scrollbar-width: thin;
 }
 .route-edit-bar > .route-name-input {
@@ -8339,14 +8337,14 @@ div.rotation-fallback-chip { cursor: default; }
 .route-edit-bar > .route-edit-stats {
     flex: 0 0 auto;
 }
-/* Reverse shows its word; the glyph stands in on compact maps. */
-.route-edit-reverse-glyph { display: none; }
+/* Undo and Reverse show their word; a glyph stands in on compact maps. */
+.route-edit-glyph { display: none; }
 
 /* Compact map: route / polygon editing becomes a bottom sheet and the
    chart is the work surface. The bar spans the map and wraps (name +
    stats on one row, actions on the next) so Save, Save & Go and Cancel
    are always on screen; a horizontally scrolling bar would hide them
-   past the right edge. Reverse shrinks to its glyph so the name field
+   past the right edge. Undo and Reverse shrink to their glyphs so the name field
    keeps room for a real name. The chart chips step aside while editing
    (Layers still toggles charts); the Harbor and Collision Alerts chips
    are safety state and stay. The hint (shown until the first waypoint)
@@ -8371,9 +8369,8 @@ div.rotation-fallback-chip { cursor: default; }
         left: var(--hud-edge);
         right: var(--hud-edge);
         transform: none;
+        width: auto;
         max-width: none;
-        flex-wrap: wrap;
-        overflow-x: visible;
     }
     .map-container .route-edit-bar > .route-name-input {
         flex: 1 1 10rem;
@@ -8389,13 +8386,13 @@ div.rotation-fallback-chip { cursor: default; }
         flex: 1 1 auto;
         min-height: 44px;
     }
-    .map-container .route-edit-bar > .route-edit-reverse {
+    .map-container .route-edit-bar > .route-edit-glyph-btn {
         flex: 0 0 auto;
         min-width: 44px;
         padding: 0 10px;
     }
-    .map-container .route-edit-reverse-label { display: none; }
-    .map-container .route-edit-reverse-glyph {
+    .map-container .route-edit-word { display: none; }
+    .map-container .route-edit-glyph {
         display: inline;
         font-size: 1.1rem;
         line-height: 1;

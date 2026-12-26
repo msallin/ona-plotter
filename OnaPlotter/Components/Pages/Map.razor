@@ -332,6 +332,8 @@
                         OnStopWaiting="RouteSaves.GiveUp"
                         IsEditingExisting="@(_routeEdit?.RouteId is not null)"
                         IsEditingActiveRoute="@(_routeEdit?.RouteId is { } editedId && editedId == _activeRouteSync?.ActiveRouteRegularSuppressed)"
+                        CanUndo="_routeEditCanUndo"
+                        OnUndo="UndoRouteEdit"
                         OnReverse="ReverseEditRoute"
                         OnSave="SaveRoute"
                         OnSaveAsCopy="SaveRouteAsCopy"
@@ -1779,6 +1781,13 @@
         contextMenuVisible = false;
         forecastHere = null;
         _popups?.ClosePopup();
+    }
+
+    Task IMapShortcutHandler.UndoAsync()
+    {
+        if (routeEditMode && !RouteSaves.InFlight) UndoRouteEdit();
+        else if (polygonEditMode && !RegionSaves.InFlight) UndoLastPolygonVertex();
+        return Task.CompletedTask;
     }
 
     Task IMapShortcutHandler.ZoomInAsync()
