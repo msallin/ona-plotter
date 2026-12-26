@@ -160,6 +160,21 @@ test.describe('Editing on the chart', () => {
         expect({ description, plannedBy }).toEqual({ description: ROUTE.description, plannedBy: ROUTE.plannedBy });
     });
 
+    test('the button and Ctrl+Z take the changes of a route back, a drag as one', async ({ page }) => {
+        await editRoute(page);
+        const [first, second, third] = ROUTE_AT;
+        const moved = at(48.0045, 7.846);
+        await mouseDrag(page, second, moved);
+        await clickAt(page, FREE);
+        await expectEditing(page, [first, moved, third, FREE]);
+
+        await editBar(page).getByRole('button', { name: 'Undo the last change' }).click();
+        await expectEditing(page, [first, moved, third]);
+        await page.keyboard.press('Control+z');
+        await expectEditing(page, ROUTE_AT);
+        await expect(editBar(page).getByRole('button', { name: 'Undo the last change' })).toBeDisabled();
+    });
+
     test('a region with a moved vertex, after an undo, keeps its hole, its other polygon and its hazard flag', async ({ page }) => {
         await editRegion(page);
         const [first, second, third] = REGION_AT;

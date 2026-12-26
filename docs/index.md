@@ -56,7 +56,8 @@ and enter your SignalK server's URL. Two requirements on the server side:
   typed or pasted as decimal degrees, decimal minutes or seconds
   (`47.6375, -3.5`, `47°38,25'N 3°30'W`, `N 47 38 15 W 3 30 0`); one that can
   be read in two ways is refused, not guessed. GPX import and export, with
-  route point names and descriptions.
+  route point names and descriptions. Drawing a route has an Undo for every
+  step.
 - **Following a route** from any waypoint on: press the waypoint on the chart,
   pick it in the route's **Points**, or start at the nearest leg. The list has each
   waypoint's distance from the start; for the route you follow, how far it is to

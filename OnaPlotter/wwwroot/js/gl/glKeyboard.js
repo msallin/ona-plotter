@@ -4,7 +4,8 @@
 // for an arrow and forwards a shortcut to the page.
 //
 //   - nothing while the helm types in a field, or with Ctrl, Cmd or Alt
-//     held (browser shortcuts such as reload stay the browser's);
+//     held (browser shortcuts such as reload stay the browser's), but for a
+//     key bound with one: "mod+z" is Ctrl+Z, or Cmd+Z on a Mac;
 //   - an arrow goes with its Shift state, repeats included (a held arrow
 //     keeps panning), and its default (page scroll) is prevented;
 //   - any other key goes lower-cased, only when C# bound it and never as
@@ -47,11 +48,17 @@ function shortcutKey(e) {
  * What a keydown hands C#: { key, shift } or null. `keys` is the bound set
  * (lower-cased KeyboardEvent.key values).
  * Example: ({ key: 'ArrowUp', shiftKey: true }, []) -> { key: 'ArrowUp', shift: true };
- * ({ key: 'F' }, ['f']) -> { key: 'f', shift: false }; ({ key: 'r', ctrlKey: true }, ['r']) -> null.
+ * ({ key: 'F' }, ['f']) -> { key: 'f', shift: false }; ({ key: 'r', ctrlKey: true }, ['r']) -> null;
+ * ({ key: 'z', metaKey: true }, ['mod+z']) -> { key: 'mod+z', shift: false }.
  */
 export function keyAction(e, keys) {
     if (isTypingTarget(e.target)) return null;
-    if (e.ctrlKey || e.metaKey || e.altKey) return null;
+    if (e.altKey) return null;
+    if (e.ctrlKey || e.metaKey) {
+        // With Shift it is the browser's again (redo).
+        const chord = `mod+${shortcutKey(e)}`;
+        return !e.shiftKey && keys.includes(chord) ? { key: chord, shift: false } : null;
+    }
     if (ARROWS.includes(e.key)) return { key: e.key, shift: !!e.shiftKey };
     if (e.key === 'Escape' && e.target?.closest?.('[data-ona-popup]')) return null;
     const key = shortcutKey(e);

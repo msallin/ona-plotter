@@ -626,8 +626,8 @@ test.describe('Planning on a portrait phone', () => {
         }
         const reverse = bar.locator('.route-edit-reverse');
         await expect(reverse).toHaveAttribute('aria-label', 'Reverse waypoint order');
-        await expect(reverse.locator('.route-edit-reverse-glyph')).toBeVisible();
-        await expect(reverse.locator('.route-edit-reverse-label')).toBeHidden();
+        await expect(reverse.locator('.route-edit-glyph')).toBeVisible();
+        await expect(reverse.locator('.route-edit-word')).toBeHidden();
         expect((await reverse.boundingBox()).width, 'Reverse width').toBeGreaterThanOrEqual(44);
         await expectNoOverlaps(page, PLANNING_OVERLAYS);
 
@@ -820,8 +820,49 @@ test.describe('Planning on a portrait tablet', () => {
         await expect(page.locator('.route-edit-wp-row')).toHaveCount(1);
         await expect(page.locator('.route-edit-list')).not.toHaveClass(/\bcollapsed\b/);
         const reverse = page.locator('.route-edit-bar .route-edit-reverse');
-        await expect(reverse.locator('.route-edit-reverse-label')).toBeVisible();
-        await expect(reverse.locator('.route-edit-reverse-glyph')).toBeHidden();
+        await expect(reverse.locator('.route-edit-word')).toBeVisible();
+        await expect(reverse.locator('.route-edit-glyph')).toBeHidden();
+    });
+});
+
+// Every button of the edit bar is on screen and takes a tap, whatever the width
+// of the map: with a stored route it has the most of them, and while a save hangs
+// one more. A bar that scrolls instead hides Cancel.
+const EDIT_BAR_WIDTHS = [
+    { name: 'phone-320', width: 320, height: 568 },
+    { name: 'phone-390', width: 390, height: 844 },
+    { name: 'phone-landscape', width: 844, height: 390 },
+    { name: 'tablet-768', width: 768, height: 1024 },
+    { name: 'tablet-820', width: 820, height: 1180 },
+    { name: 'tablet-landscape', width: 1180, height: 820 },
+    { name: 'notebook', width: 1366, height: 768 },
+];
+
+test.describe('The route edit bar', () => {
+    test.use({ hasTouch: true });
+
+    test('keeps every button in reach at any width', async ({ page }) => {
+        await stubSignalk(page, buildDelta({ depth: 6.4 }));
+        await stubStoredRoute(page);
+        await page.goto('/map');
+        await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
+        await editStoredRoute(page);
+        const bar = page.locator('.route-edit-bar');
+        for (const { name, width, height } of EDIT_BAR_WIDTHS) {
+            await page.setViewportSize({ width, height });
+            await sidebarSettled(page);
+            const outside = () => bar.evaluate(el => {
+                const map = document.querySelector('.map-container').getBoundingClientRect();
+                const box = el.getBoundingClientRect();
+                return [...el.querySelectorAll('button, input')].map(c => ({ c, r: c.getBoundingClientRect() }))
+                    .filter(({ r }) => r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.bottom
+                        || r.left < map.left || r.right > map.right || r.top < map.top || r.bottom > map.bottom)
+                    .map(({ c }) => c.getAttribute('aria-label') ?? c.textContent.trim());
+            });
+            await expect.poll(outside, { message: `out of the bar or the map at ${name}` }).toEqual([]);
+            for (const label of ['Save', 'Save copy', 'Save & Go', 'Cancel'])
+                await expectTappable(bar.getByRole('button', { name: label, exact: true }), `${label} at ${name}`);
+        }
     });
 });
 
@@ -851,6 +892,14 @@ async function expectTappable(locator, what) {
     });
     expect(hit, `element at the centre of ${what}`).toBe('self');
     await locator.click({ trial: true, timeout: 2000 });
+}
+
+/** On a phone the sidebar is a drawer, which slides off the chart when a wide
+ * window becomes that narrow. */
+async function sidebarSettled(page) {
+    await twoFrames(page);
+    await page.locator('.sidebar').evaluate(el =>
+        Promise.allSettled(el.getAnimations({ subtree: true }).map(a => a.finished)));
 }
 
 /** Every visible control in the alarm banner stack takes a tap. */

@@ -34,6 +34,7 @@ public partial class Map
     // Which point of the source route each one of them is; null before the
     // first read.
     private int[]? _routeEditOrigins;
+    private bool _routeEditCanUndo;
     // Per-row text of the edit panel's waypoint list: the source meta
     // mapped onto the live geometry, refreshed with the drawing. Null
     // when the route carries no point names / descriptions.
@@ -70,6 +71,7 @@ public partial class Map
         routeEditName = name;
         routeEditCoords = coords;
         _routeEditOrigins = null;
+        _routeEditCanUndo = false;
         routeEditPointLabels = null;
         routeEditStats = RouteStats(coords);
         return OpenDrawing("route", () =>
@@ -283,7 +285,8 @@ public partial class Map
         if (_routeEdit is not { } edit || _map?.Layers.Edit.GetEditRouteState() is not { } state) return;
         bool isMoved = !StoredPoints.Same(state.Coords, routeEditCoords);
         bool isReordered = _routeEditOrigins is null || !state.Origins.AsSpan().SequenceEqual(_routeEditOrigins);
-        if (!isMoved && !isReordered) return;
+        if (!isMoved && !isReordered && state.CanUndo == _routeEditCanUndo) return;
+        _routeEditCanUndo = state.CanUndo;
         if (isMoved)
         {
             routeEditCoords = state.Coords;
@@ -304,6 +307,9 @@ public partial class Map
 
     /// <summary>Reverses the order of the waypoints.</summary>
     private void ReverseEditRoute() => ChangeDrawing(static edit => edit.ReverseEditRoute());
+
+    /// <summary>Takes the last change of the drawing back.</summary>
+    private void UndoRouteEdit() => ChangeDrawing(static edit => edit.UndoRouteEdit());
 
     // Save & Go is a save that starts the navigation afterwards. A copy is a
     // new route: the drawing lands beside the original, which stays as it is.

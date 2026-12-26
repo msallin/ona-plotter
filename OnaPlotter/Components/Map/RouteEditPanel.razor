@@ -93,17 +93,26 @@
         bool enoughPoints = (Coords?.Length ?? 0) >= 2;
         bool canSave = enoughPoints && !Saving;
     }
+    @* Undo: takes the last change back, a removed waypoint as well as a drag
+       that slipped. A glyph on a compact map, as Reverse. *@
+    <button class="map-btn route-edit-glyph-btn" @onclick="OnUndo"
+            disabled="@(!CanUndo || Saving)"
+            aria-label="Undo the last change"
+            title="@(CanUndo ? "Undo the last change" : "Nothing to undo")">
+        <span class="route-edit-glyph" aria-hidden="true">&#8630;</span>
+        <span class="route-edit-word">Undo</span>
+    </button>
     @* Reverse: flips waypoint order. Classic case: "I planned the
        outbound, now I want the return leg" - without this the helm
        would re-add waypoints in opposite order. A compact map shows
        the glyph instead of the word so the name input keeps its room;
        the aria-label names the button either way. *@
-    <button class="map-btn route-edit-reverse" @onclick="OnReverse"
+    <button class="map-btn route-edit-glyph-btn route-edit-reverse" @onclick="OnReverse"
             disabled="@(!enoughPoints || Saving)"
             aria-label="Reverse waypoint order"
             title="@(!enoughPoints ? "Need at least 2 waypoints" : "Reverse waypoint order")">
-        <span class="route-edit-reverse-glyph" aria-hidden="true">&#8644;</span>
-        <span class="route-edit-reverse-label">Reverse</span>
+        <span class="route-edit-glyph" aria-hidden="true">&#8644;</span>
+        <span class="route-edit-word">Reverse</span>
     </button>
     @* Save is the primary action in every flow, not Save & Go:
          (a) editing an active route makes Save and Save & Go the
@@ -220,6 +229,9 @@
     /// identical. Also influences future deactivate / re-activate
     /// affordances if added.</summary>
     [Parameter] public bool IsEditingActiveRoute { get; set; }
+    /// <summary>Whether the drawing has a change to take back.</summary>
+    [Parameter] public bool CanUndo { get; set; }
+    [Parameter] public EventCallback OnUndo { get; set; }
     [Parameter] public EventCallback OnReverse { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnSaveAsCopy { get; set; }

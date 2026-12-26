@@ -2828,6 +2828,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   point on it. An edit of the active route stays open through a sleep and a
   lost context, its overlay hidden (§10.7): the leg the server is on by then
   is drawn when the edit ends, on the route as saved.
+- **Undo.** `RouteEditSession` notes for each edit what takes it back, a drag
+  once it ends and only when it moved the vertex, so `UndoRouteEdit` goes back
+  one edit at a time to the route as loaded, and a point comes back with its
+  origin. The polygon's `UndoLastPolygonVertex` drops its last vertex. During a
+  drag either one cancels the drag. Ctrl+Z or Cmd+Z does the same as the
+  button, but not in a field, where it is the browser's.
 - **Snapping.** A tap on a waypoint of the active route adds the route's,
   the polygon's or the ruler's point at the waypoint's own coordinates
   (`EditLayer.SnapTo`).

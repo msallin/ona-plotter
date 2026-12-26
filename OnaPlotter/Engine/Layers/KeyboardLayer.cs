@@ -8,7 +8,7 @@ namespace OnaPlotter.Engine.Layers;
 /// (<see cref="KeyboardLayer.ArrowUp"/> ...; repeats included, Shift
 /// reported) and every key in the bound set (lower-cased, no repeats), and
 /// only when no modifier but Shift is held and the helm is not typing in a
-/// field; it marks the document <c>data-ona-key-shortcuts="on"</c>.
+/// field; "mod+z" in the set is the key with Ctrl or Cmd. It marks the document <c>data-ona-key-shortcuts="on"</c>.
 /// </summary>
 public interface IKeyboardInput
 {

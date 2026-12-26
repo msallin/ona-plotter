@@ -119,6 +119,28 @@ public class MapPageEditTests
     }
 
     [Test]
+    public async Task Undo_Takes_The_Last_Change_Of_A_Route_Back_By_The_Button_Or_The_Keys()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await Assert.That(page.Cut.Find($"{Bar} button[title='Nothing to undo']").HasAttribute("disabled")).IsTrue();
+        await page.ClickAsync("Reverse waypoint order", Bar);
+        await page.ClickAsync("Reverse waypoint order", Bar);
+
+        await page.ClickAsync("Undo the last change", Bar);
+        await Assert.That(First()).IsEqualTo(47.1);
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnKeyShortcut("mod+z"));
+        await Assert.That(First()).IsEqualTo(47.0);
+
+        // The route is as it was opened: nothing is lost by ending the edit.
+        await page.ClickAsync("Cancel", Bar);
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(0);
+        await Assert.That(OpenName(page)).IsNull();
+
+        double First() => page.Layers.Edit.GetEditRouteState()!.Coords[0][0];
+    }
+
+    [Test]
     [Arguments(Harbour)]
     [Arguments(Reef)]
     public async Task A_Helm_Who_Does_Not_Wait_For_A_Hung_Server_Has_The_Chart_Back(string name)

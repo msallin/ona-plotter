@@ -128,6 +128,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void LoadRouteForEdit(double[][] coords) { }
     public void RemoveRouteEditWaypoint(int index) { }
     public void ReverseEditRoute() { }
+    public void UndoRouteEdit() { }
     public RouteEditState? GetEditRouteState() => null;
     public void StartPolygonEdit() { }
     public void LoadPolygonForEdit(double[][] coords) { }

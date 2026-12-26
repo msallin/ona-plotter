@@ -1,6 +1,6 @@
 namespace OnaPlotter.Components.Map;
 
-/// <summary>Single-key chart shortcuts.</summary>
+/// <summary>Chart shortcuts: single keys, and Ctrl+Z.</summary>
 /// <remarks>When adding one: add the value here, a row in
 /// <see cref="MapKeyboardShortcuts.All"/> (key + help-card label), an arm
 /// in <see cref="MapKeyboardShortcuts.DispatchAsync"/>, and the handler
@@ -20,6 +20,7 @@ public enum MapShortcut
     RaceTimer,
     Help,
     Dismiss,
+    Undo,
     ZoomIn,
     ZoomOut,
 }
@@ -39,6 +40,7 @@ public interface IMapShortcutHandler
     Task ToggleRaceTimerAsync();
     Task ToggleHelpAsync();
     Task DismissAsync();
+    Task UndoAsync();
     Task ZoomInAsync();
     Task ZoomOutAsync();
 }
@@ -50,7 +52,8 @@ public interface IMapShortcutHandler
 /// </summary>
 public static class MapKeyboardShortcuts
 {
-    /// <param name="Key">KeyboardEvent.key, lower-cased, as JS sends it.</param>
+    /// <param name="Key">KeyboardEvent.key, lower-cased, as JS sends it;
+    /// "mod+" before it for Ctrl or Cmd held.</param>
     /// <param name="Display">Key cap on the help card.</param>
     /// <param name="Label">What the key does, on the help card.</param>
     public sealed record Shortcut(string Key, string Display, string Label, MapShortcut Action);
@@ -69,6 +72,7 @@ public static class MapKeyboardShortcuts
         new("r", "R", "Race timer", MapShortcut.RaceTimer),
         new("?", "?", "Show this card", MapShortcut.Help),
         new("escape", "Esc", "Close panels / cancel current edit", MapShortcut.Dismiss),
+        new("mod+z", "Ctrl Z", "Undo in a route or region drawing", MapShortcut.Undo),
         new("+", "+", "Zoom in", MapShortcut.ZoomIn),
         new("-", "-", "Zoom out", MapShortcut.ZoomOut),
     ];
@@ -101,6 +105,7 @@ public static class MapKeyboardShortcuts
         MapShortcut.RaceTimer => h.ToggleRaceTimerAsync(),
         MapShortcut.Help => h.ToggleHelpAsync(),
         MapShortcut.Dismiss => h.DismissAsync(),
+        MapShortcut.Undo => h.UndoAsync(),
         MapShortcut.ZoomIn => h.ZoomInAsync(),
         MapShortcut.ZoomOut => h.ZoomOutAsync(),
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, "No handler for this shortcut."),
