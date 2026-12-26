@@ -27,7 +27,8 @@ public readonly record struct RouteApproach(
     /// <param name="speedMs">The speed the times assume.</param>
     public static RouteApproach Of(NavigationData data, double[] next, double? speedMs) =>
         !data.IsPositionStale && data.Latitude is { } lat && data.Longitude is { } lon
-            ? new(data.CourseNextPointDistance ?? GeoMath.HaversineMeters(lat, lon, next[0], next[1]),
+            ? new(data.CourseNextPointDistance is { } told and >= 0 && double.IsFinite(told) ? told
+                    : GeoMath.HaversineMeters(lat, lon, next[0], next[1]),
                 data.CourseNextPointTimeToGo, data.ActiveRouteTimeToGo, speedMs)
             : default;
 }

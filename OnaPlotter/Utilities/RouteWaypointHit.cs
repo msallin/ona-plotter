@@ -43,15 +43,17 @@ public readonly record struct RouteWaypointHit(int Index, double Meters)
         if (coords is null || coords.Length < 2) return null;
         if (!double.IsFinite(metersPerPixel) || metersPerPixel <= 0) return null;
 
+        double reach = RadiusPx * metersPerPixel;
         int next = nextIndex ?? 0;
         RouteWaypointHit? best = null;
         for (int i = 0; i < coords.Length; i++)
         {
             if (coords[i] is not { Length: >= 2 } c) continue;
             double d = GeoMath.HaversineMeters(lat, lon, c[0], c[1]);
+            if (d > reach) continue;
             if (best is not { } b || d < b.Meters - SameSpotMeters
                 || (d <= b.Meters + SameSpotMeters && b.Index < next && i >= next)) best = new(i, d);
         }
-        return best is { } hit && hit.Meters <= RadiusPx * metersPerPixel ? hit : null;
+        return best;
     }
 }

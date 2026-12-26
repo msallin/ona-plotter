@@ -46,6 +46,22 @@ public class RoutePointRowsTests
         await Assert.That(rows.Update(Route, Boat(metersToNext), Noon.AddSeconds(secondsLater))).IsEqualTo(changed);
     }
 
+    /// <summary>An arrival at one in the night has tomorrow's date until
+    /// midnight.</summary>
+    [Test]
+    public async Task They_Change_At_Midnight()
+    {
+        var beforeMidnight = new DateTimeOffset(2026, 6, 1, 23, 59, 58, TimeSpan.Zero);
+        var rows = new RoutePointRows();
+        rows.Update(Route, Boat(18_150), beforeMidnight);
+
+        await Assert.That(rows.Update(Route, Boat(18_150), beforeMidnight.AddSeconds(1))).IsFalse();
+        await Assert.That(rows.Update(Route, Boat(18_150), beforeMidnight.AddSeconds(4))).IsTrue();
+        await Assert.That(rows.AsOf.Day).IsEqualTo(2);
+        rows.Update(null, default, beforeMidnight);
+        await Assert.That(rows.Update(null, default, beforeMidnight.AddDays(3))).IsFalse();
+    }
+
     [Test]
     public async Task They_Follow_Another_Leg_Another_Route_And_None()
     {
