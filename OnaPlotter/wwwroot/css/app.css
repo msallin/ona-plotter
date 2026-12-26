@@ -8094,8 +8094,8 @@ div.rotation-fallback-chip { cursor: default; }
 /* Compact map: the chart chips, the Harbor chip and the Collision
    Alerts quiet chip (Harbor's frame) scale down with the phone HUD type
    so the band does not outweigh the corner cards: 0.75rem, 10 px
-   padding. The 44 px box stays (min-height from the coarse-pointer and
-   chip-band rules; AGENTS.md and layout-matrix.spec.js measure the
+   padding. The 44 px touch target stays (min-height from the
+   coarse-pointer and chip-band rules; layout-matrix.spec.js measures the
    element itself). After every base chip rule, so none outranks it.
    Big type keeps its own chip sizes. The inactive fill stays: lighter,
    its pale label would lose contrast over the chart. */

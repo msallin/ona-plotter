@@ -1,7 +1,7 @@
 {
   "name": "signalk-onaplotter",
   "version": "0.0.0-dev",
-  "description": "Touch-first chartplotter webapp for SignalK: charts, AIS with CPA/TCPA alarms, anchor watch, MOB, routes and waypoints on helm screen, tablet and phone.",
+  "description": "Touch-first chartplotter webapp for SignalK: charts, AIS with CPA/TCPA alarms, anchor watch, MOB, routes, weather and radar on helm screen, tablet and phone.",
   "main": "index.js",
   "files": [
     "index.js",
@@ -48,6 +48,7 @@
       "./screenshots/dashboard.jpg"
     ],
     "recommends": [
+      "@signalk/collision-alerts",
       "signalk-anchoralarm-plugin",
       "signalk-tides",
       "@signalk/open-meteo-provider",

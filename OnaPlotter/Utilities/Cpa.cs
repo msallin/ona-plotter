@@ -183,7 +183,8 @@ public static class Cpa
     ///   <item><b>None</b>: nothing to show.</item>
     ///   <item><b>Warn</b>: amber chip and CPA lines, a banner row that
     ///   is silent unless the helm turns its sound on.</item>
-    ///   <item><b>Alarm</b>: the klaxon, red pulsing chip.</item>
+    ///   <item><b>Alarm</b>: the klaxon, red chip and CPA lines, pulse
+    ///   rings on the target.</item>
     /// </list>
     /// </summary>
     public enum Threat { None, Warn, Alarm }

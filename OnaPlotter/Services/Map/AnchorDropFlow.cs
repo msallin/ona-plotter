@@ -142,7 +142,9 @@ public sealed class AnchorDropFlow : IDisposable
 
     /// <summary>Without an answer an anchor to arm is taken as our own, or one
     /// armed with our own radius; an anchor armed otherwise is taken as from
-    /// elsewhere (AGENTS.md has the exception).</summary>
+    /// elsewhere, though it may be our drop under a radius another client set
+    /// between our raise and our drop (a known gap of the anchor flow in
+    /// AGENTS.md, Footguns).</summary>
     private AnchorDropOutcome OutcomeOf(ApiResult result)
     {
         if (result.Success) return AnchorDropOutcome.Down;

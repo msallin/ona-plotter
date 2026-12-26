@@ -37,24 +37,33 @@ and enter your SignalK server's URL. Two requirements on the server side:
 
 ## Features
 
-- **Charts** from any tile source your SignalK server exposes, plus OSM
-  (raster or vector), OpenSeaMap seamarks and rain radar. Overzoom past native max zoom.
+- **Charts**: raster charts from your SignalK server, overzoomed past
+  their native max zoom; OpenStreetMap as a raster or a vector base map;
+  OpenSeaMap seamarks and rain radar.
 - **AIS** with COG vectors, trails and CPA/TCPA collision alarms with
-  COLREGS crossing classification. See [collision detection](collision-detection.md)
+  COLREGS crossing classification, on their own or with the server's
+  Collision Alerts plugin. See [collision detection](collision-detection.md)
   and [setting up Signal K Collision Alerts](signalk-collision-alerts.md).
-- **Anchor watch** with on-map radius preview, an honest "Not armed" state when the radius isn't set, and tide-aware grounding alarm.
-- **MOB** one-tap drop; SART/EPIRB handled the same way.
+- **Anchor watch** with an on-map radius preview, a "Not armed" state
+  while the radius isn't set, and a tide-aware grounding alarm.
+- **MOB** in one tap, and an alarm when an AIS SART, MOB or EPIRB beacon
+  appears.
 - **Routes, waypoints, notes and regions**, stored as standard SignalK
-  resources so other SignalK apps see them too. GPX import/export
-  (decimal-comma coordinates accepted; route point names, e.g.
-  PredictWind forecasts, kept as waypoint descriptions and shown on the
-  chart; exports carry the point names and descriptions).
+  resources so other SignalK apps see them too. GPX import and export,
+  with route point names and descriptions.
+- **Weather**: forecasts on the chart, the Dashboard and for any position
+  ("Forecast here"), along the active route per waypoint, and weather
+  warnings as alarms.
+- **Radar overlay** from Mayara with HUD controls, and its ARPA targets
+  alongside AIS.
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
   replay, passage stats, live SignalK path inventory.
-- **Alarms** for depth, CPA, wind shift, anchor drag, anchor not armed (dropped without a radius), deadman and
-  waypoint approach, stacked by severity and time-to-event, merged with
-  server-side SignalK notifications.
-- **Night modes** (soft, amber, red) and a Cruise/Race preset.
+- **Alarms** for depth, CPA, wind shift, anchor drag, anchor not armed,
+  hazardous regions, position lost, deadman, waypoint approach and weather
+  warnings, stacked by severity and time-to-event, merged with server-side
+  SignalK notifications.
+- **Night modes** (soft, amber, red) and a Cruise/Race preset, with a race
+  timer and polar performance.
 
 ## Works better with
 
@@ -72,7 +81,7 @@ them.
 | [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) | Same forecast offline from GRIB files (no waves or warnings) |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) | History and Stats pages, server-side track, Wind Rose history |
-| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+, and a true heading for the overlay), radar ARPA targets alongside AIS |
+| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [Signal K plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+, and a true heading for the overlay), radar ARPA targets alongside AIS |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flags in AIS popups |
 
 ## Keyboard shortcuts (Map page)

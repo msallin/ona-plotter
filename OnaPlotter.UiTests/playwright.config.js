@@ -1,7 +1,7 @@
 // Playwright config for OnaPlotter UI tests.
 // Defaults to the deployed openplotter.local instance. Override the base URL
 // with the BASE_URL env var, e.g.:
-//   BASE_URL=http://localhost:5296 npm test
+//   BASE_URL=http://localhost:5282 npm test
 //
 // The tests accept a self-signed cert on the default https://openplotter.local
 // deployment (ignoreHTTPSErrors below).
@@ -14,7 +14,7 @@ import { STORAGE_STATE_PATH } from './storage-state.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // OnaPlotter is served as a SignalK webapp under /signalk-onaplotter/ by
-// default. Override with BASE_URL=http://localhost:5296 for a local dev
+// default. Override with BASE_URL=http://localhost:5282 for a local dev
 // build, or with the full webapp URL if the webapp name differs.
 // Trailing slash matters: relative paths in tests resolve against this.
 const BASE_URL = process.env.BASE_URL ?? 'https://openplotter.local/signalk-onaplotter/';
