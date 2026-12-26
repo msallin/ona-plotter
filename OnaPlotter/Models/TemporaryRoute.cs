@@ -40,6 +40,12 @@ public static class TemporaryRoute
     internal static bool Is(SignalkRoute route) =>
         route.Stored is { } stored && TextOf(route, Content) is { } content && content == ContentOf(stored);
 
+    /// <summary>Whether it is this copy, as it was sent.</summary>
+    /// <param name="route">A route.</param>
+    /// <param name="body">The copy (<see cref="Set"/>).</param>
+    internal static bool IsSame(SignalkRoute route, JsonObject body) =>
+        route.IsTemporary && TextOf(route, Content) == (string?)body["feature"]?["properties"]?[Mark]?[Content];
+
     /// <summary>The name of the route it was copied from; null for a route
     /// without the mark.</summary>
     internal static string? SourceNameOf(SignalkRoute route) => TextOf(route, CopyOf);

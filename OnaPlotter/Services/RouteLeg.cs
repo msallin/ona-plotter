@@ -21,20 +21,36 @@ public readonly record struct RouteLeg(string RouteId, bool Reverse, int? Index)
         new(SignalKUrls.ExtractRouteId(point.Href), point.Reverse, point.PointIndex);
 }
 
-/// <summary>The leg the helm saw, with the waypoint it ends at: in a route that
-/// was changed the number is another place.</summary>
-/// <param name="Leg">The leg.</param>
-/// <param name="End">The waypoint; null when that is not known.</param>
-public readonly record struct SeenLeg(RouteLeg Leg, (double Latitude, double Longitude)? End)
+/// <summary>A course as the helm saw it, or as the stream or the server tells it:
+/// the leg, with the place of its waypoint, for in a route that was changed the
+/// number is another place.</summary>
+/// <param name="Leg">The leg; empty for a course to a point, or none.</param>
+/// <param name="End">The next waypoint; null when that is not known.</param>
+/// <param name="Start">Where the leg starts; null when that is not known.</param>
+public readonly record struct SeenLeg(
+    RouteLeg Leg, (double Latitude, double Longitude)? End, (double Latitude, double Longitude)? Start = null)
 {
-    /// <summary>The leg <paramref name="data"/> holds.</summary>
+    /// <summary>The course <paramref name="data"/> holds.</summary>
     public static SeenLeg Of(NavigationData data) => new(RouteLeg.Of(data),
-        data is { CourseNextPointLatitude: { } lat, CourseNextPointLongitude: { } lon } ? (lat, lon) : null);
+        data is { CourseNextPointLatitude: { } lat, CourseNextPointLongitude: { } lon } ? (lat, lon) : null,
+        data is { CoursePreviousPointLatitude: { } fromLat, CoursePreviousPointLongitude: { } fromLon } ? (fromLat, fromLon) : null);
+
+    /// <summary>The course the server tells.</summary>
+    public static SeenLeg Of(ServerCourse course) =>
+        new(course.Route is { } route ? RouteLeg.Of(route) : new("", false, null), course.NextPoint, course.PreviousPoint);
 
     /// <summary>Whether <paramref name="point"/> is another waypoint; false when
     /// either is not known.</summary>
     public bool EndsElsewhere((double Latitude, double Longitude)? point) =>
         End is { } end && point is { } to && !NavigationData.IsSameWaypoint(end, to);
+
+    /// <summary>Whether <paramref name="now"/> is a course that somebody has set
+    /// since. One that has ended, or whose route has moved on, is not
+    /// another.</summary>
+    public bool IsReplacedBy(SeenLeg now) => now.Leg.RouteId.Length > 0
+        ? now.Leg.RouteId != Leg.RouteId
+        // The end of a route comes in two halves, the next point last.
+        : now.End is { } to && !(End is { } end && NavigationData.IsSameWaypoint(end, to));
 }
 
 /// <summary>The helm's own moves along the active route.</summary>
@@ -67,12 +83,14 @@ public static class RouteLegMoves
     /// <param name="seen">The leg the helm saw; its index is only compared
     /// when known.</param>
     /// <param name="to">0-based waypoint index in the direction of travel.</param>
-    /// <param name="whyNot">Asked last, right before the request: why it is not to
-    /// be sent any more.</param>
-    public static async Task<ApiResult> MoveLegAsync(
-        this ICourseApi course, NavigationData data, SeenLeg seen, int to, Func<string?>? whyNot = null)
+    public static Task<ApiResult> MoveLegAsync(this ICourseApi course, NavigationData data, SeenLeg seen, int to) =>
+        course.MoveLegAsync(new CourseWatch(course, data), seen, to);
+
+    /// <summary>As the other, with what <paramref name="watch"/> requires
+    /// besides.</summary>
+    internal static async Task<ApiResult> MoveLegAsync(this ICourseApi course, CourseWatch watch, SeenLeg seen, int to)
     {
-        var asked = await course.AskAsync(data);
+        var asked = await watch.AskAsync();
         if (!asked.Success) return ApiResult.Fail(asked.Error, asked.StatusCode);
         if (asked.Value?.Route is not { } point) return ApiResult.Fail(CourseChanged);
         var at = RouteLeg.Of(point);
@@ -81,8 +99,6 @@ public static class RouteLegMoves
         if (!isThere && at != leg with { Index = leg.Index ?? at.Index })
             return ApiResult.Fail(at == leg with { Index = null } ? LegUnknown : CourseChanged);
         if (at.Index == leg.Index && seen.EndsElsewhere(asked.Value.NextPoint)) return ApiResult.Fail(CourseChanged);
-        if (whyNot?.Invoke() is { } reason) return ApiResult.Fail(reason);
-        if (isThere) return ApiResult.Ok;
-        return await course.SetPointIndexAsync(to);
+        return await watch.SendAsync(() => isThere ? Task.FromResult(ApiResult.Ok) : course.SetPointIndexAsync(to));
     }
 }

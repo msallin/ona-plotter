@@ -431,6 +431,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             page.Answer?.Invoke(request)?.WaitAsync(ct)
             ?? page._kept.Values.FirstOrDefault(k => k.Has(request))?.AnswerAsync(request, ct)
+            // No course is set.
+            ?? (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.EndsWith("/navigation/course")
+                ? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") }) : null)
             ?? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
 

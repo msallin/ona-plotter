@@ -27,7 +27,7 @@ public class RouteRequestsTests
     private static RoutePoints Saved(Plotter ona) => RouteShape.PointsOf(ona.Store.GetRoute("r1")!)!;
 
     private static Task<RouteStartResult> StartAsync(Plotter ona, int index) =>
-        ona.Requests.StartAsync("r1", Saved(ona), index, SeenCourse.Of(ona.Client.Data));
+        ona.Requests.StartAsync("r1", Saved(ona), index, SeenLeg.Of(ona.Client.Data));
 
     /// <summary>Another plotter puts a waypoint in before the ones there
     /// are.</summary>
@@ -40,20 +40,24 @@ public class RouteRequestsTests
         return server.Routes["r1"];
     }
 
-    /// <summary>Runs <paramref name="act"/> once, when the server gets this
-    /// request.</summary>
-    private void On(string step, Func<HttpResponseMessage?> act)
+    /// <summary>Runs <paramref name="act"/> when the server gets this request for
+    /// the <paramref name="time"/>th time.</summary>
+    private void On(string step, Func<HttpResponseMessage?> act, int time = 1)
     {
-        bool isDone = false;
-        _server.Before = name =>
-        {
-            if (isDone || !name.StartsWith(step, StringComparison.Ordinal)) return null;
-            isDone = true;
-            return act();
-        };
+        int seen = 0;
+        _server.Before = name => name.StartsWith(step, StringComparison.Ordinal) && ++seen == time ? act() : null;
     }
 
     private void On(string step, Action act) => On(step, () => { act(); return null; });
+
+    /// <summary>The answer about the course is on its way when this happens and
+    /// the stream tells it.</summary>
+    private Func<HttpResponseMessage?> Overtaken(Action by) => () =>
+    {
+        var answer = _server.CourseNow();
+        by();
+        return answer;
+    };
 
     // --- Start --------------------------------------------------------------------------------
 
@@ -193,12 +197,77 @@ public class RouteRequestsTests
             if (meanwhile is "another route") _server.Follow("other", 1);
             else _server.Step(2);
             return null;
-        });
+        }, time: 2);
 
         var result = await StartAsync(ona, 1);
 
         await Assert.That((result.Course.Success, result.IsLegFromBoat)).IsEqualTo((started, meanwhile is "moved on"));
         await Assert.That(_server.Changes).DoesNotContain("PUT restart");
+    }
+
+    /// <summary>The answer is of before, and the stream has told of it.</summary>
+    [Test]
+    [Arguments("another route", false, false)]
+    [Arguments("moved on", true, true)]
+    public async Task A_Leg_Told_To_Be_Another_Meanwhile_Is_Not_Started_Anew(string meanwhile, bool success, bool fromBoat)
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", Overtaken(() => _ = meanwhile is "moved on" ? _server.Step(2) : _server.Follow("other", 1)), time: 2);
+
+        var result = await StartAsync(ona, 1);
+
+        await Assert.That((result.Course.Success, result.IsLegFromBoat)).IsEqualTo((success, fromBoat));
+        await Assert.That(_server.Changes).DoesNotContain("PUT restart");
+    }
+
+    [Test]
+    public async Task A_Server_That_Starts_At_The_First_Waypoint_Is_No_Success()
+    {
+        var server = new CourseServer { StartsAtTheFirst = true };
+        server.Store("r1", 47.0, 47.1, 47.2);
+        using var ona = await Plotter.OnAsync(server);
+
+        var started = await StartAsync(ona, 2);
+
+        await Assert.That(started.Course.Error).IsEqualTo("the server started it at WP 1 instead. Make WP 3 next");
+        await Assert.That(server.Changes).DoesNotContain("PUT restart");
+    }
+
+    // --- Any of them --------------------------------------------------------------------------------
+
+    /// <summary>What the stream tells after the question was sent is newer than
+    /// the answer. What it was only behind with is not.</summary>
+    [Test]
+    [MatrixDataSource]
+    public async Task An_Answer_That_Was_Overtaken_Is_Not_Acted_On(
+        [Matrix("start", "make next", "step", "delete")] string request, [Matrix(true, false)] bool isBehind)
+    {
+        var copied = Read("copy", _server.Routes["r1"]);
+        _server.Change("copy", TemporaryRouteCopy.Of(copied, RouteGeometry.Of(copied).Value!.Coords, false, 1, 1, null));
+        _server.Follow("r1", 0);
+        using var ona = await Plotter.OnAsync(_server);
+        var seen = ona.Shown();
+        int next = 0;
+        if (isBehind)
+        {
+            // The server is a leg on, and the stream tells it only now.
+            _server.IsStreamBehind = true;
+            _server.Step(next = 1);
+            On("GET course", () => _server.IsStreamBehind = false);
+        }
+        else On("GET course", Overtaken(() => _server.Step(1)));
+        var leg = new SeenLeg(new("r1", false, next), null);
+
+        var sent = request switch
+        {
+            "start" => (await ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, leg)).Course,
+            "make next" => await ona.Requests.MakeNextAsync(seen, next, 2),
+            "step" => await ona.Requests.StepAsync(leg, 2),
+            _ => await ona.Requests.DeleteTemporaryAsync("copy"),
+        };
+
+        await Assert.That(sent.Error).IsEqualTo(isBehind ? null : RouteLegMoves.CourseChanged);
+        await Assert.That(_server.Changes.Count).IsEqualTo(isBehind ? 1 : 0);
     }
 
     // --- Make next ------------------------------------------------------------------------------

@@ -167,7 +167,7 @@ public partial class Map
     private async Task StartRouteAsync(string id, RoutePoints? seen, int pointIndex)
     {
         string label = _routes.Find(id) is { } route ? RouteLabel(route) : id;
-        var replaced = SeenCourse.Of(Data);
+        var replaced = SeenLeg.Of(Data);
         // If a DIFFERENT route is already the active course, don't
         // silently switch - one stray tap on the route-popup Activate
         // button would drop whatever navigation is running. Prompt so
@@ -198,9 +198,9 @@ public partial class Map
     // would be wrong for that workflow and surprise users who aren't
     // ready to leave.
     private Task NavigateRoute(SignalkRoute route) =>
-        NavigateRouteAsync(route.Id, RouteLabel(route), RouteShape.PointsOf(route), 0, SeenCourse.Of(Data));
+        NavigateRouteAsync(route.Id, RouteLabel(route), RouteShape.PointsOf(route), 0, SeenLeg.Of(Data));
 
-    private async Task NavigateRouteAsync(string id, string label, RoutePoints? seen, int pointIndex, SeenCourse replaced)
+    private async Task NavigateRouteAsync(string id, string label, RoutePoints? seen, int pointIndex, SeenLeg replaced)
     {
         RouteStartResult started = default;
         if (!await Toasts.CommandAsync("Start route",
