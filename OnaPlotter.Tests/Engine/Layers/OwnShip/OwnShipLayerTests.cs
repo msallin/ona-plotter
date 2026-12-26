@@ -80,7 +80,7 @@ public class OwnShipLayerTests
         bool stale = false, FrameCourseLine? course = null, FrameCurrentArrow? current = null,
         FrameLaylines? laylines = null, double[]? track = null, bool fix = true) =>
         new(fix ? new FramePos(lat, lon, icon, cog, sog, icon, new FrameReadout("--°", "--°"), stale) : null, track, course,
-            current, laylines, default, new FrameRotation(icon, cog));
+            current, laylines, default, new FrameRotation(icon, cog, SteadyCourseRad: cog));
 
     // --- The boat ------------------------------------------------------------------------------
 

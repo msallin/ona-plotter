@@ -292,6 +292,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   so does the end of an eased turn; a turn that snaps does not.
 - The shift (`ShiftFollowTo`) takes the follow anchor to a new offset over
   1000 ms (CSS `ease-in-out`), and the boat with it, without breaking follow.
+  A new offset in the first half of a shift is taken up at its pace.
   A `Press` or an `InteractionStart` stops it where it is; so does the end of
   follow. It settles as a move does.
 - A program that places the camera itself (`GlEngineHost.CameraTaken`:
@@ -335,8 +336,10 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - On a chart turned to its course or heading, ahead is straight up: a yawing
     bow never moves the boat sideways. On a north-up chart, also one that is
     north up for want of an angle, ahead is the course, and the boat is placed
-    anew once the course is more than 30° off the one it was placed for.
-  - Without a live course the boat goes to the middle, and below 1 kn, until
+    anew once the course is more than 30° off the one it was placed for. That
+    course is the 30 s mean (`FrameRotation.SteadyCourseRad`), also when the
+    helm draws the vector from the live one.
+  - Without a live course the boat goes to the middle, and below 0.5 kn, until
     1.5 kn.
   - "The middle" is that of the part of the chart the HUD leaves free, and the
     boat keeps 48 px from its edges. The page reports the HUD's boxes whenever

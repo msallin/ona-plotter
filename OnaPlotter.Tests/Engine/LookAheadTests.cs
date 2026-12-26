@@ -58,12 +58,12 @@ public class LookAheadTests
     public async Task A_Speed_About_The_Limit_Does_Not_Move_The_Boat_To_And_Fro()
     {
         var look = New(90, knots: 1.6);
-        foreach (double knots in new[] { 1.4, 1.1, 1.6, 1.01 })
+        foreach (double knots in new[] { 1.4, 0.8, 1.8, 0.51 })
         {
             look.Update(Rad(90), knots * Knot, aheadIsUp: false);
             await At(look.Place(W, H, default), -250, 0);
         }
-        foreach (double knots in new[] { 0.9, 1.4 })
+        foreach (double knots in new[] { 0.4, 1.4 })
         {
             look.Update(Rad(90), knots * Knot, aheadIsUp: false);
             await At(look.Place(W, H, default), 0, 0);

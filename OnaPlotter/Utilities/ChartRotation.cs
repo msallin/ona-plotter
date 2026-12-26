@@ -43,11 +43,16 @@ public enum ChartRotationFallback
 /// <param name="PositionStale">The fix is stale
 /// (<see cref="NavigationData.IsPositionStale"/>). C# only: it words the
 /// chip.</param>
+/// <param name="SteadyCourseRad">The course as its 30 s mean, whatever the
+/// helm draws the vector from, for what must not sway with every wave (the
+/// look-ahead of a followed boat); null as <paramref name="CourseUpRad"/>
+/// is.</param>
 public readonly record struct FrameRotation(
     double? HeadUpRad,
     double? CourseUpRad,
     bool HeadingStale = false,
-    bool PositionStale = false);
+    bool PositionStale = false,
+    double? SteadyCourseRad = null);
 
 /// <summary>
 /// The rule for a course-up / head-up chart that has no true angle to

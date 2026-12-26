@@ -75,7 +75,7 @@ public class ViewLayerTests
         /// speed.</summary>
         public void Fix(double lat = Lat, double lon = Lon, double? headDeg = null, double? courseDeg = null,
             double? speedMps = null) =>
-            View.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(Rad(headDeg), Rad(courseDeg)), speedMps));
+            View.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(Rad(headDeg), Rad(courseDeg)), speedMps, Rad(courseDeg)));
 
         public void Drag(double x0, double y0, double x1, double y1, int id = 1)
         {
@@ -1265,11 +1265,11 @@ public class ViewLayerTests
         // The angles the chart turns by, not the frame's icon or
         // radar heading: course-up gets the own COG vector's true angle.
         var frame = new FramePayload(new FramePos(54.3, 10.1, 0.1, 0.2, 3, 0.3, default), null, null, null, null,
-            default, new FrameRotation(0.25, 0.2));
+            default, new FrameRotation(0.25, 0.2, SteadyCourseRad: 0.15));
 
         var view = ViewFrame.From(frame);
 
-        await Assert.That(view).IsEqualTo(new ViewFrame(true, 54.3, 10.1, new UpAngles(0.25, 0.2), 3));
+        await Assert.That(view).IsEqualTo(new ViewFrame(true, 54.3, 10.1, new UpAngles(0.25, 0.2), 3, 0.15));
         await Assert.That(ViewFrame.From(default).HasFix).IsFalse();
     }
 

@@ -552,6 +552,27 @@ public class CameraAnimatorTests
     }
 
     [Test]
+    public async Task A_Run_Of_New_Offsets_Is_One_Shift_Without_A_Jump()
+    {
+        var r = new Rig();
+        r.Cam.Follow(r.Cam.Center);
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+        double furthest = 0;
+        int frames = 0;
+        for (; r.A.IsActive; frames++)
+        {
+            // The cards settle for the first 300 ms, one after the other.
+            if (frames is > 0 and < 20) r.A.ShiftFollowTo(new ScreenPoint(-200, 100 + frames));
+            var before = r.Cam.FollowOffset;
+            r.Frame();
+            furthest = Math.Max(furthest, Px(before, r.Cam.FollowOffset));
+        }
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(new ScreenPoint(-200, 119));
+        await Assert.That(furthest).IsLessThan(8.0);
+        await Assert.That(frames).IsLessThanOrEqualTo((int)(CameraAnimator.ShiftDurationMs / 16) + 3);
+    }
+
+    [Test]
     [Arguments("press")]
     [Arguments("cancel")]
     [Arguments("pan")]
