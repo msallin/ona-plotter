@@ -17,21 +17,24 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// <item>origins are -1 or a distinct index of the route as loaded;</item>
 /// <item><c>Version</c> rises exactly when an edit reports a change.</item>
 /// </list>
+/// <c>ONA_FUZZ_SEEDS</c> sets the number of seeds of each mode.
 /// </summary>
 public class RouteEditSessionFuzzTests
 {
     private const int Steps = 6000;
 
+    private static readonly int Runs =
+        int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 4;
+
+    /// <param name="global">Points all over the world, legs across the
+    /// antimeridian among them, instead of a few degrees.</param>
     [Test]
-    [Arguments(0x5EED_0001, false)]
-    [Arguments(0x5EED_0002, false)]
-    [Arguments(0x5EED_0003, true)]
-    [Arguments(0x5EED_0004, true)]
-    public async Task RandomEdits_MatchTheReference(int seed, bool global)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RandomEdits_MatchTheReference(bool global)
     {
-        var fuzz = new Fuzz(seed, global);
-        string? failure = fuzz.Run();
-        await Assert.That(failure).IsNull();
+        for (int run = 0; run < Runs; run++)
+            await Assert.That(new Fuzz(0x5EED_0000 + run, global).Run()).IsNull();
     }
 
     private sealed class Fuzz(int seed, bool global)
@@ -211,9 +214,12 @@ public class RouteEditSessionFuzzTests
         }
 
         // An independent nearest-leg rule: squared distance in world units
-        // to the foot of the perpendicular, a foot past an end snapped to
-        // that end; each leg the short way round the world, in the copy whose
-        // middle the point is nearest.
+        // to the foot of the perpendicular, or to the nearer end when the foot
+        // falls outside; each leg the short way round the world, in the copy
+        // whose middle the point is nearest and the copies beside it, since a
+        // slanted leg can end nearer the point in one of those. A distance to
+        // a vertex is one expression of that vertex alone, so at a shared
+        // vertex both legs tie to the bit and the lower leg wins.
         private int ReferenceNearestLeg(double lat, double lon)
         {
             WorldPoint p = Projection.ToWorld(lat, lon);
@@ -226,19 +232,30 @@ public class RouteEditSessionFuzzTests
                 double dx = b.X - a.X, dy = b.Y - a.Y;
                 dx -= Math.Round(dx);
                 double len2 = dx * dx + dy * dy;
-                double px = p.X - a.X - dx / 2, py = p.Y - a.Y;
-                px += dx / 2 - Math.Round(px);
-                double t = len2 == 0 ? 0 : (px * dx + py * dy) / len2;
-                (double fx, double fy) = t <= 0 ? (0, 0) : t >= 1 ? (dx, dy) : (t * dx, t * dy);
-                double d = (px - fx) * (px - fx) + (py - fy) * (py - fy);
-                // At a shared vertex both legs are as near, but for rounding.
-                if (d < bestDistance * (1 - 1e-12))
+                double px0 = p.X - a.X - dx / 2, py = p.Y - a.Y;
+                px0 += dx / 2 - Math.Round(px0);
+                for (int copy = -1; copy <= 1; copy++)
                 {
-                    bestDistance = d;
-                    best = k;
+                    double px = px0 + copy;
+                    double t = len2 == 0 ? 0 : (px * dx + py * dy) / len2;
+                    double d = t <= 0 ? ToVertex2(p, a) : t >= 1 ? ToVertex2(p, b)
+                        : (px - t * dx) * (px - t * dx) + (py - t * dy) * (py - t * dy);
+                    if (d < bestDistance)
+                    {
+                        bestDistance = d;
+                        best = k;
+                    }
                 }
             }
             return best;
+        }
+
+        // Squared distance to the nearest world copy of a vertex.
+        private static double ToVertex2(WorldPoint p, WorldPoint v)
+        {
+            double ex = p.X - v.X, ey = p.Y - v.Y;
+            ex -= Math.Round(ex);
+            return ex * ex + ey * ey;
         }
 
         private void CheckInvariants()
