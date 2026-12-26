@@ -41,7 +41,7 @@ public sealed class CourseApi : ICourseApi
             href = $"/resources/waypoints/{Uri.EscapeDataString(waypointId)}",
             arrivalCircle = _navPrefs.ArrivalCircleMeters,
         };
-        return ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseDestinationPath), body, ct);
+        return PutAsync(SignalKUrls.CourseDestinationPath, body, ct);
     }
 
     /// <summary>Sets a direct lat/lon destination - used for the Stop
@@ -54,7 +54,7 @@ public sealed class CourseApi : ICourseApi
             position = new { latitude, longitude },
             arrivalCircle = _navPrefs.ArrivalCircleMeters,
         };
-        return ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseDestinationPath), body, ct);
+        return PutAsync(SignalKUrls.CourseDestinationPath, body, ct);
     }
 
     public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0,
@@ -73,13 +73,12 @@ public sealed class CourseApi : ICourseApi
             reverse,
             arrivalCircle = _navPrefs.ArrivalCircleMeters,
         };
-        return ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseActiveRoutePath), body, ct);
+        return PutAsync(SignalKUrls.CourseActiveRoutePath, body, ct);
     }
 
     public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) =>
         // The server keeps the arrival circle that the body does not name.
-        ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseActiveRoutePath),
-            new { href = $"/resources/routes/{Uri.EscapeDataString(routeId)}", pointIndex, reverse = false }, ct);
+        PutAsync(SignalKUrls.CourseActiveRoutePath, new { href = $"/resources/routes/{Uri.EscapeDataString(routeId)}", pointIndex, reverse = false }, ct);
 
     public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
     {
@@ -87,12 +86,11 @@ public sealed class CourseApi : ICourseApi
         // {"value": N} where N is the 0-based absolute leg index.
         // Server clamps out-of-range and recomputes the rest of the
         // course state on its end.
-        var url = _baseUrl.Combine(SignalKUrls.CourseActiveRoutePointIndexPath);
-        return ResourceHttp.PutAsync(_http, url, body: new { value = pointIndex }, ct);
+        return PutAsync(SignalKUrls.CourseActiveRoutePointIndexPath, new { value = pointIndex }, ct);
     }
 
     public Task<ApiResult> RestartAsync(CancellationToken ct = default) =>
-        ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseRestartPath), new { }, ct);
+        PutAsync(SignalKUrls.CourseRestartPath, new { }, ct);
 
     public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) =>
         ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger,
@@ -104,17 +102,20 @@ public sealed class CourseApi : ICourseApi
         course.ValueKind == JsonValueKind.Object && course.TryGetProperty(name, out var point)
             && point.TryGetLatLon(out double lat, out double lon) ? (lat, lon) : null;
 
-    /// <summary>What the helm reads when the server refuses the setting for
-    /// lack of write access (HTTP 401 / 403: not logged in, or a read-only
-    /// account).</summary>
-    public const string AutoAdvanceAccessError = "it needs a login with write access on the server";
+    /// <summary>What the helm reads when the server refuses a change of the
+    /// course for lack of write access (HTTP 401 / 403: not logged in, or a
+    /// read-only account). The server's own text is a page with a link to its
+    /// login.</summary>
+    public const string WriteAccessError = "it needs a login with write access on the server";
 
-    public async Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default)
-    {
-        var result = await ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseAutoAdvancePath),
-            new { value = ServerAutoAdvance.WireName(mode) }, ct);
-        return result.StatusCode is 401 or 403 ? ApiResult.Fail(AutoAdvanceAccessError, result.StatusCode) : result;
-    }
+    private async Task<ApiResult> PutAsync(string path, object body, CancellationToken ct) =>
+        InWords(await ResourceHttp.PutAsync(_http, _baseUrl.Combine(path), body, ct));
+
+    private static ApiResult InWords(ApiResult result) =>
+        result.StatusCode is 401 or 403 ? ApiResult.Fail(WriteAccessError, result.StatusCode) : result;
+
+    public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) =>
+        PutAsync(SignalKUrls.CourseAutoAdvancePath, new { value = ServerAutoAdvance.WireName(mode) }, ct);
 
     /// <code>
     /// {"activeRoute":{"href":"/resources/routes/x","pointIndex":3,"reverse":false}} -> x, 3, forward
@@ -132,6 +133,6 @@ public sealed class CourseApi : ICourseApi
         return new(href.GetString()!, pointIndex, reverse);
     }
 
-    public Task<ApiResult> ClearAsync(CancellationToken ct = default) =>
-        ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), ct);
+    public async Task<ApiResult> ClearAsync(CancellationToken ct = default) =>
+        InWords(await ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), ct));
 }
