@@ -158,7 +158,7 @@ public class MapFrameBytesTests
         r.Cam.JumpTo(new WorldPoint(r.Cam.Center.X + 1.0 / 256, r.Cam.Center.Y), 9, 0);
         r.Tick();
 
-        await Assert.That(r.Frame.IsVisible(new TileKey(Osm, east.Id))).IsTrue();
+        await Assert.That(r.Frame.IsWanted(new TileKey(Osm, east.Id))).IsTrue();
         await Assert.That(r.Frame.StateOf(new TileKey(Osm, east.Id))).IsEqualTo(TileState.Failed);
         await Assert.That(r.Sink.Requests.Select(q => q.Key).Intersect(ring.Select(q => q.Key))).IsEmpty();
     }

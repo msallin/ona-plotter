@@ -45,9 +45,9 @@ public sealed class VectorTileEntry
     /// <summary>The size of its records, once ready.</summary>
     public long RecordBytes { get; internal set; }
 
-    /// <summary><see cref="TileGeometryBuilder.HasGround"/>, once
+    /// <summary><see cref="TileGeometryBuilder.HasGaps"/>, once
     /// ready.</summary>
-    public bool HasGround { get; internal set; }
+    public bool HasGaps { get; internal set; }
 }
 
 /// <summary>
@@ -72,21 +72,21 @@ public sealed class VectorTileStore
     /// start at 1.</summary>
     public const int NoId = 0;
 
-    private readonly Func<TileKey, bool> _isVisible;
+    private readonly Func<TileKey, bool> _isWanted;
     private readonly ArrayPool<byte> _pool;
     private readonly Dictionary<TileKey, VectorTileEntry> _byKey = [];
     private readonly Dictionary<int, VectorTileEntry> _byId = [];
     // Those with bytes, in the order they came.
     private readonly List<VectorTileEntry> _undecoded = [];
 
-    /// <param name="isVisible">Whether a tile is on screen, not only near
+    /// <param name="isWanted">Whether the view needs a tile, not only near
     /// it.</param>
     /// <param name="pool">Where the buffers come from; the shared pool by
     /// default.</param>
-    public VectorTileStore(Func<TileKey, bool> isVisible, ArrayPool<byte>? pool = null)
+    public VectorTileStore(Func<TileKey, bool> isWanted, ArrayPool<byte>? pool = null)
     {
-        ArgumentNullException.ThrowIfNull(isVisible);
-        _isVisible = isVisible;
+        ArgumentNullException.ThrowIfNull(isWanted);
+        _isWanted = isWanted;
         _pool = pool ?? ArrayPool<byte>.Shared;
     }
 
@@ -101,12 +101,12 @@ public sealed class VectorTileStore
 
     /// <summary>Whether a tile on screen has come in and is not decoded
     /// yet.</summary>
-    public bool HasVisibleUndecoded
+    public bool HasWantedUndecoded
     {
         get
         {
             foreach (var entry in _undecoded)
-                if (_isVisible(entry.Key)) return true;
+                if (_isWanted(entry.Key)) return true;
             return false;
         }
     }
@@ -159,7 +159,7 @@ public sealed class VectorTileStore
             if (entry.State == VectorTileState.Parked) return cameraBusy ? null : entry;
             if (visible is not null || entry.Id == NoId) continue;
             first ??= entry;
-            if (_isVisible(entry.Key)) visible = entry;
+            if (_isWanted(entry.Key)) visible = entry;
         }
         return visible ?? first;
     }
@@ -188,13 +188,13 @@ public sealed class VectorTileStore
 
     /// <summary>The scene has the tile's records; its buffer goes
     /// back.</summary>
-    public void MarkReady(TileKey key, long recordBytes, bool hasGround)
+    public void MarkReady(TileKey key, long recordBytes, bool hasGaps)
     {
         if (!TryGetUndecoded(key, out var entry)) return;
         ReturnBytes(entry);
         entry.State = VectorTileState.Ready;
         entry.RecordBytes = recordBytes;
-        entry.HasGround = hasGround;
+        entry.HasGaps = hasGaps;
     }
 
     /// <summary>Forgets a tile; false for one it does not have.</summary>

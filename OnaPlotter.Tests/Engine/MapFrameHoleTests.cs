@@ -7,7 +7,8 @@ namespace OnaPlotter.Tests.Engine;
 /// <summary>
 /// <see cref="MapFrame"/> with a source that fills its holes
 /// (<see cref="MissingTile.Coarser"/>): a chart whose detail is not
-/// everywhere the same, as the server has it.
+/// everywhere the same, as the server has it, so the nearest coarser tile lies
+/// under every one.
 /// </summary>
 public class MapFrameHoleTests
 {
@@ -31,14 +32,14 @@ public class MapFrameHoleTests
         public RecordingSink Sink { get; } = new();
         public MapFrame Frame { get; }
         public ChartTiles Chart { get; }
-        public HashSet<TileId> Bare { get; } = [];
+        public HashSet<TileId> Gapped { get; } = [];
         public double Now { get; set; }
 
         public void Tick(double ms = 16) => Frame.Tick(Now += ms);
 
         public void Answer(int id, TileKey key)
         {
-            if (_has(key.Tile)) Frame.OnTileLoaded(id, 1000, Now, bare: Bare.Contains(key.Tile));
+            if (_has(key.Tile)) Frame.OnTileLoaded(id, 1000, Now, hasGaps: Gapped.Contains(key.Tile));
             else Frame.OnTileFailed(id, 404, Now);
         }
 
@@ -58,21 +59,72 @@ public class MapFrameHoleTests
             return rounds;
         }
 
+        /// <summary>Stages another edition and answers for it until nothing is
+        /// asked for, then lets the deadline pass.</summary>
+        /// <param name="answer">The HTTP status for a tile.</param>
+        public void Replace(Func<TileId, int> answer, ChartTileSource? source = null)
+        {
+            Frame.ReplaceSource(Osm, OsmV2, "edition-2", Now, source);
+            Tick();
+            Settle(answer);
+            Tick(SwapCoordinator.SwapTimeoutMs);
+        }
+
+        /// <summary>Answers what <see cref="OsmV2"/> asks for, retries
+        /// aside, until that is nothing.</summary>
+        public void Settle(Func<TileId, int> answer)
+        {
+            while (Asked(OsmV2) is { Count: > 0 } asked)
+            {
+                foreach (var (id, key) in asked)
+                {
+                    if (answer(key.Tile) is var status && status == 200) Frame.OnTileLoaded(id, 1000, Now, hasGaps: Gapped.Contains(key.Tile));
+                    else Frame.OnTileFailed(id, status, Now);
+                }
+                Tick();
+            }
+        }
+
+        /// <summary>The requests of a source that wait for an answer.</summary>
+        public List<(int Id, TileKey Key)> Asked(int source = Osm) =>
+            [.. Sink.Requests.Where(q => q.Key.Source == source && Frame.TryGetRequested(q.Id, out _))];
+
+        /// <summary>Runs to the next wake and answers what is asked for
+        /// then.</summary>
+        public void Wake(int source, Func<TileId, int> answer)
+        {
+            Frame.Tick(Now = Frame.NextWakeMs!.Value);
+            foreach (var (id, key) in Asked(source))
+            {
+                if (answer(key.Tile) is var status && status == 200) Frame.OnTileLoaded(id, 1000, Now);
+                else Frame.OnTileFailed(id, status, Now);
+            }
+            Tick();
+        }
+
         public TileId[] Drawn => [.. Chart.Selection.Draw.ToArray().Select(t => t.Id)];
+        public TileId[] Visible => [.. Chart.Selection.Visible.ToArray().Select(t => t.Id)];
     }
 
+    private static TileId Up(TileId id, int zoom) => id.Z <= zoom ? id : Up(id.Parent(), zoom);
+
+    private static TileId[] Up(IEnumerable<TileId> ids, int zoom) => [.. ids.Select(id => Up(id, zoom)).Distinct()];
+
+    private const int Missing = 404, Broken = 500, Here = 200;
+
     [Test]
-    public async Task A_Missing_Tile_Has_Its_Parent_Asked_For_Once_And_Drawn()
+    public async Task Every_Tile_Lies_On_The_Next_Coarser_One_And_So_Does_A_Hole()
     {
         // One z15 tile's four children are missing, the others are there.
         var hole = new TileId(15, 9408, 12864);
         var r = new Rig(id => id.Z < 16 || id.Parent() != hole);
         var rounds = r.Run();
-        var visible = r.Chart.Selection.Visible.ToArray().Select(t => t.Id).ToList();
-        await Assert.That(visible.Count(id => id.Parent() == hole)).IsEqualTo(4);
-        await Assert.That(rounds.Count).IsEqualTo(2);
-        await Assert.That(rounds[1]).IsEquivalentTo([hole]);
-        await Assert.That(r.Drawn).IsEquivalentTo([hole, .. visible.Where(id => id.Parent() != hole)]);
+        await Assert.That(r.Visible.Count(id => id.Parent() == hole)).IsEqualTo(4);
+        // With the view, each once, and the view first.
+        await Assert.That(rounds.Count).IsEqualTo(1);
+        await Assert.That(rounds[0].Take(r.Visible.Length)).IsEquivalentTo(r.Visible);
+        await Assert.That(rounds[0].Skip(r.Visible.Length)).IsEquivalentTo(Up(r.Visible, 15));
+        await Assert.That(r.Drawn).IsEquivalentTo([.. Up(r.Visible, 15), .. r.Visible.Where(id => id.Parent() != hole)]);
         await Assert.That(r.Frame.CoversView(Osm)).IsTrue();
         await Assert.That(r.Frame.CoverageOf(Osm)).IsEqualTo(1);
     }
@@ -83,9 +135,9 @@ public class MapFrameHoleTests
         var r = new Rig(id => id.Z <= 10);
         var rounds = r.Run();
         // Six levels up, more than a pending tile of another source borrows.
-        await Assert.That(rounds.Select(round => round.Select(id => id.Z).Distinct().Single())).IsEquivalentTo([16, 15, 14, 13, 12, 11, 10]);
+        await Assert.That(rounds.Skip(1).Select(round => round.Select(id => id.Z).Distinct().Single()).SequenceEqual([14, 13, 12, 11, 10])).IsTrue();
         await Assert.That(rounds.All(round => round.Distinct().Count() == round.Length)).IsTrue();
-        await Assert.That(r.Drawn.All(id => id.Z == 10)).IsTrue();
+        await Assert.That(r.Drawn).IsEquivalentTo(Up(r.Visible, 10));
 
         // Panning within these tiles and waiting ask for nothing again.
         r.Sink.Clear();
@@ -96,14 +148,14 @@ public class MapFrameHoleTests
     }
 
     [Test]
-    [Arguments(MissingTile.Coarser, 9)]
-    [Arguments(MissingTile.Nothing, 16)]
-    public async Task Without_Any_Coarser_Tile_Nothing_Is_Drawn_And_The_Asking_Ends(MissingTile missing, int lastAsked)
+    [Arguments(MissingTile.Coarser, 9, 7)]
+    [Arguments(MissingTile.Nothing, 16, 1)]
+    public async Task Without_Any_Coarser_Tile_Nothing_Is_Drawn_And_The_Asking_Ends(MissingTile missing, int lastAsked, int expectedRounds)
     {
         var r = new Rig(_ => false, missing);
         var rounds = r.Run();
         await Assert.That(rounds[^1].All(id => id.Z == lastAsked)).IsTrue();
-        await Assert.That(rounds.Count).IsEqualTo(17 - lastAsked);
+        await Assert.That(rounds.Count).IsEqualTo(expectedRounds);
         await Assert.That(r.Drawn).IsEmpty();
         await Assert.That(r.Frame.CoversView(Osm)).IsFalse();
         await Assert.That(r.Frame.NextWakeMs).IsNull();
@@ -115,52 +167,85 @@ public class MapFrameHoleTests
         // From z14, where the chart is complete, into its hole.
         var r = new Rig(id => id.Z <= 15, zoom: 14);
         r.Run();
-        var before = r.Drawn;
         r.Cam.SetZoom(16);
         r.Tick();
-        for (int guard = 0; r.Frame.InFlightTiles > 0; guard++)
+        for (int guard = 0; r.Asked() is { Count: > 0 } asked; guard++)
         {
             if (guard > 200) throw new InvalidOperationException("the frame asks without end");
             await Assert.That(r.Drawn.Where(id => id.Z == 14)).IsNotEmpty();
-            var (id, key) = r.Sink.Requests.First(q => r.Frame.TryGetRequested(q.Id, out _));
-            r.Answer(id, key);
+            r.Answer(asked[0].Id, asked[0].Key);
             r.Tick();
         }
-        await Assert.That(before.All(id => id.Z == 14)).IsTrue();
-        await Assert.That(r.Drawn.All(id => id.Z == 15)).IsTrue();
+        await Assert.That(r.Drawn).IsEquivalentTo(Up(r.Visible, 15));
     }
 
     [Test]
-    public async Task A_Bare_Tile_Is_Drawn_Over_The_Coarser_One()
+    public async Task Under_A_Coarser_Tile_With_Gaps_Lies_The_Next_One()
     {
         var r = new Rig(_ => true);
-        var bare = new TileId(16, 18816, 25728);
-        r.Bare.Add(bare);
-        r.Bare.Add(bare.Parent());
+        var gapped = new TileId(15, 9408, 12864);
+        r.Gapped.Add(gapped);
         var rounds = r.Run();
-        await Assert.That(rounds.Skip(1).Select(round => round.Single())).IsEquivalentTo([bare.Parent(), bare.Parent().Parent()]);
-        await Assert.That(r.Drawn).Contains(bare);
-        await Assert.That(r.Drawn.Where(id => id.Z < 16)).IsEquivalentTo([bare.Parent().Parent(), bare.Parent()]);
-        await Assert.That(r.Frame.StateOf(new TileKey(Osm, bare))).IsEqualTo(TileState.Bare);
+        await Assert.That(rounds.Skip(1).Select(round => round.Single())).IsEquivalentTo([gapped.Parent()]);
+        await Assert.That(r.Drawn).IsEquivalentTo([gapped.Parent(), .. Up(r.Visible, 15), .. r.Visible]);
+        await Assert.That(r.Frame.StateOf(new TileKey(Osm, gapped))).IsEqualTo(TileState.Gapped);
+        await Assert.That(r.Frame.CoversView(Osm)).IsTrue();
     }
 
     [Test]
-    public async Task A_Failing_Link_To_The_Coarser_Tile_Is_Tried_Again()
+    public async Task A_Tile_Shows_All_There_Is_Once_The_Coarser_One_Came_Or_None_Is_Left()
     {
-        var r = new Rig(id => id.Z <= 15);
+        // Loaded, but it may have gaps: what is below must not go yet.
+        var r = new Rig(_ => true);
         r.Tick();
-        foreach (var (id, _) in r.Sink.Requests.ToList()) r.Frame.OnTileFailed(id, 404, r.Now);
-        r.Sink.Clear();
+        foreach (var (id, key) in r.Asked().Where(q => q.Key.Tile.Z == 16)) r.Answer(id, key);
         r.Tick();
-        var asked = r.Sink.Requests.ToList();
-        await Assert.That(asked.All(q => q.Key.Tile.Z == 15)).IsTrue();
-        foreach (var (id, _) in asked) r.Frame.OnTileFailed(id, 503, r.Now);
-        r.Sink.Clear();
-        r.Tick();
-        await Assert.That(r.Sink.Requests).IsEmpty();
-        r.Frame.Tick(r.Now = r.Frame.NextWakeMs!.Value);
-        await Assert.That(r.Sink.Requests.Select(q => q.Key)).IsEquivalentTo(asked.Select(q => q.Key));
+        await Assert.That(r.Drawn).IsEquivalentTo(r.Visible);
+        await Assert.That(r.Frame.CoversView(Osm)).IsFalse();
+        await Assert.That(r.Frame.CoverageOf(Osm)).IsEqualTo(0);
+        r.Run();
+        await Assert.That(r.Frame.CoversView(Osm)).IsTrue();
+
+        var alone = new Rig(id => id.Z == 16);
+        alone.Run();
+        await Assert.That(alone.Frame.CoversView(Osm)).IsTrue();
     }
+
+    [Test]
+    public async Task A_Coarser_Tile_The_Server_Fails_To_Give_Is_Passed_Over_And_Still_Asked_For()
+    {
+        var r = new Rig(id => id.Z == 16);
+        r.Tick();
+        int Answer(TileId id) => id.Z == 15 ? Broken : Here;
+        foreach (var (id, key) in r.Asked())
+        {
+            if (key.Tile.Z == 16) r.Answer(id, key);
+            else r.Frame.OnTileFailed(id, Broken, r.Now);
+        }
+        r.Tick();
+        var broken = Up(r.Visible, 15);
+        for (int failures = 1; failures < SwapCoordinator.StallAfterFailures; failures++)
+        {
+            await Assert.That(r.Asked()).IsEmpty();
+            await Assert.That(r.Sink.Requests.All(q => q.Key.Tile.Z >= 15)).IsTrue();
+            r.Wake(Osm, Answer);
+        }
+        // The next one up.
+        await Assert.That(r.Asked().Select(q => q.Key.Tile)).IsEquivalentTo(Up(r.Visible, 14));
+        foreach (var (id, _) in r.Asked()) r.Frame.OnTileLoaded(id, 1000, r.Now);
+        r.Tick();
+        await Assert.That(r.Drawn).IsEquivalentTo([.. Up(r.Visible, 14), .. r.Visible]);
+        await Assert.That(r.Frame.CoversView(Osm)).IsTrue();
+
+        // Mended, it takes its place.
+        r.Sink.Clear();
+        r.Wake(Osm, _ => Here);
+        await Assert.That(r.Sink.Requests.Select(q => q.Key.Tile)).IsEquivalentTo(broken);
+        await Assert.That(r.Drawn).IsEquivalentTo([.. broken, .. r.Visible]);
+        await Assert.That(r.Frame.NextWakeMs).IsNull();
+    }
+
+    // --- A new edition ----------------------------------------------------------------------------
 
     [Test]
     public async Task A_New_Edition_Takes_Over_In_A_Hole_Once_It_Has_Filled_It()
@@ -169,46 +254,97 @@ public class MapFrameHoleTests
         r.Run();
         var before = r.Drawn;
         r.Frame.ReplaceSource(Osm, OsmV2, "edition-2", r.Now);
-        for (int zoom = 16; zoom >= 13; zoom--)
-        {
-            r.Tick();
-            await Assert.That(r.Sink.Swaps).IsEmpty();
-            var asked = r.Sink.Requests.Where(q => q.Key.Source == OsmV2 && r.Frame.TryGetRequested(q.Id, out _)).ToList();
-            await Assert.That(asked.All(q => q.Key.Tile.Z == zoom)).IsTrue();
-            foreach (var (id, key) in asked) r.Answer(id, key);
-        }
         r.Tick();
+        while (r.Asked(OsmV2) is { Count: > 0 } asked)
+        {
+            await Assert.That(r.Sink.Swaps).IsEmpty();
+            foreach (var (id, key) in asked) r.Answer(id, key);
+            r.Tick();
+        }
         await Assert.That(r.Sink.Swaps).IsEquivalentTo([(Osm, OsmV2)]);
         await Assert.That(r.Frame.Charts.Single().Selection.Draw.ToArray().Select(t => t.Id)).IsEquivalentTo(before);
     }
 
     [Test]
-    public async Task An_Edition_Without_The_Coarser_Tiles_Does_Not_Take_Over_In_A_Hole()
+    [Arguments(10, 13)]
+    // One that lost its detail: a filled hole is no match for a tile.
+    [Arguments(16, 10)]
+    // The same with zooms of its own, by the shares.
+    [Arguments(16, 10, 15)]
+    // One without any tile.
+    [Arguments(13, 8)]
+    public async Task A_Shrunk_Edition_Takes_Over_Only_From_One_That_Has_No_More(int drawnTo, int nextTo, int nextMaxZoom = 16)
     {
-        var r = new Rig(id => id.Z <= 13);
+        var r = new Rig(id => id.Z <= drawnTo);
         r.Run();
-        r.Frame.ReplaceSource(Osm, OsmV2, "edition-2", r.Now);
-        r.Tick();
-        for (int zoom = 16; zoom >= 9; zoom--)
-        {
-            foreach (var (id, _) in r.Sink.Requests.Where(q => q.Key.Source == OsmV2 && r.Frame.TryGetRequested(q.Id, out _)).ToList())
-                r.Frame.OnTileFailed(id, 404, r.Now);
-            r.Tick();
-        }
-        r.Tick(SwapCoordinator.SwapTimeoutMs);
-        await Assert.That(r.Sink.Swaps).IsEmpty();
-        await Assert.That(r.Frame.IsSwapStalled(Osm)).IsTrue();
+        r.Replace(id => id.Z <= nextTo ? Here : Missing, new ChartTileSource(9, nextMaxZoom, 4) { Missing = MissingTile.Coarser });
+        bool mayTakeOver = drawnTo < 16 && nextTo >= 9;
+        await Assert.That(r.Sink.Swaps.Count).IsEqualTo(mayTakeOver ? 1 : 0);
+        await Assert.That(r.Frame.IsSwapStalled(Osm)).IsEqualTo(!mayTakeOver);
     }
+
+    [Test]
+    public async Task An_Edition_Whose_Coarser_Tiles_Fail_Waits_For_Them_Past_The_Deadline()
+    {
+        // Its own tiles may have gaps, where areas would go from the screen.
+        var r = new Rig(_ => true);
+        r.Run();
+        r.Gapped.UnionWith(r.Visible);
+        r.Replace(id => id.Z == 16 ? Here : 503);
+        await Assert.That(r.Sink.Swaps).IsEmpty();
+        await Assert.That(r.Frame.IsSwapStalled(Osm)).IsFalse();
+        await Assert.That(r.Asked(OsmV2).Select(q => q.Key.Tile)).IsEquivalentTo(Up(r.Visible, 15));
+        r.Settle(_ => Here);
+        await Assert.That(r.Sink.Swaps).IsEquivalentTo([(Osm, OsmV2)]);
+    }
+
+    // --- Rings, and a lost context ----------------------------------------------------------------
 
     [Test]
     public async Task Rings_Wait_For_The_Coarser_Tiles_Of_The_View()
     {
-        var r = new Rig(id => id.Z <= 15, rings: 1);
+        var r = new Rig(id => id.Z <= 14, rings: 1);
         var rounds = r.Run();
         var ring = r.Chart.Selection.Ring.ToArray().Select(t => t.Id).ToHashSet();
         await Assert.That(ring).IsNotEmpty();
-        await Assert.That(rounds[1].All(id => id.Z == 15)).IsTrue();
+        await Assert.That(rounds[1]).IsEquivalentTo(Up(r.Visible, 14));
         await Assert.That(rounds.Take(2).SelectMany(round => round).Any(ring.Contains)).IsFalse();
         await Assert.That(rounds.Skip(2).SelectMany(round => round)).IsEquivalentTo(ring);
+    }
+
+    [Test]
+    [Arguments(Missing)]
+    [Arguments(Broken)]
+    public async Task A_Coarser_Tile_Not_Decoded_Yet_Outlives_A_Lost_Context(int answerBelow)
+    {
+        // z14 has come, wanted because z15 is not to be had. Its place in the
+        // chain must be known again without asking.
+        var r = new Rig(id => id.Z == 16);
+        r.Tick();
+        foreach (var (id, key) in r.Asked())
+        {
+            if (key.Tile.Z == 16) r.Answer(id, key);
+            else r.Frame.OnTileFailed(id, answerBelow, r.Now);
+        }
+        r.Tick();
+        while (r.Asked().Count == 0 || r.Asked()[0].Key.Tile.Z == 15) r.Wake(Osm, id => id.Z == 15 ? answerBelow : throw new InvalidOperationException($"{id} came early"));
+        var arrived = r.Asked().Where(q => q.Key.Tile.Z == 14).ToList();
+        await Assert.That(arrived).IsNotEmpty();
+        foreach (var (id, _) in arrived) r.Frame.OnTileArrived(id, out _, r.Now);
+
+        r.Frame.Invalidate();
+        foreach (var tile in r.Visible) r.Frame.Restore(new TileKey(Osm, tile), 1000, out _);
+        var ids = new List<int>();
+        foreach (var (_, key) in arrived)
+        {
+            await Assert.That(r.Frame.Restore(key, null, out int id)).IsTrue();
+            ids.Add(id);
+        }
+        r.Sink.Clear();
+        r.Tick();
+        await Assert.That(r.Sink.Requests).IsEmpty();
+        foreach (int id in ids) r.Frame.OnTileLoaded(id, 1000, r.Now);
+        r.Tick();
+        await Assert.That(r.Drawn).IsEquivalentTo([.. Up(r.Visible, 14), .. r.Visible]);
     }
 }

@@ -9,8 +9,10 @@ namespace OnaPlotter.Engine.Tiles;
 public enum SwapPolicy
 {
     /// <summary>Charts: the new source must cover what is drawn. A 404 is a
-    /// hole, never coverage, and a source with nothing loaded never takes
-    /// over, so a broken or shrunk edition cannot replace a good one.</summary>
+    /// hole, and a coarser tile in it (<see cref="MissingTile.Coarser"/>)
+    /// stands only against a hole of the drawn one, never against a tile that
+    /// has loaded. A source with nothing to show never takes over. So a broken
+    /// or shrunk edition cannot replace a good one.</summary>
     Coverage,
 
     /// <summary>Weather and other time series: the newest frame wins once

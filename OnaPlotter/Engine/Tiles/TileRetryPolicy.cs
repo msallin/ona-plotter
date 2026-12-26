@@ -75,13 +75,23 @@ internal sealed class TileRetryPolicy
     /// <summary>The tiles with a 404 mark, visible or ring.</summary>
     public Dictionary<TileKey, bool>.KeyCollection NotFoundKeys => _notFound.Keys;
 
-    /// <summary>A tile's residency: loaded or bare (in the cache), failed (a
+    /// <summary>A tile's residency: loaded or gapped (in the cache), failed (a
     /// visible tile's 404, or that of a coarser one it needs), or pending (not
     /// yet requested, in flight, or waiting).</summary>
     public TileState StateOf(TileKey key) =>
         _cache.StateOf(key) is { } resident ? resident
         : _notFound.TryGetValue(key, out bool visible) && visible ? TileState.Failed
         : TileState.Pending;
+
+    /// <summary><see cref="StateOf"/> for a selection, which passes over a
+    /// tile that is <see cref="TileState.Stalled"/>. For the swap rules that
+    /// one is pending.</summary>
+    public TileState SelectionStateOf(TileKey key) =>
+        StateOf(key) is var state && state == TileState.Pending && HasStalled(key) ? TileState.Stalled : state;
+
+    /// <summary>The tile failed <see cref="SwapCoordinator.StallAfterFailures"/>
+    /// times in a row or more.</summary>
+    public bool HasStalled(TileKey key) => _retries.TryGetValue(key, out var retry) && retry.Attempts >= SwapCoordinator.StallAfterFailures;
 
     /// <summary>The tile has a 404 mark; <paramref name="visible"/> tells
     /// whether it was visible when it answered.</summary>
@@ -192,12 +202,15 @@ internal sealed class TileRetryPolicy
         ForgetUnretained(_retries);
     }
 
-    /// <summary>Forgets every entry and mark (a context restore).</summary>
-    public void Clear()
+    /// <summary>Forgets the entries and marks of the tiles
+    /// <paramref name="which"/> names (a context restore).</summary>
+    public void Forget(Predicate<TileKey> which)
     {
-        _notFound.Clear();
-        _retries.Clear();
-        _nextDueMs = double.PositiveInfinity;
+        foreach (var key in _notFound.Keys)
+            if (which(key)) _notFound.Remove(key);
+        foreach (var key in _retries.Keys)
+            if (which(key)) _retries.Remove(key);
+        if (_retries.Count == 0) _nextDueMs = double.PositiveInfinity;
     }
 
     /// <summary>The refresh interval after <paramref name="refreshes"/>

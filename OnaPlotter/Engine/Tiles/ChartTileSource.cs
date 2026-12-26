@@ -97,7 +97,8 @@ public sealed record ChartTileSource
     /// no size of their own to go by.</summary>
     public long RingTileBytes { get; init; }
 
-    /// <summary>What shows where the server has no tile.</summary>
+    /// <summary>What shows where the server has no tile, or one with
+    /// gaps.</summary>
     public MissingTile Missing { get; init; }
 
     /// <summary>How many levels up a tile may borrow a loaded ancestor
