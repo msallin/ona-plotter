@@ -302,7 +302,8 @@ public interface IMapFrameSink
 ///     With <see cref="MissingTile.Coarser"/> it also has at least as many
 ///     (or that share) that show all there is
 ///     (<see cref="TileSelection.Shown"/>). A 404 alone never counts, and a
-///     hole that is filled only against a hole of the drawn chart, so a
+///     hole that is filled only against a hole of the drawn chart, or at
+///     different tile zooms against a tile no finer than what fills it. So a
 ///     republish that lost its tiles never replaces a chart that has
 ///     them, nor one without any tile a blank one.</item>
 ///     <item><see cref="SwapPolicy.Freshness"/> (weather): its share of

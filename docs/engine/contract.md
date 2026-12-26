@@ -676,8 +676,8 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
   never reduces what the helm sees. When it takes over (`SwapPolicy`
   Coverage for charts, Freshness for weather), and when it is stalled, is on
   `MapFrame`. A hole filled from a coarser tile stands only against a hole of
-  the drawn source, never against a tile it has. A tile past 5 failures (`SwapCoordinator.StallAfterFailures`)
-  no longer holds off `IsSwapStalled`; `MapFrameSwapTests` pins that value.
+  the drawn source, never against a tile it has that is finer than the filler.
+  A tile past 5 failures (`SwapCoordinator.StallAfterFailures`) no longer holds off `IsSwapStalled`; `MapFrameSwapTests` pins that value.
 - **Rules for its callers:**
   - Label the step or edition from the drawn handle.
   - Step weather only while no swap is pending.
