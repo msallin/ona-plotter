@@ -175,13 +175,14 @@ builder.Services.AddSingleton<IWaypointApi, WaypointApi>();
 builder.Services.AddSingleton<INoteApi, NoteApi>();
 builder.Services.AddSingleton<IRegionApi, RegionApi>();
 builder.Services.AddSingleton<ICourseApi, CourseApi>();
+builder.Services.AddSingleton<CourseQueue>();
 // The one owner of a Stop Navigation. Scoped is per app in WASM, so a
 // stop started on one page is still followed (and dimmed) on the chart.
 builder.Services.AddScoped(sp =>
 {
     var toasts = sp.GetRequiredService<IToastService>();
     return new StopNavigationFlow(
-        sp.GetRequiredService<ICourseApi>(),
+        sp.GetRequiredService<CourseQueue>(),
         sp.GetRequiredService<ISignalkClient>(),
         warning: msg => toasts.Warning(msg),
         sp.GetRequiredService<TimeProvider>());

@@ -33,6 +33,9 @@ public class RouteLegTests
     private static Server On(string route, int? index, bool reverse) =>
         new(ApiResult<ActiveRoutePoint?>.Ok(new("/resources/routes/" + route, index, reverse)));
 
+    private static Task<ApiResult> Move(Server server, SeenLeg seen, int to, FakeSignalkClient? client = null) =>
+        new CourseQueue(server, client ?? new()).RunAsync(watch => watch.MoveLegAsync(seen, to));
+
     [Test]
     [Arguments(2, 2)]
     [Arguments(null, 2)]
@@ -41,7 +44,7 @@ public class RouteLegTests
     {
         var server = On("a", serverIndex, reverse: true);
 
-        var r = await server.MoveLegAsync(new NavigationData(), new(Seen with { Index = seenIndex }, null), to: 4);
+        var r = await Move(server, new(Seen with { Index = seenIndex }, null), to: 4);
 
         await Assert.That(server.Sent).IsEquivalentTo([4]);
         await Assert.That(r.Error).IsEqualTo("rejected");
@@ -52,7 +55,7 @@ public class RouteLegTests
     {
         var server = On("a", 4, reverse: true);
 
-        await Assert.That((await server.MoveLegAsync(new NavigationData(), new(Seen, null), to: 4)).Success).IsTrue();
+        await Assert.That((await Move(server, new(Seen, null), to: 4)).Success).IsTrue();
         await Assert.That(server.Sent).IsEmpty();
     }
 
@@ -65,7 +68,7 @@ public class RouteLegTests
     {
         var server = On(route, index, reverse);
 
-        var r = await server.MoveLegAsync(new NavigationData(), new(Seen, null), to: 4);
+        var r = await Move(server, new(Seen, null), to: 4);
 
         await Assert.That(r.Error).IsEqualTo(RouteLegMoves.CourseChanged);
         await Assert.That(server.Sent).IsEmpty();
@@ -80,7 +83,7 @@ public class RouteLegTests
     {
         var server = new Server(ApiResult<ActiveRoutePoint?>.Ok(new("/resources/routes/a", 2, true)), (serverNext, 8));
 
-        var r = await server.MoveLegAsync(new NavigationData(), new(Seen, (47.2, 8)), to: 3);
+        var r = await Move(server, new(Seen, (47.2, 8)), to: 3);
 
         await Assert.That(r.Error).IsEqualTo(sent ? "rejected" : RouteLegMoves.CourseChanged);
         await Assert.That(server.Sent.Count).IsEqualTo(sent ? 1 : 0);
@@ -91,7 +94,7 @@ public class RouteLegTests
     {
         var server = On("a", null, reverse: true);
 
-        var r = await server.MoveLegAsync(new NavigationData(), new(Seen, null), to: 4);
+        var r = await Move(server, new(Seen, null), to: 4);
 
         await Assert.That(r.Error).IsEqualTo(RouteLegMoves.LegUnknown);
         await Assert.That(server.Sent).IsEmpty();
@@ -106,7 +109,7 @@ public class RouteLegTests
             ? ApiResult<ActiveRoutePoint?>.Ok(null)
             : ApiResult<ActiveRoutePoint?>.Fail("timeout", 504));
 
-        var r = await server.MoveLegAsync(new NavigationData(), new(Seen, null), to: 4);
+        var r = await Move(server, new(Seen, null), to: 4);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.StatusCode).IsEqualTo(answered ? null : 504);
@@ -117,15 +120,16 @@ public class RouteLegTests
     [Test]
     public async Task TheAnswer_TellsWhetherTheServerMovesRoutesOn()
     {
-        var data = new NavigationData();
-        await On("b", 2, reverse: true).MoveLegAsync(data, new(Seen, null), to: 4);
+        var client = new FakeSignalkClient();
+        var data = client.Data;
+        await Move(On("b", 2, reverse: true), new(Seen, null), to: 4, client);
         await Assert.That(data.ServerAutoAdvance).IsEqualTo(ServerAutoAdvance.Absent);
 
         // No answer: what is held stays, from an earlier connection as well.
         data.ApplyString("navigation.course.autoAdvance", "either");
         data.EndConnection();
         var noAnswer = new Server(ApiResult<ActiveRoutePoint?>.Fail("timeout", 504));
-        await noAnswer.MoveLegAsync(data, new(Seen, null), to: 4);
+        await Move(noAnswer, new(Seen, null), to: 4, client);
         await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
     }
 }

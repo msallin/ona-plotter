@@ -90,7 +90,7 @@ public sealed class AutoAdvanceService : IDisposable
 
     private readonly ISignalkClient _signalk;
     private readonly IAppSettings _settings;
-    private readonly ICourseApi _course;
+    private readonly CourseQueue _queue;
     private readonly IAlarmManager _alarms;
     private readonly ServerNotificationStore _notifications;
     private readonly IToastService _toasts;
@@ -175,12 +175,12 @@ public sealed class AutoAdvanceService : IDisposable
     /// banner that itself did not.</summary>
     public event Action? OnOffersChanged;
 
-    public AutoAdvanceService(ISignalkClient signalk, IAppSettings settings, ICourseApi course,
+    public AutoAdvanceService(ISignalkClient signalk, IAppSettings settings, CourseQueue queue,
         IAlarmManager alarms, ServerNotificationStore notifications, IToastService toasts, ResourceStore routes, TimeProvider time)
     {
         _signalk = signalk;
         _settings = settings;
-        _course = course;
+        _queue = queue;
         _alarms = alarms;
         _notifications = notifications;
         _toasts = toasts;
@@ -441,8 +441,8 @@ public sealed class AutoAdvanceService : IDisposable
         if (_arrival is { } arrival && !_asking)
         {
             // Just after a pause, an advance or a move by the helm the flags
-            // may be of the leg just left.
-            if (!settling && !Within(Cooldown, _lastAdvance, now) && !Within(LiveSettle, _legLeftAt, now))
+            // may be of the leg just left. What the helm asks for goes before.
+            if (!_queue.IsHelmAtIt && !settling && !Within(Cooldown, _lastAdvance, now) && !Within(LiveSettle, _legLeftAt, now))
             {
                 _arrival = null;
                 _lastAdvance = now;
@@ -469,14 +469,14 @@ public sealed class AutoAdvanceService : IDisposable
     /// this plotter is not, or no longer, the one to move it, the server did not say (except about an
     /// arrival at the last waypoint that is beyond doubt), or a sleep or a new
     /// link came between, after which the arrival is asked about again.</summary>
-    private async Task<bool> ConfirmCourseAsync(Arrival arrival)
+    private async Task<bool> ConfirmCourseAsync(CourseWatch watch, Arrival arrival)
     {
         ApiResult<ServerCourse> r;
         var liveSince = _liveSince;
         _asking = true;
         try
         {
-            r = await _course.AskAsync(_signalk.Data);
+            r = await watch.AskAsync();
         }
         finally
         {
@@ -498,6 +498,12 @@ public sealed class AutoAdvanceService : IDisposable
         {
             _arrival ??= arrival;
             // Nothing was moved; the wait after a pause spaces the questions.
+            _lastAdvance = DateTimeOffset.MinValue;
+            return false;
+        }
+        if (_queue.IsHelmAtIt)
+        {
+            _arrival ??= arrival;
             _lastAdvance = DateTimeOffset.MinValue;
             return false;
         }
@@ -534,13 +540,19 @@ public sealed class AutoAdvanceService : IDisposable
         return true;
     }
 
-    private async Task AutoAdvanceAsync(Arrival arrival)
+    private Task AutoAdvanceAsync(Arrival arrival) => _queue.RunByItselfAsync(async watch =>
+    {
+        await AutoAdvanceAsync(watch, arrival);
+        return true;
+    });
+
+    private async Task AutoAdvanceAsync(CourseWatch watch, Arrival arrival)
     {
         // Nothing comes after a go-to; its APPROACH banner tells the helm.
         if (arrival.Leg is { RouteId: "", Index: null }) return;
         try
         {
-            if (arrival.Leg.Index is not null && !await ConfirmCourseAsync(arrival)) return;
+            if (arrival.Leg.Index is not null && !await ConfirmCourseAsync(watch, arrival)) return;
             if (arrival.Leg.Index is not int index || _signalk.Data.ActiveRoutePointTotal is not int total)
             {
                 _toasts.Warning("Waypoint reached, but the server does not tell which one comes next. Check the next waypoint.");
@@ -552,7 +564,11 @@ public sealed class AutoAdvanceService : IDisposable
                 return;
             }
             string? passed = NextPointKey();
-            var r = await _course.SetPointIndexAsync(index + 1);
+            // The answer and the stream both are on the leg of the arrival; only
+            // a Stop can be left, which ends it.
+            bool IsStillOn(SeenLeg now) => now.Leg == arrival.Leg;
+            if (watch.WhyNot(IsStillOn) is not null) return;
+            var r = await watch.SendAsync(IsStillOn, course => course.SetPointIndexAsync(index + 1));
             if (!r.Success)
             {
                 Failed(arrival, r.Error ?? "server rejected");
@@ -610,7 +626,7 @@ public sealed class AutoAdvanceService : IDisposable
         try
         {
             string? passed = NextPointKey();
-            var r = await _course.MoveLegAsync(_signalk.Data, seen, index + 1);
+            var r = await _queue.RunAsync(watch => watch.MoveLegAsync(seen, index + 1));
             if (!r.Success)
             {
                 _toasts.Error($"Next waypoint failed: {r.Error ?? "server rejected"}");

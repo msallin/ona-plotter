@@ -76,7 +76,7 @@ public class StopNavigationFlowTests
         public Rig()
         {
             Client.Connect();
-            Flow = new StopNavigationFlow(Api, Client, Warnings.Add, Time);
+            Flow = new StopNavigationFlow(new CourseQueue(Api, Client), Client, Warnings.Add, Time);
             Flow.Changed += () => ChangedCount++;
         }
 
@@ -298,7 +298,7 @@ public class StopNavigationFlowTests
         client.Connect();
         var warnings = new List<string>();
         var api = new FakeCourseApi();
-        using var flow = new StopNavigationFlow(api, client, warnings.Add, time);
+        using var flow = new StopNavigationFlow(new CourseQueue(api, client), client, warnings.Add, time);
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
         await flow.RequestStopAsync();
 

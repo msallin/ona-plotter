@@ -59,6 +59,8 @@ public class RouteRequestsTests
         return answer;
     };
 
+    private const string FromWp2 = "The leg to WP 3 starts at WP 2, not at the boat: the server did not start it anew";
+
     // --- Start --------------------------------------------------------------------------------
 
     [Test]
@@ -68,7 +70,7 @@ public class RouteRequestsTests
 
         var started = await StartAsync(ona, 0);
 
-        await Assert.That((started.Course.Success, started.IsLegFromBoat)).IsEqualTo((true, true));
+        await Assert.That((started.Course.Success, started.Warning)).IsEqualTo((true, null));
         await Assert.That(_server.Changes).IsEquivalentTo(["PUT activeRoute r1 0"]);
     }
 
@@ -79,7 +81,7 @@ public class RouteRequestsTests
 
         var started = await StartAsync(ona, 2);
 
-        await Assert.That((started.Course.Success, started.IsLegFromBoat)).IsEqualTo((true, true));
+        await Assert.That((started.Course.Success, started.Warning)).IsEqualTo((true, null));
         await Assert.That(_server.Changes).IsEquivalentTo(["PUT activeRoute r1 2", "PUT restart"], CollectionOrdering.Matching);
         await Assert.That((_server.Next, _server.Previous)).IsEqualTo(((47.2, 8.0), _server.Boat));
     }
@@ -93,7 +95,7 @@ public class RouteRequestsTests
 
         var started = await StartAsync(ona, 2);
 
-        await Assert.That((started.Course.Success, started.IsLegFromBoat)).IsEqualTo((true, false));
+        await Assert.That((started.Course.Success, started.Warning)).IsEqualTo((true, FromWp2));
         await Assert.That(_server.ActiveId).IsEqualTo("r1");
     }
 
@@ -117,7 +119,7 @@ public class RouteRequestsTests
     {
         using var ona = await Plotter.OnAsync(_server);
         _server.Unanswered.Add("PUT activeRoute");
-        await Assert.That((await StartAsync(ona, 2)).IsLegFromBoat).IsTrue();
+        await Assert.That(await StartAsync(ona, 2)).IsEqualTo(new RouteStartResult(ApiResult.Ok));
 
         // This one never arrived: the course is the other route's.
         _server.Follow("other", 1);
@@ -185,10 +187,10 @@ public class RouteRequestsTests
 
     /// <summary>A leg is started anew whosever it is.</summary>
     [Test]
-    [Arguments("another route", false)]
-    [Arguments("no answer", true)]
-    [Arguments("moved on", true)]
-    public async Task Only_The_Leg_That_Was_Started_Is_Started_Anew(string meanwhile, bool started)
+    [Arguments("another route", RouteRequests.StartReplaced)]
+    [Arguments("no answer", "The leg to WP 2 starts at WP 1, not at the boat: the server did not start it anew")]
+    [Arguments("moved on", null)]
+    public async Task Only_The_Leg_That_Was_Started_Is_Started_Anew(string meanwhile, string? warning)
     {
         using var ona = await Plotter.OnAsync(_server);
         On("GET course", () =>
@@ -201,27 +203,27 @@ public class RouteRequestsTests
 
         var result = await StartAsync(ona, 1);
 
-        await Assert.That((result.Course.Success, result.IsLegFromBoat)).IsEqualTo((started, meanwhile is "moved on"));
+        await Assert.That((result.Course.Success, result.Warning)).IsEqualTo((true, warning));
         await Assert.That(_server.Changes).DoesNotContain("PUT restart");
     }
 
     /// <summary>The answer is of before, and the stream has told of it.</summary>
     [Test]
-    [Arguments("another route", false, false)]
-    [Arguments("moved on", true, true)]
-    public async Task A_Leg_Told_To_Be_Another_Meanwhile_Is_Not_Started_Anew(string meanwhile, bool success, bool fromBoat)
+    [Arguments("another route", RouteRequests.StartReplaced)]
+    [Arguments("moved on", null)]
+    public async Task A_Leg_Told_To_Be_Another_Meanwhile_Is_Not_Started_Anew(string meanwhile, string? warning)
     {
         using var ona = await Plotter.OnAsync(_server);
         On("GET course", Overtaken(() => _ = meanwhile is "moved on" ? _server.Step(2) : _server.Follow("other", 1)), time: 2);
 
         var result = await StartAsync(ona, 1);
 
-        await Assert.That((result.Course.Success, result.IsLegFromBoat)).IsEqualTo((success, fromBoat));
+        await Assert.That((result.Course.Success, result.Warning)).IsEqualTo((true, warning));
         await Assert.That(_server.Changes).DoesNotContain("PUT restart");
     }
 
     [Test]
-    public async Task A_Server_That_Starts_At_The_First_Waypoint_Is_No_Success()
+    public async Task A_Server_That_Starts_At_The_First_Waypoint_Is_A_Warning()
     {
         var server = new CourseServer { StartsAtTheFirst = true };
         server.Store("r1", 47.0, 47.1, 47.2);
@@ -229,45 +231,130 @@ public class RouteRequestsTests
 
         var started = await StartAsync(ona, 2);
 
-        await Assert.That(started.Course.Error).IsEqualTo("the server started it at WP 1 instead. Make WP 3 next");
+        await Assert.That((started.Course.Success, started.Warning))
+            .IsEqualTo((true, "The server started the route at WP 1, not at WP 3. Make WP 3 next"));
         await Assert.That(server.Changes).DoesNotContain("PUT restart");
     }
 
     // --- Any of them --------------------------------------------------------------------------------
 
+    private void StoreCopy()
+    {
+        var route = Read("copy", _server.Routes["r1"]);
+        _server.Change("copy", TemporaryRouteCopy.Of(route, RouteGeometry.Of(route).Value!.Coords, false, 1, 1, null));
+    }
+
+    private static async Task<ApiResult> SendAsync(Plotter ona, string request, RoutePoints seen, SeenLeg leg) => request switch
+    {
+        "start" => (await ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, leg)).Course,
+        "make next" => await ona.Requests.MakeNextAsync(seen, 2),
+        "step" => await ona.Requests.StepAsync(leg, 2),
+        _ => await ona.Requests.DeleteTemporaryAsync("copy"),
+    };
+
     /// <summary>What the stream tells after the question was sent is newer than
-    /// the answer. What it was only behind with is not.</summary>
+    /// the answer, for a step that goes by the leg. A place the helm chose, or
+    /// another route, stays what it is while the server moves the route on. And
+    /// what the stream was only behind with is no news.</summary>
     [Test]
     [MatrixDataSource]
-    public async Task An_Answer_That_Was_Overtaken_Is_Not_Acted_On(
+    public async Task A_Route_That_Moves_On_Meanwhile_Refuses_Only_A_Step(
         [Matrix("start", "make next", "step", "delete")] string request, [Matrix(true, false)] bool isBehind)
     {
-        var copied = Read("copy", _server.Routes["r1"]);
-        _server.Change("copy", TemporaryRouteCopy.Of(copied, RouteGeometry.Of(copied).Value!.Coords, false, 1, 1, null));
+        StoreCopy();
         _server.Follow("r1", 0);
         using var ona = await Plotter.OnAsync(_server);
         var seen = ona.Shown();
         int next = 0;
         if (isBehind)
         {
-            // The server is a leg on, and the stream tells it only now.
             _server.IsStreamBehind = true;
             _server.Step(next = 1);
             On("GET course", () => _server.IsStreamBehind = false);
         }
         else On("GET course", Overtaken(() => _server.Step(1)));
-        var leg = new SeenLeg(new("r1", false, next), null);
 
-        var sent = request switch
-        {
-            "start" => (await ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, leg)).Course,
-            "make next" => await ona.Requests.MakeNextAsync(seen, next, 2),
-            "step" => await ona.Requests.StepAsync(leg, 2),
-            _ => await ona.Requests.DeleteTemporaryAsync("copy"),
-        };
+        var sent = await SendAsync(ona, request, seen, new(new("r1", false, next), null));
 
-        await Assert.That(sent.Error).IsEqualTo(isBehind ? null : RouteLegMoves.CourseChanged);
-        await Assert.That(_server.Changes.Count).IsEqualTo(isBehind ? 1 : 0);
+        bool isRefused = request is "step" && !isBehind;
+        await Assert.That(sent.Error).IsEqualTo(isRefused ? RouteLegMoves.CourseChanged : null);
+        await Assert.That(_server.Changes.Count).IsEqualTo(isRefused ? 0 : 1);
+    }
+
+    /// <summary>A request depends on a part of the course only: that part must be
+    /// as the answer says.</summary>
+    [Test]
+    [Arguments("start", RouteLegMoves.CourseChanged)]
+    [Arguments("make next", RouteLegMoves.CourseChanged)]
+    [Arguments("delete", RouteRequests.Followed)]
+    public async Task An_Answer_Overtaken_By_Another_Route_Is_Not_Acted_On(string request, string why)
+    {
+        StoreCopy();
+        _server.Follow("r1", 0);
+        using var ona = await Plotter.OnAsync(_server);
+        var seen = ona.Shown();
+        On("GET course", Overtaken(() => _server.Follow("copy", 1)));
+
+        await Assert.That((await SendAsync(ona, request, seen, SeenLeg.Of(ona.Client.Data))).Error).IsEqualTo(why);
+        await Assert.That(_server.Changes).IsEmpty();
+    }
+
+    /// <summary>The course was moved on and back: the stream stands where it stood
+    /// at the question, and the answer is of the leg between.</summary>
+    [Test]
+    public async Task A_Course_Moved_On_And_Back_Is_Not_What_The_Answer_Says()
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        // The start lands, and the stream does not tell; then somebody stops.
+        On("PUT activeRoute", () => { _server.IsStreamBehind = true; });
+        var before = _server.Before!;
+        int asked = 0;
+        _server.Before = name => name is "GET course" && ++asked == 2
+            ? Overtaken(() => { _server.Go(null); _server.IsStreamBehind = false; })() : before(name);
+
+        await StartAsync(ona, 1);
+
+        await Assert.That(_server.Changes).DoesNotContain("PUT restart");
+    }
+
+    // --- One after the other ---------------------------------------------------------------------------
+
+    /// <summary>The helm taps twice: what was asked for last is what
+    /// stays.</summary>
+    [Test]
+    public async Task A_Request_Waits_For_The_One_Before()
+    {
+        _server.Follow("r1", 0);
+        using var ona = await Plotter.OnAsync(_server);
+        var answered = new TaskCompletionSource();
+        _server.Hold = name => name is "GET route r1" ? answered.Task : Task.CompletedTask;
+
+        var first = ona.Requests.MakeNextAsync(ona.Shown(), 2);
+        var second = ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, SeenLeg.Of(ona.Client.Data));
+        answered.SetResult();
+        await Assert.That((await first).Success && (await second).Course.Success).IsTrue();
+
+        await Assert.That(_server.Changes).IsEquivalentTo(["PUT pointIndex 2", "PUT activeRoute other 0"], CollectionOrdering.Matching);
+    }
+
+    /// <summary>The Stop does not wait, and nothing asked for before it sets a
+    /// course after it.</summary>
+    [Test]
+    public async Task A_Stop_Ends_What_Was_Asked_For_Before()
+    {
+        _server.Follow("r1", 0);
+        using var ona = await Plotter.OnAsync(_server);
+        var answered = new TaskCompletionSource();
+        _server.Hold = name => name is "GET route r1" ? answered.Task : Task.CompletedTask;
+        var making = ona.Requests.MakeNextAsync(ona.Shown(), 2);
+        var starting = ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, SeenLeg.Of(ona.Client.Data));
+
+        await ona.Stop.RequestStopAsync();
+        answered.SetResult();
+
+        await Assert.That((await making).Success).IsFalse();
+        await Assert.That((await starting).Course.Error).IsEqualTo(CourseWatch.Stopped);
+        await Assert.That(_server.Changes).IsEquivalentTo(["DELETE course"]);
     }
 
     // --- Make next ------------------------------------------------------------------------------
@@ -286,7 +373,7 @@ public class RouteRequestsTests
         // The leg is the same: a waypoint is put in after it.
         else On("GET course", () => _server.Change("r1", Json(47.0, 47.05, 47.1, 47.2)));
 
-        var made = await ona.Requests.MakeNextAsync(seen, seen.Next, 2);
+        var made = await ona.Requests.MakeNextAsync(seen, 2);
 
         await Assert.That(made.Error).IsNotNull();
         await Assert.That(_server.Changes).IsEmpty();
@@ -300,8 +387,20 @@ public class RouteRequestsTests
         using var ona = await Plotter.OnAsync(_server);
         var seen = ona.Shown();
 
-        await Assert.That((await ona.Requests.MakeNextAsync(seen, seen.Next, 2)).Success).IsTrue();
+        await Assert.That((await ona.Requests.MakeNextAsync(seen, 2)).Success).IsTrue();
         await Assert.That(_server.Next).IsEqualTo((47.0, 8.0));
+    }
+
+    /// <summary>The answer to the move is lost, and the server is on the
+    /// waypoint.</summary>
+    [Test]
+    public async Task A_Move_Whose_Answer_Was_Lost_Counts_When_The_Server_Is_There()
+    {
+        _server.Follow("r1", 0);
+        using var ona = await Plotter.OnAsync(_server);
+        _server.Unanswered.Add("PUT pointIndex");
+
+        await Assert.That((await ona.Requests.MakeNextAsync(ona.Shown(), 2)).Success).IsTrue();
     }
 
     // --- Delete a temporary route ----------------------------------------------------------------

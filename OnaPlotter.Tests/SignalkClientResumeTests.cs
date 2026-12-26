@@ -606,7 +606,7 @@ public class SignalkClientResumeTests
         rig.Client.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
         rig.Client.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
         using var advance = new AutoAdvanceService(rig.Client, new FakeSettings { AutoAdvanceWaypoints = true },
-            course, AlarmManagerFactory.Create([], rig.Clock), rig.Alarms, new ToastService(rig.Clock), OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore(), rig.Clock);
+            new CourseQueue(course, rig.Client), AlarmManagerFactory.Create([], rig.Clock), rig.Alarms, new ToastService(rig.Clock), OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore(), rig.Clock);
 
         rig.Client.OnResumed();
         await rig.HearsAsync(server, 1, Delta("""{"path":"navigation.course.calcValues.arrivalCircleEntered","value":true}""", 1));

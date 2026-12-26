@@ -463,10 +463,16 @@ same routes and the same course; a waypoint's number alone is then another place
   through `RouteRequests` (ending early through `RouteEndFlow`). They take what the
   helm saw, the route (`RoutePoints`) or the leg with the place of its waypoint
   (`SeenLeg`), never an id and a number.
-- One `CourseWatch` asks the server and sends. In between it holds the course, the
-  routes and what else is required against what the stream told since the question:
-  the answer can be overtaken on its way. What the stream was only behind with is no
-  change. Never send past it.
+- Every request about the course goes through `CourseQueue`, one after the other: two
+  at a time would each act on a course the other is changing. The helm goes before
+  what the plotter does by itself, and a Stop waits for nothing: what was asked for
+  before it is not sent any more.
+- One `CourseWatch` asks the server and sends. The answer can be overtaken on its way:
+  once the stream has told anything of the course since the question, the stream
+  counts, also when it stands where it stood before (moved on and back). A stream
+  that is only behind has told nothing. Each request says which part of the course it
+  depends on; a route that moves on refuses a step, not a waypoint the helm chose.
+- Not yet through it: Save & Go.
 - An arrival stays with its leg. Only a route ended early takes it over
   (`TemporaryRoute.GoesOnFrom`), no other route to the same place.
 - Open, as Signal K has no conditional write: what another client does while a

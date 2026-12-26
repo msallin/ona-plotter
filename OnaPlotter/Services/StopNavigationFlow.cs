@@ -131,7 +131,7 @@ public sealed class StopNavigationFlow : IDisposable
     /// <summary>Toast for a Stop tapped while one is already out.</summary>
     public const string StopAlreadyInProgress = "Stop already in progress";
 
-    private readonly ICourseApi _api;
+    private readonly CourseQueue _queue;
     private readonly ISignalkClient _client;
     private readonly Action<string> _warning;
     private readonly TimeProvider _time;
@@ -164,14 +164,14 @@ public sealed class StopNavigationFlow : IDisposable
     /// </summary>
     private readonly record struct SupersededStop(PendingStop? Pending, int GenerationBefore);
 
-    /// <param name="api">SignalK course API.</param>
+    /// <param name="queue">Clears and sets the course.</param>
     /// <param name="client">The live connection: its course state, data
     /// changes and connection edges.</param>
     /// <param name="warning">Shows a warning to the helm.</param>
     /// <param name="time">Clock and timers.</param>
-    public StopNavigationFlow(ICourseApi api, ISignalkClient client, Action<string> warning, TimeProvider time)
+    public StopNavigationFlow(CourseQueue queue, ISignalkClient client, Action<string> warning, TimeProvider time)
     {
-        _api = api ?? throw new ArgumentNullException(nameof(api));
+        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _warning = warning ?? throw new ArgumentNullException(nameof(warning));
         _time = time ?? throw new ArgumentNullException(nameof(time));
@@ -223,7 +223,7 @@ public sealed class StopNavigationFlow : IDisposable
         Changed?.Invoke();
         try
         {
-            result = await _api.ClearAsync();
+            result = await _queue.StopAsync();
         }
         catch (Exception ex)
         {
@@ -261,9 +261,9 @@ public sealed class StopNavigationFlow : IDisposable
             return Task.FromResult(ApiResult.Fail("nothing to restore"));
         if (!stopped.CanRestore)
             return Task.FromResult(ApiResult.Fail("the leg of the route is not known"));
-        return SupersedeWithAsync(() => stopped.RouteId is { } routeId
-            ? _api.SetActiveRouteAsync(routeId, stopped.PointIndex!.Value, stopped.Reverse)
-            : _api.SetDestinationPositionAsync(stopped.Latitude, stopped.Longitude));
+        return SupersedeWithAsync(() => _queue.SetAsync(course => stopped.RouteId is { } routeId
+            ? course.SetActiveRouteAsync(routeId, stopped.PointIndex!.Value, stopped.Reverse)
+            : course.SetDestinationPositionAsync(stopped.Latitude, stopped.Longitude)));
     }
 
     /// <summary>

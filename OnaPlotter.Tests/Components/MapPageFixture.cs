@@ -155,6 +155,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
             s.AddSingleton<IRegionApi, RegionApi>();
         }
         s.AddSingleton<ICourseApi, CourseApi>();
+        s.AddSingleton<CourseQueue>();
         s.AddSingleton<IAutopilotApi, AutopilotApi>();
         s.AddSingleton<IAnchorAlarmApi, AnchorAlarmApi>();
         s.AddSingleton<ICollisionAlertsApi, CollisionAlertsApi>();
@@ -171,7 +172,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<MobRaiseTime>();
         s.AddSingleton<AnchorDropFlow>();
         s.AddSingleton<HarborModeFlow>();
-        s.AddSingleton(sp => new StopNavigationFlow(sp.GetRequiredService<ICourseApi>(),
+        s.AddSingleton(sp => new StopNavigationFlow(sp.GetRequiredService<CourseQueue>(),
             sp.GetRequiredService<ISignalkClient>(), Toasts.Warning, Time));
 
         s.AddSingleton<OnaPlotter.Services.Routes.RouteRequests>();
