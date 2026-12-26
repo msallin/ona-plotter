@@ -1,8 +1,10 @@
 using OnaPlotter.Services.Map;
 using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
+using OnaPlotter.Services.Routes;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
@@ -559,7 +561,8 @@ public partial class Map
     {
         try
         {
-            var started = await SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(route.Id, ct: ct));
+            var started = await SetOwnCourseAsync(async () =>
+                (await RouteRequests.StartAsync(route.Id, RouteShape.PointsOf(route), 0, SeenLeg.Of(Data), ct)).Course);
             if (started.Success) Toasts.Success($"Navigating route '{RouteLabel(route)}'");
             else Toasts.Error($"Route saved but couldn't start navigation: {started.Error ?? "tap the route in Layers to activate"}");
         }
