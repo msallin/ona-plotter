@@ -254,7 +254,7 @@ public class GlInteropParityTests
             cam.WriteWorldToClip(matrix, new WorldPoint(c.Ox, c.Oy));
             cases.Add(new { camera = export.ToArray(), origin = new[] { c.Ox, c.Oy }, matrix = matrix.ToArray() });
         }
-        return JsonSerializer.Serialize(new { tolerance = 1e-12, cases }, new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        return JsonSerializer.Serialize(new { tolerance = 1e-12, cases }, new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
     }
 
     [Test]

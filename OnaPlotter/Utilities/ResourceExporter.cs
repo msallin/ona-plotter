@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using System.Xml;
 using System.Xml.Linq;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
@@ -411,8 +413,15 @@ public static class ResourceExporter
             gpx.Add(new XAttribute(XNamespace.Xmlns + "gpxtpx", GpxTpx.NamespaceName));
         }
         gpx.Add(child);
-        var doc = new XDocument(new XDeclaration("1.0", "utf-8", null), gpx);
-        return doc.ToString();
+        // XNode.ToString() breaks lines with the platform's newline; a GPX
+        // file has to come out the same wherever it is exported.
+        var text = new StringBuilder();
+        var settings = new XmlWriterSettings { Indent = true, NewLineChars = "\n", OmitXmlDeclaration = true };
+        using (var writer = XmlWriter.Create(text, settings))
+        {
+            gpx.WriteTo(writer);
+        }
+        return text.ToString();
     }
 
     /// <summary>Adds a GPX text child (<c>name</c>, <c>desc</c>) when
