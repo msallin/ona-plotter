@@ -51,11 +51,9 @@ Work through this list once per boat. Each step says why it matters.
       with its own thresholds, on boats the plugin judged harmless.
 - [ ] **Leave the advanced settings at their defaults** unless you have a
       reason. "No more than X boats raising alarms at the same time"
-      (default 3) caps the plugin's alarms. While the plugin raises any
-      alarm, and for 2.5 minutes after its last one clears (it holds a
-      displaced warning back for up to 2 minutes), OnaPlotter alarms
-      itself on the boats the plugin reports without alarming, so a boat
-      left out by the cap gets OnaPlotter's own CPA alarm instead.
+      (default 3) caps the plugin's alarms; a boat left out by the cap
+      gets OnaPlotter's own CPA alarm instead
+      ([how](collision-detection.md#two-sources-the-server-plugin-first-this-plotter-for-the-rest)).
 - [ ] **"When you are moored at your berth"**: keep *Alarms as usual*.
       Choose *Only for boats coming straight at you* only if you run
       signalk-autostate (below) **and** "moored" on your boat really
@@ -105,12 +103,10 @@ behind charted land); both are optional.
       alarms to Collision Alerts by itself. With an older one, set its
       radar collision alarm setting to *Leave to the Collision Alerts
       plugin*.
-- [ ] **Update every OnaPlotter aboard to the same version.** Older
-      builds raise their own CPA alarm on every boat and share it with
-      the other plotters. A current OnaPlotter hides that shared alarm
-      for a boat while it shows the plugin's alarm on the same boat at
-      the same or a higher level, but
-      Freeboard, KIP and the older build itself show both.
+- [ ] **Update every OnaPlotter aboard to the same version.** Builds
+      from before the plugin support raise their own CPA alarm on every
+      boat and share it with the other plotters: Freeboard, KIP and the
+      older build show it beside the plugin's.
 
 ## 5. Check it works
 
@@ -132,63 +128,19 @@ behind charted land); both are optional.
 
 ## What changes in OnaPlotter
 
-- A boat the plugin raises an alarm on gets the plugin's alarm only,
-  shown as **CPA** in the usual format, with a warning (amber) before
-  the alarm. Its distances and times are the plugin's, not the ones on
-  OnaPlotter's CPA card. A boat the plugin only reports (no risk by its
-  rules) raises nothing, as long as the plugin has raised no alarm on any
-  boat for 2.5 minutes.
-- OnaPlotter's own CPA alarm, as before, for every other boat: one the
-  plugin hasn't reported for 45 s (longer if the plugin checks less
-  often), every boat it reports without alarming while it alarms on
-  another (and for 2.5 minutes after), and every boat while the plugin
-  is paused, while OnaPlotter has no connection to the server, or when
-  the plugin isn't installed.
-- Dismissing a plugin alarm acknowledges it on the server, so it clears
-  on every plotter. If the boat gets worse (a warning turning into an
-  alarm), it comes back, with sound. Dismissing keeps the boat down for
-  15 minutes on this plotter, whichever source raised it. An
-  acknowledged plugin alarm (from OnaPlotter, Freeboard or KIP) stands in
-  for the boat for those 15 minutes; after that, if the plugin still
-  holds it, OnaPlotter's own CPA alarm judges the boat again.
-- The **CPA** switch on the Settings card hides both. The "All client
-  alarms" switch leaves the plugin's alarms on: they are server alarms.
-  If you had CPA switched off before this version, the card says the
-  plugin's alarms still show; switch CPA on and off again to hide them
-  too.
-- Mayara radar targets: OnaPlotter matches the plugin's alarm to its own
-  radar target, so one snooze or dismiss covers both. A radar echo that
-  Target Fusion links to an AIS boat is alarmed under the boat by the
-  plugin and may still alarm locally as a radar target.
-- The chart follows the same split: a boat is red when a CPA alarm can
-  be raised for it, by the plugin or by OnaPlotter, and amber for a
-  plugin warning.
-- **Harbor mode** pauses the plugin while it is on (when the plugin is
-  active and the login can write) and resumes it when you turn Harbor
-  mode off. The pause is on the server, so it silences the plugin's
-  alarms on every display aboard (KIP, Freeboard, phones, other
-  OnaPlotters), not just this one. A moored boat the plugin is still
-  alarming on stays on the chart. A pause OnaPlotter didn't set, or one still running after a
-  reload, is left alone and shown in the More menu (*Harbor (server
-  alarms paused)*).
-- While the plugin raises no alarms, a chip at the top of the chart
-  says why (*paused*; with a plugin that sends the status heartbeat also
-  *inside a silent region*, *moored*, *at anchor*) and whether
-  OnaPlotter's own CPA alarm is active meanwhile. A paused plugin can be
-  resumed from the chip. With the heartbeat, the Settings line also names
-  the plugin's sailing area.
-- SK Derived Data's CPA alarms, if its calculation is on, show as **CPA**
-  too, never in the plugin's place: OnaPlotter's own CPA alarm keeps
-  judging those boats, and one banner shows per boat (the more severe).
-  Snooze and dismiss cover both. Without the Collision Alerts plugin,
-  OnaPlotter raises every CPA alarm itself whatever Derived Data
-  publishes.
-- Turning **Use the server's Collision Alerts plugin** off makes
-  OnaPlotter judge every boat itself again; the plugin's alarms still
-  show.
+The plugin's alarms show in OnaPlotter's usual CPA format, with an amber
+warning before the alarm, and OnaPlotter keeps judging every boat the
+plugin doesn't cover. [Collision detection](collision-detection.md)
+explains:
 
-## Developers: the dev Signal K server
-
-`scripts/dev-sk-plugins.sh` installs Collision Alerts and signalk-autostate
-into the dev server (`scripts/dev-sk.sh up`) alongside the anchor and tide
-plugins, enabled with default settings.
+- [which boats are the plugin's and which OnaPlotter's](collision-detection.md#two-sources-the-server-plugin-first-this-plotter-for-the-rest),
+  and the chip that says when the plugin is quiet;
+- [SK Derived Data's alarms](collision-detection.md#sk-derived-data-publishes-on-the-same-paths)
+  beside the plugin's;
+- [Harbor mode](collision-detection.md#harbor-mode-and-the-plugin), which
+  pauses the plugin for every display aboard;
+- [dismiss, snooze and warnings](collision-detection.md#banner-buttons)
+  for both sources;
+- [the CPA card in Settings](collision-detection.md#tuning), with the
+  switch that hides both sources and the one that stops using the plugin;
+- [Mayara radar targets](collision-detection.md#limitations).

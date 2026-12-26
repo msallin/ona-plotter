@@ -1,12 +1,10 @@
-# Normalise text line-endings to LF in the repo, regardless of the
-# committer's OS. Without this a Windows contributor's autocrlf=true
-# checkout can leak CRLF into files that already live as LF, and a
-# single diff blows up with a "whole file changed" bar. This keeps
-# git blame stable and CI runs (Linux) reproducible.
+# LF in the repository and in every checkout, whatever the committer's OS,
+# so a Windows checkout never turns a whole file into a diff and the scripts
+# run as checked out.
 
 * text=auto eol=lf
 
-# Binary formats - never touch.
+# Binary formats: never converted, never diffed or merged as text.
 *.png binary
 *.jpg binary
 *.jpeg binary
@@ -14,13 +12,4 @@
 *.webp binary
 *.ico binary
 *.zip binary
-*.wasm binary
-*.pbf  binary
-*.dll binary
-*.pdb binary
-
-# Line endings on Bash / Python / Node scripts stay LF so they run
-# on the SignalK box without a dos2unix dance. (These are the
-# default for `* text=auto eol=lf` above but called out for clarity.)
-*.sh   text eol=lf
-*.mjs  text eol=lf
+*.pbf binary

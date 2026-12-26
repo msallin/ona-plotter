@@ -7,12 +7,10 @@ title: Chart engine contract
 The current contract of the chart engine, the C# map engine
 (`OnaPlotter/Engine/`) over its thin WebGL2 renderer
 (`OnaPlotter/wwwroot/js/gl/`). Reviews check code against this page, and a
-change to the contract changes this page in the same commit. The map-engine
-plan keeps the history, the sequencing and the reasons for decisions; where
-the two differ, this page and the code win.
+change to the contract changes this page in the same commit.
 
-Every rule here is pinned by a test named next to it. "Frame time" is
-always the `t` from JS `performance.now()`, in milliseconds.
+Where a test pins a rule, the rule names it. "Frame time" is always the
+`t` from JS `performance.now()`, in milliseconds.
 
 ## 1. Layering and composition
 
@@ -209,8 +207,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   pointer gone) on window `blur`, on `visibilitychange` to hidden, and on a
   press on an alarm banner (`.alarm-banner-stack`), so a long-press armed
   under a banner that just appeared does not open the menu.
-- A wheel's dy is `-getWheelDelta(e)` in CSS px (pixel mode divided by
-  `wheelPxFactor`, lines ×20, pages ×60).
+- A wheel's dy is `-wheelDelta(e, pxFactor)` in CSS px (pixel mode divided
+  by `wheelPxFactor`, lines ×20, pages ×60).
 - The gesture recognizer reads no clock: every record carries its
   timestamp.
 
@@ -273,7 +271,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   call. A move that replaces a running one starts at the last frame, so a
   held arrow key moves on every frame.
 - Pan 250 ms (ease-out of power 2), zoom 250 ms
-  (`cubic-bezier(0, 0, 0.25, 1)`), `flyTo` with van Wijk and Nuij's path
+  (`cubic-bezier(0, 0, 0.25, 1)`), `FlyTo` with van Wijk and Nuij's path
   (rho 1.42, power 1.5), turn 500 ms (CSS `ease-out`).
 - `SetView` jumps when the change of zoom is beyond 4,
   or when the target lies more than a viewport away. At the same zoom
@@ -1012,8 +1010,7 @@ set 1 active again before the next batch.
   `saturate` and `brightness` above 1 costs one; the longest chart chain
   (all three boosted, then the night) is four. A chain that would need
   more folds the rest into its last stage. Composition is double, narrowed
-  once; it allocates nothing. Pane filters also touch
-  the pane's transparent pixels; the chain only touches drawn fragments,
+  once; it allocates nothing. The chain touches only drawn fragments,
   so a non-zero alpha offset (`m[19]`) does not fill the gaps, which show
   the background colour (§9).
 - **Who sets it.** `Layers/Charts/SlotColorFilters`: the chart filter, then
@@ -1899,7 +1896,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   in add order. Opacities are `ChartStack`'s, redone on every add, removal
   and reorder, as whole-layer tints. The active chart is the top base
   chart.
-- **Vector charts.** With a `vectorStyle` (`OsmBaseStyle.Id`, the reference
+- **Vector charts.** With a `VectorStyle` (`OsmBaseStyle.Id`, the reference
   map) a chart is a vector layer (§8.6): the same slots, order, opacity ramp,
   filter, night chain, credit and rebuilds. A style Ona does not have draws
   nothing, with a warning. The controller draws the vector base map in the
@@ -2702,7 +2699,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Notes**: a `MarkSet` of pins (§10.2) without names,
   in `Icons` at order -5, over the AtoNs and the POIs and under the AIS
   targets, the pin's tip on its position. Same re-push rules.
-- **Circle preview** (`setCirclePreview`): `--map-current`, dashed 4,4,
+- **Circle preview** (`SetCirclePreview`): `--map-current`, dashed 4,4,
   1.6 px, filled at 12 %, in `Regions` over the saved ones, by
   `CircleFigure`, which the anchor's circles use too. It takes no
   pointer. A place or radius that is not usable shows no circle.
@@ -2970,8 +2967,6 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - a bad frame, once per socket;
   - a too-slow link and a bad angle, once;
   - a throwing frame handler, once a minute, with the count kept quiet.
-- Radar hosts' `onZoomEnd(listener)` returns an unsubscribe and supports
-  many listeners. It is optional; without it the sub-pixel gate is off.
 
 ## 12. Test rules for the engine
 

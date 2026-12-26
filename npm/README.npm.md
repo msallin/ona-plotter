@@ -7,18 +7,21 @@ large tap targets.
 
 ## Features
 
-- **Charts** from any tile source your SignalK server exposes, plus OSM,
-  OpenSeaMap seamarks and rain radar.
-- **AIS** with COG vectors, trails and CPA/TCPA collision alarms with
-  COLREGS crossing classification.
-- **Anchor watch**, **MOB** and SART/EPIRB handling.
-- **Routes, waypoints, notes and regions**, stored as standard SignalK
-  resources so other SignalK apps see them too. GPX import/export.
-- **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
-  replay, passage stats.
-- **Alarms** for depth, CPA, wind shift, anchor drag, deadman and
-  waypoint approach, merged with server-side SignalK notifications.
-- **Night modes** (soft, amber, red).
+- **Charts**: raster charts from your SignalK server, OpenStreetMap (raster
+  or vector base map), OpenSeaMap seamarks and rain radar.
+- **AIS and collision alarms** based on CPA/TCPA with COLREGS crossing
+  classification ([how it works](https://msallin.github.io/ona-plotter/collision-detection.html)).
+- **Anchor watch** with drag and tide-aware grounding alarms.
+- **MOB** in one tap, and an alarm when an AIS SART, MOB or EPIRB beacon
+  appears.
+- **Routes, waypoints, notes and regions** as standard SignalK resources,
+  with GPX import and export.
+- **Weather** forecasts at any position and along the active route.
+- **Radar overlay** and radar targets from Mayara.
+- **Instruments**, **alarms** and **night modes**.
+
+The [documentation](https://msallin.github.io/ona-plotter/#features) has
+the full list.
 
 ## Install
 
@@ -32,17 +35,22 @@ npm install signalk-onaplotter
 Restart the server and open `http://<your-server>:3000/signalk-onaplotter/`.
 It also appears under *Webapps* in the admin UI.
 
-## Works better with
+## Optional plugins
 
-Each of these lights up extra UI when installed; OnaPlotter works without
-them.
+OnaPlotter works without these; each one adds features when installed. The
+[documentation](https://msallin.github.io/ona-plotter/#works-better-with) lists
+alternatives and requirements.
 
-- [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+: anchor watch
-- [signalk-tides](https://github.com/openwatersio/signalk-tides): tide card and anchor-tide alarm (or [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) where a national service gives measured levels)
-- [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin): buddy boats
-- [signalk-parquet](https://github.com/motamman/signalk-parquet): History and Stats pages, server-side track, Wind Rose history
-- [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [signalk plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin): radar overlay with HUD controls (needs signalk-server Radar API 3.4.0+ and a true heading), radar targets
-- [signalk-flags](https://github.com/panaaj/signalk-flags): country flags in AIS popups
+| Plugin | Adds |
+|---|---|
+| [Collision Alerts](https://www.npmjs.com/package/@signalk/collision-alerts) | Collision alarms shared by every plotter aboard |
+| [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch |
+| [signalk-tides](https://github.com/openwatersio/signalk-tides) | Tides and the grounding alarm at anchor |
+| [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) | Weather forecasts |
+| [signalk-parquet](https://github.com/motamman/signalk-parquet) | Track history and passage stats |
+| [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [Signal K plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay and radar targets |
+| [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
+| [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flags on AIS targets |
 
 ## Links
 

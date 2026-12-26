@@ -1,7 +1,5 @@
-# Top-of-repo rules. Keeps formatting consistent across the editors
-# contributors actually use (VS, VS Code, Rider, Vim). Not a linter --
-# this file just pins the obvious stuff so a PR diff isn't dominated
-# by whitespace.
+# Formatting every editor picks up, so a diff isn't dominated by
+# whitespace. Not a linter.
 
 root = true
 
@@ -17,13 +15,8 @@ indent_size = 4
 [*.md]
 trim_trailing_whitespace = false
 
-# JS / CSS / JSON / YAML conventions differ from C#.
-[*.{js,mjs,json,yaml,yml,css,html}]
-indent_size = 4
-
-# Two-space indent on HTML-ish + JSON would be nicer but the repo is
-# already on 4 everywhere; staying consistent is worth more than
-# fighting existing files. Revisit if we start a new build config.
+[*.{json,yml,yaml}]
+indent_size = 2
 
 # An unused using fails the build of the app (OnaPlotter.csproj).
 [OnaPlotter/**.cs]

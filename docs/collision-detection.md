@@ -6,8 +6,8 @@ proximity beeper. Every AIS (and radar ARPA) target is in one of three bands:
 - **None** — nothing to show.
 - **Warning** — amber chip and CPA lines, and a banner row that is silent
   unless you turn its sound on. "Watch this one."
-- **Alarm** — audible klaxon, red blinking chip, always-on label.
-  "Act now."
+- **Alarm** — a beep every second, red chip and CPA lines, and pulse
+  rings on the target. "Act now."
 
 Both bands are time-limited: a boat raises a band only when it gets close
 within that band's time. Which boats count as close depends on which side
@@ -20,18 +20,17 @@ stopped and moored traffic and while you are at anchor.
 ## What you see on the map
 
 ```
-                      target (red, in alarm tier)
-                          ▼
-                          ▲  ← 60 s fading trail
-       ┌─────────── "0.34 nm · T-8m"  ← midpoint label
-       │                  ▲
-       │                  │  dashed red from target to its CPA point
-       ▼                  ▼
-   own-CPA ●          target-CPA ●
-       ▲
-       │  dashed red from own boat to its CPA point
-       │
-       ●  ← own boat (magenta arrow)
+                             ┊  ← dashed trail: the last 5 minutes
+                             ▼  ← target (red in the alarm band, pulse rings)
+                             ┊
+                             ┊  dashed: target to its CPA point
+                             ┊
+       ×──────  FREYA  ──────×  ← CPA points, own (left) and target
+       ┊     0.34nm  T -8′        ← chip on the closest-approach line
+       ┊
+       ┊  dashed: own boat to its CPA point
+       ┊
+       ▲  ← own boat (magenta arrow)
 ```
 
 **Own boat** — magenta arrow pointing along heading. A dashed pink vector ahead
@@ -39,11 +38,15 @@ shows a configurable look-ahead at current SOG/COG. Optional helm-configured
 distance rings (Settings → Display → Distance rings) act as measurement
 scaffolding; they have no alarm semantics.
 
-**AIS vessels** — triangles coloured by ship type. A 60-second fading trail
-shows recent positions. Vessels in the alarm band turn red and blink with an
-always-visible label; vessels in the warning band get amber lines and a
-label on hover or tap. A snoozed boat never shows red: its alarm is capped
-at amber, and its popup says *Snoozed until hh:mm* with **Unsnooze**.
+**AIS vessels** — chevrons coloured by ship type, with a glyph for the
+type. A dashed grey trail, as strong at its end as at the boat, shows
+where each boat was over the last 5 minutes. Vessels in the alarm band
+turn red, pulse rings spread from the marker (they hold still under the
+system's reduced motion) and the CPA chip always shows; vessels in the
+warning band get amber lines, and their chip shows while you hover or
+after you tap the lines or crosses, until you tap elsewhere. A snoozed
+boat never shows red: its alarm is capped at amber, and its popup says
+*Snoozed until hh:mm* with **Unsnooze**.
 While OnaPlotter's own CPA alarm raises nothing (Harbor mode, the CPA
 switch off, own position lost for 30 s) its own judgement paints nothing
 on the chip or in the vessel list either (a server plugin's alarm still
@@ -55,8 +58,12 @@ does).
    timestamp (*own CPA point*).
 2. A dashed line from the **target** to where it will be at the same
    timestamp (*target CPA point*).
-3. A midpoint label showing the CPA distance in nautical miles and TCPA as
-   minutes.
+3. A solid line between the two CPA points, each marked with a cross: the
+   closest approach itself.
+4. A chip on the middle of that line with the boat's name and, below it,
+   the CPA distance in nautical miles and the minutes to it
+   (`0.34nm  T -8′`); just the name while a figure is missing. On a short
+   line the chip sits above it.
 
 Red for the alarm band, amber for the warning band.
 
@@ -67,8 +74,8 @@ alarm is red, one with a plugin warning at least amber, and a boat the
 plugin is judging never turns red from OnaPlotter's own thresholds alone,
 because OnaPlotter raises no alarm for it. Every other boat is coloured by
 OnaPlotter's own judgement, as its own alarm is: the chip, the vessel list
-(Layers panel) and the banner all read one evaluator
-(`CpaThreatEvaluator`), so they can't disagree.
+(Layers panel) and the banner all read one judgement, so they can't
+disagree.
 
 ## The alarm
 
@@ -240,7 +247,7 @@ after an acknowledge, the local rule judges the boat again.
   is behind (the alarm holds up to 30 s past it) it reads
   `BOAT: CPA 0.01nm passing`.
 
-Audio cadence is set by `Services/Alarms/AlarmAudioPolicy.cs`: a beep every
+Audio: a beep every
 1 s for `danger` (CPA alarms from either source, SHALLOW) and every 3 s for
 `warn` (WIND SHIFT, the plugin's CPA warnings, OnaPlotter's own CPA warning
 when its sound is on). A single repeating tone so it's obvious to a
@@ -275,10 +282,8 @@ both sources; the "All client alarms" master switch leaves the plugin's
 server alarms on. When the plugin's status heartbeat reports it, the line
 under the plugin switch ends with the plugin's sailing area.
 
-All persisted to `localStorage` via `IAppSettings`
-(`cpaSailingArea.v1`, `cpaAlarmNm.v1`, `tcpaAlarmMin.v1`, `cpaWarnNm.v1`,
-`tcpaWarnMin.v1`, `cpaWarnAudible.v1`); they take effect live. Without
-a stored sailing area the limits are *Along the coast*.
+The settings are kept on the device and take effect live. Without a
+stored sailing area the limits are *Along the coast*.
 
 ## How a boat is judged
 
@@ -324,31 +329,28 @@ When a target moves to other limits (overtaking begins, both slow under
 3 kn) a band already raised holds until it would be released on the old
 limits too, so a set switch never drops an alarm in one report.
 
-The band each boat holds lives in `CpaThreatEvaluator`, a singleton shared
-by the alarm rule (1 Hz), the chart chip (each AIS push) and the vessel
-list. State not refreshed for 30 s (Harbor mode, the rule switched off)
+A band not judged for 30 s (Harbor mode, the CPA alarm switched off)
 starts fresh.
 
 ### Harbour limits by themselves
 
-`CpaLimitSelector` picks the limits per target:
+OnaPlotter picks the limits per target:
 
 - **Harbour limits** when own ship is stopped (below 0.5 kn) or at anchor,
   when both boats have been under 3 kn for 30 s (released only above
-  3 kn + 0.25 m/s), or when the target is stopped or moored
-  (`MooredVesselTracker`: a moored / anchored navigation state, or under
-  1 kn for 60 s).
+  3 kn + 0.25 m/s), or when the target is stopped or moored (a moored /
+  anchored navigation state, or under 1 kn for 60 s).
 - **Your limits capped to harbour distances** while own ship overtakes a
   slower boat (own speed along its course faster than it, and more than
   22.5° abaft its beam, within 1 nm).
+- **Your limits** otherwise, and always for a target not under command,
+  restricted in its ability to manoeuvre or aground, and for a target
+  making 6 kn or more toward a stopped own ship.
 
 On harbour and capped limits only the alarm is harbour-tight (15 m
 passing); the warning keeps your sailing area's passing distance (50 m
 along the coast, 100 m offshore), so overtaking a 3 kn boat 40 m off
 warns silently and never sounds.
-- **Your limits** otherwise, and always for a target not under command,
-  restricted in its ability to manoeuvre or aground, and for a target
-  making 6 kn or more toward a stopped own ship.
 
 A moored hull is never exempt: motoring at 1.5 kn toward a berthed boat
 30 m dead ahead alarms; one 20 m beside the track (outside the 15 m
@@ -378,54 +380,11 @@ mostly dead reckoned. Raising (never holding) is careful about that:
   its last *reported* position is inside the limits too, or that report is
   40 s old; until then it shows as a warning.
 
-## How the math works (`OnaPlotter/Utilities/Cpa.cs`)
-
-For short-range crossings — which is every scenario we care about — a local
-equirectangular projection is accurate to a fraction of a percent. Polar
-regions are the exception (see the *Limitations* section below).
-
-Given two vessels with positions in degrees and (COG, SOG) in (radians from
-north, m/s), `Cpa.ComputePassage`:
-
-1. Projects both positions to metres around their midpoint
-   (`metresPerDegLon = 111_320 · cos(midLat)`); the target's position
-   relative to own ship is `r`.
-2. Builds velocities `v = (sin(COG) · SOG, cos(COG) · SOG)`; a boat below
-   0.5 kn (0.26 m/s) counts as stopped (zero velocity). The relative
-   velocity is `v = vₜ − vₒ`.
-3. Minimises `|r + v·t|²`: `t* = −(r · v) / (v · v)`; TCPA is `t*`
-   (negative once passed), CPA is `|r + v·t*|`.
-4. Bow crossing, with `u` own course: `across = v.x·u.y − v.y·u.x`,
-   `time = −(r.x·u.y − r.y·u.x) / across`, `distance = (r + v·time) · u`;
-   none while own ship is stopped or the target moves parallel to our
-   course.
-
-Nothing closes (both stopped, or same course and speed): no passage at
-all, so two boats abreast or at anchor never alarm on their steady
-distance. The zones (`CpaZones`) and the limit choice (`CpaLimitSelector`)
-are pure and fuzz-tested.
-
-## Performance
-
-The alarm pipeline is debounced to 1 Hz even if SignalK deltas arrive at 3+
-Hz. Per target per tick: an early-out if position / COG / SOG is null, the
-moored check (O(1) dictionary lookup), one `ComputePassage` (constant
-work) and the zone judgement; a second projection only on a raise from an
-old fix or a slow target. The evaluator answers a second consumer at the
-same instant from its cache. COLREGS runs only for boats in a band.
-
-## What the chart draws
-
-The chart layer (`Engine/Layers/Ais/AisLayer.cs`) judges nothing: it draws
-what `AisLayerController` pushes (`AisVesselPayload`): the `CpaThreat`
-band (`Cpa.Threat`), the `CpaOverlay` mode, the CPA points,
-and `SnoozedUntil` for the popup. The marker's pulse, the CPA lines and
-crosses and the chip take their colour from the band.
-
 ## Limitations
 
-- **Polar regions** — equirectangular projection assumes `cos(latitude)` is
-  well away from zero. Above ~75° latitude the east-west distance scaling
+- **Polar regions** — the closest approach is computed on a flat
+  (equirectangular) projection around the two boats, which assumes
+  `cos(latitude)` is well away from zero. Above ~75° latitude the east-west distance scaling
   starts to drift; CPA distances become unreliable though the "converging
   yes/no" answer stays correct. If you're sailing the NW Passage, file an
   issue.
@@ -434,17 +393,22 @@ crosses and the chip take their colour from the band.
   This is the same assumption every AIS/ARPA system makes, including
   commercial ECDIS.
 - **Radar ARPA via Mayara.** When [Mayara](https://github.com/MarineYachtRadar/mayara-server)
-  is feeding `radars.<radarId>.targets.<targetId>.*`, those targets are
-  routed into `AisStore` under a synthesised `radar.<rid>.<tid>` context
-  and run through the same CPA / snooze / banner pipeline as AIS vessels
-  - they render as outline triangles to keep them visually distinct on
-  the chart but participate in the same alarm logic.
+  publishes radar targets (`radars.<radarId>.targets.<targetId>.*`), they
+  run through the same CPA, snooze and banner rules as AIS vessels and
+  show as outline triangles. A Collision Alerts alarm on a radar target
+  is matched to OnaPlotter's own target, so one snooze or dismiss covers
+  both. A radar echo that Target Fusion links to an AIS boat is alarmed
+  under the boat by the plugin and may still alarm locally as a radar
+  target.
 - **Bow crossing from the GPS antenna** — the crossing distance is
   measured from the antenna, not the bow; inside the passing distance this
   doesn't matter, and the ahead/astern call near the bow is held by the
   hysteresis.
 
-## Where things live
+## For developers
+
+The rules on this page live in the doc comments of these types; the
+table is where to start.
 
 | Concern                        | File                                                      |
 |--------------------------------|-----------------------------------------------------------|
@@ -465,7 +429,9 @@ crosses and the chip take their colour from the band.
 | Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
 | Quiet chip on the map          | `OnaPlotter/Components/Map/CollisionAlertsQuietChip.razor` |
 | Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
-| Chip rendering + CPA lines     | `OnaPlotter/Engine/Layers/Ais/AisLayer.cs`              |
+| Chip rendering + CPA lines     | `OnaPlotter/Engine/Layers/Ais/AisLayer.cs` (draws what `AisLayerController` pushes; judges nothing) |
+| Trail                          | `OnaPlotter/Services/Map/AisTrailBuffer.cs`               |
+| Chip text                      | `OnaPlotter/Engine/Map/Ais/AisLabelCandidates.cs` (`ChipText`) |
 | Distance rings (helm scaffold) | `OnaPlotter/Engine/Layers/OwnShip/DistanceRings.cs`       |
 | Settings UI                    | `OnaPlotter/Components/Settings/CpaAlarmCard.razor`       |
 | Tests                          | `OnaPlotter.Tests/CpaScenarioTests.cs` (encounters end to end), `CpaPassageTests.cs`, `CpaZonesTests.cs`, `CpaZonesFuzzTests.cs`, `CpaLimitSelectorTests.cs`, `CpaThreatEvaluatorTests.cs`, `CpaSettingsTests.cs`, `MooredVesselTrackerTests.cs`, `CollisionAlertsPipelineTests.cs`, `DerivedDataCpaTests.cs` |
