@@ -34,7 +34,7 @@
 import { test, expect } from './fixtures.js';
 import {
     atEachViewport, blockBaseTiles, controllableStream, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather, stubEmptyServer,
-    waitForMapReady,
+    waitForMapReady, weatherForecast,
 } from './helpers.js';
 
 // The app's service worker controls the page from its second load on, and
@@ -91,6 +91,11 @@ const SCENES = [
 ];
 const [PHONE_320, PHONE_384] = SCENES[0].cases;
 
+// The page's clock starts at noon, so the mock's time to go to the next
+// waypoint ends the same day: an arrival after midnight lets the route card's
+// metrics take a second row.
+const NOON = new Date(2026, 5, 15, 12);
+
 const isCompact = c => c.width < 720 || c.height <= 440;
 const isNarrow = c => c.width < 720;
 const themeOf = c => c.theme ?? 'dark';
@@ -117,8 +122,8 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
     // precedence.
     await page.route(/\/signalk\//, route => route.abort());
     const { nextDelta } = await mockActiveRoute(page, { extraValues, omitPaths });
-    await page.clock.install();
-    await mockWeather(page);
+    await page.clock.install({ time: NOON });
+    await mockWeather(page, { forecast: weatherForecast(36, NOON) });
     await page.route(/\/signalk\/v1\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
         status: 200,
         contentType: 'application/json',

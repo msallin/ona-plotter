@@ -186,10 +186,10 @@ export async function tapUntilOpen(page, kind, pick, { zoom = null, timeout = 30
     }, { timeout, message: `the ${kind} popup opened by a tap on its feature` }).toBe(true);
 }
 
-/** Hourly point-forecast records from the current hour on, shaped like
+/** Hourly point-forecast records from the hour of `from` on, shaped like
  * those of the open-meteo provider plugin (SI units, water.* included). */
-export function weatherForecast(hours = 36) {
-    const start = new Date();
+export function weatherForecast(hours = 36, from = new Date()) {
+    const start = new Date(from);
     start.setUTCMinutes(0, 0, 0);
     return Array.from({ length: hours }, (_, h) => ({
         date: new Date(start.getTime() + h * 3600_000).toISOString(),
