@@ -47,8 +47,8 @@ public interface IUnitPreferences
 /// server has told and when it has none.
 /// <para>The server is asked on every connect (a login reconnects), when the
 /// login seen in another tab changes, and every <see cref="RereadInterval"/>. A
-/// question without an answer changes nothing: a weak link must not turn feet
-/// into metres. It is asked again after <see cref="RetryInterval"/>. Another
+/// question without an answer, or answered as if there were no preferences after
+/// all, changes nothing: a weak link must not turn feet into metres. It is asked again after <see cref="RetryInterval"/>. Another
 /// server's preference ends with the change of server.</para>
 /// </summary>
 public sealed class UnitPreferences : IUnitPreferences, IHostedService, IDisposable
@@ -143,7 +143,9 @@ public sealed class UnitPreferences : IUnitPreferences, IHostedService, IDisposa
 
     private void Take(ApiResult<ServerUnits> answer)
     {
-        if (!answer.Success)
+        // A server that had preferences does not lose them: a proxy, or a server
+        // that is starting, answered for it.
+        if (!answer.Success || answer.Value is null && Server is not null)
         {
             Set(Server, ServerUnitsState.Failed);
             return;
