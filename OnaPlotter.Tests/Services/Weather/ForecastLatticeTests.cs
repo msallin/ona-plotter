@@ -43,6 +43,22 @@ public class ForecastLatticeTests
         await Assert.That(points.Zip(points.Skip(1)).All(p => p.First.Distance <= p.Second.Distance)).IsTrue();
     }
 
+    // Every longitude from 0 round to 0, in no view twice.
+    [Test]
+    public async Task The_World_From_Its_Middle_Has_Each_Point_Once()
+    {
+        var points = Points(new GeoBounds(-85, 0, 85, 360));
+
+        await Assert.That(points.Select(p => (p.Lat, p.Lon)).Distinct().Count()).IsEqualTo(points.Count);
+    }
+
+    // Spans that divide into a step less than whole in floating point, while
+    // both ends lie on it.
+    [Test]
+    public async Task A_View_That_Ends_On_The_Lattice_Has_Not_Too_Many_Points() =>
+        await Assert.That(Points(new GeoBounds(-45.0, -34.0, -42.800000000000004, -33.800000000000004)).Count)
+            .IsBetween(8, ForecastLattice.MaxPoints);
+
     [Test]
     public async Task A_Pan_Moves_No_Point()
     {

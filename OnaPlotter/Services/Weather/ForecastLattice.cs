@@ -43,6 +43,8 @@ public static class ForecastLattice
     // Up to here a step divides the 360 degrees, so the lattice goes on
     // evenly over the antimeridian.
     private const int EvenRung = 4;
+    // In steps: far above the rounding errors of degrees at the finest one.
+    private const double RoundingSlack = 1e-6;
 
     /// <summary>
     /// Fills <paramref name="into"/> with the points of
@@ -73,8 +75,9 @@ public static class ForecastLattice
             for (long x = First(from, lonStep); x * lonStep <= to; x++)
             {
                 double lon = x * lonStep;
-                // The antimeridian itself is a column of the east side.
-                if (lon >= 180) break;
+                // The antimeridian itself is a column of the east side, and
+                // the west edge of a view round the world one of its start.
+                if (lon >= 180 || lon + unwrap >= west + 360) break;
                 double dx = (lon + unwrap - midLon) * squash;
                 for (long y = First(south, latStep); y * latStep <= north; y++)
                 {
@@ -108,7 +111,8 @@ public static class ForecastLattice
     private static long First(double from, double step) => (long)Math.Ceiling(from / step);
 
     // The most points a span can have wherever it lies: the step must not
-    // change with a pan. One more where the lattice starts again.
+    // change with a pan. One more where the lattice starts again. A span a
+    // rounding error short of a whole step holds its end too.
     private static double Count(double span, int rung, bool seam) =>
-        Math.Floor(span / Step(rung)) + (seam && rung > EvenRung ? 2 : 1);
+        Math.Floor(span / Step(rung) + RoundingSlack) + (seam && rung > EvenRung ? 2 : 1);
 }
