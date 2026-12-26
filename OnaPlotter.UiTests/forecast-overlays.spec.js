@@ -169,7 +169,7 @@ test('without the currents plugin the switch and the bar say so', async ({ page 
 test.describe('while a route is edited', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-    test('the time stays clear of the edit tools, and the slider where there is room', async ({ page }) => {
+    test('the time stays clear of the edit tools and a safety chip, and the slider where there is room', async ({ page }) => {
         const route = { name: 'Harbour run', feature: { type: 'Feature', properties: {},
             geometry: { type: 'LineString', coordinates: [[-7.7, 43.2], [-7.6, 43.25], [-7.5, 43.2]] } } };
         await openChart(page, async () => {
@@ -178,23 +178,41 @@ test.describe('while a route is edited', () => {
         });
         await switchWind(page, true);
         await slider(page).fill('6');
+        await page.locator('.map-controls .ctrl-btn', { hasText: 'More' }).click();
+        await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
+        await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible();
         await (await openLayersAt(page, 'Routes', route.name)).locator('button[title^="Edit r"]').click();
         await expect(editBar(page)).toBeVisible();
 
-        for (const [width, height, room] of [[390, 844, false], [844, 390, false], [1180, 820, true]]) {
-            await resizeTo(page, { width, height });
-            await expect(time(page)).toBeVisible();
-            await expect(time(page)).toHaveText(/ h$/);
-            await expect(slider(page)).toBeVisible({ visible: room });
-            const box = await bar(page).boundingBox();
-            for (const other of ['.route-edit-bar', '.map-controls', '.route-edit-list']) {
-                for (const o of await page.locator(other).filter({ visible: true }).all()) {
-                    const b = await o.boundingBox();
-                    expect(box.x + box.width <= b.x + 1 || b.x + b.width <= box.x + 1
-                        || box.y + box.height <= b.y + 1 || b.y + b.height <= box.y + 1,
-                        `the time is clear of ${other} at ${width}x${height}`).toBe(true);
-                }
+        const list = page.locator('.route-edit-list');
+        const header = list.locator('.route-edit-list-header');
+        const sizes = [[390, 844, false], [844, 390, false], [667, 375, false], [568, 320, false], [1180, 820, true]];
+        // The list as the chip it starts as on a phone, then opened by the helm.
+        for (const open of [false, true]) {
+            if (open) await header.click();
+            await expect(header).toHaveAttribute('aria-expanded', String(open));
+            for (const [width, height, room] of sizes) {
+                await resizeTo(page, { width, height });
+                await expect(time(page)).toBeInViewport({ ratio: 1 });
+                await expect(time(page)).toHaveText(/ h$/);
+                await expect(slider(page)).toBeVisible({ visible: room });
+                await expect.poll(() => covering(page),
+                    { message: `over the time, list ${open ? 'open' : 'closed'}, ${width}x${height}` }).toEqual([]);
             }
         }
     });
 });
+
+/** What overlaps the time bar. */
+function covering(page) {
+    return page.evaluate(() => {
+        const bar = document.querySelector('.forecast-bar').getBoundingClientRect();
+        const others = '.route-edit-bar, .map-controls, .route-edit-list, .chart-quick-bar > .harbor-chip, '
+            + '.hud-safety-strip';
+        return [...document.querySelectorAll(others)].filter(el => {
+            const b = el.getBoundingClientRect();
+            return b.width > 0 && b.height > 0 && bar.left < b.right - 1 && b.left < bar.right - 1
+                && bar.top < b.bottom - 1 && b.top < bar.bottom - 1;
+        }).map(el => el.classList[0]);
+    });
+}
