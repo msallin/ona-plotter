@@ -6,10 +6,11 @@ namespace OnaPlotter.Tests;
 /// <summary>Builds an <see cref="AlarmManager"/> with the fakes every
 /// test needs (in-memory storage, <see cref="FakeSettings"/>) so a
 /// fixture only names what it cares about. The manager itself requires
-/// all four dependencies.</summary>
+/// all five dependencies.</summary>
 internal static class AlarmManagerFactory
 {
     public static AlarmManager Create(IEnumerable<IAlarmRule> rules, TimeProvider time,
-        FakeSettings? settings = null, IKeyValueStore? kv = null)
-        => new(rules, kv ?? new InMemoryKv(), settings ?? new FakeSettings(), time, NullLogger<AlarmManager>.Instance);
+        FakeSettings? settings = null, IKeyValueStore? kv = null, IUnitPreferences? units = null)
+        => new(rules, kv ?? new InMemoryKv(), settings ?? new FakeSettings(),
+            units ?? new FakeUnitPreferences(), time, NullLogger<AlarmManager>.Instance);
 }

@@ -21,6 +21,8 @@
 @code {
     [Parameter, EditorRequired] public AlarmRuleId Rule { get; set; }
 
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private AlarmReadinessLine? _line;
     private RenderThrottle? _throttle;
 
@@ -57,7 +59,7 @@
     {
         var now = Time.GetUtcNow().UtcDateTime;
         bool waitingToRearm = Alarms.IsWaitingToRearm(Rule);
-        var line = AlarmReadiness.For(Rule, AppSettings, Client.Data, Weather, now, waitingToRearm);
+        var line = AlarmReadiness.For(Rule, AppSettings, Client.Data, Weather, now, Units, waitingToRearm);
         bool changed = line != _line;
         _line = line;
         return changed;

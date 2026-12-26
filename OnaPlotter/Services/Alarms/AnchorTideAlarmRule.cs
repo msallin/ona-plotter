@@ -184,13 +184,14 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         // The named low is the first at this severity; when a later one
         // is worse, say how much worse so the figure isn't read as the
         // size of the problem.
+        var unit = ctx.Units.Depth;
         string worse = worst is { } wl && wl.TimeUtc != lw.TimeUtc
             ? worstClearance <= 0
-                ? $"; {-worstClearance:F1}m short at LW {Clock(wl.TimeUtc, ctx.Now)}"
-                : $"; {worstClearance:F1}m at LW {Clock(wl.TimeUtc, ctx.Now)}"
+                ? $"; {unit.Text(-worstClearance)}{unit.Symbol} short at LW {Clock(wl.TimeUtc, ctx.Now)}"
+                : $"; {unit.Text(worstClearance)}{unit.Symbol} at LW {Clock(wl.TimeUtc, ctx.Now)}"
             : "";
         string far = TidePrediction.IsStationFar(d.TideStationDistance)
-            ? $" - tide station {TidePrediction.FormatDistance(d.TideStationDistance, UnitSystem.NauticalMetric)} away, prediction less reliable"
+            ? $" - tide station {TidePrediction.FormatDistance(d.TideStationDistance, ctx.Units)} away, prediction less reliable"
             : "";
 
         double minutesToLw = hoursToLw * 60;
@@ -202,7 +203,7 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             return new AlarmInfo(
                 RuleId: Id,
                 Title: Title,
-                Message: $"Keel touches bottom at LW {at} in {when} ({shortfall:F1}m short{worse}){far}",
+                Message: $"Keel touches bottom at LW {at} in {when} ({unit.Text(shortfall)}{unit.Symbol} short{worse}){far}",
                 Severity: AlarmSeverity.Danger,
                 TimeToEventMinutes: minutesToLw);
         }
@@ -210,7 +211,7 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,
-            Message: $"Low clearance at LW {at} in {when}: {criticalClearance:F1}m under keel{worse}{far}",
+            Message: $"Low clearance at LW {at} in {when}: {unit.Text(criticalClearance)}{unit.Symbol} under keel{worse}{far}",
             Severity: AlarmSeverity.Warn,
             TimeToEventMinutes: minutesToLw);
     }

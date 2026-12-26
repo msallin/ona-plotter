@@ -31,21 +31,21 @@ public sealed class AisSartAlarmRule : IAlarmRule
         // SARTs are broadcasting we should show the nearer).
         AisVessel? nearest = null;
         var nearestCategory = BeaconKind.None;
-        double nearestNm = double.MaxValue;
+        double nearestMeters = double.MaxValue;
 
         foreach (var v in ctx.Vessels)
         {
             var category = AisSart.CategoryFromAny(v.Mmsi, v.Context);
             if (category == BeaconKind.None) continue;
 
-            double distNm = DistanceNm(ctx.Data, v);
+            double meters = DistanceMeters(ctx.Data, v);
             // `nearest is null` covers the case where we don't have
-            // own-boat position yet: distNm is MaxValue for every
+            // own-boat position yet: meters is MaxValue for every
             // vessel, so the plain `<` check would never update the
             // pick. First beacon wins then; whichever shows next.
-            if (nearest is null || distNm < nearestNm)
+            if (nearest is null || meters < nearestMeters)
             {
-                nearestNm = distNm;
+                nearestMeters = meters;
                 nearest = v;
                 nearestCategory = category;
             }
@@ -54,8 +54,8 @@ public sealed class AisSartAlarmRule : IAlarmRule
         if (nearest is null) return null;
 
         string name = nearest.Name ?? nearest.Mmsi ?? "beacon";
-        string distStr = double.IsFinite(nearestNm) && nearestNm < double.MaxValue
-            ? $" {nearestNm:F2}nm"
+        string distStr = double.IsFinite(nearestMeters) && nearestMeters < double.MaxValue
+            ? $" {ctx.Units.Distance.Text(nearestMeters, 2)}{ctx.Units.Distance.Symbol}"
             : nearest.Latitude is null || nearest.Longitude is null ? ", no position yet" : "";
 
         return new AlarmInfo(
@@ -70,12 +70,12 @@ public sealed class AisSartAlarmRule : IAlarmRule
     }
 
     /// <summary>Great-circle distance, short way round the dateline: a
-    /// beacon on a Pacific passage must not read as ~21580 nm. Returns
+    /// beacon on a Pacific passage must not read as half the globe away. Returns
     /// <c>double.MaxValue</c> when either side lacks a position so the
     /// caller can still pick a target.</summary>
-    private static double DistanceNm(NavigationData own, AisVessel v)
+    private static double DistanceMeters(NavigationData own, AisVessel v)
         => own.Latitude is double ownLat && own.Longitude is double ownLon
             && v.Latitude is double vLat && v.Longitude is double vLon
-            ? GeoMath.HaversineMeters(ownLat, ownLon, vLat, vLon) / Format.MetersPerNm
+            ? GeoMath.HaversineMeters(ownLat, ownLon, vLat, vLon)
             : double.MaxValue;
 }
