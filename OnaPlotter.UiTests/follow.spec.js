@@ -61,6 +61,30 @@ async function boatAtRest(page) {
     return last;
 }
 
+/** How much open chart, in px, the boat has straight above and below it: to
+ * the first card or the chart's edge. */
+async function openChart(page) {
+    const { x, y } = await boatOnChart(page);
+    return page.evaluate(([bx, by]) => {
+        const open = step => {
+            let at = by;
+            while (document.elementFromPoint(bx, at + step)?.matches?.('[data-ona-map] canvas')) at += step;
+            return Math.abs(at - by);
+        };
+        return { above: open(-2), below: open(2) };
+    }, [x, y]);
+}
+
+/** Lets `seconds` pass for the page in steps in which its readings stay live:
+ * the stream sends in real time, and a reading missing for longer raises an
+ * alarm, whose banner moves the boat. */
+async function pass(page, seconds) {
+    for (let left = seconds; left > 0; left -= 2) {
+        await page.clock.fastForward(Math.min(left, 2) * 1000);
+        await page.waitForTimeout(600);
+    }
+}
+
 /** Whether the boat, icon and all, lies on open chart. */
 async function inSight(page) {
     const { x, y } = await boatOnChart(page);
@@ -77,11 +101,16 @@ for (const [name, width, height] of [
     test(`the boat has more chart ahead and no card over it on a ${name}`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         await followBoat(page, { orientation: 'course' });
-        await expect.poll(() => inSight(page), { timeout: 15_000 }).toBe(true);
+        const looksAhead = async () => {
+            if (!await inSight(page)) return false;
+            const { above, below } = await openChart(page);
+            return above > below + 20;
+        };
+        await expect.poll(looksAhead, { timeout: 15_000 }).toBe(true);
 
         // Turned, the chart has another free part.
         await page.setViewportSize({ width: height, height: width });
-        await expect.poll(() => inSight(page)).toBe(true);
+        await expect.poll(looksAhead).toBe(true);
     });
 }
 
@@ -93,6 +122,8 @@ test('north up, the boat sits against its course', async ({ page }) => {
 
 test('after a pan the chart comes back to the boat, later when the helm goes on', async ({ page }) => {
     await followBoat(page, { resume: RESUME_S, clock: true });
+    // The cards have their size, and the boat the room they leave.
+    await pass(page, 12);
     const before = await boatAtRest(page);
 
     await mouseDrag(page, BOAT, { latitude: BOAT.latitude + 0.004, longitude: BOAT.longitude + 0.01 });
@@ -101,18 +132,36 @@ test('after a pan the chart comes back to the boat, later when the helm goes on'
     // An open menu holds it, and the wait starts anew after that.
     await page.mouse.click(before.x, before.y, { button: 'right' });
     await expect(page.locator('.map-context-menu')).toBeVisible();
-    await page.clock.fastForward(3 * RESUME_S * 1000);
+    await pass(page, 2 * RESUME_S);
     await page.keyboard.press('Escape');
     await expect(page.locator('.map-context-menu')).toBeHidden();
-    await page.clock.fastForward((RESUME_S - 4) * 1000);
+    await pass(page, RESUME_S - 6);
     await expect(button(page, 'Free')).toHaveClass(/ctrl-btn-waiting/);
 
-    await page.clock.fastForward(RESUME_S * 1000);
+    await pass(page, RESUME_S);
     await expect(button(page, 'Follow')).not.toHaveClass(/ctrl-btn-waiting/);
-    // Not to the pixel: the free part shrank for the alarm the time jump
-    // raised, and one that is still free stays (HudBoxes).
     const after = await boatAtRest(page);
-    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(40);
+    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2);
+});
+
+test('the boat comes out from under the Layers panel and goes back after it', async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await followBoat(page, { orientation: 'course' });
+    await expect.poll(() => inSight(page), { timeout: 15_000 }).toBe(true);
+
+    await button(page, 'Layers').click();
+    const panel = page.locator('.chart-panel');
+    await expect(panel).toBeVisible();
+    const box = await panel.boundingBox();
+    await expect.poll(async () => {
+        const { x, y } = await boatOnChart(page);
+        return x > box.x - 16 && x < box.x + box.width + 16 && y > box.y - 16 && y < box.y + box.height + 16;
+    }).toBe(false);
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    // Down again, where the panel was.
+    await expect.poll(async () => (await boatOnChart(page)).y - box.y).toBeGreaterThan(0);
 });
 
 test('unless the helm asked for it, a panned chart stays', async ({ page }) => {
