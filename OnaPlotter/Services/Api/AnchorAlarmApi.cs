@@ -22,7 +22,7 @@ public sealed class AnchorAlarmApi : IAnchorAlarmApi
             _baseUrl.Combine(SignalKUrls.AnchorAlarmDropAnchorPath),
             new { }, ct);
 
-    public Task<ApiResult> SetMaxRadiusAsync(int radiusMeters, CancellationToken ct = default) =>
+    public Task<ApiResult> SetMaxRadiusAsync(double radiusMeters, CancellationToken ct = default) =>
         // PUT body wrapper: {value: N} (same shape as
         // CourseApi.SetPointIndexAsync). Plugin treats this as
         // "set the alarm radius to N metres"; subsequent calls

@@ -211,7 +211,7 @@ public sealed class AnchorWatchFlow
         Panel = new()
         {
             Step = isFirstArm ? AnchorPanelStep.FirstArm : AnchorPanelStep.Adjust,
-            InitialRadiusMeters = Data.AnchorMaxRadius is double r and > 0 ? (int)Math.Round(r) : null,
+            InitialRadiusMeters = Data.AnchorMaxRadius is double r and > 0 ? r : null,
             IsAutoPicked = _wasSetOnAuto,
             CanClose = true,
             Pin = isFirstArm ? ServerPin : null,
@@ -306,7 +306,7 @@ public sealed class AnchorWatchFlow
 
     /// <summary>Shows a radius on the chart's ring without sending it, until the
     /// panel closes.</summary>
-    public void PreviewRadius(int meters)
+    public void PreviewRadius(double meters)
     {
         // A tap that lands while the panel closes would start a preview that no
         // panel ends.
@@ -351,7 +351,7 @@ public sealed class AnchorWatchFlow
     /// for.</summary>
     /// <param name="meters">The radius.</param>
     /// <param name="isAuto">Whether Auto was picked.</param>
-    public async Task SetRadiusAsync(int meters, bool isAuto)
+    public async Task SetRadiusAsync(double meters, bool isAuto)
     {
         if (IsBusy || Panel is not { } panel) return;
         if (IsRaiseUnsettled)

@@ -24,7 +24,7 @@ public sealed class AnchorPanel
 
     /// <summary>The radius the server had when the panel opened; null when
     /// there was none.</summary>
-    public int? InitialRadiusMeters { get; internal set; }
+    public double? InitialRadiusMeters { get; internal set; }
 
     /// <summary>Whether the panel starts on Auto.</summary>
     public bool IsAutoPicked { get; internal set; }

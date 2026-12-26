@@ -51,15 +51,16 @@ public class AnchorEditPanelTests
 
     private static IRenderedComponent<AnchorEditPanel> RenderSetRadius(
         Bunit.BunitContext ctx,
-        int initial = 30,
+        double initial = 30,
         bool busy = false,
-        Action<int>? onPreviewRadius = null,
-        Action<int>? onSetRadius = null,
+        Action<double>? onPreviewRadius = null,
+        Action<double>? onSetRadius = null,
         Action<AnchorEditPanel.AnchorSetCommit>? onSetCommit = null,
         Action? onCancel = null,
         string suggestion = "",
         int? autoPreview = null,
         string? autoBreakdown = null,
+        double autoMargin = 5,
         bool initialPickIsAuto = false,
         bool canMove = false,
         bool moveActive = false,
@@ -75,6 +76,7 @@ public class AnchorEditPanelTests
             .Add(x => x.SuggestionLabel, suggestion)
             .Add(x => x.AutoPreviewRadius, autoPreview)
             .Add(x => x.AutoBreakdown, autoBreakdown)
+            .Add(x => x.AutoMarginMeters, autoMargin)
             .Add(x => x.CanMove, canMove)
             .Add(x => x.MoveActive, moveActive)
             .Add(x => x.ChainLengthMeters, chainLengthMeters)
@@ -83,7 +85,7 @@ public class AnchorEditPanelTests
             .Add(x => x.OnChainLengthChanged, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<double>(p, v => onChainLengthChanged?.Invoke(v)))
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
-                .Create<int>(p, r => onPreviewRadius?.Invoke(r)))
+                .Create<double>(p, r => onPreviewRadius?.Invoke(r)))
             // Most existing tests only care about the radius value; surface
             // it as `onSetRadius` to keep their call sites unchanged. The
             // separate `onSetCommit` overload exposes the full payload
@@ -220,7 +222,7 @@ public class AnchorEditPanelTests
     [Arguments(30, null, "30")]
     [Arguments(65, null, "75")] // rounds up, which keeps the scope at 5:1 or more
     [Arguments(50, 47, "50")] // set by number: Auto's value does not matter
-    public async Task SetRadiusMode_InitialRadius_LandsOnAPresetChip(int initial, int? autoPreview, string chip)
+    public async Task SetRadiusMode_InitialRadius_LandsOnAPresetChip(double initial, int? autoPreview, string chip)
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderSetRadius(ctx, initial: initial, autoPreview: autoPreview);
@@ -236,7 +238,7 @@ public class AnchorEditPanelTests
     // Set through Auto at 47 m, adjusted later: not snapped to the 50 m chip,
     // which would read as a changed choice.
     [Arguments(47, 47, true)]
-    public async Task SetRadiusMode_AutoIsTheOnlyActiveChip(int initial, int? autoPreview, bool initialPickIsAuto)
+    public async Task SetRadiusMode_AutoIsTheOnlyActiveChip(double initial, int? autoPreview, bool initialPickIsAuto)
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderSetRadius(ctx, initial: initial,
@@ -263,8 +265,8 @@ public class AnchorEditPanelTests
         // Unseeded + null AutoPreviewRadius so no initial emit fires
         // and the chip click is the only preview event.)
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
-        var commits = new List<int>();
+        var preview = new List<double>();
+        var commits = new List<double>();
         var cut = RenderSetRadius(ctx,
             initial: AnchorEditPanel.UnseededInitialRadius,
             autoPreview: null,
@@ -275,7 +277,7 @@ public class AnchorEditPanelTests
             .First(b => b.TextContent.Contains("75") && !b.ClassList.Contains("anchor-edit-auto"))
             .Click();
 
-        await Assert.That(preview).IsEquivalentTo([75]);
+        await Assert.That(preview).IsEquivalentTo(new double[] { 75 });
         await Assert.That(commits).IsEmpty();
     }
 
@@ -289,7 +291,7 @@ public class AnchorEditPanelTests
         // (initial=Unseeded keeps Auto active from the start so
         // there's no initial-mount emit either.)
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
+        var preview = new List<double>();
         var cut = RenderSetRadius(ctx,
             initial: AnchorEditPanel.UnseededInitialRadius,
             autoPreview: null,
@@ -310,7 +312,7 @@ public class AnchorEditPanelTests
         // (initial=Unseeded with autoPreview=47 fires preview(47) on
         // mount; the click sequence then adds 75 and 47.)
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
+        var preview = new List<double>();
         var cut = RenderSetRadius(ctx,
             initial: AnchorEditPanel.UnseededInitialRadius,
             autoPreview: 47,
@@ -321,7 +323,7 @@ public class AnchorEditPanelTests
             .Click();
         cut.Find(".anchor-edit-auto").Click();
 
-        await Assert.That(preview).IsEquivalentTo([47, 75, 47]);
+        await Assert.That(preview).IsEquivalentTo(new double[] { 47, 75, 47 });
     }
 
     // ---- SetRadius mode: Set commits ----
@@ -334,7 +336,7 @@ public class AnchorEditPanelTests
         // any attempted commit. Pin: Set tap with nothing to commit
         // is a no-op rather than a PUT of zero / null.
         using var ctx = new Bunit.BunitContext();
-        var commits = new List<int>();
+        var commits = new List<double>();
         var cut = RenderSetRadius(ctx,
             initial: AnchorEditPanel.UnseededInitialRadius,
             autoPreview: null,
@@ -352,7 +354,7 @@ public class AnchorEditPanelTests
         // bUnit's .Click() ignores disabled; the in-handler Busy
         // guard is what actually stops the second PUT mid-flight.
         using var ctx = new Bunit.BunitContext();
-        var commits = new List<int>();
+        var commits = new List<double>();
         var cut = RenderSetRadius(ctx, initial: 50, busy: true,
             onSetRadius: r => commits.Add(r));
 
@@ -382,7 +384,7 @@ public class AnchorEditPanelTests
         // PUT would race the in-flight Set PUT and confuse the helm
         // about which value committed.
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
+        var preview = new List<double>();
         var cut = RenderSetRadius(ctx, initial: 30, busy: true,
             autoPreview: 47,
             onPreviewRadius: r => preview.Add(r));
@@ -406,24 +408,24 @@ public class AnchorEditPanelTests
         // ring follows. This is the "Auto means whatever Auto says
         // right now" contract.
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
+        var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
             .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
             .Add(x => x.InitialRadiusMeters, AnchorEditPanel.UnseededInitialRadius)
             .Add(x => x.AutoPreviewRadius, 30)
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
-                .Create<int>(this, r => preview.Add(r))));
+                .Create<double>(this, r => preview.Add(r))));
 
         // Initial render fires preview(30).
-        await Assert.That(preview).IsEquivalentTo([30]);
+        await Assert.That(preview).IsEquivalentTo(new double[] { 30 });
 
         // Boat drifts: parent passes new AutoPreviewRadius.
         cut.Render(p => p.Add(x => x.AutoPreviewRadius, 35));
-        await Assert.That(preview).IsEquivalentTo([30, 35]);
+        await Assert.That(preview).IsEquivalentTo(new double[] { 30, 35 });
 
         // Drifts again.
         cut.Render(p => p.Add(x => x.AutoPreviewRadius, 40));
-        await Assert.That(preview).IsEquivalentTo([30, 35, 40]);
+        await Assert.That(preview).IsEquivalentTo(new double[] { 30, 35, 40 });
     }
 
     [Test]
@@ -433,13 +435,13 @@ public class AnchorEditPanelTests
         // map ring should stay at 75 (the helm's pick), not jump
         // to the new Auto value. Numeric pick is a sticky decision.
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
+        var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
             .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
             .Add(x => x.InitialRadiusMeters, AnchorEditPanel.UnseededInitialRadius)
             .Add(x => x.AutoPreviewRadius, 30)
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
-                .Create<int>(this, r => preview.Add(r))));
+                .Create<double>(this, r => preview.Add(r))));
 
         // Helm picks 75.
         cut.FindAll(".anchor-edit-chips .map-btn")
@@ -464,21 +466,21 @@ public class AnchorEditPanelTests
         // could trigger our re-render → loop). Pin: AutoPreviewRadius
         // unchanged across re-render = no extra fire.
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
+        var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
             .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
             .Add(x => x.InitialRadiusMeters, AnchorEditPanel.UnseededInitialRadius)
             .Add(x => x.AutoPreviewRadius, 30)
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
-                .Create<int>(this, r => preview.Add(r))));
+                .Create<double>(this, r => preview.Add(r))));
 
-        await Assert.That(preview).IsEquivalentTo([30]);
+        await Assert.That(preview).IsEquivalentTo(new double[] { 30 });
 
         // Same value pushed again - e.g., parent re-rendered for
         // an unrelated reason.
         cut.Render(p => p.Add(x => x.SuggestionLabel, "5x 6m depth"));
 
-        await Assert.That(preview).IsEquivalentTo([30]);
+        await Assert.That(preview).IsEquivalentTo(new double[] { 30 });
     }
 
     // ---- SetRadius mode: chip face rendering ----
@@ -549,9 +551,7 @@ public class AnchorEditPanelTests
         var cut = RenderSetRadius(ctx, initial: 30, autoPreview: null, autoBreakdown: null);
 
         var title = cut.Find(".anchor-edit-auto").GetAttribute("title")!;
-        await Assert.That(title).Contains("swing");
-        await Assert.That(title).Contains("tide");
-        await Assert.That(title).Contains("margin");
+        await Assert.That(title).IsEqualTo("Auto = swing + tide drop + 5 m margin (waiting for anchor pin / GPS)");
     }
 
     [Test]
@@ -823,17 +823,48 @@ public class AnchorEditPanelTests
     }
 
     [Test]
-    public async Task InFeet_TheChipsReadFeet_AndMetresAreSent()
+    public async Task InFeet_TheChipsAreRoundInFeet_AndSentInMetresToTheLastDigit()
     {
         using var ctx = new Bunit.BunitContext();
         ctx.ShowIn(UnitSystem.NauticalImperialUs);
-        var sent = new List<int>();
+        var sent = new List<double>();
         var cut = RenderSetRadius(ctx, initial: 30, autoPreview: 45, chainLengthMeters: 45.72, onSetRadius: r => sent.Add(r));
         await Assert.That(cut.FindAll(".anchor-edit-chips button").Select(b => b.TextContent.Trim()))
-            .IsEquivalentTo(["Auto:\u00A0148ft", "66ft", "98ft", "164ft", "246ft", "328ft"]);
+            .IsEquivalentTo(["Auto:\u00A0148ft", "75ft", "100ft", "150ft", "250ft", "350ft"],
+                TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(cut.Find(".anchor-edit-chain-input").GetAttribute("value")).IsEqualTo("150");
 
-        cut.FindAll(".anchor-edit-chips button")[3].Click();
+        foreach (int chip in Enumerable.Range(1, 5))
+        {
+            cut.FindAll(".anchor-edit-chips button")[chip].Click();
+            cut.Find(".anchor-edit-set").Click();
+        }
+        await Assert.That(sent).IsEquivalentTo(new[] { 75, 100, 150, 250, 350 }.Select(ft => ft * 0.3048),
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(30.48, "100")] // as this chip set it
+    [Arguments(30.479999, "100")] // the server's rounding
+    [Arguments(50, "250")] // a chip in metres: the next one up
+    [Arguments(100, "350")]
+    public async Task InFeet_ARadiusLandsOnTheChipAtOrAboveIt(double initial, string chip)
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.ShowIn(UnitSystem.NauticalImperialUs);
+        var cut = RenderSetRadius(ctx, initial: initial);
+        await Assert.That(cut.FindAll(".anchor-edit-chips .map-btn.active").Single().TextContent.Trim()).IsEqualTo(chip + "ft");
+    }
+
+    [Test]
+    public async Task UnitsThatChangeWhileThePanelIsOpen_LeaveThePick()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
+        var sent = new List<double>();
+        var cut = RenderSetRadius(ctx, initial: 50, onSetRadius: r => sent.Add(r));
+        units.Set(UnitSystem.NauticalImperialUs);
+        await Assert.That(cut.Find(".anchor-edit-set").GetAttribute("title")).IsEqualTo("Set alarm radius to 164 ft");
         cut.Find(".anchor-edit-set").Click();
         await Assert.That(sent.Single()).IsEqualTo(50);
     }
