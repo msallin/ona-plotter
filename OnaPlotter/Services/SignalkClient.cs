@@ -517,6 +517,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// <inheritdoc cref="SelfDeltaHandler.OwnCallsign"/>
     public string? OwnCallsign => _dispatcher.OwnCallsign;
 
+    /// <inheritdoc cref="ISignalkClient.OwnIdentity"/>
+    public VesselIdentity OwnIdentity => _dispatcher.OwnIdentity;
+
     private readonly NavigationData _data;
     private readonly ISignalKBaseUrl _baseUrl;
     private readonly ITokenStore? _tokens;
@@ -590,6 +593,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             onHelloWrong: MeasureServerClockAgain);
         _seeding = new SignalkConnectSeeding(http, baseUrl, data, ais,
             setSelfContext: _dispatcher.SetSelfContext,
+            seedIdentity: _dispatcher.SeedOwnIdentity,
             onDataChanged: RaiseDataChanged,
             loggerFactory, time);
         _headingPreference = new HeadingPreferenceSync(settings, data, RaiseDataChanged);
@@ -1062,6 +1066,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             _logger.LogWarning(ex, "Error processing SignalK message");
         }
     }
+
+    /// <inheritdoc cref="SignalkDeltaDispatcher.SeedOwnIdentity"/>
+    internal void SeedOwnIdentity(VesselIdentity identity) => _dispatcher.SeedOwnIdentity(identity);
 
     /// <inheritdoc cref="SignalkDeltaDispatcher.SetSelfContext"/>
     internal void SetSelfContext(string? raw) => _dispatcher.SetSelfContext(raw);

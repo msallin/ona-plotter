@@ -38,6 +38,7 @@ internal sealed class SignalkConnectSeeding
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly SignalkDraftSeeder _draft;
+    private readonly SignalkIdentitySeeder _identity;
     private readonly SignalkSelfContextSeeder _selfContext;
     private readonly SignalkVesselNamesSeeder _vesselNames;
     private readonly SignalkCourseSeeder _course;
@@ -48,7 +49,7 @@ internal sealed class SignalkConnectSeeding
     // because their callbacks bind to this connection's client; each
     // still gets its own category logger from the factory.
     public SignalkConnectSeeding(HttpClient http, ISignalKBaseUrl baseUrl, NavigationData data,
-        AisStore ais, Action<string?> setSelfContext, Action onDataChanged, ILoggerFactory loggerFactory,
+        AisStore ais, Action<string?> setSelfContext, Action<VesselIdentity> seedIdentity, Action onDataChanged, ILoggerFactory loggerFactory,
         TimeProvider time)
     {
         _ais = ais;
@@ -56,6 +57,8 @@ internal sealed class SignalkConnectSeeding
         _logger = loggerFactory.CreateLogger<SignalkConnectSeeding>();
         _draft = new SignalkDraftSeeder(http, baseUrl, data,
             loggerFactory.CreateLogger<SignalkDraftSeeder>(), onDataChanged);
+        _identity = new SignalkIdentitySeeder(http, baseUrl,
+            loggerFactory.CreateLogger<SignalkIdentitySeeder>(), seedIdentity);
         _selfContext = new SignalkSelfContextSeeder(http, baseUrl,
             loggerFactory.CreateLogger<SignalkSelfContextSeeder>(), setSelfContext);
         _vesselNames = new SignalkVesselNamesSeeder(http, baseUrl, ais,
@@ -95,6 +98,9 @@ internal sealed class SignalkConnectSeeding
         _ = SeedCourseUntilAnsweredAsync(ct);
 
         _ = _draft.SeedAsync(ct);
+
+        // Who this boat is, for what the helm shares.
+        _ = _identity.SeedAsync(ct);
 
         // The Collision Alerts plugin publishes its pause flag only on
         // start and on change; Settings reads it to tell the plugin is

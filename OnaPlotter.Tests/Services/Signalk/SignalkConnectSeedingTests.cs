@@ -23,13 +23,14 @@ public class SignalkConnectSeedingTests
 
         _ = new SignalkConnectSeeding(new HttpClient(), ApiTestHelpers.FixedBaseUrl(),
             new NavigationData(), new AisStore(),
-            setSelfContext: _ => { }, onDataChanged: () => { }, factory, TimeProvider.System);
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TimeProvider.System);
 
         await Assert.That(factory.Categories).Contains(typeof(SignalkConnectSeeding).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkDraftSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkSelfContextSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkVesselNamesSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkCourseSeeder).FullName!);
+        await Assert.That(factory.Categories).Contains(typeof(SignalkIdentitySeeder).FullName!);
     }
 
     [Test]
@@ -41,7 +42,7 @@ public class SignalkConnectSeedingTests
         var http = ApiTestHelpers.MockClient(_ => throw new HttpRequestException("unreachable"));
         var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(),
             new NavigationData(), new AisStore(),
-            setSelfContext: _ => { }, onDataChanged: () => { }, factory, TimeProvider.System);
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TimeProvider.System);
 
         await seeding.SeedCourseAsync(CancellationToken.None);
 
@@ -68,7 +69,7 @@ public class SignalkConnectSeedingTests
             : ++asked < 3 ? new(HttpStatusCode.GatewayTimeout)
             : new(HttpStatusCode.OK) { Content = new StringContent("{}") });
         var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), data, new AisStore(clock),
-            setSelfContext: _ => { }, onDataChanged: () => answered.TrySetResult(), NullLoggerFactory.Instance, clock);
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => answered.TrySetResult(), NullLoggerFactory.Instance, clock);
 
         seeding.StartOnConnect(cts.Token);
         for (int wait = 1; wait <= 2; wait++)
@@ -82,6 +83,30 @@ public class SignalkConnectSeedingTests
         await Assert.That(data.ServerAutoAdvance).IsEqualTo(ServerAutoAdvance.Absent);
         await Assert.That(asked).IsEqualTo(3);
         await cts.CancelAsync();
+    }
+
+    [Test]
+    public async Task Identity_IsReadValueByValue_AndWhatCannotBeReadIsLeftOut()
+    {
+        var asked = new List<string>();
+        var http = ApiTestHelpers.MockClient(request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            asked.Add(path);
+            string? body = path == SignalKUrls.SelfValue("name") ? "\"Ona\""
+                : path == SignalKUrls.SelfValue("mmsi") ? "\"\\ud800\""
+                : path == SignalKUrls.SelfValue("communication.callsignVhf") ? """{"value":"HE1234"}"""
+                : null;
+            return body is null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new StringContent(body) };
+        });
+        VesselIdentity? read = null;
+
+        await new SignalkIdentitySeeder(http, ApiTestHelpers.FixedBaseUrl(),
+            NullLogger<SignalkIdentitySeeder>.Instance, identity => read = identity).SeedAsync(CancellationToken.None);
+
+        await Assert.That(read).IsEqualTo(new VesselIdentity("Ona", null, "HE1234"));
+        await Assert.That(asked).IsEquivalentTo(["/signalk/v1/api/vessels/self/name", "/signalk/v1/api/vessels/self/mmsi",
+            "/signalk/v1/api/vessels/self/communication/callsignVhf"]);
     }
 
     private const string Unnamed = "vessels.urn:mrn:imo:mmsi:111111111";
@@ -206,7 +231,7 @@ public class SignalkConnectSeedingTests
                 return Answer;
             });
             Seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), new NavigationData(), Ais,
-                setSelfContext: _ => { }, onDataChanged: () => { }, NullLoggerFactory.Instance, Clock);
+                setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, NullLoggerFactory.Instance, Clock);
         }
 
         public void Track(string context) =>

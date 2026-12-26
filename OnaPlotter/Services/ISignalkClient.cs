@@ -30,6 +30,10 @@ public interface ISignalkClient
     /// boat.</summary>
     bool? IsOwnVessel(string? context);
 
+    /// <summary>This boat's name, MMSI and call sign, as far as the server
+    /// has told them.</summary>
+    VesselIdentity OwnIdentity { get; }
+
     /// <summary>Own-boat navigation data changed. Raised on the receive
     /// loop; subscribers marshal to their own context.</summary>
     event Action? OnDataChanged;

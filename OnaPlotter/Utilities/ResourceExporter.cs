@@ -170,7 +170,7 @@ public static class ResourceExporter
         return WrapGpx(wpt);
     }
 
-    public static string? WaypointGeoJson(SignalkWaypoint w)
+    public static string? WaypointGeoJson(SignalkWaypoint w, ShareStamp stamp)
     {
         if (w.Latitude is not { } lat || w.Longitude is not { } lon || !ChartPosition.IsValid(lat, lon)) return null;
         var feature = new GeoJsonWaypointFeature(
@@ -178,6 +178,8 @@ public static class ResourceExporter
             new GeoJsonWaypointProperties(w.Name ?? "")
             {
                 Description = string.IsNullOrEmpty(w.Description) ? null : w.Description,
+                SharedBy = stamp.SharedBy,
+                SharedAt = stamp.SharedAt,
             },
             // GeoJSON convention is [lon, lat]. Swap from the
             // helm-friendly [lat, lon] used in the model.

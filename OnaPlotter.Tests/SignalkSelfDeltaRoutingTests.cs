@@ -1,3 +1,4 @@
+using OnaPlotter.Services.Signalk;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
@@ -229,6 +230,41 @@ public class SignalkSelfDeltaRoutingTests
 
         await Assert.That(r.Client.OwnCallsign).IsNull();
         await Assert.That(r.DataChanged).IsEqualTo(0);
+    }
+
+    // --- identity -------------------------------------------------------
+
+    [Test]
+    public async Task Who_The_Boat_Is_Comes_From_The_Root_Value_Or_Its_Paths_And_Wins_Over_The_Tree_Read()
+    {
+        var r = NewRig();
+        r.Self("", """{"name":"Ona","communication":{"callsignVhf":"HE1234"}}""");
+        r.Self("", """{"mmsi":"269123456"}""");
+        await Assert.That(r.Client.OwnIdentity).IsEqualTo(new VesselIdentity("Ona", "269123456", "HE1234"));
+        await Assert.That(r.DataChanged).IsEqualTo(0);
+
+        r.Self("name", "\"Ona II\"");
+        r.Client.SeedOwnIdentity(new("Old name", null, "OLD"));
+        await Assert.That(r.Client.OwnIdentity).IsEqualTo(new VesselIdentity("Ona II", "269123456", "HE1234"));
+    }
+
+    [Test]
+    public async Task A_Read_Fills_What_The_Stream_Never_Told()
+    {
+        var r = NewRig();
+        r.Self("mmsi", "\"111111111\"");
+        r.Client.SeedOwnIdentity(new("Ona", "269123456", "HE1234"));
+
+        await Assert.That(r.Client.OwnIdentity).IsEqualTo(new VesselIdentity("Ona", "111111111", "HE1234"));
+    }
+
+    [Test]
+    public async Task Half_A_Surrogate_Pair_Is_No_Part_Of_An_Identity()
+    {
+        var r = NewRig();
+        r.Self("", """{"name":"\ud800","mmsi":"269123456"}""");
+
+        await Assert.That(r.Client.OwnIdentity).IsEqualTo(new VesselIdentity(null, "269123456", null));
     }
 
     // --- anchor ---------------------------------------------------------

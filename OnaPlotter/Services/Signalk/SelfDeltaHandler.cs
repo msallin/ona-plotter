@@ -53,6 +53,10 @@ internal sealed class SelfDeltaHandler
     private static readonly Dictionary<string, PathHandler> ExactPaths = new(StringComparer.Ordinal)
     {
         ["communication.callsignVhf"] = static (h, _, v) => h.OnCallsign(v),
+        ["name"] = static (h, _, v) => h.OnName(v),
+        ["mmsi"] = static (h, _, v) => h.OnMmsi(v),
+        // The root: { "name": "Ona", "mmsi": "269123456" }.
+        [""] = static (h, _, v) => h.OnIdentity(v),
         [SkPaths.Navigation.Position] = static (h, _, v) => h.OnPosition(v),
         [SkPaths.Navigation.Anchor.Position] = static (h, _, v) => h.OnAnchorPosition(v),
         [SkPaths.Navigation.Anchor.MaxRadius] = static (h, _, v) => h.OnAnchorMaxRadius(v),
@@ -97,11 +101,36 @@ internal sealed class SelfDeltaHandler
     public string? OwnCallsign => _ownCallsign.Value;
     private readonly VesselValue<string?> _ownCallsign = new();
 
+    /// <summary>The helm vessel's name; as <see cref="OwnCallsign"/>.</summary>
+    public string? OwnName => _ownName.Value;
+    private readonly VesselValue<string?> _ownName = new();
+
+    /// <summary>The MMSI as told among the values, for a server that names
+    /// the vessel by something else; as <see cref="OwnCallsign"/>.</summary>
+    public string? ToldMmsi => _toldMmsi.Value;
+    private readonly VesselValue<string?> _toldMmsi = new();
+
+    /// <summary>What a read of the server's tree found: fills in what the
+    /// stream of this connection has not told.</summary>
+    public void SeedIdentity(VesselIdentity identity)
+    {
+        Seed(_ownName, identity.Name);
+        Seed(_toldMmsi, identity.Mmsi);
+        Seed(_ownCallsign, identity.CallSign);
+
+        static void Seed(VesselValue<string?> value, string? read)
+        {
+            if (read is not null && (value.Value is null || value.IsCarriedOver)) value.Value = read;
+        }
+    }
+
     /// <summary>The connection ended: what is known of own boat may be
     /// another one's than what comes on the next.</summary>
     public void EndConnection()
     {
         _ownCallsign.CarryOver();
+        _ownName.CarryOver();
+        _toldMmsi.CarryOver();
         _data.EndConnection();
     }
 
@@ -111,6 +140,8 @@ internal sealed class SelfDeltaHandler
     public void ForgetVessel()
     {
         _ownCallsign.ForgetCarriedOver();
+        _ownName.ForgetCarriedOver();
+        _toldMmsi.ForgetCarriedOver();
         _data.ForgetVessel();
     }
 
@@ -204,6 +235,32 @@ internal sealed class SelfDeltaHandler
         if (value.IsNull) _ownCallsign.Value = null;
         else if (value.TryGetString(out var callsign)) _ownCallsign.Value = callsign;
         else return Outcome.NotHandled;
+        return Outcome.Handled;
+    }
+
+    private Outcome OnName(DeltaValue value)
+    {
+        if (value.IsNull) _ownName.Value = null;
+        else if (value.TryGetString(out var name)) _ownName.Value = name;
+        else return Outcome.NotHandled;
+        return Outcome.Handled;
+    }
+
+    private Outcome OnMmsi(DeltaValue value)
+    {
+        if (value.IsNull) _toldMmsi.Value = null;
+        else if (value.TryGetString(out var mmsi)) _toldMmsi.Value = mmsi;
+        else return Outcome.NotHandled;
+        return Outcome.Handled;
+    }
+
+    private Outcome OnIdentity(DeltaValue value)
+    {
+        if (!value.TryGetElement(out var root) || root.ValueKind != JsonValueKind.Object) return Outcome.NotHandled;
+        var told = SignalkIdentitySeeder.Read(root);
+        _ownName.Value = told.Name ?? _ownName.Value;
+        _toldMmsi.Value = told.Mmsi ?? _toldMmsi.Value;
+        _ownCallsign.Value = told.CallSign ?? _ownCallsign.Value;
         return Outcome.Handled;
     }
 
