@@ -12,7 +12,8 @@
 //     the quick-chip bar and above each other, by the sizes hudLayout.js
 //     publishes on that style. C# is told when a band changed (onHud) and
 //     reads them (readHud);
-//   - place() moves a box with one transform write, its tip with one more,
+//   - place() moves a box with one transform write (glTranslate.js: no
+//     string where the browser can), its tip with one more,
 //     and says its side in one attribute, each only when it changed:
 //     following the camera re-renders nothing in Blazor. What it writes
 //     (style, PLACED, SIDE) Blazor never renders, so a new class or content
@@ -21,6 +22,8 @@
 // Imported by C# on its own (not part of the glInterop bundle). One watch
 // per page, the chart's: each watch answers a new id, and every call names
 // it, so a chart torn down after the next one started leaves the new one be.
+
+import { createMover } from './glTranslate.js';
 
 /** The box attribute: its id, the one C# places it by. */
 export const ANCHOR = 'data-ona-anchor';
@@ -73,6 +76,7 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
         hudElements: [], hudObserved: new Set(),
         bands: new Float64Array((TOP_HUD.length + BOTTOM_HUD.length) * STRIDE),
         sizes: null, hud: null, mutations: null, hudMutations: null,
+        move: createMover(env),
     };
     w.sizes = new env.ResizeObserver((entries) => {
         for (const entry of entries) report(w, entry.target, entry);
@@ -108,7 +112,7 @@ export function place(watchId, id, x, y, tipX, side) {
     if (!box) return;
     const el = box.el;
     if (box.x !== x || box.y !== y) {
-        el.style.transform = `translate(${x}px, ${y}px)`;
+        w.move(el, x, y);
         box.x = x;
         box.y = y;
     }

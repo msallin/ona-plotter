@@ -7,7 +7,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createChrome, createTranslate } from '../gl/glChrome.js';
+import { createChrome } from '../gl/glChrome.js';
+import { createTranslate } from '../gl/glTranslate.js';
 import { ATTR } from '../domHookKinds.js';
 import * as interop from '../gl/glInterop.js';
 
