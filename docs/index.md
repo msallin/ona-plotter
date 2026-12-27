@@ -146,11 +146,26 @@ an official chart system.
   charts of several scales overlap, a hazard may show twice. **A hazard can also vanish on zooming
   in**: where a finer chart covers the place, the conversion drops the coarser
   one there, and with it a hazard only that one had. Zoom out to check.
+- **Depths**: soundings, and on a wreck, rock or obstruction of known depth the
+  depth itself in a dotted ring (small strokes left and right for a wreck, above
+  and below for a rock), in your depth unit at chart datum. A figure is cut off,
+  never rounded: 9.8 ft reads 9 with a small 8. The small lowered digit is a
+  tenth (in fathoms a tenth is written after a point, as 2.3); a line under a
+  figure means that the bottom or the hazard dries by that much. Figures keep
+  apart from each other, soundings and hazards alike: zoom in for more. Where
+  two are close, the shallower one is written, never the deeper. A figure that a
+  symbol would cover in part is not written at all, and no deeper one takes its
+  place: a sounding under a symbol is not shown, the shade still tells. Where the
+  symbol is a hazard's and the sounding under it is shallower than the hazard,
+  the hazard's ring shows the sounding's depth, if there is room for it. A
+  hazard without a figure keeps its symbol and says nothing about the depth: it,
+  or a sounding under it, may be shallower than the figures around. Zoom in.
+  Where a figure and a shade differ, **trust the shallower**.
 - **Where charts of several scales overlap**, the shallowest is shown. At a
   zoom of 14 or less a dredged channel can so disappear under a rougher
   chart's shoal. Zoom in to see it.
-- **Not shown yet**: the depth over a hazard; sectors and rhythm of lights;
-  breakers and overfalls; kelp; dumping grounds; landmarks; soundings; clearances of
+- **Not shown yet**: sectors and rhythm of lights; breakers and overfalls; kelp;
+  dumping grounds; landmarks; clearances of
   bridges and cables; restricted, anchorage and caution areas and traffic
   separation; submarine cables and pipelines, recommended tracks, currents; the
   nature of the seabed; names and notes; the quality of the survey; and whatever

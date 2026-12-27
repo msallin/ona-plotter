@@ -266,7 +266,7 @@ public class ChartsSectionTests
         var row = cut.Find(".chart-item");
         await Assert.That(row.QuerySelector("input")!.HasAttribute("disabled")).IsFalse();
         await Assert.That(row.QuerySelector(".chart-format-badge")!.TextContent).IsEqualTo("S-57");
-        await Assert.That(row.QuerySelector(".chart-not-shown")!.TextContent).Contains("what the lights show, landmarks and restricted areas are not shown");
+        await Assert.That(row.QuerySelector(".chart-not-shown")!.TextContent).Contains("What the lights show, landmarks and restricted areas are not shown");
         // Of other charts nobody expects it.
         await Assert.That(cut.FindAll(".chart-not-shown").Count).IsEqualTo(1);
     }

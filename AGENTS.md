@@ -90,7 +90,12 @@ what has no depth looks shallow, and it is opaque in every stack. A wreck,
 rock or obstruction in a tile that is drawn is never left out: not for want of
 room, a chart above or a finer tile over its own; one of unknown depth looks
 dangerous. (One that only a coarser tile has goes once finer tiles take its
-place: the converter dropped that chart there.) What it leaves
+place: the converter dropped that chart there.) A depth is cut off by
+`Unit.DepthFigure`, never rounded. A figure of a sounding or of a hazard is left
+out for a figure as shallow or shallower near it, or because a symbol or another
+figure would cover a part of it: it is shown whole or not at all, and no deeper
+figure takes its place. A sounding also goes where a finer tile has an area or
+an opaque chart lies above. A hazard itself is never left out. What it leaves
 out is said in Layers (`ChartRenderKindText.NotShown`), what is enlarged or
 missing on the chart (`ChartLimits`).
 

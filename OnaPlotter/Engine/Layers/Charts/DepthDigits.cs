@@ -17,9 +17,12 @@ internal sealed class DepthDigits
     public const int MaxQuads = 8;
 
     private const double FontPx = 11, TenthFontPx = 8.5, BoxRoomPx = 4;
-    private const float Advance = 6.5f, TenthAdvance = 5, PointAdvance = 3;
+    private const float Advance = 6.5f, TenthAdvance = 5, PointAdvance = 5;
     private const float TenthDropPx = 3, DryLineDropPx = 6.5f;
     private const double DryLineBoxPx = 10;
+    // Below a figure's position: its baseline, the lower tenth's, and the drying
+    // line's edge. The top of a digit is as far above it as the baseline below.
+    private const float BaselinePx = 4, TenthBottomPx = 6.1f, DryLineBottomPx = 7.2f;
 
     private readonly AtlasSprite[] _large;
     private readonly AtlasSprite[] _small;
@@ -67,6 +70,14 @@ internal sealed class DepthDigits
         float width = Digits(figure.Whole) * Advance;
         if (figure.Tenth <= 0) return width;
         return width + (lowersTenths ? TenthAdvance : PointAdvance + Advance);
+    }
+
+    /// <summary>What a figure covers.</summary>
+    public static PxBox Box(DepthFigure figure, bool lowersTenths)
+    {
+        float half = Width(figure, lowersTenths) / 2;
+        float bottom = figure.IsDrying ? DryLineBottomPx : figure.Tenth > 0 && lowersTenths ? TenthBottomPx : BaselinePx;
+        return new PxBox(-half, -BaselinePx, half, bottom);
     }
 
     /// <summary>Writes a figure's quads into <paramref name="records"/>, room for
