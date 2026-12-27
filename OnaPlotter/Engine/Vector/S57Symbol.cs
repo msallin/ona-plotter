@@ -66,8 +66,9 @@ public readonly record struct S57Symbol(int Packed)
 
 /// <summary>A mark as its tile has it. X and Y are shares of the tile's side,
 /// [0, 1), multiples of half of 1/extent and so exact in a float. DepthM is the
-/// depth over a hazard (VALSOU), NaN for none.</summary>
-public readonly record struct S57Mark(float X, float Y, S57Symbol Symbol, float DepthM);
+/// depth over a hazard (VALSOU), NaN for none. Facts is where its facts start
+/// in the tile's (<see cref="S57FactReader"/>), -1 for none.</summary>
+public readonly record struct S57Mark(float X, float Y, S57Symbol Symbol, float DepthM, int Facts = -1);
 
 /// <summary>A sounding as its tile has it: X and Y as <see cref="S57Mark"/>'s,
 /// DepthM the depth (DEPTH), negative where it dries.</summary>

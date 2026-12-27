@@ -19,7 +19,7 @@ public class S57MarkReaderTests
         reader.Start();
         for (int i = 0; !reader.Continue(tile, index, quantum); i++)
             if (i > 1_000_000) throw new InvalidOperationException("no end");
-        return (reader.Marks.ToArray(), reader.LacksMarks);
+        return ([.. reader.Marks.ToArray().Select(m => m with { Facts = -1 })], reader.LacksMarks);
     }
 
     private static (S57Sounding[] Soundings, bool Lacks) Sound(Action<MvtWriter> write)
@@ -319,5 +319,94 @@ public class S57MarkReaderTests
             foreach (var mark in reader.Marks.ToArray())
                 await Assert.That(mark is { X: >= 0 and < 1, Y: >= 0 and < 1 }).IsTrue();
         }
+    }
+
+    // The facts of each mark as text, "Class: Fact=value"; null for none.
+    private static string?[] FactsOf(Action<MvtWriter> write, out bool lacks)
+    {
+        var writer = new MvtWriter();
+        write(writer);
+        byte[] tile = writer.ToArray();
+        var index = new MvtTileIndex();
+        if (MvtReader.Index(tile, index) != DecodeFailure.None) throw new InvalidOperationException("not a tile");
+        var reader = new S57MarkReader(S57Style.Chart.DisplayTilePx);
+        reader.Start();
+        while (!reader.Continue(tile, index, 9)) { }
+        lacks = reader.LacksMarks;
+        var facts = new string?[reader.Marks.Length];
+        for (int i = 0; i < facts.Length; i++)
+        {
+            int at = reader.Marks[i].Facts;
+            if (at < 0) continue;
+            var read = new S57FactReader(reader.Facts[at..]);
+            var all = new List<string>();
+            while (read.TryRead(out var fact, out double number, out var text))
+                all.Add($"{fact}={(double.IsNaN(number) ? System.Text.Encoding.UTF8.GetString(text) : number.ToString(System.Globalization.CultureInfo.InvariantCulture))}");
+            facts[i] = $"{read.Class}: {string.Join("; ", all)}";
+        }
+        return facts;
+    }
+
+    [Test]
+    public async Task The_Facts_Of_A_Mark_Are_Kept()
+    {
+        var facts = FactsOf(t => t
+            .Layer("BOYLAT", l => l.Points([1, 1], ("OBJNAM", "Buoy 3"), ("BOYSHP", 2), ("COLOUR", "3"), ("CATLAM", 2), ("STATUS", "4")))
+            .Layer("LIGHTS", l => l.Points([2, 2], ("LITCHR", 2), ("SIGGRP", "(2+1)"), ("SIGPER", 6.0), ("HEIGHT", 4.5), ("VALNMR", "5")))
+            .Layer("WRECKS", l => l.Points([3, 3], ("VALSOU", 30.5), ("WATLEV", 3), ("QUASOU", "6"), ("INFORM", "Piles"))), out _);
+
+        await Assert.That(facts).IsEquivalentTo(new string?[]
+        {
+            "BoyLat: Name=Buoy 3; Shape=2; Colour=3; Category=2; Status=4",
+            "Lights: Rhythm=2; Group=(2+1); Period=6; Height=4.5; Range=5",
+            "Wrecks: WaterLevel=3; DepthQuality=6; Note=Piles",
+        });
+    }
+
+    [Test]
+    public async Task The_National_Name_And_Note_Stand_In_Only_Where_There_Is_No_Other()
+    {
+        var facts = FactsOf(t => t.Layer("OBSTRN", l => l
+            .Points([1, 1], ("NOBJNM", "Pfahl"), ("NINFOM", "Lokal"))
+            .Points([2, 2], ("OBJNAM", "Pile"), ("NOBJNM", "Pfahl"), ("INFORM", ""), ("NINFOM", "Lokal"))), out _);
+
+        await Assert.That(facts).IsEquivalentTo(new string?[] { "Obstrn: Name=Pfahl; Note=Lokal", "Obstrn: Name=Pile" });
+    }
+
+    [Test]
+    public async Task A_Long_Text_Is_Cut_On_A_Character()
+    {
+        string note = new string('a', S57MarkReader.MaxTextBytes - 1) + "\u00e4\u00e4";
+
+        var facts = FactsOf(t => t.Layer("UWTROC", l => l.Points([1, 1], ("INFORM", note))), out _);
+
+        await Assert.That(facts[0]).IsEqualTo($"UwtRoc: Note={new string('a', S57MarkReader.MaxTextBytes - 1)}");
+    }
+
+    [Test]
+    public async Task Past_The_Room_For_Facts_Marks_Have_None_And_Are_All_There()
+    {
+        string note = new('a', S57MarkReader.MaxTextBytes);
+        int count = S57MarkReader.MaxFactBytes / S57MarkReader.MaxTextBytes + 5;
+
+        var facts = FactsOf(t => t.Layer("UWTROC", l =>
+        {
+            for (int i = 0; i < count; i++) l.Points([i % 4000, i / 4000], ("INFORM", note));
+        }), out bool lacks);
+
+        await Assert.That(facts.Length).IsEqualTo(count);
+        await Assert.That(facts[0]).IsNotNull();
+        await Assert.That(facts[^1]).IsNull();
+        await Assert.That(lacks).IsFalse();
+    }
+
+    [Test]
+    public async Task An_Islet_Has_No_Facts_And_The_Points_Of_A_Feature_Share_Theirs()
+    {
+        var facts = FactsOf(t => t
+            .Layer("LNDARE", l => l.Points([9, 9], ("OBJNAM", "Rock Cay")))
+            .Layer("BOYLAT", l => l.Points([1, 1, 2, 2], ("OBJNAM", "Pair"))), out _);
+
+        await Assert.That(facts).IsEquivalentTo(new string?[] { null, "BoyLat: Name=Pair", "BoyLat: Name=Pair" });
     }
 }

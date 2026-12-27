@@ -60,6 +60,14 @@ public sealed class MvtTileIndex
         return -1;
     }
 
+    /// <summary>The bytes of the layer's key <paramref name="keyIndex"/>.</summary>
+    internal ReadOnlySpan<byte> Key(ReadOnlySpan<byte> tile, int layer, int keyIndex)
+    {
+        var at = At(layer);
+        var range = _keys.AsSpan(at.Keys, at.Layer.KeyCount)[keyIndex];
+        return tile.Slice(range.Start, range.Length);
+    }
+
     public MvtValue Value(ReadOnlySpan<byte> tile, int layer, int valueIndex)
     {
         // Index refused a tile with a value that does not read.

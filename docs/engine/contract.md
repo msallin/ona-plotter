@@ -756,6 +756,10 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   charts (`VectorChartStyle.HasMarks`, which have no names), their soundings and
   the places for the depths of their wide hazard areas: `S57MarkReader`,
   drawn by `S57Marks` (§10.0); the outlines of waters: `PolygonOutlines`.
+- **Facts.** The reader also keeps what a popup tells of each mark but an islet
+  (`S57FactReader`), once for a feature: the tile's bytes are gone once it is
+  drawn. A text is cut at 300 bytes; past 256 KB a tile's further marks have no
+  facts, and are all there.
 - **Styles** (`VectorChartStyle`, listed in `VectorStyles`). A layer has one for
   its life, and everything that differs between vector charts is on it: rules,
   palettes, tile size, holes, whether it may be see-through, and the lines over

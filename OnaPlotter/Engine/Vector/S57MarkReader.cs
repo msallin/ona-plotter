@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using System.Buffers.Text;
+using System.Text;
 using System.Runtime.InteropServices;
 
 namespace OnaPlotter.Engine.Vector;
@@ -25,6 +27,13 @@ namespace OnaPlotter.Engine.Vector;
 /// it (<see cref="S57Shape.AreaDepth"/>), inside the part of it that is in the
 /// tile. An area over several tiles has one in each.</para>
 ///
+/// <para><b>Facts.</b> What a mark's popup tells (<see cref="S57Fact"/>) is kept
+/// beside the marks, once for a feature, as the tile's bytes are gone once it is
+/// drawn (<see cref="S57FactReader"/>). A text is cut at
+/// <see cref="MaxTextBytes"/> on a character's edge. Past
+/// <see cref="MaxFactBytes"/> marks have no facts, which leaves none of them
+/// out. An islet has none.</para>
+///
 /// <para><b>What cannot be read.</b> A feature of one of these layers that does
 /// not decode, a sounding without a depth, or marks past <see cref="MaxMarks"/>
 /// or soundings past <see cref="MaxSoundings"/>, leave the tile
@@ -42,6 +51,13 @@ public sealed class S57MarkReader
     /// <summary>The most soundings of one tile; real ones have some
     /// hundreds.</summary>
     internal const int MaxSoundings = 20_000;
+
+    /// <summary>The most bytes of the facts of one tile; real ones have some
+    /// KB.</summary>
+    internal const int MaxFactBytes = 256 * 1024;
+
+    /// <summary>The most bytes of one text of a fact.</summary>
+    internal const int MaxTextBytes = 300;
 
     /// <summary>In a layer's key table; more are not the layers of a
     /// chart.</summary>
@@ -62,18 +78,35 @@ public sealed class S57MarkReader
     private const int WorkPerFeature = 8;
     private const int BytesPerWork = 4;
 
-    // What the values of a layer's tags are; 0 is for the others.
-    private enum Slot { Other, Shape, Colour, Pattern, Water, Wreck, Mooring, Depth, Count }
-
-    private static readonly (string Name, S57Layer Layer)[] Layers =
+    private static readonly (string Name, S57Layer Layer, S57Class Class)[] Layers =
     [
-        ("BOYLAT", S57Layer.Buoy), ("BOYCAR", S57Layer.Buoy), ("BOYISD", S57Layer.Buoy), ("BOYSAW", S57Layer.Buoy),
-        ("BOYSPP", S57Layer.Buoy), ("BOYINB", S57Layer.InstallationBuoy), ("MORFAC", S57Layer.Mooring),
-        ("LITFLT", S57Layer.LightFloat), ("LITVES", S57Layer.LightFloat),
-        ("BCNLAT", S57Layer.Beacon), ("BCNCAR", S57Layer.Beacon), ("BCNISD", S57Layer.Beacon), ("BCNSAW", S57Layer.Beacon),
-        ("BCNSPP", S57Layer.Beacon), ("DAYMAR", S57Layer.Top), ("TOPMAR", S57Layer.Top), ("LIGHTS", S57Layer.Light),
-        ("WRECKS", S57Layer.Wreck), ("OBSTRN", S57Layer.Obstruction), ("UWTROC", S57Layer.Rock), ("LNDARE", S57Layer.Land),
-        ("SOUNDG", S57Layer.Sounding),
+        ("BOYLAT", S57Layer.Buoy, S57Class.BoyLat), ("BOYCAR", S57Layer.Buoy, S57Class.BoyCar),
+        ("BOYISD", S57Layer.Buoy, S57Class.BoyIsd), ("BOYSAW", S57Layer.Buoy, S57Class.BoySaw),
+        ("BOYSPP", S57Layer.Buoy, S57Class.BoySpp), ("BOYINB", S57Layer.InstallationBuoy, S57Class.BoyInb),
+        ("MORFAC", S57Layer.Mooring, S57Class.MorFac),
+        ("LITFLT", S57Layer.LightFloat, S57Class.LitFlt), ("LITVES", S57Layer.LightFloat, S57Class.LitVes),
+        ("BCNLAT", S57Layer.Beacon, S57Class.BcnLat), ("BCNCAR", S57Layer.Beacon, S57Class.BcnCar),
+        ("BCNISD", S57Layer.Beacon, S57Class.BcnIsd), ("BCNSAW", S57Layer.Beacon, S57Class.BcnSaw),
+        ("BCNSPP", S57Layer.Beacon, S57Class.BcnSpp), ("DAYMAR", S57Layer.Top, S57Class.DayMar),
+        ("TOPMAR", S57Layer.Top, S57Class.TopMar), ("LIGHTS", S57Layer.Light, S57Class.Lights),
+        ("WRECKS", S57Layer.Wreck, S57Class.Wrecks), ("OBSTRN", S57Layer.Obstruction, S57Class.Obstrn),
+        ("UWTROC", S57Layer.Rock, S57Class.UwtRoc), ("LNDARE", S57Layer.Land, S57Class.LndAre),
+        ("SOUNDG", S57Layer.Sounding, S57Class.Soundg),
+    ];
+
+    // The attributes read, the same for every layer but for the shape and the
+    // depth (Fact).
+    private static readonly (string Name, S57Fact Fact)[] Keys =
+    [
+        ("OBJNAM", S57Fact.Name), ("NOBJNM", S57Fact.NationalName), ("BOYSHP", S57Fact.Shape), ("BCNSHP", S57Fact.Shape),
+        ("TOPSHP", S57Fact.Shape), ("COLOUR", S57Fact.Colour), ("COLPAT", S57Fact.Pattern), ("CATLAM", S57Fact.Category),
+        ("CATSPM", S57Fact.Category), ("CATCAM", S57Fact.Category), ("CATLIT", S57Fact.Category), ("CATWRK", S57Fact.Category),
+        ("CATOBS", S57Fact.Category), ("CATMOR", S57Fact.Category), ("LITCHR", S57Fact.Rhythm), ("SIGGRP", S57Fact.Group),
+        ("SIGPER", S57Fact.Period), ("HEIGHT", S57Fact.Height), ("VALNMR", S57Fact.Range), ("SECTR1", S57Fact.SectorFrom),
+        ("SECTR2", S57Fact.SectorTo), ("ORIENT", S57Fact.Orientation), ("WATLEV", S57Fact.WaterLevel),
+        ("VALSOU", S57Fact.Depth), ("DEPTH", S57Fact.Depth), ("QUASOU", S57Fact.DepthQuality), ("STATUS", S57Fact.Status),
+        ("LITVIS", S57Fact.Visibility),
+        ("INFORM", S57Fact.Note), ("NINFOM", S57Fact.NationalNote),
     ];
 
     private readonly int _tilePx;
@@ -82,13 +115,17 @@ public sealed class S57MarkReader
     private readonly List<S57Sounding> _soundings = [];
     // Where the row through an area's middle crosses its rings.
     private readonly List<double> _crossings = [];
-    private readonly int[] _values = new int[(int)Slot.Count];
+    private readonly int[] _values = new int[(int)S57Fact.Count];
+    private byte[] _facts = [];
+    private int _factLength;
 
     private int _layer;
     private int _nextFeature;
     private bool _bound;
     private S57Layer _kind;
+    private S57Class _class;
     private int _extent;
+    // The S57Fact of each of the layer's keys.
     private byte[] _slotOfKey = [];
     private int _keyCount;
 
@@ -103,13 +140,17 @@ public sealed class S57MarkReader
     /// <summary>Its soundings, as long.</summary>
     internal ReadOnlySpan<S57Sounding> Soundings => CollectionsMarshal.AsSpan(_soundings);
 
+    /// <summary>The facts of its marks (<see cref="S57Mark.Facts"/>), as
+    /// long.</summary>
+    internal ReadOnlySpan<byte> Facts => _facts.AsSpan(0, _factLength);
+
     /// <summary>Some of the tile's marks or soundings could not be read.</summary>
     public bool LacksMarks { get; private set; }
 
     /// <summary>Starts a tile, dropping one not finished.</summary>
     public void Start()
     {
-        _layer = _nextFeature = 0;
+        _layer = _nextFeature = _factLength = 0;
         _bound = LacksMarks = false;
         _marks.Clear();
         _soundings.Clear();
@@ -161,44 +202,35 @@ public sealed class S57MarkReader
             LacksMarks = true;
             return false;
         }
-        _kind = Layers[at].Layer;
+        (_, _kind, _class) = Layers[at];
         _extent = layer.Extent;
         _keyCount = layer.KeyCount;
         Buffers.EnsureCapacityDiscarding(ref _slotOfKey, _keyCount);
-        _slotOfKey.AsSpan(0, _keyCount).Clear();
-        switch (_kind)
-        {
-            case S57Layer.Beacon:
-                Want(tile, index, "BCNSHP", Slot.Shape);
-                goto case S57Layer.Light;
-            case S57Layer.Top:
-                Want(tile, index, "TOPSHP", Slot.Shape);
-                goto case S57Layer.Light;
-            case S57Layer.Buoy or S57Layer.InstallationBuoy or S57Layer.Mooring or S57Layer.LightFloat:
-                Want(tile, index, "BOYSHP", Slot.Shape);
-                Want(tile, index, "CATMOR", Slot.Mooring);
-                goto case S57Layer.Light;
-            case S57Layer.Light:
-                Want(tile, index, "COLOUR", Slot.Colour);
-                Want(tile, index, "COLPAT", Slot.Pattern);
-                break;
-            case S57Layer.Sounding:
-                Want(tile, index, "DEPTH", Slot.Depth);
-                break;
-            case S57Layer.Wreck or S57Layer.Obstruction or S57Layer.Rock:
-                Want(tile, index, "WATLEV", Slot.Water);
-                Want(tile, index, "VALSOU", Slot.Depth);
-                if (_kind == S57Layer.Wreck) Want(tile, index, "CATWRK", Slot.Wreck);
-                break;
-        }
+        for (int key = 0; key < _keyCount; key++) _slotOfKey[key] = (byte)Fact(index.Key(tile, _layer, key));
         _nextFeature = 0;
         return _bound = true;
     }
 
-    private void Want(ReadOnlySpan<byte> tile, MvtTileIndex index, string key, Slot slot)
+    // What a layer's key is to it: the shape and the depth are under a name of
+    // their own in some layers, and a sounding has a depth alone.
+    private S57Fact Fact(ReadOnlySpan<byte> key)
     {
-        int at = index.KeyIndex(tile, _layer, key);
-        if (at >= 0) _slotOfKey[at] = (byte)slot;
+        var fact = S57Fact.None;
+        foreach (var (name, known) in Keys)
+        {
+            if (!Ascii.Equals(key, name)) continue;
+            fact = known;
+            break;
+        }
+        if (_kind == S57Layer.Sounding) return fact == S57Fact.Depth && Ascii.Equals(key, "DEPTH") ? fact : S57Fact.None;
+        return fact switch
+        {
+            S57Fact.Shape => Ascii.Equals(key, _kind == S57Layer.Beacon ? "BCNSHP" : _kind == S57Layer.Top ? "TOPSHP" : "BOYSHP")
+                ? fact : S57Fact.None,
+            S57Fact.Depth => _kind is S57Layer.Wreck or S57Layer.Obstruction or S57Layer.Rock && Ascii.Equals(key, "VALSOU")
+                ? fact : S57Fact.None,
+            _ => fact,
+        };
     }
 
     private void Read(ReadOnlySpan<byte> tile, MvtTileIndex index, int feature, int bytes)
@@ -226,12 +258,76 @@ public sealed class S57MarkReader
             return;
         }
         if (SymbolOf(tile, index, out float depth) is not { } symbol) return;
+        int first = _marks.Count;
         if (tiny > 0) AddAreas(symbol, depth, tiny);
         else
         {
             var points = _feature.Points;
             for (int i = 0; i < points.Length; i += 2) Add(points[i], points[i + 1], symbol, depth);
         }
+        if (_marks.Count == first || _kind == S57Layer.Land) return;
+        int facts = WriteFacts(tile, index);
+        var added = CollectionsMarshal.AsSpan(_marks)[first..];
+        foreach (ref var mark in added) mark = mark with { Facts = facts };
+    }
+
+    // The feature's facts after those there are: where they start, or -1 where
+    // there is no room.
+    private int WriteFacts(ReadOnlySpan<byte> tile, MvtTileIndex index)
+    {
+        int start = _factLength, count = 0;
+        Append((byte)_class);
+        Append(0);
+        for (var fact = S57Fact.Name; fact < S57Fact.Count; fact++)
+        {
+            var kept = fact;
+            int at = _values[(int)fact];
+            // The national name and note only where there is no other.
+            if (fact == S57Fact.NationalName) kept = _values[(int)S57Fact.Name] < 0 ? S57Fact.Name : S57Fact.None;
+            if (fact == S57Fact.NationalNote) kept = _values[(int)S57Fact.Note] < 0 ? S57Fact.Note : S57Fact.None;
+            if (at < 0 || kept is S57Fact.None or S57Fact.Depth) continue;
+            var value = index.Value(tile, _layer, at);
+            if (value.Kind is MvtValueKind.Double or MvtValueKind.Int)
+            {
+                var bytes = Append(kept, isNumber: true, sizeof(double));
+                BinaryPrimitives.WriteDoubleLittleEndian(bytes, value.Number);
+            }
+            else if (value.Kind == MvtValueKind.String && value.Length > 0)
+            {
+                var text = MvtTileIndex.Text(tile, value);
+                int length = Math.Min(text.Length, MaxTextBytes);
+                while (length > 0 && length < text.Length && (text[length] & 0xC0) == 0x80) length--;
+                var bytes = Append(kept, isNumber: false, sizeof(ushort) + length);
+                BinaryPrimitives.WriteUInt16LittleEndian(bytes, (ushort)length);
+                text[..length].CopyTo(bytes[sizeof(ushort)..]);
+            }
+            else continue;
+            count++;
+        }
+        if (_factLength > MaxFactBytes)
+        {
+            _factLength = start;
+            return -1;
+        }
+        _facts[start + 1] = (byte)count;
+        return start;
+    }
+
+    private void Append(byte value)
+    {
+        Buffers.EnsureCapacityKeeping(ref _facts, _factLength + 1);
+        _facts[_factLength++] = value;
+    }
+
+    // A fact's id and kind, and the room for its value.
+    private Span<byte> Append(S57Fact fact, bool isNumber, int size)
+    {
+        Append((byte)fact);
+        Append(isNumber ? (byte)1 : (byte)0);
+        Buffers.EnsureCapacityKeeping(ref _facts, _factLength + size);
+        var room = _facts.AsSpan(_factLength, size);
+        _factLength += size;
+        return room;
     }
 
     private void ReadSoundings(ReadOnlySpan<byte> tile, MvtTileIndex index)
@@ -256,7 +352,7 @@ public sealed class S57MarkReader
     // NaN for none and for what is no number.
     private float DepthOf(ReadOnlySpan<byte> tile, MvtTileIndex index)
     {
-        int at = _values[(int)Slot.Depth];
+        int at = _values[(int)S57Fact.Depth];
         if (at < 0 || !NumberOf(tile, index, at, out double value)) return float.NaN;
         float depth = (float)value;
         return float.IsFinite(depth) ? depth : float.NaN;
@@ -407,12 +503,12 @@ public sealed class S57MarkReader
         Span<byte> colourNumber = stackalloc byte[32], patternNumber = stackalloc byte[32];
         var attributes = new S57Attributes
         {
-            Shape = CodeOf(tile, index, Slot.Shape),
-            Colours = ListOf(tile, index, Slot.Colour, colourNumber),
-            Patterns = ListOf(tile, index, Slot.Pattern, patternNumber),
-            WaterLevel = CodeOf(tile, index, Slot.Water),
-            Wreck = CodeOf(tile, index, Slot.Wreck),
-            Mooring = CodeOf(tile, index, Slot.Mooring),
+            Shape = CodeOf(tile, index, S57Fact.Shape),
+            Colours = ListOf(tile, index, S57Fact.Colour, colourNumber),
+            Patterns = ListOf(tile, index, S57Fact.Pattern, patternNumber),
+            WaterLevel = CodeOf(tile, index, S57Fact.WaterLevel),
+            Wreck = _kind == S57Layer.Wreck ? CodeOf(tile, index, S57Fact.Category) : 0,
+            Mooring = _kind == S57Layer.Mooring ? CodeOf(tile, index, S57Fact.Category) : 0,
             DepthM = depth,
         };
         return S57Symbols.Of(_kind, attributes);
@@ -420,7 +516,7 @@ public sealed class S57MarkReader
 
     // A code: 0 for none, -1 for one that does not read, which is not as if
     // there were none.
-    private int CodeOf(ReadOnlySpan<byte> tile, MvtTileIndex index, Slot slot)
+    private int CodeOf(ReadOnlySpan<byte> tile, MvtTileIndex index, S57Fact slot)
     {
         int at = _values[(int)slot];
         if (at < 0) return 0;
@@ -437,7 +533,7 @@ public sealed class S57MarkReader
         return Utf8Parser.TryParse(text, out number, out int read) && read == text.Length;
     }
 
-    private ReadOnlySpan<byte> ListOf(ReadOnlySpan<byte> tile, MvtTileIndex index, Slot slot, Span<byte> scratch)
+    private ReadOnlySpan<byte> ListOf(ReadOnlySpan<byte> tile, MvtTileIndex index, S57Fact slot, Span<byte> scratch)
     {
         int at = _values[(int)slot];
         if (at < 0) return default;

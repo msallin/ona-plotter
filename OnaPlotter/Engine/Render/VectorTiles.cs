@@ -141,6 +141,7 @@ public sealed class VectorTiles
                 tile.Names = decoder.Names.ToArray();
                 tile.Marks = decoder.Marks.ToArray();
                 tile.Soundings = decoder.Soundings.ToArray();
+                tile.Facts = decoder.Facts.ToArray();
                 if (style.EnlargedLine is not null) tile.Gaps = decoder.Tile.Gaps();
                 tile.LacksMarks = decoder.LacksMarks;
                 tile.LacksAreas = decoder.Tile.LostPolygons > 0;
@@ -226,6 +227,10 @@ public sealed class VectorTiles
     /// <summary>The soundings of a tile; none for one that is not
     /// decoded.</summary>
     internal ReadOnlySpan<S57Sounding> SoundingsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Soundings : [];
+
+    /// <summary>The facts of a tile's marks (<see cref="S57Mark.Facts"/>); none
+    /// for one that is not decoded.</summary>
+    internal ReadOnlySpan<byte> FactsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Facts : [];
 
     /// <summary>Whether some of a tile's marks could not be read.</summary>
     internal bool LacksMarks(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksMarks;
