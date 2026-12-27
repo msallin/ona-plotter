@@ -174,6 +174,20 @@ test('a dangerous hazard is filled and edged with dots, a deep one is open', () 
     assert.deepEqual(fills(open).map((f) => f[0]), [css(EDGE)]);
 });
 
+// A plain obstruction has no dot, which the open one has; both discs have a
+// radius of 5 and a thin dotted edge, so that they crowd a harbour less.
+test('a hazard disc is small and thin edged, and only the open one has a dot', () => {
+    const disc = 'M5,0 A5,5 0 1 1 -5,0 A5,5 0 1 1 5,0 Z';
+    for (const shape of [chart.SHAPE_CHART_OBSTRUCTION_DANGER, chart.SHAPE_CHART_OBSTRUCTION_COVERS]) {
+        const ops = draw(shape, 20);
+        assert.deepEqual(fills(ops), [[css(RED), disc]]);
+        assert.deepEqual(ops.filter((o) => o[1] === 'lineWidth').map((o) => o[2]), [1]);
+    }
+    for (const shape of [chart.SHAPE_CHART_ROCK_DANGER, chart.SHAPE_CHART_ROCK_AWASH, chart.SHAPE_CHART_ROCK_COVERS]) {
+        assert.equal(fills(draw(shape, 20))[0][1], disc);
+    }
+});
+
 test('a symbol draws at the device pixel ratio', () => {
     const ops = draw(chart.SHAPE_CHART_ISLET, 10, { dpr: 2 });
     assert.deepEqual(ops.find((o) => o[0] === 'scale'), ['scale', 2, 2]);

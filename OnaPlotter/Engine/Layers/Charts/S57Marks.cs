@@ -16,8 +16,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// new ones are written.</para>
 ///
 /// <para><b>A failure</b> of any of this takes the marks off, not the chart: it
-/// is logged, <see cref="HasFailed"/> says so, and there are none until every
-/// chart with marks was off.</para>
+/// is logged, <see cref="AreMissing"/> says so, and there are none until every
+/// chart with marks was off. A hazard whose sprite the atlas has no room for is
+/// said too; the other marks stay.</para>
 /// </summary>
 public sealed class S57Marks : IFrameStage, IDisposable
 {
@@ -33,7 +34,7 @@ public sealed class S57Marks : IFrameStage, IDisposable
     private BatchHandle _batch = BatchHandle.None;
     private float[] _records = [];
     private long _base = -1, _theme = -1, _atlas = -1;
-    private bool _disposed;
+    private bool _hasFailed, _lacksHazard, _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="logger">The page's logger.</param>
@@ -44,8 +45,9 @@ public sealed class S57Marks : IFrameStage, IDisposable
         host.AddStage(FramePhase.Layers, this);
     }
 
-    /// <summary>The marks could not be drawn, and are not.</summary>
-    public bool HasFailed { get; private set; }
+    /// <summary>Marks could not be drawn: all of them after a failure, else
+    /// hazards the atlas has no room for.</summary>
+    public bool AreMissing => _hasFailed || _lacksHazard;
 
     /// <summary>Their batch, or none (tests).</summary>
     internal BatchHandle Batch => _batch;
@@ -55,16 +57,16 @@ public sealed class S57Marks : IFrameStage, IDisposable
 
     public void Run(double t)
     {
-        if (_batch == BatchHandle.None && !HasFailed && !_host.Tiles.HasVector) return;
+        if (_batch == BatchHandle.None && !_hasFailed && !_host.Tiles.HasVector) return;
         bool has = false;
         foreach (var layer in _host.Tiles.Layers) has |= layer.Style?.HasMarks == true;
         if (!has)
         {
-            HasFailed = false;
+            _hasFailed = false;
             Drop();
             return;
         }
-        if (HasFailed) return;
+        if (_hasFailed) return;
         try
         {
             Update();
@@ -72,7 +74,7 @@ public sealed class S57Marks : IFrameStage, IDisposable
         catch (Exception ex)
         {
             // First: whatever else fails, this does not run again.
-            HasFailed = true;
+            _hasFailed = true;
             _logger.LogHandledError("[chart] the marks of the S-57 charts are not drawn until those are switched on again", ex);
             Drop();
         }
@@ -132,20 +134,28 @@ public sealed class S57Marks : IFrameStage, IDisposable
         var marks = _list.Marks;
         Buffers.EnsureCapacityDiscarding(ref _records, marks.Length * QuadRecord.Floats);
         int n = 0;
+        bool lacksHazard = false;
         foreach (ref readonly var mark in marks)
         {
             // The atlas has one it does not have yet in the next frame.
             var rect = LookOf(mark.Symbol).Rect;
-            if (rect.IsEmpty) continue;
+            if (rect.IsEmpty)
+            {
+                // With nothing left to build, it found no room for this one.
+                lacksHazard |= mark.Symbol.IsHazard && !_host.Atlas.NeedsBuild(_host.Camera.PixelRatioVersion);
+                continue;
+            }
             QuadRecord.WriteSprite(_records.AsSpan(n++ * QuadRecord.Floats), (float)(mark.At.X - origin.X), (float)(mark.At.Y - origin.Y),
                 rect, 0, 0, 0, northUp: false, Rgba.White);
         }
         _atlas = _host.Atlas.Version;
+        _lacksHazard = lacksHazard;
         _host.Scene.SetOrRemove(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), 0);
     }
 
     private void Drop()
     {
+        _lacksHazard = false;
         if (_batch == BatchHandle.None) return;
         _host.Scene.Destroy(_batch);
         _batch = BatchHandle.None;

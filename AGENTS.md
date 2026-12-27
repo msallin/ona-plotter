@@ -87,8 +87,10 @@ their layers. A server's vector chart without a style is listed and refused.
 An S-57 chart (`S57Style`) is what the helm navigates by. It must never look
 deeper or safer than its data: where charts overlap the shallowest is on top,
 what has no depth looks shallow, and it is opaque in every stack. A wreck,
-rock or obstruction is never left out for want of room or for a finer tile, and
-one of unknown depth looks dangerous. What it leaves
+rock or obstruction in a tile that is drawn is never left out: not for want of
+room, a chart above or a finer tile over its own; one of unknown depth looks
+dangerous. (One that only a coarser tile has goes once finer tiles take its
+place: the converter dropped that chart there.) What it leaves
 out is said in Layers (`ChartRenderKindText.NotShown`), what is enlarged or
 missing on the chart (`ChartLimits`).
 
