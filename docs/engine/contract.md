@@ -957,10 +957,12 @@ the same for the data and the link, once per waking.
   in every frame that changes its tiles. One notice goes to the page
   (`IMapPageCallbacks.OnChartNotice`), only in a frame at rest: tiles missing
   (`MapFrame.HasTrouble`) or drawn without some areas
-  (`TileGeometryBuilder.LostPolygons`), enlarged by how much, or off below the
+  (`TileGeometryBuilder.LostPolygons`) or marks (`S57MarkReader.LacksMarks`), enlarged by how much, or off below the
   chart's first zoom where no other electronic chart is drawn. Any part on screen
   that no opaque chart above hides counts (`TileLayers.CoveredTo`), also a strip so
-  narrow that it lies between two lines. It goes by the
+  narrow that it lies between two lines. A drawn tile on screen whose marks do
+  not all read is told as missing under any chart or finer tile too, as hazards
+  are drawn over those. It goes by the
   tiles' gaps (`VectorTiles.GapsOf`), not by the chart's bounds, which are wider
   than its data: only for *off* there is nothing better than the bounds. That a
   chart has nothing at a place within them is not told. A server that fills its holes

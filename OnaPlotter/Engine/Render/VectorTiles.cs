@@ -142,7 +142,7 @@ public sealed class VectorTiles
                 tile.Marks = decoder.Marks.ToArray();
                 if (style.EnlargedLine is not null) tile.Gaps = decoder.Tile.Gaps();
                 tile.LacksMarks = decoder.LacksMarks;
-                tile.LacksParts = decoder.Tile.LostPolygons > 0 || tile.LacksMarks;
+                tile.LacksAreas = decoder.Tile.LostPolygons > 0;
                 if (decoder.Tile.LostPolygons > 0)
                     _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is drawn without {Count} areas too large or tangled",
                         key.Tile.Z, key.Tile.X, key.Tile.Y, decoder.Tile.LostPolygons);
@@ -254,9 +254,9 @@ public sealed class VectorTiles
         return row == first ? y : (double)row / TileCoverage.Side;
     }
 
-    /// <summary>Whether a tile that is here is drawn without some of its areas or
-    /// marks.</summary>
-    internal bool LacksParts(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksParts;
+    /// <summary>Whether a tile that is here is drawn without some of its
+    /// areas.</summary>
+    internal bool LacksAreas(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksAreas;
 
     // Prices the chart's rings by the tiles in view; a view at the same zoom
     // that is not complete yet keeps the price of the last. The new metadata

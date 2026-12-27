@@ -32,6 +32,8 @@ const LIGHT = {
 // S57MarkLooks, light: the colours of the marks. A dangerous hazard has a fill
 // of its own, darker than the shallowest water.
 const MARK = { red: [0xD6, 0x2F, 0x2F], green: [0x12, 0x91, 0x4A], hazard: [0x3F, 0x8A, 0xCB] };
+// The same at night, dimmed.
+const NIGHT_MARK = { red: [0xC8, 0x3A, 0x32], green: [0x2E, 0x9A, 0x58] };
 const FIRST_ZOOM = 9;
 const ZOOM = 13;
 const CENTRE = { latitude: 36.9, longitude: -76.3 };
@@ -167,10 +169,7 @@ test.describe('An S-57 chart', () => {
         const inside = [beside(red, 0, -7), beside(green, 0, -7)];
         await expectColors(page, [MARK.red, MARK.green], inside, 6);
         await page.locator('.topbar-night-btn').click();
-        await expect.poll(async () => {
-            const [a, b] = await colorsAt(page, map(page), inside);
-            return a[0] > 2 * a[1] && b[1] > 2 * b[0];
-        }, { timeout: 10_000, message: 'red stays red and green stays green' }).toBe(true);
+        await expectColors(page, [NIGHT_MARK.red, NIGHT_MARK.green], inside, 6);
     });
 
     test('stays opaque on top of a chart of images', async ({ page }) => {

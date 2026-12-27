@@ -99,6 +99,7 @@ public static class MvtGeometry
             number = 0;
             shift = 0;
         }
+        into.WindingReliable = index.Layer(layer).Version >= 2;
         return slot < 0 && shift == 0;
     }
 

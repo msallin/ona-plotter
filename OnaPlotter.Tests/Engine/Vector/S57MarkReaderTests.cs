@@ -102,6 +102,20 @@ public class S57MarkReaderTests
         await Assert.That(marks).IsEmpty();
     }
 
+    // A tiny lake in an island, a tiny hole in a wide obstruction.
+    [Test]
+    [Arguments("LNDARE", 2u, 0)]
+    [Arguments("OBSTRN", 2u, 0)]
+    // Before version 2 nothing says which way a ring runs: it may be an area.
+    [Arguments("OBSTRN", 1u, 1)]
+    public async Task A_Tiny_Hole_Is_No_Mark(string layer, uint version, int count)
+    {
+        int[] hole = [1000, 1000, 1000, 1032, 1032, 1032, 1032, 1000];
+        var marks = Read(t => t.Layer(layer, l => l.Polygon([TestRings.Rect(0, 0, 3000, 3000), hole]), version));
+
+        await Assert.That(marks.Length).IsEqualTo(count);
+    }
+
     // Its middle is on the edge of two tiles, which both have it whole.
     [Test]
     [Arguments(4088, 0)]

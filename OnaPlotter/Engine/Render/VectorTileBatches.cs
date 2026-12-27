@@ -50,9 +50,8 @@ internal sealed class VectorTileBatches
     public S57Mark[] Marks { get; set; } = [];
 
     /// <summary>Some of the tile's areas are not drawn
-    /// (<see cref="TileGeometryBuilder.LostPolygons"/>), or some of its marks
-    /// could not be read (<see cref="LacksMarks"/>).</summary>
-    public bool LacksParts { get; set; }
+    /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>
+    public bool LacksAreas { get; set; }
 
     /// <summary>Some of its marks could not be read
     /// (<see cref="S57MarkReader.LacksMarks"/>).</summary>
