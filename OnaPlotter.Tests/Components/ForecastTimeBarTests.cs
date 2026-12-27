@@ -187,6 +187,26 @@ public class ForecastTimeBarTests
         await Assert.That(ForecastBarText.Problem(ForecastKind.Wind, new ForecastStatus(state, fetched), now, zone)).IsEqualTo(text);
     }
 
+    // The forecast and the matter, for where there is no room: it tells two forecasts apart.
+    [Test]
+    [Arguments(ForecastKind.Wind, ForecastState.Stale, 190, "Wind: 3 h old")]
+    [Arguments(ForecastKind.Current, ForecastState.Stale, 25, "Current: 25 min old")]
+    [Arguments(ForecastKind.Wind, ForecastState.Stale, 0, "Wind: no update")]
+    [Arguments(ForecastKind.Wind, ForecastState.Incomplete, 0, "Wind: partial")]
+    [Arguments(ForecastKind.Current, ForecastState.NotLoaded, 0, "Current: not loaded")]
+    [Arguments(ForecastKind.Wind, ForecastState.NoForecast, 0, "Wind: no data")]
+    [Arguments(ForecastKind.Current, ForecastState.NoneInView, 0, "Current: zoom out")]
+    [Arguments(ForecastKind.Wind, ForecastState.NoProvider, 0, "Wind: no plugin")]
+    [Arguments(ForecastKind.Current, ForecastState.NoData, 0, "Current: no dataset")]
+    [Arguments(ForecastKind.Wind, ForecastState.LoginNeeded, 0, "Wind: log in")]
+    [Arguments(ForecastKind.Wind, ForecastState.Ready, 0, null)]
+    [Arguments(ForecastKind.Wind, ForecastState.Loading, 0, null)]
+    public async Task The_Brief_Text_Names_The_Forecast_And_Its_State(ForecastKind kind, ForecastState state, int minutesOld, string? text)
+    {
+        var now = TestClock.FixedUtcNow;
+        await Assert.That(ForecastBarText.Brief(kind, new ForecastStatus(state, now.AddMinutes(-minutesOld)), now)).IsEqualTo(text);
+    }
+
     [Test]
     [Arguments(ForecastState.Stale, "Tidal current from 11:25 (25 min old)")]
     [Arguments(ForecastState.Incomplete, "Tidal current incomplete")]

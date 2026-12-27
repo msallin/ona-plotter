@@ -216,6 +216,44 @@ test.describe('while a route is edited', () => {
         }
     });
 
+    for (const big of [false, true]) {
+        test(`the hours ahead are whole beside the control bar${big ? ', in Big screen mode' : ''}`, async ({ page }) => {
+            if (big) await page.addInitScript(() => localStorage.setItem('ona.bigType.v1', 'true'));
+            await openChart(page, async () => {
+                await mockWeather(page, { forecast: NORTHERLY });
+                await stubRoute(page);
+            });
+            await switchWind(page, true);
+            await slider(page).fill('47');
+            await editRoute(page);
+
+            for (const [width, height] of [[568, 320], [667, 375], [844, 390]]) {
+                await resizeTo(page, { width, height });
+                await expect(time(page)).toHaveText(/\+4[67] h$/);
+                await expect.poll(() => cut(page), { message: `cut off in the time bar, ${width}x${height}` }).toEqual([]);
+                await expect.poll(() => covering(page), { message: `over the time bar, ${width}x${height}` }).toEqual([]);
+            }
+        });
+    }
+
+    test('a notch to the left moves the time no further in than the map', async ({ page, browserName }) => {
+        test.skip(browserName !== 'chromium', 'only Chromium takes an inset from a test');
+        await openChart(page, async () => {
+            await mockWeather(page, { forecast: NORTHERLY });
+            await stubRoute(page);
+        });
+        await switchWind(page, true);
+        await editRoute(page);
+        await resizeTo(page, { width: 844, height: 390 });
+        const session = await page.context().newCDPSession(page);
+        await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 47, leftMax: 47 } });
+
+        // The map starts beside the notch already: the time keeps the usual edge to it.
+        await expect.poll(async () => (await page.locator('.map-container').boundingBox()).x).toBeGreaterThanOrEqual(47);
+        await expect.poll(async () =>
+            (await bar(page).boundingBox()).x - (await page.locator('.map-container').boundingBox()).x).toBe(12);
+    });
+
     test('the time and what is wrong stay clear under an anchor drag alarm', async ({ page }) => {
         await openChart(page, async () => {
             await mockWeatherAbsent(page);
@@ -224,20 +262,37 @@ test.describe('while a route is edited', () => {
         }, () => controllableStream(page, [{ path: 'navigation.position', value: HERE }, ...DRAGGING]));
         await switchWind(page, true);
         await switchCurrent(page, true);
-        const problems = bar(page).locator('.forecast-bar-problem');
-        await expect(problems).toHaveCount(2, { timeout: 25_000 });
+        await expect(bar(page).locator('.forecast-bar-problem')).toHaveCount(2, { timeout: 25_000 });
         await expect(page.locator('.alarm-banner-stack')).toContainText('ANCHOR DRAG');
         await editRoute(page);
         await expect(page.locator('.hud-stack-bc > .anchor-alarm')).toBeVisible();
 
         for (const [width, height] of [[390, 844], [844, 390], [667, 375], [568, 320]]) {
             await resizeTo(page, { width, height });
+            const short = width > height;
+            const problems = bar(page).locator(short ? '.forecast-bar-brief' : '.forecast-bar-problem');
+            if (short) await expect(problems).toHaveText(['Wind: no plugin', 'Current: no plugin']);
+            await expect.poll(() => cut(page), { message: `cut off in the time bar, ${width}x${height}` }).toEqual([]);
             for (const text of [time(page), problems.first(), problems.last()])
                 await expect(text).toBeInViewport({ ratio: 1 });
             await expect.poll(() => covering(page), { message: `over the time bar, ${width}x${height}` }).toEqual([]);
         }
     });
 });
+
+/** The texts of the time bar that are not whole, or reach out of it. */
+function cut(page) {
+    return page.evaluate(() => {
+        const bar = document.querySelector('.forecast-bar').getBoundingClientRect();
+        return [...document.querySelectorAll('.forecast-bar-time, .forecast-bar-time > span, .forecast-bar-brief')]
+            .filter(el => {
+                const b = el.getBoundingClientRect();
+                return b.width > 0 && (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0
+                    || b.left < bar.left || b.right > bar.right + 0.5 || b.top < bar.top - 0.5 || b.bottom > bar.bottom + 0.5);
+            })
+            .map(el => el.textContent);
+    });
+}
 
 /** What overlaps the time bar. */
 function covering(page) {
