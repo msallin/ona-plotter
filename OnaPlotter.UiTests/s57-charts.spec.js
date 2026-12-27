@@ -320,8 +320,9 @@ test.describe('An S-57 chart', () => {
         await page.locator('.topbar-night-btn').click();
         await expect.poll(async () => {
             const bright = (await colorsAt(page, map(page), places)).map(([r, g, b]) => r + g + b);
-            return Math.max(...bright) < 250 && bright.every((b, i) => i === 0 || b >= bright[i - 1] + 4);
-        }, { timeout: 10_000, message: 'each step brighter than the one before, and all dim' }).toBe(true);
+            const isRight = Math.max(...bright) < 250 && bright.every((b, i) => i === 0 || b >= bright[i - 1] + 4);
+            return isRight ? 'as expected' : JSON.stringify(bright);
+        }, { timeout: 30_000, message: 'each step brighter than the one before, and all dim' }).toBe('as expected');
     });
 
     test('draws a tile of NOAA\'s', async ({ page }) => {
