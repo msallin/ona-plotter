@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 
@@ -39,6 +40,9 @@ public sealed class AtonLayerController
     private readonly IMapLayerSource _map;
     private readonly AtonStore _atonStore;
     private readonly ILogger<AtonLayerController> _logger;
+    // One push per changed mark rebuilds the whole snapshot, so each mark
+    // keeps its payload; weak, so it goes with the mark.
+    private readonly ConditionalWeakTable<Aton, Built> _built = [];
     private bool _dirty;
     private int _lastPushedVersion = -1;
 
@@ -73,7 +77,7 @@ public sealed class AtonLayerController
         if (version == _lastPushedVersion) return;
         try
         {
-            _map.Layers.Aton.SetAtons(BuildSnapshot(atons));
+            _map.Layers.Aton.SetAtons(BuildSnapshot(atons, _built));
             _lastPushedVersion = version;
         }
         catch (Exception ex)
@@ -85,35 +89,58 @@ public sealed class AtonLayerController
         }
     }
 
-    internal static AtonPayload[] BuildSnapshot(IReadOnlyList<Aton> atons)
+    /// <param name="atons">The marks; those without a position are left out.</param>
+    /// <param name="cache">The payloads of the last build, or null to build
+    /// all anew.</param>
+    internal static AtonPayload[] BuildSnapshot(
+        IReadOnlyList<Aton> atons, ConditionalWeakTable<Aton, Built>? cache = null)
     {
         var result = new List<AtonPayload>(atons.Count);
         foreach (var a in atons)
         {
             if (a.Latitude is not double lat || a.Longitude is not double lon) continue;
-            var info = AtonTypeCatalog.For(a);
-            bool isBaseStation = info.Symbol == AtonTypeCatalog.AtonSymbol.BaseStation;
-            // Prefer the AtoN's own virtual flag; fall back to the
-            // catalog's "types 20-25 are virtual" hint for plugins that
-            // omit it, so the mark still renders dashed. A base station is
-            // always real.
-            bool isVirtual = !isBaseStation && (a.Virtual ?? info.VirtualHint);
-            result.Add(new AtonPayload(
-                Context: a.Context,
-                Lat: lat,
-                Lon: lon,
-                Symbol: info.Symbol.ToString(),
-                Side: info.Side.ToString(),
-                Virtual: isVirtual,
-                Title: Title(a.Name, a.Mmsi, isVirtual),
-                Subtitle: isBaseStation ? "AIS base station"
-                    : !string.IsNullOrEmpty(a.TypeName) ? a.TypeName
-                    : a.TypeId is int id ? $"Type {id}" : null,
-                Detail: !string.IsNullOrEmpty(a.Name) && !string.IsNullOrEmpty(a.Mmsi)
-                    ? $"MMSI {a.Mmsi}" : null,
-                Name: string.IsNullOrEmpty(a.Name) ? null : a.Name));
+            var key = new PayloadKey(lat, lon, a.Name, a.Mmsi, a.TypeId, a.TypeName, a.AisClass, a.Virtual);
+            Built? built = null;
+            if (cache?.TryGetValue(a, out built) != true || built!.Key != key)
+            {
+                built = new Built(key, BuildPayload(a, lat, lon));
+                cache?.AddOrUpdate(a, built);
+            }
+            result.Add(built.Payload);
         }
         return result.ToArray();
+    }
+
+    /// <summary>What a payload is built from, its context aside.</summary>
+    internal readonly record struct PayloadKey(
+        double Lat, double Lon, string? Name, string? Mmsi,
+        int? TypeId, string? TypeName, string? AisClass, bool? Virtual);
+
+    internal sealed record Built(PayloadKey Key, AtonPayload Payload);
+
+    private static AtonPayload BuildPayload(Aton a, double lat, double lon)
+    {
+        var info = AtonTypeCatalog.For(a);
+        bool isBaseStation = info.Symbol == AtonTypeCatalog.AtonSymbol.BaseStation;
+        // Prefer the AtoN's own virtual flag; fall back to the
+        // catalog's "types 20-25 are virtual" hint for plugins that
+        // omit it, so the mark still renders dashed. A base station is
+        // always real.
+        bool isVirtual = !isBaseStation && (a.Virtual ?? info.VirtualHint);
+        return new AtonPayload(
+            Context: a.Context,
+            Lat: lat,
+            Lon: lon,
+            Symbol: info.Symbol.ToString(),
+            Side: info.Side.ToString(),
+            Virtual: isVirtual,
+            Title: Title(a.Name, a.Mmsi, isVirtual),
+            Subtitle: isBaseStation ? "AIS base station"
+                : !string.IsNullOrEmpty(a.TypeName) ? a.TypeName
+                : a.TypeId is int id ? $"Type {id}" : null,
+            Detail: !string.IsNullOrEmpty(a.Name) && !string.IsNullOrEmpty(a.Mmsi)
+                ? $"MMSI {a.Mmsi}" : null,
+            Name: string.IsNullOrEmpty(a.Name) ? null : a.Name);
     }
 
     /// <summary>Popup title: name, else MMSI, else "AtoN"; virtual marks

@@ -9,6 +9,11 @@ namespace OnaPlotter.Utilities;
 /// inside the interval coalesce into one trailing fire at the end of the
 /// interval, so the last value always reaches the screen.
 /// <para>
+/// One timer serves every trailing fire, so a busy boat costs no allocation
+/// per fire. The trailing fire runs on the synchronization context of the
+/// request that parked it.
+/// </para>
+/// <para>
 /// Not thread-safe beyond the pending-flag CAS: Blazor WASM delivers
 /// requests on one thread, and the CAS keeps a re-entrant caller from
 /// parking two trailing fires.
@@ -16,36 +21,28 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public sealed class RenderThrottle : IDisposable
 {
-    private readonly long _intervalMs;
+    private static readonly SendOrPostCallback TrailingCallback = static s => ((RenderThrottle)s!).FireTrailing();
+
+    private readonly TimeSpan _interval;
     private readonly Action _fire;
-    private readonly Func<long> _nowMs;
-    private readonly Func<int, Task> _delay;
-    private long _lastFireMs;
+    private readonly TimeProvider _time;
+    private ITimer? _timer;
+    private SynchronizationContext? _context;
+    private long _lastFire;
     private bool _hasFired;
     private int _pending;
     private bool _disposed;
 
     /// <param name="interval">Minimum spacing between fires.</param>
     /// <param name="fire">Work to run, typically a render request.</param>
-    /// <param name="nowMs">Monotonic clock in ms; tests inject a fake.</param>
-    /// <param name="delay">Delay for the trailing fire; tests inject a gate.</param>
-    public RenderThrottle(TimeSpan interval, Action fire,
-        Func<long>? nowMs = null, Func<int, Task>? delay = null)
+    /// <param name="time">Clock and timer, injected so tests drive time.</param>
+    public RenderThrottle(TimeSpan interval, Action fire, TimeProvider time)
     {
         if (interval <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(interval), interval, "Interval must be positive.");
-        _intervalMs = (long)interval.TotalMilliseconds;
+        _interval = interval;
         _fire = fire ?? throw new ArgumentNullException(nameof(fire));
-        _nowMs = nowMs ?? (() => Environment.TickCount64);
-        _delay = delay ?? (ms => Task.Delay(ms));
-    }
-
-    /// <summary>A throttle on the app's clock.</summary>
-    public RenderThrottle(TimeSpan interval, Action fire, TimeProvider time)
-        : this(interval, fire,
-            () => (long)time.GetElapsedTime(0).TotalMilliseconds,
-            ms => Task.Delay(TimeSpan.FromMilliseconds(ms), time))
-    {
+        _time = time ?? throw new ArgumentNullException(nameof(time));
     }
 
     /// <summary>Ask for a fire. Runs now when the interval since the last
@@ -53,32 +50,62 @@ public sealed class RenderThrottle : IDisposable
     public void Request()
     {
         if (_disposed) return;
-        long now = _nowMs();
-        long elapsed = now - _lastFireMs;
-        if (!_hasFired || elapsed >= _intervalMs)
+        long now = _time.GetTimestamp();
+        var elapsed = _time.GetElapsedTime(_lastFire, now);
+        if (!_hasFired || elapsed >= _interval)
         {
             Fire(now);
             return;
         }
         if (Interlocked.CompareExchange(ref _pending, 1, 0) != 0) return;
-        _ = TrailingAsync((int)(_intervalMs - elapsed));
+        _context = SynchronizationContext.Current;
+        var due = _interval - elapsed;
+        if (_timer is null)
+        {
+            _timer = _time.CreateTimer(static s => ((RenderThrottle)s!).OnTimer(), this, due, Timeout.InfiniteTimeSpan);
+        }
+        else
+        {
+            _timer.Change(due, Timeout.InfiniteTimeSpan);
+        }
     }
 
-    private async Task TrailingAsync(int delayMs)
+    // A timer calls back outside the requester's context; the fire touches
+    // renderer state, so it goes back there.
+    private void OnTimer()
     {
-        await _delay(delayMs);
+        var context = _context;
+        if (context is null || context == SynchronizationContext.Current) FireTrailing();
+        else context.Post(TrailingCallback, this);
+    }
+
+    private void FireTrailing()
+    {
         _pending = 0;
         if (_disposed) return;
-        Fire(_nowMs());
+        try
+        {
+            Fire(_time.GetTimestamp());
+        }
+        catch (Exception ex)
+        {
+            // Left as an unobserved task exception: thrown out of a timer
+            // callback it would end the runtime.
+            _ = Task.FromException(ex);
+        }
     }
 
     private void Fire(long now)
     {
-        _lastFireMs = now;
+        _lastFire = now;
         _hasFired = true;
         _fire();
     }
 
     /// <summary>Drop any parked trailing fire; later requests are ignored.</summary>
-    public void Dispose() => _disposed = true;
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer?.Dispose();
+    }
 }

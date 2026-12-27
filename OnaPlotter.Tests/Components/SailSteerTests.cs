@@ -51,6 +51,7 @@ public class SailSteerTests
             time: TimeProvider.System);
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new NoPolar());
+        ctx.Services.AddSingleton(TimeProvider.System);
         return ctx.Render<SailSteer>();
     }
 

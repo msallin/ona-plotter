@@ -82,7 +82,7 @@ public class MapPopupHostTests
             HeadingText = "210°M",
             Range = new(1.23, Unit.NauticalMiles, 2),
             BearingText = "45°M",
-            LastAisSeen = "2026-12-21T11:58:00Z",
+            LastAisSeen = new DateTime(2026, 12, 21, 11, 58, 0, DateTimeKind.Utc),
         };
         return with is null ? v : with(v);
     }
@@ -132,7 +132,7 @@ public class MapPopupHostTests
     public async Task The_Ais_Popup_Without_Fix_Or_Mmsi_Prints_Dashes_And_Offers_No_Lookups()
     {
         using var rig = new Rig();
-        var box = rig.Show(new AisPopup(Vessel(v => v with { Sog = null, Range = null, BearingText = null, LastAisSeen = "" }),
+        var box = rig.Show(new AisPopup(Vessel(v => v with { Sog = null, Range = null, BearingText = null, LastAisSeen = null }),
             Identity(mmsi: null, name: null) with { Title = "Radar 3", Subtitle = null }, null));
 
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
@@ -173,7 +173,7 @@ public class MapPopupHostTests
     public async Task A_Snoozed_Target_Offers_Unsnooze_With_The_Snoozes_End()
     {
         using var rig = new Rig();
-        rig.Show(new AisPopup(Vessel(v => v with { SnoozedUntil = "2026-12-21T12:30:00Z" }), Identity(name: null), null));
+        rig.Show(new AisPopup(Vessel(v => v with { SnoozedUntil = new DateTime(2026, 12, 21, 12, 30, 0, DateTimeKind.Utc) }), Identity(name: null), null));
 
         await Assert.That(rig.Text(".ais-popup-snoozed")).IsEqualTo("Snoozed until 12:30");
         rig.Cut.Find(".ais-popup-snooze").Click();
@@ -710,8 +710,13 @@ public class MapPopupHostTests
         await Assert.That(PopupText.Ago(59.6)).IsEqualTo("60 s ago");
         await Assert.That(PopupText.Ago(3725)).IsEqualTo("1 h 2 min ago");
         await Assert.That(PopupText.Ago(-1)).IsNull();
-        await Assert.That(PopupText.LastSeen("nonsense", Now, utc)).IsNull();
-        await Assert.That(PopupText.LastSeen("2026-12-21T13:00:00Z", Now, utc)).IsEqualTo("13:00");
+        var twoAhead = TimeZoneInfo.CreateCustomTimeZone("t", TimeSpan.FromHours(2), "t", "t");
+        await Assert.That(PopupText.LastSeen(null, Now, utc)).IsNull();
+        await Assert.That(PopupText.LastSeen(new DateTime(2026, 12, 21, 13, 0, 0, DateTimeKind.Utc), Now, utc)).IsEqualTo("13:00");
+        await Assert.That(PopupText.LastSeen(Now.UtcDateTime.AddMinutes(-3), Now, twoAhead))
+            .IsEqualTo(PopupText.LocalHhMm(Now.UtcDateTime.AddMinutes(-3), twoAhead) + " (3 min ago)");
+        await Assert.That(PopupText.LocalHhMm(new DateTime(2026, 5, 17, 11, 42, 13, DateTimeKind.Utc), twoAhead)).IsEqualTo("13:42");
+        await Assert.That(PopupText.LocalHhMm(null, utc)).IsNull();
         await Assert.That(UnitSystem.NauticalMetric.Area(9_999.5)).IsEqualTo("10,000 m²");
         await Assert.That(UnitSystem.NauticalMetric.Area(2_000_000)).IsEqualTo("2.00 km²");
         await Assert.That(PopupText.CreatedLocal("", utc)).IsEqualTo("—");

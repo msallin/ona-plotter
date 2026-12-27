@@ -874,12 +874,16 @@
     /// <see cref="HudSnapshot"/>.</summary>
     private HudSnapshot? _drawnSnapshot;
 
+    /// <summary>The snapshot of the last <see cref="RefreshAsync"/>, so the
+    /// page doesn't compute the same one again; null before the first.</summary>
+    public HudSnapshot? DrawnSnapshot => _drawnSnapshot;
+
     /// <summary>
     /// Called by the Map page on every data tick instead of re-rendering
     /// the whole page: takes the page-computed inputs and repaints only
     /// when the visible HUD changed.
     /// </summary>
-    public Task RefreshAsync(HudLiveInputs live)
+    public Task RefreshAsync(in HudLiveInputs live)
     {
         LastHeading = live.LastHeading;
         AnchorDragging = live.AnchorDragging;
@@ -887,7 +891,7 @@
         WaypointArrivalRadiusMeters = live.WaypointArrivalRadiusMeters;
         CourseStopping = live.CourseStopping;
         ActiveRouteDistanceTotal = live.ActiveRouteDistanceTotal;
-        var snap = HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime);
+        var snap = HudSnapshot.From(Data, Avg, in live, Time.GetUtcNow().UtcDateTime);
         if (snap == _drawnSnapshot) return Task.CompletedTask;
         _drawnSnapshot = snap;
         return InvokeAsync(StateHasChanged);

@@ -46,10 +46,13 @@ public static class PopupText
             ? at
             : null;
 
-    /// <summary>An instant as the helm's 24 h "HH:mm", or null. Example:
-    /// "2026-05-17T11:42:13Z" in UTC+2 gives "13:42".</summary>
-    public static string? LocalHhMm(string? iso, TimeZoneInfo zone) =>
-        ParseInstant(iso) is { } at ? TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm", CultureInfo.InvariantCulture) : null;
+    /// <summary>A UTC instant as the helm's 24 h "HH:mm", or null. Example:
+    /// 11:42:13Z in UTC+2 gives "13:42".</summary>
+    public static string? LocalHhMm(DateTime? utc, TimeZoneInfo zone) =>
+        utc is { } at
+            ? TimeZoneInfo.ConvertTime(new DateTimeOffset(at.Ticks, TimeSpan.Zero), zone)
+                .ToString("HH:mm", CultureInfo.InvariantCulture)
+            : null;
 
     /// <summary>An age: "12 s ago", "3 min ago", "2 h 5 min ago",
     /// or null for a missing or negative age (clock skew).</summary>
@@ -64,14 +67,13 @@ public static class PopupText
     }
 
     /// <summary>The AIS popup's "Last" cell:
-    /// "13:42 (3 min ago)", or one half when the other is unknown; null for
-    /// neither (no row).</summary>
-    public static string? LastSeen(string? lastAisSeenIso, DateTimeOffset now, TimeZoneInfo zone)
+    /// "13:42 (3 min ago)", the time alone when it lies ahead of the clock;
+    /// null without one (no row).</summary>
+    public static string? LastSeen(DateTime? lastAisSeenUtc, DateTimeOffset now, TimeZoneInfo zone)
     {
-        string? hhmm = LocalHhMm(lastAisSeenIso, zone);
-        string? ago = ParseInstant(lastAisSeenIso) is { } at ? Ago((now - at).TotalSeconds) : null;
-        if (hhmm is null && ago is null) return null;
-        return hhmm is not null && ago is not null ? $"{hhmm} ({ago})" : hhmm ?? ago;
+        if (lastAisSeenUtc is not { } at) return null;
+        string hhmm = LocalHhMm(at, zone)!;
+        return Ago((now - new DateTimeOffset(at.Ticks, TimeSpan.Zero)).TotalSeconds) is { } ago ? $"{hhmm} ({ago})" : hhmm;
     }
 
     /// <summary>A waypoint's or note's creation, the helm's local time: "Sun

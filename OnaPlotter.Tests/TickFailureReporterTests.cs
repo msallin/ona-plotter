@@ -61,6 +61,28 @@ public class TickFailureReporterTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Step_Over_Its_State_Gets_It_And_Fails_Like_Any_Other(bool isAsync)
+    {
+        var seen = new List<int>();
+
+        if (isAsync)
+        {
+            await _sut.RunAsync("draw", seen, static s => { s.Add(1); return Task.CompletedTask; });
+            await _sut.RunAsync("draw", 0, static _ => BreakLater());
+        }
+        else
+        {
+            _sut.Run("draw", seen, static s => s.Add(1));
+            _sut.Run("draw", 0, static _ => Break());
+        }
+
+        await Assert.That(seen).IsEquivalentTo([1]);
+        await Assert.That(_logger.Entries.Select(e => e.Message)).IsEquivalentTo(["[data tick] draw failed"]);
+    }
+
+    [Test]
     public async Task A_Page_That_Left_During_A_Step_Is_No_Failure()
     {
         _sut.Run("draw", () => throw new ObjectDisposedException("page"));

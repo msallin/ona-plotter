@@ -110,6 +110,9 @@ public sealed class MarinePoiController : IAsyncDisposable
     // gets no margin for TooTallKept.
     private double _tooTall = double.PositiveInfinity;
     private long _tooTallAt;
+    private ImmutableHashSet<MarinePoiCategory>? _enabled;
+    private (bool Fuel, bool Marina, bool Harbour, bool Mooring,
+        bool Slipway, bool Pier, bool Chandlery, bool DrinkingWater, bool PumpOut) _enabledFlags;
 
     public MarinePoiController(
         IMarinePoiService service,
@@ -395,19 +398,27 @@ public sealed class MarinePoiController : IAsyncDisposable
             && categories.IsSubsetOf(Categories);
     }
 
+    // Asked for on every viewport and fetch, and built anew only when a
+    // category switch changed.
     private ImmutableHashSet<MarinePoiCategory> GetEnabledCategories()
     {
-        var b = ImmutableHashSet.CreateBuilder<MarinePoiCategory>();
-        if (_settings.MarinePoiFuelEnabled) b.Add(MarinePoiCategory.Fuel);
-        if (_settings.MarinePoiMarinaEnabled) b.Add(MarinePoiCategory.Marina);
-        if (_settings.MarinePoiHarbourEnabled) b.Add(MarinePoiCategory.Harbour);
-        if (_settings.MarinePoiMooringEnabled) b.Add(MarinePoiCategory.Mooring);
-        if (_settings.MarinePoiSlipwayEnabled) b.Add(MarinePoiCategory.Slipway);
-        if (_settings.MarinePoiPierEnabled) b.Add(MarinePoiCategory.Pier);
-        if (_settings.MarinePoiChandleryEnabled) b.Add(MarinePoiCategory.Chandlery);
-        if (_settings.MarinePoiDrinkingWaterEnabled) b.Add(MarinePoiCategory.DrinkingWater);
-        if (_settings.MarinePoiPumpOutEnabled) b.Add(MarinePoiCategory.PumpOut);
-        return b.ToImmutable();
+        var flags = SnapshotFlags();
+        if (_enabled is null || flags != _enabledFlags)
+        {
+            var b = ImmutableHashSet.CreateBuilder<MarinePoiCategory>();
+            if (flags.Fuel) b.Add(MarinePoiCategory.Fuel);
+            if (flags.Marina) b.Add(MarinePoiCategory.Marina);
+            if (flags.Harbour) b.Add(MarinePoiCategory.Harbour);
+            if (flags.Mooring) b.Add(MarinePoiCategory.Mooring);
+            if (flags.Slipway) b.Add(MarinePoiCategory.Slipway);
+            if (flags.Pier) b.Add(MarinePoiCategory.Pier);
+            if (flags.Chandlery) b.Add(MarinePoiCategory.Chandlery);
+            if (flags.DrinkingWater) b.Add(MarinePoiCategory.DrinkingWater);
+            if (flags.PumpOut) b.Add(MarinePoiCategory.PumpOut);
+            _enabled = b.ToImmutable();
+            _enabledFlags = flags;
+        }
+        return _enabled;
     }
 
     private static MarinePoiPayload[] ToPayloads(IReadOnlyList<MarinePoi> pois)

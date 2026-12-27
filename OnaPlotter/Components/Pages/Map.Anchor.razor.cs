@@ -124,23 +124,23 @@ public partial class Map
     /// <summary>The line above the panel's title. For the radius what Auto adds
     /// up right now, so that it agrees with the chip; until there is an Auto
     /// radius, the rule of thumb for the depth, if there is one.</summary>
-    private string? AnchorEyebrow(AnchorPanelStep step) => step == AnchorPanelStep.Drop
+    private string? AnchorEyebrow(AnchorPanelStep step, AnchorRadiusHeuristic.AutoParts? parts) => step == AnchorPanelStep.Drop
         ? "Drop Anchor, let out chain, then set radius."
-        : AutoRadiusBreakdown() ?? AnchorRadiusHeuristic.DescribeDepth(Data.Depth, Units);
+        : AutoRadiusBreakdown(parts) ?? AnchorRadiusHeuristic.DescribeDepth(Data.Depth, Units);
 
     /// <summary>Auto chip preview: the radius the next tap on Auto will
     /// commit; null (chip renders as plain "Auto") when no signal is
     /// available yet. Maths in <see cref="AnchorRadiusHeuristic"/>.</summary>
-    private int? AutoRadiusPreview() =>
-        AutoRadiusParts() is { } p
+    private int? AutoRadiusPreview(AnchorRadiusHeuristic.AutoParts? parts) =>
+        parts is { } p
             ? AnchorRadiusHeuristic.AutoRadiusMeters(p, Settings.AnchorAutoRadiusSafetyMargin)
             : null;
 
     /// <summary>Helm-readable breakdown behind <see cref="AutoRadiusPreview"/>
     /// for the Auto chip tooltip and the panel eyebrow; null when no
     /// preview is available.</summary>
-    private string? AutoRadiusBreakdown() =>
-        AutoRadiusParts() is { } p
+    private string? AutoRadiusBreakdown(AnchorRadiusHeuristic.AutoParts? parts) =>
+        parts is { } p
             ? AnchorRadiusHeuristic.DescribeAuto(p, Settings.AnchorAutoRadiusSafetyMargin, Units)
             : null;
 

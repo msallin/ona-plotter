@@ -276,6 +276,7 @@
 
     @if (_anchor.Panel is { } anchorPanel)
     {
+        var autoParts = AutoRadiusParts();
         <HoldsChart />
         <AnchorEditPanel @key="anchorPanel"
                          Mode="@(anchorPanel.Step == AnchorPanelStep.Drop
@@ -284,10 +285,10 @@
                          InitialRadiusMeters="@(anchorPanel.RadiusMeters
                              ?? AnchorEditPanel.UnseededInitialRadius)"
                          InitialPickIsAuto="@anchorPanel.IsAutoPicked"
-                         SuggestionLabel="@AnchorEyebrow(anchorPanel.Step)"
+                         SuggestionLabel="@AnchorEyebrow(anchorPanel.Step, autoParts)"
                          Busy="@_anchor.IsBusy"
-                         AutoPreviewRadius="@AutoRadiusPreview()"
-                         AutoBreakdown="@AutoRadiusBreakdown()"
+                         AutoPreviewRadius="@AutoRadiusPreview(autoParts)"
+                         AutoBreakdown="@AutoRadiusBreakdown(autoParts)"
                          AutoMarginMeters="Settings.AnchorAutoRadiusSafetyMargin"
                          ShowCloseButton="@anchorPanel.CanClose"
                          CanMove="@(_anchorSync?.ServerAnchorDrawn == true)"
@@ -1961,9 +1962,7 @@
     /// </summary>
     private RenderThrottle? _dataThrottleInstance;
     private RenderThrottle _dataThrottle =>
-        _dataThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged,
-            () => (long)Time.GetElapsedTime(0).TotalMilliseconds,
-            ms => Task.Delay(TimeSpan.FromMilliseconds(ms), Time));
+        _dataThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged, Time);
 
     private void HandleDataChangedThrottled()
     {
@@ -1985,81 +1984,31 @@
         // Keep the sticky last-heading field current for the HUD compass needle.
         if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
 
-        _dataTick.Run("own boat's names", () =>
+        // The steps are static lambdas over their state: this handler runs on
+        // every tick and a capturing lambda would allocate each time.
+        _dataTick.Run("own boat's names", (Page: this, Map: map), static s =>
         {
             // For the own boat's popup. Either may become another one, or none:
             // the MMSI comes with the server's hello, the callsign as a delta.
-            map.Layers.OwnShip.SetOwnMmsi(SignalkClient.OwnMmsi ?? "");
-            map.Layers.OwnShip.SetOwnCallsign(SignalkClient.OwnCallsign ?? "");
+            s.Map.Layers.OwnShip.SetOwnMmsi(s.Page.SignalkClient.OwnMmsi ?? "");
+            s.Map.Layers.OwnShip.SetOwnCallsign(s.Page.SignalkClient.OwnCallsign ?? "");
         });
 
         // A change comes back through HandleSettingsChanged. Must sit
         // after the mapInitialized guard: before it there is no chart
         // to push the night mode to.
-        await _dataTick.RunAsync("auto night", () => _autoNight.FollowAsync(Data.SunState));
+        await _dataTick.RunAsync("auto night", this,
+            static page => page._autoNight.FollowAsync(page.Data.SunState));
 
-        _dataTick.Run("own boat", () =>
-        {
-            // Build the per-tick frame via the extracted builder: one
-            // record for the position, track segment, course line,
-            // current arrow and laylines.
-            // Laylines have their own Layers-panel toggle, separate
-            // from Settings.ShipLinesVisible (which gates COG vector
-            // + tidal current arrow only). Helms who motor never
-            // want laylines; helms who race want them visible
-            // independently of the always-on indicators.
-            _frameBuilder.LaylinesVisible = Settings.LaylinesVisible;
-            _frameBuilder.SuppressLocalTrack = _serverTrack?.Visible != true;
-            // Give the frame the arrival-circle radius each tick so the
-            // course line can draw the ring at the active WP.
-            // Single source of truth: navigation.course.arrivalCircle
-            // from the SK v2 Course API. Null (server doesn't publish)
-            // becomes 0, which the chart treats as "hide the ring"
-            // - matches the server's actual state rather than guessing
-            // a local default the autopilot would not agree with.
-            _frameBuilder.ArrivalRadiusMeters =
-                Data.CourseArrivalCircleMeters ?? 0.0;
-            // The course line dims while a Stop Navigation is pending.
-            // StopNavigationFlow settles the stop on the client's data
-            // change itself (watchdog expiry, clear, replacement), before
-            // this throttled tick runs, so the frame carries its answer.
-            _frameBuilder.CourseStopping = CourseStopping;
-            // The helm's source picks (icon, COG vector, HUD COG readout)
-            // and this tick's 30 s means; the builder resolves every drawn
-            // angle to true north from them and keeps the popup readout in
-            // the helm's reference. Each mean is a ~30-sample circular
-            // average; read each once.
-            var frame = _frameBuilder.Build(Data, new FrameSources(
-                Icon: ShipOrientationResolver.Parse(Settings.ShipOrientationSource),
-                Vector: CogSourceResolver.Parse(Settings.OwnCogVectorSource),
-                Readout: CogSourceResolver.Parse(Settings.CogReadoutSource),
-                CogTrueMean: Avg.CogTrueMean30Sec,
-                CogMagneticMean: Avg.CogMagneticMean30Sec,
-                SogMean: Avg.SogMean30Sec,
-                CogTrueSettled: Avg.CogTrueSettled,
-                CogMagneticSettled: Avg.CogMagneticSettled));
-            _lastRotation = frame.Rotation;
-            _lastCourse = frame.Course;
-            // Before the frame, which puts the boat on the follow anchor of
-            // the view this leaves.
-            if (_awaitsFirstFix && frame.Pos is { } fix)
-            {
-                _dataTick.Run("first fix", () =>
-                {
-                    map.Layers.View.ShowFirstFix(fix.Lat, fix.Lon, OpeningView.BoatZoom);
-                    _awaitsFirstFix = false;
-                });
-            }
-            map.Layers.OwnShip.ApplyFrame(frame);
-        });
+        _dataTick.Run("own boat", (Page: this, Map: map), static s => s.Page.DrawOwnBoat(s.Map));
 
         // Sync server-side anchor alarm to map visualization. Kept
         // out of the frame because it has its own diff-before-push
         // logic (href / radii) that doesn't map to a plain per-tick
         // snapshot.
-        _dataTick.Run("anchor", () => _anchorSync?.Sync(Data));
+        _dataTick.Run("anchor", this, static page => page._anchorSync?.Sync(page.Data));
 
-        await _dataTick.RunAsync("anchor panel", _anchor.FollowServerAsync);
+        await _dataTick.RunAsync("anchor panel", _anchor, static anchor => anchor.FollowServerAsync());
 
         // Anchor state transitions narrow the CPA classifier on
         // the next AIS push tick (AisLayerController reads
@@ -2068,41 +2017,105 @@
         // the new threshold on the next tick automatically.
 
         // Sync active route visualization (href-diff -> fetch + draw).
-        await _dataTick.RunAsync("active route", () =>
-            _activeRouteSync?.SyncAsync(Data, EnabledRoutes, _routes.Items) ?? Task.CompletedTask);
-        _dataTick.Run("route points", RefreshRoutePoints);
+        await _dataTick.RunAsync("active route", this, static page =>
+            page._activeRouteSync?.SyncAsync(page.Data, page.EnabledRoutes, page._routes.Items) ?? Task.CompletedTask);
+        _dataTick.Run("route points", this, static page => page.RefreshRoutePoints());
         // The temporary route comes and goes with the course.
-        _dataTick.Run("layer lists", UpdateLayerLists);
+        _dataTick.Run("layer lists", this, static page => page.UpdateLayerLists());
         // The drawn route's stop dim, kept in line every tick (pushes
         // only a change) so no missed Changed can leave it wrong.
-        _dataTick.Run("stop dim", () => _stopDim?.Sync());
+        _dataTick.Run("stop dim", this, static page => page._stopDim?.Sync());
         // The relative plot while the chart has no context; after the
         // chart's own pushes so nothing here can hold them back.
         TickEngineHealth();
 
-        _dataTick.Run("ship track", () => _shipTrack?.Tick());
+        _dataTick.Run("ship track", this, static page => page._shipTrack?.Tick());
 
-        await _dataTick.RunAsync("HUD", async () =>
+        await _dataTick.RunAsync("HUD", this, static page => page.RefreshHudAsync());
+    }
+
+    private void DrawOwnBoat(MapSession map)
+    {
+        // Build the per-tick frame via the extracted builder: one
+        // record for the position, track segment, course line,
+        // current arrow and laylines.
+        // Laylines have their own Layers-panel toggle, separate
+        // from Settings.ShipLinesVisible (which gates COG vector
+        // + tidal current arrow only). Helms who motor never
+        // want laylines; helms who race want them visible
+        // independently of the always-on indicators.
+        _frameBuilder.LaylinesVisible = Settings.LaylinesVisible;
+        _frameBuilder.SuppressLocalTrack = _serverTrack?.Visible != true;
+        // Give the frame the arrival-circle radius each tick so the
+        // course line can draw the ring at the active WP.
+        // Single source of truth: navigation.course.arrivalCircle
+        // from the SK v2 Course API. Null (server doesn't publish)
+        // becomes 0, which the chart treats as "hide the ring"
+        // - matches the server's actual state rather than guessing
+        // a local default the autopilot would not agree with.
+        _frameBuilder.ArrivalRadiusMeters =
+            Data.CourseArrivalCircleMeters ?? 0.0;
+        // The course line dims while a Stop Navigation is pending.
+        // StopNavigationFlow settles the stop on the client's data
+        // change itself (watchdog expiry, clear, replacement), before
+        // this throttled tick runs, so the frame carries its answer.
+        _frameBuilder.CourseStopping = CourseStopping;
+        // The helm's source picks (icon, COG vector, HUD COG readout)
+        // and this tick's 30 s means; the builder resolves every drawn
+        // angle to true north from them and keeps the popup readout in
+        // the helm's reference. Each mean is a ~30-sample circular
+        // average; read each once.
+        var frame = _frameBuilder.Build(Data, new FrameSources(
+            Icon: ShipOrientationResolver.Parse(Settings.ShipOrientationSource),
+            Vector: CogSourceResolver.Parse(Settings.OwnCogVectorSource),
+            Readout: CogSourceResolver.Parse(Settings.CogReadoutSource),
+            CogTrueMean: Avg.CogTrueMean30Sec,
+            CogMagneticMean: Avg.CogMagneticMean30Sec,
+            SogMean: Avg.SogMean30Sec,
+            CogTrueSettled: Avg.CogTrueSettled,
+            CogMagneticSettled: Avg.CogMagneticSettled));
+        _lastRotation = frame.Rotation;
+        _lastCourse = frame.Course;
+        // Before the frame, which puts the boat on the follow anchor of
+        // the view this leaves.
+        if (_awaitsFirstFix && frame.Pos is { } fix) ShowFirstFix(map, fix);
+        map.Layers.OwnShip.ApplyFrame(frame);
+    }
+
+    private void ShowFirstFix(MapSession map, FramePos fix) =>
+        _dataTick.Run("first fix", (Page: this, Map: map, Fix: fix), static s =>
         {
-            // The HUD repaints itself when its quantised snapshot moves;
-            // the page renders only for what its own markup reads.
-            var live = BuildHudLive();
-            if (_hud is not null) await _hud.RefreshAsync(live);
-            var pageSnap = new MapPageSnapshot(
-                Data.HasActiveCourse,
-                Data.AnchorActive,
-                Data.AnchorIncomplete,
-                AnchorDragging,
-                AnchorPanelOpen ? HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
-                AnchorPanelOpen ? AutoRadiusPreview() : null,
-                AnchorPanelOpen ? AutoRadiusBreakdown() : null,
-                RotationFallback);
-            if (!pageSnap.Equals(_lastPageSnapshot))
-            {
-                _lastPageSnapshot = pageSnap;
-                await InvokeAsync(StateHasChanged);
-            }
+            s.Map.Layers.View.ShowFirstFix(s.Fix.Lat, s.Fix.Lon, OpeningView.BoatZoom);
+            s.Page._awaitsFirstFix = false;
         });
+
+    // The HUD repaints itself when its quantised snapshot moves;
+    // the page renders only for what its own markup reads.
+    private async Task RefreshHudAsync()
+    {
+        var live = BuildHudLive();
+        // RefreshAsync stores its snapshot before it returns, so DrawnSnapshot
+        // read below is this tick's, even though the repaint is still awaited.
+        var hudRefresh = _hud?.RefreshAsync(live);
+        bool panelOpen = AnchorPanelOpen;
+        var panelData = !panelOpen ? default
+            : _hud?.DrawnSnapshot ?? HudSnapshot.From(Data, Avg, in live, Time.GetUtcNow().UtcDateTime);
+        if (hudRefresh is not null) await hudRefresh;
+        var autoParts = panelOpen ? AutoRadiusParts() : null;
+        var pageSnap = new MapPageSnapshot(
+            Data.HasActiveCourse,
+            Data.AnchorActive,
+            Data.AnchorIncomplete,
+            AnchorDragging,
+            panelData,
+            AutoRadiusPreview(autoParts),
+            AutoRadiusBreakdown(autoParts),
+            RotationFallback);
+        if (!pageSnap.Equals(_lastPageSnapshot))
+        {
+            _lastPageSnapshot = pageSnap;
+            await InvokeAsync(StateHasChanged);
+        }
     }
 
     // Shared moored-vessel classifier (singleton DI). Same instance the

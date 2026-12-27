@@ -98,8 +98,14 @@ internal sealed class SignalkDeltaDispatcher
 
     /// <summary>MMSI from the self URN; null until the server identifies
     /// us or when the URN carries no mmsi segment.</summary>
-    public string? OwnMmsi =>
-        string.IsNullOrEmpty(_selfContext) ? null : AisVessel.ExtractMmsi(_selfContext);
+    public string? OwnMmsi { get; private set; }
+
+    // The MMSI is read on every tick, so it is taken from the context once.
+    private void StoreSelfContext(string context)
+    {
+        _selfContext = context;
+        OwnMmsi = context.Length == 0 ? null : AisVessel.ExtractMmsi(context);
+    }
 
     /// <summary>
     /// Parses and routes one frame. Returns true when own-boat navigation
@@ -187,7 +193,7 @@ internal sealed class SignalkDeltaDispatcher
         if (raw is null)
         {
             _ais.Readmit(_selfContext);
-            _selfContext = "";
+            StoreSelfContext("");
             _lastMmsi = _lastUuid = null;
             _self.ForgetVessel();
             _data.ForgetLastAnchor();
@@ -198,7 +204,7 @@ internal sealed class SignalkDeltaDispatcher
             ? raw
             : "vessels." + raw;
         if (_selfContext != "" && _selfContext != context) _self.ForgetVessel();
-        _selfContext = context;
+        StoreSelfContext(context);
         var (mmsi, uuid) = (OwnMmsi, UuidOf(context));
         if (IsAnother(_lastMmsi, mmsi) || IsAnother(_lastUuid, uuid))
         {

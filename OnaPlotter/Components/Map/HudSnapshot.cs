@@ -8,7 +8,7 @@ namespace OnaPlotter.Components.Map;
 /// Per-tick values the Map page computes for the HUD (they come from
 /// page-level services rather than <see cref="NavigationData"/>).
 /// </summary>
-public sealed record HudLiveInputs(
+public readonly record struct HudLiveInputs(
     DirectionReading? LastHeading,
     bool AnchorDragging,
     double? DepthTrendMetersPerMinute,
@@ -61,7 +61,7 @@ public readonly record struct HudSnapshot(
     public readonly record struct DepthPart(
         long BelowKeel, long BelowTransducer, FieldFreshness Freshness, long Draft,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
-        string? TideStation, string? TideStationDistance, bool TideStationFar,
+        string? TideStation, RoundedDistance? TideStationDistance, bool TideStationFar,
         long CurrentDrift, long CurrentSet);
 
     public readonly record struct CoursePart(
@@ -98,7 +98,7 @@ public readonly record struct HudSnapshot(
     private static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
 
     public static HudSnapshot From(
-        NavigationData data, INavigationAverages avg, HudLiveInputs live, DateTime nowUtc)
+        NavigationData data, INavigationAverages avg, in HudLiveInputs live, DateTime nowUtc)
     {
         bool hasTide = data.TideHeightNow is not null
             || data.TideTimeHigh is not null
@@ -138,9 +138,9 @@ public readonly record struct HudSnapshot(
                 data.DepthFreshness, Q(data.DraftFromSignalK, 1),
                 Height(data.TideHeightNow), Height(data.TideHeightHigh), Height(data.TideHeightLow),
                 Ticks(data.TideTimeHigh), Ticks(data.TideTimeLow),
-                // The text the HUD shows, so "10 km" -> "11 km" repaints
+                // The number the HUD shows, so "10 km" -> "11 km" repaints
                 // and 10.49 -> 10.51 km (both "10 km") doesn't.
-                data.TideStationName, TidePrediction.FormatDistance(data.TideStationDistance, units),
+                data.TideStationName, TidePrediction.RoundDistance(data.TideStationDistance, units),
                 TidePrediction.IsStationFar(data.TideStationDistance),
                 Speed(data.CurrentDrift), Q(data.CurrentSet, 2)),
             new CoursePart(

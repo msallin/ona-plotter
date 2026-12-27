@@ -107,6 +107,7 @@ public class StaleBadgesTests
         await using var client = ClientOver(nav, clock);
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv()));
+        ctx.Services.AddSingleton(TimeProvider.System);
         var cut = ctx.Render<SailSteer>();
         await Assert.That(cut.Markup).DoesNotContain("No live");
 
@@ -142,6 +143,7 @@ public class StaleBadgesTests
         }
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv()));
+        ctx.Services.AddSingleton(TimeProvider.System);
         ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
         ctx.Services.AddSingleton<INavigationAverages>(avg);
         ctx.Services.AddSingleton<ITrackApi>(new NullTrackApi());

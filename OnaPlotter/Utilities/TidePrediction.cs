@@ -1,3 +1,4 @@
+using System.Globalization;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -16,6 +17,10 @@ public enum TideCoverage
     /// <summary>The forecast's lows over the whole look-ahead.</summary>
     LookAhead,
 }
+
+/// <summary>A distance as it is shown: the rounded number in the helm's unit
+/// and how many decimals it has ("10.0" just under ten is not "10").</summary>
+public readonly record struct RoundedDistance(double Value, int Decimals);
 
 /// <summary>
 /// Tide-prediction rules shared by the ANCHOR TIDE alarm, the Auto anchor
@@ -161,11 +166,19 @@ public static class TidePrediction
 
     /// <summary>Station distance for display (<see cref="UnitSystem.Ashore"/>):
     /// "4.2 km" below 10 km, "42 km" above; null when not published.</summary>
-    public static string? FormatDistance(double? distanceMeters, UnitSystem units)
+    public static string? FormatDistance(double? distanceMeters, UnitSystem units) =>
+        RoundDistance(distanceMeters, units) is { } shown
+            ? $"{shown.Value.ToString(shown.Decimals == 0 ? "F0" : "F1", CultureInfo.InvariantCulture)} {units.Ashore.Symbol}"
+            : null;
+
+    /// <summary>The number <see cref="FormatDistance"/> prints, for a change
+    /// check that needs no text; null when it prints nothing.</summary>
+    public static RoundedDistance? RoundDistance(double? distanceMeters, UnitSystem units)
     {
         if (distanceMeters is not double d || !double.IsFinite(d) || d < 0) return null;
-        var unit = units.Ashore;
-        return $"{unit.Text(d, unit.FromSi(d) < 10 ? 1 : 0)} {unit.Symbol}";
+        double value = units.Ashore.FromSi(d);
+        int decimals = value < 10 ? 1 : 0;
+        return new(Math.Round(value, decimals), decimals);
     }
 
     /// <summary>Station name with its distance when both are known, e.g.

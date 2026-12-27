@@ -118,6 +118,26 @@ public class AtonLayerControllerTests
     }
 
     [Test]
+    public async Task A_ChangedMark_IsBuiltAnew_BesideTheUnchangedOnes()
+    {
+        var store = new AtonStore();
+        const string renamed = "atons.urn:mrn:imo:mmsi:1";
+        SeedAton(store, renamed, 47.0, 8.0);
+        SeedAton(store, "atons.urn:mrn:imo:mmsi:2", 47.1, 8.1);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        svc.Push();
+
+        store.Apply(renamed, "name", Parse("\"Buoy 9\""));
+        svc.Push();
+
+        var after = chart.AtonPushes[1];
+        await Assert.That(after.First(a => a.Context == renamed).Title).IsEqualTo("Buoy 9");
+        await Assert.That(after.First(a => a.Context != renamed))
+            .IsEqualTo(chart.AtonPushes[0].First(a => a.Context != renamed));
+    }
+
+    [Test]
     public async Task ReconnectBurst_IsCoalescedIntoOnePush()
     {
         // A reconnect replays every AtoN as separate deltas. Each marks

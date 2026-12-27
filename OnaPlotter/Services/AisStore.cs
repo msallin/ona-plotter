@@ -35,6 +35,7 @@ public sealed class AisStore
     private static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(2);
 
     private AisVessel[]? _cachedSnapshot;
+    private AisVessel[]? _scratch;
     private AisVessel[] _alarmTargets = [];
     private DateTime _lastPruneTime;
     private readonly TimeProvider _time;
@@ -213,25 +214,22 @@ public sealed class AisStore
         if (_cachedSnapshot is not null && _snapshotVersion == currentVersion)
             return _cachedSnapshot;
 
-        // Pre-sized array + manual foreach so the snapshot rebuild
-        // (called per-AIS-push tick from the map page) doesn't allocate
-        // an enumerator + iterator pair on every invocation.
+        // Collected into a kept scratch array, then copied once to the
+        // exact-size result, which callers hold on to.
         //
-        // Concurrency: production runs single-threaded WASM, but the
-        // test fixture (`GetVessels_ConcurrentApplyAndRead_*`) drives
-        // Apply() on parallel threads to assert the snapshot doesn't
-        // tear. ConcurrentDictionary.Values enumerates the LIVE state,
-        // so a concurrent Apply() may grow the dictionary mid-foreach
-        // and our pre-sized buf can fall short. The `n >= buf.Length`
-        // guard backstops the count snapshot; whatever doesn't fit
-        // this tick lands on the next one (the version counter then
-        // forces a fresh rebuild). Production WASM is single-threaded,
-        // but the guard keeps the test-time invariant honest.
+        // Concurrency: production runs single-threaded WASM, but a test
+        // drives Apply() and GetVessels() on parallel threads. A caller takes
+        // the scratch for itself, so no two fill the same one. The dictionary
+        // may grow mid-foreach; the `n >= buf.Length` guard backstops the
+        // count, and what doesn't fit lands on the next tick (the version
+        // counter then forces a fresh rebuild).
         // Enumerate the dictionary itself, not .Values: Values takes
         // every bucket lock and copies the whole value list on each
         // call, while the dictionary enumerator is lock-free.
         int max = _vessels.Count;
-        var buf = new AisVessel[max];
+        var buf = Interlocked.Exchange(ref _scratch, null) ?? [];
+        // Doubled, so a harbour filling up doesn't regrow it on every rebuild.
+        if (buf.Length < max) buf = new AisVessel[Math.Max(max, buf.Length * 2)];
         int n = 0;
         // Cached values a reconnect replays can be of a beacon long silent,
         // and the prune sweep runs only every PruneInterval. One that may
@@ -247,7 +245,10 @@ public sealed class AisStore
             else if (v.IsDistressBeacon && v.LatestPossibleAisUtc >= cutoff)
                 (unlocatedBeacons ??= []).Add(v);
         }
-        _cachedSnapshot = (n == max) ? buf : buf.AsSpan(0, n).ToArray();
+        _cachedSnapshot = buf.AsSpan(0, n).ToArray();
+        // A kept reference would keep a pruned vessel alive.
+        Array.Clear(buf, 0, n);
+        _scratch = buf;
         _alarmTargets = unlocatedBeacons is null ? _cachedSnapshot : [.. _cachedSnapshot, .. unlocatedBeacons];
         _snapshotVersion = currentVersion;
         return _cachedSnapshot;

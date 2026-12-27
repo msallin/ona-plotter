@@ -985,6 +985,7 @@ public class MapHudTests
     [Arguments(10_490.0, 10_510.0, true)]    // "10 km" -> "11 km": repaint
     [Arguments(10_510.0, 10_590.0, false)]   // both "11 km": no repaint
     [Arguments(4_240.0, 4_260.0, true)]      // "4.2 km" -> "4.3 km"
+    [Arguments(9_990.0, 10_000.0, true)]     // "10.0 km" -> "10 km"
     public async Task HudSnapshot_StationDistance_FollowsDisplayedText(double from, double to, bool changes)
     {
         var data = new NavigationData();

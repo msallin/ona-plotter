@@ -280,6 +280,24 @@ public class AisStoreTests
     }
 
     [Test]
+    public async Task GetVessels_AHeldSnapshotKeepsItsVessels_WhenTheNextHasFewer()
+    {
+        var store = new AisStore();
+        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+        const string stays = "vessels.urn:mrn:imo:mmsi:111111111";
+        const string goes = "vessels.urn:mrn:imo:mmsi:222222222";
+        store.Apply(stays, "navigation.position", pos);
+        store.Apply(goes, "navigation.position", pos);
+        var held = store.GetVessels();
+
+        store.Evict(goes);
+        var next = store.GetVessels();
+
+        await Assert.That(held.Select(v => v.Context)).IsEquivalentTo(new[] { stays, goes });
+        await Assert.That(next.Select(v => v.Context)).IsEquivalentTo(new[] { stays });
+    }
+
+    [Test]
     public async Task Evict_Removes_And_Blocks_Re_Add()
     {
         // The "self arrived late" scenario: own-boat was stored as AIS

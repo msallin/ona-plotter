@@ -622,7 +622,7 @@ public class AisLayerControllerTests
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Ship);
         await Assert.That(v.Snoozable).IsFalse()
             .Because("the popup offers Unsnooze instead");
-        await Assert.That(v.SnoozedUntil).IsEqualTo("2026-01-01T12:10:00Z");
+        await Assert.That(v.SnoozedUntil).IsEqualTo(new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
     }
 
     [Test]
@@ -637,6 +637,19 @@ public class AisLayerControllerTests
         NewService(store, layer, notifications: notifications, snoozes: snoozes).Push(nav);
 
         await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Warn);
+    }
+
+    [Test]
+    public async Task LastAisSeen_IsTheReportsInstant_InWholeSeconds()
+    {
+        var (store, nav) = PluginScene(headOn: true);
+        store.GetVessels()[0].LastAisSeen = new DateTime(2026, 1, 1, 11, 59, 30, 900, DateTimeKind.Utc);
+        var layer = new FakeAisLayer();
+
+        NewService(store, layer).Push(nav);
+
+        await Assert.That(layer.V(0)[0].LastAisSeen)
+            .IsEqualTo(new DateTime(2026, 1, 1, 11, 59, 30, DateTimeKind.Utc));
     }
 
     [Test]

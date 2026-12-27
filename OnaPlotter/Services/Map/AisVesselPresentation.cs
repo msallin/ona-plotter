@@ -85,9 +85,9 @@ public static class AisVesselPresentation
     /// the live targets, except for a buddy ("where's my friend"
     /// tolerates lateness).
     /// </summary>
-    public static AisLabel Label(string? displayName, double ageSeconds,
+    public static AisLabel Label(bool hasName, double ageSeconds,
         double inactiveSeconds, bool beacon, bool buddy) =>
-        displayName is null ? AisLabel.Hidden
+        !hasName ? AisLabel.Hidden
         : beacon ? AisLabel.Always
         : ageSeconds < inactiveSeconds || buddy ? AisLabel.Declutter
         : AisLabel.Hidden;
