@@ -113,7 +113,8 @@ internal sealed class DepthDigits
         return n;
     }
 
-    private static int Digits(int whole) => whole >= 1000 ? 4 : whole >= 100 ? 3 : whole >= 10 ? 2 : 1;
+    // Five for a drying height cut at the largest a figure has, rounded up.
+    private static int Digits(int whole) => whole >= 10_000 ? 5 : whole >= 1000 ? 4 : whole >= 100 ? 3 : whole >= 10 ? 2 : 1;
 
     private static Span<float> Record(Span<float> records, int n) => records.Slice(n * QuadRecord.Floats, QuadRecord.Floats);
 
