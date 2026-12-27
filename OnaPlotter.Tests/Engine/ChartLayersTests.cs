@@ -412,6 +412,22 @@ public class ChartLayersTests
     }
 
     [Test]
+    public async Task A_Chart_Whose_Credit_Does_Not_Go_Takes_Its_Depths_Credit_Along()
+    {
+        var rig = new Rig();
+        rig.AddVector("enc", style: S57Style.Id);
+        rig.Settle();
+
+        rig.Bridge.ThrowOnAttribution = true;
+        rig.Charts.RemoveChartLayer("enc");
+        await Assert.That(() => rig.Settle()).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnAttribution = false;
+        rig.Attribution.Add("© X");
+
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© X");
+    }
+
+    [Test]
     public async Task A_New_Edition_Is_Staged_Behind_The_Drawn_One_And_Swaps_Without_A_Blank()
     {
         var rig = new Rig();

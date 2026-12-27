@@ -30,7 +30,9 @@ internal sealed class DepthCredit(MapAttribution attribution)
     private void Show()
     {
         string? next = _isOn ? $"S-57 depths in {_unit.Name}, at chart datum; not an official chart" : null;
-        attribution.Replace(_shown, next);
+        // Noted first: the credit is counted even where sending the line throws.
+        string? old = _shown;
         _shown = next;
+        attribution.Replace(old, next);
     }
 }
