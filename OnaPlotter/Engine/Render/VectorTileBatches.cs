@@ -52,6 +52,10 @@ internal sealed class VectorTileBatches
     /// <summary>The soundings of an electronic chart's tile.</summary>
     public S57Sounding[] Soundings { get; set; } = [];
 
+    /// <summary>The facts of those marks
+    /// (<see cref="S57FactReader"/>).</summary>
+    public byte[] Facts { get; set; } = [];
+
     /// <summary>Some of the tile's areas are not drawn
     /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>
     public bool LacksAreas { get; set; }
