@@ -16,8 +16,9 @@ namespace OnaPlotter.Utilities;
 /// depth, and the children of each in any order. A route point counts only
 /// directly in its route, a track point only in a segment of its track, a name
 /// and a description only directly in what they belong to. Of several names the
-/// first counts, also a blank one. Elements within a name or description that
-/// is read give it their text and are nothing else.
+/// first counts, also a blank one. Elements within the name or description of a
+/// route, track or point are only text: that of the first is read, a further
+/// one is passed over whole.
 /// </para>
 /// <para>
 /// The namespace is the root element's: GPX 1.0 (GPSBabel defaults, older
@@ -89,6 +90,9 @@ internal sealed class GpxFile
             case "trkpt" when parent.Name == "trkseg": OpenPoint(parent.Line!.Points); break;
             case "name" when parent.Item is { WantsName: true } item: item.TakeName(ReadText(reader)); break;
             case "desc" when parent.Item is { WantsDescription: true } item: item.TakeDescription(ReadText(reader)); break;
+            // A further one is passed over, with all that is in it. Not with
+            // Skip(), which lands behind it: the loop would miss what is there.
+            case "name" or "desc" when parent.Item is not null: ReadText(reader); break;
         }
 
         void Open(GpxLine? line, GpxItem? item) =>

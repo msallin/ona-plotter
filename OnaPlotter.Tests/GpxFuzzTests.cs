@@ -14,7 +14,7 @@ public class GpxFuzzTests
 
     private const string Valid = """
         <?xml version="1.0"?>
-        <!DOCTYPE gpx [<!ENTITY n "Home &#38; dry">]>
+        <!DOCTYPE gpx [<!ENTITY n "Home &amp; dry">]>
         <gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:o="other" creator="OnaPlotter">
           <wpt lat="47,5" lon="8.5"><name>&n;</name><desc><![CDATA[<d>]]></desc></wpt>
           <rte><name xml:space="preserve">a<b> </b>c</name><rtept lat="1" lon="2"/><rtept lat="3" lon="4"><o:x/></rtept></rte>
@@ -25,6 +25,9 @@ public class GpxFuzzTests
     [Test]
     public async Task ADamagedFile_IsReadOrRefusedAsNotWellFormed()
     {
+        // Damage counts only in a file that reads without it.
+        await Assert.That(ResourceImporter.ParseGpx(Valid).Waypoints.Single().Name).IsEqualTo("Home & dry");
+
         const string inserted = "<>&;'\"/!-[]?=: \0\uFFFE\uD800axé";
         for (int seed = 0; seed < s_seeds * 10; seed++)
         {

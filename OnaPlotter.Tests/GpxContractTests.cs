@@ -110,12 +110,17 @@ public class GpxContractTests
     }
 
     [Test]
-    public async Task ParseGpx_WhatStandsInAName_IsOnlyItsText()
+    [Arguments("")]
+    // A further name is not read at all.
+    [Arguments("<name/><name><wpt lat='1' lon='2'/></name><desc/><desc><wpt lat='1' lon='2'/></desc>")]
+    public async Task ParseGpx_WhatStandsInAName_IsOnlyItsText(string further)
     {
         var result = ResourceImporter.ParseGpx(
-            $"<gpx><rte>{TwoPoints}<name>a<wpt lat='1' lon='2'/><rte/><trk/>b</name></rte></gpx>");
+            $"<gpx><rte><name>a<wpt lat='1' lon='2'/><rte/><trk/>b</name>{further}{TwoPoints}</rte></gpx>");
 
-        await Assert.That(result.Routes.Single().Name).IsEqualTo("ab");
+        var route = result.Routes.Single();
+        await Assert.That(route.Name).IsEqualTo("ab");
+        await Assert.That(route.CoordsLatLon.Length).IsEqualTo(2);
         await Assert.That(result.Waypoints.Count + result.Unusable.Count).IsEqualTo(0);
     }
 
