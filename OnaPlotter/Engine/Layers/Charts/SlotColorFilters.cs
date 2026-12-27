@@ -94,6 +94,15 @@ public sealed class SlotColorFilters
     public static ColorChain AppendNight(ColorChain chain) =>
         chain.Brightness(0.35).Sepia(1).HueRotate(-30).Saturate(3);
 
+    /// <summary>How a colour of a base chart looks on the screen with the chart
+    /// filter, and at <paramref name="night"/> the wash and the night filter. The
+    /// night is the caller's, as the slots follow it only at the next frame.</summary>
+    public Rgba OnBaseChart(Rgba color, bool night)
+    {
+        ComposeChain(chartFilter: true, wash: _nightWash, night);
+        return _chain.Apply(color);
+    }
+
     private void Apply()
     {
         int length = Compose(chartFilter: true, wash: _nightWash);
@@ -105,9 +114,15 @@ public sealed class SlotColorFilters
         Send(SceneSlot.RadarSweep, length);
     }
 
-    // The chain of a slot into _scratch: the chart filter, then at night the
-    // wash and the night filter. Returns its length.
+    // The chain of a slot into _scratch. Returns its length.
     private int Compose(bool chartFilter, bool wash)
+    {
+        ComposeChain(chartFilter, wash, Night);
+        return _chain.CopyTo(_scratch);
+    }
+
+    // The chart filter, then at night the wash and the night filter.
+    private void ComposeChain(bool chartFilter, bool wash, bool night)
     {
         _chain.Clear();
         if (chartFilter)
@@ -115,12 +130,11 @@ public sealed class SlotColorFilters
             var (c, s, b) = Filter;
             _chain.Contrast(c / 100.0).Saturate(s / 100.0).Brightness(b / 100.0);
         }
-        if (Night)
+        if (night)
         {
             if (wash) AppendNightWash(_chain);
             AppendNight(_chain);
         }
-        return _chain.CopyTo(_scratch);
     }
 
     private void Send(SceneSlot slot, int length)

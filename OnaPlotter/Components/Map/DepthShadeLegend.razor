@@ -1,0 +1,31 @@
+@using OnaPlotter.Engine.Facades
+
+@* The shades of the depths of an electronic chart (IChartLayers.DepthShades),
+   each with what it stands for. They say how deep the chart says it is, not
+   where a boat may go: no draught, no "safe". *@
+
+<ul class="depth-legend">
+    @foreach (var shade in Shades)
+    {
+        <li>
+            <span class="depth-swatch" style="background: @shade.Color"></span>
+            <span>@Label(shade)</span>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<DepthShade> Shades { get; set; } = [];
+
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    private string Label(DepthShade shade) => shade.Kind switch
+    {
+        DepthShadeKind.Dries => "dries",
+        DepthShadeKind.Unsurveyed => "unsurveyed",
+        _ when shade.FromM is 0 => $"{From(shade)}, or depth unknown",
+        _ => From(shade),
+    };
+
+    private string From(DepthShade shade) => $"from {Units.Depth.DepthText(shade.FromM)} {Units.Depth.Symbol}";
+}

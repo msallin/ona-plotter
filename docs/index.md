@@ -136,6 +136,9 @@ an official chart system.
   the chart has as a point are plain dots: whether one shows above the water, or by
   how much, the dot does not say. The shades say how deep it is on the chart, not where
   your boat may go: OnaPlotter does not compare them with your draught.
+- **Legend**: the shades as the chart shows them now, in your depth unit, are
+  under the chart in *Layers* and in *Map Legend*, which also explains the
+  soundings, the ring of a hazard and the light's flare.
 - **Marks**: buoys, beacons, daymarks and topmarks in their shape and colours,
   lights as a flare in their colour, wrecks, rocks, obstructions and islets.
   A hazard filled and ringed with dots is dangerous or of unknown depth, one

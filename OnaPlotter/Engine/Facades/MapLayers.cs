@@ -256,9 +256,31 @@ public interface IMarinePoiLayer
     void SetMarinePoisVisible(bool visible);
 }
 
+/// <summary>What a shade of an electronic chart stands for.</summary>
+public enum DepthShadeKind
+{
+    /// <summary>What dries.</summary>
+    Dries,
+    /// <summary>Water from <see cref="DepthShade.FromM"/> deep.</summary>
+    Depth,
+    Unsurveyed,
+}
+
+/// <summary>A shade of the depths of an electronic chart, as the chart shows it.</summary>
+/// <param name="Kind">What it stands for.</param>
+/// <param name="FromM">The least depth of it in metres; null unless <paramref name="Kind"/>
+/// is <see cref="DepthShadeKind.Depth"/>. The step from 0 is also water of unknown depth.</param>
+/// <param name="Color">The CSS colour it has on the screen, the chart filter and night mode applied.</param>
+public readonly record struct DepthShade(DepthShadeKind Kind, double? FromM, string Color);
+
 /// <summary>Chart tile layers, their order and filter.</summary>
 public interface IChartLayers : IShowsUnits
 {
+    /// <summary>The shades, from what dries to the deepest and then what is unsurveyed, while
+    /// an electronic chart is on; else empty. The same list until one of them changes, so
+    /// that a page may read it at each render.</summary>
+    IReadOnlyList<DepthShade> DepthShades { get; }
+
     /// <summary>Adds a chart of tiles.</summary>
     void AddChartLayer(ChartSource source);
 
