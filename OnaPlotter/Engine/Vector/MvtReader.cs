@@ -81,9 +81,9 @@ public static class MvtReader
                     break;
                 case 4 when reader.TryBytes(wire, out range):
                     if (into.TableEntryCount == DecodeLimits.MaxTableEntries) return DecodeFailure.TooManyTableEntries;
-                    var failure = ReadValue(tile, range, out _);
+                    var failure = ReadValue(tile, range, out var value);
                     if (failure != DecodeFailure.None) return failure;
-                    into.AddValue(range);
+                    into.AddValue(value);
                     break;
                 case 5:
                     reader.TryVarint(wire, out extent);

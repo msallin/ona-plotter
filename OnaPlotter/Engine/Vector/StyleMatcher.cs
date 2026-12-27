@@ -122,7 +122,7 @@ public sealed class StyleMatcher
         if (numbers) Buffers.EnsureCapacityDiscarding(ref _numberOfValue, count);
         for (int i = 0; i < count; i++)
         {
-            var value = index.Value(tile, layer, i);
+            var value = index.Value(layer, i);
             _textOfValue[i] = value.Kind == MvtValueKind.String ? PlaceOf(MvtTileIndex.Text(tile, value)) : Absent;
             if (numbers) _numberOfValue[i] = NumberOf(value);
         }
