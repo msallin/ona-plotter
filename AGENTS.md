@@ -315,6 +315,9 @@ of `docker/fake-radar/capture.spokes` when that file exists. Record one on the
 boat with `scripts/record-radar-spokes.mjs`. Never commit a capture: it holds the
 boat's position. `docker/fake-radar/smoke.mjs` checks the feed.
 
+`node scripts/measure-map.mjs --url http://localhost:5282/map --throttle 4` pans,
+zooms and turns the chart and prints how long the frames took.
+
 ### Staged bundle
 
 What the helm will actually load (subpath, service worker, PWA manifest):
