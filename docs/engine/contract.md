@@ -943,7 +943,8 @@ the same for the data and the link, once per waking.
 ### 10.0 Charts, weather, filter and night (`Engine/Layers/Charts`)
 
 - **Wiring.** `ChartLayers` is `Charts` and `WeatherLayer` is `Weather`,
-  over one `MapAttribution`. They drive `TileLayers`;
+  over one `MapAttribution`, which also says the unit and datum of the depths
+  while an electronic chart is on (`DepthCredit`). They drive `TileLayers`;
   `ChartLayerController` calls only the chart methods. Slots, swap
   policies, order, opacity ramp, rebuilds without a blank and one chart
   in the place of another (`RemoveChartLayer(id, coveredBy)`) are

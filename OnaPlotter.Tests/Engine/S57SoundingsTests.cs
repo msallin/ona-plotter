@@ -348,6 +348,29 @@ public class S57SoundingsTests
         await Assert.That(rig.Has(rig.Marks.SoundingBatch) ? Quads(rig) : 0).IsEqualTo(0);
     }
 
+    // --- Credit ------------------------------------------------------------------------------------
+
+    private static string Credit(string unit) => $"S-57 depths in {unit}, at chart datum; not an official chart";
+
+    [Test]
+    public async Task The_Unit_And_Datum_Of_The_Depths_Are_Said_Once_While_A_Chart_Has_Them()
+    {
+        var rig = new S57Rig();
+        rig.Add("second");
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(Credit("meters"));
+
+        rig.Charts.SetUnits(UnitSystem.ImperialUs);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(Credit("feet"));
+
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Settle();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(Credit("feet"));
+
+        rig.Charts.RemoveChartLayer("second");
+        rig.Settle();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
+    }
+
     // --- How and when -----------------------------------------------------------------------------
 
     [Test]
