@@ -60,7 +60,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <item><b>Filter and night.</b> The chart filter and night mode are slot
 /// colour chains (<see cref="SlotColorFilters"/>).</item>
 /// <item><b>Attribution.</b> Each chart's credit is on the map's
-/// attribution line while the chart is (<see cref="MapAttribution"/>).</item>
+/// attribution line while the chart is (<see cref="MapAttribution"/>), and
+/// while an electronic chart is, what its depths are in
+/// (<see cref="DepthCredit"/>).</item>
 /// </list>
 /// <para><b>Resets.</b> The layers are the engine's state: a lost and
 /// restored context re-requests every chart's tiles and re-uploads every
@@ -77,6 +79,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private readonly MapAttribution _attribution;
     private readonly ILogger _logger;
     private readonly IShowsUnits _depths;
+    private readonly DepthCredit _depthCredit;
     private readonly SlotColorFilters _filters;
     private readonly StalledSwapRetry _retry;
     private readonly List<Chart> _charts = [];
@@ -97,6 +100,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     public ChartLayers(GlEngineHost host, MapAttribution attribution, ILogger logger, IShowsUnits depths)
     {
         _depths = depths ?? throw new ArgumentNullException(nameof(depths));
+        _depthCredit = new DepthCredit(attribution);
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -145,6 +149,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         try
         {
             _attribution.Add(want.Attribution);
+            CreditDepths();
             Restack();
         }
         catch
@@ -193,7 +198,9 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
 
     public void SetUnits(UnitSystem units)
     {
-        if (!_disposed) _depths.SetUnits(units);
+        if (_disposed) return;
+        _depths.SetUnits(units);
+        _depthCredit.Set(units.Depth);
     }
 
     public void SetChartFilter(ChartFilter filter)
@@ -340,7 +347,18 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         _charts.Remove(chart);
         _byId.Remove(chart.Id);
         try { _host.Tiles.Remove(chart.Batch); }
-        finally { _attribution.Remove(chart.Descriptor.Attribution); }
+        finally
+        {
+            _attribution.Remove(chart.Descriptor.Attribution);
+            CreditDepths();
+        }
+    }
+
+    private void CreditDepths()
+    {
+        bool on = false;
+        foreach (var chart in _charts) on |= chart.Descriptor.Style?.HasMarks == true;
+        _depthCredit.Set(on);
     }
 
     // ChartStack over the held charts, in add order, but for one another

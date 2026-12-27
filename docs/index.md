@@ -160,7 +160,8 @@ an official chart system.
   the hazard's ring shows the sounding's depth, if there is room for it. A
   hazard without a figure keeps its symbol and says nothing about the depth: it,
   or a sounding under it, may be shallower than the figures around. Zoom in.
-  Where a figure and a shade differ, **trust the shallower**.
+  Where a figure and a shade differ, **trust the shallower**. The line at the
+  foot of the chart names the unit and the datum.
 - **Where charts of several scales overlap**, the shallowest is shown. At a
   zoom of 14 or less a dredged channel can so disappear under a rougher
   chart's shoal. Zoom in to see it.
