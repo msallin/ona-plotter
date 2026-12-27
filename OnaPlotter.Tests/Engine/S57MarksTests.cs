@@ -242,8 +242,11 @@ public class S57MarksTests
         var rig = Rig([Hazard(At(0.1, 0), 12, "UWTROC"), Hazard(At(0.101, 0), 2),
             new Sighted("OBSTRN", At(0.102, 0), [("WATLEV", 4), ("VALSOU", -0.5)]), Hazard(At(0.103, 0), 30)]);
 
-        await Assert.That(Rings(rig).Select(r => r.Digits)).IsEquivalentTo(["30", "12", "2", "05"],
+        // The others keep their symbols under it, the deepest first.
+        await Assert.That(Drawn(rig).Take(3).Select(d => (int)d.Shape)).IsEquivalentTo(
+            [(int)SpriteShape.ChartWreckDeep, (int)SpriteShape.ChartRockDanger, (int)SpriteShape.ChartWreckDanger],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(Rings(rig)).IsEquivalentTo([(SpriteShape.ChartObstructionDepth, "05")]);
     }
 
     [Test]
@@ -313,13 +316,16 @@ public class S57MarksTests
     {
         var palette = night ? S57Style.NightPalette : light ? S57Style.LightPalette : S57Style.DarkPalette;
         Rgba Shade(S57Color color) => OnScreen(palette[(byte)color], night);
-        var shallow = S57MarkLooks.SoundingInk(1, light, night);
-        var deep = S57MarkLooks.SoundingInk(20, light, night);
+        var ink = S57MarkLooks.SoundingInk(light, night);
 
-        foreach (var color in new[] { S57Color.VeryShallow, S57Color.Shallow, S57Color.Medium, S57Color.Drying })
-            await Assert.That(Contrast(shallow, Shade(color))).IsGreaterThanOrEqualTo(4.5).Because($"{color}");
-        await Assert.That(Contrast(deep, Shade(S57Color.Deep))).IsGreaterThanOrEqualTo(3);
-        await Assert.That(Contrast(deep, Shade(S57Color.Medium))).IsGreaterThanOrEqualTo(3);
+        // A sounding may stand on any of them.
+        foreach (var color in new[] { S57Color.VeryShallow, S57Color.Shallow, S57Color.Medium, S57Color.Deep, S57Color.Drying,
+            S57Color.Unsurveyed, S57Color.Hazard })
+        {
+            // Only the dark theme's area over a hazard is nearer to the ink.
+            double least = !light && !night && color == S57Color.Hazard ? 3 : 4.5;
+            await Assert.That(Contrast(ink, Shade(color))).IsGreaterThanOrEqualTo(least).Because($"{color}");
+        }
         foreach (var shape in new[] { S57Shape.WreckDeep, S57Shape.WreckDanger, S57Shape.RockCovers, S57Shape.ObstructionDanger, S57Shape.AreaDepth })
         {
             var ground = S57MarkLooks.Ring(shape, wide: false, light, night).Fill;

@@ -1,3 +1,6 @@
+using OnaPlotter.Engine.Vector;
+using OnaPlotter.Engine.Layers.Charts;
+using System.Globalization;
 using OnaPlotter.Engine.Layers.Forecast;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
@@ -156,6 +159,37 @@ public class RenderPartsTests
         await Assert.That(Regex.Match(js, @"CATEGORY_FISH = (\d+)").Groups[1].Value).IsEqualTo(((int)ShipCategory.Fish).ToString());
         await Assert.That(Regex.Match(js, @"CATEGORY_COMMERCIAL = (\d+)").Groups[1].Value).IsEqualTo(((int)ShipCategory.Commercial).ToString());
         await Assert.That(Regex.Match(js, @"CATEGORY_SERVICE = (\d+)").Groups[1].Value).IsEqualTo(((int)ShipCategory.Service).ToString());
+    }
+
+    // Which figures are whole on a chart is judged by these boxes. What the
+    // module draws is pinned in its node test.
+    [Test]
+    public async Task The_Boxes_Of_The_Chart_Symbols_Hold_What_Is_Drawn()
+    {
+        var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "__tests__", "glChartSprites.test.mjs");
+        var table = Regex.Match(js, @"const EXTENTS = \{(.*?)\};", RegexOptions.Singleline).Groups[1].Value;
+        var drawn = Regex.Matches(table, @"'?(\d+w?)'?: \[([^\]]*)\]").ToDictionary(
+            m => m.Groups[1].Value,
+            m => m.Groups[2].Value.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray());
+
+        async Task Holds(PxBox box, string key)
+        {
+            float[] extent = drawn[key];
+            await Assert.That(box.Left <= extent[0] && box.Top <= extent[1] && box.Right >= extent[2] && box.Bottom >= extent[3])
+                .IsTrue().Because($"{key}: {box} holds {string.Join(' ', extent)}");
+        }
+
+        foreach (var shape in Enum.GetValues<S57Shape>())
+        {
+            if (shape != S57Shape.AreaDepth)
+                await Holds(S57MarkLooks.HitBox(shape), $"{S57MarkLooks.FirstShape + (int)shape}");
+            if (!S57Symbol.Of(shape).IsHazard) continue;
+            foreach (bool wide in new[] { false, true })
+            {
+                var sprite = S57MarkLooks.Ring(shape, wide, isLight: true, isNight: false).Shape;
+                await Holds(S57MarkLooks.RingBox(shape, wide), $"{(int)sprite}{(wide ? "w" : "")}");
+            }
+        }
     }
 
     [Test]

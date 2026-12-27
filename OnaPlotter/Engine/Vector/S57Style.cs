@@ -37,8 +37,9 @@ public enum S57Color : byte
 /// tags are named as the standard's objects and attributes: depth areas in
 /// shades, their contours, land, coast and what is built on it. Piles and the like
 /// that are points are plain dots. Buoys, beacons, lights, wrecks, rocks,
-/// obstructions and islets are marks over the tiles (<see cref="S57MarkReader"/>).
-/// Soundings and areas that say what is allowed are not drawn.
+/// obstructions and islets, and the soundings, are marks and figures over the
+/// tiles (<see cref="S57MarkReader"/>). Areas that say what is allowed are not
+/// drawn.
 ///
 /// <para><b>Shallow on top.</b> A tile can have charts of several scales one
 /// over the other, in no order and without a word of which is which. So the

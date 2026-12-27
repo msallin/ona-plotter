@@ -81,7 +81,86 @@ function reach(d) {
 const ALL = Array.from({ length: chart.SHAPE_CHART_AREA_DEPTH - chart.SHAPE_CHART_ISLET + 1 },
     (_, i) => chart.SHAPE_CHART_ISLET + i);
 
-// The boxes of S57MarkLooks, by shape.
+// What a painted path covers, [left, top, right, bottom]: a filled or closed
+// one with half its stroke all round, an open line with butt ends only across.
+function cover(d, width, roundEnds) {
+    const h = width / 2;
+    const points = [];
+    for (const [sub] of d.matchAll(/M[^M]*/g)) {
+        const at = reach(sub);
+        if (roundEnds || /[AZ]/.test(sub)) {
+            for (const [x, y] of at) points.push([x - h, y - h], [x + h, y + h]);
+            continue;
+        }
+        for (let i = 1; i < at.length; i++) {
+            const [[ax, ay], [bx, by]] = [at[i - 1], at[i]];
+            const length = Math.hypot(bx - ax, by - ay);
+            const [nx, ny] = [(h * (by - ay)) / length, (h * (ax - bx)) / length];
+            for (const [x, y] of [at[i - 1], at[i]]) points.push([x + nx, y + ny], [x - nx, y - ny]);
+        }
+    }
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+// What a symbol covers. What is painted inside a clip stays inside the outline,
+// which is stroked afterwards.
+function extent(shape, size) {
+    let out = [Infinity, Infinity, -Infinity, -Infinity];
+    let width = 1;
+    let roundEnds = false;
+    const clips = [false];
+    for (const [op, first, second] of draw(shape, size, { fill2: GREEN })) {
+        if (op === 'save') clips.push(clips.at(-1));
+        else if (op === 'restore') clips.pop();
+        else if (op === 'clip') clips[clips.length - 1] = true;
+        else if (op === 'set' && first === 'lineWidth') width = second;
+        else if (op === 'set' && first === 'lineCap') roundEnds = second === 'round';
+        else if ((op === 'stroke' || op === 'fill') && !clips.at(-1)) {
+            const [l, t, r, b] = cover(first.d, op === 'stroke' ? width : 0, roundEnds);
+            out = [Math.min(out[0], l), Math.min(out[1], t), Math.max(out[2], r), Math.max(out[3], b)];
+        }
+    }
+    // Outwards to hundredths.
+    return out.map((v, i) => (i < 2 ? Math.floor(v * 100 + 1e-6) : Math.ceil(v * 100 - 1e-6)) / 100 + 0);
+}
+
+// What each symbol and ring covers. RenderPartsTests reads this table and holds
+// the boxes of S57MarkLooks against it, so a symbol drawn larger needs both.
+const EXTENTS = {
+    56: [-4.25, -4.25, 4.25, 4.25], 57: [-4, -14.5, 4, 0.75], 58: [-5, -14.5, 5, 0.5],
+    59: [-5.5, -12.5, 5.5, 2.1], 60: [-6, -13.5, 6, 2.1], 61: [-6, -13.5, 6, 2.1], 62: [-6, -16.5, 6, 2.1],
+    63: [-2.25, -17.5, 2.25, 2.1], 64: [-7.5, -9.5, 7.5, 2.1], 65: [-8.5, -13.5, 8.5, 2.1],
+    66: [-5.5, -11.5, 5.5, 2.1], 67: [-6.5, -28, 6.5, 0], 68: [-6.5, -28, 6.5, 0], 69: [-5.5, -27.5, 5.5, 0],
+    70: [-3.25, -28.75, 3.25, 0], 71: [-4, -27.5, 4, 0], 72: [-5.45, -27.45, 5.45, 0],
+    73: [-6.75, -28.75, 6.75, 0], 74: [-4.5, -28.75, 4.5, 0], 75: [-4.5, -28.75, 4.5, 0], 76: [-7, -29, 7, 0],
+    77: [-5.5, -27.5, 5.5, 0], 78: [-4.5, -28.75, 4.5, 0], 79: [-4.5, -28.75, 4.5, 0],
+    80: [-6.5, -26.5, 6.5, 0], 81: [-1.5, -1.5, 12.58, 12.58], 82: [-1.5, -1.5, 15.66, 7.68],
+    83: [-1.5, -1.5, 7.68, 15.66], 84: [-4.27, -1.5, 1.93, 16.43], 85: [-6.5, -3.5, 6.5, 3.5],
+    86: [-4.5, -4.5, 4.5, 4.5], 87: [-5.5, -5.5, 5.5, 5.5], 88: [-11, -12.22, 11, 2.1],
+    89: [-5.5, -5.5, 5.5, 5.5], 90: [-5.5, -5.5, 5.5, 5.5], 91: [-5.75, -5.75, 5.75, 4.75],
+    92: [-5.5, -5.5, 5.5, 5.5], 93: [-4.75, -4.75, 4.75, 4.75], 94: [-8, -5.5, 8, 5.5],
+    95: [-5.5, -5.5, 5.5, 5.5], 96: [-5.5, -5.5, 5.5, 5.5], 109: [-15, -8.5, 15, 8.5],
+    110: [-12.5, -11, 12.5, 11], 111: [-12.5, -8.5, 12.5, 8.5], 112: [-12, -8, 12, 8],
+    '109w': [-18, -8.5, 18, 8.5], '110w': [-15.5, -11, 15.5, 11], '111w': [-15.5, -8.5, 15.5, 8.5],
+    '112w': [-15, -8, 15, 8],
+};
+
+test('every symbol and ring covers what is pinned', () => {
+    const drawn = {};
+    for (const shape of ALL) {
+        if (shape >= chart.SHAPE_CHART_DIGIT0 && shape <= chart.SHAPE_CHART_DRY_LINE) continue;
+        if (shape === chart.SHAPE_CHART_AREA_DEPTH) continue;
+        drawn[shape] = extent(shape, boxOf(shape));
+        if (shape >= chart.SHAPE_CHART_WRECK_DEPTH) drawn[`${shape}w`] = extent(shape, boxOf(shape) + 6);
+    }
+    drawn[chart.SHAPE_CHART_AREA_DEPTH] = extent(chart.SHAPE_CHART_AREA_DEPTH, 30);
+    drawn[`${chart.SHAPE_CHART_AREA_DEPTH}w`] = extent(chart.SHAPE_CHART_AREA_DEPTH, 36);
+    assert.deepEqual(drawn, EXTENTS);
+});
+
+// The boxes of the sprites, by shape.
 function boxOf(shape) {
     const b = {
         [chart.SHAPE_CHART_ISLET]: 10, [chart.SHAPE_CHART_STAKE]: 32, [chart.SHAPE_CHART_TOWER]: 32,

@@ -303,6 +303,8 @@ named below hold the thresholds.
 
 - Draw order is (slot, `Order`, coverage group, handle). The slots, bottom to
   top, are `SceneSlot`'s; the renderer draws them in numeric order.
+- **Orders in `ChartMarks`:** the soundings at -1, the marks and the depths on
+  them at 0.
 - **The marks of electronic charts** (`SceneSlot.ChartMarks`) lie over every
   tile slot, the names of the map and the forecast (§10.7a), whose arrows
   would hide a hazard, and under the radar and everything the helm steers by.
@@ -971,7 +973,8 @@ the same for the data and the link, once per waking.
   itself, as charts-provider-simple does, does not tell, so nor does the notice.
 - **The marks of electronic charts** (`S57Marks`, `FramePhase.Layers`, before
   `ChartLimits`): buoys, beacons, lights, wrecks, rocks, obstructions and
-  islets, each a sprite upright over every tile slot (`SceneSlot.ChartMarks`).
+  islets, each a sprite upright over every tile slot (`SceneSlot.ChartMarks`),
+  and the soundings, figures under them.
   `S57Symbols` says what a feature looks like, `S57MarkLooks` in which colours of
   the theme, and `S57MarkList` which are drawn:
   - A buoy, beacon or light of a coarser tile is left out where a finer tile of
@@ -986,10 +989,10 @@ the same for the data and the link, once per waking.
     chart above may not have them.
   - Islets lie lowest, then the hazards, then beacons, buoys, topmarks and
     flares: a hazard's disc would hide an aid's symbol. The hazards lie by depth,
-    whatever they look like, deepest first, so that no figure covers a shallower
-    one; over them all what has no depth and does not look deep.
+    whatever they look like, deepest first, so that the shallower symbol is on
+    top; over them all what has no depth and does not look deep.
   - A wreck, rock or obstruction of known depth that does not show above the
-    water has its depth on it, in the helm's unit (`Unit.DepthFigure`: cut off,
+    water can have its depth on it, in the helm's unit (`Unit.DepthFigure`: cut off,
     never rounded): a dotted ring of its kind, filled as its symbol is (a deep
     one in the deepest water's colour), and the digits, written together
     (`DepthDigits`). A wide area of one has the digits on a plain oval. Without
@@ -997,10 +1000,27 @@ the same for the data and the link, once per waking.
   - A wreck, rock or obstruction is filled unless the chart proves it deep (or
     calls a wreck not dangerous): what is not known is dangerous.
 
-  Which marks are chosen again only when what the tiles draw changes. A failure
-  takes the marks off, not the chart, until every such chart was off, and
-  `ChartLimits` says "Marks missing". It says so too where the atlas has no room
-  for a hazard's sprite; the other marks stay then.
+  - **Which figures show** (`S57FigureList`), of soundings and hazards
+    together: the shallowest first, and one is left out for a figure as shallow
+    or shallower within 24 px at the zoom rounded down to halves. Without its
+    figure a hazard keeps its symbol.
+  - **A figure is whole or not there**: not where a symbol drawn over it, another
+    figure or another ring meets its box (`S57MarkLooks.HitBox` and `RingBox`:
+    what is drawn, not the sprite's box). One not shown for that still counts for
+    the distance, so no deeper figure takes its place. Where a hazard's symbol
+    would hide a shallower sounding, the hazard's ring shows the sounding's
+    figure, on the ring of a dangerous one, if there is room for it. A hazard
+    without a figure says nothing about the depth there.
+  - A sounding of a coarser tile is left out where a finer tile has an area, and
+    under an opaque chart. Choosing does not depend on the order of the tiles.
+
+  Which marks are chosen again only when what the tiles draw changes, and the
+  figures then, at a step of the zoom, with a new unit and after a turn of more
+  than 3 degrees. A failure
+  takes the marks and soundings off, not the chart, until every such chart was
+  off, and `ChartLimits` says "Marks missing". It says so too where the atlas has
+  no room for a hazard's sprite or a digit; what it can draw stays then. No
+  figure is drawn with a digit missing, which would be another depth.
 - **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
   `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.
 - **Filter and night** are slot chains (§5.5, `SlotColorFilters`). The
@@ -1282,8 +1302,9 @@ the same for the data and the link, once per waking.
 - **Drift figures** are in the helm's unit (`ICurrentLayer` is an
   `IShowsUnits`), the unit in the legend. They are `LowerLabels` (§6.4) under
   the names of the map: a figure is left out where it would lie on a label, a
-  symbol or an arrow or under a wind barb (`BarbObstacles`) or a mark of an
-  electronic chart (`S57Marks`), and no label ever moves or goes for one.
+  symbol or an arrow or under a wind barb (`BarbObstacles`) or a mark or a
+  sounding of an electronic chart (`S57Marks`), and no label ever moves or goes
+  for one.
 - **A push** is compared by index: equal symbols cost nothing, another hour
   at the same positions projects nothing.
 - No hit: a tap goes through to the chart.

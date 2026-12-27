@@ -113,7 +113,7 @@ test.describe('An S-57 chart', () => {
 
         const row = await openLayersAt(page, 'Charts', 'NOAA ENC');
         await expect(row.locator('.chart-format-badge')).toHaveText('S-57');
-        await expect(row).toContainText('what the lights show, landmarks and restricted areas are not shown');
+        await expect(row).toContainText('What the lights show, landmarks and restricted areas are not shown');
         await row.locator('input').check();
         await toggleLayers(page);
         await centreOn(page, middle, ZOOM);

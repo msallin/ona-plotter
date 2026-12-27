@@ -28,26 +28,26 @@ internal static class S57MarkLooks
 
     // The colours of the marks, the fills of hazards, the edge and the inks of
     // figures of one theme: on a dangerous and on a covering hazard or a deep
-    // one, and for a sounding in shallow and in deeper water.
+    // one, and for a sounding.
     private readonly record struct Theme(Rgba[] Colors, Rgba Edge, Rgba Coast, Rgba Hazard, Rgba Drying, Rgba Land, Rgba Structure,
-        Rgba DeepRing, Rgba OnHazard, Rgba OnOther, Rgba Shallow, Rgba Deep);
+        Rgba DeepRing, Rgba OnHazard, Rgba OnOther, Rgba Sounding);
 
     private static readonly Theme Light = OfPalette(S57Style.LightPalette, Rgb(0x10161A), hazard: Rgb(0x3F8ACB), drying: Rgb(0x6FA873),
         Colors(white: 0xFFFFFF, black: 0x1A1D20, red: 0xD62F2F, green: 0x12914A, blue: 0x2F6BD0, yellow: 0xF2C21A, grey: 0x8A939A,
             brown: 0x7A5230, orange: 0xF07A1A, magenta: 0xB43AA8),
-        onHazard: Rgb(0x10161A), onOther: Rgb(0x10161A), shallow: Rgb(0x10161A), deep: Rgb(0x55636D));
+        onHazard: Rgb(0x10161A), onOther: Rgb(0x10161A), sounding: Rgb(0x10161A));
 
     private static readonly Theme Dark = OfPalette(S57Style.DarkPalette, Rgb(0xE8EEF2), hazard: Rgb(0x4E9CDA), drying: Rgb(0x3A6844),
         Colors(white: 0xFFFFFF, black: 0x1A1D20, red: 0xE04040, green: 0x1FA85A, blue: 0x4C86E8, yellow: 0xF2C21A, grey: 0x8A939A,
             brown: 0x8F6540, orange: 0xF07A1A, magenta: 0xC850BC),
-        onHazard: Rgb(0x10161A), onOther: Rgb(0xFFFFFF), shallow: Rgb(0xFFFFFF), deep: Rgb(0x9FB0BB));
+        onHazard: Rgb(0x10161A), onOther: Rgb(0xFFFFFF), sounding: Rgb(0xFFFFFF));
 
     // Dimmed by hand: a filter would leave red and green alike.
     private static readonly Theme Night = new(
         Colors(white: 0xC4BCB4, black: 0x000000, red: 0xC83A32, green: 0x2E9A58, blue: 0x4A6AA8, yellow: 0xB89A28, grey: 0x807872,
             brown: 0x7A5238, orange: 0xC4701E, magenta: 0xA8489A),
         Edge: Rgb(0xC8A898), Coast: Rgb(0xC8A898), Hazard: Rgb(0x6A2A1A), Drying: Rgb(0x3A4A2A), Land: Rgb(0x442318), Structure: Rgb(0x6A4A30),
-        DeepRing: Rgb(0x180C08), OnHazard: Rgb(0xD8B8A8), OnOther: Rgb(0xD8B8A8), Shallow: Rgb(0xD8B8A8), Deep: Rgb(0xA08478));
+        DeepRing: Rgb(0x180C08), OnHazard: Rgb(0xD8B8A8), OnOther: Rgb(0xD8B8A8), Sounding: Rgb(0xD8B8A8));
 
     /// <summary>The sprite to ask the atlas for.</summary>
     public static SpriteSpec Of(S57Symbol symbol, bool isLight, bool isNight)
@@ -80,6 +80,57 @@ internal static class S57MarkLooks
     /// figure.</summary>
     public const double RingPx = 30, WideRingPx = RingPx + 6;
 
+    // A figure wider than this takes the wider ring.
+    private const float NarrowFigurePx = 18;
+
+    /// <summary>Whether a figure <paramref name="width"/> CSS px wide takes the
+    /// wider ring.</summary>
+    public static bool IsWide(float width) => width > NarrowFigurePx;
+
+    /// <summary>What the ring of a hazard or the oval of its area covers, as
+    /// glChartSprites.js draws it.</summary>
+    public static PxBox RingBox(S57Shape shape, bool wide)
+    {
+        // The oval with its edge, the strokes of a wreck or a rock, or neither.
+        float x = (wide ? 15 : 12) + 0.5f, y = 8.5f;
+        switch (shape)
+        {
+            case S57Shape.WreckDeep or S57Shape.WreckDanger: x += 3; break;
+            case S57Shape.RockDeep or S57Shape.RockDanger or S57Shape.RockAwash or S57Shape.RockCovers: y += 3; break;
+        }
+        return new PxBox(-x, -y, x, y);
+    }
+
+    /// <summary>What a mark's symbol covers, as glChartSprites.js draws it: far
+    /// less than the sprite's box. An area's depth has no symbol.</summary>
+    public static PxBox HitBox(S57Shape shape) => shape switch
+    {
+        S57Shape.Islet => Square(4.5f),
+        S57Shape.Stake => new(-4.75f, -14.5f, 4.75f, 1),
+        S57Shape.Tower => new(-5, -14.5f, 5, 0.5f),
+        S57Shape.BuoyCan => new(-5.5f, -12.5f, 5.5f, 2.1f),
+        S57Shape.BuoyCone or S57Shape.BuoySphere => new(-6, -13.5f, 6, 2.1f),
+        S57Shape.BuoyPillar => new(-6, -16.5f, 6, 2.1f),
+        S57Shape.BuoySpar => new(-2.25f, -17.5f, 2.25f, 2.1f),
+        S57Shape.BuoyBarrel => new(-7.5f, -9.5f, 7.5f, 2.1f),
+        S57Shape.BuoySuper => new(-8.5f, -13.5f, 8.5f, 2.1f),
+        S57Shape.Buoy => new(-5.5f, -11.5f, 5.5f, 2.1f),
+        >= S57Shape.TopTriangleUp and <= S57Shape.TopBoard => new(-7, -29, 7, 0.5f),
+        S57Shape.FlareWhite => new(-2, -2, 13.5f, 13.5f),
+        S57Shape.FlareRed => new(-2, -2, 17, 9),
+        S57Shape.FlareGreen => new(-2, -2, 8.5f, 17),
+        S57Shape.FlareOther => new(-4.5f, -2, 2.5f, 17),
+        S57Shape.WreckDeep => new(-7.25f, -4.25f, 7.25f, 4.25f),
+        S57Shape.WreckDanger => new(-8, -5.5f, 8, 5.5f),
+        S57Shape.WreckShowing => new(-11.75f, -12.75f, 11.75f, 2.1f),
+        S57Shape.RockDry => new(-5.75f, -5.75f, 5.75f, 4.75f),
+        S57Shape.ObstructionDry => Square(4.75f),
+        S57Shape.AreaDepth => default,
+        _ => Square(5.5f),
+    };
+
+    private static PxBox Square(float half) => new(-half, -half, half, half);
+
     /// <summary>The ring round the depth over a hazard, or the oval under the
     /// depth of its area.</summary>
     public static SpriteSpec Ring(S57Shape shape, bool wide, bool isLight, bool isNight)
@@ -109,12 +160,9 @@ internal static class S57MarkLooks
             ? theme.OnHazard : theme.OnOther;
     }
 
-    /// <summary>The ink of a sounding: greyer from <see cref="S57Style.DeepFromM"/>.</summary>
-    public static Rgba SoundingInk(float depthM, bool isLight, bool isNight)
-    {
-        var theme = isNight ? Night : isLight ? Light : Dark;
-        return depthM < S57Style.DeepFromM ? theme.Shallow : theme.Deep;
-    }
+    /// <summary>The ink of a sounding, one for all depths: a sounding may stand
+    /// on any shade, a deep one on a shallow one.</summary>
+    public static Rgba SoundingInk(bool isLight, bool isNight) => (isNight ? Night : isLight ? Light : Dark).Sounding;
 
     /// <summary>The side of the sprite's box, CSS px.</summary>
     public static double SizePx(S57Shape shape) => shape switch
@@ -137,10 +185,10 @@ internal static class S57MarkLooks
     };
 
     private static Theme OfPalette(StylePalette palette, Rgba edge, Rgba hazard, Rgba drying, Rgba[] colors,
-        Rgba onHazard, Rgba onOther, Rgba shallow, Rgba deep) => new(colors, edge,
+        Rgba onHazard, Rgba onOther, Rgba sounding) => new(colors, edge,
         Coast: palette[(byte)S57Color.Coast], Hazard: hazard, Drying: drying,
         Land: palette[(byte)S57Color.Land], Structure: palette[(byte)S57Color.Structure],
-        DeepRing: palette[(byte)S57Color.Deep], OnHazard: onHazard, OnOther: onOther, Shallow: shallow, Deep: deep);
+        DeepRing: palette[(byte)S57Color.Deep], OnHazard: onHazard, OnOther: onOther, Sounding: sounding);
 
     // By IHO colour code: 1 white, 2 black, 3 red, 4 green, 5 blue, 6 yellow,
     // 7 grey, 8 brown, 9 amber (drawn orange), 10 violet (magenta), 11 orange,

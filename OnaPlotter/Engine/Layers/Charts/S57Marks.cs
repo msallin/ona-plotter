@@ -7,22 +7,28 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
-/// Draws the buoys, beacons, lights, wrecks, rocks and obstructions of the
-/// electronic charts (those whose style <see cref="VectorChartStyle.HasMarks"/>),
+/// Draws the soundings, buoys, beacons, lights, wrecks, rocks and obstructions
+/// of the electronic charts (those whose style <see cref="VectorChartStyle.HasMarks"/>),
 /// over every tile, in a slot of their own (<see cref="SceneSlot.ChartMarks"/>).
 /// Each is a sprite upright on the screen. They are
 /// <see cref="IVersionedObstacles"/> to labels drawn under them.
 ///
-/// <para><b>Depths.</b> A hazard of known depth is a ring with its figure
-/// (<see cref="DepthDigits"/>) in the helm's unit, written right after the ring,
-/// so an upper hazard covers a lower one with its figure. Without the sprites it
-/// keeps its symbol; the depth of an area shows nothing then.</para>
+/// <para><b>Depths.</b> A hazard that shows a depth is a ring with its figure
+/// (<see cref="DepthDigits"/>) in the helm's unit, written right after the ring.
+/// Without one, or without the sprites, it keeps its symbol; the depth of an
+/// area shows nothing then.</para>
+///
+/// <para><b>Soundings</b> are figures without a symbol, under the marks
+/// (<see cref="S57Soundings"/>). Which figures show, of soundings and hazards
+/// together, is chosen by <see cref="S57FigureList"/>.</para>
 ///
 /// <para><b>When.</b> Which marks (<see cref="S57MarkList"/>) is chosen again
-/// when what the tiles draw changes, also during a gesture; they are written
+/// when what the tiles draw changes, also during a gesture, and the figures then,
+/// when the zoom steps (<see cref="S57FigureList.StepOf"/>), with a new unit and
+/// after a turn (<see cref="S57FigureList.TurnStepDeg"/>); both are written
 /// again then, and when the origin, the theme or the sprite atlas changed.
 /// Otherwise a frame costs it a few comparisons. The marks drawn stay until the
-/// new ones are written. A new unit writes them again.</para>
+/// new ones are written.</para>
 ///
 /// <para><b>A failure</b> of any of this takes the marks off, not the chart: it
 /// is logged, <see cref="AreMissing"/> says so, and there are none until every
@@ -43,16 +49,16 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
     // By shape and whether the figure is wide; only those with a ring.
     private readonly AtlasSprite?[] _rings = new AtlasSprite?[2 * ((int)S57Shape.AreaDepth + 1)];
     private readonly DepthDigits _digits;
+    private readonly S57FigureList _figures = new();
+    private readonly S57Soundings _soundings;
+    private double _step = double.NaN, _bearing;
     private Unit _depth = Unit.Meters;
     private bool _unitChanged;
     private BatchHandle _batch = BatchHandle.None;
     private float[] _records = [];
     private long _base = -1, _theme = -1, _atlas = -1;
     private long _obstacleVersion;
-    private bool _hasFailed, _lacksHazard, _loggedNoRoom, _disposed;
-
-    // A figure wider than this takes the wider ring.
-    private const float NarrowFigurePx = 18;
+    private bool _hasFailed, _lacksSprite, _loggedNoRoom, _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="logger">The page's logger.</param>
@@ -61,6 +67,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _digits = new DepthDigits(host.Atlas);
+        _soundings = new S57Soundings(host.Scene);
         host.AddStage(FramePhase.Layers, this);
     }
 
@@ -73,9 +80,25 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         _host.RequestFrame();
     }
 
+    /// <summary>Counts the choices of marks and figures.</summary>
+    internal long ChoiceVersion => _obstacleVersion;
+
+    /// <summary>The batch of the soundings, or none (tests).</summary>
+    internal BatchHandle SoundingBatch => _soundings.Batch;
+
+    /// <summary>The soundings chosen (tests).</summary>
+    internal ReadOnlySpan<ChosenSounding> Soundings => _figures.Soundings;
+
+    /// <summary>Whether mark <paramref name="i"/> of <see cref="Chosen"/> has
+    /// its depth on it (tests).</summary>
+    internal bool HasFigure(int i) => _figures.HasFigure(i);
+
+    /// <summary>The depth mark <paramref name="i"/> shows (tests).</summary>
+    internal float FigureDepth(int i) => _figures.FigureDepth(i);
+
     /// <summary>Marks could not be drawn: all of them after a failure, else
     /// hazards or their depths the atlas has no room for.</summary>
-    public bool AreMissing => _hasFailed || _lacksHazard;
+    public bool AreMissing => _hasFailed || _lacksSprite;
 
     /// <summary>Their batch, or none (tests).</summary>
     internal BatchHandle Batch => _batch;
@@ -125,9 +148,18 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         {
             _base = _host.Tiles.BaseVersion;
             _list.Choose(_host.Tiles, _host.VectorTiles);
+        }
+        double step = S57FigureList.StepOf(_host.Camera.Zoom), bearing = _host.Camera.BearingDeg;
+        if (chosen || step != _step || _unitChanged || Math.Abs(ChartOrientation.NormalizeDeltaDeg(bearing - _bearing)) > S57FigureList.TurnStepDeg)
+        {
+            chosen = true;
+            _step = step;
+            _bearing = bearing;
+            _unitChanged = false;
+            _figures.Choose(_host.Tiles, _host.VectorTiles, _list.Marks, step, _depth, bearing);
             _obstacleVersion++;
         }
-        if (!chosen && !moved && !themed && !_unitChanged && _host.Atlas.Version == _atlas) return;
+        if (!chosen && !moved && !themed && _host.Atlas.Version == _atlas) return;
         Write();
     }
 
@@ -174,23 +206,27 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         bool isLight = _host.Theme.IsLight, isNight = _host.Theme.IsNight, lowers = _depth.LowersTenths;
         bool digits = _digits.IsReady;
         int n = 0;
-        bool lacksHazard = false;
-        foreach (ref readonly var mark in marks)
+        // Soundings cannot be drawn without the digits.
+        bool lacksSprite = !digits && !_figures.Soundings.IsEmpty && HasNoRoom();
+        for (int i = 0; i < marks.Length; i++)
         {
+            ref readonly var mark = ref marks[i];
             float x = (float)(mark.At.X - origin.X), y = (float)(mark.At.Y - origin.Y);
             var shape = mark.Symbol.Shape;
-            if (S57Symbols.ShowsDepth(mark.Symbol))
+            if (_figures.HasFigure(i))
             {
-                var figure = _depth.DepthFigure(mark.DepthM);
-                bool wide = DepthDigits.Width(figure, lowers) > NarrowFigurePx;
-                var ring = _rings[2 * (int)shape + (wide ? 1 : 0)]!.Rect;
+                float depth = _figures.FigureDepth(i);
+                var figure = _depth.DepthFigure(depth);
+                // Over a hazard deeper than the sounding it shows, the ring is a dangerous one.
+                var ringShape = depth < mark.DepthM ? Dangerous(shape) : shape;
+                var ring = _rings[2 * (int)ringShape + (IsWide(figure) ? 1 : 0)]!.Rect;
                 if (digits && !ring.IsEmpty)
                 {
                     Sprite(n++, x, y, ring);
-                    n += _digits.Write(_records.AsSpan(n * QuadRecord.Floats), x, y, figure, lowers, S57MarkLooks.RingInk(shape, isLight, isNight));
+                    n += _digits.Write(_records.AsSpan(n * QuadRecord.Floats), x, y, figure, lowers, S57MarkLooks.RingInk(ringShape, isLight, isNight));
                     continue;
                 }
-                lacksHazard |= HasNoRoom();
+                lacksSprite |= HasNoRoom();
             }
             // The depth of an area shows nothing without its figure.
             if (shape == S57Shape.AreaDepth) continue;
@@ -198,21 +234,31 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
             var rect = LookOf(mark.Symbol).Rect;
             if (rect.IsEmpty)
             {
-                lacksHazard |= mark.Symbol.IsHazard && HasNoRoom();
+                lacksSprite |= mark.Symbol.IsHazard && HasNoRoom();
                 continue;
             }
             Sprite(n++, x, y, rect);
         }
         _atlas = _host.Atlas.Version;
-        _unitChanged = false;
-        _lacksHazard = lacksHazard;
-        if (lacksHazard && !_loggedNoRoom)
+        _lacksSprite = lacksSprite;
+        if (lacksSprite && !_loggedNoRoom)
         {
             _loggedNoRoom = true;
-            _logger.LogWarning("[chart] the sprite atlas has no room for symbols or depths of hazards of the S-57 charts, which are not drawn");
+            _logger.LogWarning("[chart] the sprite atlas has no room for symbols of hazards or depths of the S-57 charts, which are not drawn");
         }
         _host.Scene.SetOrRemove(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), 0);
+        _soundings.Write(origin, _figures.Soundings, _digits, _depth, isLight, isNight);
     }
+
+    private static S57Shape Dangerous(S57Shape shape) => shape switch
+    {
+        S57Shape.WreckDeep => S57Shape.WreckDanger,
+        S57Shape.RockDeep => S57Shape.RockDanger,
+        S57Shape.ObstructionDeep => S57Shape.ObstructionDanger,
+        _ => shape,
+    };
+
+    private bool IsWide(DepthFigure figure) => S57MarkLooks.IsWide(DepthDigits.Width(figure, _depth.LowersTenths));
 
     // With nothing left to build, what is not in the atlas found no room.
     private bool HasNoRoom() => !_host.Atlas.NeedsBuild(_host.Camera.PixelRatioVersion);
@@ -222,7 +268,8 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
 
     private void Drop()
     {
-        _lacksHazard = false;
+        _lacksSprite = false;
+        _soundings.Drop();
         if (_batch == BatchHandle.None) return;
         _host.Scene.Destroy(_batch);
         _batch = BatchHandle.None;
@@ -231,17 +278,33 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
 
     long IVersionedObstacles.ObstacleVersion => _obstacleVersion;
 
-    // The whole box of each sprite in view, though the symbol fills only a part.
+    // The whole box of each symbol's sprite in view, though it fills only a
+    // part, and what each ring and figure covers.
     void ILabelObstacles.AddObstaclesTo(LabelGrid grid)
     {
         if (_batch == BatchHandle.None) return;
         var camera = _host.Camera;
-        foreach (ref readonly var mark in _list.Marks)
+        var marks = _list.Marks;
+        for (int i = 0; i < marks.Length; i++)
         {
-            float size = (float)(S57Symbols.ShowsDepth(mark.Symbol) ? S57MarkLooks.RingPx : S57MarkLooks.SizePx(mark.Symbol.Shape));
-            var box = LabelLayout.Symbol(camera.WorldToScreen(mark.At), size, LabelLayout.NoOwner);
-            if (LabelLayout.Intersects(box, camera.ViewportWidth, camera.ViewportHeight)) grid.Add(LabelLayout.Padded(box));
+            bool ringed = _figures.HasFigure(i);
+            if (!ringed && marks[i].Symbol.Shape == S57Shape.AreaDepth) continue;
+            float size = (float)(!ringed ? S57MarkLooks.SizePx(marks[i].Symbol.Shape)
+                : IsWide(_depth.DepthFigure(_figures.FigureDepth(i))) ? S57MarkLooks.WideRingPx : S57MarkLooks.RingPx);
+            Obstacle(grid, LabelLayout.Symbol(camera.WorldToScreen(marks[i].At), size, LabelLayout.NoOwner));
         }
+        foreach (ref readonly var sounding in _figures.Soundings)
+        {
+            var at = camera.WorldToScreen(sounding.At);
+            var box = DepthDigits.Box(_depth.DepthFigure(sounding.DepthM), _depth.LowersTenths);
+            Obstacle(grid, new LabelBox(at.X + box.Left, at.Y + box.Top, at.X + box.Right, at.Y + box.Bottom, LabelLayout.NoOwner));
+        }
+    }
+
+    private void Obstacle(LabelGrid grid, in LabelBox box)
+    {
+        var camera = _host.Camera;
+        if (LabelLayout.Intersects(box, camera.ViewportWidth, camera.ViewportHeight)) grid.Add(LabelLayout.Padded(box));
     }
 
     public void Dispose()
