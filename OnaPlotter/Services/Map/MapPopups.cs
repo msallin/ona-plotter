@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
@@ -92,6 +93,46 @@ public sealed record AtonPopup(AtonPayload Aton) : MapPopup;
 
 /// <summary>A marine POI's popup: its name, category and OSM tags.</summary>
 public sealed record MarinePoiPopup(MarinePoiPayload Poi) : MapPopup;
+
+/// <summary>A mark of an electronic chart as its popup tells it: what the chart
+/// says, in SI units and S-57 codes, null for what it does not say
+/// (<c>ChartMarkText</c> writes it). <paramref name="Symbol"/> is what is drawn;
+/// <paramref name="Class"/> is null where the tile kept no facts of the
+/// mark.</summary>
+public sealed record ChartMarkFacts(S57Shape Symbol, S57Class? Class)
+{
+    /// <summary>The depth over a hazard, negative where it dries (VALSOU); null
+    /// for unknown, and for what is no hazard.</summary>
+    public double? DepthM { get; init; }
+
+    /// <summary>The depth of a shallower sounding the hazard's symbol hides;
+    /// null for none.</summary>
+    public double? SoundingM { get; init; }
+
+    public string? Name { get; init; }
+    public string? Shape { get; init; }
+    public string? Colours { get; init; }
+    public string? Patterns { get; init; }
+    public string? Category { get; init; }
+    public string? Rhythm { get; init; }
+    public string? Group { get; init; }
+    public double? PeriodS { get; init; }
+    public double? HeightM { get; init; }
+    public double? RangeM { get; init; }
+    public double? SectorFromDeg { get; init; }
+    public double? SectorToDeg { get; init; }
+    public double? OrientationDeg { get; init; }
+    public string? WaterLevel { get; init; }
+    public string? DepthQuality { get; init; }
+    public string? Visibility { get; init; }
+    public string? Status { get; init; }
+    public string? Note { get; init; }
+}
+
+/// <summary>The popup of one place of an electronic chart: its buoy or beacon,
+/// lights, topmarks and daymarks, and hazards, the shallowest first; at least
+/// one.</summary>
+public sealed record ChartMarkPopup(IReadOnlyList<ChartMarkFacts> Marks) : MapPopup;
 
 /// <summary>A waypoint's hover tooltip: its name (or short id) above its
 /// position.</summary>

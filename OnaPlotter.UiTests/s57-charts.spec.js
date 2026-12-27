@@ -4,6 +4,8 @@
 //   - where two of its charts lie in one tile, the shallower one is seen;
 //   - its buoys, beacons, lights and hazards are drawn over it, upright, also at
 //     night, and a hazard only a coarser tile has stays;
+//   - a tap or a finger on one tells what the chart says of it, also inside a
+//     region, and another closes it;
 //   - its soundings and the depths over its hazards are figures in the helm's
 //     unit, which the credit names;
 //   - a chart of images over it does not change it, and it lets nothing through;
@@ -18,8 +20,8 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test s57-charts.spec.js
 
 import { readFile } from 'node:fs/promises';
-import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, fulfillJson, openChartWithoutServer, waitForMapReady } from './helpers.js';
+import { test, expect, popup, POPUP } from './fixtures.js';
+import { CORS_HEADERS, centreOn, fulfillJson, openChartWithoutServer, screenPointOf, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -89,7 +91,7 @@ async function expectColors(page, colors, at = places, tolerance = 2) {
 }
 
 /** Opens the page on the middle of the tile. `answer(z, x, y)` is a tile's file, or the status it fails with. */
-async function open(page, answer, { on = ['osm', 'enc'], zoom = ZOOM, charts = {} } = {}) {
+async function open(page, answer, { on = ['osm', 'enc'], zoom = ZOOM, charts = {}, regions = {} } = {}) {
     await page.route(/\/signalk\/chart-tiles\/enc\//, (route) => {
         const [z, x, y] = new URL(route.request().url()).pathname.split('/').slice(-3).map(Number);
         const file = answer(z, x, y);
@@ -105,7 +107,7 @@ async function open(page, answer, { on = ['osm', 'enc'], zoom = ZOOM, charts = {
         for (const key of ['enabledChartIds', 'quickBarChartIds', 'chartOrder']) localStorage.setItem(`ona.${key}.v1`, ids);
     }, on.join('\n'));
     await startAt(page, middle, zoom);
-    await openChartWithoutServer(page, { enc: CHART, ...charts });
+    await openChartWithoutServer(page, { enc: CHART, ...charts }, regions);
     await centreOn(page, middle, zoom);
 }
 
@@ -119,7 +121,7 @@ test.describe('An S-57 chart', () => {
 
         const row = await openLayersAt(page, 'Charts', 'NOAA ENC');
         await expect(row.locator('.chart-format-badge')).toHaveText('S-57');
-        await expect(row).toContainText('What the lights show, landmarks and restricted areas are not shown');
+        await expect(row).toContainText('Sectors of lights, landmarks and restricted areas are not drawn');
         await row.locator('input').check();
         await toggleLayers(page);
         await centreOn(page, middle, ZOOM);
@@ -189,6 +191,63 @@ test.describe('An S-57 chart', () => {
             const [water, ring] = [await pixels(low), await pixels(hull)];
             return [inkOn(water, LIGHT.deep) > 15, inkOn(ring, MARK.hazard) > 15, JSON.stringify([water, ring]) !== inMeters];
         }, { timeout: 30_000, message: 'other figures' }).toEqual([true, true, true]);
+    });
+
+    const lit = [{ ...redCan([0.5, 0.5]), tags: { BOYSHP: 2, COLOUR: '3', OBJNAM: 'R2' } },
+        { layer: 'LIGHTS', at: [0.5, 0.5], tags: { COLOUR: '3', LITCHR: 2, SIGPER: 4 } }];
+    // Over the middle tile.
+    const region = {
+        name: 'Harbour', isHazard: false,
+        feature: {
+            type: 'Feature', properties: {},
+            geometry: {
+                type: 'Polygon',
+                coordinates: [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]].map(([x, y]) => {
+                    const at = pointIn(ZOOM, tile.x, tile.y, x, y);
+                    return [at.longitude, at.latitude];
+                })],
+            },
+        },
+    };
+
+    test('tells of a lit buoy inside a region on a tap, and closes on a second', async ({ page }) => {
+        const marks = marksTile(DEEP, lit);
+        await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP), { regions: { harbour: region } });
+        // Through the region's fill, which lies over the marks.
+        await expectColors(page, [MARK.red], [beside([0.5, 0.5], 0, -7)], 60);
+        // On the position itself: the popup's tip ends just above it.
+        const at = await screenPointOf(page, beside([0.5, 0.5], 0, 1));
+        const water = await screenPointOf(page, beside([0.5, 0.5], 90, 60));
+        const box = page.locator(popup(POPUP.chartMark));
+
+        // A tap on a mark closes an open menu.
+        await page.mouse.click(water.x, water.y, { button: 'right' });
+        await expect(page.locator('.map-context-menu')).toBeVisible();
+        await page.mouse.click(at.x, at.y);
+        await expect(page.locator('.map-context-menu')).toHaveCount(0);
+        await expect(box.locator('.aton-popup strong')).toHaveText('R2');
+        await expect(box.locator('.popup-table')).toContainText('Flashing red, 4 s');
+        await page.mouse.click(at.x, at.y);
+        await expect(box).toHaveCount(0);
+
+        // Open water of the region is the region's still.
+        await page.mouse.click(water.x, water.y);
+        await expect(page.locator(popup(POPUP.region))).toBeVisible();
+    });
+
+    test.describe('with a finger', () => {
+        test.use({ hasTouch: true });
+
+        test('opens the popup of a mark beside it', async ({ page }) => {
+            const marks = marksTile(DEEP, [wreck([0.5, 0.5], 2.1)]);
+            await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
+            await expectColors(page, [MARK.hazard], [beside([0.5, 0.5], 0, -6)], 6);
+            const at = await screenPointOf(page, beside([0.5, 0.5], 20, 8));
+
+            await page.touchscreen.tap(at.x, at.y);
+
+            await expect(page.locator(popup(POPUP.chartMark)).locator('.popup-table')).toContainText('2.1 m');
+        });
     });
 
     test('keeps a hazard only the coarser chart has when zoomed in, and leaves out its buoys', async ({ page }) => {

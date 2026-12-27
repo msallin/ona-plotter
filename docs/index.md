@@ -165,12 +165,23 @@ an official chart system.
 - **Where charts of several scales overlap**, the shallowest is shown. At a
   zoom of 14 or less a dredged channel can so disappear under a rougher
   chart's shoal. Zoom in to see it.
-- **Not shown yet**: sectors and rhythm of lights; breakers and overfalls; kelp;
-  dumping grounds; landmarks; clearances of
+- **Tap a mark** (a buoy, beacon, light, wreck, rock or obstruction) for what the
+  chart says of the place: name and kind, colours and topmark, each light with
+  its rhythm, period, height, range and sectors (and whether it is obscured or
+  faint), a hazard's depth, and status and notes. A hazard's **Depth** is its
+  own; where its symbol hides a shallower sounding, that is told apart as
+  **Sounding**. "unknown" means the chart gives no depth: it may be anything.
+  Depths are at chart datum; a light's height is measured as the chart measures
+  heights, above high water on NOAA charts. Sector limits are bearings as seen
+  from seaward. A tap on a mark inside a region opens the mark's popup, not the
+  region's. Soundings and islets have no popup, nor do hazard areas without a
+  depth of their own and hazard lines.
+- **Not shown yet**: the sectors of lights are not drawn (the popup tells them);
+  breakers and overfalls; kelp; dumping grounds; landmarks; clearances of
   bridges and cables; restricted, anchorage and caution areas and traffic
   separation; submarine cables and pipelines, recommended tracks, currents; the
-  nature of the seabed; names and notes; the quality of the survey; and whatever
-  the conversion leaves out at a zoom.
+  nature of the seabed; names and notes on the chart itself; the quality of the
+  survey; and whatever the conversion leaves out at a zoom.
 - **Thin upright lines** and *Chart enlarged* mean that the chart has no finer
   data there and is drawn larger than it was made for. With
   signalk-charts-provider-simple they appear only past the chart's last zoom:

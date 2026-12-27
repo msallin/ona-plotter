@@ -398,10 +398,11 @@ export async function mockWeatherAbsent(page) {
 
 /** Opens the chart with a silent SignalK stream and empty resources, but for
  * `charts` ({ id: chart }). */
-export async function openChartWithoutServer(page, charts = {}) {
+export async function openChartWithoutServer(page, charts = {}, regions = {}) {
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => { ws.onMessage(() => { /* ignore subscribe messages */ }); });
     await stubEmptyServer(page);
     await page.route(/\/signalk\/v[12]\/api\/resources\/charts$/, route => fulfillJson(route, 200, charts));
+    await page.route(/\/signalk\/v2\/api\/resources\/regions$/, route => fulfillJson(route, 200, regions));
     await page.goto('map');
     await waitForMapReady(page);
 }

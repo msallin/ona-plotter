@@ -194,6 +194,7 @@ public partial class MapPopupHost
         NotePopup p => new("note", "resource-popup", 320, true, string.IsNullOrEmpty(p.Title) ? "Note" : p.Title),
         RegionPopup p => new("region", "resource-popup region-popup", 280, true, string.IsNullOrEmpty(p.Title) ? "Region" : p.Title),
         AtonPopup p => new("aton", "", 300, true, p.Aton.Title),
+        ChartMarkPopup p => new("chart-mark", "", 300, true, ChartMarkText.TitleOf(p.Marks)),
         MarinePoiPopup p => new("marine-poi", "", 300, true, string.IsNullOrEmpty(p.Poi.Name) ? p.Poi.Category.ToString() : p.Poi.Name),
         _ => new("", "", 300, true, ""),
     };

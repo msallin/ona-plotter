@@ -23,7 +23,8 @@ internal readonly record struct ChosenSounding(WorldPoint At, float DepthM);
 /// so one that a drawing above it or another figure would meet is not shown. It
 /// still counts for the distance: no deeper figure takes its place. Where a
 /// hazard's symbol would hide a shallower sounding, the hazard's own ring shows
-/// that sounding's figure, if there is room for it.</para>
+/// that sounding's figure, if there is room for it; the depth is kept for the
+/// hazard whether there is room or not (<see cref="HiddenSounding"/>).</para>
 ///
 /// <para><b>Steps.</b> Distances are those at the zoom rounded down to halves
 /// (<see cref="StepOf"/>); within a step drawings only move apart, so a pan and
@@ -65,6 +66,7 @@ internal sealed class S57FigureList
     private int[] _order = [];
     private ChosenSounding[] _soundings = [];
     private float[] _figures = [];
+    private float[] _hidden = [];
     private int _count, _soundingCount;
     private double _spacing, _scale, _cos, _sin, _slack;
     private Unit _unit = Unit.Meters;
@@ -80,6 +82,11 @@ internal sealed class S57FigureList
     /// symbol would hide.</summary>
     public float FigureDepth(int mark) => _figures[mark];
 
+    /// <summary>The shallowest sounding the symbol of hazard
+    /// <paramref name="mark"/> hides that is shallower than the hazard, any for
+    /// one of unknown depth; NaN for none.</summary>
+    public float HiddenSounding(int mark) => _hidden[mark];
+
     public static double StepOf(double zoom) => Math.Floor(zoom * 2) / 2;
 
     public void Choose(TileLayers layers, VectorTiles tiles, ReadOnlySpan<ChosenMark> marks, double step, Unit unit, double bearingDeg)
@@ -94,6 +101,8 @@ internal sealed class S57FigureList
         _count = _soundingCount = 0;
         Buffers.EnsureCapacityDiscarding(ref _figures, marks.Length);
         _figures.AsSpan(0, marks.Length).Fill(float.NaN);
+        Buffers.EnsureCapacityDiscarding(ref _hidden, marks.Length);
+        _hidden.AsSpan(0, marks.Length).Fill(float.NaN);
         if (most == 0) return;
         Buffers.EnsureCapacityDiscarding(ref _candidates, most);
         Buffers.EnsureCapacityDiscarding(ref _shown, most);
@@ -111,6 +120,8 @@ internal sealed class S57FigureList
         for (int i = 0; i < marks.Length; i++) _marks.Add(i, marks[i].At);
 
         CollectSoundings(layers, tiles);
+        // Before the thinning: a hidden one is told, whatever is shown near it.
+        for (int i = 0; i < _count; i++) NoteHidden(_candidates[i], marks);
         for (int i = 0; i < marks.Length; i++)
             if (S57Symbols.ShowsDepth(marks[i].Symbol)) Add(marks[i].At, marks[i].DepthM, i);
         _keys.AsSpan(0, _count).Sort(_order.AsSpan(0, _count));
@@ -139,6 +150,27 @@ internal sealed class S57FigureList
                 {
                     var at = new WorldPoint(origin.X + sounding.X * size, origin.Y + sounding.Y * size);
                     if (!_covers.Hides(layers, tiles, at)) Add(at, sounding.DepthM, -1);
+                }
+            }
+        }
+    }
+
+    // Keeps the sounding for each hazard whose symbol meets its figure.
+    private void NoteHidden(in Candidate sounding, ReadOnlySpan<ChosenMark> marks)
+    {
+        var (at, depth, _) = sounding;
+        var figure = DepthDigits.Box(_unit.DepthFigure(depth), _unit.LowersTenths);
+        long column = _marks.Cell(at.X), row = _marks.Cell(at.Y);
+        for (long y = row - 1; y <= row + 1; y++)
+        {
+            for (long x = column - 1; x <= column + 1; x++)
+            {
+                for (int i = _marks.First(x, y); i >= 0; i = _marks.Next(i))
+                {
+                    var mark = marks[i];
+                    // False for a hazard as shallow as the sounding, or shallower.
+                    if (!mark.Symbol.IsHazard || depth >= mark.DepthM || depth >= _hidden[i]) continue;
+                    if (Meets(figure, at, S57MarkLooks.HitBox(mark.Symbol.Shape), mark.At)) _hidden[i] = depth;
                 }
             }
         }

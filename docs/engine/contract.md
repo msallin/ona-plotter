@@ -1017,8 +1017,9 @@ the same for the data and the link, once per waking.
     what is drawn, not the sprite's box). One not shown for that still counts for
     the distance, so no deeper figure takes its place. Where a hazard's symbol
     would hide a shallower sounding, the hazard's ring shows the sounding's
-    figure, on the ring of a dangerous one, if there is room for it. A hazard
-    without a figure says nothing about the depth there.
+    figure, on the ring of a dangerous one, if there is room for it; its popup
+    tells that sounding whether there is room or not. A hazard without a figure
+    says nothing about the depth there.
   - A sounding of a coarser tile is left out where a finer tile has an area, and
     under an opaque chart. Choosing does not depend on the order of the tiles.
 
@@ -1219,6 +1220,7 @@ the same for the data and the link, once per waking.
   in tests), the view, the page's edits, and one `IPopupSource` per layer
   with popups, asked in order (`OwnBoatPopups`, `AisPopups`,
   `WaypointPopups`, `MarkPopups.Atons`, `MarkPopups.MarinePois`,
+  `ChartMarkPopups` (§10.0: one box per place, shown as an AtoN's),
   `NotePopups`, `RegionPopups` §10.8, `RoutePopups` §10.7). A layer with
   popups adds its source to that list; one that opens popups by itself
   (a focus from the panel) is also an `IPopupOpener`.

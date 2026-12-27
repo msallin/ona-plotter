@@ -2,6 +2,7 @@ using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Components.Map.Popups;
 using OnaPlotter.Models;
@@ -469,6 +470,21 @@ public class MapPopupHostTests
     // --- Marks ----------------------------------------------------------------------------------
 
     [Test]
+    public async Task A_Chart_Marks_Popup_Is_Laid_Out_As_An_Atons_And_Its_Texts_Are_Text()
+    {
+        using var rig = new Rig(UnitSystem.NauticalImperialUs);
+        var box = rig.Show(new ChartMarkPopup(
+            [new(S57Shape.WreckDanger, S57Class.Wrecks) { Name = "<b>Old</b>", DepthM = 1.8, Note = "<script>x</script>" }]));
+
+        await Assert.That(rig.Text(".aton-popup strong")).IsEqualTo("<b>Old</b>");
+        await Assert.That(rig.Text(".aton-popup-sub")).IsEqualTo("Wreck");
+        await Assert.That(box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()))
+            .IsEquivalentTo(["Depth5.9 ft", "Note<script>x</script>"]);
+        await Assert.That(box.QuerySelectorAll("b, script")).IsEmpty();
+        await Assert.That(box.QuerySelector(".ona-popup-close-button")).IsNotNull();
+    }
+
+    [Test]
     public async Task The_Aton_Popup_Shows_The_Controllers_Text()
     {
         using var rig = new Rig();
@@ -666,6 +682,7 @@ public class MapPopupHostTests
             (new AtonPopup(new AtonPayload("a", 0, 0, "", "", false, "A", null, null)), new("aton", "", 300, true, "A")),
             (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, null, new Dictionary<string, string>())),
                 new("marine-poi", "", 300, true, "Fuel")),
+            (new ChartMarkPopup([new(S57Shape.BuoyCan, S57Class.BoyLat) { Name = "R2" }]), new("chart-mark", "", 300, true, "R2")),
         ];
         foreach (var (popup, chrome) in all)
             await Assert.That(MapPopupHost.ChromeOf(popup)).IsEqualTo(chrome);
