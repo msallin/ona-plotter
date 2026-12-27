@@ -309,7 +309,6 @@ export function rasterizeSprites(createCanvas, width, height, dpr, specs, rects)
 // cleared in place; every draw into it saves and restores its state.
 function clearSlot(slot, ctx, w, h) {
     if (slot.width === w && slot.height === h) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, w, h);
         return;
     }

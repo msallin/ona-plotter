@@ -5,8 +5,9 @@
 // drops in. The toasts start below it, but the banner's height varies
 // (one alarm or two, a wrapped message, the "+N more" row), so this
 // module publishes the stack's live height as --alarm-banner-h on the
-// document root, writing only when the whole-px height changes. MainLayout keeps the (possibly empty) stack in the DOM
-// and attaches once. Every layout decision stays in app.css.
+// document root, writing only when the whole-px height changes. MainLayout
+// keeps the (possibly empty) stack in the DOM and attaches once. Every
+// layout decision stays in app.css.
 
 const PROP = '--alarm-banner-h';
 

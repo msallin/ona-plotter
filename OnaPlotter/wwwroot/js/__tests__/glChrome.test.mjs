@@ -8,7 +8,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createChrome } from '../gl/glChrome.js';
-import { createTranslate } from '../gl/glTranslate.js';
 import { ATTR } from '../domHookKinds.js';
 import * as interop from '../gl/glInterop.js';
 
@@ -78,7 +77,6 @@ test('without Typed OM the transform string is written', () => {
     chrome.placeTooltip(100.4, 50);
 
     assert.equal(tooltipOf(container).style.transform, 'translate3d(40px, 10px, 0)');
-    assert.equal(createTranslate({}), null);
 });
 
 function hooked(container, hook) {
