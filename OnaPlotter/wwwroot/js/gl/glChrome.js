@@ -10,23 +10,11 @@
 // (setZoomButtons): the History map does at mount, the chart
 // page never does (its zoom buttons are the topbar's, outside the map).
 //
-// The tooltip follows the pointer on every hover move, so placing it
-// writes no string where the browser has CSS Typed OM: one translate
-// whose two lengths are rewritten in place. Elsewhere (Firefox) it writes
-// the transform string.
+// The tooltip follows the pointer on every hover move, so it is moved as
+// glTranslate.js moves: without a string where the browser can.
 
 import { ATTR } from '../domHookKinds.js';
-
-/** A reusable Typed OM translate, or null when `css` (the globals) has
- *  no Typed OM. */
-export function createTranslate(css) {
-    if (typeof css?.CSS?.px !== 'function' || typeof css.CSSTranslate !== 'function'
-        || typeof css.CSSTransformValue !== 'function') return null;
-    const x = css.CSS.px(0);
-    const y = css.CSS.px(0);
-    const value = new css.CSSTransformValue([new css.CSSTranslate(x, y, css.CSS.px(0))]);
-    return { x, y, value };
-}
+import { createMover } from './glTranslate.js';
 
 /** `css` defaults to the browser globals; tests pass their own. */
 export function createChrome(container, doc, onZoom, css = globalThis) {
@@ -71,7 +59,7 @@ export function createChrome(container, doc, onZoom, css = globalThis) {
     let height = 0;
     let placedX = NaN;
     let placedY = NaN;
-    const translate = typeof tooltip.attributeStyleMap?.set === 'function' ? createTranslate(css) : null;
+    const move = createMover(css);
 
     return {
         setTooltip(html) {
@@ -92,15 +80,7 @@ export function createChrome(container, doc, onZoom, css = globalThis) {
             if (!shown || (x === placedX && y === placedY)) return;
             placedX = x;
             placedY = y;
-            const left = Math.round(x - width / 2);
-            const top = Math.round(y - height);
-            if (translate !== null) {
-                translate.x.value = left;
-                translate.y.value = top;
-                tooltip.attributeStyleMap.set('transform', translate.value);
-            } else {
-                tooltip.style.transform = `translate3d(${left}px, ${top}px, 0)`;
-            }
+            move(tooltip, Math.round(x - width / 2), Math.round(y - height));
         },
         setAttribution(html) { attribution.innerHTML = html; },
         /** Shows the zoom buttons (built on the first call), enabled per

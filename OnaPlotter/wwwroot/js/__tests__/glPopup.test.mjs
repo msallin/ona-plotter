@@ -251,7 +251,7 @@ test('a place writes the transform, tip and side once each and shows the box', (
 
     assert.equal(b.getAttribute(PLACED), null);
     place(id, 3, 100, 50, 30, 1 | 2);
-    assert.equal(b.style.transform, 'translate(100px, 50px)');
+    assert.equal(b.style.transform, 'translate3d(100px, 50px, 0)');
     assert.equal(b.styleProps.get('--ona-popup-tip-x'), '30px');
     assert.equal(b.getAttribute(SIDE), 'below tip-hidden');
     assert.equal(b.getAttribute(PLACED), '');
@@ -273,7 +273,39 @@ test('a place writes the transform, tip and side once each and shows the box', (
     // Another id, or a stale watch, is ignored.
     place(id, 4, 0, 0, 0, 0);
     place(id + 1, 3, 0, 0, 0, 0);
-    assert.equal(b.style.transform, 'translate(101px, 50px)');
+    assert.equal(b.style.transform, 'translate3d(101px, 50px, 0)');
+    unwatch(id);
+});
+
+test('with Typed OM a box moves by one reused translate, and no transform string is written', () => {
+    const e = env();
+    Object.assign(e, {
+        CSS: { px: (v) => ({ value: v, unit: 'px' }) },
+        CSSTranslate: class { constructor(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+        CSSTransformValue: class { constructor(parts) { this.parts = parts; } },
+    });
+    const { host, doc } = page();
+    // Where each set left a box: read at the call, as the object is reused.
+    const sets = [];
+    const typed = (id) => {
+        const el = box(id);
+        el.attributeStyleMap = {
+            set: (prop, value) => sets.push([id, prop, value.parts[0].x.value, value.parts[0].y.value]),
+        };
+        host.children.push(el);
+        return el;
+    };
+    const first = typed(1);
+    const second = typed(2);
+    const id = watch('mapDiv', () => {}, () => {}, doc, e);
+
+    place(id, 1, 100, 50, 0, 0);
+    place(id, 2, 7, 9, 0, 0);
+    place(id, 2, 7, 9, 0, 0);
+
+    assert.deepEqual(sets, [[1, 'transform', 100, 50], [2, 'transform', 7, 9]]);
+    assert.equal(first.transformWrites, 0);
+    assert.equal(second.transformWrites, 0);
     unwatch(id);
 });
 
