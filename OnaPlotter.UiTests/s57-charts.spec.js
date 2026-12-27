@@ -19,7 +19,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, fulfillJson, openChartWithoutServer } from './helpers.js';
+import { CORS_HEADERS, centreOn, fulfillJson, openChartWithoutServer, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -162,13 +162,9 @@ test.describe('An S-57 chart', () => {
     test('writes a sounding and the depth over a wreck in the helm\'s unit', async ({ page }) => {
         const low = [0.3, 0.5], hull = [0.7, 0.5];
         const marks = marksTile(DEEP, [sounding(low, 3.4), wreck(hull, 2.1)]);
-        let answer;
-        const answered = new Promise(resolve => { answer = resolve; });
+        let preference = {};
         await page.route(/\/signalk\/v1\/applicationData\/user\/unitpreferences\//, route => fulfillJson(route, 200, {}));
-        await page.route(/\/signalk\/v1\/unitpreferences\/active$/, async (route) => {
-            await answered;
-            await fulfillJson(route, 200, IN_FEET);
-        });
+        await page.route(/\/signalk\/v1\/unitpreferences\/active$/, route => fulfillJson(route, 200, preference));
         await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
         const credit = page.locator('[data-ona-attribution]');
         await expect(credit).toContainText('S-57 depths in meters, at chart datum; not an official chart');
@@ -183,7 +179,11 @@ test.describe('An S-57 chart', () => {
         await expectColors(page, [MARK.hazard], [beside(hull, 0, -6)], 6);
         const inMeters = JSON.stringify([await pixels(low), await pixels(hull)]);
 
-        answer();
+        // Not held back instead: the app gives a request up after some seconds.
+        preference = IN_FEET;
+        await page.reload();
+        await waitForMapReady(page);
+        await centreOn(page, middle, ZOOM);
         await expect(credit).toContainText('S-57 depths in feet');
         await expect.poll(async () => {
             const [water, ring] = [await pixels(low), await pixels(hull)];
