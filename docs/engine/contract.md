@@ -751,7 +751,8 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 - **Owners.** The pyramid and decoding budget: `VectorTiles`; the next tile:
   `VectorTileStore`; the batches per tile and world copy: `VectorTileBatches`;
   the names: `NameReader`, drawn by `MapNames` (§6.4); the marks of electronic
-  charts (`VectorChartStyle.HasMarks`, which have no names): `S57MarkReader`,
+  charts (`VectorChartStyle.HasMarks`, which have no names), their soundings and
+  the places for the depths of their wide hazard areas: `S57MarkReader`,
   drawn by `S57Marks` (§10.0); the outlines of waters: `PolygonOutlines`.
 - **Styles** (`VectorChartStyle`, listed in `VectorStyles`). A layer has one for
   its life, and everything that differs between vector charts is on it: rules,

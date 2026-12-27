@@ -16,6 +16,9 @@ public enum S57Shape : byte
     WreckDeep, RockDeep, ObstructionDeep,
     WreckShowing, RockAwash, RockCovers, RockDry, ObstructionCovers, ObstructionDry,
     WreckDanger, RockDanger, ObstructionDanger,
+    /// <summary>The depth over a wreck's or an obstruction's area, which is
+    /// wide enough to see.</summary>
+    AreaDepth,
 }
 
 /// <summary>How the colours of a mark lie in its outline; SpritePattern's
@@ -53,6 +56,10 @@ public readonly record struct S57Symbol(int Packed)
 }
 
 /// <summary>A mark as its tile has it. X and Y are shares of the tile's side,
-/// [0, 1), multiples of 1/extent and so exact in a float. DepthM is the depth
-/// over a hazard (VALSOU), NaN for none.</summary>
+/// [0, 1), multiples of half of 1/extent and so exact in a float. DepthM is the
+/// depth over a hazard (VALSOU), NaN for none.</summary>
 public readonly record struct S57Mark(float X, float Y, S57Symbol Symbol, float DepthM);
+
+/// <summary>A sounding as its tile has it: X and Y as <see cref="S57Mark"/>'s,
+/// DepthM the depth (DEPTH), negative where it dries.</summary>
+internal readonly record struct S57Sounding(float X, float Y, float DepthM);

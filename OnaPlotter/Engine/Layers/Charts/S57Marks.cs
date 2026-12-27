@@ -141,6 +141,8 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IDisposable
         bool lacksHazard = false;
         foreach (ref readonly var mark in marks)
         {
+            // Only its figure shows.
+            if (mark.Symbol.Shape == S57Shape.AreaDepth) continue;
             // The atlas has one it does not have yet in the next frame.
             var rect = LookOf(mark.Symbol).Rect;
             if (rect.IsEmpty)
@@ -180,6 +182,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IDisposable
         var camera = _host.Camera;
         foreach (ref readonly var mark in _list.Marks)
         {
+            if (mark.Symbol.Shape == S57Shape.AreaDepth) continue;
             var box = LabelLayout.Symbol(camera.WorldToScreen(mark.At), (float)S57MarkLooks.SizePx(mark.Symbol.Shape), LabelLayout.NoOwner);
             if (LabelLayout.Intersects(box, camera.ViewportWidth, camera.ViewportHeight)) grid.Add(LabelLayout.Padded(box));
         }

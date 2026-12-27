@@ -347,7 +347,7 @@ public class S57MarksTests
     [Test]
     public async Task Every_Symbol_Has_Its_Sprite()
     {
-        foreach (var shape in Enum.GetValues<S57Shape>())
+        foreach (var shape in Enum.GetValues<S57Shape>().Where(s => s != S57Shape.AreaDepth))
             await Assert.That($"{(SpriteShape)(S57MarkLooks.FirstShape + (int)shape)}").IsEqualTo($"Chart{shape}");
         foreach (var pattern in Enum.GetValues<S57Pattern>())
             await Assert.That($"{(SpritePattern)(int)pattern}").IsEqualTo($"{pattern}");

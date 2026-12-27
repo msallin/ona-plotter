@@ -21,6 +21,8 @@ internal enum S57Layer : byte
     Rock,
     /// <summary>LNDARE: an islet.</summary>
     Land,
+    /// <summary>SOUNDG, whose points are soundings, not marks.</summary>
+    Sounding,
 }
 
 /// <summary>The attributes of a feature that its symbol depends on: 0 and NaN
@@ -64,6 +66,7 @@ internal static class S57Symbols
         1, 1, 1,
         2, 2, 2, 2, 2, 2,
         3, 3, 3,
+        3,
     ];
 
     /// <summary>Which marks lie over which: the higher on top.</summary>

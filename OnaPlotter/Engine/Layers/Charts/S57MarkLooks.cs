@@ -14,7 +14,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 internal static class S57MarkLooks
 {
     /// <summary>The first of the atlas's chart symbols, which are those of
-    /// <see cref="S57Shape"/> in its order.</summary>
+    /// <see cref="S57Shape"/> in its order up to the dangerous obstruction; the
+    /// oval of a hazard's area is after the figures.</summary>
     internal const int FirstShape = (int)SpriteShape.ChartIslet;
 
     private const double StrokePx = 1.5;
@@ -44,6 +45,7 @@ internal static class S57MarkLooks
         var shape = symbol.Shape;
         var fill = shape switch
         {
+            S57Shape.AreaDepth => theme.Hazard,
             S57Shape.WreckDanger or S57Shape.RockDanger or S57Shape.RockAwash or S57Shape.ObstructionDanger => theme.Hazard,
             S57Shape.RockCovers or S57Shape.ObstructionCovers => theme.Drying,
             S57Shape.WreckShowing or S57Shape.ObstructionDry => theme.Structure,
@@ -58,7 +60,8 @@ internal static class S57MarkLooks
             if (symbol.Color(2) != 0) third = theme.Colors[symbol.Color(2)];
         }
         var edge = shape is S57Shape.Islet or S57Shape.RockDry ? theme.Coast : theme.Edge;
-        return new SpriteSpec((SpriteShape)(FirstShape + (int)shape), SizePx(shape), StrokePx, fill, edge,
+        var sprite = shape == S57Shape.AreaDepth ? SpriteShape.ChartAreaDepth : (SpriteShape)(FirstShape + (int)shape);
+        return new SpriteSpec(sprite, SizePx(shape), StrokePx, fill, edge,
             Fill2: second, Fill3: third, Pattern: (SpritePattern)symbol.Pattern);
     }
 
@@ -78,6 +81,7 @@ internal static class S57MarkLooks
         S57Shape.WreckDanger or S57Shape.WreckDeep => 26,
         S57Shape.WreckShowing => 28,
         S57Shape.RockDry or S57Shape.ObstructionDry => 14,
+        S57Shape.AreaDepth => 24,
         _ => 20,
     };
 
