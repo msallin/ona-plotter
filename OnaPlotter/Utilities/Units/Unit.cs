@@ -92,6 +92,36 @@ public sealed class Unit
         return shown.ToString(Trimmed[shown < 10 ? _decimalsBelowTen : _decimals], CultureInfo.InvariantCulture);
     }
 
+    /// <summary>A depth of a chart as its figure, never deeper than it is: cut
+    /// off to a tenth, and to whole numbers from 31, never rounded. A depth
+    /// gets less and a drying height (negative) more. Finite values only.
+    /// <code>Feet.DepthFigure(1.8) -> 5.9    Meters.DepthFigure(31.4) -> 31</code></summary>
+    public DepthFigure DepthFigure(double si)
+    {
+        // The tolerance, a tenth of a millimetre at most, takes 1.8f for 1.8.
+        double tenths = Math.Floor(FromSi(si) * 10 + 1e-3);
+        bool isDrying = tenths < 0;
+        int size = (int)Math.Min(Math.Abs(tenths), MaxDepthTenths);
+        if (size < WholeDepthsFromTenths) return new(size / 10, size % 10, isDrying);
+        return new(isDrying ? (size + 9) / 10 : size / 10, -1, isDrying);
+    }
+
+    /// <summary><see cref="DepthFigure"/> as text: "5.9", "-1.0", "31"; "--" for
+    /// none or not finite.</summary>
+    public string DepthText(double? si)
+    {
+        if (si is not double v || !double.IsFinite(v)) return Missing;
+        var figure = DepthFigure(v);
+        string whole = (figure.IsDrying ? "-" : "") + figure.Whole.ToString(CultureInfo.InvariantCulture);
+        return figure.Tenth < 0 ? whole : whole + "." + figure.Tenth.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Whether a chart writes the tenth of a depth as a small lowered
+    /// digit. Not for fathoms, where a lowered 3 means 3 feet.</summary>
+    public bool LowersTenths => ReferenceEquals(this, Meters) || ReferenceEquals(this, Feet);
+
+    private const int WholeDepthsFromTenths = 310, MaxDepthTenths = 99_999;
+
     /// <summary>The digits a value from another unit is entered with: enough
     /// that what was typed stands there again.</summary>
     public string EntryFormat => _decimalsBelowTen == _decimals ? "0.##" : "0.###";
