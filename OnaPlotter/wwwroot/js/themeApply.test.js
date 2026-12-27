@@ -150,3 +150,20 @@ describe('setTheme("system")', () => {
         assert.equal(html.classes.has('theme-system'), true);
     });
 });
+
+describe('the palette classes', () => {
+    it('setTheme leaves exactly the class of the theme, "system" for an unknown one', () => {
+        for (const theme of ['light', 'dark', 'system', 'high-contrast', 'bogus']) {
+            mod.setTheme(theme);
+            const classes = [...html.classes].filter((c) => c.startsWith('theme-') && c !== 'theme-effective-light');
+            assert.deepEqual(classes, [`theme-${theme === 'bogus' ? 'system' : theme}`]);
+        }
+    });
+
+    it('setNightMode toggles the night class', () => {
+        mod.setNightMode(true);
+        assert.equal(html.classes.has('night-mode-global'), true);
+        mod.setNightMode(false);
+        assert.equal(html.classes.has('night-mode-global'), false);
+    });
+});
