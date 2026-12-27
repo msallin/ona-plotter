@@ -55,7 +55,13 @@ public sealed class MapAttribution
     /// place.</summary>
     public void Replace(string? old, string? next)
     {
-        if (string.Equals(old, next, StringComparison.Ordinal)) return;
+        // Sent also without a change, which sends a line that threw before.
+        if (!string.Equals(old, next, StringComparison.Ordinal)) Count(old, next);
+        Publish();
+    }
+
+    private void Count(string? old, string? next)
+    {
         if (!string.IsNullOrEmpty(next))
         {
             int i = IndexOf(next);
@@ -64,7 +70,6 @@ public sealed class MapAttribution
         }
         if (!string.IsNullOrEmpty(old) && IndexOf(old) is var j and >= 0 && _credits[j].Count > 0)
             _credits[j] = (old, _credits[j].Count - 1);
-        Publish();
     }
 
     private int IndexOf(string html)

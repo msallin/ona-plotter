@@ -393,6 +393,22 @@ public class S57SoundingsTests
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
     }
 
+    [Test]
+    public async Task A_Unit_Whose_Line_Did_Not_Go_Through_Is_Counted_Once()
+    {
+        var rig = new S57Rig();
+        rig.Bridge.ThrowOnAttribution = true;
+        await Assert.That(() => rig.Charts.SetUnits(UnitSystem.ImperialUs)).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnAttribution = false;
+
+        rig.Charts.SetUnits(UnitSystem.ImperialUs);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(Credit("feet"));
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Settle();
+
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
+    }
+
     // --- How and when -----------------------------------------------------------------------------
 
     [Test]

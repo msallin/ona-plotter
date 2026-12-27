@@ -349,8 +349,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         try { _host.Tiles.Remove(chart.Batch); }
         finally
         {
-            _attribution.Remove(chart.Descriptor.Attribution);
-            CreditDepths();
+            try { _attribution.Remove(chart.Descriptor.Attribution); }
+            finally { CreditDepths(); }
         }
     }
 
