@@ -54,7 +54,7 @@ public class MvtReaderTests
         byte[] tile = new MvtWriter().Layer("l", l => { foreach (object v in written) l.Tag("k", v); }).ToArray();
         var index = Indexed(tile);
 
-        var values = Enumerable.Range(0, written.Length).Select(i => index.Value(tile, 0, i)).ToList();
+        var values = Enumerable.Range(0, written.Length).Select(i => index.Value(0, i)).ToList();
 
         await Assert.That(System.Text.Encoding.UTF8.GetString(tile, values[0].Start, values[0].Length)).IsEqualTo("mole é");
         await Assert.That(string.Join(" ", values.Select(v => v.Kind)))
@@ -68,8 +68,8 @@ public class MvtReaderTests
     {
         byte[] tile = Layer(new ProtoWriter().Bytes(4, []).Bytes(4, new ProtoWriter().Varint(9, 1).ToArray()));
         var index = Indexed(tile);
-        await Assert.That(index.Value(tile, 0, 0).Kind).IsEqualTo(MvtValueKind.None);
-        await Assert.That(index.Value(tile, 0, 1).Kind).IsEqualTo(MvtValueKind.None);
+        await Assert.That(index.Value(0, 0).Kind).IsEqualTo(MvtValueKind.None);
+        await Assert.That(index.Value(0, 1).Kind).IsEqualTo(MvtValueKind.None);
     }
 
     [Test]

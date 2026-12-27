@@ -59,6 +59,11 @@ public sealed class S57MarkReader
     /// <summary>The most bytes of one text of a fact.</summary>
     internal const int MaxTextBytes = 300;
 
+    /// <summary>The most bytes read of a number or a list of codes written as
+    /// text, for each feature that has it: a longer number does not read, and a
+    /// list ends there.</summary>
+    internal const int MaxCodeBytes = 64;
+
     /// <summary>In a layer's key table; more are not the layers of a
     /// chart.</summary>
     internal const int MaxKeys = 2_000;
@@ -286,7 +291,7 @@ public sealed class S57MarkReader
             if (fact == S57Fact.NationalName) kept = _values[(int)S57Fact.Name] < 0 ? S57Fact.Name : S57Fact.None;
             if (fact == S57Fact.NationalNote) kept = _values[(int)S57Fact.Note] < 0 ? S57Fact.Note : S57Fact.None;
             if (at < 0 || kept is S57Fact.None or S57Fact.Depth) continue;
-            var value = index.Value(tile, _layer, at);
+            var value = index.Value(_layer, at);
             if (value.Kind is MvtValueKind.Double or MvtValueKind.Int)
             {
                 var bytes = Append(kept, isNumber: true, sizeof(double));
@@ -525,10 +530,10 @@ public sealed class S57MarkReader
 
     private bool NumberOf(ReadOnlySpan<byte> tile, MvtTileIndex index, int at, out double number)
     {
-        var value = index.Value(tile, _layer, at);
+        var value = index.Value(_layer, at);
         number = value.Number;
         if (value.Kind is MvtValueKind.Double or MvtValueKind.Int) return true;
-        if (value.Kind != MvtValueKind.String) return false;
+        if (value.Kind != MvtValueKind.String || value.Length > MaxCodeBytes) return false;
         var text = MvtTileIndex.Text(tile, value);
         return Utf8Parser.TryParse(text, out number, out int read) && read == text.Length;
     }
@@ -537,10 +542,10 @@ public sealed class S57MarkReader
     {
         int at = _values[(int)slot];
         if (at < 0) return default;
-        var value = index.Value(tile, _layer, at);
+        var value = index.Value(_layer, at);
         // Sliced here: the compiler takes what MvtTileIndex.Text gives to
         // borrow the value.
-        if (value.Kind == MvtValueKind.String) return tile.Slice(value.Start, value.Length);
+        if (value.Kind == MvtValueKind.String) return tile.Slice(value.Start, Math.Min(value.Length, MaxCodeBytes));
         return value.Kind is MvtValueKind.Double or MvtValueKind.Int && Utf8Formatter.TryFormat(value.Number, scratch, out int written)
             ? scratch[..written] : default;
     }

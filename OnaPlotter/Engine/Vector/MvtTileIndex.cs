@@ -19,9 +19,10 @@ public readonly record struct MvtValue(MvtValueKind Kind, int Start, int Length,
 
 /// <summary>
 /// Where one tile's layers, their key and value tables and their features
-/// are, filled by <see cref="MvtReader.Index"/>. It holds offsets only, so
-/// every question about the content takes the tile's bytes again. Reused
-/// from tile to tile: it allocates only while its tables grow.
+/// are, filled by <see cref="MvtReader.Index"/>. Strings are offsets, so what
+/// reads them takes the tile's bytes again; values are kept read, as many
+/// features share one and a value message may be long. Reused from tile to
+/// tile: it allocates only while its tables grow.
 /// </summary>
 public sealed class MvtTileIndex
 {
@@ -29,7 +30,8 @@ public sealed class MvtTileIndex
     private readonly record struct IndexedLayer(MvtLayer Layer, int Features, int Keys, int Values);
 
     private IndexedLayer[] _layers = [];
-    private ByteRange[] _features = [], _keys = [], _values = [];
+    private ByteRange[] _features = [], _keys = [];
+    private MvtValue[] _values = [];
     private int _featureCount, _keyCount, _valueCount;
 
     public int LayerCount { get; private set; }
@@ -68,18 +70,17 @@ public sealed class MvtTileIndex
         return tile.Slice(range.Start, range.Length);
     }
 
-    public MvtValue Value(ReadOnlySpan<byte> tile, int layer, int valueIndex)
+    public MvtValue Value(int layer, int valueIndex)
     {
-        // Index refused a tile with a value that does not read.
-        MvtReader.ReadValue(tile, ValueRange(layer, valueIndex), out var value);
-        return value;
+        var at = At(layer);
+        return _values.AsSpan(at.Values, at.Layer.ValueCount)[valueIndex];
     }
 
     /// <summary>Whether the value is the string <paramref name="text"/>
     /// (ASCII).</summary>
     public bool ValueEquals(ReadOnlySpan<byte> tile, int layer, int valueIndex, ReadOnlySpan<char> text)
     {
-        var value = Value(tile, layer, valueIndex);
+        var value = Value(layer, valueIndex);
         return value.Kind == MvtValueKind.String && Ascii.Equals(Text(tile, value), text);
     }
 
@@ -108,7 +109,7 @@ public sealed class MvtTileIndex
     // those no layer has yet.
     internal void AddFeature(ByteRange range) => Add(ref _features, ref _featureCount, range);
     internal void AddKey(ByteRange range) => Add(ref _keys, ref _keyCount, range);
-    internal void AddValue(ByteRange range) => Add(ref _values, ref _valueCount, range);
+    internal void AddValue(in MvtValue value) => Add(ref _values, ref _valueCount, value);
 
     internal void AddLayer(int version, int extent, ByteRange name)
     {
@@ -128,16 +129,10 @@ public sealed class MvtTileIndex
 
     private IndexedLayer At(int layer) => _layers.AsSpan(0, LayerCount)[layer];
 
-    private ByteRange ValueRange(int layer, int valueIndex)
-    {
-        var at = At(layer);
-        return _values.AsSpan(at.Values, at.Layer.ValueCount)[valueIndex];
-    }
-
-    private static void Add(ref ByteRange[] table, ref int count, ByteRange range)
+    private static void Add<T>(ref T[] table, ref int count, in T row)
     {
         Buffers.EnsureCapacityKeeping(ref table, count + 1);
-        table[count++] = range;
+        table[count++] = row;
     }
 
     private static bool Matches(ReadOnlySpan<byte> tile, ByteRange range, ReadOnlySpan<char> text) =>

@@ -401,6 +401,19 @@ public class S57MarkReaderTests
     }
 
     [Test]
+    public async Task A_Number_Written_Longer_Than_Any_Is_Not_Read()
+    {
+        static (string, object)[] Deep(int length) => [("VALSOU", "30".PadLeft(length, '0'))];
+
+        var marks = Read(t => t.Layer("WRECKS", l => l
+            .Points([1, 1], Deep(S57MarkReader.MaxCodeBytes))
+            .Points([2, 2], Deep(S57MarkReader.MaxCodeBytes + 1))));
+
+        await Assert.That(marks.Select(m => m.DepthM)).IsEquivalentTo(new[] { 30f, float.NaN },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task An_Islet_Has_No_Facts_And_The_Points_Of_A_Feature_Share_Theirs()
     {
         var facts = FactsOf(t => t

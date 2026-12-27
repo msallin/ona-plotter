@@ -179,7 +179,7 @@ public sealed class NameReader
         ref int rule = ref _ruleOfValue[classValue];
         if (rule != Unknown) return rule;
         rule = Absent;
-        var value = index.Value(tile, _layer, classValue);
+        var value = index.Value(_layer, classValue);
         if (value.Kind != MvtValueKind.String) return rule;
         var rules = OsmBaseNames.Rules;
         for (int i = _firstRule; i < _endRule && rule == Absent; i++)
@@ -301,7 +301,7 @@ public sealed class NameReader
     private ushort RankOf(ReadOnlySpan<byte> tile, MvtTileIndex index)
     {
         int value = _values[(int)Slot.Rank];
-        return value == Absent ? (ushort)0 : (ushort)Math.Clamp(index.Value(tile, _layer, value).Number, 0, ushort.MaxValue);
+        return value == Absent ? (ushort)0 : (ushort)Math.Clamp(index.Value(_layer, value).Number, 0, ushort.MaxValue);
     }
 
     // The name in Latin letters as the place has it, which is what the helm
@@ -322,7 +322,7 @@ public sealed class NameReader
     {
         int at = _values[(int)tag];
         if (at == Absent) return null;
-        var value = index.Value(tile, _layer, at);
+        var value = index.Value(_layer, at);
         if (value.Kind != MvtValueKind.String || value.Length > MaxTextBytes) return null;
         string text = Encoding.UTF8.GetString(MvtTileIndex.Text(tile, value));
         return string.IsNullOrWhiteSpace(text) ? null : text;
