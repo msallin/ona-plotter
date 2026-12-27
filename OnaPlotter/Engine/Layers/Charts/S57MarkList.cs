@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
@@ -41,17 +40,15 @@ internal sealed class S57MarkList
     private const double CellUnits = 4;
 
     private readonly List<TileLayer> _layers = [];
-    private readonly List<PlacedTile> _finer = [];
-    // The marks in the order found, and the chain of each cell of the grid.
+    private readonly TileCovers _covers = new();
+    private readonly PlaceGrid _grid = new();
+    // The marks in the order found.
     private ChosenMark[] _found = [];
     private int[] _depths = [];
     private byte[] _zooms = [];
-    private int[] _next = [];
-    private int[] _heads = [];
     private ChosenMark[] _marks = [];
     private int _count;
-    private int _mask;
-    private double _tolerance, _cell;
+    private double _tolerance;
 
     /// <summary>The marks to draw, the lowest first.</summary>
     public ReadOnlySpan<ChosenMark> Marks => _marks.AsSpan(0, _count);
@@ -97,32 +94,23 @@ internal sealed class S57MarkList
         Buffers.EnsureCapacityDiscarding(ref _found, most);
         Buffers.EnsureCapacityDiscarding(ref _depths, most);
         Buffers.EnsureCapacityDiscarding(ref _zooms, most);
-        Buffers.EnsureCapacityDiscarding(ref _next, most);
         Buffers.EnsureCapacityDiscarding(ref _marks, most);
-        int cells = (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)most * 2);
-        Buffers.EnsureCapacityDiscarding(ref _heads, cells);
-        _heads.AsSpan(0, cells).Fill(-1);
-        _mask = cells - 1;
         _tolerance = 1 / (Units * (1L << coarsest));
-        _cell = CellUnits * _tolerance;
+        _grid.Prepare(most, CellUnits * _tolerance);
     }
 
     private void ChooseOf(TileLayers layers, VectorTiles tiles, TileLayer layer)
     {
         var draw = layer.Tiles.Selection.Draw;
         int source = layer.Tiles.Source;
-        bool isUnderAnother = false;
-        if (layer.Slot == SceneSlot.BaseCharts)
-        {
-            foreach (var other in layers.Layers) isUnderAnother |= other.Slot == SceneSlot.BaseCharts && other.Order > layer.Order;
-        }
+        _covers.Of(layers, layer);
         // The draw list has the finest zoom last.
         for (int i = draw.Length - 1; i >= 0; i--)
         {
             var tile = draw[i];
             var marks = tiles.MarksOf(new TileKey(source, tile.Id));
             if (marks.IsEmpty) continue;
-            FindFiner(draw, tile);
+            _covers.Tile(tile);
             var origin = tile.Origin;
             double size = tile.Size;
             foreach (ref readonly var mark in marks)
@@ -130,49 +118,23 @@ internal sealed class S57MarkList
                 var at = new WorldPoint(origin.X + mark.X * size, origin.Y + mark.Y * size);
                 // A hazard or an islet is shown whatever else covers its place.
                 bool isAid = !mark.Symbol.IsHazard && mark.Symbol.Shape != S57Shape.Islet;
-                if (isAid && (IsShownFiner(tiles, source, at) || (isUnderAnother && layers.IsCovered(layer, at, byOpaque: true)))) continue;
+                if (isAid && _covers.Hides(layers, tiles, at)) continue;
                 Add(new ChosenMark(at, mark.Symbol), BitConverter.SingleToInt32Bits(mark.DepthM), tile.Id.Z);
             }
         }
-    }
-
-    // The tiles drawn of the same chart that lie in a tile.
-    private void FindFiner(ReadOnlySpan<PlacedTile> draw, PlacedTile tile)
-    {
-        _finer.Clear();
-        foreach (var other in draw)
-        {
-            int levels = other.Id.Z - tile.Id.Z;
-            if (levels > 0 && other.Id.X >> levels == tile.Id.X && other.Id.Y >> levels == tile.Id.Y && other.UnwrappedX >> levels == tile.UnwrappedX)
-                _finer.Add(other);
-        }
-    }
-
-    private bool IsShownFiner(VectorTiles tiles, int source, WorldPoint at)
-    {
-        foreach (var finer in CollectionsMarshal.AsSpan(_finer))
-        {
-            var origin = finer.Origin;
-            double x = (at.X - origin.X) / finer.Size, y = (at.Y - origin.Y) / finer.Size;
-            if (x is < 0 or >= 1 || y is < 0 or >= 1) continue;
-            var key = new TileKey(source, finer.Id);
-            // One that lacks marks may lack this one.
-            if (!tiles.LacksMarks(key) && tiles.HasAreaAt(key, x, y)) return true;
-        }
-        return false;
     }
 
     // Keeps a mark that is not there yet.
     private void Add(ChosenMark mark, int depth, int zoom)
     {
         var at = mark.At;
-        long west = Cell(at.X - _tolerance), east = Cell(at.X + _tolerance);
-        long north = Cell(at.Y - _tolerance), south = Cell(at.Y + _tolerance);
+        long west = _grid.Cell(at.X - _tolerance), east = _grid.Cell(at.X + _tolerance);
+        long north = _grid.Cell(at.Y - _tolerance), south = _grid.Cell(at.Y + _tolerance);
         for (long row = north; row <= south; row++)
         {
             for (long column = west; column <= east; column++)
             {
-                for (int i = _heads[Bucket(column, row)]; i >= 0; i = _next[i])
+                for (int i = _grid.First(column, row); i >= 0; i = _grid.Next(i))
                 {
                     var other = _found[i];
                     if (other.Symbol != mark.Symbol || _depths[i] != depth) continue;
@@ -182,17 +144,11 @@ internal sealed class S57MarkList
                 }
             }
         }
-        int bucket = Bucket(Cell(at.X), Cell(at.Y));
+        _grid.Add(_count, at);
         _found[_count] = mark;
         _depths[_count] = depth;
-        _zooms[_count] = (byte)zoom;
-        _next[_count] = _heads[bucket];
-        _heads[bucket] = _count++;
+        _zooms[_count++] = (byte)zoom;
     }
-
-    private long Cell(double at) => (long)Math.Floor(at / _cell);
-
-    private int Bucket(long column, long row) => (int)(column * 73_856_093 ^ row * 19_349_663) & _mask;
 
     // Counts the marks of each priority and puts them in place, the ones found
     // first on top of their priority: they are of the finer tiles.
