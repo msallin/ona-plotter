@@ -87,7 +87,7 @@ public class S57MarkReaderTests
             .Layer("BOYLAT", l => l.Points([1, 1], ("BOYSHP", Value(2)), ("COLOUR", Value(3))))
             .Layer("WRECKS", l => l.Points([2, 2], ("VALSOU", Value(30.5)), ("WATLEV", Value(3)), ("CATWRK", Value(1)))));
 
-        await Assert.That(marks.Select(m => m.Symbol)).IsEquivalentTo([Can, S57Symbol.Of(S57Shape.WreckDeep)]);
+        await Assert.That(marks.Select(m => m.Symbol)).IsEquivalentTo([Can, S57Symbol.Of(S57Shape.WreckDeep).WithDepth()]);
         await Assert.That(marks[1].DepthM).IsEqualTo(30.5f);
     }
 

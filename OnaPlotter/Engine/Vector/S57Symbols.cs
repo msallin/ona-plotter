@@ -82,7 +82,21 @@ internal static class S57Symbols
 
     /// <summary>The symbol, or null for a mooring facility that is no mooring
     /// buoy.</summary>
-    public static S57Symbol? Of(S57Layer layer, in S57Attributes a) => layer switch
+    public static S57Symbol? Of(S57Layer layer, in S57Attributes a)
+    {
+        var symbol = SymbolOf(layer, a);
+        return symbol is { IsHazard: true } hazard && !float.IsNaN(a.DepthM) ? hazard.WithDepth() : symbol;
+    }
+
+    /// <summary>Whether a mark is drawn with its depth on it: a hazard of known
+    /// depth that does not show above the water, and the depth of a hazard's
+    /// area.</summary>
+    internal static bool ShowsDepth(S57Symbol symbol) => symbol.Shape == S57Shape.AreaDepth
+        || (symbol.HasDepth && symbol.Shape is S57Shape.WreckDeep or S57Shape.RockDeep or S57Shape.ObstructionDeep
+            or S57Shape.WreckDanger or S57Shape.RockDanger or S57Shape.ObstructionDanger
+            or S57Shape.RockAwash or S57Shape.RockCovers or S57Shape.ObstructionCovers);
+
+    private static S57Symbol? SymbolOf(S57Layer layer, in S57Attributes a) => layer switch
     {
         S57Layer.Buoy => Colored(BuoyShape(a.Shape), a),
         S57Layer.InstallationBuoy => Colored(a.Shape == 0 ? S57Shape.BuoySuper : BuoyShape(a.Shape), a),

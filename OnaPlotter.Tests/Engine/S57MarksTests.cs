@@ -8,6 +8,7 @@ using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine.Vector;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -30,6 +31,9 @@ public class S57MarksTests
     private static Sighted GreenCone(WorldPoint at, params int[] zooms) => new("BOYLAT", at, [("BOYSHP", 1), ("COLOUR", "4")], zooms.Length == 0 ? null : zooms);
     private static Sighted Wreck(WorldPoint at, params int[] zooms) => new("WRECKS", at, [("WATLEV", 3)], zooms.Length == 0 ? null : zooms);
     private static Sighted DeepRock(WorldPoint at) => new("UWTROC", at, [("WATLEV", 3), ("VALSOU", 30.0)]);
+    // Called not dangerous, without a depth: it looks deep.
+    private static Sighted SafeWreck(WorldPoint at) => new("WRECKS", at, [("WATLEV", 3), ("CATWRK", 1)]);
+    private static Sighted Hazard(WorldPoint at, double depth, string layer = "WRECKS") => new(layer, at, [("WATLEV", 3), ("VALSOU", depth)]);
     private static Sighted Islet(WorldPoint at, params int[] zooms) => new("LNDARE", at, [], zooms.Length == 0 ? null : zooms);
     private static Sighted Beacon(WorldPoint at) => new("BCNLAT", at, [("BCNSHP", 1), ("COLOUR", "3")]);
     private static Sighted Topmark(WorldPoint at) => new("TOPMAR", at, [("TOPSHP", 1), ("COLOUR", "3")]);
@@ -172,16 +176,155 @@ public class S57MarksTests
     [Test]
     public async Task Aids_Lie_Over_Hazards_And_The_Dangerous_Hazard_Over_The_Deep_One()
     {
-        var rig = Rig([Flare(At(0.1, 0)), Wreck(At(0.1, 0)), DeepRock(At(0.1, 0)), Topmark(At(0.1, 0)), RedCan(At(0.1, 0)),
+        var rig = Rig([Flare(At(0.1, 0)), Wreck(At(0.1, 0)), SafeWreck(At(0.1, 0)), Topmark(At(0.1, 0)), RedCan(At(0.1, 0)),
             Beacon(At(0.1, 0)), Islet(At(0.1, 0))]);
 
         await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo(
-            [S57Shape.Islet, S57Shape.RockDeep, S57Shape.WreckDanger, S57Shape.Stake, S57Shape.BuoyCan, S57Shape.TopTriangleUp, S57Shape.FlareRed],
+            [S57Shape.Islet, S57Shape.WreckDeep, S57Shape.WreckDanger, S57Shape.Stake, S57Shape.BuoyCan, S57Shape.TopTriangleUp, S57Shape.FlareRed],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // The quads in that order.
         var shapes = Enumerable.Range(0, rig.Quads(rig.Marks.Batch)).Select(i => (int)rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, i))[0]).ToList();
         await Assert.That(shapes).IsEquivalentTo(Chosen(rig).Select(m => S57MarkLooks.FirstShape + (int)m.Shape),
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // --- Depths -----------------------------------------------------------------------------------
+
+    private static bool IsDigit(double shape) => shape is >= (int)SpriteShape.ChartDigit0 and <= (int)SpriteShape.ChartDigit9;
+
+    // The figure of each ring: the digits written after it.
+    private static List<(SpriteShape Ring, string Digits)> Rings(S57Rig rig)
+    {
+        var rings = new List<(SpriteShape Ring, string Digits)>();
+        foreach (var (shape, _) in Drawn(rig))
+        {
+            if (shape >= (int)SpriteShape.ChartWreckDepth) rings.Add(((SpriteShape)(int)shape, ""));
+            else if (IsDigit(shape)) rings[^1] = (rings[^1].Ring, rings[^1].Digits + (int)(shape - (int)SpriteShape.ChartDigit0));
+        }
+        return rings;
+    }
+
+    [Test]
+    public async Task A_Hazard_Of_Known_Depth_Shows_It_In_The_Helms_Unit()
+    {
+        var at = At(0.1, 0);
+        var rig = Rig([Hazard(at, 1.8, "UWTROC")]);
+
+        await Assert.That(Rings(rig)).IsEquivalentTo([(SpriteShape.ChartRockDepth, "18")]);
+        rig.Marks.SetUnits(UnitSystem.ImperialUs);
+        rig.Settle();
+        await Assert.That(Rings(rig)).IsEquivalentTo([(SpriteShape.ChartRockDepth, "59")]);
+        // Centred on the rock.
+        var screen = rig.Camera.WorldToScreen(at);
+        await Assert.That(Math.Abs(rig.QuadAt(rig.Marks.Batch).X - screen.X)).IsLessThan(0.1);
+    }
+
+    [Test]
+    public async Task A_Drying_Hazard_Has_A_Line_Under_Its_Figure()
+    {
+        var rig = Rig([Hazard(At(0.1, 0), -0.3, "OBSTRN")]);
+
+        await Assert.That(Drawn(rig).Select(d => d.Shape)).Contains((double)SpriteShape.ChartDryLine);
+    }
+
+    [Test]
+    public async Task One_That_Shows_Above_The_Water_Has_No_Figure()
+    {
+        var rig = Rig([new Sighted("UWTROC", At(0.1, 0), [("WATLEV", 2), ("VALSOU", -1.0)])]);
+
+        await Assert.That(Drawn(rig).Select(d => (int)d.Shape)).IsEquivalentTo([(int)SpriteShape.ChartRockDry]);
+    }
+
+    [Test]
+    public async Task Of_Overlapping_Hazards_The_Shallowest_Lies_On_Top_With_Its_Figure()
+    {
+        // A covering one, the lowest priority but one, over a deeper dangerous one.
+        var rig = Rig([Hazard(At(0.1, 0), 12, "UWTROC"), Hazard(At(0.101, 0), 2),
+            new Sighted("OBSTRN", At(0.102, 0), [("WATLEV", 4), ("VALSOU", -0.5)]), Hazard(At(0.103, 0), 30)]);
+
+        await Assert.That(Rings(rig).Select(r => r.Digits)).IsEquivalentTo(["30", "12", "2", "05"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task One_Of_Unknown_Depth_Lies_Over_Them_And_A_Deep_Looking_One_Under()
+    {
+        var rig = Rig([Wreck(At(0.1, 0)), Hazard(At(0.101, 0), 2), SafeWreck(At(0.102, 0))]);
+
+        await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo(
+            [S57Shape.WreckDeep, S57Shape.WreckDanger, S57Shape.WreckDanger], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rig.Marks.Chosen.ToArray()[^1].DepthM).IsEqualTo(float.NaN);
+    }
+
+    [Test]
+    public async Task Without_Digits_A_Hazard_Keeps_Its_Symbol()
+    {
+        Sighted[] marks = [Hazard(At(0.1, 0), 3, "UWTROC")];
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        // The hazards' symbols fit, and no digit.
+        CappedPacking.On(rig.Host.Atlas, 12);
+        rig.Add("enc");
+        rig.Settle();
+
+        await Assert.That(Drawn(rig).Select(d => (int)d.Shape)).IsEquivalentTo([(int)SpriteShape.ChartRockDanger]);
+        await Assert.That(rig.Marks.AreMissing).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Area_Of_A_Hazard_Shows_Its_Depth_On_An_Oval()
+    {
+        var rig = new S57Rig
+        {
+            Server = (z, x, y) => new MvtWriter()
+                .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 3.0)))
+                .Layer("OBSTRN", l => l.Polygon([TestRings.Rect(1024, 1024, 3072, 3072)], ("VALSOU", 2.5), ("WATLEV", 3))).ToArray(),
+        };
+        rig.Settle();
+
+        await Assert.That(Rings(rig).Distinct()).IsEquivalentTo([(SpriteShape.ChartAreaDepth, "25")]);
+    }
+
+    // Each hazard of the tiles drawn has its sprite or ring where it is.
+    [Test]
+    public async Task Every_Hazard_Is_Drawn()
+    {
+        byte[] tile = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "mvt", "12-1177-1627.pbf"));
+        var rig = new S57Rig { Server = (_, _, _) => tile };
+        rig.Settle();
+
+        var drawn = Drawn(rig).Where(d => !IsDigit(d.Shape)).ToList();
+        var hazards = rig.Marks.Chosen.ToArray().Where(m => m.Symbol.IsHazard).ToList();
+        await Assert.That(hazards.Count).IsGreaterThan(0);
+        foreach (var hazard in hazards)
+        {
+            var at = rig.Camera.WorldToScreen(hazard.At);
+            if (at.X < 0 || at.Y < 0 || at.X > rig.Camera.ViewportWidth || at.Y > rig.Camera.ViewportHeight) continue;
+            await Assert.That(drawn.Any(d => Math.Abs(d.At.X - at.X) < 0.1 && Math.Abs(d.At.Y - at.Y) < 0.1)).IsTrue();
+        }
+    }
+
+    // What the marks' ink is read on: the fills of hazards, which no filter
+    // touches, and the shades, which at night go through one.
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task In_Every_Theme_A_Figure_Reads_On_Every_Shade(bool light, bool night)
+    {
+        var palette = night ? S57Style.NightPalette : light ? S57Style.LightPalette : S57Style.DarkPalette;
+        Rgba Shade(S57Color color) => OnScreen(palette[(byte)color], night);
+        var shallow = S57MarkLooks.SoundingInk(1, light, night);
+        var deep = S57MarkLooks.SoundingInk(20, light, night);
+
+        foreach (var color in new[] { S57Color.VeryShallow, S57Color.Shallow, S57Color.Medium, S57Color.Drying })
+            await Assert.That(Contrast(shallow, Shade(color))).IsGreaterThanOrEqualTo(4.5).Because($"{color}");
+        await Assert.That(Contrast(deep, Shade(S57Color.Deep))).IsGreaterThanOrEqualTo(3);
+        await Assert.That(Contrast(deep, Shade(S57Color.Medium))).IsGreaterThanOrEqualTo(3);
+        foreach (var shape in new[] { S57Shape.WreckDeep, S57Shape.WreckDanger, S57Shape.RockCovers, S57Shape.ObstructionDanger, S57Shape.AreaDepth })
+        {
+            var ground = S57MarkLooks.Ring(shape, wide: false, light, night).Fill;
+            await Assert.That(Contrast(S57MarkLooks.RingInk(shape, light, night), ground)).IsGreaterThanOrEqualTo(4.5).Because($"{shape}");
+        }
     }
 
     // --- When -------------------------------------------------------------------------------------

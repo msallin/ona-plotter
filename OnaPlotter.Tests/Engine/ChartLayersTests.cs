@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Facades;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
@@ -51,7 +52,7 @@ public class ChartLayersTests
             Host.Mount("map");
             Host.Camera.JumpTo(center ?? Corner, zoom, 0);
             Attribution = new MapAttribution(Bridge);
-            Charts = new ChartLayers(Host, Attribution, Log);
+            Charts = new ChartLayers(Host, Attribution, Log, NoOpLayers.Silent);
             Weather = new WeatherLayer(Host, Attribution, Log);
             Bridge.Settle();
         }

@@ -257,7 +257,7 @@ public interface IMarinePoiLayer
 }
 
 /// <summary>Chart tile layers, their order and filter.</summary>
-public interface IChartLayers
+public interface IChartLayers : IShowsUnits
 {
     /// <summary>Adds a chart of tiles.</summary>
     void AddChartLayer(ChartSource source);
@@ -716,6 +716,7 @@ public sealed record MapLayers
         View.SetUnits(units);
         OwnShip.SetUnits(units);
         Current.SetUnits(units);
+        Charts.SetUnits(units);
         Waypoints.SetUnits(units);
         Radar.SetUnits(units);
         Edit.SetUnits(units);

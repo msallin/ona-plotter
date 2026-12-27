@@ -76,6 +76,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private readonly GlEngineHost _host;
     private readonly MapAttribution _attribution;
     private readonly ILogger _logger;
+    private readonly IShowsUnits _depths;
     private readonly SlotColorFilters _filters;
     private readonly StalledSwapRetry _retry;
     private readonly List<Chart> _charts = [];
@@ -91,8 +92,11 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     /// <param name="attribution">The map's attribution line, shared with the
     /// weather layer.</param>
     /// <param name="logger">The page's logger.</param>
-    public ChartLayers(GlEngineHost host, MapAttribution attribution, ILogger logger)
+    /// <param name="depths">What writes the depths of the charts, told the
+    /// helm's units.</param>
+    public ChartLayers(GlEngineHost host, MapAttribution attribution, ILogger logger, IShowsUnits depths)
     {
+        _depths = depths ?? throw new ArgumentNullException(nameof(depths));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -185,6 +189,11 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
             chart.Z = ChartStack.DefaultZIndex + i;
         }
         Restack();
+    }
+
+    public void SetUnits(UnitSystem units)
+    {
+        if (!_disposed) _depths.SetUnits(units);
     }
 
     public void SetChartFilter(ChartFilter filter)

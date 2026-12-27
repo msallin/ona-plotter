@@ -925,7 +925,8 @@ the same for the data and the link, once per waking.
 - **Radar** is on the chart (§10.5), attached to the app's
   `RadarOverlayHost` while the engine runs.
 - **Units.** The page sets the helm's `UnitSystem` on every layer with a
-  figure in its labels (`IShowsUnits`, `MapLayers.SetUnits`); an AIS
+  figure in its labels (`IShowsUnits`, `MapLayers.SetUnits`; for the depths of
+  electronic charts `Charts`, which hands them to `S57Marks`); an AIS
   target's figures come with their unit, as read (`Figure`). Only texts
   follow it: what a layer draws, and what the page hands it, stays in
   metres, m/s and nautical miles.
@@ -983,8 +984,16 @@ the same for the data and the link, once per waking.
   - None is left out for want of room. Where an opaque chart above has areas,
     buoys, beacons and lights are hidden; hazards and islets are not, as the
     chart above may not have them.
-  - Islets lie lowest, then the hazards, the dangerous on top, then beacons,
-    buoys, topmarks and flares: a hazard's disc would hide an aid's symbol.
+  - Islets lie lowest, then the hazards, then beacons, buoys, topmarks and
+    flares: a hazard's disc would hide an aid's symbol. The hazards lie by depth,
+    whatever they look like, deepest first, so that no figure covers a shallower
+    one; over them all what has no depth and does not look deep.
+  - A wreck, rock or obstruction of known depth that does not show above the
+    water has its depth on it, in the helm's unit (`Unit.DepthFigure`: cut off,
+    never rounded): a dotted ring of its kind, filled as its symbol is (a deep
+    one in the deepest water's colour), and the digits, written together
+    (`DepthDigits`). A wide area of one has the digits on a plain oval. Without
+    the sprites a hazard keeps its symbol.
   - A wreck, rock or obstruction is filled unless the chart proves it deep (or
     calls a wreck not dangerous): what is not known is dangerous.
 
