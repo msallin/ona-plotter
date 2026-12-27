@@ -271,7 +271,7 @@ test.describe('while a route is edited', () => {
             await resizeTo(page, { width, height });
             const short = width > height;
             const problems = bar(page).locator(short ? '.forecast-bar-brief' : '.forecast-bar-problem');
-            if (short) await expect(problems).toHaveText(['Wind: no plugin', 'Current: no plugin']);
+            if (short) await expect(problems).toHaveText(['Wind: no source', 'Current: no source']);
             await expect.poll(() => cut(page), { message: `cut off in the time bar, ${width}x${height}` }).toEqual([]);
             for (const text of [time(page), problems.first(), problems.last()])
                 await expect(text).toBeInViewport({ ratio: 1 });

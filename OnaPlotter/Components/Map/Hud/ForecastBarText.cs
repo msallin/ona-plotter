@@ -63,7 +63,7 @@ internal static class ForecastBarText
             ForecastState.NotLoaded => "not loaded",
             ForecastState.NoForecast => "no data",
             ForecastState.NoneInView => "zoom out",
-            ForecastState.NoProvider => "no plugin",
+            ForecastState.NoProvider => "no source",
             ForecastState.NoData => "no dataset",
             ForecastState.LoginNeeded => "log in",
             _ => null,

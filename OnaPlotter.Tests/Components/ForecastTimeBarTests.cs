@@ -196,7 +196,7 @@ public class ForecastTimeBarTests
     [Arguments(ForecastKind.Current, ForecastState.NotLoaded, 0, "Current: not loaded")]
     [Arguments(ForecastKind.Wind, ForecastState.NoForecast, 0, "Wind: no data")]
     [Arguments(ForecastKind.Current, ForecastState.NoneInView, 0, "Current: zoom out")]
-    [Arguments(ForecastKind.Wind, ForecastState.NoProvider, 0, "Wind: no plugin")]
+    [Arguments(ForecastKind.Wind, ForecastState.NoProvider, 0, "Wind: no source")]
     [Arguments(ForecastKind.Current, ForecastState.NoData, 0, "Current: no dataset")]
     [Arguments(ForecastKind.Wind, ForecastState.LoginNeeded, 0, "Wind: log in")]
     [Arguments(ForecastKind.Wind, ForecastState.Ready, 0, null)]
