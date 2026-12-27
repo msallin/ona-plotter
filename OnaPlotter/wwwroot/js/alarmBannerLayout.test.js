@@ -36,10 +36,11 @@ function fakeStack(height) {
 
 function installDomStub() {
     const props = {};
+    const writes = [];
     globalThis.document = {
         documentElement: {
             style: {
-                setProperty: (k, v) => { props[k] = v; },
+                setProperty: (k, v) => { props[k] = v; writes.push(v); },
                 removeProperty: (k) => { delete props[k]; },
             },
         },
@@ -50,7 +51,7 @@ function installDomStub() {
         observe(el) { this.target = el; }
         disconnect() { this.disconnected = true; }
     };
-    return { props, observers };
+    return { props, observers, writes };
 }
 
 describe('observeAlarmBanner', () => {
@@ -88,6 +89,25 @@ describe('observeAlarmBanner', () => {
         stack.height = 0;
         observers[0].cb();
         assert.equal(props['--alarm-banner-h'], '0px');
+    });
+
+    it('writes a height once, also when a resize rounds to the same px', () => {
+        const { observers, writes } = installDomStub();
+        const stack = fakeStack(167.2);
+        observeAlarmBanner(stack);
+        observers[0].cb();
+        stack.height = 167.8;
+        observers[0].cb();
+        assert.deepEqual(writes, ['168px']);
+    });
+
+    it('publishes the same height again after a detach', () => {
+        const { props, writes } = installDomStub();
+        observeAlarmBanner(fakeStack(64));
+        detachAlarmBanner();
+        observeAlarmBanner(fakeStack(64));
+        assert.equal(props['--alarm-banner-h'], '64px');
+        assert.deepEqual(writes, ['64px', '64px']);
     });
 
     it('re-attaching disconnects the previous observer', () => {
