@@ -1270,8 +1270,8 @@ the same for the data and the link, once per waking.
 - **Drift figures** are in the helm's unit (`ICurrentLayer` is an
   `IShowsUnits`), the unit in the legend. They are `LowerLabels` (§6.4) under
   the names of the map: a figure is left out where it would lie on a label, a
-  symbol or an arrow or under a wind barb (`BarbObstacles`), and no label ever
-  moves or goes for one.
+  symbol or an arrow or under a wind barb (`BarbObstacles`) or a mark of an
+  electronic chart (`S57Marks`), and no label ever moves or goes for one.
 - **A push** is compared by index: equal symbols cost nothing, another hour
   at the same positions projects nothing.
 - No hit: a tap goes through to the chart.

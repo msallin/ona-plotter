@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Layers.Charts;
@@ -29,10 +30,13 @@ internal sealed class S57Rig : ChartRig
 
     public readonly record struct ChartLine(WorldPoint Top, WorldPoint Bottom, Rgba Color);
 
-    public S57Rig(double zoom = 12, bool chart = true)
+    public S57Rig(double zoom = 12, bool chart = true, bool labels = false)
     {
+        var glyphs = labels ? new GlyphAtlas(Bridge, NullLogger.Instance) : null;
         Host = new GlEngineHost(Bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), Log, 0, 22, gridPhaseMs: 0,
-            tileBudgetClock: new SteppingTimeProvider(TimeSpan.Zero));
+            tileBudgetClock: new SteppingTimeProvider(TimeSpan.Zero), labelMetrics: glyphs);
+        glyphs?.Attach(Host);
+        Glyphs = glyphs;
         Host.Mount("map");
         Host.Camera.JumpTo(Center, zoom, 0);
         Marks = new S57Marks(Host, Log);
@@ -44,6 +48,8 @@ internal sealed class S57Rig : ChartRig
     public FakeMapPageCallbacks Page { get; } = new();
     public RecordingLogger<S57Rig> Log { get; } = new();
     public override GlEngineHost Host { get; }
+    /// <summary>The label atlas, for a rig that places labels.</summary>
+    public GlyphAtlas? Glyphs { get; }
     public S57Marks Marks { get; }
     public ChartLimits Limits { get; }
     public ChartLayers Charts { get; }

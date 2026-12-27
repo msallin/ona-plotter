@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Vector;
 
@@ -7,7 +8,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// Draws the buoys, beacons, lights, wrecks, rocks and obstructions of the
 /// electronic charts (those whose style <see cref="VectorChartStyle.HasMarks"/>),
 /// over every tile, in a slot of their own (<see cref="SceneSlot.ChartMarks"/>).
-/// Each is a sprite upright on the screen.
+/// Each is a sprite upright on the screen. They are
+/// <see cref="IVersionedObstacles"/> to labels drawn under them.
 ///
 /// <para><b>When.</b> Which marks (<see cref="S57MarkList"/>) is chosen again
 /// when what the tiles draw changes, also during a gesture; they are written
@@ -20,7 +22,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// chart with marks was off. A hazard whose sprite the atlas has no room for is
 /// said too; the other marks stay.</para>
 /// </summary>
-public sealed class S57Marks : IFrameStage, IDisposable
+public sealed class S57Marks : IFrameStage, IVersionedObstacles, IDisposable
 {
     /// <summary>The most looks kept; beyond them a mark is drawn in
     /// grey.</summary>
@@ -34,6 +36,7 @@ public sealed class S57Marks : IFrameStage, IDisposable
     private BatchHandle _batch = BatchHandle.None;
     private float[] _records = [];
     private long _base = -1, _theme = -1, _atlas = -1;
+    private long _obstacleVersion;
     private bool _hasFailed, _lacksHazard, _loggedNoRoom, _disposed;
 
     /// <param name="host">The chart's engine.</param>
@@ -97,6 +100,7 @@ public sealed class S57Marks : IFrameStage, IDisposable
         {
             _base = _host.Tiles.BaseVersion;
             _list.Choose(_host.Tiles, _host.VectorTiles);
+            _obstacleVersion++;
         }
         if (!chosen && !moved && !themed && _host.Atlas.Version == _atlas) return;
         Write();
@@ -164,6 +168,21 @@ public sealed class S57Marks : IFrameStage, IDisposable
         if (_batch == BatchHandle.None) return;
         _host.Scene.Destroy(_batch);
         _batch = BatchHandle.None;
+        _obstacleVersion++;
+    }
+
+    long IVersionedObstacles.ObstacleVersion => _obstacleVersion;
+
+    // The whole box of each sprite in view, though the symbol fills only a part.
+    void ILabelObstacles.AddObstaclesTo(LabelGrid grid)
+    {
+        if (_batch == BatchHandle.None) return;
+        var camera = _host.Camera;
+        foreach (ref readonly var mark in _list.Marks)
+        {
+            var box = LabelLayout.Symbol(camera.WorldToScreen(mark.At), (float)S57MarkLooks.SizePx(mark.Symbol.Shape), LabelLayout.NoOwner);
+            if (LabelLayout.Intersects(box, camera.ViewportWidth, camera.ViewportHeight)) grid.Add(LabelLayout.Padded(box));
+        }
     }
 
     public void Dispose()

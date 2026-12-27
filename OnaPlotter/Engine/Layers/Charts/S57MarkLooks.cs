@@ -62,8 +62,8 @@ internal static class S57MarkLooks
             Fill2: second, Fill3: third, Pattern: (SpritePattern)symbol.Pattern);
     }
 
-    // The box of the sprite, CSS px.
-    private static double SizePx(S57Shape shape) => shape switch
+    /// <summary>The side of the sprite's box, CSS px.</summary>
+    public static double SizePx(S57Shape shape) => shape switch
     {
         S57Shape.Islet => 10,
         S57Shape.Stake or S57Shape.Tower => 32,
