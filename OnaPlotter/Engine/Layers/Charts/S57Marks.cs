@@ -63,6 +63,9 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     private bool _unitChanged;
     private BatchHandle _batch = BatchHandle.None;
     private float[] _records = [];
+    // What was written for each chosen mark covers, about its point; empty for
+    // one not drawn.
+    private PxBox[] _boxes = [];
     private long _base = -1, _theme = -1, _atlas = -1;
     private long _obstacleVersion;
     private bool _hasFailed, _lacksSprite, _loggedNoRoom, _disposed;
@@ -93,7 +96,9 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     internal bool TryResolveHit(in HitResult hit, out int mark)
     {
         mark = (int)hit.Target.Key;
-        return hit.IsHit && hit.Target.Batch == _batch && (uint)mark < (uint)Chosen.Length;
+        // A tile can go before the marks are chosen again; there is nothing to
+        // tell of its marks then.
+        return hit.IsHit && hit.Target.Batch == _batch && (uint)mark < (uint)Chosen.Length && TryTileOf(mark, out _, out _);
     }
 
     /// <summary>The tile mark <paramref name="i"/> of <see cref="Chosen"/> is
@@ -199,7 +204,8 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
             _obstacleVersion++;
         }
         if (!chosen && !moved && !themed && _host.Atlas.Version == _atlas) return;
-        Write();
+        // Which sprites there are can change what is drawn without a choice.
+        if (Write() && !chosen) _obstacleVersion++;
     }
 
     // The looks there are in the theme's colours; the hazards' from the first,
@@ -237,13 +243,16 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         return sprite;
     }
 
-    private void Write()
+    // Whether what a mark covers changed.
+    private bool Write()
     {
         var origin = _origin.Value;
         var marks = _list.Marks;
         Buffers.EnsureCapacityDiscarding(ref _records, marks.Length * (1 + DepthDigits.MaxQuads) * QuadRecord.Floats);
         bool isLight = _host.Theme.IsLight, isNight = _host.Theme.IsNight, lowers = _depth.LowersTenths;
         bool digits = _digits.IsReady;
+        Buffers.EnsureCapacityDiscarding(ref _boxes, marks.Length);
+        bool boxed = false;
         int n = 0;
         // Soundings cannot be drawn without the digits.
         bool lacksSprite = !digits && !_figures.Soundings.IsEmpty && HasNoRoom();
@@ -252,6 +261,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
             ref readonly var mark = ref marks[i];
             float x = (float)(mark.At.X - origin.X), y = (float)(mark.At.Y - origin.Y);
             var shape = mark.Symbol.Shape;
+            PxBox box = default;
             if (_figures.HasFigure(i))
             {
                 float depth = _figures.FigureDepth(i);
@@ -263,20 +273,24 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
                 {
                     Sprite(n++, x, y, ring);
                     n += _digits.Write(_records.AsSpan(n * QuadRecord.Floats), x, y, figure, lowers, S57MarkLooks.RingInk(ringShape, isLight, isNight));
-                    continue;
+                    box = S57MarkLooks.RingBox(shape, IsWide(figure));
                 }
-                lacksSprite |= HasNoRoom();
+                else lacksSprite |= HasNoRoom();
             }
             // The depth of an area shows nothing without its figure.
-            if (shape == S57Shape.AreaDepth) continue;
-            // The atlas has one it does not have yet in the next frame.
-            var rect = LookOf(mark.Symbol).Rect;
-            if (rect.IsEmpty)
+            if (box.IsEmpty && shape != S57Shape.AreaDepth)
             {
-                lacksSprite |= mark.Symbol.IsHazard && HasNoRoom();
-                continue;
+                // The atlas has one it does not have yet in the next frame.
+                var rect = LookOf(mark.Symbol).Rect;
+                if (rect.IsEmpty) lacksSprite |= mark.Symbol.IsHazard && HasNoRoom();
+                else
+                {
+                    Sprite(n++, x, y, rect);
+                    box = S57MarkLooks.HitBox(shape);
+                }
             }
-            Sprite(n++, x, y, rect);
+            boxed |= _boxes[i] != box;
+            _boxes[i] = box;
         }
         _atlas = _host.Atlas.Version;
         _lacksSprite = lacksSprite;
@@ -287,6 +301,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         }
         _host.Scene.SetOrRemove(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), 0);
         _soundings.Write(origin, _figures.Soundings, _digits, _depth, isLight, isNight);
+        return boxed;
     }
 
     private static S57Shape Dangerous(S57Shape shape) => shape switch
@@ -325,22 +340,12 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         var marks = _list.Marks;
         for (int i = 0; i < marks.Length; i++)
         {
-            var box = DrawnBox(i);
+            var box = _boxes[i];
             if (box.IsEmpty) continue;
             Obstacle(grid, camera.WorldToScreen(marks[i].At), box);
         }
         foreach (ref readonly var sounding in _figures.Soundings)
             Obstacle(grid, camera.WorldToScreen(sounding.At), DepthDigits.Box(_depth.DepthFigure(sounding.DepthM), _depth.LowersTenths));
-    }
-
-    // What mark i covers about its point: its ring where it has its figure,
-    // else its symbol; empty for the depth of an area without one.
-    private PxBox DrawnBox(int i)
-    {
-        var shape = _list.Marks[i].Symbol.Shape;
-        return _figures.HasFigure(i)
-            ? S57MarkLooks.RingBox(shape, IsWide(_depth.DepthFigure(_figures.FigureDepth(i))))
-            : S57MarkLooks.HitBox(shape);
     }
 
     private void Obstacle(LabelGrid grid, ScreenPoint at, in PxBox drawn) =>
@@ -365,7 +370,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
             var at = marks[i].At;
             if (Math.Abs(Projection.UnwrapNear(at.X, touch.X) - touch.X) > reach || Math.Abs(at.Y - touch.Y) > reach) continue;
             if (marks[i].Symbol.Shape == S57Shape.Islet) continue;
-            var box = DrawnBox(i);
+            var box = _boxes[i];
             if (box.IsEmpty) continue;
             tester.TestIcon(new HitTarget(SceneSlot.ChartMarks, 0, _batch, i), at,
                 new IconRect((box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2, box.Right - box.Left, box.Bottom - box.Top));

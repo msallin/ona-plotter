@@ -1023,8 +1023,9 @@ the same for the data and the link, once per waking.
   - A sounding of a coarser tile is left out where a finer tile has an area, and
     under an opaque chart. Choosing does not depend on the order of the tiles.
 
-  - **Hit** where it is drawn (`S57MarkLooks.HitBox`, `RingBox`), in
-    `SceneSlot.ChartMarks`; soundings and islets are not. Labels keep clear of
+  - **Hit** where it is drawn: the box of what was written for it (`HitBox` of
+    a symbol, `RingBox` of a ring, none for a mark the atlas has no sprite of),
+    in `SceneSlot.ChartMarks`; soundings and islets are not. Labels keep clear of
     the same boxes.
 
   Which marks are chosen again only when what the tiles draw changes, and the

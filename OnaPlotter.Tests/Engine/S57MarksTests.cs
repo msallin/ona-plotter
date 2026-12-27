@@ -587,6 +587,11 @@ public class S57MarksTests
         await Assert.That(rig.Marks.AreMissing).IsTrue();
         await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.MarksMissing)]);
         await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+        // Only what is drawn is hit: the wreck not at all, and the rock by its
+        // symbol, not by the ring it has no sprite of.
+        await Assert.That(HitAt(rig, At(0.2, 0), 0, 0)).IsNull();
+        await Assert.That(HitAt(rig, At(0.1, 0), 0, 0)).IsEqualTo(S57Shape.RockDeep);
+        await Assert.That(HitAt(rig, At(0.1, 0), -12, 0)).IsNull();
         // Said once, however often the marks are written.
         rig.Look(12.5);
         await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("no room"))).IsEqualTo(1);

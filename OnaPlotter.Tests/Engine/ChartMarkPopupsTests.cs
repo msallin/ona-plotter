@@ -153,6 +153,17 @@ public class ChartMarkPopupsTests
         await Assert.That(Told(box)[0].Note).IsEqualTo("Moved");
     }
 
+    // Its tiles go, as when the source is swapped, and the tap comes before the
+    // marks are chosen again.
+    [Test]
+    public async Task A_Tap_On_A_Mark_Whose_Tile_Is_Gone_Opens_Nothing()
+    {
+        var rig = Rig(("BOYLAT", Can));
+        rig.Host.VectorTiles.Drop(rig.Marks.TileOf(0));
+
+        await Assert.That(Tap(rig, 0, -5)).IsNull();
+    }
+
     [Test]
     public async Task A_Tap_Off_Every_Mark_Opens_Nothing()
     {
