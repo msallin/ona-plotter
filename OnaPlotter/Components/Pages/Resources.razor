@@ -566,6 +566,11 @@
     // is not there twice.
     private (string Content, Dictionary<(string Kind, int Index), string> Ids)? _unfinishedImport;
 
+    // A parser's own text is no good to the helm: the published app has no
+    // framework messages, only their resource names (UseSystemResourceKeys).
+    private static string Damaged(string format, string place) =>
+        $"Import failed: the {format} file is damaged{place}.";
+
     /// <summary>Handle a page-level file pick: read text, sniff
     /// format (GPX vs GeoJSON), parse, and create each feature through
     /// the ResourceStore. Toasts the count breakdown, and what of the
@@ -591,11 +596,27 @@
             ImportResult parsed;
             try { parsed = ResourceImporter.Parse(content); }
             catch (FormatException fx) { Toasts.Error($"Import failed: {fx.Message}"); return; }
-            catch (System.Xml.XmlException xx) { Toasts.Error($"Import failed: malformed GPX - {xx.Message}"); return; }
-            catch (System.Text.Json.JsonException jx) { Toasts.Error($"Import failed: malformed GeoJSON - {jx.Message}"); return; }
+            catch (System.Xml.XmlException xx)
+            {
+                // Line 0: the parser names no place.
+                Toasts.Error(Damaged("GPX", xx.LineNumber > 0 ? $" at line {xx.LineNumber}, position {xx.LinePosition}" : ""));
+                return;
+            }
+            catch (System.Text.Json.JsonException jx)
+            {
+                // Its lines count from 0, and its position in a line is in
+                // bytes, which no editor shows.
+                Toasts.Error(Damaged("GeoJSON", jx.LineNumber is { } line ? $" at line {line + 1}" : ""));
+                return;
+            }
             // JsonElement accessors throw this on a value of the wrong
             // kind; the importer reads leniently, this is the safety net.
-            catch (InvalidOperationException ix) { Toasts.Error($"Import failed: unexpected content - {ix.Message}"); return; }
+            catch (InvalidOperationException ix)
+            {
+                Logger.LogWarning(ix, "Import: a value of an unexpected kind");
+                Toasts.Error("Import failed: the file holds something unexpected.");
+                return;
+            }
 
             if (parsed.TotalCount == 0 && parsed.Unusable.Count == 0)
             {
