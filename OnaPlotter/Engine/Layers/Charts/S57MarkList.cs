@@ -25,9 +25,10 @@ internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol);
 /// once: of the same symbol, the same depth and the same place (to a unit of the
 /// coarser tile's). No mark is left out for want of room.</para>
 ///
-/// <para><b>Under another chart.</b> Where an opaque chart above has areas, its
-/// buoys, beacons and lights are hidden. Hazards and islets are not: the chart
-/// above, of another scale or another producer, may not have them.</para>
+/// <para><b>Under another chart.</b> Where an opaque chart above has areas, the
+/// buoys, beacons and lights of a chart below it are hidden. Hazards and islets
+/// are not: the chart above, of another scale or another producer, may not have
+/// them.</para>
 ///
 /// <para>Reuses its buffers: a choice of as many marks allocates nothing. Not
 /// thread safe.</para>

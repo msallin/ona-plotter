@@ -352,6 +352,9 @@ public class S57MarksTests
         await Assert.That(rig.Marks.AreMissing).IsTrue();
         await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.MarksMissing)]);
         await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+        // Said once, however often the marks are written.
+        rig.Look(12.5);
+        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("no room"))).IsEqualTo(1);
 
         rig.Charts.RemoveChartLayer("enc");
         rig.Settle();
@@ -359,17 +362,41 @@ public class S57MarksTests
         await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
     }
 
-    // Every mark's fill would be lost in the water if it were one of its shades.
+    // A disc near the colour of what it lies on would look like an open one,
+    // which says that the water over it is deep.
     [Test]
     [Arguments(true, false)]
     [Arguments(false, false)]
     [Arguments(false, true)]
-    public async Task A_Dangerous_Hazards_Fill_Is_No_Shade_Of_The_Water(bool light, bool night)
+    public async Task A_Filled_Hazard_Stands_Out_From_Its_Ground(bool light, bool night)
     {
         var palette = night ? S57Style.NightPalette : light ? S57Style.LightPalette : S57Style.DarkPalette;
-        var fill = S57MarkLooks.Of(S57Symbol.Of(S57Shape.ObstructionDanger), light, night).Fill;
+        Rgba Fill(S57Shape shape) => S57MarkLooks.Of(S57Symbol.Of(shape), light, night).Fill;
+
         foreach (var shade in new[] { S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow, S57Color.Hazard })
-            await Assert.That(fill).IsNotEqualTo(palette[(byte)shade]);
+            await Assert.That(Contrast(Fill(S57Shape.ObstructionDanger), OnScreen(palette[(byte)shade], night))).IsGreaterThan(1.4);
+        await Assert.That(Contrast(Fill(S57Shape.ObstructionCovers), OnScreen(palette[(byte)S57Color.Drying], night))).IsGreaterThan(1.3);
+    }
+
+    // A colour of the chart's tiles as the screen shows it: at night the slot of
+    // the base charts washes and filters it; the marks' own slot is not.
+    private static Rgba OnScreen(Rgba color, bool night)
+    {
+        if (!night) return color;
+        var chain = SlotColorFilters.AppendNight(SlotColorFilters.AppendNightWash(new ColorChain()));
+        var floats = new float[ColorMatrixLayout.MaxLength];
+        int length = chain.CopyTo(floats);
+        var seen = ColorChainTests.Shader(floats, length, [color.R / 255.0, color.G / 255.0, color.B / 255.0]);
+        return new((byte)Math.Round(seen[0] * 255), (byte)Math.Round(seen[1] * 255), (byte)Math.Round(seen[2] * 255), 255);
+    }
+
+    // The contrast ratio of WCAG, 1 for two colours as bright.
+    private static double Contrast(Rgba a, Rgba b)
+    {
+        static double Linear(byte v) => v / 255.0 <= 0.04045 ? v / 255.0 / 12.92 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
+        static double Luminance(Rgba c) => 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+        double x = Luminance(a), y = Luminance(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
     // At night only the marks ask for the light theme, so that answer stands for
