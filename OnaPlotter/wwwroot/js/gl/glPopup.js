@@ -10,8 +10,9 @@
 //     whenever one of them, a card or the chart resizes, and whenever the
 //     container's children or style change: app.css moves the stacks below
 //     the quick-chip bar and above each other, by the sizes hudLayout.js
-//     publishes on that style. C# is told when a band changed (onHud) and
-//     reads them (readHud);
+//     publishes on that style. Which elements those are is looked up again
+//     only when the children of the container or of a stack change. C# is
+//     told when a band changed (onHud) and reads them (readHud);
 //   - place() moves a box with one transform write (glTranslate.js: no
 //     string where the browser can), its tip with one more,
 //     and says its side in one attribute, each only when it changed:
@@ -45,6 +46,9 @@ export const TOP_HUD = ['.hud-stack-tl', '.hud-stack-tr'];
 /** The HUD over the chart's bottom edge: a popup keeps above it. */
 export const BOTTOM_HUD = ['.hud-stack-bl', '.hud-stack-br', '.hud-stack-bc', '.map-controls'];
 
+// The HUD elements' classes, in band order.
+const HUD_CLASSES = Object.freeze([...TOP_HUD, ...BOTTOM_HUD].map((selector) => selector.slice(1)));
+
 // PopupSide (C#), the bits the page draws. A tooltip has no tip: its left
 // side is its place alone.
 const BELOW = 1;
@@ -52,6 +56,8 @@ const TIP_HIDDEN = 2;
 
 // Numbers per HUD element (HudBands.Stride): left, right, depth.
 const STRIDE = 3;
+
+const isChildList = (record) => record.type === 'childList';
 
 let watching = null;
 let lastId = 0;
@@ -73,8 +79,12 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
     const w = {
         id: ++lastId, viewport, host, container, onSize, onHud,
         boxes: new Map(),
-        hudElements: [], hudObserved: new Set(),
-        bands: new Float64Array((TOP_HUD.length + BOTTOM_HUD.length) * STRIDE),
+        // The element per HUD class, null for one not shown; the elements
+        // observed, each with the findHud pass that last saw it.
+        hudElements: new Array(HUD_CLASSES.length).fill(null), hudObserved: new Map(), hudPass: 0,
+        // readHudBox's answer: left, top, right, bottom.
+        hudBox: new Float64Array(4),
+        bands: new Float64Array(HUD_CLASSES.length * STRIDE),
         sizes: null, hud: null, mutations: null, hudMutations: null,
         move: createMover(env),
     };
@@ -82,7 +92,6 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
         for (const entry of entries) report(w, entry.target, entry);
     });
     const updateHud = () => {
-        findHud(w);
         if (measureHud(w)) w.onHud();
     };
     w.hud = new env.ResizeObserver(updateHud);
@@ -92,7 +101,10 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
     // MapHud renders the stacks as the container's own children, and takes
     // them away (its setting, another page mode). Another child, or a size
     // published on the style, may move a stack without resizing it.
-    w.hudMutations = new env.MutationObserver(updateHud);
+    w.hudMutations = new env.MutationObserver((records) => {
+        if (records.some(isChildList)) findHud(w);
+        updateHud();
+    });
     w.hudMutations.observe(container, { childList: true, attributes: true, attributeFilter: ['style'] });
     watching = w;
     scan(w);
@@ -187,37 +199,69 @@ function report(w, el, entry) {
     w.onSize(id, width, height);
 }
 
-// Observes the HUD elements the page shows now, the container's own children
-// (hudMutations hears of no other), and what is in them.
+// Finds the HUD elements the page shows now, among the container's own
+// children (hudMutations hears of no other), and observes them and what is
+// in them. Each class takes the first child that has it, in document order,
+// as querySelector(':scope > .class') would; one child may take two.
 function findHud(w) {
-    w.hudElements = [...TOP_HUD, ...BOTTOM_HUD].map(sel => w.container.querySelector(`:scope > ${sel}`));
-    const shown = new Set(w.hudElements.flatMap(el => (el ? [el, ...el.children] : [])));
-    for (const el of w.hudObserved) if (!shown.has(el)) w.hud.unobserve(el);
-    for (const el of shown) {
-        if (w.hudObserved.has(el)) continue;
-        w.hud.observe(el);
-        // A card swapped for one as high does not resize its stack.
-        if (w.hudElements.includes(el)) w.hudMutations.observe(el, { childList: true });
+    const elements = w.hudElements.fill(null);
+    w.hudPass++;
+    const children = w.container.children;
+    for (let c = 0; c < children.length; c++) {
+        const child = children[c];
+        let isHud = false;
+        for (let slot = 0; slot < HUD_CLASSES.length; slot++) {
+            if (elements[slot] !== null || !child.classList.contains(HUD_CLASSES[slot])) continue;
+            elements[slot] = child;
+            isHud = true;
+        }
+        if (!isHud) continue;
+        see(w, child, true);
+        const cards = child.children;
+        for (let i = 0; i < cards.length; i++) see(w, cards[i], false);
     }
-    w.hudObserved = shown;
+    w.hudObserved.forEach((pass, el) => {
+        if (pass === w.hudPass) return;
+        w.hud.unobserve(el);
+        w.hudObserved.delete(el);
+    });
 }
 
-// An element's left, top, right and bottom on the page, or null for one not
-// shown or empty. A corner stack is a size container, so its own box is zero
-// wide: its cards' boxes together count.
-function hudBox(el) {
-    const own = el?.getBoundingClientRect();
-    if (!own || own.width > 0) return own?.height > 0 ? own : null;
-    let box = null;
-    for (const card of el.children) {
-        const r = card.getBoundingClientRect();
-        if (!(r.width > 0) || !(r.height > 0)) continue;
-        box = {
-            left: Math.min(box?.left ?? r.left, r.left), top: Math.min(box?.top ?? r.top, r.top),
-            right: Math.max(box?.right ?? r.right, r.right), bottom: Math.max(box?.bottom ?? r.bottom, r.bottom),
-        };
+// Observes `el`, a HUD element or a card in one, if it is not yet.
+function see(w, el, isHudElement) {
+    if (!w.hudObserved.has(el)) {
+        w.hud.observe(el);
+        // A card swapped for one as high does not resize its stack.
+        if (isHudElement) w.hudMutations.observe(el, { childList: true });
     }
-    return box;
+    w.hudObserved.set(el, w.hudPass);
+}
+
+// Writes an element's left, top, right and bottom on the page into `out`;
+// false for one not shown or empty. A corner stack is a size container, so
+// its own box is zero wide: its cards' boxes together count.
+function readHudBox(el, out) {
+    const own = el.getBoundingClientRect();
+    if (own.width > 0) {
+        if (!(own.height > 0)) return false;
+        out[0] = own.left;
+        out[1] = own.top;
+        out[2] = own.right;
+        out[3] = own.bottom;
+        return true;
+    }
+    let found = false;
+    const cards = el.children;
+    for (let i = 0; i < cards.length; i++) {
+        const r = cards[i].getBoundingClientRect();
+        if (!(r.width > 0) || !(r.height > 0)) continue;
+        out[0] = found ? Math.min(out[0], r.left) : r.left;
+        out[1] = found ? Math.min(out[1], r.top) : r.top;
+        out[2] = found ? Math.max(out[2], r.right) : r.right;
+        out[3] = found ? Math.max(out[3], r.bottom) : r.bottom;
+        found = true;
+    }
+    return found;
 }
 
 // The HUD bands in CSS px of the chart, outward to whole px: an element's
@@ -226,20 +270,34 @@ function hudBox(el) {
 function measureHud(w) {
     // Not the host: it has no box while it is empty (app.css).
     const chart = w.viewport.getBoundingClientRect();
+    const box = w.hudBox;
     let changed = false;
-    w.hudElements.forEach((el, slot) => {
-        const r = hudBox(el);
-        const reach = !r ? 0
-            : slot < TOP_HUD.length ? r.bottom - chart.top : chart.bottom - r.top;
-        const depth = Math.max(0, Math.ceil(reach));
-        const band = depth > 0
-            ? [Math.floor(r.left - chart.left), Math.ceil(r.right - chart.left), depth] : [0, 0, 0];
-        band.forEach((v, i) => {
-            const at = slot * STRIDE + i;
-            if (w.bands[at] === v) return;
-            w.bands[at] = v;
-            changed = true;
-        });
-    });
+    for (let slot = 0; slot < w.hudElements.length; slot++) {
+        const el = w.hudElements[slot];
+        let left = 0;
+        let right = 0;
+        let depth = 0;
+        if (el !== null && readHudBox(el, box)) {
+            const reach = slot < TOP_HUD.length ? box[3] - chart.top : chart.bottom - box[1];
+            depth = Math.max(0, Math.ceil(reach));
+            if (depth > 0) {
+                left = Math.floor(box[0] - chart.left);
+                right = Math.ceil(box[2] - chart.left);
+            }
+        }
+        // Every slot is written, also after one has changed.
+        if (setBand(w, slot, left, right, depth)) changed = true;
+    }
     return changed;
+}
+
+// Writes one element's band; true when it differs from the last.
+function setBand(w, slot, left, right, depth) {
+    const at = slot * STRIDE;
+    const bands = w.bands;
+    if (bands[at] === left && bands[at + 1] === right && bands[at + 2] === depth) return false;
+    bands[at] = left;
+    bands[at + 1] = right;
+    bands[at + 2] = depth;
+    return true;
 }

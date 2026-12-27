@@ -15,6 +15,8 @@ class El {
         this.rect = rect;
         this.attrs = new Map();
         this.children = [];
+        this.cls = new Set();
+        this.classList = { contains: (c) => this.cls.has(c) };
         this.parent = null;
         this.styleProps = new Map();
         this.transformWrites = 0;
@@ -33,17 +35,11 @@ class El {
     getBoundingClientRect() { return { ...this.rect, width: this.rect.right - this.rect.left }; }
     closest(sel) { return sel === '.map-container' ? this.parent : null; }
     get parentElement() { return this.parent; }
-    // Only a direct child's class, as the module asks for the HUD.
-    querySelector(sel) {
-        const cls = /^:scope > \.([\w-]+)$/.exec(sel)?.[1];
-        assert.ok(cls, `unexpected selector ${sel}`);
-        return this.children.find((c) => c.cls === cls) ?? null;
-    }
     querySelectorAll() { return this.children.filter((c) => c.attrs.has(ANCHOR)); }
 }
 
 // `mutate(target)` tells the observers of target's child list, as a browser
-// does after a change of its children, and answers how many heard;
+// does after a change of its children (one record), and answers how many heard;
 // `mutate(target, 'style')` those of that attribute.
 function env() {
     const resize = [];
@@ -64,7 +60,7 @@ function env() {
             const options = m.disconnected ? null : m.observed.get(target);
             return attribute ? options?.attributeFilter?.includes(attribute) : options?.childList;
         });
-        for (const m of heard) m.cb();
+        for (const m of heard) m.cb([{ type: attribute ? 'attributes' : 'childList', target }]);
         return heard.length;
     };
     return { ResizeObserver, MutationObserver, resize, mutation, mutate };
@@ -78,9 +74,9 @@ function page() {
     const tl = new El({ top: 8, bottom: 120, left: 8, right: 200, height: 112 });
     const bc = new El({ top: 700, bottom: 760, left: 300, right: 700, height: 60 });
     const empty = new El();
-    tl.cls = 'hud-stack-tl';
-    bc.cls = 'hud-stack-bc';
-    empty.cls = 'hud-stack-tr';
+    tl.cls.add('hud-stack-tl');
+    bc.cls.add('hud-stack-bc');
+    empty.cls.add('hud-stack-tr');
     container.children.push(host, tl, bc, empty);
     // The map's element and the host are siblings in the upright viewport.
     const viewport = {
@@ -173,7 +169,7 @@ test('a HUD element that comes or goes changes its band', () => {
     assert.ok(!hudObserver.observed.has(tl));
 
     const br = new El({ top: 500, bottom: 790, left: 800, right: 990, height: 290 });
-    br.cls = 'hud-stack-br';
+    br.cls.add('hud-stack-br');
     container.children.push(br);
     e.mutate(container);
     assert.equal(told, 2);
@@ -182,6 +178,50 @@ test('a HUD element that comes or goes changes its band', () => {
 
     unwatch(id);
     assert.equal(e.mutate(container), 0);
+});
+
+test('two bands that change at once are both updated, and told once', () => {
+    const e = env();
+    const { doc, tl, bc } = page();
+    let told = 0;
+    const id = watch('mapDiv', () => {}, () => told++, doc, e);
+    tl.rect = { ...tl.rect, bottom: 150 };
+    bc.rect = { ...bc.rect, top: 650 };
+    e.resize[1].cb();
+    assert.equal(told, 1);
+    assert.deepEqual(hud(id)[0], [8, 200, 150]);
+    assert.deepEqual(hud(id)[4], [300, 700, 150]);
+    unwatch(id);
+});
+
+test('a stack that goes away and comes back is observed again, and its cards are heard', () => {
+    const e = env();
+    const { container, doc, tl } = page();
+    const card = new El({ top: 20, bottom: 60, left: 8, right: 150, height: 40 });
+    tl.rect = { ...tl.rect, right: tl.rect.left };
+    tl.children.push(card);
+    let told = 0;
+    const id = watch('mapDiv', () => {}, () => told++, doc, e);
+    const [, hudObserver] = e.resize;
+
+    const at = container.children.indexOf(tl);
+    container.children.splice(at, 1);
+    e.mutate(container);
+    assert.ok(!hudObserver.observed.has(tl) && !hudObserver.observed.has(card));
+    assert.deepEqual(hud(id)[0], NONE);
+
+    container.children.splice(at, 0, tl);
+    e.mutate(container);
+    assert.ok(hudObserver.observed.has(tl) && hudObserver.observed.has(card));
+    assert.deepEqual(hud(id)[0], [8, 150, 60]);
+
+    const swapped = new El({ top: 20, bottom: 60, left: 8, right: 250, height: 40 });
+    tl.children.splice(0, 1, swapped);
+    e.mutate(tl);
+    assert.equal(told, 3);
+    assert.deepEqual(hud(id)[0], [8, 250, 60]);
+    assert.ok(hudObserver.observed.has(swapped) && !hudObserver.observed.has(card));
+    unwatch(id);
 });
 
 test('a corner stack, itself zero wide, covers what its cards do', () => {
@@ -203,7 +243,7 @@ test('a corner stack, itself zero wide, covers what its cards do', () => {
     tl.children[0].rect.right = 260;
     const added = new El({ top: 126, bottom: 160, left: 8, right: 100, height: 34 });
     tl.children.push(added);
-    hudObserver.cb();
+    e.mutate(tl);
     assert.equal(told, 1);
     assert.deepEqual(hud(id)[0], [8, 260, 160]);
     assert.ok(hudObserver.observed.has(added));
