@@ -167,6 +167,15 @@ public class S57SoundingsTests
         await Assert.That(Figures(rig)).IsEquivalentTo([3f, 5f]);
     }
 
+    [Test]
+    public async Task Of_Soundings_At_One_Place_The_Shallowest_Is_Read_Also_Under_A_Hazard()
+    {
+        var rig = Rig([At(5, 0, 2), At(5, 0, 1), At(5, 0, 1), At(100, 0, 4), At(100, 0, 3)], more: Wreck(Px(0, 0), 3));
+
+        await Assert.That(Depths(rig)).IsEquivalentTo([3f]);
+        await Assert.That(Figures(rig)).IsEquivalentTo([1f]);
+    }
+
     // Drying over 10 km, which no chart has: every digit of the figure all the same.
     [Test]
     public async Task The_Largest_Drying_Height_Has_Five_Digits()

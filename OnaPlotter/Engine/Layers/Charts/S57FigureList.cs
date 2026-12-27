@@ -159,10 +159,11 @@ internal sealed class S57FigureList
     private void ChooseSounding(int index, ReadOnlySpan<ChosenMark> marks)
     {
         var (at, depth, _) = _candidates[index];
-        bool isNear = IsNear(at, out bool isNearShown, out _);
+        bool isNear = IsNear(at, out bool isNearShown, out _, out bool isTwice);
         if (isNearShown) return;
-        // Shown or not, it keeps deeper figures off.
-        _grid.Add(index, at);
+        // Shown or not, it keeps deeper figures off. One at the place of another
+        // sounding adds nothing to that, and many there would each be looked at.
+        if (!isTwice) _grid.Add(index, at);
         if (isNear) return;
         var figure = DepthDigits.Box(_unit.DepthFigure(depth), _unit.LowersTenths);
         // The marks all lie above the soundings.
@@ -174,7 +175,7 @@ internal sealed class S57FigureList
     private void ChooseHazard(int index, ReadOnlySpan<ChosenMark> marks)
     {
         var (at, depth, mark) = _candidates[index];
-        bool isNear = IsNear(at, out bool isNearShown, out int hidden);
+        bool isNear = IsNear(at, out bool isNearShown, out int hidden, out _);
         if (isNearShown) return;
         // Shown or not, it keeps deeper figures off.
         _grid.Add(index, at);
@@ -199,10 +200,11 @@ internal sealed class S57FigureList
     }
 
     // Whether a candidate entered is nearer than the least distance, whether one
-    // of them is shown, and the shallowest of them.
-    private bool IsNear(WorldPoint at, out bool isShown, out int shallowest)
+    // of them is shown, the shallowest of them, and whether a sounding is at the
+    // place itself.
+    private bool IsNear(WorldPoint at, out bool isShown, out int shallowest, out bool hasSoundingThere)
     {
-        isShown = false;
+        isShown = hasSoundingThere = false;
         shallowest = -1;
         long column = _grid.Cell(at.X), row = _grid.Cell(at.Y);
         double least = _spacing * _spacing;
@@ -216,6 +218,7 @@ internal sealed class S57FigureList
                     double dx = other.At.X - at.X, dy = other.At.Y - at.Y;
                     if (dx * dx + dy * dy >= least) continue;
                     isShown |= !_shown[i].Figure.IsEmpty;
+                    hasSoundingThere |= other.Mark < 0 && other.At == at;
                     if (shallowest < 0 || other.DepthM < _candidates[shallowest].DepthM) shallowest = i;
                 }
             }
