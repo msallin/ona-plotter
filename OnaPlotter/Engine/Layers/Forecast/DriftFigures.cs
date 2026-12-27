@@ -9,8 +9,9 @@ namespace OnaPlotter.Engine.Layers.Forecast;
 /// <summary>
 /// The drift of each current as a figure to the right of its arrow, in the
 /// helm's unit; the legend says which. They are <see cref="LowerLabels"/>: a
-/// figure is drawn where it hides no other label and no arrow and no barb of the
-/// wind lies over it, and costs none its place, the names of the map included.
+/// figure is drawn where it hides no other label and no arrow and neither a barb
+/// of the wind nor a mark of an electronic chart lies over it, and costs none its
+/// place, the names of the map included.
 /// <para>Symbols equal to the ones before cost a comparison each.</para>
 /// </summary>
 internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDisposable

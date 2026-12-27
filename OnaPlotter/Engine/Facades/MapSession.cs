@@ -9,6 +9,7 @@ using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Layers.Radar;
 using OnaPlotter.Engine.Layers.Routes;
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Services.Map;
@@ -214,7 +215,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             Weather = context.Own(new WeatherLayer(context.Host, attribution, context.Logger)),
             Wind = wind,
             Current = context.Own(new CurrentLayer(context.Host, context.Glyphs, above: names.Labels,
-                around: new BarbObstacles(context.Host.Camera, wind))),
+                around: new BothObstacles(new BarbObstacles(context.Host.Camera, wind), marks))),
             Waypoints = waypoints,
             NotesRegions = notes,
             Routes = routes,

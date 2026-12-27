@@ -1,6 +1,8 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Charts;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Charts;
+using OnaPlotter.Engine.Layers.Forecast;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
@@ -69,6 +71,34 @@ public class S57MarksTests
         [.. rig.QuadPoints(rig.Marks.Batch).Select((at, i) => (rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, i))[0], at))];
 
     // --- Which ------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Drift_Figure_Is_Not_Drawn_Under_A_Mark()
+    {
+        // Where the figure of an arrow in the middle of the view would be.
+        var rig = new S57Rig(labels: true) { Server = (z, x, y) => Tile(z, x, y, 1, [RedCan(At(30.0 / 256, 0))]) };
+        var current = new CurrentLayer(rig.Host, rig.Glyphs!, above: null, around: rig.Marks);
+        double lat = Math.Atan(Math.Sinh(Math.PI * (1 - 2 * Center.Y))) * 180 / Math.PI, lon = Center.X * 360 - 180;
+
+        current.Set([new FlowSymbol(lat, lon, 1, 1.25f)]);
+        rig.Settle();
+        // Placing is rationed: time has to pass for the next pass.
+        void Pass()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                rig.Host.RequestFrame();
+                rig.Bridge.Settle(1000);
+            }
+        }
+        Pass();
+        await Assert.That(current.Figures.Placed.Length).IsEqualTo(0);
+
+        // The marks go with their chart, and the figure comes.
+        rig.Charts.RemoveChartLayer("enc");
+        Pass();
+        await Assert.That(current.Figures.Placed.Length).IsEqualTo(1);
+    }
 
     [Test]
     public async Task A_Mark_Is_Drawn_Where_The_Chart_Has_It()

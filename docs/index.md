@@ -141,8 +141,9 @@ an official chart system.
   A hazard filled and ringed with dots is dangerous or of unknown depth, one
   without fill is known to be 20 m deep or more, or a wreck the chart calls not
   dangerous. Filled with green it covers and uncovers, filled with land or brown
-  it shows. Buoys, beacons and lights lie over hazards. Where charts of several
-  scales overlap, a hazard may show twice. **A hazard can also vanish on zooming
+  it shows. Buoys, beacons and lights lie over hazards, and every mark over the
+  wind and current forecast: it can cover part of a wind barb or an arrow. Where
+  charts of several scales overlap, a hazard may show twice. **A hazard can also vanish on zooming
   in**: where a finer chart covers the place, the conversion drops the coarser
   one there, and with it a hazard only that one had. Zoom out to check.
 - **Where charts of several scales overlap**, the shallowest is shown. At a
