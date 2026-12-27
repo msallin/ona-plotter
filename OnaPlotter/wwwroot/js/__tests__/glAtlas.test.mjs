@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    cssRgba, rasterizeSprites, addSprites, measureLabel, measureLabels, drawLabel, rasterizeLabels, lineFont, labelLines, baselineY,
+    cssRgba, rasterizeSprites, addSprites, addLabels, measureLabel, measureLabels, drawLabel, rasterizeLabels, lineFont, labelLines, baselineY,
     lineHeight, PADDING, SPRITE_STRIDE, SHAPE_CIRCLE, SHAPE_CHEVRON, VARIANT_OWN, CATEGORY_SAIL,
     CATEGORY_COMMERCIAL, LOOK_STRIDE, PLACEMENT_STRIDE, SHAPE_RADAR_TARGET, SHAPE_BEACON, SHAPE_SART_BEACON,
     SHAPE_MOB_BEACON, SHAPE_EPIRB_BEACON, SHAPE_CROSS, SHAPE_OWN_RING,
@@ -237,6 +237,42 @@ test('measureLabels measures each text in its own look', () => {
 
     assert.notEqual(out[0], out[2]);
     assert.ok(out[3] > out[1], 'the chip is taller than the pill');
+});
+
+test('a slot canvas of the same size is cleared before the next sprite', () => {
+    const f = fakeCanvasFactory();
+    const slot = f.create(1, 1);
+    const uploads = [];
+
+    addSprites(slot, 1, circles(2, 14), Float64Array.of(40, 20, 16, 16, 60, 20, 16, 16),
+        (c, x, y) => uploads.push([x, y, c.width, c.height]));
+
+    assert.deepEqual(uploads, [[39, 19, 18, 18], [59, 19, 18, 18]]);
+    const names = slot.ctx.ops.map((o) => o[0]);
+    const clear = names.indexOf('clearRect');
+    assert.deepEqual(slot.ctx.ops[clear], ['clearRect', 0, 0, 18, 18]);
+    // Between the two sprites, and only there.
+    assert.equal(names.lastIndexOf('clearRect'), clear);
+    assert.ok(names.indexOf('arc') < clear && clear < names.lastIndexOf('arc'));
+});
+
+test('added labels are each drawn into the slot canvas, padding included, and uploaded at their box', () => {
+    const f = fakeCanvasFactory();
+    const slot = f.create(1, 1);
+    const uploads = [];
+    const placements = Float64Array.of(WATER, 1, 1, 60, 33, DANGER, 70, 1, 60, 33, NAME, 140, 1, 48, 21, NAME, 0, 0, 0, 0);
+
+    addLabels(slot, 2, 'x', LOOKS, ['Elbe', 'Freya'], placements, 3, (c, x, y) => uploads.push([x, y, c.width, c.height]));
+
+    assert.deepEqual(uploads, [[0, 0, 62, 35], [69, 0, 62, 35], [139, 0, 50, 23]]);
+    const ops = slot.ctx.ops;
+    assert.deepEqual(ops.filter((o) => o[0] === 'clearRect'), [['clearRect', 0, 0, 62, 35]]);
+    // A text missing from the list is empty, and each label's state is its own.
+    assert.deepEqual(ops.filter((o) => o[0] === 'fillText').map((o) => o[1]), ['Elbe', 'Freya']);
+    const states = ops.map((o) => o[0]).filter((name) => name === 'save' || name === 'restore');
+    assert.deepEqual(states, ['save', 'restore', 'save', 'restore', 'save', 'restore']);
+    const halo = ops.findIndex((o) => o[1] === 'lineJoin');
+    assert.ok(halo > ops.findIndex((o) => o[0] === 'save') && halo < ops.findIndex((o) => o[0] === 'restore'));
 });
 
 test('a chip draws its fill, a red border inside the box, and each line centred, the title first', () => {

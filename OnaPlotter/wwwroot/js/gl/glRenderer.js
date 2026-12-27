@@ -46,7 +46,7 @@ import { createTilePool } from './glTilePool.js';
 import { createTextureStore } from './glTextures.js';
 import { createSlotMatrices } from './glColorMatrix.js';
 import { createTileLoader } from './glTiles.js';
-import { rasterizeSprites, addSprites, measureLabels, rasterizeLabels, drawLabel, PADDING, PLACEMENT_STRIDE,
+import { rasterizeSprites, addSprites, measureLabels, rasterizeLabels, addLabels,
     SPRITE_LAYOUT_HEADER } from './glAtlas.js';
 import { attachInput } from './glInput.js';
 import { createChrome } from './glChrome.js';
@@ -169,6 +169,8 @@ export function createGlRenderer(env, net) {
     // Text is measured on a 1 x 1 canvas made once; only its font changes.
     const measureCtx = env.createCanvas(1, 1).getContext('2d');
     let sizesScratch = new Float64Array(0);
+    // The canvas each added sprite and label is drawn into (slotFor).
+    let slotCanvas = null;
 
     const loader = createTileLoader({
         fetch: env.fetch,
@@ -239,6 +241,15 @@ export function createGlRenderer(env, net) {
         canvas.height = 0;
     }
 
+    // The one slot canvas, kept with its context from call to call; its
+    // backing store is let go (release) before each call returns (contract
+    // §5.3). A new one where the browser lost its 2D context, which would
+    // upload blank.
+    function slotFor() {
+        if (slotCanvas === null || slotCanvas.getContext('2d')?.isContextLost?.()) slotCanvas = env.createCanvas(1, 1);
+        return slotCanvas;
+    }
+
     function clearWake() {
         if (wakeId !== 0) env.clearTimeout(wakeId);
         wakeId = 0;
@@ -267,6 +278,7 @@ export function createGlRenderer(env, net) {
         textures.forgetAll();
         store.forgetAll();
         atlas = null;
+        slotCanvas = null;
         forgetLabelTextures();
         net.ContextLost(env.now());
         if (reiniting) {
@@ -486,6 +498,7 @@ export function createGlRenderer(env, net) {
                 for (const texture of Object.values(labelTextures)) if (texture) gl.deleteTexture(texture);
             }
             atlas = null;
+            slotCanvas = null;
             forgetLabelTextures();
             // Let the drawing buffer go also when the context is lost (no
             // extension call can reach a lost context); the canvas is
@@ -555,9 +568,12 @@ export function createGlRenderer(env, net) {
             } else {
                 gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
                 gl.bindTexture(gl.TEXTURE_2D, atlas);
-                const slot = env.createCanvas(1, 1);
-                addSprites(slot, dpr, specs, rects, uploadCanvas);
-                release(slot);
+                const slot = slotFor();
+                try {
+                    addSprites(slot, dpr, specs, rects, uploadCanvas);
+                } finally {
+                    release(slot);
+                }
             }
             return true;
         },
@@ -591,8 +607,8 @@ export function createGlRenderer(env, net) {
          * MAP_NAME_TEXTURE; GlyphAtlas.cs decides where). reset:
          * a new texture of width x height, clear (0 x 0: none), and every
          * placement drawn into one canvas, uploaded once. Otherwise each
-         * placement is drawn into a canvas the size of its slot (the box and
-         * its clear padding) and uploaded there alone.
+         * placement is drawn into the slot canvas at the size of its slot
+         * (the box and its clear padding) and uploaded there alone.
          */
         drawLabels(id, dpr, family, looksView, texts, placementView, count, width, height, reset) {
             if (lost) return;
@@ -614,19 +630,12 @@ export function createGlRenderer(env, net) {
             if (!labelTextures[id] || count === 0) return;
             gl.activeTexture(gl.TEXTURE0 + LABEL_UNITS[id]);
             gl.bindTexture(gl.TEXTURE_2D, labelTextures[id]);
-            const slot = env.createCanvas(1, 1);
-            const ctx = slot.getContext('2d');
-            for (let i = 0; i < count; i++) {
-                const p = i * PLACEMENT_STRIDE;
-                const w = placements[p + 3];
-                const h = placements[p + 4];
-                // Resizing clears the canvas, padding included.
-                slot.width = w + 2 * PADDING;
-                slot.height = h + 2 * PADDING;
-                drawLabel(ctx, dpr, family, looks, placements[p], texts[i] ?? '', PADDING, PADDING, w, h);
-                uploadCanvas(slot, placements[p + 1] - PADDING, placements[p + 2] - PADDING);
+            const slot = slotFor();
+            try {
+                addLabels(slot, dpr, family, looks, texts, placements, count, uploadCanvas);
+            } finally {
+                release(slot);
             }
-            release(slot);
         },
 
         /**
