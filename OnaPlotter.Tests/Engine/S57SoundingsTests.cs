@@ -8,6 +8,8 @@ using OnaPlotter.Engine.Vector;
 using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 
+using TUnit.Assertions.Enums;
+
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
@@ -163,6 +165,17 @@ public class S57SoundingsTests
         rig.Look(14);
 
         await Assert.That(Figures(rig)).IsEquivalentTo([3f, 5f]);
+    }
+
+    // Drying over 10 km, which no chart has: every digit of the figure all the same.
+    [Test]
+    public async Task The_Largest_Drying_Height_Has_Five_Digits()
+    {
+        var rig = Rig([At(0, 0, -9999.5)]);
+
+        // The line first.
+        await Assert.That(Enumerable.Range(1, Quads(rig) - 1).Select(quad => Digit(rig, quad)))
+            .IsEquivalentTo([1, 0, 0, 0, 0], CollectionOrdering.Matching);
     }
 
     // --- Whole or not at all --------------------------------------------------------------------
