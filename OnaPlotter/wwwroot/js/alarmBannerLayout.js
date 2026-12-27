@@ -5,12 +5,15 @@
 // drops in. The toasts start below it, but the banner's height varies
 // (one alarm or two, a wrapped message, the "+N more" row), so this
 // module publishes the stack's live height as --alarm-banner-h on the
-// document root. MainLayout keeps the (possibly empty) stack in the DOM
+// document root, writing only when the whole-px height changes. MainLayout keeps the (possibly empty) stack in the DOM
 // and attaches once. Every layout decision stays in app.css.
 
 const PROP = '--alarm-banner-h';
 
 let _observer = null;
+// The px currently on the root, -1 while none is: a resize that rounds to
+// the same height writes nothing.
+let _published = -1;
 
 /**
  * Height to publish for the banner stack: whole px, rounded up so a
@@ -37,7 +40,10 @@ export function observeAlarmBanner(stack) {
     if (!stack) return;
     const root = document.documentElement;
     const publish = () => {
-        root.style.setProperty(PROP, `${bannerHeight(stack.getBoundingClientRect().height)}px`);
+        const px = bannerHeight(stack.getBoundingClientRect().height);
+        if (px === _published) return;
+        _published = px;
+        root.style.setProperty(PROP, `${px}px`);
     };
     _observer = new ResizeObserver(publish);
     _observer.observe(stack);
@@ -49,5 +55,6 @@ export function detachAlarmBanner() {
     if (!_observer) return;
     _observer.disconnect();
     _observer = null;
+    _published = -1;
     document.documentElement.style.removeProperty(PROP);
 }
