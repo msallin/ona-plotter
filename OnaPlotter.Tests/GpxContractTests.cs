@@ -110,6 +110,16 @@ public class GpxContractTests
     }
 
     [Test]
+    public async Task ParseGpx_WhatStandsInAName_IsOnlyItsText()
+    {
+        var result = ResourceImporter.ParseGpx(
+            $"<gpx><rte>{TwoPoints}<name>a<wpt lat='1' lon='2'/><rte/><trk/>b</name></rte></gpx>");
+
+        await Assert.That(result.Routes.Single().Name).IsEqualTo("ab");
+        await Assert.That(result.Waypoints.Count + result.Unusable.Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ParseGpx_OnlyTheRootsNamespaceCounts()
     {
         var result = ResourceImporter.ParseGpx("""
