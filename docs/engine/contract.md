@@ -972,17 +972,22 @@ the same for the data and the link, once per waking.
   - A buoy, beacon or light of a coarser tile is left out where a finer tile of
     the chart that is drawn has an area (`VectorTiles.HasAreaAt`), unless that
     tile lacks marks. A hazard or an islet is never left out for that: a finer
-    tile may not have it again.
+    tile may not have it again. Only tiles in the draw list are read, so what
+    only a coarser tile has goes once finer tiles take its whole place.
   - The same mark in two tiles is drawn once: the same symbol and depth at the
     same place, to a unit of the coarser tile.
-  - None is left out for want of room. Where an opaque chart above has areas they
-    are hidden.
+  - None is left out for want of room. Where an opaque chart above has areas,
+    buoys, beacons and lights are hidden; hazards and islets are not, as the
+    chart above may not have them.
+  - Islets lie lowest, then the hazards, the dangerous on top, then beacons,
+    buoys, topmarks and flares: a hazard's disc would hide an aid's symbol.
   - A wreck, rock or obstruction is filled unless the chart proves it deep (or
     calls a wreck not dangerous): what is not known is dangerous.
 
   Which marks are chosen again only when what the tiles draw changes. A failure
   takes the marks off, not the chart, until every such chart was off, and
-  `ChartLimits` says "Marks missing".
+  `ChartLimits` says "Marks missing". It says so too where the atlas has no room
+  for a hazard's sprite; the other marks stay then.
 - **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
   `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.
 - **Filter and night** are slot chains (§5.5, `SlotColorFilters`). The

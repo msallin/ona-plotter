@@ -29,6 +29,9 @@ public class S57MarksTests
     private static Sighted Wreck(WorldPoint at, params int[] zooms) => new("WRECKS", at, [("WATLEV", 3)], zooms.Length == 0 ? null : zooms);
     private static Sighted DeepRock(WorldPoint at) => new("UWTROC", at, [("WATLEV", 3), ("VALSOU", 30.0)]);
     private static Sighted Islet(WorldPoint at, params int[] zooms) => new("LNDARE", at, [], zooms.Length == 0 ? null : zooms);
+    private static Sighted Beacon(WorldPoint at) => new("BCNLAT", at, [("BCNSHP", 1), ("COLOUR", "3")]);
+    private static Sighted Topmark(WorldPoint at) => new("TOPMAR", at, [("TOPSHP", 1), ("COLOUR", "3")]);
+    private static Sighted Flare(WorldPoint at) => new("LIGHTS", at, [("COLOUR", "3")]);
 
     // A tile with depths over a share of its width, from the west, and the marks
     // that lie in it.
@@ -135,13 +138,16 @@ public class S57MarksTests
         await Assert.That(Chosen(rig).Count).IsEqualTo(4);
     }
 
+    // A hazard's disc would hide the small symbol of an aid.
     [Test]
-    public async Task Hazards_Lie_On_Top_The_Dangerous_Last()
+    public async Task Aids_Lie_Over_Hazards_And_The_Dangerous_Hazard_Over_The_Deep_One()
     {
-        var rig = Rig([Wreck(At(0.1, 0)), DeepRock(At(0.1, 0)), RedCan(At(0.1, 0)), Islet(At(0.1, 0))]);
+        var rig = Rig([Flare(At(0.1, 0)), Wreck(At(0.1, 0)), DeepRock(At(0.1, 0)), Topmark(At(0.1, 0)), RedCan(At(0.1, 0)),
+            Beacon(At(0.1, 0)), Islet(At(0.1, 0))]);
 
-        await Assert.That(Chosen(rig).Select(m => m.Shape))
-            .IsEquivalentTo([S57Shape.Islet, S57Shape.BuoyCan, S57Shape.RockDeep, S57Shape.WreckDanger], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo(
+            [S57Shape.Islet, S57Shape.RockDeep, S57Shape.WreckDanger, S57Shape.Stake, S57Shape.BuoyCan, S57Shape.TopTriangleUp, S57Shape.FlareRed],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // The quads in that order.
         var shapes = Enumerable.Range(0, rig.Quads(rig.Marks.Batch)).Select(i => (int)rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, i))[0]).ToList();
         await Assert.That(shapes).IsEquivalentTo(Chosen(rig).Select(m => S57MarkLooks.FirstShape + (int)m.Shape),
@@ -242,7 +248,7 @@ public class S57MarksTests
     }
 
     [Test]
-    public async Task Under_An_Opaque_Chart_Marks_Are_Hidden_And_Under_A_See_Through_One_Not()
+    public async Task Under_An_Opaque_Chart_Aids_Are_Hidden_And_Under_A_See_Through_One_Not()
     {
         Sighted[] marks = [RedCan(At(0.1, 0)), Wreck(At(0.2, 0))];
         var rig = new S57Rig { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
@@ -253,7 +259,32 @@ public class S57MarksTests
 
         rig.Host.Tiles.SetOpacity(raster, 1);
         rig.Settle();
-        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(0);
+        await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo([S57Shape.WreckDanger]);
+    }
+
+    // Two electronic charts, as the helm orders them: an overview that ends at
+    // zoom 9 over a detailed one, or under it. The hazards and islets of the
+    // lower one stay; its aids are hidden.
+    [Test]
+    [Arguments("detail", "overview")]
+    [Arguments("overview", "detail")]
+    public async Task A_Chart_Above_Hides_No_Hazard_And_No_Islet(string lower, string upper)
+    {
+        Sighted[] detail = [RedCan(At(0.1, 0)), Wreck(At(0.2, 0)), DeepRock(At(0.15, 0)), Islet(At(-0.1, 0))];
+        Sighted[] overview = [GreenCone(At(-0.2, 0)), Wreck(At(-0.15, 0))];
+        var rig = new S57Rig(chart: false)
+        {
+            File = (url, z, x, y) => Tile(z, x, y, 1, url.Contains("overview") ? overview : detail),
+        };
+        rig.Add("detail");
+        rig.Add("overview", last: 9);
+        rig.Charts.SetChartLayerOrder([lower, upper]);
+        rig.Settle();
+
+        var hidden = lower == "detail" ? S57Shape.BuoyCan : S57Shape.BuoyCone;
+        var expected = new[] { S57Shape.BuoyCan, S57Shape.WreckDanger, S57Shape.RockDeep, S57Shape.Islet, S57Shape.BuoyCone, S57Shape.WreckDanger }
+            .Where(s => s != hidden);
+        await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo(expected);
     }
 
     [Test]
@@ -307,6 +338,40 @@ public class S57MarksTests
 
     // --- Failing ----------------------------------------------------------------------------------
 
+    // The hazards' sprites are asked for first, in S57Shape's order: room for
+    // nine holds that of a deep rock and none of a dangerous wreck's.
+    [Test]
+    public async Task A_Hazard_The_Atlas_Has_No_Room_For_Is_Told_And_The_Other_Marks_Stay()
+    {
+        Sighted[] marks = [DeepRock(At(0.1, 0)), Wreck(At(0.2, 0))];
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        CappedPacking.On(rig.Host.Atlas, 9);
+        rig.Add("enc");
+        rig.Settle();
+
+        await Assert.That(rig.Marks.AreMissing).IsTrue();
+        await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.MarksMissing)]);
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Settle();
+        await Assert.That(rig.Marks.AreMissing).IsFalse();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
+    }
+
+    // Every mark's fill would be lost in the water if it were one of its shades.
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task A_Dangerous_Hazards_Fill_Is_No_Shade_Of_The_Water(bool light, bool night)
+    {
+        var palette = night ? S57Style.NightPalette : light ? S57Style.LightPalette : S57Style.DarkPalette;
+        var fill = S57MarkLooks.Of(S57Symbol.Of(S57Shape.ObstructionDanger), light, night).Fill;
+        foreach (var shade in new[] { S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow, S57Color.Hazard })
+            await Assert.That(fill).IsNotEqualTo(palette[(byte)shade]);
+    }
+
     // At night only the marks ask for the light theme, so that answer stands for
     // any fault of theirs.
     [Test]
@@ -319,7 +384,7 @@ public class S57MarksTests
         rig.Add("enc");
         rig.Settle();
 
-        await Assert.That(rig.Marks.HasFailed).IsTrue();
+        await Assert.That(rig.Marks.AreMissing).IsTrue();
         await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.MarksMissing)]);
         await Assert.That(rig.Log.Entries.Count(e => e.Exception is not null)).IsEqualTo(1);
         await Assert.That(rig.Marks.Batch).IsEqualTo(BatchHandle.None);

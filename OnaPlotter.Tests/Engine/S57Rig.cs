@@ -41,7 +41,7 @@ internal sealed class S57Rig : ChartRig
         if (chart) Add("enc");
     }
 
-            public FakeMapPageCallbacks Page { get; } = new();
+    public FakeMapPageCallbacks Page { get; } = new();
     public RecordingLogger<S57Rig> Log { get; } = new();
     public override GlEngineHost Host { get; }
     public S57Marks Marks { get; }
@@ -54,7 +54,7 @@ internal sealed class S57Rig : ChartRig
 
     /// <summary>A file instead of the server's, by the source's
     /// address.</summary>
-    public Func<string, int, byte[]?> File { get; set; } = (_, _) => null;
+    public Func<string, int, int, int, byte[]?> File { get; set; } = (_, _, _, _) => null;
 
     public void Add(string id, string style = S57Style.Id, double[]? bounds = null, int first = (int)FirstZoom, int last = (int)LastZoom) =>
         Charts.AddChartLayer(new ChartSource(id, "https://" + id + "/{z}/{x}/{y}", first, last, bounds, 0, "", false, style));
@@ -79,7 +79,7 @@ internal sealed class S57Rig : ChartRig
         {
             if (!Bridge.Pending.ContainsKey(id)) continue;
             switch (Bridge.SourceKinds.GetValueOrDefault(tile.Source) == TileSourceKind.Bytes
-                ? File(Bridge.Sources[tile.Source], tile.Z) ?? Server(tile.Z, tile.X, tile.Y) : null)
+                ? File(Bridge.Sources[tile.Source], tile.Z, tile.X, tile.Y) ?? Server(tile.Z, tile.X, tile.Y) : null)
             {
                 case byte[] file: Bridge.BringBytes(id, file); break;
                 case int status:

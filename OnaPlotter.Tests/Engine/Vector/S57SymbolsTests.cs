@@ -213,14 +213,21 @@ public class S57SymbolsTests
     [Test]
     public async Task Each_Shape_Has_A_Priority_Of_Its_Group()
     {
-        var shapes = Enum.GetValues<S57Shape>();
-        var priorities = shapes.Select(S57Symbols.PriorityOf).ToArray();
-
-        // Never lower for a later shape: the enum is declared in the groups.
-        await Assert.That(priorities).IsEquivalentTo(priorities.Order().ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(S57Symbols.PriorityOf(shapes[^1])).IsEqualTo(S57Symbols.Priorities - 1);
-        await Assert.That(S57Symbols.PriorityOf(S57Shape.WreckDeep)).IsEqualTo(5);
-        await Assert.That(S57Symbols.PriorityOf(S57Shape.ObstructionDry)).IsEqualTo(6);
-        await Assert.That(S57Symbols.PriorityOf(S57Shape.FlareOther)).IsEqualTo(4);
+        // The islet lowest, then the hazards, the dangerous last, then the aids.
+        (S57Shape From, S57Shape To, int Priority)[] groups =
+        [
+            (S57Shape.Islet, S57Shape.Islet, 0),
+            (S57Shape.WreckDeep, S57Shape.ObstructionDeep, 1),
+            (S57Shape.WreckShowing, S57Shape.ObstructionDry, 2),
+            (S57Shape.WreckDanger, S57Shape.ObstructionDanger, 3),
+            (S57Shape.Stake, S57Shape.Tower, 4),
+            (S57Shape.BuoyCan, S57Shape.Buoy, 5),
+            (S57Shape.TopTriangleUp, S57Shape.TopBoard, 6),
+            (S57Shape.FlareWhite, S57Shape.FlareOther, 7),
+        ];
+        foreach (var (from, to, priority) in groups)
+            for (var shape = from; shape <= to; shape++)
+                await Assert.That(S57Symbols.PriorityOf(shape)).IsEqualTo(priority);
+        await Assert.That(groups.Sum(g => g.To - g.From + 1)).IsEqualTo(Enum.GetValues<S57Shape>().Length);
     }
 }

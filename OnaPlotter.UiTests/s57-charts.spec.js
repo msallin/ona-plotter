@@ -31,7 +31,7 @@ const LIGHT = {
 };
 // S57MarkLooks, light: the colours of the marks. A dangerous hazard is filled as
 // S57Style.LightPalette's Hazard.
-const MARK = { red: [0xD6, 0x2F, 0x2F], green: [0x12, 0x91, 0x4A], hazard: [0x6A, 0xAB, 0xDD] };
+const MARK = { red: [0xD6, 0x2F, 0x2F], green: [0x12, 0x91, 0x4A], hazard: [0x3F, 0x8A, 0xCB] };
 const FIRST_ZOOM = 9;
 const ZOOM = 13;
 const CENTRE = { latitude: 36.9, longitude: -76.3 };
@@ -136,7 +136,7 @@ test.describe('An S-57 chart', () => {
 
         // Above each position, the flare to the lower right of its beacon, and
         // the wreck between the ribs of its hull.
-        const inside = [beside(red, 0, -7), beside(green, 0, -7), beside(beacon, 0, -7), beside(beacon, 12, 4), beside(hull, 5, -3)];
+        const inside = [beside(red, 0, -7), beside(green, 0, -7), beside(beacon, 0, -7), beside(beacon, 12, 4), beside(hull, 4.5, -2.5)];
         const colors = [MARK.red, MARK.green, MARK.red, MARK.red, MARK.hazard];
         await expectColors(page, colors, inside, 6);
         await centreOn(page, beside(red, 30, 20), ZOOM);
@@ -158,7 +158,7 @@ test.describe('An S-57 chart', () => {
         await centreOn(page, pointIn(ZOOM, tile.x, tile.y, 0.14, 0.25), ZOOM + 1);
         // At this zoom a share of the tile is twice as many pixels.
         const at = (x, dx, dy) => pointIn(ZOOM, tile.x, tile.y, x + dx / 512, 0.25 + dy / 512);
-        await expectColors(page, [MARK.hazard, LIGHT.deep], [at(0.1, 5, -3), at(0.18, 0, -7)], 6);
+        await expectColors(page, [MARK.hazard, LIGHT.deep], [at(0.1, 4.5, -2.5), at(0.18, 0, -7)], 6);
     });
 
     test('tells a red buoy from a green one at night', async ({ page }) => {

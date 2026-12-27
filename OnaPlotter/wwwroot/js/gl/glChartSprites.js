@@ -148,12 +148,18 @@ const FOOT = 'M-4,0 L4,0';
 const POSITION_RING = circle(0, 0, 1.6);
 // A wreck's hull line with its ribs.
 const HULL = 'M-6.5,0 L6.5,0 M-3.5,-2 L-3.5,2 M0,-3.5 L0,3.5 M3.5,-2 L3.5,2';
-const WRECK_OVAL = 'M10,0 A10,6.5 0 0 1 -10,0 A10,6.5 0 0 1 10,0 Z';
+// The smaller hull inside a dangerous wreck's oval.
+const HULL_INSIDE = 'M-5,0 L5,0 M-3,-1.5 L-3,1.5 M0,-3 L0,3 M3,-1.5 L3,1.5';
+const WRECK_OVAL = 'M7.5,0 A7.5,5 0 0 1 -7.5,0 A7.5,5 0 0 1 7.5,0 Z';
+// The radius of a hazard's disc.
+const DISC = 5;
 const SHOWING_HULL = polygon([-9, 0], [-7, -5], [7, -3], [6, 0]);
 const PLUS = 'M-4.5,0 L4.5,0 M0,-4.5 L0,4.5';
-const AWASH_DOTS = [[-3, -3], [3, -3], [-3, 3], [3, 3]].map(([x, y]) => circle(x, y, 0.9)).join(' ');
-// Three strokes through the middle, 4.5 each way, at 0, 60 and 120 degrees.
-const ASTERISK = 'M-4.5,0 L4.5,0 M-2.25,-3.9 L2.25,3.9 M2.25,-3.9 L-2.25,3.9';
+// The plus and the strokes inside a disc.
+const PLUS_INSIDE = 'M-3.5,0 L3.5,0 M0,-3.5 L0,3.5';
+const AWASH_DOTS = [[-2.4, -2.4], [2.4, -2.4], [-2.4, 2.4], [2.4, 2.4]].map(([x, y]) => circle(x, y, 0.8)).join(' ');
+// Three strokes through the middle, 3.5 each way, at 0, 60 and 120 degrees.
+const ASTERISK = 'M-3.5,0 L3.5,0 M-1.75,-3 L1.75,3 M1.75,-3 L-1.75,3';
 const DRY_ROCK = polygon([-5, 3], [-3, -4], [1, -5], [5, -1], [4, 4]);
 const DRY_OBSTRUCTION = rect(-4, -4, 4, 4);
 const ISLET = circle(0, 0, 3.5);
@@ -262,12 +268,11 @@ function drawFlare(ctx, angle, c1, c2, edge) {
 
 // A wreck, rock or obstruction; `fill` is null for a deep one.
 function drawHazard(ctx, shape, fill, edge) {
-    const dotted = (d) => paint(ctx, d, fill, edge, 1.5, DOTS);
-    const dot = (r) => paint(ctx, circle(0, 0, r), edge, null);
+    const dotted = (d) => paint(ctx, d, fill, edge, EDGE, DOTS);
     switch (shape) {
         case SHAPE_CHART_WRECK_DANGER:
             dotted(WRECK_OVAL);
-            paint(ctx, HULL, null, edge, 1.5);
+            paint(ctx, HULL_INSIDE, null, edge, 1.25);
             return;
         case SHAPE_CHART_WRECK_DEEP:
             paint(ctx, HULL, null, edge, 1.5);
@@ -280,13 +285,13 @@ function drawHazard(ctx, shape, fill, edge) {
             return;
         case SHAPE_CHART_ROCK_DANGER:
         case SHAPE_CHART_ROCK_AWASH:
-            dotted(circle(0, 0, 7));
-            paint(ctx, PLUS, null, edge, 1.75);
+            dotted(circle(0, 0, DISC));
+            paint(ctx, PLUS_INSIDE, null, edge, 1.5);
             if (shape === SHAPE_CHART_ROCK_AWASH) paint(ctx, AWASH_DOTS, edge, null);
             return;
         case SHAPE_CHART_ROCK_COVERS:
-            dotted(circle(0, 0, 7));
-            paint(ctx, ASTERISK, null, edge, 1.5);
+            dotted(circle(0, 0, DISC));
+            paint(ctx, ASTERISK, null, edge, 1.25);
             return;
         case SHAPE_CHART_ROCK_DEEP:
             paint(ctx, PLUS, null, edge, 1.75);
@@ -294,14 +299,14 @@ function drawHazard(ctx, shape, fill, edge) {
         case SHAPE_CHART_ROCK_DRY:
             paint(ctx, DRY_ROCK, fill, edge, 1.5, SOLID);
             return;
+        // A plain disc; the deep one is open, with a dot.
         case SHAPE_CHART_OBSTRUCTION_DANGER:
         case SHAPE_CHART_OBSTRUCTION_COVERS:
-            dotted(circle(0, 0, 7));
-            dot(1.75);
+            dotted(circle(0, 0, DISC));
             return;
         case SHAPE_CHART_OBSTRUCTION_DEEP:
-            paint(ctx, circle(0, 0, 5), null, edge, 1.5, DOTS);
-            dot(1.25);
+            dotted(circle(0, 0, DISC));
+            paint(ctx, circle(0, 0, 1.25), edge, null);
             return;
         default:
             paint(ctx, DRY_OBSTRUCTION, fill, edge, 1.5, SOLID);

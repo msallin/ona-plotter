@@ -47,22 +47,23 @@ internal static class S57Symbols
     /// this is one for all.</summary>
     internal const float DeepFromM = 20;
 
-    /// <summary>The priorities there are, 0 to 7: islet, beacon, buoy,
-    /// topmark, flare, deep hazard, a hazard that covers, is awash, shows or is
-    /// dry, dangerous hazard.</summary>
+    /// <summary>The priorities there are, 0 to 7: islet, deep hazard, a hazard
+    /// that covers, is awash, shows or is dry, dangerous hazard, beacon, buoy,
+    /// topmark, flare. The aids lie over the hazards: a hazard's disc would hide
+    /// the small symbol of an aid, while it shows round one.</summary>
     internal const int Priorities = 8;
 
     // By S57Shape.
     private static readonly byte[] PriorityByShape =
     [
         0,
-        1, 1,
-        2, 2, 2, 2, 2, 2, 2, 2,
-        3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-        4, 4, 4, 4,
-        5, 5, 5,
-        6, 6, 6, 6, 6, 6,
-        7, 7, 7,
+        4, 4,
+        5, 5, 5, 5, 5, 5, 5, 5,
+        6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+        7, 7, 7, 7,
+        1, 1, 1,
+        2, 2, 2, 2, 2, 2,
+        3, 3, 3,
     ];
 
     /// <summary>Which marks lie over which: the higher on top.</summary>
