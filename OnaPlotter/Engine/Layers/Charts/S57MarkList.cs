@@ -5,8 +5,9 @@ using OnaPlotter.Engine.Vector;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>One mark to draw, at its world point (unwrapped: in the world copy
-/// of its tile).</summary>
-internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol, float DepthM);
+/// of its tile), and where it is from: mark <see cref="Mark"/> of tile
+/// <see cref="Tile"/> (<see cref="S57MarkList.TileOf"/>).</summary>
+internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol, float DepthM, int Tile, int Mark);
 
 /// <summary>
 /// Chooses the marks of the electronic charts that are drawn, from the tiles in
@@ -46,6 +47,8 @@ internal sealed class S57MarkList
     private const int DeepHazards = 1, FirstAid = 4;
 
     private readonly List<TileLayer> _layers = [];
+    // The tiles the chosen marks are from.
+    private readonly List<TileKey> _tiles = [];
     private readonly TileCovers _covers = new();
     private readonly PlaceGrid _grid = new();
     // The marks in the order found.
@@ -60,10 +63,15 @@ internal sealed class S57MarkList
     /// <summary>The marks to draw, the lowest first.</summary>
     public ReadOnlySpan<ChosenMark> Marks => _marks.AsSpan(0, _count);
 
+    /// <summary>The tile <see cref="ChosenMark.Tile"/> is, until the next
+    /// <see cref="Choose"/>.</summary>
+    public TileKey TileOf(int tile) => _tiles[tile];
+
     public void Choose(TileLayers layers, VectorTiles tiles)
     {
         int most = Collect(layers, tiles, out int coarsest);
         _count = 0;
+        _tiles.Clear();
         if (most == 0) return;
         Prepare(most, coarsest);
         foreach (var layer in _layers) ChooseOf(layers, tiles, layer);
@@ -116,18 +124,22 @@ internal sealed class S57MarkList
         for (int i = draw.Length - 1; i >= 0; i--)
         {
             var tile = draw[i];
-            var marks = tiles.MarksOf(new TileKey(source, tile.Id));
+            var key = new TileKey(source, tile.Id);
+            var marks = tiles.MarksOf(key);
             if (marks.IsEmpty) continue;
             _covers.Tile(tile);
+            _tiles.Add(key);
             var origin = tile.Origin;
             double size = tile.Size;
-            foreach (ref readonly var mark in marks)
+            for (int m = 0; m < marks.Length; m++)
             {
+                ref readonly var mark = ref marks[m];
                 var at = new WorldPoint(origin.X + mark.X * size, origin.Y + mark.Y * size);
                 // A hazard or an islet is shown whatever else covers its place.
                 bool isAid = !mark.Symbol.IsHazard && mark.Symbol.Shape != S57Shape.Islet;
                 if (isAid && _covers.Hides(layers, tiles, at)) continue;
-                Add(new ChosenMark(at, mark.Symbol, mark.DepthM), BitConverter.SingleToInt32Bits(mark.DepthM), tile.Id.Z);
+                Add(new ChosenMark(at, mark.Symbol, mark.DepthM, _tiles.Count - 1, m),
+                    BitConverter.SingleToInt32Bits(mark.DepthM), tile.Id.Z);
             }
         }
     }

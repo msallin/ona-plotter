@@ -3,6 +3,7 @@ using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Layers.Forecast;
+using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
@@ -73,6 +74,61 @@ public class S57MarksTests
     // Each quad's sprite and place; not where the atlas keeps it.
     private static List<(double Shape, ScreenPoint At)> Drawn(S57Rig rig) =>
         [.. rig.QuadPoints(rig.Marks.Batch).Select((at, i) => (rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, i))[0], at))];
+
+    // --- Hit --------------------------------------------------------------------------------------
+
+    // The mark a mouse hits so many px from a place, or null.
+    private static S57Shape? HitAt(S57Rig rig, WorldPoint place, double dx, double dy, PointerKind kind = PointerKind.Mouse)
+    {
+        var at = rig.Camera.WorldToScreen(place);
+        var hit = rig.Host.HitTest(new ScreenPoint(at.X + dx, at.Y + dy), kind);
+        return rig.Marks.TryResolveHit(hit, out int mark) ? rig.Marks.Chosen[mark].Symbol.Shape : null;
+    }
+
+    [Test]
+    public async Task A_Mark_Is_Hit_Where_It_Is_Drawn_Not_Where_Its_Sprites_Box_Is()
+    {
+        var rig = Rig([Topmark(Center)]);
+
+        await Assert.That(HitAt(rig, Center, 0, -20)).IsEqualTo(S57Shape.TopTriangleUp);
+        // Within the sprite's box of 58 px, below and beside the drawing.
+        await Assert.That(HitAt(rig, Center, 0, 10)).IsNull();
+        await Assert.That(HitAt(rig, Center, 15, -15)).IsNull();
+        // A finger has the usual room round it.
+        await Assert.That(HitAt(rig, Center, 15, -15, PointerKind.Touch)).IsEqualTo(S57Shape.TopTriangleUp);
+    }
+
+    [Test]
+    public async Task A_Hazard_With_Its_Depth_Is_Hit_On_Its_Ring()
+    {
+        var rig = Rig([Hazard(Center, 3)]);
+
+        await Assert.That(rig.Marks.HasFigure(0)).IsTrue();
+        await Assert.That(HitAt(rig, Center, 14, 0)).IsEqualTo(S57Shape.WreckDanger);
+        await Assert.That(HitAt(rig, Center, 18, 0)).IsNull();
+    }
+
+    [Test]
+    public async Task The_Nearest_Mark_Is_Hit_And_An_Islet_Never()
+    {
+        var beside = At(20.0 / 256, 0);
+        var rig = Rig([RedCan(Center), GreenCone(beside), Islet(At(0, 0.25))]);
+
+        await Assert.That(HitAt(rig, Center, 2, -5, PointerKind.Touch)).IsEqualTo(S57Shape.BuoyCan);
+        await Assert.That(HitAt(rig, beside, -2, -5, PointerKind.Touch)).IsEqualTo(S57Shape.BuoyCone);
+        await Assert.That(HitAt(rig, At(0, 0.25), 0, 0)).IsNull();
+    }
+
+    [Test]
+    public async Task Without_Its_Chart_No_Mark_Is_Hit()
+    {
+        var rig = Rig([RedCan(Center)]);
+
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Settle();
+
+        await Assert.That(HitAt(rig, Center, 0, -5)).IsNull();
+    }
 
     // --- Which ------------------------------------------------------------------------------------
 
