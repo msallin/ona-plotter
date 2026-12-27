@@ -304,9 +304,10 @@ named below hold the thresholds.
 - Draw order is (slot, `Order`, coverage group, handle). The slots, bottom to
   top, are `SceneSlot`'s; the renderer draws them in numeric order.
 - **The marks of electronic charts** (`SceneSlot.ChartMarks`) lie over every
-  tile slot and under the names of the map. A quad in a tile slot draws with
-  single coverage, so one symbol would cut a hole in another, and no slot chain
-  touches them (§5.5).
+  tile slot, the names of the map and the forecast (§10.7a), whose arrows
+  would hide a hazard, and under the radar and everything the helm steers by.
+  A quad in a tile slot draws with single coverage, so one symbol would cut a
+  hole in another, and no slot chain touches them (§5.5).
 - **Tiles** of every chart in a slot take their `Order` from one scale,
   `ChartOrder.Of`.
 - **Coverage groups** (`SceneBatch.CoverageGroup`): a group's pixels are
@@ -1257,7 +1258,7 @@ the same for the data and the link, once per waking.
   positions, which hour and when to ask the server are the page's
   controllers'.
 - **Slot.** `SceneSlot.Forecast`, over the charts and their names and under
-  the radar, the routes and the targets. The current is under the wind
+  the marks of electronic charts, the radar, the routes and the targets. The current is under the wind
   (`FlowLayer.CurrentOrder`, `WindOrder`).
 - **Barbs** stand on the position and point where the wind comes from, true
   north up whatever the chart's turn. Knots in every unit system. A sprite
