@@ -161,7 +161,10 @@ an official chart system.
   hazard without a figure keeps its symbol and says nothing about the depth: it,
   or a sounding under it, may be shallower than the figures around. Zoom in.
   Where a figure and a shade differ, **trust the shallower**. The line at the
-  foot of the chart names the unit and the datum.
+  foot of the chart names the unit and the datum. A figure on a hazard looks the
+  same where the chart calls the depth doubtful, unreliable, only reported, or
+  says the least depth is not known: the hazard may be shallower. Tap the mark
+  to see it.
 - **Where charts of several scales overlap**, the shallowest is shown. At a
   zoom of 14 or less a dredged channel can so disappear under a rougher
   chart's shoal. Zoom in to see it.
