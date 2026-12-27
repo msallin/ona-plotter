@@ -123,6 +123,7 @@ test.describe('An S-57 chart', () => {
         await expect(row.locator('.chart-format-badge')).toHaveText('S-57');
         await expect(row).toContainText('Sectors of lights, landmarks and restricted areas are not drawn');
         await row.locator('input').check();
+        await expect(page.locator('.chart-depth-legend li')).toContainText(['dries', 'from 0.0 m, or depth unknown', 'from 1.8 m']);
         await toggleLayers(page);
         await centreOn(page, middle, ZOOM);
         await expectColors(page, byDay);
@@ -191,6 +192,9 @@ test.describe('An S-57 chart', () => {
             const [water, ring] = [await pixels(low), await pixels(hull)];
             return [inkOn(water, LIGHT.deep) > 15, inkOn(ring, MARK.hazard) > 15, JSON.stringify([water, ring]) !== inMeters];
         }, { timeout: 30_000, message: 'other figures' }).toEqual([true, true, true]);
+
+        await openLayersAt(page, 'Charts', 'NOAA ENC');
+        await expect(page.locator('.chart-depth-legend')).toContainText('from 5.9 ft');
     });
 
     const lit = [{ ...redCan([0.5, 0.5]), tags: { BOYSHP: 2, COLOUR: '3', OBJNAM: 'R2' } },

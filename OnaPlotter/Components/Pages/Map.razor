@@ -191,7 +191,7 @@
     @if (legendOpen)
     {
         <HoldsChart />
-        <LegendOverlay OnDismiss="() => legendOpen = false" />
+        <LegendOverlay OnDismiss="() => legendOpen = false" DepthShades="DepthShades" />
     }
 
     @if (forecastHere is { } here)
@@ -589,6 +589,7 @@
            its own stopPropagation, so taps inside keep the panel open. *@
         <div class="panel-backdrop" @onclick="() => chartPanelOpen = false"></div>
         <LayersPanel AvailableCharts="availableCharts"
+                     DepthShades="DepthShades"
                      AvailableRoutes="_routes.Items"
                      Offline="@(!SignalkClient.IsConnected)"
                      FilteredCharts="_layerLists.Charts"
@@ -836,6 +837,9 @@
     // CloseOtherFlyouts() below.
     private bool moreMenuOpen;
     private bool legendOpen;
+
+    // The legend's depth shades: of the charts as they are at this render.
+    private IReadOnlyList<DepthShade> DepthShades => _map?.Layers.Charts.DepthShades ?? [];
 
     /// <summary>Whether the COLREGS quick-reference modal is open. Toggled
     /// from the AIS popup's "?" link via the <see cref="OnShowColregsHelp"/>.

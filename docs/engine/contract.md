@@ -1035,6 +1035,12 @@ the same for the data and the link, once per waking.
   off, and `ChartLimits` says "Marks missing". It says so too where the atlas has
   no room for a hazard's sprite or a digit; what it can draw stays then. No
   figure is drawn with a digit missing, which would be another depth.
+- **The legend's shades** (`IChartLayers.DepthShades`): the style's depth
+  colours in the theme's palette after the chain of the base charts
+  (`SlotColorFilters.OnBaseChart`: filter, wash and night), so a swatch is as the
+  chart is. Empty while no electronic chart is on. `DepthShadeLegend` shows them
+  under the first such chart in Layers and in the map legend, in the helm's unit
+  (`Unit.DepthText`); they say nothing of a draught or of safety.
 - **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
   `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.
 - **Filter and night** are slot chains (§5.5, `SlotColorFilters`). The

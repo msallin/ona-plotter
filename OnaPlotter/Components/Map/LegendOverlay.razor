@@ -1,3 +1,5 @@
+@using OnaPlotter.Engine.Facades
+
 @* Modal card listing every symbol the map can display. Opens via the
    Legend button in the bottom control bar. Same dismissal contract as
    MapShortcutsOverlay: backdrop click and the [Close] button both
@@ -11,6 +13,43 @@
 <div class="shortcuts-overlay" @onclick="OnDismiss">
     <div class="shortcuts-card legend-card" @onclick:stopPropagation>
         <h5>Map Legend</h5>
+        @if (DepthShades.Count > 0)
+        {
+            <ul class="legend-list legend-s57">
+                <li>
+                    <span class="legend-swatch"></span>
+                    <span class="legend-name">Chart depths</span>
+                    <span class="legend-desc">
+                        The shades of an S-57 chart, in your depth unit at chart datum.
+                        <DepthShadeLegend Shades="DepthShades" />
+                    </span>
+                </li>
+                <li>
+                    <span class="legend-swatch legend-sounding" aria-hidden="true">@Sample</span>
+                    <span class="legend-name">Sounding</span>
+                    <span class="legend-desc">@SoundingText Cut off, never deeper. Underlined: dries by that much.</span>
+                </li>
+                <li>
+                    <svg class="legend-swatch legend-hazard-ring" viewBox="-13 -13 26 26" aria-hidden="true">
+                        <ellipse rx="10" ry="7" />
+                        <path d="M-13,0 h2.5 M13,0 h-2.5" />
+                    </svg>
+                    <span class="legend-name">Depth over a hazard</span>
+                    <span class="legend-desc">
+                        A depth in a dotted ring: over a wreck (strokes left and right), a rock
+                        (above and below) or an obstruction (none), or a shallower sounding under
+                        that symbol.
+                    </span>
+                </li>
+                <li>
+                    <svg class="legend-swatch legend-flare" viewBox="-12 -12 24 24" aria-hidden="true">
+                        <path d="M-7,-7 L5,0 A5,5 0 0 1 0,5 Z" />
+                    </svg>
+                    <span class="legend-name">Light</span>
+                    <span class="legend-desc">A flare in the colour of the light, alone or beside its buoy or beacon.</span>
+                </li>
+            </ul>
+        }
         <ul class="legend-list">
             <li>
                 <span class="legend-swatch legend-own"></span>
@@ -179,6 +218,40 @@
 
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    /// <summary>The depth shades of the electronic charts that are on; without
+    /// one the legend says nothing of them.</summary>
+    [Parameter] public IReadOnlyList<DepthShade> DepthShades { get; set; } = [];
+
+    // A sounding of 1.8 m as the chart writes it: "5" with a small "9", or "0.9" for fathoms.
+    private const double SampleM = 1.8;
+
+    private RenderFragment Sample => builder =>
+    {
+        var figure = Units.Depth.DepthFigure(SampleM);
+        builder.AddContent(0, figure.Whole);
+        if (figure.Tenth < 0) return;
+        if (!Units.Depth.LowersTenths)
+        {
+            builder.AddContent(1, $".{figure.Tenth}");
+            return;
+        }
+        builder.OpenElement(2, "sub");
+        builder.AddContent(3, figure.Tenth);
+        builder.CloseElement();
+    };
+
+    private string SoundingText
+    {
+        get
+        {
+            var figure = Units.Depth.DepthFigure(SampleM);
+            string depth = $"{Units.Depth.DepthText(SampleM)} {Units.Depth.Symbol}";
+            return Units.Depth.LowersTenths && figure.Tenth >= 0
+                ? $"A {figure.Whole} with a small lowered {figure.Tenth} is {depth}."
+                : $"{Units.Depth.DepthText(SampleM)} is {depth}.";
+        }
+    }
 
     // The limits are set in nautical miles: "0.25 nm".
     private string Miles(double nm) => $"{Units.Distance.Brief(Unit.NauticalMiles.ToSi(nm))} {Units.Distance.Symbol}";

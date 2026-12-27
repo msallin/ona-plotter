@@ -7256,6 +7256,45 @@ button.hud-card-progress {
     align-self: center;
 }
 
+/* The depth shades of an S-57 chart, in Layers and in the legend. Their
+   colours come from the chart itself. */
+.depth-legend {
+    list-style: none;
+    padding: 0;
+    margin: 4px 0;
+    font-size: 0.7rem;
+}
+.legend-list .depth-legend li,
+.depth-legend li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 1px 0;
+}
+.depth-swatch {
+    width: 22px;
+    height: 12px;
+    flex-shrink: 0;
+    border: 1px solid var(--sk-text-muted);
+}
+.chart-depth-legend { padding: 0 2px 4px 26px; }
+.legend-sounding {
+    color: var(--sk-text);
+    font-weight: 600;
+    font-size: 0.75rem;
+    line-height: 22px;
+    text-align: center;
+}
+.legend-sounding sub { font-size: 0.75em; bottom: -0.2em; }
+.legend-hazard-ring,
+.legend-flare {
+    fill: none;
+    stroke: var(--sk-text);
+    stroke-width: 1.5;
+}
+.legend-hazard-ring ellipse { stroke-dasharray: 2 2; }
+.legend-flare path { fill: var(--sk-text); }
+
 /* Depth-alarm non-colour affordance. The hud-value already goes red
    below 3 m (Format.DepthClass) and the glyph shows below 8 m
    (Format.IsShallow), both for as long as the boat is there, so neither

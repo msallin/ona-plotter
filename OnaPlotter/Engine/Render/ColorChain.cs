@@ -111,6 +111,24 @@ public sealed class ColorChain
         return Append();
     }
 
+    /// <summary>The colour <paramref name="color"/> has after the chain, as the
+    /// renderer computes it: stage by stage, clamped after each. Alpha is kept.</summary>
+    public Rgba Apply(Rgba color)
+    {
+        double r = color.R / 255.0, g = color.G / 255.0, b = color.B / 255.0, a = color.A / 255.0;
+        for (int stage = 0; stage < Stages; stage++)
+        {
+            var m = _stages.AsSpan(stage * N, N);
+            double nr = Channel(m, r, g, b, a), ng = Channel(m[5..], r, g, b, a), nb = Channel(m[10..], r, g, b, a);
+            (r, g, b) = (nr, ng, nb);
+        }
+        return new Rgba(Byte(r), Byte(g), Byte(b), color.A);
+
+        static double Channel(ReadOnlySpan<double> row, double r, double g, double b, double a) =>
+            Math.Clamp(row[0] * r + row[1] * g + row[2] * b + row[3] * a + row[4], 0, 1);
+        static byte Byte(double v) => (byte)Math.Round(v * 255);
+    }
+
     /// <summary>Writes the chain, <see cref="Length"/> floats, to
     /// <paramref name="destination"/> and returns that count; the empty
     /// chain is <see cref="ColorMatrixLayout.Identity"/>.</summary>

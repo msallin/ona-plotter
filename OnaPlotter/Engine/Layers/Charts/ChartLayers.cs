@@ -63,6 +63,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// attribution line while the chart is (<see cref="MapAttribution"/>), and
 /// while an electronic chart is, what its depths are in
 /// (<see cref="DepthCredit"/>).</item>
+/// <item><b>The legend's shades</b> (<see cref="DepthShades"/>) are made when
+/// read, and again only when the theme or the filter changed.</item>
 /// </list>
 /// <para><b>Resets.</b> The layers are the engine's state: a lost and
 /// restored context re-requests every chart's tiles and re-uploads every
@@ -88,6 +90,10 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private double[] _opacities = new double[8];
     private int _removals;
     private double _ranAtMs;
+    // The legend's shades, and the theme and filter they were made for; null when stale.
+    private DepthShade[]? _shades;
+    private long _shadesTheme;
+    private ChartFilter _shadesFilter;
     private bool _swapsPending;
     private bool _disposed;
 
@@ -206,6 +212,36 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     public void SetChartFilter(ChartFilter filter)
     {
         if (!_disposed) _filters.SetFilter(filter);
+    }
+
+    public IReadOnlyList<DepthShade> DepthShades
+    {
+        get
+        {
+            if (_disposed || !HasDepths()) return [];
+            var theme = _host.Theme;
+            if (_shades is null || _shadesTheme != theme.Version || _shadesFilter != _filters.Filter)
+            {
+                bool night = theme.IsNight;
+                var palette = night ? S57Style.NightPalette : theme.IsLight ? S57Style.LightPalette : S57Style.DarkPalette;
+                DepthShade Shade(DepthShadeKind kind, S57Color color, double? fromM = null)
+                {
+                    var seen = _filters.OnBaseChart(palette[(byte)color], night);
+                    return new(kind, fromM, $"#{seen.R:x2}{seen.G:x2}{seen.B:x2}");
+                }
+                _shades =
+                [
+                    Shade(DepthShadeKind.Dries, S57Color.Drying),
+                    Shade(DepthShadeKind.Depth, S57Color.VeryShallow, 0),
+                    Shade(DepthShadeKind.Depth, S57Color.Shallow, S57Style.ShallowFromM),
+                    Shade(DepthShadeKind.Depth, S57Color.Medium, S57Style.MediumFromM),
+                    Shade(DepthShadeKind.Depth, S57Color.Deep, S57Style.DeepFromM),
+                    Shade(DepthShadeKind.Unsurveyed, S57Color.Unsurveyed),
+                ];
+                (_shadesTheme, _shadesFilter) = (theme.Version, _filters.Filter);
+            }
+            return _shades;
+        }
     }
 
     /// <summary>The <see cref="FramePhase.Layers"/> stage: night mode, the
@@ -354,11 +390,14 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         }
     }
 
-    private void CreditDepths()
+    private void CreditDepths() => _depthCredit.Set(HasDepths());
+
+    // Whether a chart with depths is held.
+    private bool HasDepths()
     {
-        bool on = false;
-        foreach (var chart in _charts) on |= chart.Descriptor.Style?.HasMarks == true;
-        _depthCredit.Set(on);
+        foreach (var chart in _charts)
+            if (chart.Descriptor.Style?.HasMarks == true) return true;
+        return false;
     }
 
     // ChartStack over the held charts, in add order, but for one another

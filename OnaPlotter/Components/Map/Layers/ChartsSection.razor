@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine.Facades
 @using OnaPlotter.Models
 
 @* Chart overlays (tile layers). Single inline list: each chart row
@@ -48,6 +49,8 @@
        disabled together; only enabled charts can be reordered, so
        limit the checks to enabled neighbours. *@
     var enabledInOrder = Charts.Where(c => Enabled.Contains(c.Identifier)).ToList();
+    @* The legend of the depths, once: under the first electronic chart that is on. *@
+    var legendUnder = DepthShades.Count > 0 ? enabledInOrder.FirstOrDefault(c => c.IsS57) : null;
     @foreach (var chart in Charts)
     {
         @* A chart Ona cannot draw (vector without a style of Ona's,
@@ -126,6 +129,13 @@
                         @onclick="() => OnReorder.InvokeAsync((chart, 1))">&#9660;</button>
             </span>
         </label>
+        @* Outside the row's label: a tap on it must not tick the chart. *@
+        @if (ReferenceEquals(chart, legendUnder))
+        {
+            <div @key='("shades", chart.Identifier)' class="chart-depth-legend">
+                <DepthShadeLegend Shades="DepthShades" />
+            </div>
+        }
     }
 
     @* Saved choices that can't be drawn now (server down, chart gone,
@@ -219,6 +229,10 @@
     /// <summary>Charts currently rendered on the map. Drives the
     /// "rendering" dot and the inline reorder arrows.</summary>
     [Parameter, EditorRequired] public HashSet<string> Enabled { get; set; } = [];
+
+    /// <summary>The depth shades of the electronic charts that are on
+    /// (<see cref="IChartLayers.DepthShades"/>); empty without one.</summary>
+    [Parameter] public IReadOnlyList<DepthShade> DepthShades { get; set; } = [];
 
     /// <summary>Charts the user has picked for the on-map quick-switch
     /// bar. The checkbox in this panel edits membership of this set;
