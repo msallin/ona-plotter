@@ -47,6 +47,9 @@ public sealed class VectorTileDecoder
     /// <summary>The marks of that tile, as long.</summary>
     public ReadOnlySpan<S57Mark> Marks => _marks is null ? [] : _marks.Marks;
 
+    /// <summary>The soundings of that tile, as long.</summary>
+    internal ReadOnlySpan<S57Sounding> Soundings => _marks is null ? [] : _marks.Soundings;
+
     /// <summary>Some of that tile's marks could not be read.</summary>
     public bool LacksMarks => _marks?.LacksMarks == true;
 

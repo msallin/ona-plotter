@@ -12,8 +12,8 @@ namespace OnaPlotter.Engine.Render;
 /// when that did not change. Out of the draw list its batches are hidden, not
 /// gone, so a pan back uploads nothing. New colours and a new place in the stack
 /// are written when it is next drawn.
-/// It keeps the tile's names, which <c>MapNames</c> draws, its marks, which
-/// <c>S57Marks</c> draws, and its gaps, which <c>ChartLimits</c> and
+/// It keeps the tile's names, which <c>MapNames</c> draws, its marks and
+/// soundings, which <c>S57Marks</c> draws, and its gaps, which <c>ChartLimits</c> and
 /// <c>S57Marks</c> go by.
 /// </summary>
 internal sealed class VectorTileBatches
@@ -48,6 +48,9 @@ internal sealed class VectorTileBatches
 
     /// <summary>The marks of an electronic chart's tile.</summary>
     public S57Mark[] Marks { get; set; } = [];
+
+    /// <summary>The soundings of an electronic chart's tile.</summary>
+    public S57Sounding[] Soundings { get; set; } = [];
 
     /// <summary>Some of the tile's areas are not drawn
     /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>

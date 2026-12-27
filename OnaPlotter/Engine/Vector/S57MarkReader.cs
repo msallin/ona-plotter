@@ -4,10 +4,11 @@ using System.Runtime.InteropServices;
 namespace OnaPlotter.Engine.Vector;
 
 /// <summary>
-/// Reads the marks of one indexed tile of an electronic chart, in steps like
-/// <see cref="NameReader"/>: the buoys, beacons, daymarks, topmarks and lights,
-/// and the wrecks, rocks, obstructions and islets, each with its symbol
-/// (<see cref="S57Symbols"/>).
+/// Reads the marks and soundings of one indexed tile of an electronic chart, in
+/// steps like <see cref="NameReader"/>: the buoys, beacons, daymarks, topmarks
+/// and lights, and the wrecks, rocks, obstructions and islets, each with its
+/// symbol (<see cref="S57Symbols"/>); and the soundings (SOUNDG), each a point
+/// with its depth.
 ///
 /// <para><b>One tile per mark.</b> A point belongs to the tile whose square it
 /// is in; the neighbours have it in their margins and leave it to that
@@ -19,8 +20,14 @@ namespace OnaPlotter.Engine.Vector;
 /// well as an area: its fill alone would be lost among the rest. Lines are the
 /// style's alone.</para>
 ///
+/// <para><b>Depths of wide areas.</b> A wreck's or obstruction's area that is
+/// wider than <see cref="TinyHazardPx"/> and has a depth also gets a mark for
+/// it (<see cref="S57Shape.AreaDepth"/>), inside the part of it that is in the
+/// tile. An area over several tiles has one in each.</para>
+///
 /// <para><b>What cannot be read.</b> A feature of one of these layers that does
-/// not decode, or marks past <see cref="MaxMarks"/>, leave the tile
+/// not decode, a sounding without a depth, or marks past <see cref="MaxMarks"/>
+/// or soundings past <see cref="MaxSoundings"/>, leave the tile
 /// <see cref="LacksMarks"/>: it is told as a part missing, as a hazard may be
 /// among them. Attribute values are read as numbers or as text.</para>
 ///
@@ -31,6 +38,10 @@ public sealed class S57MarkReader
     /// <summary>The most marks of one tile; real ones have some
     /// hundreds.</summary>
     internal const int MaxMarks = 20_000;
+
+    /// <summary>The most soundings of one tile; real ones have some
+    /// hundreds.</summary>
+    internal const int MaxSoundings = 20_000;
 
     /// <summary>In a layer's key table; more are not the layers of a
     /// chart.</summary>
@@ -62,11 +73,15 @@ public sealed class S57MarkReader
         ("BCNLAT", S57Layer.Beacon), ("BCNCAR", S57Layer.Beacon), ("BCNISD", S57Layer.Beacon), ("BCNSAW", S57Layer.Beacon),
         ("BCNSPP", S57Layer.Beacon), ("DAYMAR", S57Layer.Top), ("TOPMAR", S57Layer.Top), ("LIGHTS", S57Layer.Light),
         ("WRECKS", S57Layer.Wreck), ("OBSTRN", S57Layer.Obstruction), ("UWTROC", S57Layer.Rock), ("LNDARE", S57Layer.Land),
+        ("SOUNDG", S57Layer.Sounding),
     ];
 
     private readonly int _tilePx;
     private readonly MvtFeatureBuffer _feature = new();
     private readonly List<S57Mark> _marks = [];
+    private readonly List<S57Sounding> _soundings = [];
+    // Where the row through an area's middle crosses its rings.
+    private readonly List<double> _crossings = [];
     private readonly int[] _values = new int[(int)Slot.Count];
 
     private int _layer;
@@ -85,7 +100,10 @@ public sealed class S57MarkReader
     /// with it, until the next <see cref="Start"/>.</summary>
     public ReadOnlySpan<S57Mark> Marks => CollectionsMarshal.AsSpan(_marks);
 
-    /// <summary>Some of the tile's marks could not be read.</summary>
+    /// <summary>Its soundings, as long.</summary>
+    internal ReadOnlySpan<S57Sounding> Soundings => CollectionsMarshal.AsSpan(_soundings);
+
+    /// <summary>Some of the tile's marks or soundings could not be read.</summary>
     public bool LacksMarks { get; private set; }
 
     /// <summary>Starts a tile, dropping one not finished.</summary>
@@ -94,6 +112,7 @@ public sealed class S57MarkReader
         _layer = _nextFeature = 0;
         _bound = LacksMarks = false;
         _marks.Clear();
+        _soundings.Clear();
     }
 
     /// <summary>Goes on with the tile until all is read (true) or
@@ -163,6 +182,9 @@ public sealed class S57MarkReader
                 Want(tile, index, "COLOUR", Slot.Colour);
                 Want(tile, index, "COLPAT", Slot.Pattern);
                 break;
+            case S57Layer.Sounding:
+                Want(tile, index, "DEPTH", Slot.Depth);
+                break;
             case S57Layer.Wreck or S57Layer.Obstruction or S57Layer.Rock:
                 Want(tile, index, "WATLEV", Slot.Water);
                 Want(tile, index, "VALSOU", Slot.Depth);
@@ -186,6 +208,11 @@ public sealed class S57MarkReader
             LacksMarks = true;
             return;
         }
+        if (_kind == S57Layer.Sounding)
+        {
+            ReadSoundings(tile, index);
+            return;
+        }
         double tiny = 0;
         if (_feature.Type == MvtGeometryType.Polygon)
         {
@@ -207,6 +234,34 @@ public sealed class S57MarkReader
         }
     }
 
+    private void ReadSoundings(ReadOnlySpan<byte> tile, MvtTileIndex index)
+    {
+        if (_feature.Type != MvtGeometryType.Point) return;
+        float depth = DepthOf(tile, index);
+        if (float.IsNaN(depth) || MvtGeometry.DecodePoints(tile, _feature) != DecodeFailure.None)
+        {
+            LacksMarks = true;
+            return;
+        }
+        var points = _feature.Points;
+        for (int i = 0; i < points.Length; i += 2)
+        {
+            double x = points[i], y = points[i + 1];
+            if (x < 0 || y < 0 || x >= _extent || y >= _extent) continue;
+            if (_soundings.Count >= MaxSoundings) LacksMarks = true;
+            else _soundings.Add(new S57Sounding((float)(x / _extent), (float)(y / _extent), depth));
+        }
+    }
+
+    // NaN for none and for what is no number.
+    private float DepthOf(ReadOnlySpan<byte> tile, MvtTileIndex index)
+    {
+        int at = _values[(int)Slot.Depth];
+        if (at < 0 || !NumberOf(tile, index, at, out double value)) return float.NaN;
+        float depth = (float)value;
+        return float.IsFinite(depth) ? depth : float.NaN;
+    }
+
     private void AddAreas(S57Symbol symbol, float depth, double tiny)
     {
         for (int part = 0; part < _feature.PartCount; part++)
@@ -221,8 +276,62 @@ public sealed class S57MarkReader
                 north = Math.Min(north, ring[i + 1]);
                 south = Math.Max(south, ring[i + 1]);
             }
-            if (Math.Max(east - west, south - north) * (double)_tilePx / _extent >= tiny) continue;
-            Add((west + east) / 2.0, (north + south) / 2.0, symbol, depth);
+            if (Math.Max(east - west, south - north) * (double)_tilePx / _extent < tiny)
+                Add((west + east) / 2.0, (north + south) / 2.0, symbol, depth);
+            else if (_kind != S57Layer.Land && !float.IsNaN(depth)) AddAreaDepth(part, west, north, east, south, depth);
+        }
+    }
+
+    // Where the depth of a wide area stands: the middle of what of its box lies
+    // in the tile, if that is in the area, else the middle of the longest stretch
+    // of the area on that row, or on one a quarter up or down. None where the
+    // tile has less of it than a hazard's least width and than half of it: the
+    // neighbour has more.
+    private void AddAreaDepth(int part, long west, long north, long east, long south, float depth)
+    {
+        double left = Math.Max(west, 0), top = Math.Max(north, 0), right = Math.Min(east, _extent), bottom = Math.Min(south, _extent);
+        double least = Math.Min(TinyHazardPx * _extent / _tilePx, Math.Max(east - west, south - north) / 2.0);
+        if (right <= left || bottom <= top || Math.Max(right - left, bottom - top) < least) return;
+        // The part's ring and its holes.
+        int end = part + 1;
+        while (_feature.WindingReliable && end < _feature.PartCount && !_feature.PartIsExterior[end]) end++;
+        double middle = (left + right) / 2;
+        foreach (double share in (ReadOnlySpan<double>)[0.5, 0.25, 0.75])
+        {
+            // Between two rows of whole units, so that the row meets no corner.
+            double row = Math.Floor(top + (bottom - top) * share) + 0.5;
+            _crossings.Clear();
+            for (int ring = part; ring < end; ring++) Cross(_feature.Part(ring), row);
+            _crossings.Sort();
+            double longest = 0, at = 0;
+            for (int i = 0; i + 1 < _crossings.Count; i += 2)
+            {
+                double from = Math.Max(_crossings[i], 0), to = Math.Min(_crossings[i + 1], _extent);
+                if (to <= from) continue;
+                if (from <= middle && middle < to)
+                {
+                    longest = to - from;
+                    at = middle;
+                    break;
+                }
+                if (to - from <= longest) continue;
+                longest = to - from;
+                at = (from + to) / 2;
+            }
+            if (longest <= 0) continue;
+            Add(at, row, S57Symbol.Of(S57Shape.AreaDepth), depth);
+            return;
+        }
+    }
+
+    private void Cross(ReadOnlySpan<int> ring, double row)
+    {
+        for (int i = 0; i < ring.Length; i += 2)
+        {
+            int next = (i + 2) % ring.Length;
+            double y0 = ring[i + 1], y1 = ring[next + 1];
+            if ((y0 > row) == (y1 > row)) continue;
+            _crossings.Add(ring[i] + (row - y0) * (ring[next] - ring[i]) / (y1 - y0));
         }
     }
 
@@ -236,9 +345,7 @@ public sealed class S57MarkReader
 
     private S57Symbol? SymbolOf(ReadOnlySpan<byte> tile, MvtTileIndex index, out float depth)
     {
-        depth = float.NaN;
-        if (_values[(int)Slot.Depth] is >= 0 and var at && NumberOf(tile, index, at, out double value) && double.IsFinite(value))
-            depth = (float)value;
+        depth = DepthOf(tile, index);
         // A list may be a number: one of one.
         Span<byte> colourNumber = stackalloc byte[32], patternNumber = stackalloc byte[32];
         var attributes = new S57Attributes

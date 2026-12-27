@@ -18,7 +18,7 @@ namespace OnaPlotter.Engine.Render;
 /// the camera is still.</para>
 ///
 /// <para><b>Memory.</b> A tile's records are in the scene and on the GPU; the
-/// frame's budget counts both, but not the tile's names or marks, some
+/// frame's budget counts both, but not the tile's names, marks or soundings, some
 /// kilobytes. Its rings are planned with what the tiles in view take: tiles run
 /// from kilobytes to megabytes. Until a view is complete that is <see cref="HeaviestTileBytes"/>, so no ring is asked for on a
 /// guess.</para>
@@ -140,6 +140,7 @@ public sealed class VectorTiles
                 tile.Fill(key.Tile, decoder.Tile, layer.Order, decoder.Palette);
                 tile.Names = decoder.Names.ToArray();
                 tile.Marks = decoder.Marks.ToArray();
+                tile.Soundings = decoder.Soundings.ToArray();
                 if (style.EnlargedLine is not null) tile.Gaps = decoder.Tile.Gaps();
                 tile.LacksMarks = decoder.LacksMarks;
                 tile.LacksAreas = decoder.Tile.LostPolygons > 0;
@@ -221,6 +222,10 @@ public sealed class VectorTiles
     /// <summary>The marks of a tile; none for one that is not
     /// decoded.</summary>
     internal ReadOnlySpan<S57Mark> MarksOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Marks : [];
+
+    /// <summary>The soundings of a tile; none for one that is not
+    /// decoded.</summary>
+    internal ReadOnlySpan<S57Sounding> SoundingsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Soundings : [];
 
     /// <summary>Whether some of a tile's marks could not be read.</summary>
     internal bool LacksMarks(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksMarks;

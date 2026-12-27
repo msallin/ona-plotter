@@ -22,6 +22,19 @@ public class S57MarkReaderTests
         return (reader.Marks.ToArray(), reader.LacksMarks);
     }
 
+    private static (S57Sounding[] Soundings, bool Lacks) Sound(Action<MvtWriter> write)
+    {
+        var tile = new MvtWriter();
+        write(tile);
+        byte[] bytes = tile.ToArray();
+        var index = new MvtTileIndex();
+        if (MvtReader.Index(bytes, index) != DecodeFailure.None) throw new InvalidOperationException("not a tile");
+        var reader = new S57MarkReader(S57Style.Chart.DisplayTilePx);
+        reader.Start();
+        while (!reader.Continue(bytes, index, 9)) { }
+        return (reader.Soundings.ToArray(), reader.LacksMarks);
+    }
+
     private static S57Mark[] Read(Action<MvtWriter> write)
     {
         var tile = new MvtWriter();
@@ -167,6 +180,98 @@ public class S57MarkReaderTests
         await Assert.That(whole.Length).IsEqualTo(5);
         foreach (int quantum in new[] { 1, 9, 17, 40 })
             await Assert.That(Read(Mixed(), quantum).Marks).IsEquivalentTo(whole);
+    }
+
+    [Test]
+    public async Task A_Sounding_Has_The_Depth_The_Tile_Says()
+    {
+        var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l
+            .Points([1024, 2048], ("DEPTH", 3))
+            .Points([1, 1], ("DEPTH", 3.5f))
+            .Points([2, 2], ("DEPTH", "4.5"))
+            .Points([3, 3], ("DEPTH", -0.5))
+            .Points([4, 4, 5, 5], ("DEPTH", 0))));
+
+        await Assert.That(lacks).IsFalse();
+        await Assert.That(soundings.Select(s => s.DepthM)).IsEquivalentTo([3f, 3.5f, 4.5f, -0.5f, 0f, 0f]);
+        await Assert.That((soundings[0].X, soundings[0].Y)).IsEqualTo((0.25f, 0.5f));
+    }
+
+    [Test]
+    public async Task A_Sounding_In_The_Margin_Is_The_Next_Tiles()
+    {
+        var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l.Points([-1, 5, 4096, 5, 5, 4096, 0, 0], ("DEPTH", 1.0))));
+
+        await Assert.That((soundings.Length, lacks)).IsEqualTo((1, false));
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments("deep")]
+    [Arguments("NaN")]
+    public async Task A_Sounding_Without_A_Depth_Is_Told(string depth)
+    {
+        var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l.Points([1, 1], ("DEPTH", depth)).Points([2, 2], ("DEPTH", 2.0))));
+
+        await Assert.That((soundings.Length, lacks)).IsEqualTo((1, true));
+    }
+
+    [Test]
+    public async Task More_Soundings_Than_Allowed_Are_Told()
+    {
+        int[] points = [.. Enumerable.Range(0, S57MarkReader.MaxSoundings + 1).SelectMany(i => new[] { i % 4096, i / 4096 })];
+
+        var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l.Points(points, ("DEPTH", 1.0))));
+
+        await Assert.That((soundings.Length, lacks)).IsEqualTo((S57MarkReader.MaxSoundings, true));
+    }
+
+    private static (string, object)[] Deep => [("VALSOU", 3.0), ("WATLEV", 3)];
+
+    // The place of the depth of an area, in units.
+    private static (double X, double Y)[] Figures(int[][] rings) =>
+        Units([.. Read(t => t.Layer("OBSTRN", l => l.Polygon(rings, Deep))).Where(m => m.Symbol.Shape == S57Shape.AreaDepth)]);
+
+    [Test]
+    public async Task A_Wide_Hazard_Area_Has_Its_Depth_Inside_It()
+    {
+        await Assert.That(Figures([TestRings.Rect(1000, 1000, 2000, 2000)])).IsEquivalentTo([(1500.0, 1500.5)]);
+        // A C shape, open to the east: the middle of its box is outside it.
+        await Assert.That(Figures([[0, 0, 1000, 0, 1000, 200, 200, 200, 200, 800, 1000, 800, 1000, 1000, 0, 1000]]))
+            .IsEquivalentTo([(100.0, 500.5)]);
+        // Cut by the tile's edge: the middle of what lies in the tile.
+        await Assert.That(Figures([TestRings.Rect(-1000, 100, 1000, 500)])).IsEquivalentTo([(500.0, 300.5)]);
+        // A hole in the middle: beside it.
+        await Assert.That(Figures([TestRings.Rect(0, 0, 1000, 1000), [400, 400, 400, 600, 600, 600, 600, 400]]))
+            .IsEquivalentTo([(200.0, 500.5)]);
+    }
+
+    [Test]
+    public async Task An_Area_Has_No_Depth_Without_One_Or_With_Hardly_Any_Of_It_In_The_Tile()
+    {
+        await Assert.That(Figures([TestRings.Rect(-1000, 100, 100, 200)])).IsEmpty();
+        await Assert.That(Read(t => t.Layer("WRECKS", l => l.Polygon([TestRings.Rect(0, 0, 1000, 1000)])))).IsEmpty();
+    }
+
+    // 30 CSS px wide and cut by the edge, 14 of them in one tile: neither has
+    // the least width, and one of them has more than half.
+    [Test]
+    public async Task An_Area_Cut_By_An_Edge_Has_Its_Depth_In_One_Of_The_Tiles()
+    {
+        int Px(double px) => (int)Math.Round(px * 4096 / S57Style.Chart.DisplayTilePx);
+
+        var west = Figures([TestRings.Rect(4096 - Px(14), 100, 4096 + Px(15.8), 100 + Px(10))]);
+        var east = Figures([TestRings.Rect(-Px(14), 100, Px(15.8), 100 + Px(10))]);
+
+        await Assert.That(west.Length + east.Length).IsGreaterThanOrEqualTo(1);
+    }
+
+    // The middle row of what lies in the tile has none of it: a row below has.
+    [Test]
+    public async Task An_L_Shaped_Area_Has_Its_Depth_On_Another_Row()
+    {
+        await Assert.That(Figures([[-1000, 0, -800, 0, -800, 700, 500, 700, 500, 1000, -1000, 1000]]))
+            .IsEquivalentTo([(250.0, 750.5)]);
     }
 
     [Test]

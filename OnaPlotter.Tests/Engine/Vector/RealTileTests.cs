@@ -104,6 +104,24 @@ public class RealTileTests
         await Assert.That(shapes.Count).IsEqualTo(54);
     }
 
+    // Cape Lookout: what another program finds of the soundings in the tile's
+    // own square.
+    [Test]
+    public async Task A_Real_Chart_Has_Its_Soundings()
+    {
+        byte[] tile = Tile(12, 1177, 1627);
+        var index = new MvtTileIndex();
+        await Assert.That(MvtReader.Index(tile, index)).IsEqualTo(DecodeFailure.None);
+        var reader = new S57MarkReader(S57Style.Chart.DisplayTilePx);
+        reader.Start();
+        while (!reader.Continue(tile, index, 100)) { }
+
+        await Assert.That(reader.LacksMarks).IsFalse();
+        var depths = reader.Soundings.ToArray().Select(s => s.DepthM).ToList();
+        await Assert.That((depths.Count, depths.Min(), depths.Max())).IsEqualTo((27, 0.4f, 7.9f));
+        await Assert.That(Math.Abs(depths.Sum(d => (double)d) - 132.0)).IsLessThan(0.01);
+    }
+
     // Cape Lookout, where charts of three scales lie one over the other, and
     // the river at Norfolk. What another program finds at 64 x 64 points: the
     // shallowest chart of the place.

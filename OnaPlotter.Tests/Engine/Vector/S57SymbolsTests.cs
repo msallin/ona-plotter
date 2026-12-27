@@ -224,6 +224,8 @@ public class S57SymbolsTests
             (S57Shape.BuoyCan, S57Shape.Buoy, 5),
             (S57Shape.TopTriangleUp, S57Shape.TopBoard, 6),
             (S57Shape.FlareWhite, S57Shape.FlareOther, 7),
+            // As a dangerous one: it lies with its figure over the hazards.
+            (S57Shape.AreaDepth, S57Shape.AreaDepth, 3),
         ];
         foreach (var (from, to, priority) in groups)
             for (var shape = from; shape <= to; shape++)
