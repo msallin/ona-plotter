@@ -284,9 +284,9 @@ public sealed class S57MarkReader
 
     // Where the depth of a wide area stands: the middle of what of its box lies
     // in the tile, if that is in the area, else the middle of the longest stretch
-    // of the area on that row, or on one a quarter up or down. None where the
-    // tile has less of it than a hazard's least width and than half of it: the
-    // neighbour has more.
+    // of the area on that row, or on one a quarter up or down, or beside the
+    // longest of its edges in the tile. None where the tile has less of it than a
+    // hazard's least width and than half of it: the neighbour has more.
     private void AddAreaDepth(int part, long west, long north, long east, long south, float depth)
     {
         double left = Math.Max(west, 0), top = Math.Max(north, 0), right = Math.Min(east, _extent), bottom = Math.Min(south, _extent);
@@ -299,40 +299,97 @@ public sealed class S57MarkReader
         foreach (double share in (ReadOnlySpan<double>)[0.5, 0.25, 0.75])
         {
             // Between two rows of whole units, so that the row meets no corner.
-            double row = Math.Floor(top + (bottom - top) * share) + 0.5;
-            _crossings.Clear();
-            for (int ring = part; ring < end; ring++) Cross(_feature.Part(ring), row);
-            _crossings.Sort();
-            double longest = 0, at = 0;
-            for (int i = 0; i + 1 < _crossings.Count; i += 2)
-            {
-                double from = Math.Max(_crossings[i], 0), to = Math.Min(_crossings[i + 1], _extent);
-                if (to <= from) continue;
-                if (from <= middle && middle < to)
-                {
-                    longest = to - from;
-                    at = middle;
-                    break;
-                }
-                if (to - from <= longest) continue;
-                longest = to - from;
-                at = (from + to) / 2;
-            }
-            if (longest <= 0) continue;
-            Add(at, row, S57Symbol.Of(S57Shape.AreaDepth).WithDepth(), depth);
-            return;
+            if (AddOnRow(part, end, Math.Floor(top + (bottom - top) * share) + 0.5, middle, depth)) return;
+        }
+        // All three can miss what the tile has, but it lies beside an edge.
+        if (LongestEdgeInTile(part, end) is not { } at) return;
+        // To either side of a whole unit, as the edge may run down the tile.
+        foreach (double off in (ReadOnlySpan<double>)[0.5, -0.5])
+        {
+            double column = Math.Floor(at) + off;
+            if (column < 0 || column > _extent) continue;
+            double row = Inside(part, end, column, across: 0, prefer: double.NaN);
+            if (!double.IsNaN(row) && AddOnRow(part, end, Math.Floor(row) + 0.5, column, depth)) return;
         }
     }
 
-    private void Cross(ReadOnlySpan<int> ring, double row)
+    private bool AddOnRow(int part, int end, double row, double prefer, float depth)
     {
+        if (row < 0 || row > _extent) return false;
+        double x = Inside(part, end, row, across: 1, prefer);
+        if (double.IsNaN(x)) return false;
+        Add(x, row, S57Symbol.Of(S57Shape.AreaDepth).WithDepth(), depth);
+        return true;
+    }
+
+    // Where on a line the area is, in the tile: at `prefer` if that is in it,
+    // else in the middle of its longest stretch; NaN where it is not. The line
+    // holds coordinate `across`: 1 for a row, 0 for a column.
+    private double Inside(int part, int end, double line, int across, double prefer)
+    {
+        _crossings.Clear();
+        for (int ring = part; ring < end; ring++) Cross(_feature.Part(ring), line, across);
+        _crossings.Sort();
+        double longest = 0, at = double.NaN;
+        for (int i = 0; i + 1 < _crossings.Count; i += 2)
+        {
+            double from = Math.Max(_crossings[i], 0), to = Math.Min(_crossings[i + 1], _extent);
+            if (to <= from) continue;
+            if (from <= prefer && prefer < to) return prefer;
+            if (to - from <= longest) continue;
+            longest = to - from;
+            at = (from + to) / 2;
+        }
+        return at;
+    }
+
+    private void Cross(ReadOnlySpan<int> ring, double line, int across)
+    {
+        int along = 1 - across;
         for (int i = 0; i < ring.Length; i += 2)
         {
             int next = (i + 2) % ring.Length;
-            double y0 = ring[i + 1], y1 = ring[next + 1];
-            if ((y0 > row) == (y1 > row)) continue;
-            _crossings.Add(ring[i] + (row - y0) * (ring[next] - ring[i]) / (y1 - y0));
+            double from = ring[i + across], to = ring[next + across];
+            if ((from > line) == (to > line)) continue;
+            _crossings.Add(ring[i + along] + (line - from) * (ring[next + along] - ring[i + along]) / (to - from));
         }
+    }
+
+    // The x of the middle of the longest piece of an edge inside the tile; null
+    // for none. An edge along the tile's side has the area on one side only,
+    // which may be outside.
+    private double? LongestEdgeInTile(int part, int end)
+    {
+        double longest = 0;
+        double? middle = null;
+        for (int r = part; r < end; r++)
+        {
+            var ring = _feature.Part(r);
+            for (int i = 0; i < ring.Length; i += 2)
+            {
+                int next = (i + 2) % ring.Length;
+                double x = ring[i], y = ring[i + 1], dx = ring[next] - x, dy = ring[next + 1] - y;
+                double first = 0, last = 1;
+                if (!Within(x, dx, ref first, ref last) || !Within(y, dy, ref first, ref last) || first >= last) continue;
+                if ((dx == 0 && (x == 0 || x == _extent)) || (dy == 0 && (y == 0 || y == _extent))) continue;
+                double length = (dx * dx + dy * dy) * (last - first) * (last - first);
+                if (length <= longest) continue;
+                longest = length;
+                middle = x + dx * (first + last) / 2;
+            }
+        }
+        return middle;
+    }
+
+    // Narrows the share first..last of an edge to where one coordinate, from
+    // `at` on by `by`, is in the tile.
+    private bool Within(double at, double by, ref double first, ref double last)
+    {
+        if (by == 0) return at >= 0 && at <= _extent;
+        double enters = -at / by, leaves = (_extent - at) / by;
+        first = Math.Max(first, Math.Min(enters, leaves));
+        last = Math.Min(last, Math.Max(enters, leaves));
+        return true;
     }
 
     // Half open: a point on the edge of two tiles is in one of them.

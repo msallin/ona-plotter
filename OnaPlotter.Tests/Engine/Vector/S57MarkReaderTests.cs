@@ -274,6 +274,24 @@ public class S57MarkReaderTests
             .IsEquivalentTo([(250.0, 750.5)]);
     }
 
+    // All three rows cross only the stem, which is beside the tile.
+    [Test]
+    public async Task An_Area_The_Rows_Miss_Has_Its_Depth_Beside_An_Edge()
+    {
+        await Assert.That(Figures([[-1000, 0, -800, 0, -800, 3300, 1000, 3300, 1000, 4096, -1000, 4096]]))
+            .IsEquivalentTo([(500.5, 3698.5)]);
+    }
+
+    // The same, with the area leaning, so that no edge in the tile is a row.
+    [Test]
+    public async Task So_Has_One_With_Slanted_Edges()
+    {
+        var figures = Figures([[-1000, 0, -800, 0, -800, 3300, 1000, 3500, 900, 4096, -1000, 4096]]);
+
+        var (x, y) = figures.Single();
+        await Assert.That(x is > 0 and < 900 && y is > 3380 and < 4096).IsTrue().Because($"{x},{y}");
+    }
+
     [Test]
     public async Task Layers_Without_Marks_Give_None()
     {
