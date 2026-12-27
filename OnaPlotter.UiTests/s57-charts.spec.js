@@ -4,6 +4,8 @@
 //   - where two of its charts lie in one tile, the shallower one is seen;
 //   - its buoys, beacons, lights and hazards are drawn over it, upright, also at
 //     night, and a hazard only a coarser tile has stays;
+//   - its soundings and the depths over its hazards are figures in the helm's
+//     unit, which the credit names;
 //   - a chart of images over it does not change it, and it lets nothing through;
 //   - a hole is filled from the coarser tile, lined, and "Chart enlarged" said;
 //   - a tile the server fails on is said to be missing until it comes;
@@ -17,7 +19,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, openChartWithoutServer } from './helpers.js';
+import { CORS_HEADERS, centreOn, fulfillJson, openChartWithoutServer } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -66,11 +68,15 @@ const redCan = at => ({ layer: 'BOYLAT', at, tags: { BOYSHP: 2, COLOUR: '3' } })
 const greenCone = at => ({ layer: 'BOYLAT', at, tags: { BOYSHP: 1, COLOUR: '4' } });
 const redTower = at => ({ layer: 'BCNLAT', at, tags: { BCNSHP: 3, COLOUR: '3' } });
 const redLight = at => ({ layer: 'LIGHTS', at, tags: { COLOUR: '3' } });
-const wreck = at => ({ layer: 'WRECKS', at, tags: { WATLEV: 3 } });
+const wreck = (at, depth) => ({ layer: 'WRECKS', at, tags: depth === undefined ? { WATLEV: 3 } : { WATLEV: 3, VALSOU: depth } });
+const sounding = (at, depth) => ({ layer: 'SOUNDG', at, tags: { DEPTH: depth } });
 const DEEP = [{ depth: 20 }];
 
 /** A point some CSS px from one of the middle tile, at its own zoom. */
 const beside = ([x, y], dx, dy) => pointIn(ZOOM, tile.x, tile.y, x + dx / 256, y + dy / 256);
+
+/** A server's unit preference with depths in feet. */
+const IN_FEET = { name: 'Feet', categories: { depth: { baseUnit: 'm', targetUnit: 'foot', symbol: 'foot' } } };
 
 const map = page => page.locator('[data-ona-map]');
 const notice = page => page.locator('.chart-notice-chip');
@@ -151,6 +157,38 @@ test.describe('An S-57 chart', () => {
             window.__onaMap.endCamera();
         }, [pointIn(ZOOM, tile.x, tile.y, ...red), ZOOM]);
         await expectColors(page, [MARK.red, LIGHT.deep], [beside(red, 0, -7), beside(red, 0, 0 - 40)], 6);
+    });
+
+    test('writes a sounding and the depth over a wreck in the helm\'s unit', async ({ page }) => {
+        const low = [0.3, 0.5], hull = [0.7, 0.5];
+        const marks = marksTile(DEEP, [sounding(low, 3.4), wreck(hull, 2.1)]);
+        let answer;
+        const answered = new Promise(resolve => { answer = resolve; });
+        await page.route(/\/signalk\/v1\/applicationData\/user\/unitpreferences\//, route => fulfillJson(route, 200, {}));
+        await page.route(/\/signalk\/v1\/unitpreferences\/active$/, async (route) => {
+            await answered;
+            await fulfillJson(route, 200, IN_FEET);
+        });
+        await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
+        const credit = page.locator('[data-ona-attribution]');
+        await expect(credit).toContainText('S-57 depths in meters, at chart datum; not an official chart');
+
+        // The pixels of a figure's box on a position, and how many are ink on a ground.
+        const box = at => Array.from({ length: 19 * 11 }, (_, i) => beside(at, i % 19 - 9, Math.floor(i / 19) - 5));
+        const pixels = async at => colorsAt(page, map(page), box(at));
+        const inkOn = (seen, ground) => seen.filter(c => !near(c, ground, 40)).length;
+        await expect.poll(async () => [inkOn(await pixels(low), LIGHT.deep) > 15, inkOn(await pixels(hull), MARK.hazard) > 15],
+            { timeout: 30_000, message: 'a figure on the water and one on the ring' }).toEqual([true, true]);
+        // The ring of the dangerous wreck, above its figure.
+        await expectColors(page, [MARK.hazard], [beside(hull, 0, -6)], 6);
+        const inMeters = JSON.stringify([await pixels(low), await pixels(hull)]);
+
+        answer();
+        await expect(credit).toContainText('S-57 depths in feet');
+        await expect.poll(async () => {
+            const [water, ring] = [await pixels(low), await pixels(hull)];
+            return [inkOn(water, LIGHT.deep) > 15, inkOn(ring, MARK.hazard) > 15, JSON.stringify([water, ring]) !== inMeters];
+        }, { timeout: 30_000, message: 'other figures' }).toEqual([true, true, true]);
     });
 
     test('keeps a hazard only the coarser chart has when zoomed in, and leaves out its buoys', async ({ page }) => {
