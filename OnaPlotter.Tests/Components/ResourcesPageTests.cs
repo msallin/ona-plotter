@@ -364,6 +364,22 @@ public class ResourcesPageTests
         await Assert.That(server.Server.Count).IsEqualTo(4);
     }
 
+    // The framework's texts are bare resource keys in the published app, so the
+    // message is the page's own, with the place the parser names.
+    [Test]
+    [Arguments("<gpx>\n<rte></gpx>", "Import failed: the GPX file is damaged at line 2, position 8.")]
+    [Arguments("<!-- no root -->", "Import failed: the GPX file is damaged.")]
+    [Arguments("{\n\"type\": }", "Import failed: the GeoJSON file is damaged at line 2.")]
+    public async Task AnImportOfADamagedFile_SaysWhereItIsDamaged(string text, string told)
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+
+        await ImportAsync(cut, (text, "damaged.gpx"));
+
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(told);
+    }
+
     /// <summary>Picks a file and waits until the page is done with it.</summary>
     private static Task ImportAsync(IRenderedComponent<Resources> cut, (string Text, string Name) file) =>
         cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
