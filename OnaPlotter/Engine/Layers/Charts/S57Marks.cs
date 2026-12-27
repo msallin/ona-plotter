@@ -34,7 +34,7 @@ public sealed class S57Marks : IFrameStage, IDisposable
     private BatchHandle _batch = BatchHandle.None;
     private float[] _records = [];
     private long _base = -1, _theme = -1, _atlas = -1;
-    private bool _hasFailed, _lacksHazard, _disposed;
+    private bool _hasFailed, _lacksHazard, _loggedNoRoom, _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="logger">The page's logger.</param>
@@ -150,6 +150,11 @@ public sealed class S57Marks : IFrameStage, IDisposable
         }
         _atlas = _host.Atlas.Version;
         _lacksHazard = lacksHazard;
+        if (lacksHazard && !_loggedNoRoom)
+        {
+            _loggedNoRoom = true;
+            _logger.LogWarning("[chart] the sprite atlas has no room for symbols of hazards of the S-57 charts, which are not drawn");
+        }
         _host.Scene.SetOrRemove(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), 0);
     }
 

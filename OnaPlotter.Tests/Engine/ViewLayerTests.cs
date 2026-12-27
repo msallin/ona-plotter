@@ -1094,6 +1094,8 @@ public class ViewLayerTests
     {
         var r = Resuming();
         r.Drag(500, 300, 700, 250);
+        // What the drag told the page reads the follow as it is then.
+        await r.Calls();
         r.View.SetFollow(true);
         r.View.SetFollow(false);
         r.Bridge.Settle(200);

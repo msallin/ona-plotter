@@ -29,8 +29,8 @@ const LIGHT = {
     deep: [0xF4, 0xFA, 0xFD], medium: [0xCD, 0xE5, 0xF5], shallow: [0xA3, 0xCF, 0xEF], veryShallow: [0x72, 0xB2, 0xE4],
     drying: [0x94, 0xBF, 0x96], land: [0xEB, 0xD7, 0x9C],
 };
-// S57MarkLooks, light: the colours of the marks. A dangerous hazard is filled as
-// S57Style.LightPalette's Hazard.
+// S57MarkLooks, light: the colours of the marks. A dangerous hazard has a fill
+// of its own, darker than the shallowest water.
 const MARK = { red: [0xD6, 0x2F, 0x2F], green: [0x12, 0x91, 0x4A], hazard: [0x3F, 0x8A, 0xCB] };
 const FIRST_ZOOM = 9;
 const ZOOM = 13;
