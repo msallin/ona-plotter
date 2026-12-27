@@ -69,6 +69,9 @@ public readonly record struct HitResult(HitKind Kind, HitTarget Target, double D
     /// test in:
     /// <list type="number">
     /// <item>any hit beats a miss;</item>
+    /// <item>a line or an icon beats a fill, whatever their slots: an area
+    /// covers much of the chart, and would take every tap on the symbols and
+    /// lines inside it;</item>
     /// <item>the higher <see cref="SceneSlot"/> wins: what is drawn above
     /// is what the finger meets;</item>
     /// <item>in one slot, the smaller <see cref="DistancePx"/> wins, so a
@@ -85,6 +88,7 @@ public readonly record struct HitResult(HitKind Kind, HitTarget Target, double D
     {
         if (!IsHit) return false;
         if (!other.IsHit) return true;
+        if ((Kind == HitKind.Fill) != (other.Kind == HitKind.Fill)) return other.Kind == HitKind.Fill;
         if (Target.Slot != other.Target.Slot) return Target.Slot > other.Target.Slot;
         if (DistancePx != other.DistancePx) return DistancePx < other.DistancePx;
         if (Target.Order != other.Target.Order) return Target.Order > other.Target.Order;
