@@ -79,6 +79,7 @@ function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
     const doc = new FakeElement('document');
     doc.visibilityState = 'visible';
     doc.documentElement = new FakeElement('html');
+    doc.documentElement.append(page);
     let canvasEl = null;
     let attributes = null;
     const created = [];
@@ -150,10 +151,13 @@ function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
         get canvas() { return canvasEl; },
         get host() { return renderer.element; },
         get observer() { return observer; },
-        /** The page's class changes the chart's background colour to `color`. */
-        setBackground(color) {
+        page,
+        /** Toggles class `name` on `el` (the page, or <html>), the computed
+         *  background then `color`; the observers of `el` hear of it. */
+        setClass(el, name, on, color) {
             theme.background = color;
-            for (const o of [...classObservers]) if (o.targets.includes(page)) o.cb();
+            el.classList.toggle(name, on);
+            for (const o of [...classObservers]) if (o.targets.includes(el)) o.cb();
         },
         clears: () => gl.calls.filter((c) => c[0] === 'clearColor').map((c) => c.slice(1).map((v) => Math.round(v * 255))),
         setNow: (t) => { now = t; },
@@ -969,24 +973,35 @@ test('a draw clears to the background colour of the canvas, opaque', () => {
     assert.deepEqual(drawnRig().clears(), [[221, 221, 221, 255]]);
 });
 
-test('a class change on the page that changes the background redraws at once; another one does not', () => {
+test('a palette class around the chart that changes the background redraws at once', () => {
     const r = drawnRig();
-    r.setBackground('rgb(42, 8, 8)');
+    const html = r.env.document.documentElement;
+    r.setClass(r.page, 'night-mode-global', true, 'rgb(42, 8, 8)');
     assert.deepEqual(r.clears().slice(1), [[42, 8, 8, 255]]);
-    r.setBackground('rgb(42, 8, 8)');
+    // <html> following is the same palette.
+    r.setClass(html, 'night-mode-global', true, 'rgb(42, 8, 8)');
     assert.equal(r.clears().length, 2);
+    r.setClass(html, 'theme-light', true, 'rgb(248, 250, 252)');
+    r.setClass(html, 'theme-high-contrast', true, 'rgb(255, 255, 255)');
+    assert.deepEqual(r.clears().slice(2), [[248, 250, 252, 255], [255, 255, 255, 255]]);
     assert.equal(r.named('Frame').length, 0, 'without a frame of the engine');
 
     r.renderer.unmount();
-    r.setBackground('rgb(1, 2, 3)');
-    assert.equal(r.clears().length, 2, 'not after unmount');
+    r.setClass(html, 'theme-dark', true, 'rgb(1, 2, 3)');
+    assert.equal(r.clears().length, 4, 'not after unmount');
+});
+
+test('another class around the chart does not redraw', () => {
+    const r = drawnRig();
+    r.setClass(r.page, 'nav-drawer-open', true, 'rgb(1, 2, 3)');
+    assert.equal(r.clears().length, 1);
 });
 
 test('the canvas is see-through while it has no picture: before the first draw, and from a loss to the next draw', () => {
     const r = rig();
     r.renderer.mount('map');
     assert.equal(r.canvas.style.opacity, '0');
-    r.setBackground('rgb(9, 9, 9)');
+    r.setClass(r.page, 'theme-dark', true, 'rgb(9, 9, 9)');
     assert.equal(r.clears().length, 0, 'nothing to redraw yet');
     r.renderer.setCamera(0.5, 0.5, 256, 0, 1, 800, 600);
     r.renderer.draw();
@@ -995,7 +1010,7 @@ test('the canvas is see-through while it has no picture: before the first draw, 
     globalThis.__onaMap.loseContext();
     r.gl.flushEvents();
     assert.equal(r.canvas.style.opacity, '0');
-    r.setBackground('rgb(42, 8, 8)');
+    r.setClass(r.page, 'night-mode-global', true, 'rgb(42, 8, 8)');
     globalThis.__onaMap.restoreContext();
     r.gl.flushEvents();
     assert.equal(r.canvas.style.opacity, '0', 'restored, not drawn');

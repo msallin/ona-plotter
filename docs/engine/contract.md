@@ -842,8 +842,8 @@ picture and nothing else (`GlEngineHost`, "Context loss"; `MapFrame`).
   created texture (§5.4), whose owners make them again after the restore.
   JS keeps the URL templates and the slot colour chains (§5.5).
 - **Background** is JS's alone: the context is opaque and every draw clears
-  to the CSS `background-color` of the renderer's element, re-read on a
-  `class` change around it. The canvas is see-through before the first draw
+  to the CSS `background-color` of the renderer's element, re-read when a
+  theme or night class (`themeClasses.js`) on any of its ancestors changes. The canvas is see-through before the first draw
   and from a loss to the first draw after the restore, as an opaque canvas
   without a picture is black (`glRenderer.js`).
 - **Restore deadline.** One restore request (`IGlBridge.RestoreContext`) at

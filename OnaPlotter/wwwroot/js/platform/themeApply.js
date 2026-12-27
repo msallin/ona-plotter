@@ -14,6 +14,8 @@
 // MainLayout gates all three in one place, so the map palette refreshes
 // once per real change.
 
+import { EFFECTIVE_LIGHT_CLASS, NIGHT_CLASS, THEMES, themeClass } from '../themeClasses.js';
+
 // The one OS colour-scheme query: data-bs-theme, theme-effective-light
 // and the scheme listener all read it, so they never disagree (a browser
 // reporting no preference is light for all three).
@@ -25,7 +27,7 @@ function osIsDark() {
 }
 
 export function setNightMode(enabled) {
-    document.documentElement.classList.toggle('night-mode-global', !!enabled);
+    document.documentElement.classList.toggle(NIGHT_CLASS, !!enabled);
 }
 
 export function setTheme(theme) {
@@ -33,10 +35,9 @@ export function setTheme(theme) {
     // Whitelist mirrors IAppSettings.Theme normalisation. Dropping any
     // unknown value to "system" keeps storage corruption from putting
     // the document into a class-injection state.
-    const known = ['light', 'dark', 'system', 'high-contrast'];
-    for (const t of known) html.classList.remove('theme-' + t);
-    const safe = known.includes(theme) ? theme : 'system';
-    html.classList.add('theme-' + safe);
+    for (const t of THEMES) html.classList.remove(themeClass(t));
+    const safe = THEMES.includes(theme) ? theme : 'system';
+    html.classList.add(themeClass(safe));
     // Keep Bootstrap's data-bs-theme in lockstep so .form-check / .btn /
     // .form-control pick the right token set instead of staying in the
     // index.html bootstrap value while our --sk-* palette flipped. We
@@ -53,7 +54,7 @@ export function setTheme(theme) {
     //
     // An OS flip is not handled here: MainLayout hears it through
     // observeSystemScheme and calls setTheme again.
-    html.classList.toggle('theme-effective-light', bs === 'light');
+    html.classList.toggle(EFFECTIVE_LIGHT_CLASS, bs === 'light');
 }
 
 // The one OS colour-scheme listener: reports every prefers-color-scheme

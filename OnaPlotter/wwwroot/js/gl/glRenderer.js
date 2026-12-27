@@ -52,6 +52,7 @@ import { attachInput } from './glInput.js';
 import { createChrome } from './glChrome.js';
 import { cameraToHandle, cameraScreenPoint, CAM_LENGTH } from './glCamera.js';
 import { resolveColor as resolveCssVar } from '../cssColor.js';
+import { EFFECTIVE_LIGHT_CLASS, PALETTE_CLASSES } from '../themeClasses.js';
 import { ATTR } from '../domHookKinds.js';
 import { installTestHandle, removeTestHandle } from '../mapTestHandle.js';
 
@@ -364,11 +365,29 @@ export function createGlRenderer(env, net) {
         return changed;
     }
 
+    // Which of PALETTE_CLASSES the chart's ancestors carry, one bit each:
+    // the classes the background follows.
+    function paletteKey() {
+        let key = 0;
+        for (let el = parent; el; el = el.parentElement) {
+            for (let i = 0; i < PALETTE_CLASSES.length; i++) {
+                if (el.classList.contains(PALETTE_CLASSES[i])) key |= 1 << i;
+            }
+        }
+        return key;
+    }
+
     // The theme and night classes sit on the page's elements around the
-    // chart, and change without a frame of the engine's.
+    // chart, and change without a frame of the engine's. Other classes of
+    // theirs change far more often, and leave the background be.
     function watchBackground() {
         readChartColors();
+        let paletteBits = paletteKey();
         themeObserver = new env.MutationObserver(() => {
+            const key = paletteKey();
+            if (key === paletteBits) return;
+            paletteBits = key;
+            // Read also while nothing is shown: the next draw clears to it.
             if (readChartColors() && shown) draw();
         });
         for (let el = parent; el; el = el.parentElement) {
@@ -658,6 +677,11 @@ export function createGlRenderer(env, net) {
             if (raster) canvas.setAttribute('data-chart-raster', '');
             else canvas.removeAttribute('data-chart-raster');
             if (host && readChartColors() && shown) draw();
+        },
+
+        /** Whether themeApply.js put the page in its light palette. */
+        isLightTheme() {
+            return env.document.documentElement?.classList?.contains(EFFECTIVE_LIGHT_CLASS) === true;
         },
 
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */
