@@ -62,7 +62,7 @@ class FakeElement {
 }
 
 function fake2d() {
-    return { fillStyle: '#000000', measureText: (t) => ({ width: t.length * 6 }), save() {}, restore() {}, translate() {}, beginPath() {}, arc() {}, arcTo() {}, fill() {}, stroke() {}, fillText() {}, strokeText() {}, moveTo() {}, lineTo() {}, closePath() {} };
+    return { fillStyle: '#000000', measureText: (t) => ({ width: t.length * 6 }), save() {}, restore() {}, translate() {}, beginPath() {}, arc() {}, arcTo() {}, fill() {}, stroke() {}, fillText() {}, strokeText() {}, moveTo() {}, lineTo() {}, closePath() {}, setTransform() {}, clearRect() {}, lost: false, isContextLost() { return this.lost; } };
 }
 
 const NET_EXPORTS = [
@@ -127,7 +127,8 @@ function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
             const c = new FakeElement('canvas');
             c.width = w;
             c.height = h;
-            c.getContext = () => fake2d();
+            const ctx = fake2d();
+            c.getContext = () => ctx;
             atlasCanvases.push(c);
             return c;
         },
@@ -630,6 +631,47 @@ test('one new label is drawn into its own slot and uploaded alone', () => {
     assert.deepEqual(uploads[0].slice(2, 7), [32, 0, 38, 23, true]);
     const last = r.atlasCanvases.at(-1);
     assert.equal(last.width, 0, 'the slot canvas let go');
+});
+
+// Each canvas upload as it happens: where to, how large, and whether its
+// source's 2D context was still good.
+function canvasUploads(r) {
+    const uploads = [];
+    const texSubImage2D = r.gl.texSubImage2D;
+    r.gl.texSubImage2D = (...args) => {
+        const source = args.at(-1);
+        uploads.push({ at: [args[2], args[3], source.width, source.height], lost: source.getContext('2d').isContextLost(), source });
+        return texSubImage2D(...args);
+    };
+    return uploads;
+}
+
+test('labels added later upload from the slot canvas, let go after each call, and never from a lost 2D context', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const draw = (x, width, reset) => r.renderer.drawLabels(GLYPH_TEXTURE, 2, 'x', memoryView(LOOKS), ['Tern'],
+        memoryView(Float64Array.of(0, x, 1, width, 21)), 1, 2048, 256, reset);
+    draw(1, 30, true);
+    const uploads = canvasUploads(r);
+    const slotIsGone = () => assert.deepEqual([uploads.at(-1).source.width, uploads.at(-1).source.height], [0, 0]);
+
+    draw(33, 36, false);
+    slotIsGone();
+    draw(80, 36, false);
+    slotIsGone();
+    // The browser drops the slot canvas's 2D context.
+    uploads.at(-1).source.getContext('2d').lost = true;
+    draw(130, 40, false);
+    // And the chart's own context is lost and restored.
+    r.canvas.fire('webglcontextlost');
+    r.canvas.fire('webglcontextrestored');
+    draw(1, 30, true);
+    draw(180, 30, false);
+    slotIsGone();
+
+    const added = uploads.filter((u) => u.at[0] > 0);
+    assert.deepEqual(added.map((u) => u.at), [[32, 0, 38, 23], [79, 0, 38, 23], [129, 0, 42, 23], [179, 0, 32, 23]]);
+    assert.ok(added.every((u) => !u.lost));
 });
 
 test('the label texture is freed by a 0 x 0 reset, dropped with the context and deleted on unmount', async () => {

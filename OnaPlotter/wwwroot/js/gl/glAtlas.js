@@ -9,6 +9,9 @@
 // fallback for free). C# decides where each goes; this module only
 // measures a string and draws it into the box it is given, so the renderer
 // can upload one new label into its own slot without touching the rest.
+//
+// What is added to a sheet is drawn one entry at a time into a slot canvas
+// (addSprites, addLabels), which is only resized when the size changes.
 
 import { drawAnnotationSprite, isAnnotationSprite } from './glAnnotationSprites.js';
 import { drawChartSprite, isChartSprite } from './glChartSprites.js';
@@ -301,17 +304,29 @@ export function rasterizeSprites(createCanvas, width, height, dpr, specs, rects)
     return canvas;
 }
 
+// Makes `slot` a clear w x h canvas. Resizing does that and resets all 2D
+// state but allocates a backing store, so one of that size already is
+// cleared in place; every draw into it saves and restores its state.
+function clearSlot(slot, ctx, w, h) {
+    if (slot.width === w && slot.height === h) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        return;
+    }
+    slot.width = w;
+    slot.height = h;
+}
+
 /**
  * Draws more sprites into the free room of a sheet, each at its square in
- * `rects`: into `slot`, a canvas resized to the sprite and its clear padding,
- * handed to `upload(slot, x, y)`.
+ * `rects`: into `slot`, a canvas the size of the sprite and its clear
+ * padding, handed to `upload(slot, x, y)`.
  */
 export function addSprites(slot, dpr, specs, rects, upload) {
     const ctx = slot.getContext('2d');
     for (let i = 0; i < specs.length / SPRITE_STRIDE; i++) {
         const side = rects[i * 4 + 2];
-        // Resizing clears the canvas, padding included.
-        slot.width = slot.height = side + 2 * PADDING;
+        clearSlot(slot, ctx, side + 2 * PADDING, side + 2 * PADDING);
         drawSprite(ctx, specs, i, PADDING, PADDING, side, dpr);
         upload(slot, rects[i * 4] - PADDING, rects[i * 4 + 1] - PADDING);
     }
@@ -403,9 +418,10 @@ function roundedRect(ctx, x, y, w, h, r) {
  * Draws `text` in `look` into the device-px box (x, y, w, h): the rounded
  * fill, the border inside the box edge, then each line centred, the title
  * first, as the CSS chip lays them out. A look with a halo has it stroked
- * under each line.
+ * under each line. The context's state is as before afterwards.
  */
 export function drawLabel(ctx, dpr, family, looks, look, text, x, y, w, h) {
+    ctx.save();
     const o = look * LOOK_STRIDE;
     const border = looks[o + LOOK_BORDER] * dpr;
     const radius = Math.max(0, Math.min(looks[o + LOOK_RADIUS] * dpr, w / 2, h / 2));
@@ -439,6 +455,25 @@ export function drawLabel(ctx, dpr, family, looks, look, text, x, y, w, h) {
             ctx.fillText(lines[i], x + w / 2, baseline ?? top + lh / 2);
         }
         top += lh;
+    }
+    ctx.restore();
+}
+
+/**
+ * Draws more labels into the free room of an atlas: each of the first
+ * `count` placements (PLACEMENT_STRIDE doubles each) with its text into
+ * `slot`, a canvas the size of the box and its clear padding, handed to
+ * `upload(slot, x, y)`.
+ */
+export function addLabels(slot, dpr, family, looks, texts, placements, count, upload) {
+    const ctx = slot.getContext('2d');
+    for (let i = 0; i < count; i++) {
+        const p = i * PLACEMENT_STRIDE;
+        const w = placements[p + 3];
+        const h = placements[p + 4];
+        clearSlot(slot, ctx, w + 2 * PADDING, h + 2 * PADDING);
+        drawLabel(ctx, dpr, family, looks, placements[p], texts[i] ?? '', PADDING, PADDING, w, h);
+        upload(slot, placements[p + 1] - PADDING, placements[p + 2] - PADDING);
     }
 }
 
