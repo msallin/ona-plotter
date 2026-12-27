@@ -245,7 +245,7 @@ function drawSprite(ctx, specs, i, x, y, px, dpr) {
         // A transparent colour is none.
         const color = (word) => (word >>> 24 === 0 ? null : cssRgba(word));
         drawChartSprite(ctx, shape, color(specs[o + 3]), color(specs[o + 7]), color(specs[o + 8]), cssRgba(specs[o + 4]),
-            specs[o + 9], dpr);
+            specs[o + 9], dpr, specs[o + 1]);
         ctx.restore();
         return;
     }

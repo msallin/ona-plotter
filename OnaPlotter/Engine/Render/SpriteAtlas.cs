@@ -219,6 +219,50 @@ public enum SpriteShape
     ChartRockDanger = 95,
     /// <summary>The symbol of a dangerous obstruction.</summary>
     ChartObstructionDanger = 96,
+
+    // The figures of depths, in Fill, which is white and tinted by the quad. A
+    // digit is a square of its font size and 4 px.
+
+    /// <summary>The digit 0 of a depth.</summary>
+    ChartDigit0 = 97,
+    /// <summary>The digit 1 of a depth.</summary>
+    ChartDigit1 = 98,
+    /// <summary>The digit 2 of a depth.</summary>
+    ChartDigit2 = 99,
+    /// <summary>The digit 3 of a depth.</summary>
+    ChartDigit3 = 100,
+    /// <summary>The digit 4 of a depth.</summary>
+    ChartDigit4 = 101,
+    /// <summary>The digit 5 of a depth.</summary>
+    ChartDigit5 = 102,
+    /// <summary>The digit 6 of a depth.</summary>
+    ChartDigit6 = 103,
+    /// <summary>The digit 7 of a depth.</summary>
+    ChartDigit7 = 104,
+    /// <summary>The digit 8 of a depth.</summary>
+    ChartDigit8 = 105,
+    /// <summary>The digit 9 of a depth.</summary>
+    ChartDigit9 = 106,
+    /// <summary>The decimal point of a depth, at the foot of the
+    /// digits.</summary>
+    ChartPoint = 107,
+    /// <summary>The line under a drying height, the width of the box, which the
+    /// quad stretches.</summary>
+    ChartDryLine = 108,
+
+    // The rings round the depth over a hazard: an oval of the box less 6 px,
+    // 16 px high, filled with Fill and dotted in Stroke, a wreck's with a
+    // stroke left and right, a rock's above and below.
+
+    /// <summary>The ring of a wreck.</summary>
+    ChartWreckDepth = 109,
+    /// <summary>The ring of a rock.</summary>
+    ChartRockDepth = 110,
+    /// <summary>The ring of an obstruction.</summary>
+    ChartObstructionDepth = 111,
+    /// <summary>The oval under the depth of a hazard's area, which has an edge
+    /// of its own.</summary>
+    ChartAreaDepth = 112,
 }
 
 /// <summary>The looks a shape comes in: <see cref="SpriteShape.Chevron"/>'s
