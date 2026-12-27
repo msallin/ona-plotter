@@ -34,12 +34,15 @@ public enum S57Pattern : byte
 }
 
 /// <summary>What a mark looks like, apart from the theme. One int, so it
-/// compares and hashes for nothing: the shape in bits 0-7, the pattern in 8-11
-/// and the colours, as IHO codes, in 12-15, 16-19 and 20-23.</summary>
+/// compares and hashes for nothing: the shape in bits 0-7, the pattern in 8-11,
+/// the colours, as IHO codes, in 12-15, 16-19 and 20-23, and whether the depth
+/// over a hazard is known in bit 24.</summary>
 public readonly record struct S57Symbol(int Packed)
 {
     /// <summary>A colour nobody says; IHO codes are 1 to 13.</summary>
     public const int UnknownColor = 14;
+
+    private const int DepthBit = 1 << 24;
 
     public static S57Symbol Of(S57Shape shape, S57Pattern pattern = default, int c1 = 0, int c2 = 0, int c3 = 0) =>
         new((int)shape | (int)pattern << 8 | c1 << 12 | c2 << 16 | c3 << 20);
@@ -53,6 +56,12 @@ public readonly record struct S57Symbol(int Packed)
 
     /// <summary>A wreck, a rock or an obstruction.</summary>
     public bool IsHazard => Shape >= S57Shape.WreckDeep;
+
+    /// <summary>A hazard whose depth is known.</summary>
+    public bool HasDepth => (Packed & DepthBit) != 0;
+
+    /// <summary>The same symbol of a hazard whose depth is known.</summary>
+    public S57Symbol WithDepth() => new(Packed | DepthBit);
 }
 
 /// <summary>A mark as its tile has it. X and Y are shares of the tile's side,

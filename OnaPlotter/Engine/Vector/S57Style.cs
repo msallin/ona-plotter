@@ -60,6 +60,10 @@ public static class S57Style
 {
     public const string Id = "s57";
 
+    /// <summary>The least depths, in metres, of the shades but the shallowest
+    /// (class remarks).</summary>
+    public const float ShallowFromM = 1.8f, MediumFromM = 5, DeepFromM = 9.1f;
+
     // Of the tiles; a chart ends wherever its maker let it.
     private const byte MaxZoom = 30;
 
@@ -68,11 +72,11 @@ public static class S57Style
     // Bottom to top. A feature takes the first rule that matches it.
     public static VectorStyle Style { get; } = new(Id,
     [
-        .. Depths(9.1f, float.PositiveInfinity, S57Color.Deep),
-        .. Depths(5, 9.1f, S57Color.Medium),
-        .. Depths(1.8f, 5, S57Color.Shallow),
+        .. Depths(DeepFromM, float.PositiveInfinity, S57Color.Deep),
+        .. Depths(MediumFromM, DeepFromM, S57Color.Medium),
+        .. Depths(ShallowFromM, MediumFromM, S57Color.Shallow),
         Area("UNSARE", S57Color.Unsurveyed, Dashed(S57Color.UnsurveyedEdge, 6, 4)),
-        .. Depths(0, 1.8f, S57Color.VeryShallow, orMissing: true),
+        .. Depths(0, ShallowFromM, S57Color.VeryShallow, orMissing: true),
         // What always lies under water, or nobody says: below what dries and the
         // land, which are shallower still. Its edge lies over both.
         .. Lying(3, 4, S57Color.Hazard),

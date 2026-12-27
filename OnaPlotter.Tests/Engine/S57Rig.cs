@@ -41,7 +41,7 @@ internal sealed class S57Rig : ChartRig
         Host.Camera.JumpTo(Center, zoom, 0);
         Marks = new S57Marks(Host, Log);
         Limits = new ChartLimits(Host, Page, Marks, Log);
-        Charts = new ChartLayers(Host, new MapAttribution(Bridge), Log);
+        Charts = new ChartLayers(Host, new MapAttribution(Bridge), Log, Marks);
         if (chart) Add("enc");
     }
 

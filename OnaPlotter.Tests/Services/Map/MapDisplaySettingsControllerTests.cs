@@ -24,9 +24,9 @@ public class MapDisplaySettingsControllerTests
 
     private static string[] Sent(ChartCallRecorder chart) => [.. chart.Calls.Select(c => c.ToString())];
 
-    // The view, the boat, the waypoints, the radar, the current and
-    // the edit tools.
-    private const int UnitLayers = 6;
+    // The view, the boat, the waypoints, the radar, the current,
+    // the edit tools, and the charts.
+    private const int UnitLayers = 7;
     private const int ValueCount = 13 + UnitLayers;
 
     private static string UnitsCall(UnitSystem units) => new ChartCall("SetUnits", [units]).ToString();

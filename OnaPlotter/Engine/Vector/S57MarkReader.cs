@@ -319,7 +319,7 @@ public sealed class S57MarkReader
                 at = (from + to) / 2;
             }
             if (longest <= 0) continue;
-            Add(at, row, S57Symbol.Of(S57Shape.AreaDepth), depth);
+            Add(at, row, S57Symbol.Of(S57Shape.AreaDepth).WithDepth(), depth);
             return;
         }
     }

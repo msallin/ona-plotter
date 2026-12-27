@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Facades;
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Charts;
@@ -43,7 +44,7 @@ public class MapNamesTests
             Host.Camera.JumpTo(Center, zoom, 0);
             before?.Invoke(Host);
             Names = new MapNames(Host, Log, others ?? Others, new SteppingTimeProvider(step));
-            Charts = new ChartLayers(Host, new MapAttribution(Bridge), Log);
+            Charts = new ChartLayers(Host, new MapAttribution(Bridge), Log, NoOpLayers.Silent);
             if (vector) Charts.AddChartLayer(new ChartSource("base", "https://v/{z}/{x}/{y}.pbf", 0, 14, null, 0, "", false, OsmBaseStyle.Id));
         }
 

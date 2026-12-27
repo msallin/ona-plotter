@@ -124,6 +124,8 @@ public class ChartLayerControllerFuzzTests
         }
 
         public void SetChartFilter(ChartFilter filter) { }
+        public void SetUnits(UnitSystem units) =>
+            throw new InvalidOperationException("the display settings push the units, not ChartLayerController");
     }
 
     /// <summary>Settings that take a value at once (as AppSettingsService

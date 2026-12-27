@@ -91,6 +91,8 @@ public class ChartLayerControllerTests
 
         public void SetChartFilter(ChartFilter filter) =>
             throw new InvalidOperationException("the display settings push the filter, not ChartLayerController");
+        public void SetUnits(UnitSystem units) =>
+            throw new InvalidOperationException("the display settings push the units, not ChartLayerController");
     }
 
     private static SignalkChart Chart(string id, string name = "Chart") => new()

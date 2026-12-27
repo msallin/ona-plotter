@@ -211,7 +211,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             Ais = ais,
             Aton = atons,
             MarinePoi = pois,
-            Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger)),
+            Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger, marks)),
             Weather = context.Own(new WeatherLayer(context.Host, attribution, context.Logger)),
             Wind = wind,
             Current = context.Own(new CurrentLayer(context.Host, context.Glyphs, above: names.Labels,
