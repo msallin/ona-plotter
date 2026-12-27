@@ -15,16 +15,19 @@ internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol);
 ///
 /// <para><b>What the finer tiles show.</b> Where coarser tiles stand in, or lie
 /// under finer ones, a coarser tile's buoys, beacons and lights are left out
-/// where a finer tile of the chart has an area: that tile has its own. Hazards,
-/// and islets, which a finer tile may not have again, are never left out for
-/// this.</para>
+/// where a finer tile of the chart has an area: that tile has its own. Where the
+/// finer tile has the same mark at the same place, as the NOAA charts do, it
+/// would be drawn once anyway; the rule is for charts of other producers, whose
+/// aids lie a little differently from scale to scale. Hazards, and islets, which
+/// a finer tile may not have again, are never left out for this.</para>
 ///
 /// <para><b>Once.</b> The same mark in two tiles, of one zoom or two, is drawn
 /// once: of the same symbol, the same depth and the same place (to a unit of the
 /// coarser tile's). No mark is left out for want of room.</para>
 ///
-/// <para><b>Under another chart.</b> Where an opaque chart above has areas, the
-/// marks are hidden.</para>
+/// <para><b>Under another chart.</b> Where an opaque chart above has areas, its
+/// buoys, beacons and lights are hidden. Hazards and islets are not: the chart
+/// above, of another scale or another producer, may not have them.</para>
 ///
 /// <para>Reuses its buffers: a choice of as many marks allocates nothing. Not
 /// thread safe.</para>
@@ -124,9 +127,9 @@ internal sealed class S57MarkList
             foreach (ref readonly var mark in marks)
             {
                 var at = new WorldPoint(origin.X + mark.X * size, origin.Y + mark.Y * size);
-                var shape = mark.Symbol.Shape;
-                if (!mark.Symbol.IsHazard && shape != S57Shape.Islet && IsShownFiner(tiles, source, at)) continue;
-                if (isUnderAnother && layers.IsCovered(layer, at, byOpaque: true)) continue;
+                // A hazard or an islet is shown whatever else covers its place.
+                bool isAid = !mark.Symbol.IsHazard && mark.Symbol.Shape != S57Shape.Islet;
+                if (isAid && (IsShownFiner(tiles, source, at) || (isUnderAnother && layers.IsCovered(layer, at, byOpaque: true)))) continue;
                 Add(new ChosenMark(at, mark.Symbol), BitConverter.SingleToInt32Bits(mark.DepthM), tile.Id.Z);
             }
         }

@@ -154,7 +154,7 @@ public class ChartLimitsTests
     {
         var rig = new S57Rig(15);
         rig.Add("empty", last: 16);
-        rig.File = (source, _) => source.Contains("empty") ? new MvtWriter().ToArray() : null;
+        rig.File = (source, _, _, _) => source.Contains("empty") ? new MvtWriter().ToArray() : null;
         rig.Charts.SetChartLayerOrder(["enc", "empty"]);
         rig.Settle();
         await Assert.That(await rig.Told()).IsEquivalentTo([Enlarged(4)]);
@@ -169,7 +169,7 @@ public class ChartLimitsTests
     {
         var rig = new S57Rig();
         rig.Add("upper", first: 12, last: 12);
-        rig.File = (source, _) => source.Contains("upper") ? NorthernDepths(share) : null;
+        rig.File = (source, _, _, _) => source.Contains("upper") ? NorthernDepths(share) : null;
         rig.Server = (z, _, _) => z == 12 ? 500 : Depths();
         rig.Charts.SetChartLayerOrder(["enc", "upper"]);
         rig.Settle();
@@ -322,7 +322,7 @@ public class ChartLimitsTests
     {
         var rig = new S57Rig(8);
         rig.Add("overview", first: 8, last: 8);
-        rig.File = (source, _) => source.Contains("overview") ? share == 0 ? new MvtWriter().ToArray() : Depths(share) : null;
+        rig.File = (source, _, _, _) => source.Contains("overview") ? share == 0 ? new MvtWriter().ToArray() : Depths(share) : null;
         rig.Settle();
         await Assert.That(await rig.Told()).IsEquivalentTo([ZoomIn]);
     }

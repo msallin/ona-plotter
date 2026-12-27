@@ -38,7 +38,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// off.</para>
 ///
 /// <para>The notice also says that the marks of such a chart are not drawn
-/// (<see cref="S57Marks.HasFailed"/>).</para>
+/// (<see cref="S57Marks.AreMissing"/>).</para>
 /// </summary>
 public sealed class ChartLimits : IFrameStage, IDisposable
 {
@@ -81,7 +81,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
 
     private readonly GlEngineHost _host;
     private readonly S57Marks _marks;
-    private bool _marksFailed;
+    private bool _marksMissing;
     private readonly PageCalls _page;
     private readonly ILogger _logger;
     private readonly List<Chart> _charts = [];
@@ -119,9 +119,9 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     /// last frame show.</summary>
     public void Run(double t)
     {
-        if (_marks.HasFailed != _marksFailed)
+        if (_marks.AreMissing != _marksMissing)
         {
-            _marksFailed = _marks.HasFailed;
+            _marksMissing = _marks.AreMissing;
             _noticeIsStale = true;
         }
         if (!_host.Tiles.HasVector && _charts.Count == 0 && !_failed && !_noticeIsStale) return;
@@ -375,7 +375,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
 
     private ChartNotice NoticeOfView()
     {
-        var notice = _marksFailed ? new ChartNotice(ChartNoticeKind.MarksMissing) : ChartNotice.None;
+        var notice = _marksMissing ? new ChartNotice(ChartNoticeKind.MarksMissing) : ChartNotice.None;
         bool isUndecided = false;
         foreach (var chart in _charts)
         {
