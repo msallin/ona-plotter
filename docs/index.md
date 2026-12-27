@@ -128,7 +128,7 @@ Charts converted from official S-57 cells to vector tiles
 ([@signalk/charts-plugin](https://www.npmjs.com/package/@signalk/charts-plugin),
 [signalk-charts-provider-simple](https://www.npmjs.com/package/signalk-charts-provider-simple))
 have the badge **S-57** in *Layers*, *Charts*. They are an aid, not a replacement for
-an official chart system.
+an official chart system. To get them, see [Make the charts](#make-the-charts).
 
 - **Shown so far**: depth areas in four shades (from 0, 1.8, 5 and 9.1 m), what
   dries (green), contours, dredged and unsurveyed areas, land, coast, and what
@@ -199,6 +199,37 @@ an official chart system.
 - **Where a chart ends**: a chart states only a rough rectangle, which is larger
   than what it covers. Inside it, but beyond the chart's data, you see the map
   below, and no notice says that the chart has nothing there.
+
+## Make the charts
+
+Free official charts (ENC cells, as NOAA's for the US) become vector tiles with
+[signalk-charts-provider-simple](https://www.npmjs.com/package/signalk-charts-provider-simple),
+on the Signal K server itself. It needs Node 24 or newer, internet while it
+downloads, and nothing else to be installed. Raster charts will not do: they
+have no depths to draw.
+
+1. Install *Charts Provider Simple* from the server's App Store, restart the
+   server and open its webapp. Log in as an administrator.
+2. On *ENC Charts* press *New*, give the chart set a name and press *Create*.
+3. The map opens where the boat is, if the server knows. Tap the chart areas
+   you sail in, or drag across them; *Move map* lets you pan.
+4. Press *Download & Convert*. One area at Norfolk, 31 cells, took a few minutes
+   on a desktop PC and made a file of 44 MB. A small computer takes longer; the
+   plugin's documentation says how to convert in a container where memory is
+   short.
+5. The result is one vector `.mbtiles` file per chart set, in the server's
+   `charts-simple` folder, and the plugin serves it. In OnaPlotter it has the
+   badge **S-57** in *Layers*, *Charts*.
+
+To serve it with
+[@signalk/charts-plugin](https://www.npmjs.com/package/@signalk/charts-plugin)
+in its place, copy the `.mbtiles` file into that plugin's `charts` folder in the
+server's configuration folder, and restart the server. Version 3.10.0 or newer
+is advised; 3.9.0 works too. One provider of charts is enough.
+
+The tiles start at zoom 9: further out OnaPlotter says *Zoom in*. They end where
+the cells' scale ends, at zoom 16 for harbour cells; beyond that the chart is
+drawn enlarged and says so.
 
 ## Keyboard shortcuts (Map page)
 
