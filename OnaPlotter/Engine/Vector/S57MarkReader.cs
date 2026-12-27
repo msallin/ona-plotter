@@ -32,7 +32,7 @@ namespace OnaPlotter.Engine.Vector;
 /// drawn (<see cref="S57FactReader"/>). A text is cut at
 /// <see cref="MaxTextBytes"/> on a character's edge. Past
 /// <see cref="MaxFactBytes"/> marks have no facts, which leaves none of them
-/// out. An islet has none.</para>
+/// out; their popups say that details are missing. An islet has none.</para>
 ///
 /// <para><b>What cannot be read.</b> A feature of one of these layers that does
 /// not decode, a sounding without a depth, or marks past <see cref="MaxMarks"/>

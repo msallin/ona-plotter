@@ -158,7 +158,7 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
                     SoundingM = float.IsNaN(hidden) ? null : hidden,
                 };
             }
-            if (bytes.IsEmpty) return facts;
+            if (bytes.IsEmpty) return facts with { Incomplete = true };
             var reader = new S57FactReader(bytes);
             facts = facts with { Class = reader.Class };
             while (reader.TryRead(out var fact, out double number, out var text))

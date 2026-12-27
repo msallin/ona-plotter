@@ -18,12 +18,12 @@ public sealed record ChartMarkContent(string Title, string? Subtitle, IReadOnlyL
 /// </summary>
 public static class ChartMarkText
 {
-    private const int PartlyObscured = 8, Obscured = 7;
+    private const int PartlyObscured = 8, Obscured = 7, DepthUnknown = 2;
 
     // QUASOU: what makes a depth less than surveyed.
     private static readonly string?[] DepthQualities =
     [
-        null, null, "doubtful", "doubtful", "unreliable", null, null, "least depth unknown", "reported, not surveyed",
+        null, null, "chart says depth unknown", "doubtful", "unreliable", null, null, "least depth unknown", "reported, not surveyed",
         "reported, not confirmed",
     ];
 
@@ -219,7 +219,8 @@ public static class ChartMarkText
     {
         string? text = Joined(", ", Of(TopShapes, mark.Shape), ColourText(mark));
         // Its status and note, which follow, need a row to stand under.
-        if (text is null && (AllOf(Statuses, mark.Status) is not null || !string.IsNullOrWhiteSpace(mark.Note))) text = "no details";
+        if (text is null && (mark.Incomplete || AllOf(Statuses, mark.Status) is not null || !string.IsNullOrWhiteSpace(mark.Note)))
+            text = "no details";
         if (text is not null) rows.Add((mark.Class == S57Class.DayMar ? "Daymark" : "Topmark", Capital(text)!));
     }
 
@@ -259,7 +260,8 @@ public static class ChartMarkText
 
     private static void Hazard(List<(string, string)> rows, ChartMarkFacts mark, UnitSystem units)
     {
-        rows.Add(("Depth", mark.DepthM is { } depth ? Depth(depth, units) + Doubts(mark.DepthQuality) : "unknown"));
+        string shown = mark.DepthM is { } depth ? Depth(depth, units) : "unknown";
+        rows.Add(("Depth", shown + Doubts(mark.DepthQuality, hasDepth: mark.DepthM is not null)));
         if (mark.SoundingM is { } sounding)
             rows.Add(("Sounding", $"{Depth(sounding, units)}, {(mark.DepthM is null ? "" : "shallower, ")}beside it"));
         if (Of(WaterLevels, mark.WaterLevel) is { } water) rows.Add(("Water", Capital(water)!));
@@ -278,17 +280,20 @@ public static class ChartMarkText
     {
         if (AllOf(Statuses, mark.Status) is { } status) rows.Add(("Status", Capital(status)!));
         if (!string.IsNullOrWhiteSpace(mark.Note)) rows.Add(("Note", mark.Note));
+        if (mark.Incomplete) rows.Add(("Details", "Incomplete, the chart may say more"));
     }
 
     private static string? ColourText(ChartMarkFacts mark) =>
         AllOf(Colours, mark.Colours, "unknown colour") is { } colours ? Joined(", ", colours, AllOf(Patterns, mark.Patterns)) : null;
 
-    // What follows a depth, each once.
-    private static string Doubts(string? list)
+    // What follows a depth, each once; without one, "unknown" says it already.
+    private static string Doubts(string? list, bool hasDepth)
     {
         string doubts = "";
         foreach (var code in (list ?? "").Split(','))
-            if (Of(DepthQualities, code) is { } word && !doubts.Contains(word, StringComparison.Ordinal)) doubts += $", {word}";
+            if ((hasDepth || Code(code) != DepthUnknown) && Of(DepthQualities, code) is { } word
+                && !doubts.Contains(word, StringComparison.Ordinal))
+                doubts += $", {word}";
         return doubts;
     }
 
