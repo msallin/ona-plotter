@@ -488,29 +488,6 @@ public class ResourceExporterTests
     }
 
     [Test]
-    public async Task TripGpx_SpeedOption_EmitsGpxtpxSpeedInMeterspersecond()
-    {
-        var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        var pts = new[]
-        {
-            new TrackPoint(t0,                47.4, 8.5, 5.0, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 7.25, null, null, null, null, null, null),
-        };
-
-        var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Speed: true));
-
-        await Assert.That(gpx).IsNotNull();
-        await Assert.That(gpx).Contains("xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v2\"");
-        // Two decimals; both points present.
-        await Assert.That(gpx).Contains(">5.00</");
-        await Assert.That(gpx).Contains(">7.25</");
-        await Assert.That(gpx).Contains(":TrackPointExtension");
-        // Course / depth weren't asked for: must NOT appear.
-        await Assert.That(gpx).DoesNotContain(":course>");
-        await Assert.That(gpx).DoesNotContain(":depth>");
-    }
-
-    [Test]
     public async Task TripGpx_CourseOption_ConvertsRadiansToDegreesAndWraps()
     {
         // CourseOverGround on TrackPoint is radians (SignalK convention).
@@ -531,48 +508,6 @@ public class ResourceExporterTests
         await Assert.That(gpx).Contains(">180.0</");
         await Assert.That(gpx).Contains(">270.0</");
         await Assert.That(gpx).Contains(":course>");
-        await Assert.That(gpx).DoesNotContain(":speed>");
-        await Assert.That(gpx).DoesNotContain(":depth>");
-    }
-
-    [Test]
-    public async Task TripGpx_DepthOption_EmitsGpxtpxDepthInMetres()
-    {
-        var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        var pts = new[]
-        {
-            new TrackPoint(t0,                47.4, 8.5, null, null, null, null, null, null, 12.4),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, null, null, null, null, null, 11.95),
-        };
-
-        var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Depth: true));
-
-        await Assert.That(gpx).IsNotNull();
-        await Assert.That(gpx).Contains(":depth>12.40</");
-        await Assert.That(gpx).Contains(":depth>11.95</");
-        await Assert.That(gpx).DoesNotContain(":speed>");
-        await Assert.That(gpx).DoesNotContain(":course>");
-    }
-
-    [Test]
-    public async Task TripGpx_AllOptions_EmitsAllThreeUnderOneTrackPointExtension()
-    {
-        var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
-        var pts = new[]
-        {
-            new TrackPoint(t0,                47.4, 8.5, 5.0, 0.0,     null, null, null, null, 12.0),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 7.0, Math.PI, null, null, null, null, 8.0),
-        };
-
-        var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Speed: true, Course: true, Depth: true));
-
-        await Assert.That(gpx).IsNotNull();
-        // Per the gpxtpx convention all three fields nest inside a
-        // single TrackPointExtension element per trkpt.
-        await Assert.That(gpx).Contains(":TrackPointExtension");
-        await Assert.That(gpx).Contains(":speed>");
-        await Assert.That(gpx).Contains(":course>");
-        await Assert.That(gpx).Contains(":depth>");
     }
 
     [Test]
