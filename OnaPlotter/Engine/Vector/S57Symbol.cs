@@ -1,8 +1,8 @@
 namespace OnaPlotter.Engine.Vector;
 
-/// <summary>What the outline of a mark of an electronic chart is, in the order
-/// in which marks lie over each other: the islets at the bottom, the dangerous
-/// hazards on top (<see cref="S57Symbols.PriorityOf"/>).</summary>
+/// <summary>What the outline of a mark of an electronic chart is, declared in
+/// groups of one kind each. Which marks lie over which is
+/// <see cref="S57Symbols.PriorityOf"/>'s: the aids over the hazards.</summary>
 // When adding a shape: add it in its group, its drawing in glChartSprites.js
 // with its SpriteShape in the same place, and its box in S57MarkLooks.
 public enum S57Shape : byte

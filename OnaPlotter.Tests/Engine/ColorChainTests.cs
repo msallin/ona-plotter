@@ -86,7 +86,7 @@ public class ColorChainTests
 
     // --- The renderer side: the stages in float32, each clamped (glColorMatrix.js) --------------
 
-    private static double[] Shader(float[] chain, int length, double[] rgb)
+    internal static double[] Shader(float[] chain, int length, double[] rgb)
     {
         var s = new[] { (float)rgb[0], (float)rgb[1], (float)rgb[2], 1f };
         for (int stage = 0; stage < length / ColorMatrixLayout.Length; stage++)

@@ -7,8 +7,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// The sprite of a mark of an electronic chart in a theme: its shape, size and
 /// colours. A hazard filled with a colour is dangerous or of unknown depth; one
 /// without fill is known to be deep enough, or called not dangerous by the
-/// chart. The mark's fill is not the palette's hazard colour: that is nearly
-/// the shallowest water's, and a small disc in it would look like an open one.
+/// chart. The fills of dangerous and covering hazards are not the palette's:
+/// those are nearly the shallowest water's and the drying ground's, and a small
+/// disc in one would look like an open one.
 /// </summary>
 internal static class S57MarkLooks
 {
@@ -22,11 +23,11 @@ internal static class S57MarkLooks
     // The colours of the marks, the fills of hazards and the edge of one theme.
     private readonly record struct Theme(Rgba[] Colors, Rgba Edge, Rgba Coast, Rgba Hazard, Rgba Drying, Rgba Land, Rgba Structure);
 
-    private static readonly Theme Light = OfPalette(S57Style.LightPalette, Rgb(0x10161A), hazard: Rgb(0x3F8ACB),
+    private static readonly Theme Light = OfPalette(S57Style.LightPalette, Rgb(0x10161A), hazard: Rgb(0x3F8ACB), drying: Rgb(0x6FA873),
         Colors(white: 0xFFFFFF, black: 0x1A1D20, red: 0xD62F2F, green: 0x12914A, blue: 0x2F6BD0, yellow: 0xF2C21A, grey: 0x8A939A,
             brown: 0x7A5230, orange: 0xF07A1A, magenta: 0xB43AA8));
 
-    private static readonly Theme Dark = OfPalette(S57Style.DarkPalette, Rgb(0xE8EEF2), hazard: Rgb(0x4E9CDA),
+    private static readonly Theme Dark = OfPalette(S57Style.DarkPalette, Rgb(0xE8EEF2), hazard: Rgb(0x4E9CDA), drying: Rgb(0x3A6844),
         Colors(white: 0xFFFFFF, black: 0x1A1D20, red: 0xE04040, green: 0x1FA85A, blue: 0x4C86E8, yellow: 0xF2C21A, grey: 0x8A939A,
             brown: 0x8F6540, orange: 0xF07A1A, magenta: 0xC850BC));
 
@@ -80,8 +81,8 @@ internal static class S57MarkLooks
         _ => 20,
     };
 
-    private static Theme OfPalette(StylePalette palette, Rgba edge, Rgba hazard, Rgba[] colors) => new(colors, edge,
-        Coast: palette[(byte)S57Color.Coast], Hazard: hazard, Drying: palette[(byte)S57Color.Drying],
+    private static Theme OfPalette(StylePalette palette, Rgba edge, Rgba hazard, Rgba drying, Rgba[] colors) => new(colors, edge,
+        Coast: palette[(byte)S57Color.Coast], Hazard: hazard, Drying: drying,
         Land: palette[(byte)S57Color.Land], Structure: palette[(byte)S57Color.Structure]);
 
     // By IHO colour code: 1 white, 2 black, 3 red, 4 green, 5 blue, 6 yellow,
