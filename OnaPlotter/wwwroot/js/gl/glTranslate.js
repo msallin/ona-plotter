@@ -10,7 +10,7 @@
 
 /** A reusable Typed OM translate, or null when `css` (the globals) has
  *  no Typed OM. */
-export function createTranslate(css) {
+function createTranslate(css) {
     if (typeof css?.CSS?.px !== 'function' || typeof css.CSSTranslate !== 'function'
         || typeof css.CSSTransformValue !== 'function') return null;
     const x = css.CSS.px(0);

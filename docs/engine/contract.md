@@ -843,9 +843,10 @@ picture and nothing else (`GlEngineHost`, "Context loss"; `MapFrame`).
   JS keeps the URL templates and the slot colour chains (§5.5).
 - **Background** is JS's alone: the context is opaque and every draw clears
   to the CSS `background-color` of the renderer's element, re-read when a
-  theme or night class (`themeClasses.js`) on any of its ancestors changes. The canvas is see-through before the first draw
-  and from a loss to the first draw after the restore, as an opaque canvas
-  without a picture is black (`glRenderer.js`).
+  theme or night class (`themeClasses.js`) on any of its ancestors changes.
+  The canvas is see-through before the first draw and from a loss to the
+  first draw after the restore, as an opaque canvas without a picture is
+  black (`glRenderer.js`).
 - **Restore deadline.** One restore request (`IGlBridge.RestoreContext`) at
   the deadline, `Failed` at the next (`GlEngineHostTests`).
 - **The page hidden** (`GlEngineHost.SetPageHidden`, driven by
