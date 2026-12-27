@@ -49,10 +49,12 @@
          the older form; track the runtime ticket rather than working
          around it here. -->
     <RunAOTCompilation>true</RunAOTCompilation>
-    <!-- 'partial', not 'full': full trimming also cuts the app's own assembly
-         and drops the pages that only the router finds. With the app kept
-         whole (TrimmerRootAssembly), full saves next to nothing over
-         partial. -->
+    <!-- 'partial', not 'full': full trimming also cuts the app's own
+         assembly, and without roots the app no longer starts: the layout
+         loses its constructor and the pages that only the router finds are
+         gone, all without a warning. With the app kept whole
+         (TrimmerRootAssembly), full saves next to nothing over partial; with
+         only the pages and the layout rooted, about 2 % of the download. -->
     <TrimMode>partial</TrimMode>
     <!-- Strip the source IL from the published bundle after AOT. The
          WASM runtime can execute the native code alone; the IL would
@@ -94,7 +96,8 @@
        assemblies fail to resolve during mono_wasm_load_runtime and
        crash the helm at boot (assertion at appdomain.c:188).
        Enabling it needs a smaller scope of types to lazy-load (e.g.
-       only the GPX serialiser path that's actually opt-in). -->
+       only the GPX import and export, GpxFile and GpxWriter, that are
+       actually opt-in). -->
 
   <!-- Build stamp. Emits obj/BuildInfo.g.cs with the short git hash
        and a UTC build timestamp so the Settings page can render
