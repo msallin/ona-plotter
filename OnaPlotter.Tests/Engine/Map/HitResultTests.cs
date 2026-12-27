@@ -29,8 +29,12 @@ public class HitResultTests
     public async Task EachStep_DecidesWhenTheEarlierOnesTie()
     {
         // Each pair differs in one step only; the first of the pair wins.
+        var fill = Hit with { Kind = HitKind.Fill, Target = Base with { Slot = SceneSlot.Labels } };
         (HitResult Winner, HitResult Loser, string Step)[] pairs =
         [
+            (Hit with { DistancePx = 30 }, fill with { DistancePx = 0 }, "an icon over a fill of a higher slot"),
+            (Hit with { Kind = HitKind.Line }, fill, "a line over a fill of a higher slot"),
+            (fill, fill with { Target = Base }, "between fills the higher slot"),
             (Hit with { Target = Base with { Slot = SceneSlot.Labels } }, Hit with { DistancePx = 0 }, "the higher slot, even when farther"),
             (Hit with { DistancePx = 2.999 }, Hit with { Target = Base with { Order = 9 } }, "the nearer, even when drawn under"),
             (Hit with { Target = Base with { Order = 1 } }, Hit with { Target = Base with { Batch = new BatchHandle(99) } }, "the higher batch order"),

@@ -605,6 +605,9 @@ lie on a wreck. The marine POI layer's harbours are not named twice
 - **Targets.** A finger or a pen gets the 44 px floor (`MinTargetPx`), the
   mouse what is drawn plus 1 px. A fill takes its inside only. Bad positions
   never hit. The rules are on `HitTester`.
+- **A fill loses to a line or an icon** in any slot: an area would else take
+  every tap on what lies in it, as the marks of electronic charts below the
+  regions.
 - **The top slot wins first.** Among the features within reach, a higher
   slot beats any lower one however near the lower one is; distance decides
   only within a slot. So a layer whose symbols must win a tap (a MOB, the
