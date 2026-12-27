@@ -174,8 +174,9 @@ an official chart system.
   Depths are at chart datum; a light's height is measured as the chart measures
   heights, above high water on NOAA charts. Sector limits are bearings as seen
   from seaward. A tap on a mark inside a region opens the mark's popup, not the
-  region's. Soundings and islets have no popup, nor do hazard areas without a
-  depth of their own and hazard lines.
+  region's. Soundings and islets have no popup, nor do hazard lines
+  and wide hazard areas without a depth of their own. Where a chart tile holds
+  more than can be kept, the popup says that details are missing.
 - **Not shown yet**: the sectors of lights are not drawn (the popup tells them);
   breakers and overfalls; kelp; dumping grounds; landmarks; clearances of
   bridges and cables; restricted, anchorage and caution areas and traffic

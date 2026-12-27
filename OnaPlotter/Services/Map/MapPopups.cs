@@ -109,6 +109,10 @@ public sealed record ChartMarkFacts(S57Shape Symbol, S57Class? Class)
     /// null for none.</summary>
     public double? SoundingM { get; init; }
 
+    /// <summary>The tile had no room for this mark's facts: the chart may say
+    /// more, also against its depth.</summary>
+    public bool Incomplete { get; init; }
+
     public string? Name { get; init; }
     public string? Shape { get; init; }
     public string? Colours { get; init; }

@@ -118,13 +118,15 @@ public class ChartMarkTextTests
     [Test]
     [Arguments(null, "2", "unknown")]
     [Arguments(null, null, "unknown")]
-    [Arguments(3.0, "2", "3.0 m, doubtful")]
+    [Arguments(3.0, "2", "3.0 m, chart says depth unknown")]
     [Arguments(3.0, "3", "3.0 m, doubtful")]
     [Arguments(3.0, "4", "3.0 m, unreliable")]
     [Arguments(3.0, "7", "3.0 m, least depth unknown")]
     [Arguments(3.0, "8", "3.0 m, reported, not surveyed")]
     [Arguments(3.0, "9", "3.0 m, reported, not confirmed")]
-    [Arguments(3.0, "3,8,2", "3.0 m, doubtful, reported, not surveyed")]
+    [Arguments(3.0, "3,8,2", "3.0 m, doubtful, reported, not surveyed, chart says depth unknown")]
+    [Arguments(null, "8", "unknown, reported, not surveyed")]
+    [Arguments(null, "2,4", "unknown, unreliable")]
     [Arguments(3.0, "6", "3.0 m")]
     public async Task A_Depth_That_Is_Unknown_Or_Doubtful_Is_Told_As_That(double? depth, string? quality, string text)
     {
@@ -185,6 +187,20 @@ public class ChartMarkTextTests
         [
             "Status: Permanent", "Note: Moved", "Light: Red", "Status: Periodic", "Also: Wreck",
             "Depth: 2.0 m", "Status: Existence doubtful",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Mark_Whose_Facts_Were_Not_Kept_Says_That_Details_Are_Missing()
+    {
+        var content = Text(
+            new ChartMarkFacts(S57Shape.TopCan, null) { Incomplete = true },
+            new ChartMarkFacts(S57Shape.WreckDanger, null) { DepthM = 3, Incomplete = true });
+
+        await Assert.That(Rows(content)).IsEquivalentTo(
+        [
+            "Topmark: No details", "Details: Incomplete, the chart may say more", "Also: Wreck", "Depth: 3.0 m",
+            "Details: Incomplete, the chart may say more",
         ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 

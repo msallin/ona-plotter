@@ -165,6 +165,31 @@ public class ChartMarkPopupsTests
     }
 
     [Test]
+    public async Task A_Hazard_Past_The_Room_For_Facts_Says_That_Details_Are_Missing()
+    {
+        string note = new('a', S57MarkReader.MaxTextBytes);
+        int lights = S57MarkReader.MaxFactBytes / S57MarkReader.MaxTextBytes + 5;
+        var rig = new S57Rig
+        {
+            Server = (z, x, y) =>
+            {
+                var tile = new MvtWriter().Layer("LIGHTS", l =>
+                {
+                    for (int i = 0; i < lights; i++) l.Points([i % 4000, i / 4000], ("INFORM", note));
+                });
+                int px = (int)Math.Round((Center.X * (1 << z) - x) * 4096), py = (int)Math.Round((Center.Y * (1 << z) - y) * 4096);
+                if (px is >= 0 and < 4096 && py is >= 0 and < 4096)
+                    tile.Layer("WRECKS", l => l.Points([px, py], ("VALSOU", 3.0), ("WATLEV", 3), ("QUASOU", 4), ("INFORM", note)));
+                return tile.ToArray();
+            },
+        }.Settle();
+
+        var told = Told(Tap(rig, 0, 0)!).Single();
+
+        await Assert.That((told.DepthM, told.DepthQuality, told.Incomplete)).IsEqualTo((3.0, (string?)null, true));
+    }
+
+    [Test]
     public async Task A_Tap_Off_Every_Mark_Opens_Nothing()
     {
         var rig = Rig(("BOYLAT", Can));
