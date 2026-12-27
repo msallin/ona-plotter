@@ -78,7 +78,7 @@ function reach(d) {
     return out;
 }
 
-const ALL = Array.from({ length: chart.SHAPE_CHART_OBSTRUCTION_DANGER - chart.SHAPE_CHART_ISLET + 1 },
+const ALL = Array.from({ length: chart.SHAPE_CHART_AREA_DEPTH - chart.SHAPE_CHART_ISLET + 1 },
     (_, i) => chart.SHAPE_CHART_ISLET + i);
 
 // The boxes of S57MarkLooks, by shape.
@@ -92,6 +92,9 @@ function boxOf(shape) {
         [chart.SHAPE_CHART_ROCK_DRY]: 14, [chart.SHAPE_CHART_OBSTRUCTION_DRY]: 14,
     }[shape];
     if (b !== undefined) return b;
+    if (shape >= chart.SHAPE_CHART_DIGIT0 && shape <= chart.SHAPE_CHART_POINT) return 15;
+    if (shape === chart.SHAPE_CHART_DRY_LINE) return 10;
+    if (shape >= chart.SHAPE_CHART_WRECK_DEPTH) return 30;
     if (shape >= chart.SHAPE_CHART_TOP_TRIANGLE_UP && shape <= chart.SHAPE_CHART_TOP_BOARD) return 58;
     if (shape >= chart.SHAPE_CHART_FLARE_WHITE && shape <= chart.SHAPE_CHART_FLARE_OTHER) return 36;
     return 20;
@@ -103,16 +106,17 @@ test('every shape draws something and stays in its box', () => {
     for (const shape of ALL) {
         assert.ok(chart.isChartSprite(shape), `shape ${shape}`);
         const box = boxOf(shape);
-        const strokes = draw(shape, box).filter((o) => o[0] === 'stroke');
-        assert.ok(strokes.length > 0, `shape ${shape} draws nothing`);
-        for (const [, path] of strokes) {
+        const ops = draw(shape, box);
+        const painted = ops.filter((o) => o[0] === 'stroke' || o[0] === 'fill');
+        assert.ok(painted.length > 0 || ops.some((o) => o[0] === 'fillText'), `shape ${shape} draws nothing`);
+        for (const [, path] of painted) {
             for (const [x, y] of reach(path.d)) {
                 assert.ok(Math.abs(x) <= box / 2 && Math.abs(y) <= box / 2, `shape ${shape}: ${x},${y} outside ${box}`);
             }
         }
     }
     assert.ok(!chart.isChartSprite(chart.SHAPE_CHART_ISLET - 1));
-    assert.ok(!chart.isChartSprite(chart.SHAPE_CHART_OBSTRUCTION_DANGER + 1));
+    assert.ok(!chart.isChartSprite(chart.SHAPE_CHART_AREA_DEPTH + 1));
 });
 
 test('horizontal bands start with the first colour at the top', () => {
@@ -191,4 +195,26 @@ test('a hazard disc is small and thin edged, and only the open one has a dot', (
 test('a symbol draws at the device pixel ratio', () => {
     const ops = draw(chart.SHAPE_CHART_ISLET, 10, { dpr: 2 });
     assert.deepEqual(ops.find((o) => o[0] === 'scale'), ['scale', 2, 2]);
+});
+
+test('a digit is written in the fill colour, in the size of its box', () => {
+    const ops = draw(chart.SHAPE_CHART_DIGIT0 + 7, 15, { fill: WHITE });
+    assert.equal(ops.find((o) => o[0] === 'fillText')[1], '7');
+    assert.ok(ops.some((o) => o[1] === 'fillStyle' && o[2] === css(WHITE)));
+    assert.ok(ops.some((o) => o[1] === 'font' && o[2] === '600 11px sans-serif'));
+});
+
+test('the rings of the hazards differ, and an area has a plain oval', () => {
+    const paths = (shape) => draw(shape, 30).filter((o) => o[0] === 'stroke').map((o) => o[1].d).join('|');
+    const rings = [chart.SHAPE_CHART_WRECK_DEPTH, chart.SHAPE_CHART_ROCK_DEPTH, chart.SHAPE_CHART_OBSTRUCTION_DEPTH];
+    assert.equal(new Set(rings.map(paths)).size, 3);
+    for (const shape of rings) assert.equal(fills(draw(shape, 30))[0][0], css(RED));
+    const area = draw(chart.SHAPE_CHART_AREA_DEPTH, 30);
+    assert.equal(fills(area)[0][0], css(RED));
+    assert.ok(!area.some((o) => o[0] === 'stroke'));
+});
+
+test('a wider ring keeps its height', () => {
+    const [, path] = draw(chart.SHAPE_CHART_OBSTRUCTION_DEPTH, 36).find((o) => o[0] === 'fill');
+    assert.ok(path.d.startsWith('M15,0 A15,8'));
 });

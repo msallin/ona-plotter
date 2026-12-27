@@ -216,9 +216,9 @@ public class RenderPartsTests
                 .Because(name);
         }
         // isChartSprite's range is exactly these.
-        await Assert.That(shapes.Last()).IsEqualTo(SpriteShape.ChartObstructionDanger);
-        await Assert.That(shapes.Length).IsEqualTo(SpriteShape.ChartObstructionDanger - SpriteShape.ChartIslet + 1);
-        await Assert.That(js).Contains("shape >= SHAPE_CHART_ISLET && shape <= SHAPE_CHART_OBSTRUCTION_DANGER");
+        await Assert.That(shapes.Last()).IsEqualTo(SpriteShape.ChartAreaDepth);
+        await Assert.That(shapes.Length).IsEqualTo(SpriteShape.ChartAreaDepth - SpriteShape.ChartIslet + 1);
+        await Assert.That(js).Contains("shape >= SHAPE_CHART_ISLET && shape <= SHAPE_CHART_AREA_DEPTH");
         foreach (var pattern in Enum.GetValues<SpritePattern>())
         {
             string name = "PATTERN_" + Regex.Replace(pattern.ToString(), "(?<=[a-z])(?=[A-Z])", "_").ToUpperInvariant();

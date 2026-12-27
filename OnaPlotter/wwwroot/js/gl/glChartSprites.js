@@ -1,6 +1,7 @@
 // The symbols of an electronic chart (S-57) in the sprite atlas (glAtlas.js
 // rasterizeSprites): islets, beacons, buoys, topmarks, light flares, wrecks,
-// rocks and obstructions, drawn with Canvas 2D. The shape numbers are
+// rocks and obstructions, the digits of depths and the rings round them, drawn
+// with Canvas 2D. The shape numbers are
 // SpriteShape's (SpriteAtlas.cs), pinned by RenderPartsTests.
 //
 // The module decides no colour: C# hands up to three fills and the edge
@@ -55,6 +56,22 @@ export const SHAPE_CHART_OBSTRUCTION_DRY = 93;
 export const SHAPE_CHART_WRECK_DANGER = 94;
 export const SHAPE_CHART_ROCK_DANGER = 95;
 export const SHAPE_CHART_OBSTRUCTION_DANGER = 96;
+export const SHAPE_CHART_DIGIT0 = 97;
+export const SHAPE_CHART_DIGIT1 = 98;
+export const SHAPE_CHART_DIGIT2 = 99;
+export const SHAPE_CHART_DIGIT3 = 100;
+export const SHAPE_CHART_DIGIT4 = 101;
+export const SHAPE_CHART_DIGIT5 = 102;
+export const SHAPE_CHART_DIGIT6 = 103;
+export const SHAPE_CHART_DIGIT7 = 104;
+export const SHAPE_CHART_DIGIT8 = 105;
+export const SHAPE_CHART_DIGIT9 = 106;
+export const SHAPE_CHART_POINT = 107;
+export const SHAPE_CHART_DRY_LINE = 108;
+export const SHAPE_CHART_WRECK_DEPTH = 109;
+export const SHAPE_CHART_ROCK_DEPTH = 110;
+export const SHAPE_CHART_OBSTRUCTION_DEPTH = 111;
+export const SHAPE_CHART_AREA_DEPTH = 112;
 
 // SpritePattern's numbers.
 export const PATTERN_HORIZONTAL = 0;
@@ -72,7 +89,7 @@ const SOLID = [];
 
 /** Whether `shape` is a chart symbol drawn here. */
 export function isChartSprite(shape) {
-    return shape >= SHAPE_CHART_ISLET && shape <= SHAPE_CHART_OBSTRUCTION_DANGER;
+    return shape >= SHAPE_CHART_ISLET && shape <= SHAPE_CHART_AREA_DEPTH;
 }
 
 function rect(x0, y0, x1, y1) {
@@ -313,15 +330,66 @@ function drawHazard(ctx, shape, fill, edge) {
     }
 }
 
+// A digit's box is the font size and this much.
+const DIGIT_ROOM = 4;
+// The baseline below the middle of the box, per px of font size: half the
+// height of a figure.
+const BASELINE = 0.36;
+const POINT_RADIUS = 1.2;
+const DRY_LINE_WIDTH = 1.25;
+// A ring is its box less this wide, and this half high; its strokes this long.
+const RING_ROOM = 6;
+const RING_HALF_HEIGHT = 8;
+const RING_STROKE = 3;
+
+function oval(rx, ry) {
+    return `M${rx},0 A${rx},${ry} 0 0 1 ${-rx},0 A${rx},${ry} 0 0 1 ${rx},0 Z`;
+}
+
+// A digit, the point or the line of a depth, in a box of `size`.
+function drawFigure(ctx, shape, size, color) {
+    if (shape === SHAPE_CHART_DRY_LINE) {
+        paint(ctx, `M${-size / 2},0 L${size / 2},0`, null, color, DRY_LINE_WIDTH);
+        return;
+    }
+    const font = size - DIGIT_ROOM;
+    if (shape === SHAPE_CHART_POINT) {
+        paint(ctx, circle(0, px(BASELINE * font - POINT_RADIUS), POINT_RADIUS), color, null);
+        return;
+    }
+    ctx.font = `600 ${font}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = color;
+    ctx.fillText(String(shape - SHAPE_CHART_DIGIT0), 0, px(BASELINE * font));
+}
+
+// The ring round the depth over a hazard, or the plain oval under an area's.
+function drawRing(ctx, shape, size, fill, edge) {
+    const [rx, ry] = [(size - RING_ROOM) / 2, RING_HALF_HEIGHT];
+    if (shape === SHAPE_CHART_AREA_DEPTH) {
+        paint(ctx, oval(rx, ry), fill, null);
+        return;
+    }
+    paint(ctx, oval(rx, ry), fill, edge, EDGE, DOTS);
+    if (shape === SHAPE_CHART_WRECK_DEPTH) {
+        paint(ctx, `M${-rx - RING_STROKE},0 L${-rx},0 M${rx},0 L${rx + RING_STROKE},0`, null, edge, 1.5);
+    } else if (shape === SHAPE_CHART_ROCK_DEPTH) {
+        paint(ctx, `M0,${-ry - RING_STROKE} L0,${-ry} M0,${ry} L0,${ry + RING_STROKE}`, null, edge, 1.5);
+    }
+}
+
 /**
  * Draws chart symbol `shape` centred on the current origin, at the device
  * pixel ratio. `c1` to `c3` are CSS colours or null, `edge` the edge's colour;
- * `pattern` is SpritePattern's number.
+ * `pattern` is SpritePattern's number, `size` the box in CSS px.
  */
-export function drawChartSprite(ctx, shape, c1, c2, c3, edge, pattern, dpr) {
+export function drawChartSprite(ctx, shape, c1, c2, c3, edge, pattern, dpr, size) {
     ctx.scale(dpr, dpr);
     ctx.lineJoin = 'round';
-    if (shape === SHAPE_CHART_ISLET) paint(ctx, ISLET, c1, edge, 1.5);
+    if (shape >= SHAPE_CHART_WRECK_DEPTH) drawRing(ctx, shape, size, c1, edge);
+    else if (shape >= SHAPE_CHART_DIGIT0) drawFigure(ctx, shape, size, c1);
+    else if (shape === SHAPE_CHART_ISLET) paint(ctx, ISLET, c1, edge, 1.5);
     else if (shape >= SHAPE_CHART_FLARE_WHITE && shape <= SHAPE_CHART_FLARE_OTHER) {
         drawFlare(ctx, FLARE_ANGLES[shape], c1, c2, edge);
     } else if (shape >= SHAPE_CHART_WRECK_DEEP) drawHazard(ctx, shape, c1, edge);
