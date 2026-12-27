@@ -25,7 +25,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// tile that is still coming leaves the points below it undecided: no line, and
 /// a notice that was there stays. One that failed for another reason than that the
 /// server has none (<see cref="MapFrame.HasTrouble"/>) makes its points
-/// missing, and so does one that is drawn without some of its areas.</para>
+/// missing, and so does one that is drawn without some of its areas. Marks that do
+/// not read are told for every drawn tile on screen, whatever lies over it: the
+/// hazards among them would be drawn over that too.</para>
 ///
 /// <para><b>When.</b> The lines are written anew when the squares in view, their
 /// tiles or the theme change, also during a gesture. The notice follows in a
@@ -259,7 +261,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
             var state = _host.Frame.StateOf(key);
             if (state is TileState.Loaded or TileState.Gapped)
             {
-                if (_host.VectorTiles.LacksParts(key)) AddPlaces(chart, square, open, Place.Missing);
+                if (_host.VectorTiles.LacksAreas(key)) AddPlaces(chart, square, open, Place.Missing);
                 if (TakeAreas(chart, square, levels, state == TileState.Gapped ? _host.VectorTiles.GapsOf(key) : [], open)) return;
             }
             // Whatever is found below, this one may show more.
@@ -386,6 +388,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
                 if (says.CompareTo(notice) > 0 && IsSeen(chart.Layer, place)) notice = says;
             }
         }
+        if (LacksSeenMarks()) notice = ChartNotice.Worse(notice, new ChartNotice(ChartNoticeKind.PartsMissing));
         // Another chart on its way may show the place.
         if (notice == ChartNotice.None && !isUndecided)
         {
@@ -394,6 +397,31 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         }
         // What tiles said before may still be so, until the others are in.
         return isUndecided && Notice.Kind is ChartNoticeKind.Enlarged or ChartNoticeKind.PartsMissing ? ChartNotice.Worse(notice, Notice) : notice;
+    }
+
+    // Whether a tile drawn on screen lacks marks. No chart or finer tile over it
+    // hides hazards, so none makes up for one that does not read.
+    private bool LacksSeenMarks()
+    {
+        foreach (var layer in _host.Tiles.Layers)
+        {
+            if (layer.Style?.HasMarks != true) continue;
+            foreach (var tile in layer.Tiles.Selection.Draw)
+                if (_host.VectorTiles.LacksMarks(new TileKey(layer.Tiles.Source, tile.Id)) && IsOnScreen(tile)) return true;
+        }
+        return false;
+    }
+
+    // By the box around its corners on the screen.
+    private bool IsOnScreen(PlacedTile tile)
+    {
+        var camera = _host.Camera;
+        var corner = tile.Origin;
+        double size = tile.Size;
+        ScreenPoint a = camera.WorldToScreen(corner), b = camera.WorldToScreen(new(corner.X + size, corner.Y)),
+            c = camera.WorldToScreen(new(corner.X, corner.Y + size)), d = camera.WorldToScreen(new(corner.X + size, corner.Y + size));
+        return Math.Max(Math.Max(a.X, b.X), Math.Max(c.X, d.X)) > 0 && Math.Min(Math.Min(a.X, b.X), Math.Min(c.X, d.X)) < camera.ViewportWidth
+            && Math.Max(Math.Max(a.Y, b.Y), Math.Max(c.Y, d.Y)) > 0 && Math.Min(Math.Min(a.Y, b.Y), Math.Min(c.Y, d.Y)) < camera.ViewportHeight;
     }
 
     // Whether any of a place is on screen and not hidden, by a line down each of its

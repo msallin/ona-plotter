@@ -236,6 +236,21 @@ public class ChartLimitsTests
         await Assert.That(await rig.Told()).IsEquivalentTo([MissingParts]);
     }
 
+    // Its hazards are drawn over the chart above, so it hides none that do not read.
+    [Test]
+    public async Task A_Mark_That_Does_Not_Read_Is_Missing_Under_A_Chart_Above()
+    {
+        byte[] tile = new MvtWriter()
+            .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 20.0)))
+            .Layer("WRECKS", l => l.Feature(MvtGeometryType.Point, [MvtWriter.Command(1, 1)])).ToArray();
+        var rig = new S57Rig { Server = (_, _, _) => tile };
+        rig.Add("upper");
+        rig.File = (source, _, _, _) => source.Contains("upper") ? Depths() : null;
+        rig.Charts.SetChartLayerOrder(["enc", "upper"]);
+        rig.Settle();
+        await Assert.That(await rig.Told()).IsEquivalentTo([MissingParts]);
+    }
+
     // Too many points to fill: the island is not drawn, and the sea around it is.
     [Test]
     public async Task A_Tile_Drawn_Without_One_Of_Its_Areas_Is_Missing_That()
