@@ -32,6 +32,10 @@
 # docker-compose restarts. Re-running this script is idempotent
 # (npm install --no-save updates in place when versions change).
 #
+# CHARTS_PLUGIN_VERSION chooses the version of @signalk/charts-plugin (the
+# newest without), e.g.
+#   CHARTS_PLUGIN_VERSION=3.9.0 scripts/dev-sk-plugins.sh
+#
 # Run AFTER `scripts/dev-sk.sh up` (the SK container has to be up
 # so we can `docker exec` into it). The script:
 #   1. Creates node_modules (a fresh sk-data volume has none) and
@@ -53,9 +57,10 @@ set -euo pipefail
 CONTAINER=${CONTAINER:-ona-sk-dev}
 # The server as the host reaches it (for the wait after the restart).
 SK_URL=${SK_URL:-http://localhost:3000}
+CHARTS_PLUGIN="@signalk/charts-plugin${CHARTS_PLUGIN_VERSION:+@$CHARTS_PLUGIN_VERSION}"
 PLUGINS=("signalk-anchoralarm-plugin" "signalk-tides"
          "@signalk/collision-alerts" "@meri-imperiumi/signalk-autostate"
-         "@signalk/open-meteo-provider" "signalk-tidal-currents" "@signalk/charts-plugin")
+         "@signalk/open-meteo-provider" "signalk-tidal-currents" "$CHARTS_PLUGIN")
 # Plugin ids (plugin-config-data/<id>.json) of the packages above.
 PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate" "open-meteo" "signalk-tidal-currents" "charts")
 
@@ -110,7 +115,7 @@ echo "  - @signalk/collision-alerts (Along the coast limits; CPA alarms for the 
 echo "  - @meri-imperiumi/signalk-autostate (navigation.state from own movement)"
 echo "  - @signalk/open-meteo-provider (Weather API forecasts; needs internet)"
 echo "  - signalk-tidal-currents (no currents until a dataset is downloaded: $SK_URL/plugins/signalk-tidal-currents/)"
-echo "  - @signalk/charts-plugin (charts in <config>/charts)"
+echo "  - $CHARTS_PLUGIN (charts in <config>/charts)"
 echo
 echo "Open OnaPlotter:        http://localhost:5282/  (dotnet run --project OnaPlotter)"
 echo "Open SK admin UI:       http://localhost:3000/admin/  (admin / admin)"
