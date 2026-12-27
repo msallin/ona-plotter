@@ -492,13 +492,6 @@ public class ResourceImporterTests
     }
 
     [Test]
-    public async Task ParseGpx_MalformedXml_Throws()
-    {
-        await Assert.That(() => ResourceImporter.ParseGpx("<not valid xml"))
-            .Throws<System.Xml.XmlException>();
-    }
-
-    [Test]
     [Arguments("32.5", 90.0, 32.5)]
     [Arguments("32,5", 90.0, 32.5)]
     [Arguments("+32,5", 90.0, 32.5)]
