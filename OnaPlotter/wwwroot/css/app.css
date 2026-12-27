@@ -10403,11 +10403,13 @@ div.chart-notice-chip { cursor: default; }
     height: var(--hud-touch-min);
     touch-action: none;
 }
-.forecast-bar-problem {
+.forecast-bar-problem,
+.forecast-bar-brief {
     font-size: 0.8rem;
     font-weight: 600;
     color: var(--sev-warn);
 }
+.forecast-bar-brief { display: none; }
 /* Short, wide map (phone in landscape): one row, for the chart above it.
    The text has a width of its own, or the slider would move under the
    thumb with every hour. */
@@ -10443,9 +10445,9 @@ div.chart-notice-chip { cursor: default; }
 }
 /* Short, wide map: above the edit bar there is no room between the
    waypoint list, a safety chip and an anchor drag alarm, so the time takes
-   the bottom corner left of the control bar (four buttons, 250 px), which
-   editing leaves free. The stack spans the map for that: the alarm card
-   stays in its middle, and --bc-stack-h counts the card alone. */
+   the bottom corner left of the control bar, which editing leaves free.
+   The stack spans the map for that: the alarm card stays in its middle,
+   and --bc-stack-h counts the card alone. */
 @container map (max-height: 440px) and (min-width: 560px) {
     .map-container.editing > .hud-stack.hud-stack-bc {
         left: 0;
@@ -10455,50 +10457,66 @@ div.chart-notice-chip { cursor: default; }
         transform: none;
     }
     .map-container.editing > .hud-stack-bc > .forecast-bar {
+        /* Half of the control bar while editing: four buttons. */
+        --controls-half: 125px;
+        --corner-left: var(--hud-edge);
         position: absolute;
-        left: max(var(--hud-edge), var(--safe-left));
+        left: var(--corner-left);
         bottom: calc(var(--ctrl-bar-offset) - var(--panel-bottom) - var(--edit-bar-h, 0px));
         width: max-content;
-        max-width: calc(50% - 125px - var(--hud-edge) - var(--hud-gap));
+        max-width: calc(50% - var(--controls-half) - var(--corner-left) - var(--hud-gap));
         min-height: var(--ctrl-bar-height);
         flex-direction: column;
         flex-wrap: nowrap;
         align-items: flex-start;
         justify-content: center;
-        padding-block: 4px;
+        padding: 2px 6px;
+    }
+    .map-container.big-type.editing > .hud-stack-bc > .forecast-bar { --controls-half: 146px; }
+    html:fullscreen .map-container.editing > .hud-stack-bc > .forecast-bar {
+        --corner-left: max(24px, var(--safe-left));
     }
     .map-container.editing > .hud-stack-bc .forecast-bar-head {
         flex: 0 0 auto;
+        max-width: 100%;
         flex-direction: column;
         align-items: flex-start;
         gap: 0;
-        white-space: normal;
     }
+    .map-container.editing > .hud-stack-bc .hud-card-name { max-width: 100%; }
+    /* The time and how far ahead it is take a line each where one is too
+       narrow for both. */
     .map-container.editing > .hud-stack-bc .forecast-bar-time {
         margin-left: 0;
-        white-space: nowrap;
+        white-space: normal;
+        line-height: 1.15;
     }
-    /* What is wrong stands in for the name and for loading, small: the
-       corner is as high as the control bar. It goes above the time, which
-       stays where it is. Two problems get a line each, one gets two; the
-       rest of the text is there when the edit ends. */
+    .map-container.editing > .hud-stack-bc .forecast-bar-time > span { white-space: nowrap; }
+    /* What is wrong stands in for the name and for loading, in a few words:
+       the corner is as high as the control bar. It goes above the time, which
+       stays where it is. The whole text is still there for a screen reader. */
     .map-container.editing > .hud-stack-bc .forecast-bar:has(.forecast-bar-problem) :is(.hud-card-name, .forecast-bar-loading) {
         display: none;
     }
-    .map-container.editing > .hud-stack-bc .forecast-bar-problem {
+    .map-container.editing > .hud-stack-bc .forecast-bar-brief {
+        display: block;
         order: -1;
-        flex: 0 0 auto;
-        max-width: 100%;
-        display: -webkit-box;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 2;
-        overflow: hidden;
+        white-space: nowrap;
         font-size: 0.7rem;
         line-height: 1.15;
     }
-    .map-container.editing > .hud-stack-bc .forecast-bar:has(.forecast-bar-problem ~ .forecast-bar-problem) .forecast-bar-problem {
-        -webkit-line-clamp: 1;
+    .map-container.editing > .hud-stack-bc .forecast-bar-problem {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
+}
+/* The narrowest of them: two-digit hours ahead still fit. */
+@container map (max-height: 440px) and (min-width: 560px) and (max-width: 639px) {
+    .map-container.editing > .hud-stack-bc .forecast-bar-time { font-size: 0.85rem; }
 }
 
 /* ===== Anchor Alarm HUD Panel =====

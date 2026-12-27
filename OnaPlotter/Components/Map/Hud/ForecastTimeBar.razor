@@ -19,6 +19,8 @@
     int step = forecasts.Time.Step;
     bool later = step > 0;
     string time = ForecastBarText.Time(forecasts.Time.ChosenUtc, now, zone);
+    // Where there is no room for one line, it breaks before how far ahead.
+    int ahead = time.IndexOf('+') is var plus and > 0 ? plus : time.Length;
     <div class="hud-card forecast-bar @(later ? "forecast-bar-later" : "")" role="group" aria-label="Forecast time">
         <div class="forecast-bar-head">
             <span class="hud-card-name">@Title(forecasts)</span>
@@ -26,7 +28,7 @@
             {
                 <span class="forecast-bar-loading">Loading</span>
             }
-            <span class="forecast-bar-time">@time</span>
+            <span class="forecast-bar-time"><span>@time[..ahead].TrimEnd()</span>@(ahead < time.Length ? " " : "")<span>@time[ahead..]</span></span>
         </div>
         <div class="forecast-bar-controls">
             <button type="button" class="forecast-bar-btn @(later ? "" : "active")" aria-pressed="@(later ? "false" : "true")"
@@ -44,6 +46,8 @@
             if (ForecastBarText.Problem(forecast.Kind, forecast.Status, now, zone) is { } problem)
             {
                 <div class="forecast-bar-problem" role="status">@problem</div>
+                @* CSS shows this one instead where the text has no room. *@
+                <div class="forecast-bar-brief" aria-hidden="true">@ForecastBarText.Brief(forecast.Kind, forecast.Status, now)</div>
             }
         }
     </div>

@@ -37,7 +37,7 @@ internal static class ForecastBarText
     public static string? Problem(ForecastKind kind, ForecastStatus status, DateTime nowUtc, TimeZoneInfo zone) => status.State switch
     {
         ForecastState.Stale when status.FetchedUtc is { } fetched =>
-            $"{Name(kind)} from {WeatherFormat.Clock(fetched, nowUtc, zone)}{Age(nowUtc - fetched)}",
+            $"{Name(kind)} from {WeatherFormat.Clock(fetched, nowUtc, zone)}{(Age(nowUtc - fetched) is { } age ? $" ({age} old)" : "")}",
         ForecastState.Incomplete => $"{Name(kind)} incomplete",
         ForecastState.NotLoaded => $"{Name(kind)} not loaded",
         ForecastState.NoForecast => kind == ForecastKind.Current ? "No tidal current data for this place and time" : "No wind forecast for this hour",
@@ -50,13 +50,33 @@ internal static class ForecastBarText
         _ => null,
     };
 
-    // 25 min -> " (25 min old)", 3 h 10 min -> " (3 h old)", 20 s -> "".
-    private static string Age(TimeSpan age)
+    /// <summary><see cref="Problem"/> for where there is no room for it: the
+    /// forecast and what is the matter with it, in a few words. Null when
+    /// nothing is.</summary>
+    public static string? Brief(ForecastKind kind, ForecastStatus status, DateTime nowUtc)
     {
-        if (age < TimeSpan.FromMinutes(1)) return "";
-        string text = age < TimeSpan.FromHours(1)
+        string? state = status.State switch
+        {
+            ForecastState.Stale when status.FetchedUtc is { } fetched =>
+                Age(nowUtc - fetched) is { } age ? $"{age} old" : "no update",
+            ForecastState.Incomplete => "partial",
+            ForecastState.NotLoaded => "not loaded",
+            ForecastState.NoForecast => "no data",
+            ForecastState.NoneInView => "zoom out",
+            ForecastState.NoProvider => "no plugin",
+            ForecastState.NoData => "no dataset",
+            ForecastState.LoginNeeded => "log in",
+            _ => null,
+        };
+        return state is null ? null : $"{(kind == ForecastKind.Current ? "Current" : "Wind")}: {state}";
+    }
+
+    // 25 min -> "25 min", 3 h 10 min -> "3 h", 20 s -> null.
+    private static string? Age(TimeSpan age)
+    {
+        if (age < TimeSpan.FromMinutes(1)) return null;
+        return age < TimeSpan.FromHours(1)
             ? $"{((int)age.TotalMinutes).ToString(CultureInfo.InvariantCulture)} min"
             : $"{((int)age.TotalHours).ToString(CultureInfo.InvariantCulture)} h";
-        return $" ({text} old)";
     }
 }
