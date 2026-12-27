@@ -93,23 +93,30 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     internal bool TryResolveHit(in HitResult hit, out int mark)
     {
         mark = (int)hit.Target.Key;
-        return hit.IsHit && _batch != BatchHandle.None && hit.Target.Batch == _batch && (uint)mark < (uint)_list.Marks.Length;
+        return hit.IsHit && hit.Target.Batch == _batch && (uint)mark < (uint)Chosen.Length;
     }
 
     /// <summary>The tile mark <paramref name="i"/> of <see cref="Chosen"/> is
-    /// from, and its facts (<see cref="S57FactReader"/>), empty for none. False
-    /// once the tile no longer has it.</summary>
-    internal bool TryFactsOf(int i, out TileKey tile, out ReadOnlySpan<byte> facts)
+    /// from.</summary>
+    internal TileKey TileOf(int i) => _list.TileOf(_list.Marks[i].Tile);
+
+    /// <summary>All marks of the tile mark <paramref name="i"/> is from, and the
+    /// bytes their facts are in (<see cref="S57Mark.Facts"/>); false once the
+    /// tile no longer has it.</summary>
+    internal bool TryTileOf(int i, out ReadOnlySpan<S57Mark> marks, out ReadOnlySpan<byte> facts)
     {
         var chosen = _list.Marks[i];
-        tile = _list.TileOf(chosen.Tile);
+        var tile = TileOf(i);
         facts = default;
-        var marks = _host.VectorTiles.MarksOf(tile);
+        marks = _host.VectorTiles.MarksOf(tile);
         if ((uint)chosen.Mark >= (uint)marks.Length || marks[chosen.Mark].Symbol != chosen.Symbol) return false;
-        int at = marks[chosen.Mark].Facts;
-        if (at >= 0) facts = _host.VectorTiles.FactsOf(tile)[at..];
+        facts = _host.VectorTiles.FactsOf(tile);
         return true;
     }
+
+    /// <summary>The shallower sounding the symbol of hazard <paramref name="i"/>
+    /// hides, NaN for none (<see cref="S57FigureList.HiddenSounding"/>).</summary>
+    internal float HiddenSounding(int i) => _figures.HiddenSounding(i);
 
     /// <summary>Counts the choices of marks and figures.</summary>
     internal long ChoiceVersion => _obstacleVersion;
@@ -134,8 +141,9 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     /// <summary>Their batch, or none (tests).</summary>
     internal BatchHandle Batch => _batch;
 
-    /// <summary>The marks chosen, the lowest first (tests).</summary>
-    internal ReadOnlySpan<ChosenMark> Chosen => _list.Marks;
+    /// <summary>The marks chosen, the lowest first; none while none are
+    /// drawn.</summary>
+    internal ReadOnlySpan<ChosenMark> Chosen => _batch == BatchHandle.None ? [] : _list.Marks;
 
     public void Run(double t)
     {

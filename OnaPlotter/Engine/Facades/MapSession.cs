@@ -200,7 +200,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         context.Own(new MapPopupLayer(context.Host, context.Popups,
             Interop.BrowserPage.PopupFrame(context.ElementId, context.Logger), context.Logger, view, context.Edits,
             new OwnBoatPopups(ownShip, ais), new AisPopups(ais), new WaypointPopups(waypoints, ownShip),
-            MarkPopups.Atons(atons), MarkPopups.MarinePois(pois),
+            MarkPopups.Atons(atons), MarkPopups.MarinePois(pois), new ChartMarkPopups(marks),
             new NotePopups(notes), new RegionPopups(notes), new RoutePopups(routes)));
         var wind = context.Own(new FlowLayer(context.Host, WindBarbs.Look, FlowLayer.WindOrder));
         return new MapLayers

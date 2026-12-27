@@ -10,7 +10,8 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
 ## Features
 
 - **Charts**: raster charts and S-57 vector charts (depth areas, land, buoys,
-  beacons, lights, hazards and soundings so far) from your SignalK server, OpenStreetMap (raster or vector base map),
+  beacons, lights, hazards and soundings so far; tap a mark for what the chart
+  says of it) from your SignalK server, OpenStreetMap (raster or vector base map),
   OpenSeaMap seamarks and rain radar.
 - **Follow mode** with more chart ahead of the boat than astern, clear of
   the cards.

@@ -65,7 +65,7 @@ public static class ChartRenderKindText
     /// </summary>
     // When a layer that is named here gets drawn, take it out.
     public static string? NotShown(SignalkChart chart) =>
-        chart.IsS57 ? "What the lights show, landmarks and restricted areas are not shown" : null;
+        chart.IsS57 ? "Sectors of lights, landmarks and restricted areas are not drawn" : null;
 
     /// <summary>
     /// Toast message (shown after the chart name) when enabling

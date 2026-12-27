@@ -1,0 +1,222 @@
+using OnaPlotter.Components.Map.Popups;
+using OnaPlotter.Engine.Vector;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary><see cref="ChartMarkText"/>: what the popup of a chart's marks
+/// says.</summary>
+public class ChartMarkTextTests
+{
+    private static ChartMarkFacts Buoy => new(S57Shape.BuoyCan, S57Class.BoyLat);
+    private static ChartMarkFacts Wreck => new(S57Shape.WreckDanger, S57Class.Wrecks);
+
+    private static ChartMarkContent Text(params ChartMarkFacts[] marks) => ChartMarkText.Of(marks, UnitSystem.NauticalMetric);
+
+    private static string[] Rows(ChartMarkContent content) => [.. content.Rows.Select(r => $"{r.Label}: {r.Value}")];
+
+    [Test]
+    public async Task A_Lit_Buoy_Is_Named_With_Its_Kind_Colour_Light_And_Topmark()
+    {
+        var content = Text(
+            Buoy with { Name = "Channel 3", Category = "2", Colours = "4,1,4", Patterns = "1", Shape = "1", Status = "1" },
+            new ChartMarkFacts(S57Shape.FlareGreen, S57Class.Lights)
+            {
+                Rhythm = "2", Group = "(2+1)", Colours = "4", PeriodS = 6, HeightM = 4.6, RangeM = 5 * 1852,
+            },
+            new ChartMarkFacts(S57Shape.TopTriangleUp, S57Class.TopMar) { Shape = "1", Colours = "4", Note = "Reported" });
+
+        await Assert.That(content.Title).IsEqualTo("Channel 3");
+        await Assert.That(content.Subtitle).IsEqualTo("Lateral buoy, starboard hand");
+        await Assert.That(Rows(content)).IsEquivalentTo(
+        [
+            "Colour: Green, white, green, horizontal stripes",
+            "Shape: Conical",
+            "Status: Permanent",
+            "Light: Flashing (2+1) green, 6 s, 4.6 m high, range 5 nm",
+            "Topmark: Cone, point up, green",
+            "Note: Reported",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(S57Class.BoyLat, "3", "Lateral buoy, preferred channel to starboard")]
+    [Arguments(S57Class.BcnLat, "1", "Lateral beacon, port hand")]
+    [Arguments(S57Class.BoyCar, "1", "North cardinal buoy")]
+    [Arguments(S57Class.BcnCar, "4", "West cardinal beacon")]
+    [Arguments(S57Class.BcnCar, null, "Cardinal beacon")]
+    [Arguments(S57Class.BoyIsd, null, "Isolated danger buoy")]
+    [Arguments(S57Class.BcnSaw, null, "Safe water beacon")]
+    [Arguments(S57Class.BoySpp, "7,99", "Special purpose buoy, spoil ground")]
+    [Arguments(S57Class.MorFac, "7", "Mooring buoy")]
+    [Arguments(S57Class.LitVes, null, "Light vessel")]
+    [Arguments(S57Class.BoyLat, "99", "Lateral buoy")]
+    [Arguments(S57Class.BcnSpp, "50", "Special purpose beacon, entry prohibited")]
+    [Arguments(S57Class.BcnSpp, "52", "Special purpose beacon, unknown purpose")]
+    [Arguments(S57Class.BoySpp, "55,56", "Special purpose buoy, marine farm, artificial reef")]
+    public async Task An_Aid_Without_A_Name_Has_Its_Kind_As_Title(S57Class kind, string? category, string title)
+    {
+        var content = Text(Buoy with { Class = kind, Category = category });
+
+        await Assert.That(content.Title).IsEqualTo(title);
+        await Assert.That(content.Subtitle).IsNull();
+    }
+
+    [Test]
+    public async Task A_Code_Nobody_Knows_Says_Nothing_But_For_A_Colour()
+    {
+        var content = Text(Buoy with { Colours = "99", Patterns = "99", Shape = "99", Status = "99", WaterLevel = "99" });
+
+        await Assert.That(Rows(content)).IsEquivalentTo(["Colour: Unknown colour"]);
+    }
+
+    [Test]
+    public async Task A_Light_Alone_Has_Its_Sector_And_Bearing()
+    {
+        var content = Text(new ChartMarkFacts(S57Shape.FlareRed, S57Class.Lights)
+        {
+            Rhythm = "8", Group = "()", Colours = "3", PeriodS = 2.5, SectorFromDeg = 45, SectorToDeg = 120.5, OrientationDeg = 7,
+            Category = "1",
+        });
+
+        await Assert.That(content.Title).IsEqualTo("Light");
+        await Assert.That(Rows(content)).IsEquivalentTo(
+        [
+            "Light: Occulting red, 2.5 s, directional",
+            "Sector: 045° to 120.5° true, seen from seaward",
+            "Bearing: 007° true, seen from seaward",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(1.8, "1.8 m", "5.9 ft")]
+    [Arguments(9.1, "9.1 m", "29.8 ft")]
+    [Arguments(-0.3, "dries 0.3 m", "dries 1.0 ft")]
+    [Arguments(0.0, "0.0 m", "0.0 ft")]
+    public async Task A_Hazards_Depth_Is_Cut_Off_In_The_Helms_Unit_As_On_The_Chart(double depth, string meters, string feet)
+    {
+        ChartMarkFacts[] marks = [Wreck with { DepthM = depth }];
+
+        await Assert.That(ChartMarkText.Of(marks, UnitSystem.NauticalMetric).Rows[0]).IsEqualTo(("Depth", meters));
+        await Assert.That(ChartMarkText.Of(marks, UnitSystem.NauticalImperialUs).Rows[0]).IsEqualTo(("Depth", feet));
+    }
+
+    [Test]
+    public async Task A_Hazard_Tells_Its_Own_Depth_Apart_From_A_Shallower_Sounding_Beside_It()
+    {
+        var content = Text(Wreck with { DepthM = 10, SoundingM = 1.7, Category = "2", WaterLevel = "3", Note = "Piles" });
+
+        await Assert.That(content.Title).IsEqualTo("Wreck");
+        await Assert.That(content.Subtitle).IsEqualTo("Dangerous wreck");
+        await Assert.That(Rows(content)).IsEquivalentTo(
+        [
+            "Depth: 10.0 m", "Sounding: 1.7 m, shallower, beside it", "Water: Always under water", "Note: Piles",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(null, "2", "unknown")]
+    [Arguments(null, null, "unknown")]
+    [Arguments(3.0, "2", "3.0 m, doubtful")]
+    [Arguments(3.0, "3", "3.0 m, doubtful")]
+    [Arguments(3.0, "4", "3.0 m, unreliable")]
+    [Arguments(3.0, "7", "3.0 m, least depth unknown")]
+    [Arguments(3.0, "8", "3.0 m, reported, not surveyed")]
+    [Arguments(3.0, "9", "3.0 m, reported, not confirmed")]
+    [Arguments(3.0, "3,8,2", "3.0 m, doubtful, reported, not surveyed")]
+    [Arguments(3.0, "6", "3.0 m")]
+    public async Task A_Depth_That_Is_Unknown_Or_Doubtful_Is_Told_As_That(double? depth, string? quality, string text)
+    {
+        var content = Text(Wreck with { DepthM = depth, DepthQuality = quality });
+
+        await Assert.That(content.Rows[0]).IsEqualTo(("Depth", text));
+    }
+
+    [Test]
+    public async Task Further_Marks_Of_The_Place_Follow_With_Their_Own_Rows()
+    {
+        var content = Text(
+            new ChartMarkFacts(S57Shape.ObstructionDanger, S57Class.Obstrn) { Name = "Pile", Category = "4" },
+            new ChartMarkFacts(S57Shape.RockDeep, S57Class.UwtRoc) { DepthM = 30, Status = "18" });
+
+        await Assert.That(content.Title).IsEqualTo("Pile");
+        await Assert.That(content.Subtitle).IsEqualTo("Obstruction, crib");
+        await Assert.That(Rows(content)).IsEquivalentTo(
+        [
+            "Depth: unknown", "Also: Rock", "Depth: 30.0 m", "Status: Existence doubtful",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(S57Shape.WreckDanger, "Wreck")]
+    [Arguments(S57Shape.RockAwash, "Rock")]
+    [Arguments(S57Shape.ObstructionCovers, "Obstruction")]
+    [Arguments(S57Shape.AreaDepth, "Wreck or obstruction")]
+    [Arguments(S57Shape.BuoyPillar, "Buoy")]
+    [Arguments(S57Shape.Tower, "Beacon")]
+    [Arguments(S57Shape.TopCan, "Topmark")]
+    [Arguments(S57Shape.FlareWhite, "Light")]
+    public async Task A_Mark_Without_Facts_Is_Told_By_Its_Symbol(S57Shape symbol, string title)
+    {
+        await Assert.That(Text(new ChartMarkFacts(symbol, null)).Title).IsEqualTo(title);
+    }
+
+    [Test]
+    [Arguments("7", "Obscured, flashing white")]
+    [Arguments("4,8", "Partially obscured, intensified, flashing white")]
+    [Arguments("3", "Faint, flashing white")]
+    public async Task A_Light_That_Does_Not_Show_Fully_Says_So_First(string visibility, string text)
+    {
+        var content = Text(new ChartMarkFacts(S57Shape.FlareWhite, S57Class.Lights) { Rhythm = "2", Colours = "1", Visibility = visibility });
+
+        await Assert.That(Rows(content)).IsEquivalentTo([$"Light: {text}"]);
+    }
+
+    [Test]
+    public async Task Status_And_Note_Stand_Under_The_Mark_They_Are_Of()
+    {
+        var content = Text(
+            Buoy with { Status = "1", Note = "Moved" },
+            new ChartMarkFacts(S57Shape.FlareRed, S57Class.Lights) { Colours = "3", Status = "5" },
+            Wreck with { DepthM = 2, Status = "18" });
+
+        await Assert.That(Rows(content)).IsEquivalentTo(
+        [
+            "Status: Permanent", "Note: Moved", "Light: Red", "Status: Periodic", "Also: Wreck",
+            "Depth: 2.0 m", "Status: Existence doubtful",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Chart_Datum_Is_Named_Only_For_Depths()
+    {
+        var light = new ChartMarkFacts(S57Shape.FlareWhite, S57Class.Lights) { HeightM = 16.5 };
+
+        await Assert.That(Text(light).Source).IsEqualTo("From the chart");
+        await Assert.That(Text(Wreck).Source).IsEqualTo("From the chart");
+        await Assert.That(Text(Wreck with { DepthM = -0.3 }).Source).IsEqualTo("From the chart, depths at chart datum");
+        await Assert.That(Text(Wreck with { SoundingM = 1.5 }).Source).IsEqualTo("From the chart, depths at chart datum");
+    }
+
+    [Test]
+    public async Task No_Text_Says_That_Anything_Is_Safe()
+    {
+        var texts = new List<string>();
+        for (int code = 0; code <= 60; code++)
+        {
+            string text = code.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var kind in Enum.GetValues<S57Class>())
+            {
+                var content = Text(new ChartMarkFacts(S57Shape.WreckDeep, kind)
+                {
+                    Category = text, WaterLevel = text, Status = text, DepthQuality = text, DepthM = 50,
+                });
+                texts.AddRange([content.Title, content.Subtitle ?? "", .. Rows(content)]);
+            }
+        }
+
+        await Assert.That(texts.Where(t => t.Contains("safe ", StringComparison.OrdinalIgnoreCase) && !t.Contains("Safe water")
+            || System.Text.RegularExpressions.Regex.IsMatch(t, @"\bclear\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase))).IsEmpty();
+    }
+}
