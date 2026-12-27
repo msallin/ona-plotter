@@ -1,8 +1,5 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
-using System.Xml;
-using System.Xml.Linq;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Json;
@@ -31,8 +28,9 @@ namespace OnaPlotter.Utilities;
 ///     (or MultiPolygon for the rare multi-ring shape).</description></item>
 /// </list>
 /// <para>
-/// This is the only GPX / GeoJSON writer; <see cref="ResourceImporter"/>
-/// is the matching reader.
+/// This is the only GPX / GeoJSON export; <see cref="ResourceImporter"/>
+/// is the matching reader. What a resource puts into a GPX file is decided
+/// here, how it is written in <see cref="GpxWriter"/>.
 /// </para>
 /// <para>
 /// Null for a resource whose position or line is missing or not on the
@@ -42,26 +40,12 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class ResourceExporter
 {
-    private static readonly XNamespace Gpx = "http://www.topografix.com/GPX/1/1";
-    /// <summary>Garmin TrackPointExtension v2 namespace. The de-facto
-    /// standard for per-trkpt speed / course / depth: OpenCPN,
-    /// SeaPilot, Navionics, B&amp;G H-series chartplotters and Garmin
-    /// devices all read this convention without configuration. Emitted
-    /// from <see cref="TripGpx"/> when the caller opts the matching
-    /// fields in via <see cref="GpxTrackPointOptions"/>.</summary>
-    private static readonly XNamespace GpxTpx =
-        "http://www.garmin.com/xmlschemas/TrackPointExtension/v2";
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     /// <summary>The GPX <c>creator</c> attribute of every export.
     /// <see cref="ResourceImporter.ParseGpx"/> uses it to read rtept
     /// names and descriptions back as stored.</summary>
     internal const string GpxCreator = "OnaPlotter";
-
-    // 6 decimals = ~11 cm at the equator. More than enough for a
-    // helm passing a passage to a friend; fewer would lose the
-    // anchor circle's centre when round-tripped.
-    private const string LatLonFormat = "F6";
 
     // GeoJSON Feature shapes serialise via OnaGeoJsonContext (source-
     // gen, WriteIndented=true).
@@ -90,23 +74,24 @@ public static class ResourceExporter
     {
         if (WholeLine(route) is not { } line) return null;
 
-        var rte = new XElement(Gpx + "rte");
-        AddText(rte, "name", route.Name);
-        AddText(rte, "desc", route.Description);
+        using var gpx = new GpxWriter(GpxCreator);
+        gpx.Start("rte");
+        gpx.Text("name", route.Name);
+        gpx.Text("desc", route.Description);
 
         var meta = route.Feature!.Properties?.PointMeta;
         var names = RoutePointNames.Resolve(meta, line.Length);
         for (int i = 0; i < line.Length; i++)
         {
-            var rtept = GpxPoint("rtept", line[i][0], line[i][1]);
+            gpx.StartPoint("rtept", line[i][0], line[i][1]);
             // GPX 1.1 wptType sequence: name before desc.
             if (!RoutePointNames.IsGeneric(names[i]))
-                AddText(rtept, "name", names[i]);
-            AddText(rtept, "desc", PointDescription(meta, i));
-            rte.Add(rtept);
+                gpx.Text("name", names[i]);
+            gpx.Text("desc", PointDescription(meta, i));
+            gpx.End();
         }
 
-        return WrapGpx(rte);
+        return gpx.Finish();
     }
 
     /// <summary>GeoJSON Feature export of a single route: its LineString
@@ -164,10 +149,7 @@ public static class ResourceExporter
     public static string? WaypointGpx(SignalkWaypoint w)
     {
         if (w.Latitude is not { } lat || w.Longitude is not { } lon || !ChartPosition.IsValid(lat, lon)) return null;
-        var wpt = GpxPoint("wpt", lat, lon);
-        AddText(wpt, "name", w.Name);
-        AddText(wpt, "desc", w.Description);
-        return WrapGpx(wpt);
+        return PointGpx(lat, lon, w.Name, w.Description);
     }
 
     public static string? WaypointGeoJson(SignalkWaypoint w, ShareStamp stamp)
@@ -196,10 +178,7 @@ public static class ResourceExporter
     public static string? NoteGpx(SignalkNote n)
     {
         if (n.Position is not { } at || !ChartPosition.IsValid(at.Latitude, at.Longitude)) return null;
-        var wpt = GpxPoint("wpt", at.Latitude, at.Longitude);
-        AddText(wpt, "name", n.Title);
-        AddText(wpt, "desc", n.Description);
-        return WrapGpx(wpt);
+        return PointGpx(at.Latitude, at.Longitude, n.Title, n.Description);
     }
 
     public static string? NoteGeoJson(SignalkNote n)
@@ -240,69 +219,57 @@ public static class ResourceExporter
     {
         if (points is null || points.Count < 2) return null;
         options ??= GpxTrackPointOptions.None;
-        var trk = new XElement(Gpx + "trk");
-        AddText(trk, "name", name);
-        var seg = new XElement(Gpx + "trkseg");
+        using var gpx = new GpxWriter(GpxCreator, withTrackPointExtension: options.Any);
+        gpx.Start("trk");
+        gpx.Text("name", name);
+        gpx.Start("trkseg");
         foreach (var p in points)
         {
-            var pt = GpxPoint("trkpt", p.Latitude, p.Longitude);
+            gpx.StartPoint("trkpt", p.Latitude, p.Longitude);
             // GPX spec uses ISO 8601 in UTC. TrackPoint.Timestamp is
             // already UTC at ingest (TrackApi adjusts to universal
             // before constructing the record); the 'o' format emits
             // the canonical Z-suffixed form.
-            pt.Add(new XElement(Gpx + "time",
-                p.Timestamp.ToString("o", Inv)));
-            if (options.Any)
-            {
-                var ext = BuildTrackPointExtension(p, options);
-                if (ext is not null) pt.Add(new XElement(Gpx + "extensions", ext));
-            }
-            seg.Add(pt);
+            gpx.Text("time", p.Timestamp.ToString("o", Inv));
+            WriteTrackPointExtension(gpx, p, options);
+            gpx.End();
         }
-        trk.Add(seg);
-        return WrapGpx(trk, withTrackPointExtensionNs: options.Any);
+        return gpx.Finish();
     }
 
-    /// <summary>Build the per-trkpt
-    /// <c>&lt;gpxtpx:TrackPointExtension&gt;</c> child element with
-    /// the subset of fields requested by <paramref name="opts"/> AND
-    /// present on the point. Returns null when no requested field has
-    /// a value (the caller skips emitting the wrapping
-    /// <c>&lt;extensions&gt;</c> in that case so silent rows stay bare).</summary>
-    private static XElement? BuildTrackPointExtension(
-        TrackPoint p, GpxTrackPointOptions opts)
+    /// <summary>The point's <c>&lt;gpxtpx:TrackPointExtension&gt;</c> with the
+    /// fields that <paramref name="options"/> asks for AND the point has.
+    /// Nothing at all without any, so silent rows stay bare.</summary>
+    private static void WriteTrackPointExtension(GpxWriter gpx, TrackPoint p, GpxTrackPointOptions options)
     {
-        var tpe = new XElement(GpxTpx + "TrackPointExtension");
-        bool any = false;
-        if (opts.Speed && p.SpeedOverGround is double sog)
-        {
-            // m/s, two decimals. The gpxtpx convention is m/s -
-            // consumers (OpenCPN etc.) re-format to knots / kph at
-            // render time.
-            tpe.Add(new XElement(GpxTpx + "speed", sog.ToString("F2", Inv)));
-            any = true;
-        }
-        if (opts.Course && p.CourseOverGround is double cogRad)
-        {
-            // gpxtpx <course> is degrees-true [0..360). TrackPoint
-            // carries SK's radians; convert + wrap so a value that
-            // round-tripped past 2π doesn't emit a degree value
-            // outside the expected range.
-            double cogDeg = (cogRad * GeoMath.RadToDeg) % 360.0;
-            if (cogDeg < 0) cogDeg += 360.0;
-            tpe.Add(new XElement(GpxTpx + "course", cogDeg.ToString("F1", Inv)));
-            any = true;
-        }
-        if (opts.Depth && p.Depth is double depthM)
-        {
-            // Metres, two decimals. Depth is depth-below-transducer
-            // as recorded by SignalK; consumers don't get to know the
-            // transducer offset, but for "is the bottom getting close"
-            // this is the data the helm cares about.
-            tpe.Add(new XElement(GpxTpx + "depth", depthM.ToString("F2", Inv)));
-            any = true;
-        }
-        return any ? tpe : null;
+        double? speed = options.Speed ? p.SpeedOverGround : null;
+        double? course = options.Course ? p.CourseOverGround : null;
+        double? depth = options.Depth ? p.Depth : null;
+        if (speed is null && course is null && depth is null) return;
+
+        gpx.StartExtension();
+        // m/s, two decimals. The gpxtpx convention is m/s -
+        // consumers (OpenCPN etc.) re-format to knots / kph at
+        // render time.
+        gpx.ExtensionField("speed", speed, "F2");
+        gpx.ExtensionField("course", DegreesTrue(course), "F1");
+        // Metres, two decimals. Depth is depth-below-transducer
+        // as recorded by SignalK; consumers don't get to know the
+        // transducer offset, but for "is the bottom getting close"
+        // this is the data the helm cares about.
+        gpx.ExtensionField("depth", depth, "F2");
+        gpx.End();
+        gpx.End();
+    }
+
+    /// <summary>gpxtpx <c>course</c> is degrees-true [0..360). TrackPoint
+    /// carries SK's radians; converted and wrapped, so that a value past 2π
+    /// does not leave the range.</summary>
+    private static double? DegreesTrue(double? radians)
+    {
+        if (radians is not { } course) return null;
+        double degrees = (course * GeoMath.RadToDeg) % 360.0;
+        return degrees < 0 ? degrees + 360.0 : degrees;
     }
 
     /// <summary>GeoJSON Feature export of a single trip: a LineString
@@ -389,76 +356,14 @@ public static class ResourceExporter
 
     // ---------------- helpers ---------------------------------------
 
-    /// <summary>A GPX point element. GPX has longitudes within 180 degrees
-    /// only.</summary>
-    private static XElement GpxPoint(string element, double lat, double lon)
+    // A document of one waypoint, the GPX shape of a pin and of a note.
+    private static string PointGpx(double lat, double lon, string? name, string? description)
     {
-        return new XElement(Gpx + element,
-            new XAttribute("lat", lat.ToString(LatLonFormat, Inv)),
-            new XAttribute("lon", ChartPosition.WithinHalfTurn(lon).ToString(LatLonFormat, Inv)));
-    }
-
-    /// <summary>Wraps a single GPX child element in the gpx 1.1
-    /// document envelope; <see cref="ResourceImporter.ParseGpx"/> reads
-    /// it back losslessly.</summary>
-    private static string WrapGpx(XElement child, bool withTrackPointExtensionNs = false)
-    {
-        var gpx = new XElement(Gpx + "gpx",
-            new XAttribute("version", "1.1"),
-            new XAttribute("creator", GpxCreator),
-            new XAttribute(XNamespace.Xmlns + "xsi", "http://www.w3.org/2001/XMLSchema-instance"));
-        // Declare gpxtpx only when the document actually uses it -
-        // a bare position+time export shouldn't ship an unused
-        // namespace declaration cluttering the root element.
-        if (withTrackPointExtensionNs)
-        {
-            gpx.Add(new XAttribute(XNamespace.Xmlns + "gpxtpx", GpxTpx.NamespaceName));
-        }
-        gpx.Add(child);
-        // XNode.ToString() breaks lines with the platform's newline; a GPX
-        // file has to come out the same wherever it is exported.
-        var text = new StringBuilder();
-        var settings = new XmlWriterSettings { Indent = true, NewLineChars = "\n", OmitXmlDeclaration = true };
-        using (var writer = XmlWriter.Create(text, settings))
-        {
-            gpx.WriteTo(writer);
-        }
-        return text.ToString();
-    }
-
-    /// <summary>Adds a GPX text child (<c>name</c>, <c>desc</c>) when
-    /// <paramref name="text"/> has content. Characters XML 1.0 cannot
-    /// carry (control characters other than tab / CR / LF, lone
-    /// surrogates) are dropped: the writer would throw on them, and
-    /// text from a peer client or an imported file can contain them.
-    /// <code>
-    /// "bad \u0001 char" -> &lt;desc&gt;bad  char&lt;/desc&gt;
-    /// </code>
-    /// </summary>
-    private static void AddText(XElement parent, string localName, string? text)
-    {
-        if (string.IsNullOrEmpty(text)) return;
-        var clean = XmlText(text);
-        if (clean.Length > 0) parent.Add(new XElement(Gpx + localName, clean));
-    }
-
-    internal static string XmlText(string text)
-    {
-        System.Text.StringBuilder? sb = null;
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            int length = char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2
-                : System.Xml.XmlConvert.IsXmlChar(c) ? 1 : 0;
-            if (length == 0)
-            {
-                sb ??= new System.Text.StringBuilder(text, 0, i, text.Length);
-                continue;
-            }
-            sb?.Append(text, i, length);
-            i += length - 1;
-        }
-        return sb?.ToString() ?? text;
+        using var gpx = new GpxWriter(GpxCreator);
+        gpx.StartPoint("wpt", lat, lon);
+        gpx.Text("name", name);
+        gpx.Text("desc", description);
+        return gpx.Finish();
     }
 
     /// <summary>Ensure RFC 7946 polygon-ring closure: first vertex

@@ -171,28 +171,6 @@ public class ResourceExporterTests
     }
 
     [Test]
-    [Arguments("plain", "plain")]
-    [Arguments("tab\tcr\rlf\n", "tab\tcr\rlf\n")]
-    [Arguments("a\u0000b\u001Fc", "abc")]
-    [Arguments("emoji \uD83D\uDE00 kept", "emoji \uD83D\uDE00 kept")]
-    [Arguments("\uFFFE\uFFFF", "")]
-    [Arguments("", "")]
-    public async Task XmlText_DropsOnlyXmlInvalidCharacters(string input, string expected)
-    {
-        await Assert.That(ResourceExporter.XmlText(input)).IsEqualTo(expected);
-    }
-
-    // Not [Arguments] rows: attribute strings are stored as UTF-8, which
-    // cannot hold half a surrogate pair.
-    [Test]
-    public async Task XmlText_Drops_Half_A_Surrogate_Pair()
-    {
-        await Assert.That(ResourceExporter.XmlText("lone \uD83D high")).IsEqualTo("lone  high");
-        await Assert.That(ResourceExporter.XmlText("lone \uDE00 low")).IsEqualTo("lone  low");
-        await Assert.That(ResourceExporter.XmlText("end \uD83D")).IsEqualTo("end ");
-    }
-
-    [Test]
     public async Task RouteGeoJson_WithoutPointMeta_HasNoCoordinatesMeta()
     {
         var route = MakeRoute("Plain", "d", [[8.5, 47.4], [8.6, 47.5]]);

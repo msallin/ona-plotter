@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Xml.Linq;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
@@ -85,49 +84,34 @@ public static class ResourceImporter
 
     // ---------------- GPX -----------------------------------------
 
+    /// <summary>Reads a GPX file (<see cref="GpxFile"/> says what of it is
+    /// seen) as routes and waypoints.</summary>
+    /// <exception cref="System.Xml.XmlException">The file is not
+    /// well-formed.</exception>
     public static ImportResult ParseGpx(string xml)
     {
-        var doc = XDocument.Parse(xml);
-        var root = doc.Root
-            ?? throw new FormatException("GPX document has no root element.");
-
-        // Take the namespace from the document instead of hard-coding
-        // GPX 1.1: GPX 1.0 (GPSBabel defaults, older loggers) uses
-        // .../GPX/1/0, and some hand-written files declare none. The
-        // element names we read are identical across 1.0 and 1.1.
-        XNamespace gpx = root.Name.Namespace;
-
+        var file = GpxFile.Parse(xml);
         var routes = new List<ImportedRoute>();
         var waypoints = new List<ImportedWaypoint>();
         var unusable = new List<UnusableItem>();
         // OnaPlotter's own export writes each rtept's point name and
         // description as stored (see ResourceExporter.RouteGpx); read
         // them back as such instead of as foreign free text.
-        bool ownExport = (string?)root.Attribute("creator") == ResourceExporter.GpxCreator;
+        bool ownExport = file.Creator == ResourceExporter.GpxCreator;
 
-        foreach (var rte in root.Descendants(gpx + "rte"))
+        foreach (var rte in file.Routes)
         {
-            var coords = new List<double[]>();
-            var pointMeta = new List<RoutePointMeta?>();
-            string name = Text(rte, "name") ?? "Imported route";
-            bool isWhole = true;
-            foreach (var rtept in rte.Elements(gpx + "rtept"))
-            {
-                if (!TryReadLatLon(rtept, out var lat, out var lon)) { isWhole = false; break; }
-                coords.Add([lat, lon]);
-                pointMeta.Add(ownExport
-                    ? StoredPointMeta(Text(rtept, "name"), Text(rtept, "desc"))
-                    : RoutePointMetaFromGpx(Text(rtept, "name"), Text(rtept, "desc")));
-            }
-            if (!isWhole) unusable.Add(new($"route '{name}'", PointOffChart));
+            var points = rte.Points;
+            string name = rte.Name ?? "Imported route";
+            if (points.Exists(p => p.LatLon is null)) unusable.Add(new($"route '{name}'", PointOffChart));
             // GPX writers occasionally emit empty rte elements as
             // header/metadata stubs.
-            else if (coords.Count == 1) unusable.Add(new($"route '{name}'", TooShort));
-            else if (coords.Count >= 2)
+            else if (points.Count == 1) unusable.Add(new($"route '{name}'", TooShort));
+            else if (points.Count >= 2)
             {
+                var coords = points.ConvertAll(p => p.LatLon!);
                 ChartPosition.JoinAcrossAntimeridian(coords);
-                routes.Add(new ImportedRoute(name, Text(rte, "desc"), [.. coords],
-                    pointMeta.Exists(m => m is not null) ? [.. pointMeta] : null));
+                routes.Add(new ImportedRoute(name, rte.Description, [.. coords], GpxPointMeta(points, ownExport)));
             }
         }
 
@@ -143,40 +127,34 @@ public static class ResourceImporter
         // so the import toast can say so instead of dropping silently.
         int ignoredTracks = 0, lostFixes = 0;
         bool useTracks = routes.Count == 0;
-        foreach (var trk in root.Descendants(gpx + "trk"))
+        foreach (var trk in file.Tracks)
         {
-            var coords = new List<double[]>();
-            int lost = 0;
-            string name = Text(trk, "name") ?? "Imported track";
-            foreach (var trkpt in trk.Elements(gpx + "trkseg").Elements(gpx + "trkpt"))
-            {
-                if (TryReadLatLon(trkpt, out var lat, out var lon))
-                    coords.Add([lat, lon]);
-                else lost++;
-            }
+            string name = trk.Name ?? "Imported track";
+            var coords = new List<double[]>(trk.Points.Count);
+            foreach (var trkpt in trk.Points)
+                if (trkpt.LatLon is { } fix) coords.Add(fix);
             if (coords.Count < 2)
             {
-                if (coords.Count + lost > 0) unusable.Add(new($"track '{name}'", TooShort));
+                if (trk.Points.Count > 0) unusable.Add(new($"track '{name}'", TooShort));
                 continue;
             }
             if (!useTracks) { ignoredTracks++; continue; }
-            lostFixes += lost;
+            lostFixes += trk.Points.Count - coords.Count;
             ChartPosition.JoinAcrossAntimeridian(coords);
             coords = RouteSimplify.Rdp(coords, RouteSimplify.TrackToRouteToleranceMeters);
-            routes.Add(new ImportedRoute(name, Text(trk, "desc"), [.. coords]));
+            routes.Add(new ImportedRoute(name, trk.Description, [.. coords]));
         }
 
-        foreach (var wpt in root.Descendants(gpx + "wpt"))
+        foreach (var wpt in file.Waypoints)
         {
-            var name = Text(wpt, "name");
-            if (!TryReadLatLon(wpt, out var lat, out var lon))
+            if (wpt.LatLon is not [var lat, var lon])
             {
-                unusable.Add(new($"waypoint '{name ?? "Imported waypoint"}'", OffChart));
+                unusable.Add(new($"waypoint '{wpt.Name ?? "Imported waypoint"}'", OffChart));
                 continue;
             }
-            var description = Text(wpt, "desc")
-                ?? (PredictWindRoutePoint.TryDescribe(name, out var decoded) ? decoded : null);
-            waypoints.Add(new ImportedWaypoint(name ?? "Imported waypoint", description, lat, lon));
+            var description = wpt.Description
+                ?? (PredictWindRoutePoint.TryDescribe(wpt.Name, out var decoded) ? decoded : null);
+            waypoints.Add(new ImportedWaypoint(wpt.Name ?? "Imported waypoint", description, lat, lon));
         }
 
         return new ImportResult(routes, waypoints, [], [], unusable)
@@ -184,22 +162,23 @@ public static class ResourceImporter
             IgnoredTracks = ignoredTracks,
             LostTrackFixes = lostFixes,
         };
+    }
 
-        static bool TryReadLatLon(XElement el, out double lat, out double lon)
+    // The coordinatesMeta of a GPX route, one entry per point; null when no
+    // point has a name or description. An own export is read as stored.
+    private static RoutePointMeta?[]? GpxPointMeta(List<GpxPoint> points, bool ownExport)
+    {
+        var meta = new RoutePointMeta?[points.Count];
+        bool any = false;
+        for (int i = 0; i < meta.Length; i++)
         {
-            lon = 0;
-            return TryParseGpxCoordinate((string?)el.Attribute("lat"), 90, out lat)
-                && TryParseGpxCoordinate((string?)el.Attribute("lon"), 180, out lon);
+            var point = points[i];
+            meta[i] = ownExport
+                ? StoredPointMeta(point.Name, point.Description)
+                : RoutePointMetaFromGpx(point.Name, point.Description);
+            any |= meta[i] is not null;
         }
-
-        // Child element text, trimmed; blank (<name/>, whitespace)
-        // counts as missing so the rename prompt isn't pre-filled
-        // with an empty string the helm would skip on Enter.
-        string? Text(XElement parent, string child)
-        {
-            var v = ((string?)parent.Element(gpx + child))?.Trim();
-            return string.IsNullOrEmpty(v) ? null : v;
-        }
+        return any ? meta : null;
     }
 
     /// <summary>
