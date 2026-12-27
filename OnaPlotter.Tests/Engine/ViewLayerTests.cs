@@ -387,7 +387,7 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task A_Tap_On_Open_Chart_Dismisses_The_Menu_A_Tap_On_A_Feature_Does_Not()
+    public async Task A_Tap_Dismisses_The_Menu_On_A_Feature_And_On_Open_Chart()
     {
         var r = new Rig();
         r.Host.AddHitSource(new Feature(r.Cam.ScreenToWorld(new ScreenPoint(100, 100))));
@@ -401,7 +401,7 @@ public class ViewLayerTests
         }
         await r.Calls();
 
-        await Assert.That(r.Page.Calls.Where(c => c != "bounds")).IsEquivalentTo(["dismiss"]);
+        await Assert.That(r.Page.Calls.Where(c => c != "bounds")).IsEquivalentTo(["dismiss", "dismiss"]);
     }
 
     // --- Camera commands ----------------------------------------------------------------------

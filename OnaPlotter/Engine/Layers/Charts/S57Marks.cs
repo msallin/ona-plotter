@@ -1,6 +1,8 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Utilities;
 
@@ -11,7 +13,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// of the electronic charts (those whose style <see cref="VectorChartStyle.HasMarks"/>),
 /// over every tile, in a slot of their own (<see cref="SceneSlot.ChartMarks"/>).
 /// Each is a sprite upright on the screen. They are
-/// <see cref="IVersionedObstacles"/> to labels drawn under them.
+/// <see cref="IVersionedObstacles"/> to labels drawn under them, and hit
+/// (<see cref="IHitSource"/>) where they are drawn; soundings and islets are
+/// not.
 ///
 /// <para><b>Depths.</b> A hazard that shows a depth is a ring with its figure
 /// (<see cref="DepthDigits"/>) in the helm's unit, written right after the ring.
@@ -35,11 +39,14 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// chart with marks was off. A hazard whose sprite the atlas has no room for is
 /// said too; the other marks stay.</para>
 /// </summary>
-public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, IDisposable
+public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, IShowsUnits, IDisposable
 {
     /// <summary>The most looks kept; beyond them a mark is drawn in
     /// grey.</summary>
     internal const int MaxLooks = 512;
+
+    // Past what any symbol or ring reaches from its point, in any direction.
+    private const double ReachPx = 48;
 
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
@@ -69,6 +76,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         _digits = new DepthDigits(host.Atlas);
         _soundings = new S57Soundings(host.Scene);
         host.AddStage(FramePhase.Layers, this);
+        host.AddHitSource(this);
     }
 
     public void SetUnits(UnitSystem units)
@@ -78,6 +86,29 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         _depth = units.Depth;
         _unitChanged = true;
         _host.RequestFrame();
+    }
+
+    /// <summary>The mark of <see cref="Chosen"/> that was hit, false for a
+    /// hit on something else.</summary>
+    internal bool TryResolveHit(in HitResult hit, out int mark)
+    {
+        mark = (int)hit.Target.Key;
+        return hit.IsHit && _batch != BatchHandle.None && hit.Target.Batch == _batch && (uint)mark < (uint)_list.Marks.Length;
+    }
+
+    /// <summary>The tile mark <paramref name="i"/> of <see cref="Chosen"/> is
+    /// from, and its facts (<see cref="S57FactReader"/>), empty for none. False
+    /// once the tile no longer has it.</summary>
+    internal bool TryFactsOf(int i, out TileKey tile, out ReadOnlySpan<byte> facts)
+    {
+        var chosen = _list.Marks[i];
+        tile = _list.TileOf(chosen.Tile);
+        facts = default;
+        var marks = _host.VectorTiles.MarksOf(tile);
+        if ((uint)chosen.Mark >= (uint)marks.Length || marks[chosen.Mark].Symbol != chosen.Symbol) return false;
+        int at = marks[chosen.Mark].Facts;
+        if (at >= 0) facts = _host.VectorTiles.FactsOf(tile)[at..];
+        return true;
     }
 
     /// <summary>Counts the choices of marks and figures.</summary>
@@ -278,8 +309,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
 
     long IVersionedObstacles.ObstacleVersion => _obstacleVersion;
 
-    // The whole box of each symbol's sprite in view, though it fills only a
-    // part, and what each ring and figure covers.
+    // What each symbol, ring and figure covers.
     void ILabelObstacles.AddObstaclesTo(LabelGrid grid)
     {
         if (_batch == BatchHandle.None) return;
@@ -287,19 +317,26 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         var marks = _list.Marks;
         for (int i = 0; i < marks.Length; i++)
         {
-            bool ringed = _figures.HasFigure(i);
-            if (!ringed && marks[i].Symbol.Shape == S57Shape.AreaDepth) continue;
-            float size = (float)(!ringed ? S57MarkLooks.SizePx(marks[i].Symbol.Shape)
-                : IsWide(_depth.DepthFigure(_figures.FigureDepth(i))) ? S57MarkLooks.WideRingPx : S57MarkLooks.RingPx);
-            Obstacle(grid, LabelLayout.Symbol(camera.WorldToScreen(marks[i].At), size, LabelLayout.NoOwner));
+            var box = DrawnBox(i);
+            if (box.IsEmpty) continue;
+            Obstacle(grid, camera.WorldToScreen(marks[i].At), box);
         }
         foreach (ref readonly var sounding in _figures.Soundings)
-        {
-            var at = camera.WorldToScreen(sounding.At);
-            var box = DepthDigits.Box(_depth.DepthFigure(sounding.DepthM), _depth.LowersTenths);
-            Obstacle(grid, new LabelBox(at.X + box.Left, at.Y + box.Top, at.X + box.Right, at.Y + box.Bottom, LabelLayout.NoOwner));
-        }
+            Obstacle(grid, camera.WorldToScreen(sounding.At), DepthDigits.Box(_depth.DepthFigure(sounding.DepthM), _depth.LowersTenths));
     }
+
+    // What mark i covers about its point: its ring where it has its figure,
+    // else its symbol; empty for the depth of an area without one.
+    private PxBox DrawnBox(int i)
+    {
+        var shape = _list.Marks[i].Symbol.Shape;
+        return _figures.HasFigure(i)
+            ? S57MarkLooks.RingBox(shape, IsWide(_depth.DepthFigure(_figures.FigureDepth(i))))
+            : S57MarkLooks.HitBox(shape);
+    }
+
+    private void Obstacle(LabelGrid grid, ScreenPoint at, in PxBox drawn) =>
+        Obstacle(grid, new LabelBox(at.X + drawn.Left, at.Y + drawn.Top, at.X + drawn.Right, at.Y + drawn.Bottom, LabelLayout.NoOwner));
 
     private void Obstacle(LabelGrid grid, in LabelBox box)
     {
@@ -307,11 +344,32 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IShowsUnits, ID
         if (LabelLayout.Intersects(box, camera.ViewportWidth, camera.ViewportHeight)) grid.Add(LabelLayout.Padded(box));
     }
 
+    // Each drawn mark near the touch, by what it covers; the upper of two
+    // equally near ones wins.
+    void IHitSource.Test(HitTester tester)
+    {
+        if (_batch == BatchHandle.None) return;
+        var touch = tester.World;
+        double reach = tester.ReachPx(ReachPx) / tester.Camera.Scale;
+        var marks = _list.Marks;
+        for (int i = 0; i < marks.Length; i++)
+        {
+            var at = marks[i].At;
+            if (Math.Abs(Projection.UnwrapNear(at.X, touch.X) - touch.X) > reach || Math.Abs(at.Y - touch.Y) > reach) continue;
+            if (marks[i].Symbol.Shape == S57Shape.Islet) continue;
+            var box = DrawnBox(i);
+            if (box.IsEmpty) continue;
+            tester.TestIcon(new HitTarget(SceneSlot.ChartMarks, 0, _batch, i), at,
+                new IconRect((box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2, box.Right - box.Left, box.Bottom - box.Top));
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
+        _host.RemoveHitSource(this);
         Drop();
     }
 }

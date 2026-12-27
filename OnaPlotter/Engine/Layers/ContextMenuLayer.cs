@@ -25,9 +25,8 @@ public interface IPageOverlay
 /// alarm banner or the auth chip covers by the time it fires
 /// (<see cref="IPageOverlay"/>: a banner that popped in under the held
 /// finger) opens nothing, and one that opens the menu buzzes
-/// (<see cref="LongPressVibrateMs"/>). A tap on open chart (a miss of
-/// <see cref="GlEngineHost.HitTest"/>; a tap on a feature is that feature's)
-/// closes an open menu. While an edit owns the presses
+/// (<see cref="LongPressVibrateMs"/>). A tap closes an open menu, whatever it
+/// hits: a menu for an old point must not stand beside a popup. While an edit owns the presses
 /// (<see cref="IEditSessionState"/>, the page's: a route or polygon edit, or
 /// a measurement, whose layer answers its own long-press) neither happens.
 /// <para>The page gets the point, where the menu goes (the press, kept 5 px
@@ -75,7 +74,7 @@ public sealed class ContextMenuLayer : IDisposable
                 Open(e.Position);
                 return;
             case GestureKind.Tap:
-                if (_edits.IsActive || _host.HitTest(e.Position, e.Pointer).IsHit) return;
+                if (_edits.IsActive) return;
                 _page.Post(static (p, _) =>
                 {
                     p.OnDismissContextMenu();

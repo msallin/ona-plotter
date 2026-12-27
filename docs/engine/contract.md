@@ -228,8 +228,8 @@ named below hold the thresholds.
   it wherever it lands; only a press something claimed opens nothing (a
   captured pointer, any press while `IEditSessionState` owns them), and a
   long-press under a page overlay (`IPageOverlay`, `js/gl/glPageOverlay.js`). While the
-  ruler is on, it clears the ruler instead (§10.9). A miss of the hit test
-  (§7) dismisses the menu.
+  ruler is on, it clears the ruler instead (§10.9). A tap dismisses the menu,
+  whatever it hits.
 - **Keyboard** (`KeyboardLayer`, `js/gl/glKeyboard.js`). The arrows pan; a
   bound key goes to the page, but Escape inside a popup closes that popup
   alone (§10.6). A chart's teardown takes only its own listener away.
@@ -1021,6 +1021,10 @@ the same for the data and the link, once per waking.
     without a figure says nothing about the depth there.
   - A sounding of a coarser tile is left out where a finer tile has an area, and
     under an opaque chart. Choosing does not depend on the order of the tiles.
+
+  - **Hit** where it is drawn (`S57MarkLooks.HitBox`, `RingBox`), in
+    `SceneSlot.ChartMarks`; soundings and islets are not. Labels keep clear of
+    the same boxes.
 
   Which marks are chosen again only when what the tiles draw changes, and the
   figures then, at a step of the zoom, with a new unit and after a turn of more
