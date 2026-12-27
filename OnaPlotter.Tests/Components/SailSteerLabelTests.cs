@@ -94,6 +94,7 @@ public class SailSteerLabelTests
 
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IPolarService>(polar);
+        ctx.Services.AddSingleton(TimeProvider.System);
         return ctx.Render<SailSteer>();
     }
 

@@ -12,6 +12,7 @@
 @implements IDisposable
 @inject SignalkClient SignalkClient
 @inject IPolarService Polar
+@inject TimeProvider Time
 
 <PageTitle>SailSteer</PageTitle>
 
@@ -933,7 +934,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(250), RequestRender);
+        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(250), RequestRender, Time);
         SignalkClient.OnDataChanged += HandleDataChanged;
         // Polar is lazily loaded; InitializeAsync is idempotent.
         await Polar.InitializeAsync();

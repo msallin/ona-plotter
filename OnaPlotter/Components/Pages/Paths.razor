@@ -734,7 +734,7 @@
 
     public Paths()
     {
-        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(300), RequestRender);
+        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(300), RequestRender, Time);
     }
 
     private void HandleDataChanged() => _renderThrottle.Request();

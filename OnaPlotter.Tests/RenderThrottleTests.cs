@@ -1,28 +1,36 @@
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
 public class RenderThrottleTests
 {
-    /// <summary>Fake clock + manually released trailing delay.</summary>
+    /// <summary>A throttle on a fake clock, counting its fires.</summary>
     private sealed class Harness
     {
-        public long Now = 1_000;
+        public readonly FakeTimeProvider Time = TestClock.New();
         public int Fires;
-        public readonly List<int> Delays = [];
-        private TaskCompletionSource? _gate;
+        public Action? OnFire;
         public RenderThrottle Throttle { get; }
 
         public Harness(int intervalMs = 300)
         {
-            Throttle = new RenderThrottle(TimeSpan.FromMilliseconds(intervalMs), () => Fires++,
-                () => Now,
-                ms => { Delays.Add(ms); DueAt = Now + ms; _gate = new TaskCompletionSource(); return _gate.Task; });
+            Throttle = new RenderThrottle(TimeSpan.FromMilliseconds(intervalMs), () =>
+            {
+                Fires++;
+                OnFire?.Invoke();
+            }, Time);
         }
 
-        public long? DueAt;
+        public void Advance(int ms) => Time.Advance(TimeSpan.FromMilliseconds(ms));
+    }
 
-        public void ReleaseTrailing() { DueAt = null; _gate!.SetResult(); }
+    /// <summary>Holds posted work until the test runs it.</summary>
+    private sealed class QueuedContext : SynchronizationContext
+    {
+        public readonly Queue<(SendOrPostCallback Work, object? State)> Posted = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => Posted.Enqueue((d, state));
     }
 
     [Test]
@@ -33,36 +41,39 @@ public class RenderThrottleTests
         h.Throttle.Request();
 
         await Assert.That(h.Fires).IsEqualTo(1);
-        await Assert.That(h.Delays).IsEmpty();
     }
 
     [Test]
     public async Task FirstRequest_FiresEvenWhenClockIsNearZero()
     {
-        // TickCount64 starts near zero on a freshly booted kiosk.
-        var h = new Harness { Now = 0 };
+        // A monotonic clock starts near zero on a freshly booted kiosk.
+        int fires = 0;
+        using var throttle = new RenderThrottle(TimeSpan.FromMilliseconds(300), () => fires++,
+            new DelegateTimeProvider(static () => new DateTime(0, DateTimeKind.Utc)));
 
-        h.Throttle.Request();
+        throttle.Request();
 
-        await Assert.That(h.Fires).IsEqualTo(1);
+        await Assert.That(fires).IsEqualTo(1);
     }
 
     [Test]
-    public async Task BurstInsideInterval_CoalescesIntoOneTrailingFire()
+    public async Task BurstInsideInterval_CoalescesIntoOneTrailingFireAtItsEnd()
     {
         var h = new Harness();
         h.Throttle.Request();
-        h.Now += 40;
+        h.Advance(40);
         h.Throttle.Request();
-        h.Now += 40;
+        h.Advance(40);
         h.Throttle.Request();
         h.Throttle.Request();
 
+        h.Advance(219);
         await Assert.That(h.Fires).IsEqualTo(1);
-        await Assert.That(h.Delays).IsEquivalentTo(new[] { 260 });
 
-        h.ReleaseTrailing();
+        h.Advance(1);
+        await Assert.That(h.Fires).IsEqualTo(2);
 
+        h.Advance(1_000);
         await Assert.That(h.Fires).IsEqualTo(2);
     }
 
@@ -71,12 +82,11 @@ public class RenderThrottleTests
     {
         var h = new Harness();
         h.Throttle.Request();
-        h.Now += 300;
+        h.Advance(300);
 
         h.Throttle.Request();
 
         await Assert.That(h.Fires).IsEqualTo(2);
-        await Assert.That(h.Delays).IsEmpty();
     }
 
     [Test]
@@ -84,16 +94,17 @@ public class RenderThrottleTests
     {
         var h = new Harness();
         h.Throttle.Request();
-        h.Now += 100;
+        h.Advance(100);
         h.Throttle.Request();
-        h.Now += 200;
-        h.ReleaseTrailing();           // trailing fire at t=300
+        h.Advance(200);                 // trailing fire at t=300
 
-        h.Now += 50;
+        h.Advance(50);
         h.Throttle.Request();          // 50 ms after the trailing fire
 
+        h.Advance(249);
         await Assert.That(h.Fires).IsEqualTo(2);
-        await Assert.That(h.Delays).IsEquivalentTo(new[] { 200, 250 });
+        h.Advance(1);
+        await Assert.That(h.Fires).IsEqualTo(3);
     }
 
     [Test]
@@ -101,15 +112,50 @@ public class RenderThrottleTests
     {
         var h = new Harness();
         h.Throttle.Request();
-        h.Now += 10;
+        h.Advance(10);
         h.Throttle.Request();
 
         h.Throttle.Dispose();
-        h.ReleaseTrailing();
-        h.Now += 1_000;
+        h.Advance(1_000);
         h.Throttle.Request();
 
         await Assert.That(h.Fires).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task TrailingFire_RunsOnTheRequestersContext()
+    {
+        var h = new Harness();
+        h.Throttle.Request();
+        var context = new QueuedContext();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try { h.Throttle.Request(); }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+
+        h.Advance(300);
+        int beforePostRan = h.Fires;
+        var (work, state) = context.Posted.Dequeue();
+        work(state);
+
+        await Assert.That(beforePostRan).IsEqualTo(1);
+        await Assert.That(h.Fires).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task TrailingFireThatThrows_StaysInTheThrottle_AndLaterFiresStillCome()
+    {
+        var h = new Harness();
+        h.Throttle.Request();
+        h.OnFire = () => throw new InvalidOperationException("render failed");
+        h.Throttle.Request();
+
+        h.Advance(300);                 // must not throw out of the timer
+        h.OnFire = null;
+        h.Throttle.Request();
+        h.Advance(300);
+
+        await Assert.That(h.Fires).IsEqualTo(3);
     }
 
     [Test]
@@ -120,9 +166,8 @@ public class RenderThrottleTests
         var h = new Harness();
         for (int i = 0; i < 90; i++)
         {
-            if (h.DueAt is long due && h.Now >= due) h.ReleaseTrailing();
             h.Throttle.Request();
-            h.Now += 33;
+            h.Advance(33);
         }
 
         await Assert.That(h.Fires).IsLessThanOrEqualTo(12);
@@ -132,24 +177,29 @@ public class RenderThrottleTests
     [Test]
     public async Task NonPositiveInterval_Throws()
     {
-        await Assert.That(() => new RenderThrottle(TimeSpan.Zero, () => { }))
+        await Assert.That(() => new RenderThrottle(TimeSpan.Zero, () => { }, TimeProvider.System))
             .ThrowsExactly<ArgumentOutOfRangeException>();
-        await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }))
+        await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }, TimeProvider.System))
             .ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
     [Test]
-    public async Task RealDelay_DeliversTrailingFire()
+    public async Task SystemClock_DeliversTrailingFire()
     {
         int fires = 0;
         var done = new TaskCompletionSource();
         using var t = new RenderThrottle(TimeSpan.FromMilliseconds(20), () =>
         {
             if (Interlocked.Increment(ref fires) == 2) done.TrySetResult();
-        });
-
-        t.Request();
-        t.Request();
+        }, TimeProvider.System);
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            t.Request();
+            t.Request();
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
 
         await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await Assert.That(fires).IsEqualTo(2);

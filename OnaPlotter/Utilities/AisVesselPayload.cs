@@ -191,10 +191,10 @@ public sealed record AisVesselPayload
     /// not already snoozed).</summary>
     public bool Snoozable { get; init; }
 
-    /// <summary>End of the helm's snooze on this boat, ISO 8601 UTC; the
-    /// popup shows "Snoozed until hh:mm" with Unsnooze. Null when not
+    /// <summary>End of the helm's snooze on this boat, UTC in whole seconds;
+    /// the popup shows "Snoozed until hh:mm" with Unsnooze. Null when not
     /// snoozed.</summary>
-    public string? SnoozedUntil { get; init; }
+    public DateTime? SnoozedUntil { get; init; }
 
     /// <summary>Speed over ground. The popup's values are as printed, so an
     /// unchanged reading doesn't count as a change.</summary>
@@ -210,12 +210,9 @@ public sealed record AisVesselPayload
     /// <see cref="CogText"/>; null without an own fix.</summary>
     public string? BearingText { get; init; }
 
-    /// <summary>Most recent AIS evidence, ISO 8601 UTC.</summary>
-    public string LastAisSeen { get; init; } = "";
-
-    /// <summary>Source instant of <see cref="LastAisSeen"/>, so the next
-    /// push can reuse the formatted text while it is unchanged.</summary>
-    public long LastAisSeenTicks { get; init; }
+    /// <summary>Most recent AIS evidence, UTC in whole seconds, so a report
+    /// within the same second is no change; null for none.</summary>
+    public DateTime? LastAisSeen { get; init; }
 
     /// <summary>Whole trail as flat <c>[lat0, lon0, ...]</c>, replacing
     /// the renderer's copy. Set on a full snapshot.</summary>

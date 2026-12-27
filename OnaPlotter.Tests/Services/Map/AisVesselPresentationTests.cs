@@ -95,18 +95,18 @@ public class AisVesselPresentationTests
     // - Label --------------------------------------------------------
 
     [Test]
-    [Arguments("Aurora", 10, false)] // fresh
-    [Arguments("★ Friend", 900, true)] // a buddy keeps its label when stale
-    public async Task Label_NamedTarget_Declutters(string name, int ageSeconds, bool buddy)
+    [Arguments(10, false)] // fresh
+    [Arguments(900, true)] // a buddy keeps its label when stale
+    public async Task Label_NamedTarget_Declutters(int ageSeconds, bool buddy)
     {
-        await Assert.That(AisVesselPresentation.Label(name, ageSeconds, 300, false, buddy)).IsEqualTo(AisLabel.Declutter);
+        await Assert.That(AisVesselPresentation.Label(true, ageSeconds, 300, false, buddy)).IsEqualTo(AisLabel.Declutter);
     }
 
     [Test]
     public async Task Label_HiddenAtAndPastInactiveThreshold()
     {
-        await Assert.That(AisVesselPresentation.Label("Aurora", 299.9, 300, false, false)).IsEqualTo(AisLabel.Declutter);
-        await Assert.That(AisVesselPresentation.Label("Aurora", 300, 300, false, false)).IsEqualTo(AisLabel.Hidden);
+        await Assert.That(AisVesselPresentation.Label(true, 299.9, 300, false, false)).IsEqualTo(AisLabel.Declutter);
+        await Assert.That(AisVesselPresentation.Label(true, 300, 300, false, false)).IsEqualTo(AisLabel.Hidden);
     }
 
     [Test]
@@ -118,15 +118,15 @@ public class AisVesselPresentationTests
     {
         // A SART in a life raft, fresh or last heard a day ago: its name
         // stays through harbour mode, labels off and the overview zoom.
-        await Assert.That(AisVesselPresentation.Label("970123456", ageSeconds, 300, true, false)).IsEqualTo(AisLabel.Always);
-        await Assert.That(AisVesselPresentation.Label("★ 972123456", ageSeconds, 300, true, true)).IsEqualTo(AisLabel.Always);
+        await Assert.That(AisVesselPresentation.Label(true, ageSeconds, 300, true, false)).IsEqualTo(AisLabel.Always);
+        await Assert.That(AisVesselPresentation.Label(true, ageSeconds, 300, true, true)).IsEqualTo(AisLabel.Always);
     }
 
     [Test]
-    public async Task Label_NoDisplayName_Hidden()
+    public async Task Label_NoName_Hidden()
     {
-        await Assert.That(AisVesselPresentation.Label(null, 0, 300, true, true)).IsEqualTo(AisLabel.Hidden);
-        await Assert.That(AisVesselPresentation.Label(null, 0, 300, false, false)).IsEqualTo(AisLabel.Hidden);
+        await Assert.That(AisVesselPresentation.Label(false, 0, 300, true, true)).IsEqualTo(AisLabel.Hidden);
+        await Assert.That(AisVesselPresentation.Label(false, 0, 300, false, false)).IsEqualTo(AisLabel.Hidden);
     }
 
     // - CPA overlay ----------------------------------------------

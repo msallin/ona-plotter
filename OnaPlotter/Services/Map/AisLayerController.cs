@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
@@ -86,6 +85,11 @@ public sealed class AisLayerController
     internal readonly record struct StaticKey(
         string? Name, string? Mmsi, string? Callsign, string? ShipType,
         double? LoaM, double? BeamM, bool Buddy, bool Radar, string Context, Unit Length);
+
+    /// <summary>The vessels of the push being built; kept so its backing
+    /// array is grown once.</summary>
+    private readonly List<AisVesselPayload> _changed = [];
+    private Func<AisVessel, bool>? _isPluginAlarmed;
 
     private int _seq;
     /// <summary>True until the renderer has accepted a full snapshot, and
@@ -317,14 +321,15 @@ public sealed class AisLayerController
         // the banner would sound for a hull not drawn. (The local CPA rule
         // raises nothing in Harbor mode.)
         var visible = HarborAisFilter.Apply(all, _mooredTracker, _settings.HarborMode, nowUtc,
-            _pluginAlarms.Count == 0 ? null : v => _pluginAlarms.ContainsKey(v.Context));
+            _pluginAlarms.Count == 0 ? null : _isPluginAlarmed ??= v => _pluginAlarms.ContainsKey(v.Context));
 
         var next = _spare;
         // A refused build is the latest until this one completes; never
         // let a reader see the dictionary half filled.
         if (ReferenceEquals(_latest, next)) _latest = _sent;
         next.Clear();
-        var changed = new List<AisVesselPayload>(full ? visible.Count : 8);
+        var changed = _changed;
+        changed.Clear();
         foreach (var v in visible)
         {
             if (!TryGuardFiniteInputs(v, out double vLat, out double vLon))
@@ -344,7 +349,7 @@ public sealed class AisLayerController
                 if (combined != threat.Threat) threat = threat with { Threat = combined };
                 if (snoozedUntil is not null) threat = threat with { SnoozedUntil = snoozedUntil };
                 _sent.TryGetValue(v.Context, out var prev);
-                var payload = BuildPayload(v, vLat, vLon, in threat, in tick, prev?.Payload);
+                var payload = BuildPayload(v, vLat, vLon, in threat, in tick);
                 var key = StaticKeyFor(v, tick.Units.Length);
                 var stat = prev is not null && prev.StaticKey == key ? prev.Static : BuildStatic(v, key);
 
@@ -642,6 +647,10 @@ public sealed class AisLayerController
             v.LengthOverallMeters, v.BeamMeters, key.Length),
     };
 
+    /// <summary>A UTC instant without its fraction of a second.</summary>
+    private static DateTime WholeSeconds(DateTime utc) =>
+        new(utc.Ticks - utc.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+
     /// <summary>The point, or none when a coordinate is not finite: a finite
     /// but absurd Signal K speed can project to one.</summary>
     private static (double Lat, double Lon)? Finite((double Lat, double Lon)? point) =>
@@ -650,14 +659,14 @@ public sealed class AisLayerController
     /// <summary>Resolves every rendered field of one vessel. Static and
     /// trail fields are left unset; the diff fills them in.</summary>
     private static AisVesselPayload BuildPayload(
-        AisVessel v, double vLat, double vLon, in VesselThreat threat, in TickContext tick,
-        AisVesselPayload? prev)
+        AisVessel v, double vLat, double vLon, in VesselThreat threat, in TickContext tick)
     {
         bool radar = AisVesselPresentation.IsRadar(v);
         bool beacon = v.IsDistressBeacon;
         bool alarm = threat.Threat == Cpa.Threat.Alarm;
         double ageSec = (tick.NowUtc - v.LastAisSeen).TotalSeconds;
-        string? displayName = AisVesselPresentation.DisplayName(v.Name, v.Mmsi, v.IsBuddy);
+        // Whether DisplayName has one, without building it.
+        bool hasName = !string.IsNullOrEmpty(v.Name) || !string.IsNullOrEmpty(v.Mmsi);
 
         var vec = Finite(GeoMath.VectorEnd(vLat, vLon, v.CourseOverGround, v.SpeedOverGround, tick.CogVectorMinutes));
 
@@ -709,7 +718,7 @@ public sealed class AisLayerController
             // "where's my friend" workflow tolerates lateness.
             Opacity = beacon || v.IsBuddy ? 1 : StalenessOpacity.Compute(ageSec, tick.InactiveSeconds),
             Label = AisVesselPresentation.Label(
-                displayName, ageSec, tick.InactiveSeconds, beacon, v.IsBuddy),
+                hasName, ageSec, tick.InactiveSeconds, beacon, v.IsBuddy),
             VectorEndLat = vec?.Lat,
             VectorEndLon = vec?.Lon,
             CpaThreat = threat.Threat,
@@ -724,7 +733,7 @@ public sealed class AisLayerController
             ColregsRole = colregs is { } cr ? Colregs.RoleLabel(cr.Role) : null,
             ColregsGiveWay = colregs is { Role: Colregs.Role.GiveWay },
             Snoozable = !v.IsBuddy && threat.Threat != Cpa.Threat.None && threat.SnoozedUntil is null,
-            SnoozedUntil = threat.SnoozedUntil?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+            SnoozedUntil = threat.SnoozedUntil is { } until ? WholeSeconds(until) : null,
             Sog = Figure.Of(v.SpeedOverGround, Unit.MetersPerSecond, tick.Units.Speed, 1),
             // AIS courses and the bearing are true; printed in the helm's
             // course reference with its T / M (Directions).
@@ -732,12 +741,8 @@ public sealed class AisLayerController
             HeadingText = tick.Shown.Text(v.Heading),
             Range = range,
             BearingText = bearingRad is null ? null : tick.Shown.Text(bearingRad),
-            // Formatted once per new AIS report rather than per vessel per
-            // push; the wire text has whole-second precision.
-            LastAisSeen = prev is not null && prev.LastAisSeenTicks == v.LastAisSeen.Ticks
-                ? prev.LastAisSeen
-                : v.LastAisSeen.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-            LastAisSeenTicks = v.LastAisSeen.Ticks,
+            // No AIS evidence of a known age is DateTime.MinValue: no row to show.
+            LastAisSeen = v.LastAisSeen == DateTime.MinValue ? null : WholeSeconds(v.LastAisSeen),
         };
     }
 }
