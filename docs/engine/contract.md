@@ -451,7 +451,9 @@ binds units 3 to 8 sets 1 active again before the next batch.
   page: `IMapStyleLayer.SetBigType` (the page pushes `Settings.BigType`; it
   is recorded and replayed with the control state) picks the big-type looks,
   and a theme or night-mode change picks the looks of `ChartTheme.Kind` and
-  redraws (`SetLooks`, `ThemeChanged`); night takes the dark ones.
+  redraws (`SetLooks`, `ThemeChanged`); night takes the dark ones. High
+  contrast has its own: opaque white boxes with black ink and a black border
+  (the CPA chips keep their severity's), and black map names in a white halo.
 - **Two atlases.** The map's names have a `GlyphAtlas` of their own
   (`texture: QuadRecord.MapNameTexture`, §6.4) with only the sources added to
   it, a cap on new labels per frame and on height, and no empty pills.
@@ -806,7 +808,10 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   several scales one over the other and does not tell them apart, so the order of
   the rules puts the shallowest on top, whatever the order in the tile; what has
   no depth looks shallow. Whoever adds a rule keeps to that: the deeper, the
-  further down. Its shades keep their order in brightness on every theme.
+  further down. Its shades keep their order in brightness on every theme; in
+  high contrast, for a screen in the sun, each step is at least 1.4 to 1.
+- **High contrast** has palettes of its own for both styles, and marks with
+  black edges and figures on fills that a black figure reads on.
 - **Stretched tiles are not thinned** (`BuilderOptions`): those of the last zoom
   a style's rules draw at (`VectorStyle.LastZoom`), and every tile of a style with
   `MissingTile.Coarser`, as any of them may stand in for a finer one.
@@ -1391,7 +1396,7 @@ the same for the data and the link, once per waking.
   page's colours, of night mode and of the look on a chart (`Kind`: night in
   night mode, else dark, light or high contrast as the page's theme classes
   say). The S-57 and base-map palettes, mark colours and label looks are
-  picked by `Kind` alone (high contrast takes the light ones).
+  picked by `Kind` alone.
 - **Chart colour tokens.** Every other colour is a CSS token of `app.css`,
   declared once per chart theme on `[data-chart-theme="dark"]` (also the
   root's default), `light` and `high-contrast`, the light pages matching the

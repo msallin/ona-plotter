@@ -242,7 +242,7 @@ public class S57StyleTests
     public async Task A_Dot_Stands_Out_From_All_It_Can_Lie_On()
     {
         S57Color[] fills = [S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow, S57Color.Drying, S57Color.Unsurveyed];
-        foreach (var palette in new[] { S57Style.LightPalette, S57Style.DarkPalette, S57Style.NightPalette })
+        foreach (var palette in new[] { S57Style.LightPalette, S57Style.DarkPalette, S57Style.NightPalette, S57Style.HighContrastPalette })
         {
             foreach (var fill in fills)
             {
@@ -271,7 +271,7 @@ public class S57StyleTests
     public async Task The_Chart_Is_Opaque_And_Coarser_Tiles_Fill_Its_Holes()
     {
         var chart = S57Style.Chart;
-        foreach (var palette in new[] { chart.Light, chart.Dark, chart.Night })
+        foreach (var palette in new[] { chart.Light, chart.Dark, chart.HighContrast, chart.Night })
             await Assert.That(Enum.GetValues<S57Color>().All(c => palette[(byte)c].A == 255)).IsTrue();
         await Assert.That((chart.MayFade, chart.Missing, chart.DisplayTilePx)).IsEqualTo((false, MissingTile.Coarser, 256));
         await Assert.That(chart.Light.Packed.Length).IsEqualTo(Enum.GetValues<S57Color>().Length);
@@ -282,7 +282,7 @@ public class S57StyleTests
     public async Task Each_Depth_Is_Told_From_The_Next_And_The_Order_Is_The_Same_In_Brightness()
     {
         S57Color[] depths = [S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow];
-        foreach (var (palette, deepIsBright) in new[] { (S57Style.LightPalette, true), (S57Style.DarkPalette, false), (S57Style.NightPalette, false) })
+        foreach (var (palette, deepIsBright) in new[] { (S57Style.LightPalette, true), (S57Style.DarkPalette, false), (S57Style.NightPalette, false), (S57Style.HighContrastPalette, true) })
         {
             foreach (var (deeper, shallower) in depths.Zip(depths.Skip(1)))
             {
@@ -291,6 +291,18 @@ public class S57StyleTests
                 await Assert.That(Contrast(a, b)).IsGreaterThan(1.2).Because($"{deeper} {shallower}");
             }
         }
+    }
+
+    // For a screen in the sun the steps are wider, and what nobody knows the
+    // depth of looks no deeper than the shallow water.
+    [Test]
+    public async Task High_Contrast_Has_Wide_Steps_Between_The_Depths()
+    {
+        S57Color[] depths = [S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow];
+        var palette = S57Style.HighContrastPalette;
+        foreach (var (deeper, shallower) in depths.Zip(depths.Skip(1)))
+            await Assert.That(Contrast(palette[(byte)deeper], palette[(byte)shallower])).IsGreaterThanOrEqualTo(1.4).Because($"{deeper} {shallower}");
+        await Assert.That(Luminance(palette[(byte)S57Color.Unsurveyed])).IsLessThanOrEqualTo(Luminance(palette[(byte)S57Color.Shallow]));
     }
 
     // Night's filter leaves brightness only: there what dries and the land go on
@@ -309,7 +321,7 @@ public class S57StyleTests
     [Test]
     public async Task What_Has_No_Depth_Looks_As_Shallow_As_The_Shallowest()
     {
-        foreach (var (palette, deepIsBright) in new[] { (S57Style.LightPalette, true), (S57Style.DarkPalette, false), (S57Style.NightPalette, false) })
+        foreach (var (palette, deepIsBright) in new[] { (S57Style.LightPalette, true), (S57Style.DarkPalette, false), (S57Style.NightPalette, false), (S57Style.HighContrastPalette, true) })
         {
             double Bright(S57Color c) => Luminance(palette[(byte)c]);
             foreach (var unknown in new[] { S57Color.InlandWater, S57Color.Hazard })
@@ -324,7 +336,7 @@ public class S57StyleTests
     {
         S57Color[] fills = [S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow, S57Color.Drying, S57Color.Land,
             S57Color.Unsurveyed, S57Color.InlandWater, S57Color.Hazard, S57Color.Structure];
-        foreach (var palette in new[] { S57Style.LightPalette, S57Style.DarkPalette, S57Style.NightPalette })
+        foreach (var palette in new[] { S57Style.LightPalette, S57Style.DarkPalette, S57Style.NightPalette, S57Style.HighContrastPalette })
         {
             foreach (var fill in fills)
                 await Assert.That(Contrast(palette[(byte)S57Color.Enlarged], palette[(byte)fill])).IsGreaterThan(1.5).Because($"{fill}");

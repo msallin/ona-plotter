@@ -511,7 +511,7 @@ public class ChartLimitsTests
         var good = S57Style.Chart;
         var bad = new VectorChartStyle
         {
-            Rules = good.Rules, Light = good.Light, Dark = good.Dark, Night = good.Night, ZoomOffset = good.ZoomOffset,
+            Rules = good.Rules, Light = good.Light, Dark = good.Dark, Night = good.Night, HighContrast = good.HighContrast, ZoomOffset = good.ZoomOffset,
             Missing = good.Missing, MayFade = false, EnlargedLine = 200,
         };
         // Beside it the base map stays on.

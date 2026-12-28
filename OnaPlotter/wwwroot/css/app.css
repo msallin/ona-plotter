@@ -786,10 +786,10 @@
     --map-passed: #1e293b;
     --map-accent: #0b3d91;
     --map-label-ink: #000000;
-    --map-label-edge: #111827;
-    --map-name-ink: #2b2b2b;
-    --map-name-water-ink: #24516e;
-    --map-name-halo: rgba(255, 250, 235, 0.85);
+    --map-label-edge: #000000;
+    --map-name-ink: #000000;
+    --map-name-water-ink: #000000;
+    --map-name-halo: #ffffff;
     --map-speed-slow: #0b2a8c;
     --map-speed-mid: #003f16;
     --map-speed-fast: #5a2e00;
@@ -809,7 +809,7 @@
     --map-on-bearing: #ffffff;
     --map-on-edit: #ffffff;
     --map-casing: transparent;
-    --map-distance-ring-label: #475569;
+    --map-distance-ring-label: #000000;
 }
 
 /* The chart's own alarm inks, on the canvas only: the app's chrome keeps its

@@ -134,6 +134,15 @@ public static class S57Style
         InlandWater: Rgb(0x748794), Hazard: Rgb(0x3280BE), HazardEdge: Rgb(0xE8EEF2),
         Structure: Rgb(0x7A5A40), StructureEdge: Rgb(0xD0B27E), Contour: Rgb(0x55748A), DredgedEdge: Rgb(0x7F9BAD), Coast: Rgb(0xC9D3D9), Enlarged: Rgb(0xB0BAC1));
 
+    /// <summary>The colours on its high-contrast theme, for a screen in the sun:
+    /// white deep water, saturated shades with a wide step between them, black
+    /// lines, and ground that a black figure reads on.</summary>
+    public static StylePalette HighContrastPalette { get; } = Palette(
+        Deep: Rgb(0xFFFFFF), Medium: Rgb(0xB6DCFA), Shallow: Rgb(0x7ABAF3), VeryShallow: Rgb(0x429AE8),
+        Drying: Rgb(0x54A351), Land: Rgb(0xFFD24A), Unsurveyed: Rgb(0x969696), UnsurveyedEdge: Rgb(0x303030),
+        InlandWater: Rgb(0x6E8D9E), Hazard: Rgb(0x3E98E8), HazardEdge: Rgb(0x000000),
+        Structure: Rgb(0xC99A62), StructureEdge: Rgb(0x000000), Contour: Rgb(0x2F4A5E), DredgedEdge: Rgb(0x1F3342), Coast: Rgb(0x000000), Enlarged: Rgb(0x2A2F33));
+
     /// <summary>The colours in night mode. Its filter leaves brightness only, so
     /// here the shades are steps of it, from the deep water up to the land, and
     /// what nobody knows the depth of is as bright as shallow water.</summary>
@@ -150,6 +159,7 @@ public static class S57Style
         Rules = Style,
         Light = LightPalette,
         Dark = DarkPalette,
+        HighContrast = HighContrastPalette,
         Night = NightPalette,
         ZoomOffset = 0,
         Missing = MissingTile.Coarser,

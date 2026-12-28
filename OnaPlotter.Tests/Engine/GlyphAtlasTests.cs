@@ -884,6 +884,27 @@ public class GlyphAtlasTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task High_Contrast_Puts_Black_Ink_On_Bordered_White_Boxes(bool bigType)
+    {
+        var looks = LabelLooks.For(ChartThemeKind.HighContrast, bigType);
+
+        foreach (var box in new[] { looks.NameStyle, looks.VectorStyle, looks.MeasureStyle, looks.RouteLegStyle })
+        {
+            await Assert.That((box.Fill, box.BorderPx, box.FillOpacity)).IsEqualTo(("#ffffff", 1d, 1d));
+            await Assert.That(box.Border).IsEqualTo("var(--map-label-edge, #000000)");
+            await Assert.That(box.Text).Contains("#000000");
+        }
+        // The CPA chips keep their severity's border.
+        await Assert.That((looks.CpaDangerStyle.Fill, looks.CpaWarnStyle.Fill)).IsEqualTo(("#ffffff", "#ffffff"));
+        await Assert.That(looks.CpaDangerStyle.Border).Contains("--sev-danger");
+        await Assert.That(looks.CpaWarnStyle.Border).Contains("--sev-warn");
+        await Assert.That(looks.MapNameStyle.Text).Contains("#000000");
+        await Assert.That(looks.MapNameStyle.Halo).Contains("#ffffff");
+    }
+
+    [Test]
     [Arguments(ChartThemeKind.Dark, false)]
     [Arguments(ChartThemeKind.Light, false)]
     [Arguments(ChartThemeKind.Night, false)]

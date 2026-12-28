@@ -42,6 +42,13 @@ internal static class S57MarkLooks
             brown: 0x8F6540, orange: 0xF07A1A, magenta: 0xC850BC),
         onHazard: Rgb(0x10161A), onOther: Rgb(0xFFFFFF), sounding: Rgb(0xFFFFFF));
 
+    // The light theme's symbol colours, with black edges and figures, and fills
+    // of hazards dark enough to read a black figure on.
+    private static readonly Theme HighContrast = OfPalette(S57Style.HighContrastPalette, Rgb(0x000000), hazard: Rgb(0x2078CE), drying: Rgb(0x3A843A),
+        Colors(white: 0xFFFFFF, black: 0x000000, red: 0xD62F2F, green: 0x12914A, blue: 0x2F6BD0, yellow: 0xF2C21A, grey: 0x8A939A,
+            brown: 0x7A5230, orange: 0xF07A1A, magenta: 0xB43AA8),
+        onHazard: Rgb(0x000000), onOther: Rgb(0x000000), sounding: Rgb(0x000000));
+
     // Dimmed by hand: a filter would leave red and green alike.
     private static readonly Theme Night = new(
         Colors(white: 0xC4BCB4, black: 0x000000, red: 0xC83A32, green: 0x2E9A58, blue: 0x4A6AA8, yellow: 0xB89A28, grey: 0x807872,
@@ -52,7 +59,8 @@ internal static class S57MarkLooks
     private static Theme ThemeOf(ChartThemeKind kind) => kind switch
     {
         ChartThemeKind.Dark => Dark,
-        ChartThemeKind.Light or ChartThemeKind.HighContrast => Light,
+        ChartThemeKind.Light => Light,
+        ChartThemeKind.HighContrast => HighContrast,
         ChartThemeKind.Night => Night,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };
