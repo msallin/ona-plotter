@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test chart-theme.spec.js
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, openChartWithoutServer, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, centreOn, drawnCamera, openChartWithoutServer, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -26,6 +26,9 @@ const PALETTES = {
 // over the deep water.
 const REGION_EDGE = [0x3F, 0x35, 0x00].map(v => Math.round(v * 0.92 + 255 * 0.08));
 const RASTER = [120, 90, 160];
+const BASE = [200, 60, 60];
+// The images over the base map, at ChartStack.TopOpacity.
+const RASTER_OVER_BASE = RASTER.map((v, i) => Math.round(v * 0.45 + BASE[i] * 0.55));
 const ZOOM = 13;
 const CENTRE = { latitude: 36.9, longitude: -76.3 };
 
@@ -68,6 +71,9 @@ const region = {
 const map = page => page.locator('[data-ona-map]');
 const canvas = page => page.locator('[data-ona-map] canvas');
 const themes = page => page.getByRole('radiogroup', { name: 'Chart theme' });
+const radio = (page, name) => themes(page).getByRole('radio', { name, exact: true });
+// The radio is not drawn; a helm taps its label.
+const chip = (page, name) => themes(page).getByText(name, { exact: true });
 const night = page => page.locator('.topbar-night-btn');
 
 async function expectColors(page, colors, at = places, tolerance = 2) {
@@ -86,7 +92,7 @@ async function open(page, { app = 'light', chart, on = ['osm', 'enc'], charts = 
     await page.route(/\/signalk\/chart-tiles\/harbour\//, route =>
         route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng(RASTER) }));
     await page.route(/tile\.openstreetmap\.org\//, route =>
-        route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng([200, 60, 60]) }));
+        route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng(BASE) }));
     await page.route(/tiles\.openseamap\.org\//, route => route.abort());
     await page.addInitScript(([ids, theme, chartTheme]) => {
         if (localStorage.getItem('ona.theme.v1') !== null) return;
@@ -102,8 +108,8 @@ async function open(page, { app = 'light', chart, on = ['osm', 'enc'], charts = 
 
 async function choose(page, name) {
     await openLayersAt(page, 'Charts', 'NOAA ENC');
-    await themes(page).getByRole('radio', { name, exact: true }).click();
-    await expect(themes(page).getByRole('radio', { name, exact: true })).toHaveAttribute('aria-checked', 'true');
+    await chip(page, name).click();
+    await expect(radio(page, name)).toBeChecked();
     await toggleLayers(page);
 }
 
@@ -144,11 +150,27 @@ test.describe('The chart theme', () => {
             { timeout: 30_000 }).toBeLessThan(250);
         await openLayersAt(page, 'Charts', 'NOAA ENC');
         await expect(page.locator('.chart-theme-night')).toContainText('Your choice returns');
-        await expect(themes(page).getByRole('radio', { name: 'High contrast' })).toHaveAttribute('aria-checked', 'true');
+        await expect(radio(page, 'High contrast')).toBeChecked();
         await toggleLayers(page);
 
         await night(page).click();
         await expectColors(page, PALETTES['high-contrast']);
+    });
+
+    test('is chosen with the arrow keys, which leave the chart where it is', async ({ page }) => {
+        await open(page, { chart: 'dark' });
+        await openLayersAt(page, 'Charts', 'NOAA ENC');
+        await expect(page.locator('html')).toHaveAttribute('data-ona-key-shortcuts', 'on');
+        const before = await drawnCamera(page);
+        await radio(page, 'Dark').focus();
+        await page.keyboard.press('ArrowRight');
+
+        await expect(radio(page, 'Light')).toBeChecked();
+        await expect(radio(page, 'Light')).toBeFocused();
+        await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'light');
+        expect(await drawnCamera(page)).toEqual(before);
+        const box = await chip(page, 'Light').boundingBox();
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
     });
 
     test('is kept over a reload', async ({ page }) => {
@@ -166,16 +188,14 @@ test.describe('The chart theme', () => {
     test('leaves a chart of images as it is', async ({ page }) => {
         const at = [middle];
         await open(page, { on: ['osm', 'harbour'], charts: { harbour: HARBOUR } });
-        // The images, at their place in the stack over the base map.
-        await expect.poll(async () => near((await colorsAt(page, map(page), at))[0], [200, 60, 60], 20),
-            { timeout: 30_000, message: 'the chart over the base map' }).toBe(false);
-        const [seen] = await colorsAt(page, map(page), at);
+        // Waited for, or the bare base map would pass before the images came.
+        await expectColors(page, [RASTER_OVER_BASE], at);
         for (const name of ['Dark', 'High contrast']) {
             await openLayersAt(page, 'Charts', 'Quay');
-            await themes(page).getByRole('radio', { name, exact: true }).click();
+            await chip(page, name).click();
             await toggleLayers(page);
             await expect(canvas(page)).toHaveAttribute('data-chart-theme', name === 'Dark' ? 'dark' : 'high-contrast');
-            await expectColors(page, [seen], at);
+            await expectColors(page, [RASTER_OVER_BASE], at);
         }
     });
 
