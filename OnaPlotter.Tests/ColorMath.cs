@@ -2,6 +2,13 @@ using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Tests;
 
+/// <summary>The two common kinds of red-green colour blindness.</summary>
+internal enum Dichromacy
+{
+    Protanopia,
+    Deuteranopia,
+}
+
 /// <summary>How colours compare to the eye.</summary>
 internal static class ColorMath
 {
@@ -29,6 +36,23 @@ internal static class ColorMath
         var (l1, a1, b1) = OkLab(a);
         var (l2, a2, b2) = OkLab(b);
         return 100 * Math.Sqrt((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (b1 - b2) * (b1 - b2));
+    }
+
+    /// <summary>A colour as a dichromat sees it (Machado et al. 2009, full
+    /// severity).</summary>
+    public static Rgba Seen(Rgba c, Dichromacy eyes)
+    {
+        double r = Linear(c.R), g = Linear(c.G), b = Linear(c.B);
+        double[] m = eyes == Dichromacy.Protanopia
+            ? [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998]
+            : [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881];
+        static byte Channel(double v)
+        {
+            v = Math.Clamp(v, 0, 1);
+            return (byte)Math.Round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055));
+        }
+        return new Rgba(Channel(m[0] * r + m[1] * g + m[2] * b), Channel(m[3] * r + m[4] * g + m[5] * b),
+            Channel(m[6] * r + m[7] * g + m[8] * b), c.A);
     }
 
     /// <summary><paramref name="top"/> drawn over <paramref name="ground"/>

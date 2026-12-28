@@ -124,7 +124,7 @@ public static class S57Style
         Deep: Rgb(0xF4FAFD), Medium: Rgb(0xCDE5F5), Shallow: Rgb(0xA3CFEF), VeryShallow: Rgb(0x72B2E4),
         Drying: Rgb(0x94BF96), Land: Rgb(0xEBD79C), Unsurveyed: Rgb(0xA3ADB6), UnsurveyedEdge: Rgb(0x5F6A74),
         InlandWater: Rgb(0x93ABB8), Hazard: Rgb(0x6AABDD), HazardEdge: Rgb(0x0C1114),
-        Structure: Rgb(0xB58A58), StructureEdge: Rgb(0x5A4126), Contour: Rgb(0x7F97A8), DredgedEdge: Rgb(0x5E7686), Coast: Rgb(0x27323A), Enlarged: Rgb(0x66707A));
+        Structure: Rgb(0xC8A276), StructureEdge: Rgb(0x5A4126), Contour: Rgb(0x7F97A8), DredgedEdge: Rgb(0x5E7686), Coast: Rgb(0x27323A), Enlarged: Rgb(0x66707A));
 
     /// <summary>The colours on its dark theme: the deeper the water, the nearer to
     /// black.</summary>
@@ -132,7 +132,7 @@ public static class S57Style
         Deep: Rgb(0x0A0F13), Medium: Rgb(0x10324F), Shallow: Rgb(0x185080), VeryShallow: Rgb(0x2B78B8),
         Drying: Rgb(0x4C7F56), Land: Rgb(0x6E6139), Unsurveyed: Rgb(0x525C66), UnsurveyedEdge: Rgb(0x98A3AD),
         InlandWater: Rgb(0x748794), Hazard: Rgb(0x3280BE), HazardEdge: Rgb(0xE8EEF2),
-        Structure: Rgb(0x94713F), StructureEdge: Rgb(0xD0B27E), Contour: Rgb(0x55748A), DredgedEdge: Rgb(0x7F9BAD), Coast: Rgb(0xC9D3D9), Enlarged: Rgb(0xB0BAC1));
+        Structure: Rgb(0x7A5A40), StructureEdge: Rgb(0xD0B27E), Contour: Rgb(0x55748A), DredgedEdge: Rgb(0x7F9BAD), Coast: Rgb(0xC9D3D9), Enlarged: Rgb(0xB0BAC1));
 
     /// <summary>The colours in night mode. Its filter leaves brightness only, so
     /// here the shades are steps of it, from the deep water up to the land, and

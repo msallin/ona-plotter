@@ -683,6 +683,23 @@ test('the canvas carries the chart theme, redrawn at once when its background ch
     assert.equal(r.canvas.attributes['data-chart-theme'], 'night');
 });
 
+test('the chart theme\'s casing is read with its background, and a change of it alone redraws', () => {
+    const r = drawnRig();
+    let casing = ' rgba(15, 23, 42, 0.9)';
+    r.env.window.getComputedStyle = () => ({
+        backgroundColor: 'rgb(221, 221, 221)',
+        getPropertyValue: (name) => (name === '--map-casing' ? casing : ''),
+    });
+
+    r.renderer.setChartTheme('dark');
+    assert.equal(r.clears().length, 2);
+    r.renderer.setChartTheme('dark');
+    assert.equal(r.clears().length, 2, 'the same casing draws nothing');
+    casing = '';
+    r.renderer.setChartTheme('light');
+    assert.equal(r.clears().length, 3, 'no casing is another picture');
+});
+
 test('reduced motion is the system\'s prefers-reduced-motion, as it changes', () => {
     const r = rig();
     assert.equal(r.renderer.prefersReducedMotion(), false);

@@ -19,6 +19,7 @@ public class ChartLayerControllerTests
         public IReadOnlyList<DepthShade> DepthShades => [];
         public event Action? DepthShadesChanged { add { } remove { } }
         public ChartFilterLimits BaseFilterLimits => ChartFilterLimits.None;
+        public OnaPlotter.Engine.Render.ChartThemeKind Look => OnaPlotter.Engine.Render.ChartThemeKind.Dark;
 
         public List<string> Added { get; } = [];
         public List<string> Removed { get; } = [];

@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine.Map.Editing;
@@ -87,6 +88,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public IReadOnlyList<DepthShade> DepthShades => [];
     public event Action? DepthShadesChanged { add { } remove { } }
     public ChartFilterLimits BaseFilterLimits => ChartFilterLimits.None;
+    public ChartThemeKind Look => ChartThemeKind.Dark;
     public void SetWeatherOverlay(string tileUrl, double opacity) { }
     public void SetWeatherOverlayOpacity(double opacity) { }
     public void ClearWeatherOverlay() { }

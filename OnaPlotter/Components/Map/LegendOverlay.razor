@@ -1,4 +1,5 @@
 @using OnaPlotter.Engine.Facades
+@using OnaPlotter.Engine.Render
 
 @* Modal card listing every symbol the map can display. Opens via the
    Legend button in the bottom control bar. Same dismissal contract as
@@ -15,7 +16,7 @@
         <h5>Map Legend</h5>
         @if (DepthShades.Count > 0)
         {
-            <ul class="legend-list legend-s57">
+            <ul class="legend-list legend-s57" data-chart-theme="@Look.CssName()">
                 <li>
                     <span class="legend-swatch"></span>
                     <span class="legend-name">Chart depths</span>
@@ -50,7 +51,7 @@
                 </li>
             </ul>
         }
-        <ul class="legend-list">
+        <ul class="legend-list" data-chart-theme="@Look.CssName()">
             <li>
                 <span class="legend-swatch legend-own"></span>
                 <span class="legend-name">Own boat</span>
@@ -166,7 +167,7 @@
             <li>
                 <span class="legend-swatch legend-own-trail"></span>
                 <span class="legend-name">Own ship trail</span>
-                <span class="legend-desc">Own-boat track coloured by SOG (blue slow &rarr; green &rarr; yellow fast).</span>
+                <span class="legend-desc">Own-boat track coloured by SOG, from slow to fast as in the swatch.</span>
             </li>
             @* No "Course leg" entry: the chart draws no "previous WP
                -> next WP" leg line (it is noise to the helm, with no
@@ -222,6 +223,9 @@
     /// <summary>The depth shades of the electronic charts that are on; without
     /// one the legend says nothing of them.</summary>
     [Parameter] public IReadOnlyList<DepthShade> DepthShades { get; set; } = [];
+
+    /// <summary>The look of the chart, whose colours the swatches take.</summary>
+    [Parameter] public ChartThemeKind Look { get; set; }
 
     // A sounding of 1.8 m as the chart writes it: "5" with a small "9", or "0.9" for fathoms.
     private const double SampleM = 1.8;

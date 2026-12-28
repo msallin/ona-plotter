@@ -327,7 +327,8 @@
     --route-edit-accent:      #c4b5fd;
     --route-edit-ink:         #e0e7ff;
     --route-edit-border:      rgba(167, 139, 250, 0.3);
-    --route-edit-hint-bg:     linear-gradient(rgba(var(--map-current-rgb), 0.2), rgba(var(--map-current-rgb), 0.2)), var(--panel-bg-strong);
+    --route-edit-rgb:         167, 139, 250;
+    --route-edit-hint-bg:     linear-gradient(rgba(var(--route-edit-rgb), 0.2), rgba(var(--route-edit-rgb), 0.2)), var(--panel-bg-strong);
     --route-edit-hint-border: rgba(167, 139, 250, 0.4);
     --route-edit-count-bg:    rgba(167, 139, 250, 0.2);
     --route-edit-divider:     rgba(255, 255, 255, 0.08);
@@ -630,7 +631,6 @@
     --map-radar-ring-label: #cbd5e1;
     --map-radar-ring-label-active: #e2e8f0;
     --map-current: #ddd6fe;
-    --map-current-rgb: 167, 139, 250;
     --map-current-ink: #6d28d9;
     --map-current-halo: rgba(255, 255, 255, 0.85);
     --map-wind: #1e3a8a;
@@ -674,6 +674,9 @@
     --map-empty: #3d3035;
     --map-on-bearing: #0f172a;
     --map-on-edit: #0f172a;
+    /* The rim at the sides of a line, which reads it where a bright ink is
+       on a pale raster chart. Light charts, whose inks are dark, have none. */
+    --map-casing: rgba(15, 23, 42, 0.9);
 }
 
 :root.theme-effective-light:not(.night-mode-global),
@@ -735,6 +738,7 @@
     --map-empty: #c9bec0;
     --map-on-bearing: #ffffff;
     --map-on-edit: #ffffff;
+    --map-casing: transparent;
 }
 
 :root.theme-high-contrast:not(.night-mode-global),
@@ -796,10 +800,18 @@
     --map-empty: #c9baba;
     --map-on-bearing: #ffffff;
     --map-on-edit: #ffffff;
+    --map-casing: transparent;
 }
 
-/* Darker alarm inks on a light chart, on the canvas only: the app's chrome
-   keeps its severity colours. */
+/* The chart's own alarm inks, on the canvas only: the app's chrome keeps its
+   severity colours. On a dark chart the red is a paler one, which is told
+   from what is under it also without red or green. */
+[data-chart-theme="dark"] {
+    --sev-danger: #ff8f86;
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
+}
+
 [data-chart-theme="light"] {
     --sev-warn: #8a4b00;
     --sev-danger: #b00020;
@@ -4895,8 +4907,10 @@ html, body {
     --map-name-water-ink: rgba(255, 130, 110, 0.75);
     --map-name-halo: rgba(20, 6, 5, 0.8);
 
-    /* The chart's other tokens: by night they are as the engine drew them
-       before they had names. */
+    /* The chart's other tokens. The night inks have no casing. */
+    --map-casing: transparent;
+    --map-on-bearing: #ffffff;
+    --map-on-edit: #ffffff;
     --map-mob: var(--sev-danger);
     --map-anchor-drag: var(--sev-danger);
     --ann-route: #e09f3e;
@@ -4949,8 +4963,6 @@ html, body {
     --sk-top-row-bg: #1a0505;
     --sk-top-row-border: #3a1515;
     --sk-top-row-text: #ffcccc;
-    --map-on-bearing: #ffffff;
-    --map-on-edit: #ffffff;
 }
 
 .night-mode-global .card {
@@ -7404,9 +7416,9 @@ button.hud-card-progress {
    trail palette. */
 .legend-own-trail {
     background: linear-gradient(90deg,
-        #3b82f6 0 33%,
-        #22c55e 33% 66%,
-        #facc15 66% 100%);
+        var(--map-speed-slow) 0 33%,
+        var(--map-speed-mid) 33% 66%,
+        var(--map-speed-fast) 66% 100%);
     height: 3px;
     align-self: center;
     border-radius: 2px;
@@ -7420,10 +7432,7 @@ button.hud-card-progress {
     border: 2px solid #fff;
     border-radius: 50%;
 }
-/* Anchor: pinned marker + alarm-radius circle ghost. Reads --map-anchor-ok
-   so the swatch tracks whatever colour the actual circle on the map is
-   drawn in (green-500 dark / green-600 light / green-700 high-contrast),
-   avoiding the legend drift the palette tokens exist to prevent. */
+/* Anchor: the alarm-radius circle, in the chart's own colour of it. */
 .legend-anchor {
     background: rgba(34, 197, 94, 0.08);
     border: 1.5px solid var(--map-anchor-ok);
@@ -7435,12 +7444,12 @@ button.hud-card-progress {
     border: 2px solid #fff;
     border-radius: 50%;
 }
-/* Measurement: two-point white dashed line. The measure tool doubles
-   as a bearing line (the helm can drop a vessel-anchored point that
-   tracks own-boat), hence the neutral white hue. */
+/* Measurement: the ruler's dashed line, in its neutral ink. The measure tool
+   doubles as a bearing line (the helm can drop a vessel-anchored point that
+   tracks own-boat). */
 .legend-measure {
     background: linear-gradient(90deg,
-        #e2e8f0 0 50%,
+        var(--map-measure) 0 50%,
         transparent 50% 100%);
     background-size: 6px 2px;
     background-repeat: repeat-x;

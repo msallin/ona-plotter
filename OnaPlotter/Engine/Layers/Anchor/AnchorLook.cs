@@ -72,7 +72,7 @@ internal static class AnchorLook
     public const float TrailWidthPx = 2;
     public const float TrailDashPx = 2;
     public const float TrailGapPx = 4;
-    public const double TrailOpacity = 0.55;
+    public const double TrailOpacity = 0.7;
 
     /// <summary>The move handle: a 30 px amber ring (2 px border) over an
     /// amber 0.25 fill, a 2 px dark ring round it and an 8 px amber dot in

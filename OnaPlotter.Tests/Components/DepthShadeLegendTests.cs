@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Render;
 using AngleSharp.Dom;
 using Bunit;
 using OnaPlotter.Components.Map;
@@ -93,5 +94,18 @@ public class DepthShadeLegendTests
         var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.OnDismiss, () => { }));
 
         await Assert.That(cut.FindAll(".legend-s57")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(ChartThemeKind.Light, "light")]
+    [Arguments(ChartThemeKind.HighContrast, "high-contrast")]
+    [Arguments(ChartThemeKind.Night, "night")]
+    public async Task The_Map_Legends_Swatches_Take_The_Colours_Of_The_Charts_Look(ChartThemeKind look, string name)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.DepthShades, Shades).Add(x => x.Look, look).Add(x => x.OnDismiss, () => { }));
+
+        foreach (var list in cut.FindAll(".legend-list"))
+            await Assert.That(list.GetAttribute("data-chart-theme")).IsEqualTo(name);
     }
 }

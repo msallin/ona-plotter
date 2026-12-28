@@ -9,3 +9,17 @@ public enum ChartThemeKind
     HighContrast,
     Night,
 }
+
+public static class ChartThemeKinds
+{
+    /// <summary>The look as <c>data-chart-theme</c> names it, on the canvas
+    /// and on what shows its colours.</summary>
+    public static string CssName(this ChartThemeKind kind) => kind switch
+    {
+        ChartThemeKind.Dark => "dark",
+        ChartThemeKind.Light => "light",
+        ChartThemeKind.HighContrast => "high-contrast",
+        ChartThemeKind.Night => "night",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
+    };
+}

@@ -16,6 +16,8 @@ import {
 const BOAT = { latitude: 43.2, longitude: -7.6 };
 const ZOOM = 15;
 const RED = '#dc2626';
+// The dark chart's danger ink, which the edge takes.
+const EDGE = '#ff8f86';
 
 /** A hazard with these [lon, lat] corners, closed. */
 const hazard = (name, corners) => ({
@@ -60,7 +62,7 @@ test('a hazard area with an invalid outline is named in a notice, a valid one is
         const fill = mix(open, RED, 0.20);
         return {
             cables: near(cables, fill),
-            cablesEdge: edges.slice(0, cablesEdge.length).some((c) => near(c, mix(open, RED, 0.92), 40)),
+            cablesEdge: edges.slice(0, cablesEdge.length).some((c) => near(c, mix(open, EDGE, 0.92), 40)),
             shoal: [shoal, ...edges.slice(cablesEdge.length)].every((c) => near(c, open)),
         };
     }, { message: 'the valid hazard drawn, the other not', timeout: 20_000 })

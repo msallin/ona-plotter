@@ -18,7 +18,7 @@ import {
 } from '../gl/glPrograms.js';
 import { createBatchStore } from '../gl/glBuffers.js';
 import { createTilePool } from '../gl/glTilePool.js';
-import { createDrawer, groupDepthHi, groupsPerClear, MIN_DEPTH_BITS } from '../gl/glDraw.js';
+import { createDrawer, groupDepthHi, groupsPerClear, MIN_DEPTH_BITS, FIRST_CASED_SLOT, CASING_WIDTH_PX } from '../gl/glDraw.js';
 import { createSlotMatrices } from '../gl/glColorMatrix.js';
 import { createTextureStore, FORMAT_RGBA8, FORMAT_R8 } from '../gl/glTextures.js';
 
@@ -38,14 +38,14 @@ function quads(entries) {
 
 const lines = (n = 1) => byteView(new Float32Array(n * LINE_FLOATS));
 
-function rig({ depthBits = 24, maxLayers = 256 } = {}) {
+function rig({ depthBits = 24, maxLayers = 256, casing } = {}) {
     const gl = createFakeGl({ depthBits, maxLayers });
     const programs = createPrograms(gl);
     const pool = createTilePool(gl, maxLayers);
     for (const id of [11, 12, 13]) pool.add(id, { width: 256, height: 256 });
     const store = createBatchStore(gl, programs, pool);
     const textures = createTextureStore(gl, 4096);
-    const drawer = createDrawer(gl, depthBits, pool, createSlotMatrices(), textures, new Float32Array(3));
+    const drawer = createDrawer(gl, depthBits, pool, createSlotMatrices(), textures, new Float32Array(3), casing);
     const atlas = gl.createTexture();
     const draw = (cam = CAM) => drawer.draw(store, programs, cam, atlas);
     const depth = (d) => d.uniforms.get('u_batch')[0];
@@ -370,4 +370,24 @@ test('a radar picture with any texture missing (a restore before the layer made 
     r.draw();
     assert.equal(r.gl.draws.length, 1, 'made: drawn without a re-upload');
     assert.equal(r.gl.state.unit, 1);
+});
+
+test('a line over the chart draws again as its casing, where the theme has one; a line of the chart does not', () => {
+    const casing = Float32Array.of(0, 0, 0.25, 0.5);
+    const r = rig({ casing });
+    r.store.upload(1, BATCH_LINES, FIRST_CASED_SLOT - 1, 1, 0.5, 0.5, lines());
+    r.store.upload(2, BATCH_LINES, FIRST_CASED_SLOT, 2, 0.5, 0.5, lines());
+    r.store.setOrder(memoryView(Int32Array.of(1, 2)));
+
+    r.draw();
+
+    const passes = () => r.gl.draws.map((d) => Array.from(d.uniforms.get('u_rim')));
+    assert.deepEqual(passes(), [[0, 0], [CASING_WIDTH_PX, 0], [CASING_WIDTH_PX, 1]]);
+    assert.deepEqual(Array.from(r.gl.draws[2].uniforms.get('u_casing')), [0, 0, 0.25, 0.5]);
+    assert.equal(r.gl.draws[2].uniforms.get('u_batch')[1], r.gl.draws[1].uniforms.get('u_batch')[1], 'one depth slice');
+
+    casing[3] = 0;
+    r.gl.draws.length = 0;
+    r.draw();
+    assert.deepEqual(passes(), [[0, 0], [0, 0]]);
 });
