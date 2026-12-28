@@ -17,14 +17,16 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// <item>origins are -1 or a distinct index of the route as loaded;</item>
 /// <item><c>Version</c> rises exactly when an edit reports a change.</item>
 /// </list>
-/// <c>ONA_FUZZ_SEEDS</c> sets the number of seeds of each mode.
+/// <c>ONA_FUZZ_SEEDS</c> / 20 is the number of seeds of each mode.
 /// </summary>
 public class RouteEditSessionFuzzTests
 {
     private const int Steps = 6000;
 
+    // A run is 6000 steps, far longer than another fuzzer's seed: one for
+    // every 20 asked for.
     private static readonly int Runs =
-        int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 4;
+        int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int seeds) && seeds > 0 ? (seeds + 19) / 20 : 4;
 
     /// <param name="global">Points all over the world, legs across the
     /// antimeridian among them, instead of a few degrees.</param>
