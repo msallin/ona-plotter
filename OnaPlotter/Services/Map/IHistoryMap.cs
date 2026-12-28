@@ -1,4 +1,5 @@
 using OnaPlotter.Engine;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -39,6 +40,9 @@ public interface IHistoryMap : IDisposable
     /// <summary>Night mode on the base layers and charts, as on the chart
     /// page; the track and the markers keep their colours.</summary>
     void SetNightMode(bool enabled);
+
+    /// <summary>The helm's theme for the chart, as on the chart page.</summary>
+    void SetChartTheme(ChartThemeChoice choice);
 
     /// <summary>The page's theme classes changed: the map's colours are read
     /// again.</summary>

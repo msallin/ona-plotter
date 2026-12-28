@@ -93,6 +93,91 @@ public class ChartThemeTests
         await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Light);
     }
 
+    [Test]
+    [MatrixDataSource]
+    public async Task The_Look_Is_Nights_Else_The_Choices_Else_The_Pages(
+        [Matrix] bool night,
+        [Matrix] ChartThemeChoice choice,
+        [Matrix(ChartThemeKind.Dark, ChartThemeKind.Light, ChartThemeKind.HighContrast)] ChartThemeKind page)
+    {
+        var bridge = new FakeGlBridge
+        {
+            LightTheme = page == ChartThemeKind.Light,
+            HighContrastTheme = page == ChartThemeKind.HighContrast,
+        };
+        var theme = new ChartTheme(bridge);
+        theme.SetNight(night);
+
+        theme.SetChoice(choice);
+
+        var expected = night ? ChartThemeKind.Night : choice switch
+        {
+            ChartThemeChoice.SameAsApp => page,
+            ChartThemeChoice.Dark => ChartThemeKind.Dark,
+            ChartThemeChoice.Light => ChartThemeKind.Light,
+            _ => ChartThemeKind.HighContrast,
+        };
+        await Assert.That(theme.Kind).IsEqualTo(expected);
+        await Assert.That(bridge.CanvasTheme).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task A_Choice_Changes_The_Colours_Only_Where_It_Changes_The_Look()
+    {
+        var bridge = new FakeGlBridge { LightTheme = true };
+        var theme = new ChartTheme(bridge);
+        theme.Color(Token);
+        int changes = 0;
+        theme.Changed += () => changes++;
+
+        // The page's own look, chosen: nothing changes.
+        theme.SetChoice(ChartThemeChoice.Light);
+        await Assert.That(changes).IsEqualTo(0);
+
+        theme.SetChoice(ChartThemeChoice.Dark);
+        theme.Color(Token);
+        theme.SetChoice(ChartThemeChoice.Dark);
+        await Assert.That((changes, theme.Kind)).IsEqualTo((1, ChartThemeKind.Dark));
+        await Assert.That(bridge.Log.Count(l => l == "color " + Token)).IsEqualTo(2);
+
+        // The page changes under a chart with a theme of its own: its colours
+        // are read again, and its look stays.
+        bridge.LightTheme = false;
+        theme.Refresh();
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Dark);
+    }
+
+    [Test]
+    public async Task Night_Mode_Keeps_The_Choice_For_Afterwards()
+    {
+        var theme = new ChartTheme(new FakeGlBridge());
+        theme.SetNight(true);
+        int changes = 0;
+        theme.Changed += () => changes++;
+
+        theme.SetChoice(ChartThemeChoice.HighContrast);
+        await Assert.That((changes, theme.Kind)).IsEqualTo((0, ChartThemeKind.Night));
+
+        theme.SetNight(false);
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.HighContrast);
+    }
+
+    [Test]
+    public async Task A_Chosen_Theme_Is_On_The_Canvas_Before_A_Colour_Is_Read_And_The_Page_Is_Not_Asked()
+    {
+        var bridge = new FakeGlBridge { ThrowOnPageTheme = true };
+        var theme = new ChartTheme(bridge);
+
+        theme.SetChoice(ChartThemeChoice.HighContrast);
+        theme.Refresh();
+        bridge.ThrowOnPageTheme = false;
+        bridge.ClearLog();
+        theme.Color(Token);
+
+        await Assert.That(bridge.CanvasTheme).IsEqualTo(ChartThemeKind.HighContrast);
+        await Assert.That(bridge.Log).IsEquivalentTo(["color " + Token], CollectionOrdering.Matching);
+    }
+
     // The page tells of night mode before it has its night class, then again
     // once it has: the look is the same both times, the colours are not.
     [Test]

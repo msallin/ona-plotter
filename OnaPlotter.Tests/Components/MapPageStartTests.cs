@@ -159,6 +159,22 @@ public class MapPageStartTests
         await page.Until(() => page.Cut.FindComponent<OnaPlotter.Components.Map.MapControls>().Instance.NightMode);
     }
 
+    [Test]
+    public async Task The_Chart_Takes_The_Helms_Theme_Before_Its_First_Frame()
+    {
+        await using var page = Page();
+        page.Settings.ChartTheme = ChartThemeChoice.HighContrast;
+
+        await page.RenderAsync();
+        await page.Until(() => page.Calls.ContainsKey("ApplyFrame"));
+
+        // Ahead of what comes straight after the start, before the page
+        // awaits anything the engine could paint in.
+        var calls = page.Log.Select(c => c.Function).ToList();
+        await Assert.That(calls.IndexOf("SetChartTheme")).IsBetween(0, calls.IndexOf("SetSignalKBaseUrl") - 1);
+        await Assert.That(page.LastCall("SetChartTheme")!).IsEquivalentTo(new object?[] { ChartThemeChoice.HighContrast });
+    }
+
     // Null while the last frame has no position.
     private static double? DrawnLatitude(MapPageFixture page) =>
         ((FramePayload?)page.LastCall("ApplyFrame")?[0])?.Pos?.Lat;
@@ -171,6 +187,7 @@ public class MapPageStartTests
     [Test]
     [Arguments("SetAtonsVisible")]
     [Arguments("SetNightMode")]
+    [Arguments("SetChartTheme")]
     [Arguments("SetFollow")]
     [Arguments("SetMapOrientation")]
     [Arguments("SetShipLinesVisible")]

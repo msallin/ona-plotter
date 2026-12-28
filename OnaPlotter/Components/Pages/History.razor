@@ -555,7 +555,8 @@
         Settings.OnSettingsChanged += HandleSettingsChanged;
     }
 
-    // Night mode and big type as last told to the map.
+    // Night mode, big type and the chart theme as last told to the map.
+    private ChartThemeChoice _mapChartTheme;
     private bool _mapNight;
     private bool _mapBigType;
 
@@ -564,6 +565,13 @@
         if (_map is null) return;
         if (Settings.NightMode != _mapNight) TellNightMode(_map);
         if (Settings.BigType != _mapBigType) TellBigType(_map);
+        if (Settings.ChartTheme != _mapChartTheme) TellChartTheme(_map);
+    }
+
+    private void TellChartTheme(IHistoryMap map)
+    {
+        _mapChartTheme = Settings.ChartTheme;
+        map.SetChartTheme(_mapChartTheme);
     }
 
     private void TellBigType(IHistoryMap map)
@@ -621,6 +629,7 @@
             // the bbox-filtered chart picker, segment taps open the trip.
             _map.Init("historyMapDiv", lat, lon, zoom,
                 HistoryBaseLayer.For(VectorBase.Chart.GetTileUrl()), this);
+            TellChartTheme(_map);
             TellNightMode(_map);
             TellBigType(_map);
             PageTheme.Applied += RefreshPalette;

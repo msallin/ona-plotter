@@ -259,6 +259,8 @@ public class ChartLayerControllerTests
         public Task SetChartUpscaleLevelsAsync(int v) { ChartUpscaleLevels = v; return Task.CompletedTask; }
         public Task SetHarborModeAsync(bool v) => Task.CompletedTask;
         public Task SetBigTypeAsync(bool v) => Task.CompletedTask;
+        public ChartThemeChoice ChartTheme => ChartThemeChoice.SameAsApp;
+        public Task SetChartThemeAsync(ChartThemeChoice v) => Task.CompletedTask;
         public Task SetPositionFormatAsync(CoordinateFormat value) => Task.CompletedTask;
         public Task SetUnitsAsync(UnitChoice value) => Task.CompletedTask;
         public Task SetExpandAllHudAsync(bool v) => Task.CompletedTask;

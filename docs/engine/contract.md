@@ -1393,9 +1393,10 @@ the same for the data and the link, once per waking.
   so an unchanged redraw changes, uploads and allocates nothing and an
   open popup stays.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
-  page's colours, of night mode and of the look on a chart (`Kind`: night in
-  night mode, else dark, light or high contrast as the page's theme classes
-  say). The S-57 and base-map palettes, mark colours and label looks are
+  chart's colours, of night mode and of the look on a chart (`Kind`: night in
+  night mode, else the helm's choice for the chart, `Choice`: dark, light,
+  high contrast, or the page's own as its theme classes say, the default). The
+  S-57 and base-map palettes, mark colours and label looks are
   picked by `Kind` alone.
 - **Chart colour tokens.** Every other colour is a CSS token of `app.css`,
   declared once per chart theme on `[data-chart-theme="dark"]` (also the
@@ -1407,9 +1408,13 @@ the same for the data and the link, once per waking.
   chart's colours are those of its own theme, whatever chrome surrounds it.
   A new chart colour needs a `--map-`, `--ann-` or `--sev-` token in the
   dark block (`AppCssTokenTests`).
-  `RefreshPalette` and
-  `SetNightMode` of `IMapStyleLayer`, and the same two of `HistoryMap`,
-  tell it, and it tells nobody but the host and the label looks. Most
+  `RefreshPalette`,
+  `SetNightMode` and `SetChartTheme` of `IMapStyleLayer`, and the same of
+  `HistoryMap`, tell it, and it tells nobody but the host and the label looks.
+  A choice changes `Version` only where it changes the look, so not at night
+  and not when it is the page's own. Both pages tell the choice as soon as the
+  map is mounted, before its first frame, and again when the setting changes
+  (`MapDisplaySettingsController` on the chart page). Most
   layers follow it through `ThemeColors`, so the first frame after a change
   is drawn in the new colours; the own track, the edit tools and the charts'
   night filter compare its `Version` or `IsNight` themselves. A rebuild of

@@ -1,12 +1,14 @@
 using OnaPlotter.Engine.Interop;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Render;
 
 /// <summary>
-/// The page's theme as one chart draws it: the colours of its CSS tokens and
-/// the <see cref="Kind"/> of look. One per engine
-/// (<see cref="GlEngineHost.Theme"/>). The page says when it changed
-/// (<see cref="Refresh"/>, <see cref="SetNight"/>); everything drawn in its
+/// The theme one chart is drawn in: the colours of its CSS tokens and the
+/// <see cref="Kind"/> of look. One per engine
+/// (<see cref="GlEngineHost.Theme"/>). The page says when its own theme, night
+/// mode or the helm's choice for the chart changed (<see cref="Refresh"/>,
+/// <see cref="SetNight"/>, <see cref="SetChoice"/>); everything drawn in its
 /// colours follows <see cref="Version"/>, a layer through
 /// <see cref="Layers.ThemeColors"/>. A colour costs the page a computed
 /// style, so each is read once per version, whoever asks.
@@ -26,14 +28,15 @@ public sealed class ChartTheme
     public long Version { get; private set; }
 
     /// <summary>The look the chart is drawn in: the night one in night mode,
-    /// else the page's (<see cref="IGlBridge.PageTheme"/>). The one place
+    /// else the helm's <see cref="Choice"/>, which may be the page's
+    /// (<see cref="IGlBridge.PageTheme"/>). The one place
     /// that decides it; the canvas is told before the answer is given, so a
     /// colour read after it is the look's.</summary>
     public ChartThemeKind Kind
     {
         get
         {
-            var kind = IsNight ? ChartThemeKind.Night : _page ??= _bridge.PageTheme();
+            var kind = Resolve();
             if (_sent != kind)
             {
                 _bridge.SetChartTheme(kind);
@@ -42,6 +45,10 @@ public sealed class ChartTheme
             return kind;
         }
     }
+
+    /// <summary>The helm's theme for the chart, as last
+    /// <see cref="SetChoice">set</see>.</summary>
+    public ChartThemeChoice Choice { get; private set; } = ChartThemeChoices.Default;
 
     /// <summary>Night mode, as last <see cref="SetNight">set</see>.</summary>
     public bool IsNight { get; private set; }
@@ -68,12 +75,18 @@ public sealed class ChartTheme
     /// <summary>The page's theme changed: its colours are read again.</summary>
     public void Refresh()
     {
-        _colors.Clear();
         _page = null;
-        // At once: the background follows the canvas, colour read or not.
-        _ = Kind;
-        Version++;
-        Changed?.Invoke();
+        Recolor();
+    }
+
+    /// <summary>The helm's theme for the chart. Night mode, and a choice that
+    /// looks as the chart does now, change nothing on it.</summary>
+    public void SetChoice(ChartThemeChoice choice)
+    {
+        if (choice == Choice) return;
+        Choice = choice;
+        // Against what the canvas carries: what is drawn was drawn in that.
+        if (Resolve() != _sent) Recolor();
     }
 
     /// <summary>A chart of images came to lie under what is drawn, or the
@@ -92,5 +105,24 @@ public sealed class ChartTheme
     {
         IsNight = night;
         Refresh();
+    }
+
+    // The page is asked for its theme only where the look is the page's.
+    private ChartThemeKind Resolve() => IsNight ? ChartThemeKind.Night : Choice switch
+    {
+        ChartThemeChoice.SameAsApp => _page ??= _bridge.PageTheme(),
+        ChartThemeChoice.Dark => ChartThemeKind.Dark,
+        ChartThemeChoice.Light => ChartThemeKind.Light,
+        ChartThemeChoice.HighContrast => ChartThemeKind.HighContrast,
+        _ => throw new ArgumentOutOfRangeException(nameof(Choice), Choice, "unknown chart theme"),
+    };
+
+    private void Recolor()
+    {
+        _colors.Clear();
+        // At once: the background follows the canvas, colour read or not.
+        _ = Kind;
+        Version++;
+        Changed?.Invoke();
     }
 }

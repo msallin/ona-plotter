@@ -144,6 +144,7 @@ public sealed class AppSettingsService : IAppSettings
         _snoozeDurationMinutes,
         _bigType,
         _positionFormat,
+        _chartTheme,
         _units,
         _expandAllHud,
         _sailingMode,
@@ -449,6 +450,11 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<CoordinateFormat> _positionFormat = new(SettingKeys.PositionFormat,
         CoordinateFormats.Default, CoordinateFormats.Parse, CoordinateFormats.ToSetting,
         normalize: v => Enum.IsDefined(v) ? v : CoordinateFormats.Default);
+
+    public ChartThemeChoice ChartTheme => _chartTheme.Value;
+    private readonly Setting<ChartThemeChoice> _chartTheme = new(SettingKeys.ChartTheme,
+        ChartThemeChoices.Default, ChartThemeChoices.Parse, ChartThemeChoices.ToSetting,
+        choice => Enum.IsDefined(choice) ? choice : ChartThemeChoices.Default);
     public UnitChoice Units => _units.Value;
     private readonly Setting<UnitChoice> _units = new(SettingKeys.Units,
         UnitChoice.Server, UnitChoices.Parse, UnitChoices.ToSetting,
@@ -1234,6 +1240,7 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetSnoozeDurationMinutesAsync(int value) => SetAsync(_snoozeDurationMinutes, value);
 
     public Task SetPositionFormatAsync(CoordinateFormat value) => SetAsync(_positionFormat, value);
+    public Task SetChartThemeAsync(ChartThemeChoice value) => SetAsync(_chartTheme, value);
     public Task SetUnitsAsync(UnitChoice value) => SetAsync(_units, value);
 
     public Task SetBigTypeAsync(bool value)

@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers;
 
@@ -40,6 +41,11 @@ public sealed class MapStyleLayer : IMapStyleLayer
     public void SetNightMode(bool enabled)
     {
         _theme.SetNight(enabled);
+    }
+
+    public void SetChartTheme(ChartThemeChoice choice)
+    {
+        _theme.SetChoice(choice);
     }
 
     public void RefreshPalette()

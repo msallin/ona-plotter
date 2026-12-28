@@ -432,6 +432,11 @@ public class HistoryMapTests
         rig.Map.RefreshPalette();
         await Assert.That(rig.Map.Names!.Glyphs.Looks).IsSameReferenceAs(LabelLooks.Light);
 
+        // The chart's own theme goes before the page's.
+        rig.Map.SetChartTheme(ChartThemeChoice.HighContrast);
+        await Assert.That(rig.Map.Names!.Glyphs.Looks).IsSameReferenceAs(LabelLooks.HighContrast);
+        rig.Map.SetChartTheme(ChartThemeChoice.SameAsApp);
+
         rig.Map.SetBigType(true);
         Settle();
         await Assert.That(rig.Map.Names!.Glyphs.Looks).IsSameReferenceAs(LabelLooks.LightBigType);

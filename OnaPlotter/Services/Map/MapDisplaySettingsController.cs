@@ -7,8 +7,8 @@ namespace OnaPlotter.Services.Map;
 /// <summary>
 /// Pushes the display settings the chart renderer holds as state (COG
 /// vector length, follow look-ahead and resume, radar and distance rings,
-/// radar bearing options, AtoN and AIS-label visibility, big type, position
-/// format, units, chart CSS filter) and skips the ones that
+/// radar bearing options, AtoN and AIS-label visibility, big type, chart
+/// theme, position format, units, chart CSS filter) and skips the ones that
 /// have not changed since the last push.
 ///
 /// <para><b>Why a single snapshot.</b> <see cref="IAppSettings.OnSettingsChanged"/>
@@ -103,6 +103,8 @@ public sealed class MapDisplaySettingsController(
             () => layers.Aton.SetAtonsVisible(now.AtonsVisible));
         Set(l.AisLabelsVisible != now.AisLabelsVisible, "Show or hide the AIS labels",
             () => layers.Ais.SetAisLabelsVisible(now.AisLabelsVisible));
+        Set(l.ChartTheme != now.ChartTheme, "Set the chart's theme",
+            () => layers.Style.SetChartTheme(now.ChartTheme));
         // The chart draws its own labels, so CSS does not reach them.
         Set(l.BigType != now.BigType, "Set the chart's text size",
             () => layers.Style.SetBigType(now.BigType));
@@ -164,6 +166,7 @@ public sealed class MapDisplaySettingsController(
         bool AtonsVisible,
         bool AisLabelsVisible,
         bool BigType,
+        ChartThemeChoice ChartTheme,
         CoordinateFormat PositionFormat,
         UnitSystem Units,
         ChartFilter ChartFilter)
@@ -180,6 +183,7 @@ public sealed class MapDisplaySettingsController(
             s.AtonsVisible,
             s.AisLabelsVisible,
             s.BigType,
+            s.ChartTheme,
             s.PositionFormat,
             units,
             FilterOf(s));
