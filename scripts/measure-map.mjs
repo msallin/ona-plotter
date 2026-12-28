@@ -136,9 +136,19 @@ function leg({ kind, ms, px, apart, ratio }) {
             for (const [id, at] of fingers) send(type, id, at);
             if (kind === 'turn') map.endCamera();
         };
+        const fail = (error) => {
+            clearInterval(watch);
+            window.cancelAnimationFrame(next);
+            end('pointercancel');
+            reject(error);
+        };
+        // A tab out of sight gets no frames, its timers still run.
+        const watch = setInterval(() => {
+            if (window.__onaMeasureStop) fail(new Error('interrupted'));
+        }, 500);
+        let next;
         const frame = (now) => {
             try {
-                if (window.__onaMeasureStop) throw new Error('interrupted');
                 if (start === undefined) {
                     start = now;
                     press();
@@ -150,17 +160,17 @@ function leg({ kind, ms, px, apart, ratio }) {
                 const t = Math.min(1, (now - start) / ms);
                 step(t, 1 - Math.abs(2 * t - 1));
                 if (t < 1) {
-                    requestAnimationFrame(frame);
+                    next = requestAnimationFrame(frame);
                     return;
                 }
+                clearInterval(watch);
                 end('pointerup');
                 resolve({ gaps, cameras });
             } catch (error) {
-                end('pointercancel');
-                reject(error);
+                fail(error);
             }
         };
-        requestAnimationFrame(frame);
+        next = requestAnimationFrame(frame);
     });
 }
 
@@ -235,13 +245,14 @@ async function main() {
         await page.waitForFunction(() => window.__onaMap, undefined, { timeout: 120_000 });
         // For the settings to load, Follow among them, and the boat's first fix.
         await page.waitForTimeout(5000);
+        const stop = () => void page.evaluate(() => { window.__onaMeasureStop = true; });
+        const signals = values.cdp ? ['SIGINT', 'SIGTERM'] : [];
         if (values.cdp) {
             // Ctrl+C would leave the helm's chart in Free: the leg under way
             // ends instead, and the run with it, through what puts Follow back.
             await page.evaluate(() => { delete window.__onaMeasureStop; });
-            for (const signal of ['SIGINT', 'SIGTERM']) {
-                process.once(signal, () => void page.evaluate(() => { window.__onaMeasureStop = true; }));
-            }
+            // Heard until Follow is back: a second Ctrl+C must not cut that short.
+            for (const signal of signals) process.on(signal, stop);
         }
         const wasFollowing = await stopFollowing(page);
         try {
@@ -271,6 +282,7 @@ async function main() {
             }
         } finally {
             if (wasFollowing) await page.locator('.map-controls .ctrl-btn[title^="Follow boat"]').click();
+            for (const signal of signals) process.off(signal, stop);
         }
     } finally {
         // A browser that was running already is only let go of.
