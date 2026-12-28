@@ -183,8 +183,8 @@ public sealed class LabelLooks
         RadarRingActiveLabel,
         RouteWaypointLabel,
         EditNumberLabel,
-        MeasurePanel("rgba(30, 34, 44, 0.92)", "var(--sk-text, #e2e8f0)", "rgba(255, 255, 255, 0.12)"),
-        RouteLegPanel("rgba(15, 17, 22, 0.82)", "var(--sk-text, #e2e8f0)", "rgba(167, 139, 250, 0.35)"),
+        MeasurePanel("rgba(30, 34, 44, 0.92)", "var(--map-label-ink, #e2e8f0)", "rgba(255, 255, 255, 0.12)"),
+        RouteLegPanel("rgba(15, 17, 22, 0.82)", "var(--map-label-ink, #e2e8f0)", "rgba(167, 139, 250, 0.35)"),
         OnMap(big ? 16 : 13, 600, DarkInk, DarkHalo),
         OnMap(big ? 13.5 : 11, 500, DarkInk, DarkHalo),
         OnMap(big ? 13.5 : 11, 400, DarkWaterInk, DarkHalo, italic: true),
@@ -200,8 +200,8 @@ public sealed class LabelLooks
         RadarRingActiveLabel,
         RouteWaypointLabel,
         EditNumberLabel,
-        MeasurePanel("rgba(255, 255, 255, 0.96)", "var(--sk-text, #0f172a)", "var(--sk-border, #94a3b8)"),
-        RouteLegPanel("rgba(255, 255, 255, 0.92)", "var(--sk-text, #0f172a)", "var(--sk-border, #94a3b8)"),
+        MeasurePanel("rgba(255, 255, 255, 0.96)", "var(--map-label-ink, #0f172a)", "var(--map-label-edge, #94a3b8)"),
+        RouteLegPanel("rgba(255, 255, 255, 0.92)", "var(--map-label-ink, #0f172a)", "var(--map-label-edge, #94a3b8)"),
         OnMap(big ? 16 : 13, 600, LightInk, LightHalo),
         OnMap(big ? 13.5 : 11, 500, LightInk, LightHalo),
         OnMap(big ? 13.5 : 11, 400, LightWaterInk, LightHalo, italic: true),
@@ -224,7 +224,7 @@ public sealed class LabelLooks
     /// whose colour tokens it redefines.</summary>
     public static LabelLooks For(ChartThemeKind kind, bool bigType) => kind switch
     {
-        ChartThemeKind.Light => bigType ? LightBigType : Light,
+        ChartThemeKind.Light or ChartThemeKind.HighContrast => bigType ? LightBigType : Light,
         ChartThemeKind.Dark or ChartThemeKind.Night => bigType ? DarkBigType : Dark,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };

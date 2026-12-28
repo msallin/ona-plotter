@@ -57,7 +57,7 @@ import { installTestHandle, removeTestHandle } from '../mapTestHandle.js';
 
 export const CONTEXT_ATTRIBUTES = Object.freeze({
     // Opaque, so the compositor need not blend the whole chart over the
-    // page: the drawer clears to the map element's background colour.
+    // page: the drawer clears to the chart theme's background colour.
     alpha: false,
     antialias: false,
     depth: true,
@@ -323,9 +323,13 @@ export function createGlRenderer(env, net) {
         }
     }
 
-    // Reads the host's CSS background colour; whether it changed.
+    // Reads the canvas's CSS background colour, which is the chart theme's, and
+    // gives it to the host, which shows while the canvas has no picture and
+    // where a resize has not reached. Whether it changed.
     function readBackground() {
-        const packed = packCssColor(env.window.getComputedStyle(host).backgroundColor);
+        const color = env.window.getComputedStyle(canvas).backgroundColor;
+        host.style.background = color;
+        const packed = packCssColor(color);
         let changed = false;
         for (let k = 0; k < 3; k++) {
             const before = background[k];
@@ -612,9 +616,20 @@ export function createGlRenderer(env, net) {
             release(slot);
         },
 
-        /** Whether themeApply.js put the page in its light palette. */
-        isLightTheme() {
-            return env.document.documentElement?.classList?.contains('theme-effective-light') === true;
+        /**
+         * The theme themeApply.js put on the page, as C# numbers its looks:
+         * 0 dark, 1 light, 2 high contrast, which also has the light class.
+         */
+        pageTheme() {
+            const classes = env.document.documentElement?.classList;
+            if (classes?.contains('theme-high-contrast')) return 2;
+            return classes?.contains('theme-effective-light') ? 1 : 0;
+        },
+
+        /** The canvas takes this look's colour tokens (app.css). */
+        setChartTheme(theme) {
+            canvas.setAttribute('data-chart-theme', theme);
+            if (host && readBackground() && shown) draw();
         },
 
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */
@@ -623,7 +638,7 @@ export function createGlRenderer(env, net) {
         },
 
         resolveColor(spec) {
-            const style = env.window.getComputedStyle(env.document.documentElement);
+            const style = env.window.getComputedStyle(canvas);
             const css = resolveCssVar(spec, (name) => style.getPropertyValue(name));
             colorCanvas.fillStyle = '#000000';
             colorCanvas.fillStyle = css;

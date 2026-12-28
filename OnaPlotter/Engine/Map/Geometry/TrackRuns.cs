@@ -10,7 +10,7 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// <param name="End">The later fix, in the world copy nearest
 /// <paramref name="Start"/>.</param>
 /// <param name="Bucket">Index into the speed palette
-/// (<see cref="SpeedBuckets"/>, <c>SpeedColor.PaletteFor</c>).</param>
+/// (<see cref="SpeedBuckets"/>, <c>SpeedColor</c>'s ramp).</param>
 /// <param name="JoinsPrevious">This segment continues the one before it in
 /// the same stroke: same bucket, and it starts where that one ended. False
 /// where a new stroke starts: at a colour change, after a gap, and at each

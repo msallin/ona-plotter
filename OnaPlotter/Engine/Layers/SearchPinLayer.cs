@@ -17,7 +17,7 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
     public const int Order = 700;
 
     public const float SizePx = 14;
-    public const string StrokeToken = "var(--sk-accent, #38bdf8)";
+    public const string StrokeToken = "var(--map-accent, #38bdf8)";
 
     /// <summary>One pulse (ease-in-out), and how many.</summary>
     public const double PulseMs = 1400;

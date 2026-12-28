@@ -379,7 +379,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         {
             for (int slot = 0; slot < Scene.SlotCount; slot++)
             {
-                if (Scene.IsLive(slot)) _trails.Update(slot, Scene.Trail(slot), 0, _origin.Value);
+                if (Scene.IsLive(slot)) _trails.Update(slot, Scene.Trail(slot), 0, _origin.Value, _colors.Trail);
                 else _trails.Remove(slot);
             }
         }
@@ -387,7 +387,8 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         {
             foreach (ref readonly var removed in changes.Removed) _trails.Remove(removed.Slot);
             foreach (ref readonly var c in changes.Changed)
-                if (c.What.Has(AisSceneChange.Trail)) _trails.Update(c.Slot, Scene.Trail(c.Slot), c.TrailChangedFrom, _origin.Value);
+                if (c.What.Has(AisSceneChange.Trail))
+                    _trails.Update(c.Slot, Scene.Trail(c.Slot), c.TrailChangedFrom, _origin.Value, _colors.Trail);
         }
         _trailsDirty = false;
     }
@@ -399,7 +400,8 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     {
         _markers.AddFixedSprites(_colors);
         _labels.LeaderColor = _colors.AlarmLine;
-        _geometryDirty = true;
+        // The trails' records carry their colour: all are written again.
+        _geometryDirty = _trailsDirty = true;
     }
 
     // A tap on a warning's segment or crosses opens its chip; a tap anywhere

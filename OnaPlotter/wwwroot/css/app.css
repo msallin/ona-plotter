@@ -120,67 +120,8 @@
     --alarm-danger-wash: rgba(0, 0, 0, 0.35);
     --alarm-warn-wash:   rgba(255, 255, 255, 0.75);
 
-    /* ----- User-annotation hue family -----
-       Notes and regions are USER-placed, same family as routes. Amber
-       anchor hue, with lightness variation by object type. Picking
-       one hue means a colour-blind helmsman can still tell user-
-       annotations from chart data because the shape does the work. */
-    --ann-route:      #e09f3e;       /* amber primary (RouteLayer.RouteToken's fallback repeats it) */
-    --ann-waypoint:   #c76f51;       /* terracotta (warmer shift of amber) */
-    --ann-note:       #c8892e;       /* darker amber, reads as route-adjacent */
-    --ann-note-stroke:#7a5418;
-    --ann-region:     #d4a850;       /* lighter amber-gold (same family as route) */
-    --ann-region-fill:rgba(212, 168, 80, 0.18);
-
-    /* ----- Map symbol palette -----
-       Single source of truth for the on-chart colours. The legend
-       (LegendOverlay.razor) reads these via var() for its swatches; the
-       chart resolves the same tokens (gl/glRenderer.js resolveColor),
-       again on every theme change. Edit here and both follow. */
-    --map-own:          #ec4899;     /* own-boat marker (magenta) */
-    --map-cog-vector:   #f9a8d4;     /* dashed COG projection */
-    --map-buddy:        #e9c46a;     /* buddy vessel; also snooze / star glyph */
-    --map-danger:       #c4453e;     /* CPA alarm colour on AIS targets */
-    --map-radar:        #b08d5a;     /* Mayara radar ARPA markers */
-    --map-radar-ring:   #94a3b8;     /* radar range-ring stroke */
-    --map-radar-ring-label: #94a3b8; /* inner range-ring labels */
-    --map-radar-ring-label-active: #e2e8f0; /* outer (range) ring label */
-    --map-current:      #a78bfa;     /* tidal-current arrow + route-edit preview */
-    --map-current-rgb:  167, 139, 250;
-    --map-wind:         #1e3a8a;     /* forecast wind barbs; no alarm colour, whatever the speed */
-    --map-wind-halo:    rgba(255, 255, 255, 0.85); /* their edge, on any chart */
-    --map-current-ink:  #6d28d9;     /* tidal-current arrows over the chart: --map-current, dark enough for light water */
-    --map-current-halo: rgba(255, 255, 255, 0.85);
-    --map-bearing:      #06b6d4;     /* cyan bearing-to-WP line */
-    --map-bearing-rgb:  6, 182, 212;
-    /* MOB pin + anchor-drag share the severity-danger hue. Both
-       alias --sev-danger so a future palette tweak in one place
-       cascades across the chart, and night mode only has to
-       redefine --sev-danger instead of each token separately. */
-    --map-mob:          var(--sev-danger);     /* MOB pin */
-    --map-anchor-ok:    #22c55e;     /* anchor circle inside radius */
-    --map-anchor-drag:  var(--sev-danger);     /* anchor circle outside radius */
-    --map-measure:      #e2e8f0;     /* measure-tool dashed line + dots */
-    /* History page only. Dark-theme baseline: light slate so dashed
-       stationary segments are visible against open-water (slate-blue)
-       basemap tiles. Light theme + high-contrast redefine to a darker
-       slate for the same reason on inverted basemap luminance.
-       --sk-text-muted is not used here: slate-grey on slate water is
-       effectively invisible on light theme. */
-    --map-stationary:   #94a3b8;     /* slate-400; light-theme override darker below */
-    /* Playback marker on the History page: amber for warn-class
-       attention. */
-    --map-playback:     #fbbf24;
-
-    /* AIS palette mirrors OnaPlotter.Utilities.AisPalette on the C#
-       side. The C# constants are the source of truth for the glyph
-       colour on the map; these tokens let the legend read the same
-       values without duplicating the hex strings in a second file.
-       AisPaletteCssParityTests guards against drift. */
-    --map-ais-sail:       #e28862;  /* AisPalette.Sailing */
-    --map-ais-fish:       #d4a850;  /* AisPalette.Fishing */
-    --map-ais-commercial: #7d9b76;  /* AisPalette.Cargo */
-    --ann-route-rgb:  224, 159, 62; /* --ann-route, for alpha blends */
+    /* The colours of what is drawn on the chart are in the chart's token
+       blocks, after the theme blocks. */
 
     /* Chrome palette (sidebar + top bar). Keep separate from content vars
        so the sidebar can have its own depth treatment on either theme. */
@@ -472,12 +413,6 @@
     --alarm-warn-fg:  #ffffff;
     --alarm-warn-wash: rgba(0, 0, 0, 0.35);
 
-    /* History stationary segments: dark slate against light basemap
-       tiles so the dashed dwell line stays legible. The dark-theme
-       default (#94a3b8) on slate-blue water reads cleanly; under the
-       light basemap the same value disappears. */
-    --map-stationary:      #1e293b;     /* slate-800 */
-
     /* Route popup is a plain white card in both themes: cream + amber
        trim that the dark theme uses pulls the eye away from the route
        polyline (which is itself amber on the chart) and the helm read
@@ -575,9 +510,6 @@
     /* Darker than the panel, so the input reads as a field. */
     --route-name-bg:          rgba(15, 23, 42, 0.04);
     --route-name-border:      rgba(15, 23, 42, 0.2);
-    /* Slightly darker green for sun: green-500 (#22c55e) washes into
-       the pastel water on the light basemap; green-600 holds. */
-    --map-anchor-ok:       #16a34a;
     /* Soft drop-shadow into the chart for the always-dark sidebar +
        bottom action bar in light theme. Without this the dark chrome
        reads as "didn't flip"; with it, it reads as a deliberate frame
@@ -655,10 +587,206 @@
     --anchor-edit-border:     #000000;
     --route-name-bg:          #ffffff;
     --route-name-border:      #000000;
-    --map-anchor-ok:       #15803d;
     /* High-contrast: deeper shadow for sun-glare visibility. */
     --sidebar-shadow:      4px 0 18px rgba(0, 0, 0, 0.18);
     --hud-ink-stale:       rgba(0, 0, 0, 0.45);
+}
+
+/* === The chart's tokens ===
+   Everything drawn on the chart takes its colours from here, resolved on the
+   canvas (js/gl/glRenderer.js), whose data-chart-theme attribute picks the
+   block, so the chart can have a theme of its own; popups and HTML chrome
+   read the page's values. Every block holds every token. Night mode has no
+   block for the canvas, which inherits the night tokens of the page.
+   Tokens the engine reads start with --map-, --ann- or --sev-
+   (AppCssTokenTests). */
+:root,
+[data-chart-theme="dark"] {
+    /* User annotations (notes, regions, routes): one amber family, told apart
+       by shape. */
+    --ann-route: #e09f3e;
+    --ann-route-rgb: 224, 159, 62;
+    --ann-waypoint: #c76f51;
+    --ann-note: #c8892e;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #d4a850;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    /* The alarm inks on the chart. MOB and the dragging anchor alias the
+       danger one, restated here: an alias resolves where it is defined. */
+    --sev-warn: #f59e0b;
+    --sev-danger: #ef4444;
+    /* The chart's symbols. The legend (LegendOverlay.razor) reads them for
+       its swatches too. */
+    --map-own: #ec4899;
+    --map-cog-vector: #f9a8d4;
+    --map-buddy: #e9c46a;
+    --map-danger: #c4453e;
+    --map-mob: var(--sev-danger);
+    --map-anchor-ok: #22c55e;
+    --map-anchor-drag: var(--sev-danger);
+    --map-radar: #b08d5a;
+    --map-radar-ring: #94a3b8;
+    --map-radar-ring-label: #94a3b8;
+    --map-radar-ring-label-active: #e2e8f0;
+    --map-current: #a78bfa;
+    --map-current-rgb: 167, 139, 250;
+    --map-current-ink: #6d28d9;
+    --map-current-halo: rgba(255, 255, 255, 0.85);
+    --map-wind: #1e3a8a;
+    --map-wind-halo: rgba(255, 255, 255, 0.85);
+    --map-bearing: #06b6d4;
+    --map-bearing-rgb: 6, 182, 212;
+    --map-measure: #e2e8f0;
+    --map-edit: #a78bfa;
+    /* Own-boat distance rings, AIS trail and passed route points. */
+    --map-distance-ring: #888888;
+    --map-ais-trail: #94a3b8;
+    --map-passed: #64748b;
+    /* Search pin and History boat; the ink and edge of label boxes. */
+    --map-accent: #60a5fa;
+    --map-label-ink: #e2e8f0;
+    --map-label-edge: #2e3440;
+    /* Names of the vector base map, ringed in the halo. */
+    --map-name-ink: #e6dfcb;
+    --map-name-water-ink: #9cc3db;
+    --map-name-halo: rgba(20, 24, 28, 0.8);
+    /* Track colour by speed: stopped, 4 kn, 8 kn and more. */
+    --map-speed-slow: #3b82f6;
+    --map-speed-mid: #22c55e;
+    --map-speed-fast: #eab308;
+    /* History: dwells, the playback marker and trips 2 to 8. */
+    --map-stationary: #94a3b8;
+    --map-playback: #fbbf24;
+    --map-trip-2: #a78bfa;
+    --map-trip-3: #fbbf24;
+    --map-trip-4: #34d399;
+    --map-trip-5: #60a5fa;
+    --map-trip-6: #f87171;
+    --map-trip-7: #22d3ee;
+    --map-trip-8: #fb923c;
+    /* The ship types of OnaPlotter.Utilities.AisPalette, for the legend
+       (AisPaletteCssParityTests). */
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    /* Where no chart covers. */
+    --map-empty: #dddddd;
+}
+
+:root.theme-effective-light:not(.night-mode-global),
+[data-chart-theme="light"] {
+    --ann-route: #e09f3e;
+    --ann-route-rgb: 224, 159, 62;
+    --ann-waypoint: #c76f51;
+    --ann-note: #c8892e;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #d4a850;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --sev-warn: #b45309;
+    --sev-danger: #b91c1c;
+    --map-own: #ec4899;
+    --map-cog-vector: #f9a8d4;
+    --map-buddy: #e9c46a;
+    --map-danger: #c4453e;
+    --map-mob: var(--sev-danger);
+    --map-anchor-ok: #16a34a;
+    --map-anchor-drag: var(--sev-danger);
+    --map-radar: #b08d5a;
+    --map-radar-ring: #94a3b8;
+    --map-radar-ring-label: #94a3b8;
+    --map-radar-ring-label-active: #e2e8f0;
+    --map-current: #a78bfa;
+    --map-current-ink: #6d28d9;
+    --map-current-halo: rgba(255, 255, 255, 0.85);
+    --map-wind: #1e3a8a;
+    --map-wind-halo: rgba(255, 255, 255, 0.85);
+    --map-bearing: #06b6d4;
+    --map-bearing-rgb: 6, 182, 212;
+    --map-measure: #e2e8f0;
+    --map-edit: #a78bfa;
+    --map-distance-ring: #888888;
+    --map-ais-trail: #94a3b8;
+    --map-passed: #64748b;
+    --map-accent: #075985;
+    --map-label-ink: #0f172a;
+    --map-label-edge: #94a3b8;
+    --map-name-ink: #2b2b2b;
+    --map-name-water-ink: #24516e;
+    --map-name-halo: rgba(255, 250, 235, 0.85);
+    --map-speed-slow: #3b82f6;
+    --map-speed-mid: #22c55e;
+    --map-speed-fast: #eab308;
+    --map-stationary: #1e293b;
+    --map-playback: #fbbf24;
+    --map-trip-2: #a78bfa;
+    --map-trip-3: #fbbf24;
+    --map-trip-4: #34d399;
+    --map-trip-5: #60a5fa;
+    --map-trip-6: #f87171;
+    --map-trip-7: #22d3ee;
+    --map-trip-8: #fb923c;
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    --map-empty: #f8fafc;
+}
+
+:root.theme-high-contrast:not(.night-mode-global),
+[data-chart-theme="high-contrast"] {
+    --ann-route: #e09f3e;
+    --ann-route-rgb: 224, 159, 62;
+    --ann-waypoint: #c76f51;
+    --ann-note: #c8892e;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #d4a850;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --sev-warn: #b45309;
+    --sev-danger: #b91c1c;
+    --map-own: #ec4899;
+    --map-cog-vector: #f9a8d4;
+    --map-buddy: #e9c46a;
+    --map-danger: #c4453e;
+    --map-mob: var(--sev-danger);
+    --map-anchor-ok: #15803d;
+    --map-anchor-drag: var(--sev-danger);
+    --map-radar: #b08d5a;
+    --map-radar-ring: #94a3b8;
+    --map-radar-ring-label: #94a3b8;
+    --map-radar-ring-label-active: #e2e8f0;
+    --map-current: #a78bfa;
+    --map-current-ink: #6d28d9;
+    --map-current-halo: rgba(255, 255, 255, 0.85);
+    --map-wind: #1e3a8a;
+    --map-wind-halo: rgba(255, 255, 255, 0.85);
+    --map-bearing: #06b6d4;
+    --map-bearing-rgb: 6, 182, 212;
+    --map-measure: #e2e8f0;
+    --map-edit: #a78bfa;
+    --map-distance-ring: #888888;
+    --map-ais-trail: #94a3b8;
+    --map-passed: #64748b;
+    --map-accent: #0b3d91;
+    --map-label-ink: #000000;
+    --map-label-edge: #111827;
+    --map-name-ink: #2b2b2b;
+    --map-name-water-ink: #24516e;
+    --map-name-halo: rgba(255, 250, 235, 0.85);
+    --map-speed-slow: #3b82f6;
+    --map-speed-mid: #22c55e;
+    --map-speed-fast: #eab308;
+    --map-stationary: #1e293b;
+    --map-playback: #fbbf24;
+    --map-trip-2: #a78bfa;
+    --map-trip-3: #fbbf24;
+    --map-trip-4: #34d399;
+    --map-trip-5: #60a5fa;
+    --map-trip-6: #f87171;
+    --map-trip-7: #22d3ee;
+    --map-trip-8: #fb923c;
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    --map-empty: #ffffff;
 }
 
 html, body {
@@ -4742,6 +4870,43 @@ html, body {
     --map-name-water-ink: rgba(255, 130, 110, 0.75);
     --map-name-halo: rgba(20, 6, 5, 0.8);
 
+    /* The chart's other tokens: by night they are as the engine drew them
+       before they had names. */
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
+    --ann-route: #e09f3e;
+    --ann-route-rgb: 224, 159, 62;
+    --ann-waypoint: #c76f51;
+    --ann-note: #c8892e;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #d4a850;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --map-danger: #c4453e;
+    --map-radar: #b08d5a;
+    --map-measure: #e2e8f0;
+    --map-edit: #a78bfa;
+    --map-distance-ring: #888888;
+    --map-ais-trail: #94a3b8;
+    --map-passed: #64748b;
+    --map-accent: #cc4444;
+    --map-label-ink: #ffcccc;
+    --map-label-edge: #3a1515;
+    --map-speed-slow: #6e1e2d;
+    --map-speed-mid: #be2d23;
+    --map-speed-fast: #eb782d;
+    --map-playback: #fbbf24;
+    --map-trip-2: #a78bfa;
+    --map-trip-3: #fbbf24;
+    --map-trip-4: #34d399;
+    --map-trip-5: #60a5fa;
+    --map-trip-6: #f87171;
+    --map-trip-7: #22d3ee;
+    --map-trip-8: #fb923c;
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    --map-empty: #2a0808;
+
     /* Sidebar + topbar token overrides. These are read by the
        SCOPED rules in MainLayout.razor.css (.sidebar / .top-row),
        which Blazor rewrites with the component's scope attribute
@@ -7642,24 +7807,6 @@ button.hud-card-progress {
     min-height: 28px;
 }
 
-/* Light themes: the chart's background follows the theme so any tile
-   gap shows the page bg rather than the default #ddd grey.
-   theme-effective-light is set on <html> by themeApply.js. Tile imagery
-   itself stays unfiltered; the light theme is about the HUD cards, not the
-   chart, and the HUD card token flips carry that. */
-.theme-effective-light .ona-gl-map {
-    background: var(--sk-bg);
-}
-/* Night mode: tile gaps (region a chart covers before its tiles
-   arrive, holes between charts, post-pan unloaded blocks) read as
-   pale grey/white from the default chart background. On
-   a red-shifted helm a flash of white at the edge of the chart
-   wrecks dark adaptation. Force the container backdrop to a deep
-   wine-red so the "no tile here yet" state stays inside the night
-   palette. */
-.night-mode-global .ona-gl-map {
-    background: #2a0808;
-}
 /* Big screen mode: scales every cockpit-distance-relevant element
    up for a 21"+ helm screen viewed from 1-2 m away. CSS-only;
    triggered by a Settings toggle that adds .big-type to
@@ -8002,12 +8149,14 @@ button.hud-card-progress {
     /* Keeps the attribution, zoom bar and hover tooltip (js/gl/glChrome.js)
        at the chart's own level, under the popups, HUD and controls. */
     isolation: isolate;
-    background: #ddd;
+    background: var(--map-empty);
     font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
     font-size: 0.75rem;
     line-height: 1.5;
 }
 .ona-gl-canvas {
+    /* What the renderer clears to where no chart covers. */
+    background: var(--map-empty);
     position: absolute;
     inset: 0;
     width: 100%;

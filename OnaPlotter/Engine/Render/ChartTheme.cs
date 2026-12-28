@@ -17,6 +17,8 @@ public sealed class ChartTheme
     private readonly Dictionary<string, Rgba> _colors = new(StringComparer.Ordinal);
     // The page's own look, night mode aside; null until asked.
     private ChartThemeKind? _page;
+    // What the canvas was last told to take its colours as.
+    private ChartThemeKind? _sent;
 
     public ChartTheme(IGlBridge bridge) => _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
 
@@ -24,10 +26,22 @@ public sealed class ChartTheme
     public long Version { get; private set; }
 
     /// <summary>The look the chart is drawn in: the night one in night mode,
-    /// else the page's (<see cref="IGlBridge.IsLightTheme"/>). The one place
-    /// that decides it.</summary>
-    public ChartThemeKind Kind => IsNight ? ChartThemeKind.Night
-        : _page ??= _bridge.IsLightTheme() ? ChartThemeKind.Light : ChartThemeKind.Dark;
+    /// else the page's (<see cref="IGlBridge.PageTheme"/>). The one place
+    /// that decides it; the canvas is told before the answer is given, so a
+    /// colour read after it is the look's.</summary>
+    public ChartThemeKind Kind
+    {
+        get
+        {
+            var kind = IsNight ? ChartThemeKind.Night : _page ??= _bridge.PageTheme();
+            if (_sent != kind)
+            {
+                _bridge.SetChartTheme(kind);
+                _sent = kind;
+            }
+            return kind;
+        }
+    }
 
     /// <summary>Night mode, as last <see cref="SetNight">set</see>.</summary>
     public bool IsNight { get; private set; }
@@ -36,10 +50,12 @@ public sealed class ChartTheme
     public event Action? Changed;
 
     /// <summary>The colour <paramref name="css"/> has in the theme, e.g. of
-    /// <c>var(--sk-accent, #38bdf8)</c>.</summary>
+    /// <c>var(--map-accent, #38bdf8)</c>.</summary>
     public Rgba Color(string css)
     {
         if (_colors.TryGetValue(css, out var color)) return color;
+        // The canvas takes the look before its first colour is read.
+        _ = Kind;
         color = Rgba.FromPacked(_bridge.ResolveColor(css));
         _colors.Add(css, color);
         return color;
@@ -50,6 +66,8 @@ public sealed class ChartTheme
     {
         _colors.Clear();
         _page = null;
+        // At once: the background follows the canvas, colour read or not.
+        _ = Kind;
         Version++;
         Changed?.Invoke();
     }

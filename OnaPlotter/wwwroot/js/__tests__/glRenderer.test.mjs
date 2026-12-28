@@ -655,12 +655,32 @@ test('the label texture is freed by a 0 x 0 reset, dropped with the context and 
     assert.ok(r.gl.calls.filter((c) => c[0] === 'deleteTexture').length > deletes);
 });
 
-test('the light theme is the class themeApply.js sets on the document', () => {
+test('the page theme is the classes themeApply.js sets on the document', () => {
     const r = rig();
     const doc = r.env.document.documentElement;
-    assert.equal(r.renderer.isLightTheme(), false);
+    assert.equal(r.renderer.pageTheme(), 0);
     doc.classList.add('theme-effective-light');
-    assert.equal(r.renderer.isLightTheme(), true);
+    assert.equal(r.renderer.pageTheme(), 1);
+    doc.classList.add('theme-high-contrast');
+    assert.equal(r.renderer.pageTheme(), 2);
+});
+
+test('the canvas carries the chart theme, redrawn at once when its background changes, kept through a context loss', () => {
+    const r = drawnRig();
+    r.env.window.getComputedStyle = (el) => ({
+        backgroundColor: el.attributes?.['data-chart-theme'] === 'night' ? 'rgb(42, 8, 8)' : 'rgb(221, 221, 221)',
+        getPropertyValue: () => '',
+    });
+
+    r.renderer.setChartTheme('night');
+
+    assert.equal(r.canvas.attributes['data-chart-theme'], 'night');
+    assert.deepEqual(r.clears().slice(1), [[42, 8, 8, 255]]);
+    r.renderer.setChartTheme('night');
+    assert.equal(r.clears().length, 2, 'the same background draws nothing');
+    r.canvas.fire('webglcontextlost');
+    r.canvas.fire('webglcontextrestored');
+    assert.equal(r.canvas.attributes['data-chart-theme'], 'night');
 });
 
 test('reduced motion is the system\'s prefers-reduced-motion, as it changes', () => {
@@ -866,7 +886,7 @@ function drawnRig() {
     return r;
 }
 
-test('a draw clears to the background colour of the map element, opaque', () => {
+test('a draw clears to the background colour of the canvas, opaque', () => {
     assert.deepEqual(drawnRig().clears(), [[221, 221, 221, 255]]);
 });
 

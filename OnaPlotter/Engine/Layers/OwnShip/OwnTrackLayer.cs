@@ -8,8 +8,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <summary>
 /// The own ship's tracks on the chart (<see cref="ITrackLayer"/>), in
 /// <see cref="SceneSlot.Tracks"/>, coloured by speed (2.5 px at 0.8,
-/// <see cref="SpeedColor.PaletteFor"/> indexed by the bucket every segment
-/// carries, the night palette in night mode):
+/// <see cref="SpeedColor"/>'s ramp in the theme's colours, indexed by the
+/// bucket every segment carries):
 /// <list type="bullet">
 /// <item><b>The own trail</b>: seeded from the page's runs
 /// (<see cref="SetColoredTrack"/>) and grown by one segment per emitted
@@ -314,19 +314,27 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             (float)(s.End.Y - origin.Y), 0, WidthPx, 0, 0, color);
     }
 
-    // Reads the speed colours off the theme, night mode's or the day's; true
-    // when they changed.
+    // Reads the ramp's colours off the theme and blends one per speed bucket;
+    // true when they changed.
     private bool ResolvePalette()
     {
         var theme = _host.Theme;
-        var css = SpeedColor.PaletteFor(theme.IsNight);
-        var palette = new Rgba[css.Length];
-        for (int i = 0; i < css.Length; i++) palette[i] = theme.Color(css[i]).WithOpacity(Opacity);
+        Rgba slow = theme.Color(SpeedColor.SlowToken), mid = theme.Color(SpeedColor.MidToken),
+            fast = theme.Color(SpeedColor.FastToken);
+        var palette = new Rgba[SpeedBuckets.Buckets.Length];
+        for (int i = 0; i < palette.Length; i++)
+        {
+            var (upper, f) = SpeedColor.RampAt(SpeedBuckets.Buckets[i]);
+            var (from, to) = upper ? (mid, fast) : (slow, mid);
+            palette[i] = new Rgba(Blend(from.R, to.R, f), Blend(from.G, to.G, f), Blend(from.B, to.B, f), 255).WithOpacity(Opacity);
+        }
         _themeVersion = theme.Version;
         if (palette.AsSpan().SequenceEqual(_palette)) return false;
         _palette = palette;
         return true;
     }
+
+    private static byte Blend(byte from, byte to, double f) => (byte)Math.Round(from + f * (to - from));
 
     /// <summary>Takes the layer off the engine and its batches out of the
     /// scene. Idempotent.</summary>

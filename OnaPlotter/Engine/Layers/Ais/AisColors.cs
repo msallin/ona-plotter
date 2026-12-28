@@ -9,8 +9,8 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// The light theme's darker crosses (<c>#b91c1c</c>, <c>#b45309</c>) are
 /// what <c>--sev-danger</c> and <c>--sev-warn</c> hold under
 /// <c>.theme-effective-light</c>, so the tokens give them.
-/// They follow the theme (<see cref="ThemeColors"/>). The trail grey, the
-/// pulse red and the ship-type colours (<see cref="AisPalette"/>) are fixed.
+/// They follow the theme (<see cref="ThemeColors"/>). The pulse red and the
+/// ship-type colours (<see cref="AisPalette"/>) are fixed.
 /// </summary>
 internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
 {
@@ -22,14 +22,14 @@ internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
     internal const string WarnLineToken = "var(--sev-warn, #f59e0b)";
     internal const string AlarmCrossToken = "var(--sev-danger, #ef4444)";
 
-    /// <summary>The trail: <c>#94a3b8</c> at 0.5.</summary>
-    public static readonly Rgba Trail = new Rgba(0x94, 0xa3, 0xb8, 255).WithOpacity(0.5);
+    internal const string TrailToken = "var(--map-ais-trail, #94a3b8)";
+    internal const double TrailOpacity = 0.5;
 
     /// <summary>The pulse ring's border, <c>rgba(239, 68, 68, 0.9)</c>.</summary>
     public static readonly Rgba PulseRing = new(239, 68, 68, 230);
 
     private readonly ThemeColors _theme = new(host, changed, BuddyToken, DangerToken, RadarToken, AlarmLineToken,
-        WarnLineToken, AlarmCrossToken);
+        WarnLineToken, AlarmCrossToken, TrailToken);
 
     public Rgba Buddy => _theme[0];
     public Rgba Danger => _theme[1];
@@ -45,6 +45,9 @@ internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
 
     /// <summary>The CPA alarm cross (<c>--sev-danger</c>).</summary>
     public Rgba AlarmCross => _theme[5];
+
+    /// <summary>The trail, see-through.</summary>
+    public Rgba Trail => _theme[6].WithOpacity(TrailOpacity);
 
     /// <summary>The colour of a role:
     /// <see cref="AisTone.Ship"/> is the vessel's ship-type colour.</summary>

@@ -32,6 +32,7 @@ public class AisLayerTests
     private static readonly Rgba DangerTone = new(200, 20, 20, 255);
     private static readonly Rgba BuddyTone = new(230, 190, 100, 255);
     private static readonly Rgba RadarTone = new(170, 140, 90, 255);
+    private static readonly Rgba TrailTone = new(140, 150, 180, 255);
     private static readonly Rgba AlarmLine = new(240, 60, 60, 255);
     private static readonly Rgba WarnLine = new(240, 160, 10, 255);
     private static readonly Rgba AlarmCross = new(230, 50, 50, 255);
@@ -43,6 +44,7 @@ public class AisLayerTests
             Bridge.Colors[AisColors.DangerToken] = DangerTone.Packed;
             Bridge.Colors[AisColors.BuddyToken] = BuddyTone.Packed;
             Bridge.Colors[AisColors.RadarToken] = RadarTone.Packed;
+            Bridge.Colors[AisColors.TrailToken] = TrailTone.Packed;
             Bridge.Colors[AisColors.AlarmLineToken] = AlarmLine.Packed;
             Bridge.Colors[AisColors.WarnLineToken] = WarnLine.Packed;
             Bridge.Colors[AisColors.AlarmCrossToken] = AlarmCross.Packed;
@@ -138,7 +140,7 @@ public class AisLayerTests
         await Assert.That(segments.Length).IsEqualTo(2 * LineRecord.Floats);
         await Assert.That(Rig.Line(segments, 0)[LineRecord.Width]).IsEqualTo(AisTrails.WidthPx);
         await Assert.That(Rig.Line(segments, 1)[LineRecord.Dash]).IsEqualTo(AisTrails.DashPx);
-        await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(Rig.Line(segments, 0))[LineRecord.Color])).IsEqualTo(AisColors.Trail);
+        await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(Rig.Line(segments, 0))[LineRecord.Color])).IsEqualTo(TrailTone.WithOpacity(AisColors.TrailOpacity));
         // The dashes run on: the second segment starts at the first's length.
         await Assert.That(Rig.Line(segments, 1)[LineRecord.Length]).IsGreaterThan(0f);
 

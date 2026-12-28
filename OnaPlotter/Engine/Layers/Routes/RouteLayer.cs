@@ -55,8 +55,8 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// <summary>The saved routes' colour, the routes' amber.</summary>
     public const string RouteToken = "var(--ann-route, #e09f3e)";
 
-    /// <summary>The fill of a passed waypoint's dot, a fixed slate.</summary>
-    public const string PassedToken = "#64748b";
+    /// <summary>The fill of a passed waypoint's dot.</summary>
+    public const string PassedToken = "var(--map-passed, #64748b)";
 
     // The label's point text is at most 160 px and 30 % of the viewport
     // wide, taken as characters of the 11 px label font.

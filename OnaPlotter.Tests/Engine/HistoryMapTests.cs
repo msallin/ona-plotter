@@ -462,7 +462,7 @@ public class HistoryMapTests
         var log = new RecordingLogger<HistoryMapTests>();
         var map = new HistoryMap(bridge, TileBudget.For(false), log);
         // The names are made, then their theme is read, which fails.
-        bridge.ThrowOnIsLightTheme = true;
+        bridge.ThrowOnPageTheme = true;
 
         map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(VectorUrl), new Page());
 
@@ -514,6 +514,24 @@ public class HistoryMapTests
         await Assert.That(lines.Select(b => b.Group).Distinct().Count()).IsEqualTo(3);
         // One theme lookup per distinct colour.
         await Assert.That(rig.Bridge.Log.Count(e => e == "color " + HistorySegmentRender.StationaryColor)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Theme_Change_Recolours_The_Drawn_Track()
+    {
+        var rig = new Rig();
+        rig.Bridge.Colors[HistorySegmentRender.MovingBaseColor] = new Rgba(236, 72, 153, 255).Packed;
+        rig.Map.RenderSegments(Payload(), fitBounds: false);
+        rig.Bridge.Frame();
+
+        rig.Bridge.Colors[HistorySegmentRender.MovingBaseColor] = new Rgba(100, 20, 60, 255).Packed;
+        rig.Bridge.LightTheme = true;
+        rig.Map.RefreshPalette();
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.CanvasTheme).IsEqualTo(ChartThemeKind.Light);
+        var first = rig.Tracks.First().Records;
+        await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(first)[LineRecord.Color])).IsEqualTo(new Rgba(100, 20, 60, 230));
     }
 
     [Test]

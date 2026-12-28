@@ -1059,7 +1059,7 @@ the same for the data and the link, once per waking.
   `HistoryMap.MaxFitZoom`.
 - **The theme.** The layout sets the page's theme classes and announces it
   (`PageTheme`); the Map and the History page then have their map read its
-  palette again.
+  palette again, from the canvas's chart theme as on the chart page (§10.8).
 - **A lost context.** The layers are the engine's state: the restore
   re-requests every tile and re-uploads every batch (§9); the chains are
   the renderer's.
@@ -1120,8 +1120,8 @@ the same for the data and the link, once per waking.
 - **World copies**: the boat takes `WorldWrap.NearView` and every figure
   moves with it by whole worlds.
 - **`OwnTrackLayer`** (`ITrackLayer`) draws the trail and the server track
-  in `Tracks`, in `SpeedColor.PaletteFor` (night from the chart's theme,
-  §10.8); the view's `CameraAnimator` is its `Animator`, so a re-clip
+  in `Tracks`, coloured by speed (`SpeedColor.RampAt`) between the chart
+  theme's three speed colours (§10.8); the view's `CameraAnimator` is its `Animator`, so a re-clip
   waits while a camera animation runs.
 - **A lost context**: all of it is the layers' state, so the restore
   re-uploads it. See `OwnShipLayerTests` and `OwnTrackLayerTests`.
@@ -1369,8 +1369,19 @@ the same for the data and the link, once per waking.
   open popup stays.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
   page's colours, of night mode and of the look on a chart (`Kind`: night in
-  night mode, else dark or light as the page's `theme-effective-light` class
-  says). Palettes, mark colours and label looks are picked by `Kind` alone.
+  night mode, else dark, light or high contrast as the page's theme classes
+  say). The S-57 and base-map palettes, mark colours and label looks are
+  picked by `Kind` alone (high contrast takes the light ones).
+- **Chart colour tokens.** Every other colour is a CSS token of `app.css`,
+  declared once per chart theme on `[data-chart-theme="dark"]` (also the
+  root's default), `light` and `high-contrast`, the light pages matching the
+  same blocks, and night's values on the night page over all of them.
+  `ChartTheme` writes `Kind` to the canvas (`SetChartTheme`) before it first
+  reads a colour and whenever `Kind` changes, and `resolveColor` and the
+  canvas's background (`--map-empty`) are the canvas's computed style, so a
+  chart's colours are those of its own theme, whatever chrome surrounds it.
+  A new chart colour needs a `--map-`, `--ann-` or `--sev-` token in the
+  dark block (`AppCssTokenTests`).
   `RefreshPalette` and
   `SetNightMode` of `IMapStyleLayer`, and the same two of `HistoryMap`,
   tell it, and it tells nobody but the host and the label looks. Most

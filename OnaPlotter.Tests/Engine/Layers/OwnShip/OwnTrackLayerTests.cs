@@ -25,11 +25,7 @@ public class OwnTrackLayerTests
     private static Rig NewRig(int zoom = 14)
     {
         var rig = new Rig(zoom: zoom);
-        for (int i = 0; i < SpeedColor.BucketPalette.Length; i++)
-        {
-            rig.Bridge.Colors[SpeedColor.BucketPalette[i]] = new Rgba((byte)(10 + i), 100, 100, 255).Packed;
-            rig.Bridge.Colors[SpeedColor.NightBucketPalette[i]] = new Rgba((byte)(200 + i), 50, 50, 255).Packed;
-        }
+        SetRamp(rig, 10, 100);
         // The palette was read when the layer was made: read it again.
         rig.Host.Theme.Refresh();
         return rig;
@@ -37,7 +33,22 @@ public class OwnTrackLayerTests
 
     private static OwnTrackLayer Track(Rig rig) => (OwnTrackLayer)rig.Session.Layers.Track;
 
-    private static Rgba Day(int bucket) => new Rgba((byte)(10 + bucket), 100, 100, 255).WithOpacity(OwnTrackLayer.Opacity);
+    /// <summary>The chart's three speed colours, told apart by red (slow, mid, fast) with one green.</summary>
+    private static void SetRamp(Rig rig, byte red, byte green)
+    {
+        rig.Bridge.Colors[SpeedColor.SlowToken] = new Rgba(red, green, 100, 255).Packed;
+        rig.Bridge.Colors[SpeedColor.MidToken] = new Rgba((byte)(red + 40), green, 100, 255).Packed;
+        rig.Bridge.Colors[SpeedColor.FastToken] = new Rgba((byte)(red + 80), green, 100, 255).Packed;
+    }
+
+    /// <summary>A bucket's line colour: its ramp leg, blended, at the track's opacity.</summary>
+    private static Rgba Ramp(int bucket, byte red = 10, byte green = 100)
+    {
+        double sog = SpeedBuckets.Buckets[bucket];
+        var (upper, fraction) = SpeedColor.RampAt(sog);
+        double from = red + (upper ? 40 : 0);
+        return new Rgba((byte)Math.Round(from + 40 * fraction), green, 100, 255).WithOpacity(OwnTrackLayer.Opacity);
+    }
 
     /// <summary>A stream's records, chunk by chunk in draw order.</summary>
     private static float[][] Records(Rig rig, ChunkedBatch stream) =>
@@ -60,8 +71,8 @@ public class OwnTrackLayerTests
 
         var records = Records(rig, track.TrailBatch).Single();
         await Assert.That(records.Length).IsEqualTo(3 * LineRecord.Floats);
-        await Assert.That(ColorOf(records, LineRecord.Color)).IsEqualTo(Day(1));
-        await Assert.That(ColorOf(records[(2 * LineRecord.Floats)..], LineRecord.Color)).IsEqualTo(Day(3));
+        await Assert.That(ColorOf(records, LineRecord.Color)).IsEqualTo(Ramp(1));
+        await Assert.That(ColorOf(records[(2 * LineRecord.Floats)..], LineRecord.Color)).IsEqualTo(Ramp(3));
         await Assert.That(records[LineRecord.Width]).IsEqualTo(OwnTrackLayer.WidthPx);
         await Assert.That(records[LineRecord.Dash]).IsEqualTo(0f);
         var origin = rig.Bridge.Batches.Single(b => b.Value.Group == track.TrailBatch.Handle.Value).Value.Origin;
@@ -106,13 +117,15 @@ public class OwnTrackLayerTests
         rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
         rig.Run();
 
+        // Night's stylesheet gives the three tokens other colours.
+        SetRamp(rig, 150, 50);
         rig.Session.Layers.Style.SetNightMode(true);
         rig.Run();
-        await Assert.That(ColorOf(Records(rig, track.TrailBatch).Single(), LineRecord.Color))
-            .IsEqualTo(new Rgba(201, 50, 50, 255).WithOpacity(OwnTrackLayer.Opacity));
+        await Assert.That(ColorOf(Records(rig, track.TrailBatch).Single(), LineRecord.Color)).IsEqualTo(Ramp(1, 150, 50));
+        SetRamp(rig, 10, 100);
         rig.Session.Layers.Style.SetNightMode(false);
         rig.Run();
-        await Assert.That(ColorOf(Records(rig, track.TrailBatch).Single(), LineRecord.Color)).IsEqualTo(Day(1));
+        await Assert.That(ColorOf(Records(rig, track.TrailBatch).Single(), LineRecord.Color)).IsEqualTo(Ramp(1));
     }
 
     [Test]

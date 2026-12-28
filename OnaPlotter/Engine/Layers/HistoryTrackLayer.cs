@@ -41,8 +41,9 @@ internal sealed class HistoryTrackLayer : IHitSource
         public required bool IsDot;
         public required float WidthPx;
         public required float DashPx;
-        public required Rgba Color;
-        public required int Sprite;
+        public required string ColorCss;
+        public Rgba Color;
+        public int Sprite = -1;
         public required BatchHandle Batch;
         public required int Order;
 
@@ -76,20 +77,16 @@ internal sealed class HistoryTrackLayer : IHitSource
                 world[i] = i == 0 ? WorldWrap.NearView(p, camera) : new WorldPoint(WorldWrap.Continue(p.X, world[i - 1].X), p.Y);
             }
             var (min, max) = Polylines.Bounds(world);
-            var color = resolveColor(s.Color);
             bool dot = s.Style == HistorySegmentRender.StyleStationaryDot;
             bool stationary = s.Style == HistorySegmentRender.StyleStationaryLine;
-            int sprite = -1;
             if (dot)
             {
                 // The dwell is marked at its middle fix.
                 int mid = s.Coords.Length / 2;
                 world = [world[mid]];
                 min = max = world[0];
-                sprite = atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * DotRadiusPx, DotStrokePx,
-                    color.WithOpacity(DotFillOpacity), color));
             }
-            _segments.Add(new Segment
+            var segment = new Segment
             {
                 Index = s.Index,
                 Tooltip = s.Tooltip,
@@ -101,13 +98,33 @@ internal sealed class HistoryTrackLayer : IHitSource
                 IsDot = dot,
                 WidthPx = dot ? 0 : stationary ? StationaryWidthPx : MovingWidthPx,
                 DashPx = stationary ? StationaryDashPx : 0,
-                Color = dot ? color : color.WithOpacity(stationary ? StationaryOpacity : MovingOpacity),
-                Sprite = sprite,
+                ColorCss = s.Color,
                 Batch = scene.Create(SceneSlot.Tracks, dot ? BatchKind.TexturedQuads : BatchKind.Lines),
                 Order = order++,
-            });
+            };
+            Paint(segment, atlas, resolveColor(segment.ColorCss));
+            _segments.Add(segment);
         }
         return order;
+    }
+
+    /// <summary>Gives every segment its colour again, after a theme change;
+    /// the next <see cref="Write"/> draws it.</summary>
+    public void Recolor(SpriteAtlas atlas, Func<string, Rgba> resolveColor)
+    {
+        foreach (var s in _segments) Paint(s, atlas, resolveColor(s.ColorCss));
+    }
+
+    private static void Paint(Segment s, SpriteAtlas atlas, Rgba color)
+    {
+        if (!s.IsDot)
+        {
+            s.Color = color.WithOpacity(s.DashPx > 0 ? StationaryOpacity : MovingOpacity);
+            return;
+        }
+        s.Color = color;
+        s.Sprite = atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * DotRadiusPx, DotStrokePx,
+            color.WithOpacity(DotFillOpacity), color));
     }
 
     /// <summary>Writes every segment's batch (after a render, a re-base or

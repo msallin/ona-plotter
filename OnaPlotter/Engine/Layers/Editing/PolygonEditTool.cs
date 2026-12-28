@@ -33,7 +33,7 @@ internal sealed class PolygonEditTool : EditTool
         : base(host, glyphs, polygon, SceneSlot.EditHandles, order)
     {
         _polygon = polygon;
-        _handles = new HandleSprites(host.Atlas);
+        _handles = new HandleSprites(host);
         FillBatch = host.Scene.Create(SceneSlot.Regions, BatchKind.Triangles);
     }
 
@@ -42,7 +42,7 @@ internal sealed class PolygonEditTool : EditTool
     protected override float HandlePx => EditLook.HandlePx;
     // A tap anywhere but on a handle adds the next vertex.
     protected override float LineTargetPx => 0;
-    protected override GhostLook Ghost => _handles.Ghost(EditLook.Violet);
+    protected override GhostLook Ghost => _handles.Ghost(_handles.Color);
 
     protected override void TakeVertices()
     {
@@ -69,7 +69,7 @@ internal sealed class PolygonEditTool : EditTool
     protected override void DrawBelow(WorldPoint origin)
     {
         _fillRecords.Clear(origin);
-        _fillRecords.Triangles(_corners.AsSpan(0, _cornerCount), Shape.Shift, EditLook.Violet.WithOpacity(FillOpacity));
+        _fillRecords.Triangles(_corners.AsSpan(0, _cornerCount), Shape.Shift, _handles.Color.WithOpacity(FillOpacity));
         _fillRecords.Commit(Host.Scene, FillBatch, FillOrder);
     }
 
@@ -77,10 +77,12 @@ internal sealed class PolygonEditTool : EditTool
     {
         bool closed = _polygon.Shape == PolygonEditShape.Polygon;
         records.Path(Shape, closed, LineWidthPx, LineDashPx, LineGapPx,
-            closed ? EditLook.Violet : EditLook.Violet.WithOpacity(OpenOpacity));
+            closed ? _handles.Color : _handles.Color.WithOpacity(OpenOpacity));
     }
 
     protected override void DrawHandle(RecordBuffer records, int index, WorldPoint at) => _handles.Draw(records, at);
+
+    protected override bool ResolveColors() => _handles.ResolveColor();
 
     public override void Dispose()
     {

@@ -1,6 +1,6 @@
 // Theme colour specs as C# sends them: a plain CSS colour ("#a78bfa") or a
 // theme token with a fallback ("var(--map-own, #ec4899)"), resolved
-// against the live :root custom properties so a theme flip recolours on
+// against custom properties the caller reads, so a theme flip recolours on
 // the next render.
 
 // Matches "var(--map-own, #ec4899)" -> name "--map-own", fallback "#ec4899".

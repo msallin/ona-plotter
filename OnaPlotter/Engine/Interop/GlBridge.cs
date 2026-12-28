@@ -168,7 +168,16 @@ internal sealed partial class GlBridge : IGlBridge
 
     public int ResolveColor(string cssColor) => ResolveColorJs(_renderer, cssColor);
 
-    public bool IsLightTheme() => IsLightThemeJs(_renderer);
+    public ChartThemeKind PageTheme() => (ChartThemeKind)PageThemeJs(_renderer);
+
+    public void SetChartTheme(ChartThemeKind kind) => SetChartThemeJs(_renderer, kind switch
+    {
+        ChartThemeKind.Dark => "dark",
+        ChartThemeKind.Light => "light",
+        ChartThemeKind.HighContrast => "high-contrast",
+        ChartThemeKind.Night => "night",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
+    });
 
     public bool PrefersReducedMotion() => PrefersReducedMotionJs(_renderer);
 
@@ -293,8 +302,11 @@ internal sealed partial class GlBridge : IGlBridge
     private static partial void SetSlotColorMatrixJs(int renderer, int slot, [JSMarshalAs<JSType.MemoryView>] Span<float> uniforms,
         int stages, int stamp);
 
-    [JSImport("isLightTheme", ModuleName)]
-    private static partial bool IsLightThemeJs(int renderer);
+    [JSImport("pageTheme", ModuleName)]
+    private static partial int PageThemeJs(int renderer);
+
+    [JSImport("setChartTheme", ModuleName)]
+    private static partial void SetChartThemeJs(int renderer, string theme);
 
     [JSImport("prefersReducedMotion", ModuleName)]
     private static partial bool PrefersReducedMotionJs(int renderer);
