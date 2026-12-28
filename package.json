@@ -16,7 +16,7 @@
     "bootstrap": "5.3.9",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
-    "globals": "^15.14.0",
+    "globals": "^17.15.1",
     "purgecss": "9.1.0"
   }
 }
