@@ -264,8 +264,11 @@ public class AisLayerTests
         // Told from an alarm without the colour: a thinner line and cross.
         await Assert.That(Rig.Line(rig.Records(rig.Layer.Lines.Overlays), 1)[LineRecord.Width])
             .IsLessThanOrEqualTo(AisLines.AlarmSegmentWidthPx / 1.5f);
-        await Assert.That(rig.StrokeOf(Rig.Quad(rig.Records(rig.Layer.Markers.Crosses), 0)))
-            .IsLessThanOrEqualTo(alarmStroke / 1.5);
+        double warnStroke = rig.StrokeOf(Rig.Quad(rig.Records(rig.Layer.Markers.Crosses), 0));
+        await Assert.That((alarmStroke, warnStroke))
+            .IsEqualTo(((double)AisMarkers.AlarmCrossStrokePx, (double)AisMarkers.WarnCrossStrokePx));
+        await Assert.That(warnStroke).IsGreaterThan(0);
+        await Assert.That(warnStroke).IsLessThanOrEqualTo(alarmStroke / 1.5);
         await Assert.That(rig.LabelTexts().Any(t => t.Contains('\n'))).IsFalse();
 
         // Without the own CPA point only the target side is drawn.
