@@ -23,7 +23,8 @@
 // Static data (own design draft, AIS name / MMSI / ship type / callsign)
 // goes out on a stream's first send and then every STATIC_EVERY_SENDS
 // sends, like a real transponder repeating its static report, instead of
-// riding along with every position.
+// riding along with every position. A client that connects in between
+// gets it at once (staticDeltas).
 export const STATIC_EVERY_SENDS = 60;
 
 // True on the sends that carry static data; `sendIndex` counts a
@@ -139,12 +140,14 @@ export function ownVesselDelta(cfg, tick, rng, timestamp) {
     // OnaPlotter's DraftFromSignalK auto-fills at once without hammering
     // the bus. The static vessel.draft in
     // docker/signalk-config/settings.json emits no deltas.
-    if (isStaticSend(tick - 1)) {
-        values.push({ path: 'design.draft.current', value: 1.8 });
-        values.push({ path: 'design.draft.maximum', value: 2.0 });
-    }
+    if (isStaticSend(tick - 1)) values.push(...OWN_STATIC_VALUES);
     return { context: 'vessels.self', updates: [{ timestamp, values }] };
 }
+
+const OWN_STATIC_VALUES = [
+    { path: 'design.draft.current', value: 1.8 },
+    { path: 'design.draft.maximum', value: 2.0 },
+];
 
 // --- AIS targets ---
 // Five named vessels at fixed offsets (degrees from the centre). One
@@ -245,16 +248,37 @@ export function aisDeltas(cfg, targets, tSec, timestamp, sendIndex) {
             { path: 'navigation.courseOverGroundTrue', value: s.cog },
         ];
         if (withStatic) {
-            values.unshift({ path: '', value: { name: v.name, mmsi: v.mmsi } });
-            values.push(
-                { path: 'design.aisShipType', value: { id: v.shipType } },
-                { path: 'communication.callsignVhf', value: v.callsign });
+            const [identity, ...rest] = aisStaticValues(v);
+            values.unshift(identity);
+            values.push(...rest);
         }
-        return {
-            context: `vessels.urn:mrn:imo:mmsi:${v.mmsi}`,
-            updates: [{ timestamp, values }],
-        };
+        return aisDelta(v, timestamp, values);
     });
+}
+
+function aisStaticValues(v) {
+    return [
+        { path: '', value: { name: v.name, mmsi: v.mmsi } },
+        { path: 'design.aisShipType', value: { id: v.shipType } },
+        { path: 'communication.callsignVhf', value: v.callsign },
+    ];
+}
+
+function aisDelta(v, timestamp, values) {
+    return {
+        context: `vessels.urn:mrn:imo:mmsi:${v.mmsi}`,
+        updates: [{ timestamp, values }],
+    };
+}
+
+// The static data alone, own vessel and every target. A reader that
+// connects after a static send would otherwise hold positions without
+// name or ship type until the next one, STATIC_EVERY_SENDS sends later.
+export function staticDeltas(targets, timestamp) {
+    return [
+        { context: 'vessels.self', updates: [{ timestamp, values: OWN_STATIC_VALUES }] },
+        ...targets.map(v => aisDelta(v, timestamp, aisStaticValues(v))),
+    ];
 }
 
 // --- Aids to navigation ---

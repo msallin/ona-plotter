@@ -14,7 +14,9 @@
 // NMEA multiplexers / hardware feeds; HTTP writes require auth.
 
 import net from 'node:net';
-import { aisDeltas, atonDeltas, buildAisTargets, mulberry32, ownVesselDelta, parseConfig } from './scene.js';
+import {
+    aisDeltas, atonDeltas, buildAisTargets, mulberry32, ownVesselDelta, parseConfig, staticDeltas,
+} from './scene.js';
 
 const cfg = parseConfig(process.env);
 const rng = mulberry32(cfg.seed);
@@ -36,13 +38,19 @@ const server = net.createServer((socket) => {
     socket.on('close', () => clients.delete(socket));
     socket.on('error', () => clients.delete(socket));
     console.log(`[fake-data] client connected (${clients.size} total)`);
+    // signalk-server may connect after the first static send.
+    for (const d of staticDeltas(targets, new Date().toISOString())) socket.write(toLine(d));
 });
 server.listen(LISTEN_PORT, '0.0.0.0', () => {
-    console.log(`[fake-data] listening on 0.0.0.0:${LISTEN_PORT}`);
+    console.log(`[fake-data] listening on 0.0.0.0:${server.address().port}`);
 });
 
+function toLine(delta) {
+    return JSON.stringify(delta) + '\n';
+}
+
 function sendDelta(delta) {
-    const line = JSON.stringify(delta) + '\n';
+    const line = toLine(delta);
     for (const socket of clients) {
         try { socket.write(line); }
         catch { /* socket died; will be removed on close/error */ }
