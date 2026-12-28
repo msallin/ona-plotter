@@ -43,6 +43,9 @@
     <ChartsSection Charts="FilteredCharts"
                    DepthShades="DepthShades"
                    FilterLimits="ChartFilterLimits"
+                   Theme="ChartTheme"
+                   NightMode="NightMode"
+                   OnTheme="OnChartTheme"
                    Enabled="EnabledCharts"
                    QuickBarCharts="QuickBarCharts"
                    OnToggleQuickBar="OnToggleChartQuickBar"
@@ -337,6 +340,11 @@
     /// <see cref="ChartsSection"/>'s legend.</summary>
     [Parameter] public IReadOnlyList<OnaPlotter.Engine.Facades.DepthShade> DepthShades { get; set; } = [];
     [Parameter] public OnaPlotter.Utilities.ChartFilterLimits ChartFilterLimits { get; set; } = OnaPlotter.Utilities.ChartFilterLimits.None;
+
+    // ---- Chart theme ----------------------------------------------
+    [Parameter] public OnaPlotter.Utilities.ChartThemeChoice ChartTheme { get; set; }
+    [Parameter] public EventCallback<OnaPlotter.Utilities.ChartThemeChoice> OnChartTheme { get; set; }
+    [Parameter] public bool NightMode { get; set; }
 
     // Forwarded to ChartsSection's "Display" group at the bottom of
     // the chart list. Same preview/commit pattern as the weather

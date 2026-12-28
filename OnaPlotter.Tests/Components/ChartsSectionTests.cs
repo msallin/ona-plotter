@@ -296,4 +296,45 @@ public class ChartsSectionTests
 
         await Assert.That(cut.FindAll(".chart-filter-limit").Count).IsEqualTo(shown ? 1 : 0);
     }
+
+    private static IRenderedComponent<ChartsSection> RenderThemes(Bunit.BunitContext ctx, ChartThemeChoice theme, bool night,
+        EventCallback<ChartThemeChoice> onTheme = default)
+    {
+        var cut = ctx.Render<ChartsSection>(p => p
+            .Add(x => x.Charts, [Chart("a", "A")])
+            .Add(x => x.Enabled, [])
+            .Add(x => x.Theme, theme)
+            .Add(x => x.NightMode, night)
+            .Add(x => x.OnTheme, onTheme));
+        cut.Find(".section-toggle").Click();
+        return cut;
+    }
+
+    [Test]
+    public async Task The_Chart_Theme_Is_Chosen_Among_Four_And_The_Stored_One_Is_Checked()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var chosen = new List<ChartThemeChoice>();
+        var cut = RenderThemes(ctx, ChartThemeChoice.Light, night: false,
+            EventCallback.Factory.Create<ChartThemeChoice>(this, chosen.Add));
+
+        var group = cut.Find("[role=radiogroup][aria-label='Chart theme']");
+        var chips = group.QuerySelectorAll("[role=radio]");
+        await Assert.That(chips.Select(c => (c.TextContent, c.GetAttribute("aria-checked")!))).IsEquivalentTo(
+            [("Same as app", "false"), ("Dark", "false"), ("Light", "true"), ("High contrast", "false")],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(cut.FindAll(".chart-theme-night")).IsEmpty();
+
+        cut.FindAll("[role=radio]")[3].Click();
+        await Assert.That(chosen).IsEquivalentTo([ChartThemeChoice.HighContrast]);
+    }
+
+    [Test]
+    public async Task At_Night_It_Says_That_The_Choice_Returns()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderThemes(ctx, ChartThemeChoice.Dark, night: true);
+
+        await Assert.That(cut.Find(".chart-theme-night").TextContent).Contains("Your choice returns");
+    }
 }

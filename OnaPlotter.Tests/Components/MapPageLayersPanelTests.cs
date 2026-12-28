@@ -1,5 +1,6 @@
 using System.Reflection;
 using Bunit;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -61,6 +62,25 @@ public class MapPageLayersPanelTests
 
     private static FramePayload Frame(MapPageFixture page) =>
         (FramePayload?)page.LastCall("ApplyFrame")?[0] ?? default;
+
+    [Test]
+    public async Task The_Chart_Theme_Reaches_Its_Setting_And_The_Chart()
+    {
+        await using var page = new MapPageFixture();
+        page.ChartsHook = () => Task.FromResult<List<SignalkChart>>([.. BuiltInCharts.All]);
+        await page.RenderAsync();
+        await page.ClickAsync("Layers panel");
+        await page.Until(() => page.Cut.FindAll(".section-toggle").Any(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Charts")));
+        await page.Cut.InvokeAsync(() => page.Cut.FindAll(".section-toggle")
+            .Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Charts")).ClickAsync(new()));
+
+        await page.Cut.InvokeAsync(() => page.Cut.FindAll("[role=radiogroup][aria-label='Chart theme'] [role=radio]")
+            .Single(c => c.TextContent == "Dark").ClickAsync(new()));
+        await page.Cut.InvokeAsync(page.Settings.InvokeOnSettingsChanged);
+
+        await Assert.That(page.Settings.ChartTheme).IsEqualTo(ChartThemeChoice.Dark);
+        await Assert.That(page.LastCall("SetChartTheme")!).IsEquivalentTo(new object?[] { ChartThemeChoice.Dark });
+    }
 
     [Test]
     public Task Huds() => FlipAsync("HUDs",
