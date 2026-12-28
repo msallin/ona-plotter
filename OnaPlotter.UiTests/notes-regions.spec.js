@@ -11,10 +11,10 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test notes-regions.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
-import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
+import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn, mockWeatherAbsent } from './helpers.js';
 import {
     colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt, withoutChrome,
-    withoutRadar, withoutServerCourse, withoutVesselList, withoutWeather,
+    withoutRadar, withoutServerCourse, withoutVesselList,
 } from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
@@ -70,7 +70,9 @@ test.describe('Notes and regions on the chart', () => {
         await withoutServerCourse(page);
         await withoutVesselList(page);
         await withoutRadar(page);
-        await withoutWeather(page);
+        // No weather card: it takes room from what a camera fit (Focus, Fit)
+        // has, and so moves the view.
+        await mockWeatherAbsent(page);
         await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
         await startAt(page, BOAT, ZOOM);
         await page.goto('map');
