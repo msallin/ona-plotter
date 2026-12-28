@@ -105,7 +105,9 @@ public class DepthShadeLegendTests
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.DepthShades, Shades).Add(x => x.Look, look).Add(x => x.OnDismiss, () => { }));
 
-        foreach (var list in cut.FindAll(".legend-list"))
+        var lists = cut.FindAll(".legend-list");
+        await Assert.That(lists.Count).IsEqualTo(2);
+        foreach (var list in lists)
             await Assert.That(list.GetAttribute("data-chart-theme")).IsEqualTo(name);
     }
 }

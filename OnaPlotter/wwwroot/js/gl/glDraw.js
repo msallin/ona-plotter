@@ -17,9 +17,10 @@
 // Batches without a group (sprites) draw with the depth test off.
 //
 // Casing. A theme may give the lines over the chart a rim (the token
-// --map-casing, on a dark chart). Such a batch draws twice: the lines, then
-// the rim at their sides, which the depth test keeps off every line of the
-// group. Lines of the tile slots are the chart's own and have none.
+// --map-casing, on a dark chart). Such batches draw twice: first the lines of
+// the whole coverage group, then the rim at their sides, which the depth test
+// keeps off every one of them, so that no line blends over its own group's
+// rim. Lines of the tile slots are the chart's own and have none.
 //
 // Slot colour chain. A batch whose slot has a colour chain draws with
 // u_batch.w = 1 and that chain on its program (glColorMatrix.js), which
@@ -120,6 +121,48 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         if (u.u_cam !== null) gl.uniform4fv(u.u_cam, camUniform);
     }
 
+    // What every batch sets: its program, matrix, depth slice (top `hi`),
+    // colour chain and vertex array.
+    function prepare(programs, batch, hi) {
+        const program = programFor(programs, batch.kind);
+        use(program);
+        const u = program.uniforms;
+        worldToClip(snapped, batch.ox, batch.oy, matrix);
+        gl.uniformMatrix4fv(u.u_matrix, false, matrix);
+        // Full coverage sits at hi - 0.99 slice, so the next group
+        // (below hi - 1 slice) always passes over it.
+        batchUniform[0] = (hi - 0.99 * slice) * 2 - 1;
+        batchUniform[1] = hi;
+        batchUniform[2] = slice;
+        // The slot's colour chain (glColorMatrix.js): on, the
+        // program gets the slot's chain unless it has it already.
+        const colored = matrices.isOn(batch.slot);
+        batchUniform[3] = colored ? 1 : 0;
+        if (colored) matrices.bind(gl, program, batch.slot);
+        gl.uniform4fv(u.u_batch, batchUniform);
+        gl.bindVertexArray(batch.vao);
+        return u;
+    }
+
+    function casingWidth(batch) {
+        return casing[3] > 0 && batch.kind === BATCH_LINES && batch.slot >= FIRST_CASED_SLOT ? CASING_WIDTH_PX : 0;
+    }
+
+    // The rims of one coverage group, the draw order's [from, to).
+    function drawCasing(store, programs, from, to, hi) {
+        const order = store.order;
+        for (let i = from; i < to; i++) {
+            const batch = store.get(order[i]);
+            if (!batch || batch.count === 0) continue;
+            const rim = casingWidth(batch);
+            if (rim === 0) continue;
+            const u = prepare(programs, batch, hi);
+            gl.uniform2f(u.u_rim, rim, 1);
+            gl.uniform4fv(u.u_casing, casing);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+        }
+    }
+
     /**
      * Draws the store's batches with the camera export `exported` (drawn
      * snapped to device pixels, glCamera.js), the sprite atlas texture and
@@ -158,11 +201,18 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         let lastGroup = -2;
         let groups = 0;
         let hi = 1;
+        // Where in the draw order the group that still lacks its rims began.
+        let casingFrom = -1;
         const order = store.order;
         const n = store.orderLength;
         for (let i = 0; i < n; i++) {
             const batch = store.get(order[i]);
             if (!batch || batch.count === 0) continue;
+            // Before the next group takes its slice or the depth test goes off.
+            if (casingFrom >= 0 && batch.group !== lastGroup) {
+                drawCasing(store, programs, casingFrom, i, hi);
+                casingFrom = -1;
+            }
             if (batch.group >= 0) {
                 if (!depthOn) {
                     gl.enable(gl.DEPTH_TEST);
@@ -187,23 +237,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                     depthOn = false;
                 }
             }
-            const program = programFor(programs, batch.kind);
-            use(program);
-            const u = program.uniforms;
-            worldToClip(snapped, batch.ox, batch.oy, matrix);
-            gl.uniformMatrix4fv(u.u_matrix, false, matrix);
-            // Full coverage sits at hi - 0.99 slice, so the next group
-            // (below hi - 1 slice) always passes over it.
-            batchUniform[0] = (hi - 0.99 * slice) * 2 - 1;
-            batchUniform[1] = hi;
-            batchUniform[2] = slice;
-            // The slot's colour chain (glColorMatrix.js): on, the
-            // program gets the slot's chain unless it has it already.
-            const colored = matrices.isOn(batch.slot);
-            batchUniform[3] = colored ? 1 : 0;
-            if (colored) matrices.bind(gl, program, batch.slot);
-            gl.uniform4fv(u.u_batch, batchUniform);
-            gl.bindVertexArray(batch.vao);
+            const u = prepare(programs, batch, hi);
             if (batch.kind === BATCH_QUADS) {
                 const runs = batch.runs;
                 for (let r = 0; r < batch.runCount; r++) {
@@ -218,14 +252,13 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, runs[r * 3 + 1]);
                 }
             } else if (batch.kind === BATCH_LINES) {
-                const rim = casing[3] > 0 && batch.slot >= FIRST_CASED_SLOT ? CASING_WIDTH_PX : 0;
+                const rim = casingWidth(batch);
                 gl.uniform2f(u.u_rim, rim, 0);
-                if (rim > 0) gl.uniform4fv(u.u_casing, casing);
-                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
                 if (rim > 0) {
-                    gl.uniform2f(u.u_rim, rim, 1);
-                    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+                    gl.uniform4fv(u.u_casing, casing);
+                    if (casingFrom < 0) casingFrom = i;
                 }
+                gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
             } else if (batch.kind === BATCH_RADAR) {
                 if (!bindRadar(batch.radar)) continue;
                 gl.uniform4fv(u.u_radar, batch.radar.params);
@@ -238,6 +271,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 gl.drawArrays(gl.TRIANGLES, 0, batch.count);
             }
         }
+        if (casingFrom >= 0) drawCasing(store, programs, casingFrom, n, hi);
         gl.bindVertexArray(null);
         if (depthOn) gl.disable(gl.DEPTH_TEST);
         return groups;

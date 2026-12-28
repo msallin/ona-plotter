@@ -318,9 +318,9 @@ named below hold the thresholds.
   order, which `FakeGlBridge` checks in every test and the host's
   `Debug.Assert` checks too.
 - **Casing.** Where the chart has a `--map-casing` (the dark theme over a
-  chart of images), every line batch from `SceneSlot.Regions` up is drawn twice: the lines, then
-  a 1 px rim at their sides, as see-through as its line, which the depth test
-  keeps off every line of the group. It is what reads a bright line on a pale
+  chart of images), every line batch from `SceneSlot.Regions` up is drawn twice: first the lines
+  of its whole coverage group, then a 1 px rim at their sides, as see-through
+  as its line, which the depth test keeps off every line of the group. It is what reads a bright line on a pale
   raster chart; lines of the tile slots are the chart's own and have none. The
   renderer reads the token with the background. It costs a second pass over
   the lines, so it is there only while images lie under them:

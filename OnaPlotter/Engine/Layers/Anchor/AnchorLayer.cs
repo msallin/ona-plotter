@@ -125,7 +125,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     // By PinLook and whether it is being raised.
     private readonly AtlasSprite[] _pinSprites = new AtlasSprite[6];
     private readonly int _handleShadow;
-    private int _handleDisc, _handleDot;
+    private readonly AtlasSprite _handleDisc, _handleDot;
 
     private bool _pinDirty, _ringDirty, _lineDirty, _trailDirty, _handleDirty;
     private int _ringSegments = CircleFigure.MinSegments;
@@ -153,6 +153,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
         for (int i = 0; i < _pinSprites.Length; i++) _pinSprites[i] = new AtlasSprite(host.Atlas);
         AskPins();
         _handleShadow = host.Atlas.Sprite(AnchorLook.HandleShadow);
+        (_handleDisc, _handleDot) = (new AtlasSprite(host.Atlas), new AtlasSprite(host.Atlas));
         AskHandle();
         _labels = new PlacedLabelBatch(host, glyphs, this, LabelOrder, LeaderWidthPx, Amber);
 
@@ -405,8 +406,8 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
         if (_handleDirty)
         {
             var atlas = _host.Atlas;
-            _figures.WriteHandle(_moveMode, atlas.SpriteRect(_handleShadow), atlas.SpriteRect(_handleDisc),
-                atlas.SpriteRect(_handleDot), _drawn);
+            _figures.WriteHandle(_moveMode, atlas.SpriteRect(_handleShadow), _handleDisc.Rect,
+                _handleDot.Rect, _drawn);
             _handleDirty = false;
         }
     }
@@ -557,8 +558,8 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     // The move handle in the theme's amber.
     private void AskHandle()
     {
-        _handleDisc = _host.Atlas.Sprite(AnchorLook.HandleDisc(Amber));
-        _handleDot = _host.Atlas.Sprite(AnchorLook.HandleDot(Amber));
+        _handleDisc.Ask(AnchorLook.HandleDisc(Amber));
+        _handleDot.Ask(AnchorLook.HandleDot(Amber));
     }
 
     // The pins in the colours of the theme.
