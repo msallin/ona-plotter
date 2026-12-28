@@ -74,8 +74,8 @@ public class MapPageLayersPanelTests
         await page.Cut.InvokeAsync(() => page.Cut.FindAll(".section-toggle")
             .Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Charts")).ClickAsync(new()));
 
-        await page.Cut.InvokeAsync(() => page.Cut.FindAll("[role=radiogroup][aria-label='Chart theme'] [role=radio]")
-            .Single(c => c.TextContent == "Dark").ClickAsync(new()));
+        await page.Cut.InvokeAsync(() => page.Cut.Find("[role=radiogroup][aria-label='Chart theme'] #chart-theme-Dark")
+            .ChangeAsync(new() { Value = "on" }));
         await page.Cut.InvokeAsync(page.Settings.InvokeOnSettingsChanged);
 
         await Assert.That(page.Settings.ChartTheme).IsEqualTo(ChartThemeChoice.Dark);

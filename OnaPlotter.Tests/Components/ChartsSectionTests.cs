@@ -319,14 +319,27 @@ public class ChartsSectionTests
             EventCallback.Factory.Create<ChartThemeChoice>(this, chosen.Add));
 
         var group = cut.Find("[role=radiogroup][aria-label='Chart theme']");
-        var chips = group.QuerySelectorAll("[role=radio]");
-        await Assert.That(chips.Select(c => (c.TextContent, c.GetAttribute("aria-checked")!))).IsEquivalentTo(
-            [("Same as app", "false"), ("Dark", "false"), ("Light", "true"), ("High contrast", "false")],
+        var radios = group.QuerySelectorAll("input[type=radio][name=chart-theme]");
+        await Assert.That(radios.Select(r => (group.QuerySelector($"label[for='{r.Id}']")!.TextContent, r.HasAttribute("checked"))))
+            .IsEquivalentTo(
+            [("Same as app", false), ("Dark", false), ("Light", true), ("High contrast", false)],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(cut.FindAll(".chart-theme-night")).IsEmpty();
 
-        cut.FindAll("[role=radio]")[3].Click();
+        cut.FindAll("input[type=radio]")[3].Change("on");
         await Assert.That(chosen).IsEquivalentTo([ChartThemeChoice.HighContrast]);
+    }
+
+    [Test]
+    public async Task With_No_Chart_Listed_The_Theme_And_Show_All_Stay()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<ChartsSection>(p => p.Add(x => x.Charts, []).Add(x => x.Enabled, []));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(cut.FindAll("input[name=chart-theme]").Count).IsEqualTo(4);
+        await Assert.That(cut.Find(".notes-visible-toggle").TextContent).Contains("Show all");
+        await Assert.That(cut.FindAll(".chart-item")).IsEmpty();
     }
 
     [Test]

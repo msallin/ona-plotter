@@ -10,8 +10,8 @@
    checkbox that adds to the quick bar but doesn't render) and keeps
    the reorder affordance next to the chart it moves. *@
 
-@if (Charts.Count == 0 && SavedNotDrawn.Count == 0) return;
-
+@* There with no chart listed too (a text filter): the theme, the display
+   sliders and Show all are not the rows'. *@
 <SectionHeader Title="Charts" Count="@Charts.Count"
                Expanded="@expanded"
                OnToggle="() => expanded = !expanded" />
@@ -38,12 +38,15 @@
     <div class="chart-theme-group" @onclick:stopPropagation>
         <span class="chart-filter-title">Chart theme</span>
         <div class="chart-theme-chips" role="radiogroup" aria-label="Chart theme">
+            @* Native radios: the arrow keys choose among them, and the
+               chart's keyboard shortcuts leave an input its keys. *@
             @foreach (var (choice, label) in Themes)
             {
-                <button @key="choice" type="button" role="radio"
-                        class="map-btn @(Theme == choice ? "active" : "")"
-                        aria-checked="@(Theme == choice ? "true" : "false")"
-                        @onclick="() => OnTheme.InvokeAsync(choice)">@label</button>
+                <input @key='("input", choice)' type="radio" class="btn-check" name="chart-theme"
+                       id="chart-theme-@choice" checked="@(Theme == choice)"
+                       @onchange="() => OnTheme.InvokeAsync(choice)" />
+                <label @key="choice" class="map-btn @(Theme == choice ? "active" : "")"
+                       for="chart-theme-@choice">@label</label>
             }
         </div>
         <div class="chart-section-hint">
