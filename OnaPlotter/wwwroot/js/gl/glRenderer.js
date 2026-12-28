@@ -645,6 +645,12 @@ export function createGlRenderer(env, net) {
             if (host && readChartColors() && shown) draw();
         },
 
+        setChartRaster(raster) {
+            if (raster) canvas.setAttribute('data-chart-raster', '');
+            else canvas.removeAttribute('data-chart-raster');
+            if (host && readChartColors() && shown) draw();
+        },
+
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */
         prefersReducedMotion() {
             return reducedMotion?.matches === true;

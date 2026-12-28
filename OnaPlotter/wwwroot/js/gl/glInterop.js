@@ -131,6 +131,7 @@ export function setSlotColorMatrix(id, slot, view, stages, stamp) {
 export function resolveColor(id, spec) { return live(id)?.resolveColor(spec) ?? 0; }
 export function pageTheme(id) { return live(id)?.pageTheme() ?? 0; }
 export function setChartTheme(id, theme) { live(id)?.setChartTheme(theme); }
+export function setChartRaster(id, raster) { live(id)?.setChartRaster(raster); }
 export function prefersReducedMotion(id) { return live(id)?.prefersReducedMotion() ?? false; }
 export function setTooltip(id, html) { live(id)?.setTooltip(html); }
 export function placeTooltip(id, x, y) { live(id)?.placeTooltip(x, y); }

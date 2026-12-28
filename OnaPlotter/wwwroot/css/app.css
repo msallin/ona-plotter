@@ -674,8 +674,15 @@
     --map-empty: #3d3035;
     --map-on-bearing: #0f172a;
     --map-on-edit: #0f172a;
-    /* The rim at the sides of a line, which reads it where a bright ink is
-       on a pale raster chart. Light charts, whose inks are dark, have none. */
+    /* The rim at the sides of a line: none but over a chart of images. */
+    --map-casing: transparent;
+    --map-distance-ring-label: #cbd5e1;
+}
+
+/* A chart of images can be pale under the dark theme's bright inks: there a
+   line has a rim at its sides, and a ring's label or a dot an edge. Light
+   charts, whose inks are dark, have none. */
+[data-chart-theme="dark"][data-chart-raster] {
     --map-casing: rgba(15, 23, 42, 0.9);
 }
 
@@ -739,6 +746,7 @@
     --map-on-bearing: #ffffff;
     --map-on-edit: #ffffff;
     --map-casing: transparent;
+    --map-distance-ring-label: #475569;
 }
 
 :root.theme-high-contrast:not(.night-mode-global),
@@ -801,6 +809,7 @@
     --map-on-bearing: #ffffff;
     --map-on-edit: #ffffff;
     --map-casing: transparent;
+    --map-distance-ring-label: #475569;
 }
 
 /* The chart's own alarm inks, on the canvas only: the app's chrome keeps its
@@ -4909,6 +4918,7 @@ html, body {
 
     /* The chart's other tokens. The night inks have no casing. */
     --map-casing: transparent;
+    --map-distance-ring-label: rgba(255, 130, 130, 0.85);
     --map-on-bearing: #ffffff;
     --map-on-edit: #ffffff;
     --map-mob: var(--sev-danger);

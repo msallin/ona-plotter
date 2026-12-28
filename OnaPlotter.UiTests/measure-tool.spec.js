@@ -18,7 +18,7 @@ const ZOOM = 14;
 const at = (latitude, longitude) => ({ latitude, longitude });
 const BOAT = at(48.0, 7.85);
 // Within 150 px of the boat: clear of the HUD in the corners.
-const EAST = at(48.004, 7.862);
+const EAST = at(48.009, 7.862);
 const SOUTH = at(47.995, 7.856);
 const WEST = at(48.003, 7.839);
 /** Clear of every leg between them. */

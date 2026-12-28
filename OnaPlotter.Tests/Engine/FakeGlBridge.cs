@@ -561,6 +561,15 @@ internal sealed class FakeGlBridge : IGlBridge
         Log.Add("chartTheme " + kind);
     }
 
+    /// <summary>Whether the canvas was last told of a chart of images.</summary>
+    public bool CanvasRaster { get; private set; }
+
+    public void SetChartRaster(bool raster)
+    {
+        CanvasRaster = raster;
+        Log.Add("chartRaster " + (raster ? "on" : "off"));
+    }
+
     /// <summary>What <see cref="PrefersReducedMotion"/> answers.</summary>
     public bool ReducedMotion { get; set; }
 

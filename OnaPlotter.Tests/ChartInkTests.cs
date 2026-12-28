@@ -53,7 +53,9 @@ public class ChartInkTests
         ("--ann-route", SavedRoutes.LineOpacity, true), ("--map-passed", 1, false),
         ("--ann-region", RegionLayer.EdgeOpacity, true), ("--ann-waypoint", 1, false), ("--ann-note", 1, false),
         ("--map-measure", MeasureTool.LineOpacity, true), ("--map-edit", 1, false),
+        ("--map-edit", PolygonEditTool.OpenOpacity, true),
         ("--map-stationary", HistoryTrackLayer.StationaryOpacity, true),
+        ("--map-stationary", HistoryTrackLayer.DotFillOpacity, true), ("--map-distance-ring-label", 1, true),
         ("--map-speed-slow", OwnTrackLayer.Opacity, true), ("--map-speed-mid", OwnTrackLayer.Opacity, true),
         ("--map-speed-fast", OwnTrackLayer.Opacity, true), ("--map-playback", 1, false), ("--map-accent", 1, false),
         ("--map-trip-2", HistoryTrackLayer.MovingOpacity, true), ("--map-trip-3", HistoryTrackLayer.MovingOpacity, true),
@@ -73,13 +75,15 @@ public class ChartInkTests
     private static readonly string Css = Regex.Replace(
         File.ReadAllText(RepoFiles.PathOf("OnaPlotter", "wwwroot", "css", "app.css")), @"/\*.*?\*/", "", RegexOptions.Singleline);
 
-    /// <summary>A theme's tokens as its canvas computes them.</summary>
-    private static Dictionary<string, string> Tokens(string theme)
+    /// <summary>A theme's tokens as its canvas computes them, over a chart of
+    /// images or not.</summary>
+    private static Dictionary<string, string> Tokens(string theme, bool raster = false)
     {
         var tokens = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string block in theme == "dark" ? ["dark"] : new[] { "dark", theme })
         {
-            foreach (Match rule in Regex.Matches(Css, $@"\[data-chart-theme=""{block}""\]\s*\{{([^}}]*)\}}"))
+            string over = raster ? @"(?:\[data-chart-raster\])?" : "";
+            foreach (Match rule in Regex.Matches(Css, $@"\[data-chart-theme=""{block}""\]{over}\s*\{{([^}}]*)\}}"))
             {
                 foreach (Match d in Regex.Matches(rule.Groups[1].Value, @"(--[\w-]+)\s*:\s*([^;]+);"))
                     tokens[d.Groups[1].Value] = d.Groups[2].Value.Trim();
@@ -196,11 +200,11 @@ public class ChartInkTests
 
     // The dark theme's inks are bright, and a raster chart can be pale under
     // them: there a line is read by the casing at its sides, a ring's label by
-    // its halo.
+    // its halo and a dot by its edge.
     [Test]
     public async Task Every_Line_Shows_On_A_Pale_Raster_Chart_In_The_Dark_Theme()
     {
-        var tokens = Tokens("dark");
+        var tokens = Tokens("dark", raster: true);
         var casing = Color(tokens, "--map-casing");
         foreach (var (token, opacity, line) in Inks)
         {
@@ -218,7 +222,13 @@ public class ChartInkTests
     [Arguments("light")]
     [Arguments("high-contrast")]
     public async Task A_Light_Chart_Has_No_Casing(string theme) =>
-        await Assert.That(Color(Tokens(theme), "--map-casing").A).IsEqualTo((byte)0);
+        await Assert.That(Color(Tokens(theme, raster: true), "--map-casing").A).IsEqualTo((byte)0);
+
+    // The rim costs a second pass over every line, and the vector charts' dark
+    // areas need none.
+    [Test]
+    public async Task The_Dark_Chart_Has_No_Casing_Without_A_Chart_Of_Images() =>
+        await Assert.That(Color(Tokens("dark"), "--map-casing").A).IsEqualTo((byte)0);
 
     [Test]
     public async Task The_Renderer_Cases_The_Lines_From_The_Regions_Up()

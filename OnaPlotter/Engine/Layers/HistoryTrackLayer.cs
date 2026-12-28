@@ -9,7 +9,8 @@ namespace OnaPlotter.Engine.Layers;
 /// The History page's trip segments: one batch per segment in
 /// the <see cref="SceneSlot.Tracks"/> slot (moving: 3.5 px at
 /// 0.9; stationary line: 2.5 px at 0.55 dashed 4 4; stationary dot: a
-/// 5 px circle marker, stroke 1, fill at 0.6), and their hit test behind
+/// 5 px circle marker, stroke 1, fill at 0.6, with a 1 px edge of the
+/// theme's line casing around it where there is one), and their hit test behind
 /// hover tooltips and segment taps (<see cref="IHitSource"/>: a segment is a
 /// line of its drawn width, a dot a single point of its drawn diameter).
 /// <para>Geometry is kept in world units (<see cref="Polylines"/>' one
@@ -44,6 +45,8 @@ internal sealed class HistoryTrackLayer : IHitSource
         public required string ColorCss;
         public Rgba Color;
         public int Sprite = -1;
+        /// <summary>The dot's edge; -1 where the theme has no casing.</summary>
+        public int EdgeSprite = -1;
         public required BatchHandle Batch;
         public required int Order;
 
@@ -51,6 +54,8 @@ internal sealed class HistoryTrackLayer : IHitSource
         /// stroke, or half the line.</summary>
         public double HalfWidthPx => IsDot ? DotRadiusPx + DotStrokePx / 2 : WidthPx / 2.0;
     }
+
+    private const string Casing = "var(--map-casing, transparent)";
 
     private readonly List<Segment> _segments = [];
     private float[] _scratch = new float[256];
@@ -63,6 +68,7 @@ internal sealed class HistoryTrackLayer : IHitSource
         Func<string, Rgba> resolveColor, MapCamera camera, int firstOrder)
     {
         Clear(scene);
+        var casing = resolveColor(Casing);
         int order = firstOrder;
         foreach (var s in payload)
         {
@@ -102,7 +108,7 @@ internal sealed class HistoryTrackLayer : IHitSource
                 Batch = scene.Create(SceneSlot.Tracks, dot ? BatchKind.TexturedQuads : BatchKind.Lines),
                 Order = order++,
             };
-            Paint(segment, atlas, resolveColor(segment.ColorCss));
+            Paint(segment, atlas, resolveColor(segment.ColorCss), casing);
             _segments.Add(segment);
         }
         return order;
@@ -112,10 +118,11 @@ internal sealed class HistoryTrackLayer : IHitSource
     /// the next <see cref="Write"/> draws it.</summary>
     public void Recolor(SpriteAtlas atlas, Func<string, Rgba> resolveColor)
     {
-        foreach (var s in _segments) Paint(s, atlas, resolveColor(s.ColorCss));
+        var casing = resolveColor(Casing);
+        foreach (var s in _segments) Paint(s, atlas, resolveColor(s.ColorCss), casing);
     }
 
-    private static void Paint(Segment s, SpriteAtlas atlas, Rgba color)
+    private static void Paint(Segment s, SpriteAtlas atlas, Rgba color, Rgba casing)
     {
         if (!s.IsDot)
         {
@@ -125,6 +132,8 @@ internal sealed class HistoryTrackLayer : IHitSource
         s.Color = color;
         s.Sprite = atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * DotRadiusPx, DotStrokePx,
             color.WithOpacity(DotFillOpacity), color));
+        s.EdgeSprite = casing.A == 0 ? -1 : atlas.Sprite(new SpriteSpec(SpriteShape.Circle,
+            2 * (DotRadiusPx + DotStrokePx), DotStrokePx, Rgba.Transparent, casing));
     }
 
     /// <summary>Writes every segment's batch (after a render, a re-base or
@@ -142,8 +151,11 @@ internal sealed class HistoryTrackLayer : IHitSource
                     scene.Remove(s.Batch);
                     continue;
                 }
-                QuadRecord.WriteSprite(_scratch, 0, 0, rect, 0, 0, 0, northUp: false, Rgba.White);
-                scene.Set(s.Batch, origin, _scratch.AsSpan(0, QuadRecord.Floats), s.Order);
+                int quads = 0;
+                if (s.EdgeSprite >= 0 && atlas.SpriteRect(s.EdgeSprite) is { IsEmpty: false } edge)
+                    QuadRecord.WriteSprite(_scratch.AsSpan(QuadRecord.Floats * quads++), 0, 0, edge, 0, 0, 0, northUp: false, Rgba.White);
+                QuadRecord.WriteSprite(_scratch.AsSpan(QuadRecord.Floats * quads++), 0, 0, rect, 0, 0, 0, northUp: false, Rgba.White);
+                scene.Set(s.Batch, origin, _scratch.AsSpan(0, quads * QuadRecord.Floats), s.Order);
                 continue;
             }
             int need = (s.World.Length - 1) * LineRecord.Floats;

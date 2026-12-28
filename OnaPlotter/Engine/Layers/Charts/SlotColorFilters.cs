@@ -67,9 +67,8 @@ public sealed class SlotColorFilters
 
     // What is among the base charts (SetContent).
     private bool _depths, _palettes;
-    // The theme's version the slots were last set in, and its look.
+    // The theme's version the slots were last set in.
     private long _themeVersion;
-    private ChartThemeKind _look;
 
     /// <summary>The limits of the chart filter on the base charts in the
     /// chart's theme.</summary>
@@ -128,8 +127,8 @@ public sealed class SlotColorFilters
     private void Apply()
     {
         _themeVersion = _host.Theme.Version;
-        _look = _host.Theme.Kind;
-        Send(SceneSlot.BaseCharts, Compose(BaseFilter(Night ? ChartThemeKind.Night : _look), _nightWash));
+        var look = _host.Theme.Kind;
+        Send(SceneSlot.BaseCharts, Compose(BaseFilter(Night ? ChartThemeKind.Night : look), _nightWash));
         Send(SceneSlot.ChartOverlays, Compose(Filter, wash: false));
         int length = Compose(ChartFilter.None, wash: false);
         Send(SceneSlot.WeatherTiles, length);

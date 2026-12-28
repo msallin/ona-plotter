@@ -172,6 +172,8 @@ internal sealed partial class GlBridge : IGlBridge
 
     public void SetChartTheme(ChartThemeKind kind) => SetChartThemeJs(_renderer, kind.CssName());
 
+    public void SetChartRaster(bool raster) => SetChartRasterJs(_renderer, raster);
+
     public bool PrefersReducedMotion() => PrefersReducedMotionJs(_renderer);
 
     public void SetTooltip(string? html) => SetTooltipJs(_renderer, html);
@@ -300,6 +302,9 @@ internal sealed partial class GlBridge : IGlBridge
 
     [JSImport("setChartTheme", ModuleName)]
     private static partial void SetChartThemeJs(int renderer, string theme);
+
+    [JSImport("setChartRaster", ModuleName)]
+    private static partial void SetChartRasterJs(int renderer, bool raster);
 
     [JSImport("prefersReducedMotion", ModuleName)]
     private static partial bool PrefersReducedMotionJs(int renderer);

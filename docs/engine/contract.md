@@ -317,12 +317,19 @@ named below hold the thresholds.
   group when the batch is made; a group's batches are contiguous in the draw
   order, which `FakeGlBridge` checks in every test and the host's
   `Debug.Assert` checks too.
-- **Casing.** Where the chart's theme has a `--map-casing` (the dark one),
-  every line batch from `SceneSlot.Regions` up is drawn twice: the lines, then
+- **Casing.** Where the chart has a `--map-casing` (the dark theme over a
+  chart of images), every line batch from `SceneSlot.Regions` up is drawn twice: the lines, then
   a 1 px rim at their sides, as see-through as its line, which the depth test
   keeps off every line of the group. It is what reads a bright line on a pale
   raster chart; lines of the tile slots are the chart's own and have none. The
-  renderer reads the token with the background; C# knows nothing of it.
+  renderer reads the token with the background. It costs a second pass over
+  the lines, so it is there only while images lie under them:
+  `ChartTheme.SetRaster` marks the canvas (`data-chart-raster`), which the
+  token is scoped to, and counts as a theme change. `ChartLayers` and
+  `HistoryMap` set it while they hold a raster chart, the raster base map
+  included; a chart marked as an overlay does not count, as what is under it
+  shows. The same token is the halo of the rings' labels and the edge of the
+  History page's dots.
 - Opacity is per chart layer (the tile layer's tint), never per tile. A vector
   chart whose style may not fade (`VectorChartStyle.MayFade`) stays opaque.
 - **Hidden batches** (`SceneBuffers.Show`) keep their data and their renderer
@@ -1408,7 +1415,8 @@ the same for the data and the link, once per waking.
   chart, or an OKLab difference of 13), and of 1.5 wherever the sliders take a
   light chart within its limits (§5.5). On a pale raster chart under the dark
   theme every line has a contrast of 2 by itself or its casing (§4.3), the
-  radar rings' labels by their halo of the same colour. The danger ink also
+  rings' labels by their halo and the History page's dots by their edge, both
+  of the same colour. The danger ink also
   differs by 7 in OKLab from every area without red or green. `--map-empty` is
   told from every depth shade (`ChartInkTests`). Dimmed on purpose, and held
   to none of this: the passed leg and the passed dot, a course that is being

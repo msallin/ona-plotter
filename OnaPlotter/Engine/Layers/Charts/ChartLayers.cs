@@ -399,15 +399,25 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     }
 
     // What follows from the charts having changed: the credit of the depths,
-    // the shades they are drawn in, and how far the chart filter may go.
+    // the casing of the lines, the shades they are drawn in, and how far the chart filter may go.
     private void DepthsChanged()
     {
         bool depths = HasDepths(), palettes = HasPalettes();
         _depthCredit.Set(depths);
+        _host.Theme.SetRaster(HasRaster());
         _filters.SetContent(depths, palettes);
         if (depths == _hasDepths && palettes == _hasPalettes) return;
         (_hasDepths, _hasPalettes) = (depths, palettes);
         DepthShadesChanged?.Invoke();
+    }
+
+    // Whether a base chart is one of images, which can be pale under a dark
+    // theme. An overlay is see-through: what is under it decides.
+    private bool HasRaster()
+    {
+        foreach (var chart in _charts)
+            if (chart.Descriptor is { Style: null, Overlay: false }) return true;
+        return false;
     }
 
     // Whether a base chart is drawn in the look's colours.
