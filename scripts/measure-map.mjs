@@ -28,7 +28,7 @@
 // headless browser says something about script time and nothing about the
 // GPU of a Pi or an iPad.
 
-/* global window, document, localStorage, requestAnimationFrame, PointerEvent */
+/* global window, document, requestAnimationFrame, PointerEvent */
 
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
