@@ -82,9 +82,9 @@ public sealed record LabelLookStyle(
 /// 10.5 px weight 500, line height 1.2, padding 1 x 6 px, a 1 px border
 /// (violet on the dark theme), radius 4 px, in every type size.</item>
 /// <item><see cref="LabelLook.RangeRing"/>: a distance ring's label:
-/// 10 px bold ink with no box, slate-300 on the dark theme and slate-600 on
-/// the light one, with a 1 px clear edge each side (the box is transparent)
-/// so its empty pill has a size. It has no text halo.</item>
+/// 10 px bold ink with no box in <c>--map-distance-ring-label</c> (night mode
+/// redefines it), ringed in the lines' casing where there is one (the box is
+/// transparent).</item>
 /// <item><see cref="LabelLook.MapCity"/>, <see cref="LabelLook.MapName"/> and
 /// <see cref="LabelLook.WaterName"/>: the names of the vector base map: no box,
 /// ink in a halo of the land's colour, both from <c>--map-name-*</c> tokens
@@ -135,10 +135,13 @@ public sealed class LabelLooks
     private static readonly LabelLookStyle VectorPill =
         new(10, 500, 10, 500, NameLineHeight, 6, 2, 1, 4, "rgba(30, 34, 44, 0.85)", "#93c5fd", "rgba(255, 255, 255, 0.08)");
 
-    // A 1 px clear edge on each side, which the transparent box never shows,
-    // gives the look's empty pill (a pending label) a size.
-    private static LabelLookStyle Ring(string text) =>
-        new(10, 600, 10, 600, NameLineHeight, 1, 0, 0, 0, "transparent", text, "transparent");
+    // A distance ring's label, no box: the halo's room is the clear edge
+    // that gives the look's empty pill (a pending label) a size, and the line
+    // height leaves the box 15 px high with it. Ink and halo as a radar
+    // ring's.
+    private static readonly LabelLookStyle RangeRingLabel =
+        new(10, 600, 10, 600, 1.2, 0, 0, 0, 0, "transparent", "var(--map-distance-ring-label, #cbd5e1)", "transparent")
+        { HaloPx = 1.5, Halo = "var(--map-casing, transparent)" };
 
     // Line height 1, no box, the same clear edge; the active ring's label
     // heavier. Ink from the theme's (and night mode's) tokens, ringed in the
@@ -183,7 +186,7 @@ public sealed class LabelLooks
         Chip("rgba(10, 12, 18, 0.88)", "#fecaca", "var(--sev-danger, #ef4444)", big),
         Chip("rgba(10, 12, 18, 0.88)", "#fde68a", "var(--sev-warn, #f59e0b)", big),
         VectorPill,
-        Ring("#cbd5e1"),
+        RangeRingLabel,
         RadarRingLabel,
         RadarRingActiveLabel,
         RouteWaypointLabel,
@@ -200,7 +203,7 @@ public sealed class LabelLooks
         Chip("rgba(255, 255, 255, 0.92)", "#991b1b", "var(--sev-danger, #b91c1c)", big),
         Chip("rgba(255, 255, 255, 0.92)", "#92400e", "var(--sev-warn, #b45309)", big),
         VectorPill,
-        Ring("#475569"),
+        RangeRingLabel,
         RadarRingLabel,
         RadarRingActiveLabel,
         RouteWaypointLabel,

@@ -188,6 +188,11 @@ public interface IGlBridge
     /// background are read from.</summary>
     void SetChartTheme(ChartThemeKind kind);
 
+    /// <summary>Marks the canvas as holding a chart of images, or not, which
+    /// some tokens of a theme go by. Takes effect on <see cref="ResolveColor"/>
+    /// at once.</summary>
+    void SetChartRaster(bool raster);
+
     /// <summary>Whether the helm asked the system for less motion
     /// (<c>prefers-reduced-motion: reduce</c>): the chart's pulses then hold
     /// still.</summary>

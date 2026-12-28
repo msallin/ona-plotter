@@ -196,6 +196,7 @@ public class HistoryMapTests
         bridge.Settle();
         await Assert.That(bridge.Sources.Values).Contains(layers[0].Url);
         await Assert.That(bridge.Attribution).Contains(layers[0].Attribution);
+        await Assert.That(bridge.CanvasRaster).IsTrue();
 
         map.SetVectorTileUrl(VectorUrl);
         bridge.Frame();
@@ -207,6 +208,7 @@ public class HistoryMapTests
         await Assert.That(bridge.Sources.Values).Contains(VectorUrl);
         await Assert.That(bridge.Attribution).DoesNotContain(layers[0].Attribution);
         await Assert.That(bridge.Attribution).Contains(layers[1].Attribution);
+        await Assert.That(bridge.CanvasRaster).IsFalse();
     }
 
     [Test]
@@ -553,6 +555,40 @@ public class HistoryMapTests
             spec[i * k] == (int)SpriteShape.Circle && spec[i * k + 1] == 10 && spec[i * k + 2] == 1
             && Rgba.FromPacked((int)spec[i * k + 3]).A == 153);
         await Assert.That(found).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments((byte)230, 2)]
+    [Arguments((byte)0, 1)]
+    public async Task A_Stationary_Dot_Has_An_Edge_Where_The_Theme_Cases_Lines(byte casingAlpha, int quads)
+    {
+        var rig = new Rig();
+        rig.Bridge.Colors["var(--map-casing, transparent)"] = new Rgba(15, 23, 42, casingAlpha).Packed;
+
+        rig.Map.RenderSegments(Payload(dot: true), fitBounds: false);
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Tracks.ElementAt(1).Records.Length).IsEqualTo(quads * QuadRecord.Floats);
+        // The ring just outside the dot's own stroke.
+        var spec = rig.Bridge.AtlasSprites;
+        const int k = SpriteSpec.Stride;
+        int edges = Enumerable.Range(0, spec.Length / k).Count(i =>
+            spec[i * k] == (int)SpriteShape.Circle && spec[i * k + 1] == 12);
+        await Assert.That(edges).IsEqualTo(quads - 1);
+    }
+
+    [Test]
+    public async Task A_Chart_Of_Images_Is_Known_To_The_Theme_While_It_Is_There()
+    {
+        var rig = new Rig();
+        // The vector base map and the seamarks over it.
+        await Assert.That(rig.Bridge.CanvasRaster).IsFalse();
+
+        rig.Map.AddChartLayer("c", "https://c/{z}/{x}/{y}", 1, 12, 1, null);
+        await Assert.That(rig.Bridge.CanvasRaster).IsTrue();
+
+        rig.Map.RemoveChartLayer("c");
+        await Assert.That(rig.Bridge.CanvasRaster).IsFalse();
     }
 
     [Test]

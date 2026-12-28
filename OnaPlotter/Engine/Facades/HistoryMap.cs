@@ -105,6 +105,8 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     private StalledAddress _stall;
     // The raster map in its place, until the vector map covers the view.
     private (BatchHandle Batch, string Attribution)? _standIn;
+    // Whether a base layer of images stays under everything.
+    private bool _rasterBase;
     private double _ranAtMs;
     private IHistoryMapCallbacks? _callbacks;
     private int _nextOrder = 1;
@@ -190,6 +192,8 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
                     _credits.Add(b.Attribution);
                 }
             }
+            _rasterBase = baseLayers.Any(b => b is { Vector: false, Overlay: false, StandIn: false, Url.Length: > 0 });
+            FollowRaster(host);
             // The opening view is not a move: the first report is the first
             // settled move after it.
             host.Camera.Settle();
@@ -318,6 +322,10 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     // nothing else may ask for it.
     double? IWakeSource.NextWakeMs => Live() is { } host && StandInMayGo(host) ? _ranAtMs + 1 : null;
 
+    // The lines' casing is there while images lie under them.
+    private void FollowRaster(GlEngineHost host) =>
+        host.Theme.SetRaster(_rasterBase || _standIn is not null || _charts.Count > 0);
+
     // Native tiles up to maxZoom. The seamark overlay answers 404 for a tile
     // with no seamark on it, so it must not read 404s as a native-zoom cap
     // (the downshift would ratchet it down to its lowest zoom): it takes the
@@ -392,6 +400,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         {
             _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, ChartLayers.BoundsOf(bounds), SceneSlot.BaseCharts,
                 ChartOrderBase + _chartCount++, opacity);
+            FollowRaster(host);
         }
         catch (Exception ex) { Logged(nameof(AddChartLayer), ex); }
     }
@@ -399,7 +408,11 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     public void RemoveChartLayer(string id)
     {
         if (Live() is not { } host || !_charts.Remove(id, out var batch)) return;
-        try { host.Tiles.Remove(batch); }
+        try
+        {
+            host.Tiles.Remove(batch);
+            FollowRaster(host);
+        }
         catch (Exception ex) { Logged(nameof(RemoveChartLayer), ex); }
     }
 
@@ -475,6 +488,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
             _standIn = null;
             host.Tiles.Remove(batch);
             _credits!.Remove(attribution);
+            FollowRaster(host);
         }
         bool atlasMoved = host.Atlas.Version != _atlasVersion;
         _atlasVersion = host.Atlas.Version;

@@ -34,6 +34,31 @@ public class ChartLayersTests
     private const string Rain = "rain/{z}/{x}/{y}";
     private const string Vector = "https://v1/{z}/{x}/{y}.pbf";
 
+    // The lines' casing goes by it, so neither an overlay, which is
+    // see-through, nor a vector chart counts.
+    [Test]
+    public async Task The_Theme_Knows_Whether_A_Chart_Of_Images_Is_Drawn()
+    {
+        var rig = new Rig();
+        rig.AddVector("base");
+        rig.Add("seamarks", overlay: true);
+        await Assert.That(rig.Bridge.CanvasRaster).IsFalse();
+
+        rig.Add("paper");
+        await Assert.That(rig.Bridge.CanvasRaster).IsTrue();
+        long version = rig.Host.Theme.Version;
+        rig.Add("harbour");
+        await Assert.That(rig.Host.Theme.Version).IsEqualTo(version);
+
+        rig.Charts.RemoveChartLayer("harbour");
+        rig.Settle();
+        await Assert.That(rig.Bridge.CanvasRaster).IsTrue();
+        rig.Charts.RemoveChartLayer("paper");
+        rig.Settle();
+        await Assert.That(rig.Bridge.CanvasRaster).IsFalse();
+        await Assert.That(rig.Host.Theme.Version).IsGreaterThan(version);
+    }
+
     private sealed class Rig
     {
         public FakeGlBridge Bridge { get; } = new();

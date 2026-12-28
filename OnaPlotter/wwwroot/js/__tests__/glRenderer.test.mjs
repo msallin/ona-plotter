@@ -51,6 +51,7 @@ class FakeElement {
     prepend(e) { e.parent = this; this.children.unshift(e); }
     remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
     setAttribute(k, v) { this.attributes[k] = v; }
+    removeAttribute(k) { delete this.attributes[k]; }
     addEventListener(type, fn) { this.listeners.set(type, fn); }
     removeEventListener(type, fn) { if (this.listeners.get(type) === fn) this.listeners.delete(type); }
     fire(type, e = {}) {
@@ -698,6 +699,25 @@ test('the chart theme\'s casing is read with its background, and a change of it 
     casing = '';
     r.renderer.setChartTheme('light');
     assert.equal(r.clears().length, 3, 'no casing is another picture');
+});
+
+test('a chart of images marks the canvas, whose casing is read and drawn at once', () => {
+    const r = drawnRig();
+    r.env.window.getComputedStyle = (el) => ({
+        backgroundColor: 'rgb(221, 221, 221)',
+        getPropertyValue: (name) => (name === '--map-casing' && el.attributes?.['data-chart-raster'] !== undefined
+            ? ' rgba(15, 23, 42, 0.9)' : ''),
+    });
+    r.renderer.setChartTheme('dark');
+    const drawn = r.clears().length;
+
+    r.renderer.setChartRaster(true);
+    assert.equal(r.canvas.attributes['data-chart-raster'], '');
+    assert.equal(r.clears().length, drawn + 1);
+
+    r.renderer.setChartRaster(false);
+    assert.equal(r.canvas.attributes['data-chart-raster'], undefined);
+    assert.equal(r.clears().length, drawn + 2);
 });
 
 test('reduced motion is the system\'s prefers-reduced-motion, as it changes', () => {

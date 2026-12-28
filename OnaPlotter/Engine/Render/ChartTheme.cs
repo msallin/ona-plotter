@@ -46,6 +46,10 @@ public sealed class ChartTheme
     /// <summary>Night mode, as last <see cref="SetNight">set</see>.</summary>
     public bool IsNight { get; private set; }
 
+    /// <summary>Whether a chart of images lies under what is drawn, as last
+    /// <see cref="SetRaster">set</see>.</summary>
+    public bool IsOnRaster { get; private set; }
+
     /// <summary>The theme changed, directly after <see cref="Version"/>.</summary>
     public event Action? Changed;
 
@@ -70,6 +74,17 @@ public sealed class ChartTheme
         _ = Kind;
         Version++;
         Changed?.Invoke();
+    }
+
+    /// <summary>A chart of images came to lie under what is drawn, or the
+    /// last one went, which changes what a theme needs to be read on it (the
+    /// lines' casing). No change is no refresh.</summary>
+    public void SetRaster(bool raster)
+    {
+        if (raster == IsOnRaster) return;
+        _bridge.SetChartRaster(raster);
+        IsOnRaster = raster;
+        Refresh();
     }
 
     /// <summary>Night mode on or off, which redefines colours too.</summary>
