@@ -178,6 +178,20 @@ public class ChartThemeTests
         await Assert.That(bridge.Log).IsEquivalentTo(["color " + Token], CollectionOrdering.Matching);
     }
 
+    [Test]
+    public async Task A_Refresh_Is_Counted_Though_The_Look_Cannot_Be_Read()
+    {
+        var bridge = new FakeGlBridge();
+        var theme = new ChartTheme(bridge);
+        _ = theme.Kind;
+        long before = theme.Version;
+        bridge.ThrowOnPageTheme = true;
+
+        await Assert.That(theme.Refresh).ThrowsException();
+
+        await Assert.That(theme.Version).IsGreaterThan(before);
+    }
+
     // The page tells of night mode before it has its night class, then again
     // once it has: the look is the same both times, the colours are not.
     [Test]
