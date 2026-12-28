@@ -4,8 +4,8 @@
 // never rewrite the committed images.
 //   BASE_URL=http://localhost:5282/ npm run screenshots
 
-import { defineConfig, devices } from '@playwright/test';
-import base from './playwright.config.js';
+import { defineConfig } from '@playwright/test';
+import base, { desktop } from './playwright.config.js';
 
 export default defineConfig({
     ...base,
@@ -15,7 +15,7 @@ export default defineConfig({
     projects: [
         {
             name: 'chromium',
-            use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
+            use: { ...desktop('Desktop Chrome'), viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 },
         },
     ],
 });
