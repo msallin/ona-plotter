@@ -58,7 +58,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// another chart), and keeps its credit. The ramp leaves it out: the others
 /// look as they will without it.</item>
 /// <item><b>Filter and night.</b> The chart filter and night mode are slot
-/// colour chains (<see cref="SlotColorFilters"/>).</item>
+/// colour chains (<see cref="SlotColorFilters"/>), told whether an
+/// electronic chart is drawn.</item>
 /// <item><b>Attribution.</b> Each chart's credit is on the map's
 /// attribution line while the chart is (<see cref="MapAttribution"/>), and
 /// while an electronic chart is, what its depths are in
@@ -156,7 +157,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         try
         {
             _attribution.Add(want.Attribution);
-            CreditDepths();
+            DepthsChanged();
             Restack();
         }
         catch
@@ -389,15 +390,17 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         finally
         {
             try { _attribution.Remove(chart.Descriptor.Attribution); }
-            finally { CreditDepths(); }
+            finally { DepthsChanged(); }
         }
     }
 
-    // After the charts changed: what depends on whether one of them has depths.
-    private void CreditDepths()
+    // What follows from the charts having changed: the credit of the depths,
+    // how far the chart filter may go, and the shades they are drawn in.
+    private void DepthsChanged()
     {
         bool has = HasDepths();
         _depthCredit.Set(has);
+        _filters.SetDepths(has);
         if (has == _hasDepths) return;
         _hasDepths = has;
         DepthShadesChanged?.Invoke();
