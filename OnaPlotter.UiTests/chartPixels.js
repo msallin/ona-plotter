@@ -396,6 +396,17 @@ export async function withoutRadar(page) {
 }
 
 /**
+ * Tells the page the server has no weather provider, so no weather card
+ * comes into the HUD when a forecast does: the card takes room from what a
+ * camera fit (Focus, Fit) has, and so moves the view. Call before page.goto.
+ */
+export async function withoutWeather(page) {
+    await page.route(/\/signalk\/v2\/api\/weather\/_providers\/?(\?.*)?$/, (route) => route.fulfill({
+        status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}',
+    }));
+}
+
+/**
  * The CPA alarms off, the app's own and the server's collision alerts, so no
  * target is in a CPA band: no CPA line or chip, and no Danger name moved
  * away from its target (DangerLabels). Another publisher's collision
