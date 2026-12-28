@@ -89,6 +89,11 @@ jobs:
           version="${tag#v}"
           stage=staging/signalk-onaplotter
           scripts/stage-webapp.sh webapp publish/wwwroot "$stage" "$version"
+          # npm adds gitHead only when it publishes a folder, not the
+          # tarball published below. The App Store needs it to find the
+          # plugin CI results of a version's commit.
+          commit="$(git rev-parse HEAD)"
+          (cd "$stage" && npm pkg set gitHead="$commit" && npm pkg get gitHead)
           echo "stage=$stage" >> "$GITHUB_OUTPUT"
 
       - name: npm pack
