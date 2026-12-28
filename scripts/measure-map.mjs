@@ -7,8 +7,8 @@
 // decoded on the budget of a moving chart.
 //
 // Follow is switched off for the run, as the boat's next fix would take the
-// chart back, and on again at its end. The run fails when the chart is not at
-// --view or does not move as asked.
+// chart back, and on again at its end, also after Ctrl+C. The run fails when
+// the chart is not at --view or does not move as asked.
 //
 // Usage, with the chart page's address:
 //   node scripts/measure-map.mjs --url http://localhost:5282/map [--throttle 4]
@@ -138,6 +138,7 @@ function leg({ kind, ms, px, apart, ratio }) {
         };
         const frame = (now) => {
             try {
+                if (window.__onaMeasureStop) throw new Error('interrupted');
                 if (start === undefined) {
                     start = now;
                     press();
@@ -163,12 +164,24 @@ function leg({ kind, ms, px, apart, ratio }) {
     });
 }
 
+/** The seconds --seconds asks for; anything a leg would not end after throws. */
+export function panSeconds(value) {
+    const seconds = Number(value);
+    if (!(seconds > 0 && seconds < Infinity)) throw new Error(`--seconds must be a positive number, not ${value}`);
+    return seconds;
+}
+
 /** The tour's legs: what each asks of the page, and whether the chart did it. */
-function legs(seconds) {
+export function legs(seconds) {
     const px = 50 * seconds;
     const zoomed = way => (cameras, [, , start]) => cameras.some(camera => (camera[2] - start) * way >= 0.5);
     return [
-        { name: 'pan', ask: { kind: 'pan', ms: seconds * 1000, px }, moved: (cameras, start) => cameras.some(camera => movedPx(start, camera) >= px / 2) },
+        {
+            name: 'pan', ask: { kind: 'pan', ms: seconds * 1000, px },
+            // Zoomed far out the world is narrower than the pan: no place is
+            // farther than half of it, and half of that shows that it moves.
+            moved: (cameras, start) => cameras.some(camera => movedPx(start, camera) >= Math.min(px / 2, 64 * 2 ** start[2])),
+        },
         { name: 'zoom in', ask: { kind: 'pinch', ms: 8000, apart: 100, ratio: 4 }, moved: zoomed(1) },
         { name: 'zoom out', ask: { kind: 'pinch', ms: 8000, apart: 400, ratio: 1 / 4 }, moved: zoomed(-1) },
         { name: 'turn', ask: { kind: 'turn', ms: 6000 }, moved: (cameras, start) => cameras.some(camera => Math.abs(camera[3] - start[3]) > 90) },
@@ -201,6 +214,7 @@ async function main() {
     });
     if (!values.url && !values.cdp) throw new Error('usage: measure-map.mjs --url URL | --cdp URL [--throttle N] [--view LAT,LON,ZOOM] [--chart ID] [--seconds N]');
 
+    const seconds = panSeconds(values.seconds);
     const { chromium } = createRequire(new URL('../OnaPlotter.UiTests/package.json', import.meta.url))('@playwright/test');
     const browser = values.cdp ? await chromium.connectOverCDP(values.cdp) : await chromium.launch();
     try {
@@ -221,6 +235,14 @@ async function main() {
         await page.waitForFunction(() => window.__onaMap, undefined, { timeout: 120_000 });
         // For the settings to load, Follow among them, and the boat's first fix.
         await page.waitForTimeout(5000);
+        if (values.cdp) {
+            // Ctrl+C would leave the helm's chart in Free: the leg under way
+            // ends instead, and the run with it, through what puts Follow back.
+            await page.evaluate(() => { delete window.__onaMeasureStop; });
+            for (const signal of ['SIGINT', 'SIGTERM']) {
+                process.once(signal, () => void page.evaluate(() => { window.__onaMeasureStop = true; }));
+            }
+        }
         const wasFollowing = await stopFollowing(page);
         try {
             const view = values.view?.split(',').map(Number);
@@ -238,7 +260,7 @@ async function main() {
             await session.send('Emulation.setCPUThrottlingRate', { rate });
             let measured;
             try {
-                measured = await tour(page, Number(values.seconds));
+                measured = await tour(page, seconds);
             } finally {
                 await session.send('Emulation.setCPUThrottlingRate', { rate: 1 });
             }
