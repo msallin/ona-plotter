@@ -305,6 +305,7 @@
 
     protected override void OnInitialized()
     {
+        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(300), RequestRender, Time);
         SignalkClient.OnDataChanged += HandleDataChanged;
         // Radar control values don't raise OnDataChanged; the radar rows
         // and the radar group title follow them through the same throttle.
@@ -730,14 +731,9 @@
     /// <summary>The value column is a live readout, not a steering aid:
     /// ~3 Hz keeps it current without re-rendering the whole path table
     /// on each of the 25-35 self deltas per second.</summary>
-    private readonly RenderThrottle _renderThrottle;
+    private RenderThrottle? _renderThrottle;
 
-    public Paths()
-    {
-        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(300), RequestRender, Time);
-    }
-
-    private void HandleDataChanged() => _renderThrottle.Request();
+    private void HandleDataChanged() => _renderThrottle?.Request();
 
     private async void RequestRender() => await SafeStateHasChanged();
 
@@ -775,7 +771,7 @@
         SignalkClient.OnDataChanged -= HandleDataChanged;
         RadarState.OnChanged -= HandleDataChanged;
         RadarOverlay.OnChanged -= HandleDataChanged;
-        _renderThrottle.Dispose();
+        _renderThrottle?.Dispose();
         ResourceStore.OnRouteChanged -= HandleResourceChanged;
         ResourceStore.OnRouteRemoved -= HandleResourceChanged;
         ResourceStore.OnWaypointChanged -= HandleResourceChanged;
