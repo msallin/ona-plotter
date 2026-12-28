@@ -1294,6 +1294,23 @@ public class AnchorLayerTests
     }
 
     [Test]
+    public async Task The_Move_Handle_Keeps_Its_Old_Colour_While_The_Atlas_Has_No_Room_For_The_New()
+    {
+        var rig = new Rig();
+        rig.Drop(500, 380, incomplete: true);
+        rig.Layer.SetAnchorMoveMode(true);
+        rig.Bridge.Settle();
+        var atlas = rig.Host.Atlas;
+        CappedPacking.On(atlas, atlas.SpriteCount, atlas.SpriteCount);
+
+        rig.Bridge.Colors[AnchorLook.AmberToken] = new Rgba(120, 80, 0, 255).Packed;
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Records(rig.F.Handle).Length).IsEqualTo(3 * QuadRecord.Floats);
+    }
+
+    [Test]
     public async Task A_Theme_Change_Whose_Frame_Failed_Recolours_The_Watch_In_The_Next()
     {
         var rig = new Rig();

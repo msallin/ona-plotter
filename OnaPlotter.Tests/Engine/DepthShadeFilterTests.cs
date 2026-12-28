@@ -48,6 +48,7 @@ public class DepthShadeFilterTests
         {
             rig.Charts.SetChartFilter(new ChartFilter(contrast, saturation, brightness));
             var water = WaterShades(rig);
+            await Assert.That(water.Length).IsEqualTo(4);
             for (int i = 1; i < water.Length; i++)
             {
                 Rgba deeper = water[i - 1], shallower = water[i];

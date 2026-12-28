@@ -391,3 +391,20 @@ test('a line over the chart draws again as its casing, where the theme has one; 
     r.draw();
     assert.deepEqual(passes(), [[0, 0], [0, 0]]);
 });
+
+test('the rims of a coverage group draw after all its lines, and before the next group\'s', () => {
+    const r = rig({ casing: Float32Array.of(0, 0, 0.25, 0.5) });
+    // Two parts of one path, then another path.
+    r.store.upload(1, BATCH_LINES, FIRST_CASED_SLOT, 1, 0.5, 0.5, lines(2));
+    r.store.upload(2, BATCH_LINES, FIRST_CASED_SLOT, 1, 0.5, 0.5, lines(3));
+    r.store.upload(3, BATCH_LINES, FIRST_CASED_SLOT, 2, 0.5, 0.5, lines(4));
+    r.store.setOrder(memoryView(Int32Array.of(1, 2, 3)));
+
+    r.draw();
+
+    const d = r.gl.draws;
+    assert.deepEqual(d.map((x) => [x.instances, x.uniforms.get('u_rim')[1]]),
+        [[2, 0], [3, 0], [2, 1], [3, 1], [4, 0], [4, 1]]);
+    assert.equal(r.depthHi(d[3]), r.depthHi(d[0]), 'the group\'s own slice');
+    assert.equal(r.depthHi(d[5]), r.depthHi(d[4]));
+});

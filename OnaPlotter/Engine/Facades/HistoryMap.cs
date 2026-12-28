@@ -74,7 +74,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         public BatchHandle Batch;
         public WorldPoint World;
         public string ColorCss = "";
-        public int Sprite;
+        public AtlasSprite? Sprite;
         public int Order;
     }
 
@@ -495,7 +495,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         if (_trackDirty || atlasMoved)
         {
             _trackDirty = false;
-            _track.Write(host.Scene, host.Atlas);
+            _track.Write(host.Scene);
             _culledFor = -1;
         }
         if (host.Camera.Version != _culledFor)
@@ -525,12 +525,12 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     private static void Paint(GlEngineHost host, Marker m)
     {
         var color = host.Theme.Color(m.ColorCss);
-        m.Sprite = host.Atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * m.RadiusPx, m.StrokePx, color, color));
+        (m.Sprite ??= new AtlasSprite(host.Atlas)).Ask(new SpriteSpec(SpriteShape.Circle, 2 * m.RadiusPx, m.StrokePx, color, color));
     }
 
     private void WriteMarker(GlEngineHost host, Marker m)
     {
-        var rect = host.Atlas.SpriteRect(m.Sprite);
+        var rect = m.Sprite?.Rect ?? default;
         if (!m.Visible || rect.IsEmpty)
         {
             host.Scene.Remove(m.Batch);

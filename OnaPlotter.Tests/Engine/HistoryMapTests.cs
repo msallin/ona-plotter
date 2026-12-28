@@ -536,6 +536,24 @@ public class HistoryMapTests
         await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(first)[LineRecord.Color])).IsEqualTo(new Rgba(100, 20, 60, 230));
     }
 
+    // The new colour's sprite is built a frame after it is asked for.
+    [Test]
+    public async Task A_Theme_Change_Never_Takes_A_Dot_Or_Marker_Off_The_Map()
+    {
+        var rig = new Rig();
+        rig.Map.RenderSegments(Payload(dot: true), fitBounds: false);
+        rig.Map.SetBoatMarker(Lat, Lon, "boat");
+        rig.Bridge.Settle();
+        int quads = rig.Bridge.DrawOrder.Count(h => rig.Bridge.Batches[h].Kind == BatchKind.TexturedQuads);
+
+        foreach (var css in new[] { HistorySegmentRender.StationaryColor, "boat" })
+            rig.Bridge.Colors[css] = new Rgba(100, 20, 60, 255).Packed;
+        rig.Map.RefreshPalette();
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.DrawOrder.Count(h => rig.Bridge.Batches[h].Kind == BatchKind.TexturedQuads)).IsEqualTo(quads);
+    }
+
     [Test]
     public async Task A_Stationary_Dot_Is_A_Circle_Marker_Sprite_At_The_Middle_Fix()
     {

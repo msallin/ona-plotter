@@ -44,9 +44,11 @@ internal sealed class HistoryTrackLayer : IHitSource
         public required float DashPx;
         public required string ColorCss;
         public Rgba Color;
-        public int Sprite = -1;
-        /// <summary>The dot's edge; -1 where the theme has no casing.</summary>
-        public int EdgeSprite = -1;
+        /// <summary>A dot's sprite and its edge's, which keep their look
+        /// until the atlas has a theme's new one.</summary>
+        public AtlasSprite? Sprite, Edge;
+        /// <summary>Whether the theme cases lines, so the dot has its edge.</summary>
+        public bool HasEdge;
         public required BatchHandle Batch;
         public required int Order;
 
@@ -130,29 +132,33 @@ internal sealed class HistoryTrackLayer : IHitSource
             return;
         }
         s.Color = color;
-        s.Sprite = atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * DotRadiusPx, DotStrokePx,
+        (s.Sprite ??= new AtlasSprite(atlas)).Ask(new SpriteSpec(SpriteShape.Circle, 2 * DotRadiusPx, DotStrokePx,
             color.WithOpacity(DotFillOpacity), color));
-        s.EdgeSprite = casing.A == 0 ? -1 : atlas.Sprite(new SpriteSpec(SpriteShape.Circle,
-            2 * (DotRadiusPx + DotStrokePx), DotStrokePx, Rgba.Transparent, casing));
+        s.HasEdge = casing.A > 0;
+        if (s.HasEdge)
+        {
+            (s.Edge ??= new AtlasSprite(atlas)).Ask(new SpriteSpec(SpriteShape.Circle,
+                2 * (DotRadiusPx + DotStrokePx), DotStrokePx, Rgba.Transparent, casing));
+        }
     }
 
     /// <summary>Writes every segment's batch (after a render, a re-base or
     /// an atlas rebuild).</summary>
-    public void Write(SceneBuffers scene, SpriteAtlas atlas)
+    public void Write(SceneBuffers scene)
     {
         foreach (var s in _segments)
         {
             var origin = s.World[0];
             if (s.IsDot)
             {
-                var rect = atlas.SpriteRect(s.Sprite);
+                var rect = s.Sprite!.Rect;
                 if (rect.IsEmpty)
                 {
                     scene.Remove(s.Batch);
                     continue;
                 }
                 int quads = 0;
-                if (s.EdgeSprite >= 0 && atlas.SpriteRect(s.EdgeSprite) is { IsEmpty: false } edge)
+                if (s.HasEdge && s.Edge!.Rect is { IsEmpty: false } edge)
                     QuadRecord.WriteSprite(_scratch.AsSpan(QuadRecord.Floats * quads++), 0, 0, edge, 0, 0, 0, northUp: false, Rgba.White);
                 QuadRecord.WriteSprite(_scratch.AsSpan(QuadRecord.Floats * quads++), 0, 0, rect, 0, 0, 0, northUp: false, Rgba.White);
                 scene.Set(s.Batch, origin, _scratch.AsSpan(0, quads * QuadRecord.Floats), s.Order);
