@@ -84,11 +84,11 @@ public enum LabelLook : byte
     /// <summary>The outer (active) radar ring's label: 11 px bold in
     /// <c>--map-radar-ring-label-active</c>, no box.</summary>
     RadarRingActive = 6,
-    /// <summary>The active route's next-waypoint label: 11 px semibold white
+    /// <summary>The active route's next-waypoint label: 11 px semibold
     /// on the bearing colour, the same in every type size.</summary>
     RouteWaypoint = 7,
     /// <summary>The number in an edit handle:
-    /// 11 px bold white, no box.</summary>
+    /// 11 px bold on the handle's colour, no box.</summary>
     EditNumber = 8,
     /// <summary>A measured leg's label and a drag's distance: 11.5 px in the
     /// app's ink on a bordered panel.</summary>

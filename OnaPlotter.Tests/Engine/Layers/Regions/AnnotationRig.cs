@@ -21,6 +21,7 @@ internal sealed class AnnotationRig : ChartRig
 {
     public const double Lat = 54.3233, Lon = 10.1394;
     public static readonly Rgba RegionColor = new(212, 168, 80, 255);
+    public static readonly Rgba DangerInk = new(176, 0, 32, 255);
     public static readonly Rgba NoteFill = new(200, 137, 46, 255);
     public static readonly Rgba NoteStroke = new(122, 84, 24, 255);
     public static readonly Rgba PreviewColor = new(167, 139, 250, 255);
@@ -28,6 +29,8 @@ internal sealed class AnnotationRig : ChartRig
     public AnnotationRig(double lat = Lat, double lon = Lon, double zoom = 14, bool reducedMotion = false)
     {
         Bridge.Colors[RegionLayer.ColorToken] = RegionColor.Packed;
+        Bridge.Colors[RegionLayer.TintToken] = RegionColor.Packed;
+        Bridge.Colors[RegionLayer.HazardEdgeToken] = DangerInk.Packed;
         Bridge.Colors[NoteLayer.FillToken] = NoteFill.Packed;
         Bridge.Colors[NoteLayer.StrokeToken] = NoteStroke.Packed;
         Bridge.Colors[CirclePreviewLayer.ColorToken] = PreviewColor.Packed;

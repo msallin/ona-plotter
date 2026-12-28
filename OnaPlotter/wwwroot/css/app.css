@@ -611,6 +611,7 @@
     --ann-note-stroke: #7a5418;
     --ann-region: #d4a850;
     --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
     /* The alarm inks on the chart. MOB and the dragging anchor alias the
        danger one, restated here: an alias resolves where it is defined. */
     --sev-warn: #f59e0b;
@@ -622,26 +623,26 @@
     --map-buddy: #e9c46a;
     --map-danger: #c4453e;
     --map-mob: var(--sev-danger);
-    --map-anchor-ok: #22c55e;
+    --map-anchor-ok: #4ade80;
     --map-anchor-drag: var(--sev-danger);
     --map-radar: #b08d5a;
-    --map-radar-ring: #94a3b8;
-    --map-radar-ring-label: #94a3b8;
+    --map-radar-ring: #e2e8f0;
+    --map-radar-ring-label: #cbd5e1;
     --map-radar-ring-label-active: #e2e8f0;
-    --map-current: #a78bfa;
+    --map-current: #ddd6fe;
     --map-current-rgb: 167, 139, 250;
     --map-current-ink: #6d28d9;
     --map-current-halo: rgba(255, 255, 255, 0.85);
     --map-wind: #1e3a8a;
     --map-wind-halo: rgba(255, 255, 255, 0.85);
-    --map-bearing: #06b6d4;
-    --map-bearing-rgb: 6, 182, 212;
+    --map-bearing: #22d3ee;
+    --map-bearing-rgb: 34, 211, 238;
     --map-measure: #e2e8f0;
     --map-edit: #a78bfa;
     /* Own-boat distance rings, AIS trail and passed route points. */
-    --map-distance-ring: #888888;
-    --map-ais-trail: #94a3b8;
-    --map-passed: #64748b;
+    --map-distance-ring: #e2e8f0;
+    --map-ais-trail: #e2e8f0;
+    --map-passed: #a9b6c9;
     /* Search pin and History boat; the ink and edge of label boxes. */
     --map-accent: #60a5fa;
     --map-label-ink: #e2e8f0;
@@ -651,16 +652,16 @@
     --map-name-water-ink: #9cc3db;
     --map-name-halo: rgba(20, 24, 28, 0.8);
     /* Track colour by speed: stopped, 4 kn, 8 kn and more. */
-    --map-speed-slow: #3b82f6;
-    --map-speed-mid: #22c55e;
-    --map-speed-fast: #eab308;
+    --map-speed-slow: #93c5fd;
+    --map-speed-mid: #4ade80;
+    --map-speed-fast: #fde047;
     /* History: dwells, the playback marker and trips 2 to 8. */
-    --map-stationary: #94a3b8;
+    --map-stationary: #cbd5e1;
     --map-playback: #fbbf24;
     --map-trip-2: #a78bfa;
     --map-trip-3: #fbbf24;
     --map-trip-4: #34d399;
-    --map-trip-5: #60a5fa;
+    --map-trip-5: #bfdbfe;
     --map-trip-6: #f87171;
     --map-trip-7: #22d3ee;
     --map-trip-8: #fb923c;
@@ -670,123 +671,147 @@
     --map-ais-fish: #d4a850;
     --map-ais-commercial: #7d9b76;
     /* Where no chart covers. */
-    --map-empty: #dddddd;
+    --map-empty: #3d3035;
+    --map-on-bearing: #0f172a;
+    --map-on-edit: #0f172a;
 }
 
 :root.theme-effective-light:not(.night-mode-global),
 [data-chart-theme="light"] {
-    --ann-route: #e09f3e;
-    --ann-route-rgb: 224, 159, 62;
-    --ann-waypoint: #c76f51;
-    --ann-note: #c8892e;
+    --ann-route: #8a3a12;
+    --ann-route-rgb: 138, 58, 18;
+    --ann-waypoint: #9a3412;
+    --ann-note: #8a5a10;
     --ann-note-stroke: #7a5418;
-    --ann-region: #d4a850;
+    --ann-region: #6b5a00;
     --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
     --sev-warn: #b45309;
     --sev-danger: #b91c1c;
-    --map-own: #ec4899;
-    --map-cog-vector: #f9a8d4;
-    --map-buddy: #e9c46a;
-    --map-danger: #c4453e;
+    --map-own: #9d0a78;
+    --map-cog-vector: #9d0a78;
+    --map-buddy: #6b5a00;
+    --map-danger: #b00020;
     --map-mob: var(--sev-danger);
-    --map-anchor-ok: #16a34a;
+    --map-anchor-ok: #0a652a;
     --map-anchor-drag: var(--sev-danger);
-    --map-radar: #b08d5a;
-    --map-radar-ring: #94a3b8;
-    --map-radar-ring-label: #94a3b8;
-    --map-radar-ring-label-active: #e2e8f0;
-    --map-current: #a78bfa;
+    --map-radar: #6b4a12;
+    --map-radar-ring: #0f172a;
+    --map-radar-ring-label: #334155;
+    --map-radar-ring-label-active: #0f172a;
+    --map-current: #551a9e;
     --map-current-ink: #6d28d9;
     --map-current-halo: rgba(255, 255, 255, 0.85);
     --map-wind: #1e3a8a;
     --map-wind-halo: rgba(255, 255, 255, 0.85);
-    --map-bearing: #06b6d4;
-    --map-bearing-rgb: 6, 182, 212;
-    --map-measure: #e2e8f0;
-    --map-edit: #a78bfa;
-    --map-distance-ring: #888888;
-    --map-ais-trail: #94a3b8;
-    --map-passed: #64748b;
+    --map-bearing: #005a78;
+    --map-bearing-rgb: 0, 90, 120;
+    --map-measure: #0f172a;
+    --map-edit: #5b21b6;
+    --map-distance-ring: #1e293b;
+    --map-ais-trail: #1e293b;
+    --map-passed: #475569;
     --map-accent: #075985;
     --map-label-ink: #0f172a;
     --map-label-edge: #94a3b8;
     --map-name-ink: #2b2b2b;
     --map-name-water-ink: #24516e;
     --map-name-halo: rgba(255, 250, 235, 0.85);
-    --map-speed-slow: #3b82f6;
-    --map-speed-mid: #22c55e;
-    --map-speed-fast: #eab308;
+    --map-speed-slow: #1d4ed8;
+    --map-speed-mid: #0b6b2e;
+    --map-speed-fast: #8a4b00;
     --map-stationary: #1e293b;
-    --map-playback: #fbbf24;
-    --map-trip-2: #a78bfa;
-    --map-trip-3: #fbbf24;
-    --map-trip-4: #34d399;
-    --map-trip-5: #60a5fa;
-    --map-trip-6: #f87171;
-    --map-trip-7: #22d3ee;
-    --map-trip-8: #fb923c;
+    --map-playback: #8a4b00;
+    --map-trip-2: #6d28d9;
+    --map-trip-3: #7a5200;
+    --map-trip-4: #046c4e;
+    --map-trip-5: #1d4ed8;
+    --map-trip-6: #b00020;
+    --map-trip-7: #0e6780;
+    --map-trip-8: #a83a0a;
     --map-ais-sail: #e28862;
     --map-ais-fish: #d4a850;
     --map-ais-commercial: #7d9b76;
-    --map-empty: #f8fafc;
+    --map-empty: #c9bec0;
+    --map-on-bearing: #ffffff;
+    --map-on-edit: #ffffff;
 }
 
 :root.theme-high-contrast:not(.night-mode-global),
 [data-chart-theme="high-contrast"] {
-    --ann-route: #e09f3e;
-    --ann-route-rgb: 224, 159, 62;
-    --ann-waypoint: #c76f51;
-    --ann-note: #c8892e;
+    --ann-route: #5c1f00;
+    --ann-route-rgb: 92, 31, 0;
+    --ann-waypoint: #6b1d05;
+    --ann-note: #5a3805;
     --ann-note-stroke: #7a5418;
-    --ann-region: #d4a850;
+    --ann-region: #3f3500;
     --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
     --sev-warn: #b45309;
     --sev-danger: #b91c1c;
-    --map-own: #ec4899;
-    --map-cog-vector: #f9a8d4;
-    --map-buddy: #e9c46a;
-    --map-danger: #c4453e;
+    --map-own: #7a005c;
+    --map-cog-vector: #7a005c;
+    --map-buddy: #3f3500;
+    --map-danger: #7f0012;
     --map-mob: var(--sev-danger);
-    --map-anchor-ok: #15803d;
+    --map-anchor-ok: #003f16;
     --map-anchor-drag: var(--sev-danger);
-    --map-radar: #b08d5a;
-    --map-radar-ring: #94a3b8;
-    --map-radar-ring-label: #94a3b8;
-    --map-radar-ring-label-active: #e2e8f0;
-    --map-current: #a78bfa;
-    --map-current-ink: #6d28d9;
-    --map-current-halo: rgba(255, 255, 255, 0.85);
-    --map-wind: #1e3a8a;
-    --map-wind-halo: rgba(255, 255, 255, 0.85);
-    --map-bearing: #06b6d4;
-    --map-bearing-rgb: 6, 182, 212;
-    --map-measure: #e2e8f0;
-    --map-edit: #a78bfa;
-    --map-distance-ring: #888888;
-    --map-ais-trail: #94a3b8;
-    --map-passed: #64748b;
+    --map-radar: #3f2a05;
+    --map-radar-ring: #000000;
+    --map-radar-ring-label: #000000;
+    --map-radar-ring-label-active: #000000;
+    --map-current: #3b0f8c;
+    --map-current-ink: #4c1d95;
+    --map-current-halo: #ffffff;
+    --map-wind: #0b1f5c;
+    --map-wind-halo: #ffffff;
+    --map-bearing: #003a55;
+    --map-bearing-rgb: 0, 58, 85;
+    --map-measure: #000000;
+    --map-edit: #3b0f8c;
+    --map-distance-ring: #000000;
+    --map-ais-trail: #000000;
+    --map-passed: #1e293b;
     --map-accent: #0b3d91;
     --map-label-ink: #000000;
     --map-label-edge: #111827;
     --map-name-ink: #2b2b2b;
     --map-name-water-ink: #24516e;
     --map-name-halo: rgba(255, 250, 235, 0.85);
-    --map-speed-slow: #3b82f6;
-    --map-speed-mid: #22c55e;
-    --map-speed-fast: #eab308;
-    --map-stationary: #1e293b;
-    --map-playback: #fbbf24;
-    --map-trip-2: #a78bfa;
-    --map-trip-3: #fbbf24;
-    --map-trip-4: #34d399;
-    --map-trip-5: #60a5fa;
-    --map-trip-6: #f87171;
-    --map-trip-7: #22d3ee;
-    --map-trip-8: #fb923c;
+    --map-speed-slow: #0b2a8c;
+    --map-speed-mid: #003f16;
+    --map-speed-fast: #5a2e00;
+    --map-stationary: #000000;
+    --map-playback: #5a2e00;
+    --map-trip-2: #4c1d95;
+    --map-trip-3: #4a3200;
+    --map-trip-4: #064e3b;
+    --map-trip-5: #1e3a8a;
+    --map-trip-6: #7f0012;
+    --map-trip-7: #164e63;
+    --map-trip-8: #7c2d12;
     --map-ais-sail: #e28862;
     --map-ais-fish: #d4a850;
     --map-ais-commercial: #7d9b76;
-    --map-empty: #ffffff;
+    --map-empty: #c9baba;
+    --map-on-bearing: #ffffff;
+    --map-on-edit: #ffffff;
+}
+
+/* Darker alarm inks on a light chart, on the canvas only: the app's chrome
+   keeps its severity colours. */
+[data-chart-theme="light"] {
+    --sev-warn: #8a4b00;
+    --sev-danger: #b00020;
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
+}
+
+[data-chart-theme="high-contrast"] {
+    --sev-warn: #5a2e00;
+    --sev-danger: #7f0012;
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
 }
 
 html, body {
@@ -4881,6 +4906,7 @@ html, body {
     --ann-note-stroke: #7a5418;
     --ann-region: #d4a850;
     --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
     --map-danger: #c4453e;
     --map-radar: #b08d5a;
     --map-measure: #e2e8f0;
@@ -4923,6 +4949,8 @@ html, body {
     --sk-top-row-bg: #1a0505;
     --sk-top-row-border: #3a1515;
     --sk-top-row-text: #ffcccc;
+    --map-on-bearing: #ffffff;
+    --map-on-edit: #ffffff;
 }
 
 .night-mode-global .card {

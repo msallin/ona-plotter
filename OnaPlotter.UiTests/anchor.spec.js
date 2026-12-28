@@ -23,10 +23,11 @@ const BOAT = { latitude: 43.2, longitude: -7.6 };
 const PIN = { latitude: 43.2012, longitude: -7.6 };
 const ZOOM = 17;
 const PANEL = '.anchor-edit-bar[role=dialog]';
-const AMBER = '#f59e0b';
-const OK = '#22c55e';
-// --map-anchor-drag, the dark theme's --sev-danger.
-const DRAG = '#ef4444';
+// The light chart's --sev-warn, --map-anchor-ok and --map-anchor-drag: the
+// browser's colour scheme is light.
+const AMBER = '#8a4b00';
+const OK = '#0a652a';
+const DRAG = '#b00020';
 
 /** Pixels round each point, read with the page's chrome hidden. */
 const look = (page, canvas, points, box) =>

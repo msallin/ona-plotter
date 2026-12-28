@@ -21,4 +21,33 @@ internal static class ColorMath
         double s = channel / 255.0;
         return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
     }
+
+    /// <summary>How different two colours look: their distance in OKLab,
+    /// times 100.</summary>
+    public static double Difference(Rgba a, Rgba b)
+    {
+        var (l1, a1, b1) = OkLab(a);
+        var (l2, a2, b2) = OkLab(b);
+        return 100 * Math.Sqrt((l1 - l2) * (l1 - l2) + (a1 - a2) * (a1 - a2) + (b1 - b2) * (b1 - b2));
+    }
+
+    /// <summary><paramref name="top"/> drawn over <paramref name="ground"/>
+    /// at its own alpha times <paramref name="opacity"/>.</summary>
+    public static Rgba Over(Rgba top, double opacity, Rgba ground)
+    {
+        double a = top.A / 255.0 * opacity;
+        byte Mix(byte t, byte g) => (byte)Math.Round(t * a + g * (1 - a));
+        return new Rgba(Mix(top.R, ground.R), Mix(top.G, ground.G), Mix(top.B, ground.B), 255);
+    }
+
+    private static (double L, double A, double B) OkLab(Rgba c)
+    {
+        double r = Linear(c.R), g = Linear(c.G), b = Linear(c.B);
+        double l = Math.Cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+        double m = Math.Cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+        double s = Math.Cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+    }
 }

@@ -27,7 +27,7 @@ export const ROUTE_POPUP = popup(POPUP.route);
 // --map-bearing, the colour of the active route's legs ahead, by day and in
 // night mode, and how far off it a leg may be on a channel: it is drawn at
 // 0.8 over the empty chart, and a dimmed one (0.3) is further off.
-const LEG_COLOR = '#06b6d4';
+const LEG_COLOR = '#005a78';
 export const LEG_COLOR_NIGHT = '#ff9a6b';
 const LEG_TOLERANCE = 60;
 // The pixels a leg must show round its middle, at full strength or dimmed.

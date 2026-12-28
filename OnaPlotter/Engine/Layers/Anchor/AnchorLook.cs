@@ -21,7 +21,7 @@ internal enum PinLook
 /// <c>--map-anchor-ok</c> with the boat inside it and
 /// <c>--map-anchor-drag</c> outside it (the alarm look).</item>
 /// <item><b>Incomplete</b> (dropped, no alarm radius): the pin, the line and
-/// the trail amber (<see cref="Amber"/>), the circle hidden, so nothing reads
+/// the trail amber (<see cref="AmberToken"/>), the circle hidden, so nothing reads
 /// as a watch; while the Set-radius panel previews a radius, the circle in
 /// amber 1.5 px dashed 2 8, filled at 0.04.</item>
 /// <item><b>Raising</b> (waiting for the server): the pin's edge at 0.35 and
@@ -35,8 +35,8 @@ internal static class AnchorLook
     public const string OkToken = "var(--map-anchor-ok, #22c55e)";
     public const string DragToken = "var(--map-anchor-drag, #ef4444)";
 
-    /// <summary>The incomplete amber, not a palette colour.</summary>
-    public static readonly Rgba Amber = new(0xf5, 0x9e, 0x0b, 255);
+    /// <summary>The incomplete amber, the theme's warning ink.</summary>
+    public const string AmberToken = "var(--sev-warn, #f59e0b)";
 
     /// <summary>The pin's diameter.</summary>
     public const float PinDiameterPx = 10;
@@ -90,16 +90,16 @@ internal static class AnchorLook
     public const float IncompleteLabelGapPx = 6;
 
     /// <summary>The colour of the rode line and the trail.</summary>
-    public static Rgba OverlayColor(bool incomplete, Rgba ok) => incomplete ? Amber : ok;
+    public static Rgba OverlayColor(bool incomplete, Rgba ok, Rgba amber) => incomplete ? amber : ok;
 
     /// <summary>The circle for the state; <paramref name="inside"/> null
     /// (no fix measured yet) draws it as inside.</summary>
-    public static RingStyle Ring(bool incomplete, bool previewing, bool raising, bool? inside, Rgba ok, Rgba drag)
+    public static RingStyle Ring(bool incomplete, bool previewing, bool raising, bool? inside, Rgba ok, Rgba drag, Rgba amber)
     {
         if (incomplete)
         {
             return previewing
-                ? new RingStyle(true, Amber, PreviewRingWidthPx, PreviewRingDashPx, PreviewRingGapPx, 1, PreviewRingFillOpacity)
+                ? new RingStyle(true, amber, PreviewRingWidthPx, PreviewRingDashPx, PreviewRingGapPx, 1, PreviewRingFillOpacity)
                 : default;
         }
         var color = inside == false ? drag : ok;
@@ -117,9 +117,9 @@ internal static class AnchorLook
     };
 
     /// <summary>The pin's sprite for its look and the raising dim: the
-    /// incomplete pin amber, the others in <paramref name="ok"/>.</summary>
-    public static SpriteSpec Pin(PinLook look, bool raising, Rgba ok) =>
-        Pin(look == PinLook.Incomplete ? Amber : ok, StrokePx(look), raising);
+    /// incomplete pin in <paramref name="amber"/>, the others in <paramref name="ok"/>.</summary>
+    public static SpriteSpec Pin(PinLook look, bool raising, Rgba ok, Rgba amber) =>
+        Pin(look == PinLook.Incomplete ? amber : ok, StrokePx(look), raising);
 
     /// <summary>The pin's sprite for its colour, edge and the raising dim.</summary>
     public static SpriteSpec Pin(Rgba color, float strokePx, bool raising) => raising
@@ -132,8 +132,8 @@ internal static class AnchorLook
     public static SpriteSpec HandleShadow => new(SpriteShape.Circle, HandleDiameterPx + HandleShadowPx, HandleShadowPx,
         Rgba.Transparent, new Rgba(0, 0, 0, 89));
 
-    public static SpriteSpec HandleDisc => new(SpriteShape.Circle, HandleDiameterPx - HandleBorderPx, HandleBorderPx,
-        Amber.WithOpacity(0.25), Amber);
+    public static SpriteSpec HandleDisc(Rgba amber) => new(SpriteShape.Circle, HandleDiameterPx - HandleBorderPx,
+        HandleBorderPx, amber.WithOpacity(0.25), amber);
 
-    public static SpriteSpec HandleDot => new(SpriteShape.Circle, HandleDotPx, 0, Amber, Amber);
+    public static SpriteSpec HandleDot(Rgba amber) => new(SpriteShape.Circle, HandleDotPx, 0, amber, amber);
 }

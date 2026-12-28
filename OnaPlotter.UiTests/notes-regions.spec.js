@@ -19,9 +19,13 @@ import {
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
 const ZOOM = 15;
+// The light chart's inks (the browser's colour scheme is light): a region's
+// tint and edge, a hazard's fill and edge.
 const GOLD = '#d4a850';
+const GOLD_EDGE = '#6b5a00';
 const RED = '#dc2626';
-const VIOLET = '#a78bfa';
+const RED_EDGE = '#b00020';
+const VIOLET = '#5b21b6';
 
 const at = (latitude, longitude) => ({ latitude, longitude });
 /** A region resource from [lat, lon] corners (GeoJSON is [lon, lat], closed). */
@@ -89,7 +93,7 @@ test.describe('Notes and regions on the chart', () => {
         const least = [21, 21, 150, 80];
         await expect.poll(async () => {
             const drawn = await withoutChrome(page, async () => drawnAround(page, canvas, null, [
-                { ...at(43.1990, -7.6052), color: GOLD }, { ...at(43.1990, -7.5945), color: RED },
+                { ...at(43.1990, -7.6052), color: GOLD_EDGE }, { ...at(43.1990, -7.5945), color: RED_EDGE },
                 { ...CABLES_MIDDLE, color: RED }, { ...NOTE_PIN, color: await token(page, '--ann-note'), tolerance: 12 },
             ], ZOOM, 10, 16));
             return drawn.map((d, i) => d.colored >= least[i]);
