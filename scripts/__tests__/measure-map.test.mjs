@@ -4,7 +4,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { movedPx, summarize } from '../measure-map.mjs';
+import { legs, movedPx, panSeconds, summarize } from '../measure-map.mjs';
 
 describe('movedPx', () => {
     // At zoom 0 the world is 256 px wide.
@@ -19,6 +19,34 @@ describe('movedPx', () => {
 
     it('stretches north by the latitude', () => {
         assert.ok(Math.abs(movedPx([60, 0, 0], [61, 0]) - 2 * 256 / 360) < 1e-9);
+    });
+});
+
+describe('panSeconds', () => {
+    it('takes a positive number', () => {
+        assert.equal(panSeconds('2.5'), 2.5);
+    });
+
+    for (const value of ['0', '-1', 'Infinity', 'ten', '']) {
+        it(`refuses "${value}", which no pan would end after`, () => {
+            assert.throws(() => panSeconds(value), /--seconds/);
+        });
+    }
+});
+
+describe('the pan', () => {
+    const [pan] = legs(20);
+    const camera = (lon, zoom) => [0, lon, zoom, 0];
+    // At zoom 1 the world is 512 px wide, at zoom 13 far wider than the pan.
+    it('is enough with a quarter of the world where the world is narrow', () => {
+        assert.ok(pan.moved([camera(91, 1)], camera(0, 1)));
+        assert.ok(!pan.moved([camera(89, 1)], camera(0, 1)));
+    });
+
+    it('asks for half its way where there is room for it', () => {
+        const perPx = 360 / (256 * 2 ** 13);
+        assert.ok(pan.moved([camera(501 * perPx, 13)], camera(0, 13)));
+        assert.ok(!pan.moved([camera(499 * perPx, 13)], camera(0, 13)));
     });
 });
 
