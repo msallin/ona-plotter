@@ -281,6 +281,11 @@ public interface IChartLayers : IShowsUnits
     /// that a page may read it at each render.</summary>
     IReadOnlyList<DepthShade> DepthShades { get; }
 
+    /// <summary><see cref="DepthShades"/> came or went: an electronic chart was
+    /// added, or the last one is off the chart, which for a removal is a later
+    /// frame than the call. Not raised for a change of their colours.</summary>
+    event Action? DepthShadesChanged;
+
     /// <summary>Adds a chart of tiles.</summary>
     void AddChartLayer(ChartSource source);
 

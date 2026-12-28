@@ -68,6 +68,7 @@ public class ChartLayerControllerFuzzTests
     private sealed class ModelCharts(Random rng) : IChartLayers
     {
         public IReadOnlyList<DepthShade> DepthShades => [];
+        public event Action? DepthShadesChanged { add { } remove { } }
 
         public readonly Dictionary<string, string> Layers = new(StringComparer.Ordinal);
         public double FailRate { get; set; }

@@ -85,6 +85,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetChartLayerOrder(string[] orderedIds) { }
     public void SetChartFilter(ChartFilter filter) { }
     public IReadOnlyList<DepthShade> DepthShades => [];
+    public event Action? DepthShadesChanged { add { } remove { } }
     public void SetWeatherOverlay(string tileUrl, double opacity) { }
     public void SetWeatherOverlayOpacity(double opacity) { }
     public void ClearWeatherOverlay() { }
