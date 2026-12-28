@@ -93,7 +93,7 @@ public sealed record LabelLookStyle(
 /// 11 px weight 600, in the colours of its arrow
 /// (<c>--map-current-ink</c>, <c>--map-current-halo</c>) in every theme.</item>
 /// </list>
-/// Each comes in the dark and light theme and in big type
+/// Each comes in the dark and light theme (night takes the dark one) and in big type
 /// (<see cref="For"/>). Spaces collapse as in HTML (<c>glAtlas.js</c>).
 /// No look has a drop shadow: it would fall outside the box the placer
 /// reserves, and the boxes are opaque or nearly so.
@@ -220,9 +220,14 @@ public sealed class LabelLooks
     /// <summary><see cref="Light"/> under <c>.map-container.big-type</c>.</summary>
     public static LabelLooks LightBigType { get; } = LightOf(big: true);
 
-    /// <summary>The looks for a theme and type size.</summary>
-    public static LabelLooks For(bool light, bool bigType) =>
-        light ? (bigType ? LightBigType : Light) : (bigType ? DarkBigType : Dark);
+    /// <summary>The looks for a theme and type size. Night takes the dark ones,
+    /// whose colour tokens it redefines.</summary>
+    public static LabelLooks For(ChartThemeKind kind, bool bigType) => kind switch
+    {
+        ChartThemeKind.Light => bigType ? LightBigType : Light,
+        ChartThemeKind.Dark or ChartThemeKind.Night => bigType ? DarkBigType : Dark,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
+    };
 
     public LabelLooks(string fontFamily, LabelLookStyle name, LabelLookStyle cpaDanger, LabelLookStyle cpaWarn,
         LabelLookStyle vector, LabelLookStyle rangeRing, LabelLookStyle radarRing, LabelLookStyle radarRingActive,

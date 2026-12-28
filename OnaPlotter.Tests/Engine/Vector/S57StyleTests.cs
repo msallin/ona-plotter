@@ -2,6 +2,7 @@ using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
 using static OnaPlotter.Tests.Engine.Vector.TestRings;
+using static OnaPlotter.Tests.ColorMath;
 
 namespace OnaPlotter.Tests.Engine.Vector;
 
@@ -202,7 +203,7 @@ public class S57StyleTests
         double contrast = Contrast(S57Color.Coast);
         foreach (var other in new[] { S57Color.Contour, S57Color.DredgedEdge, S57Color.UnsurveyedEdge, S57Color.Enlarged })
             await Assert.That(Contrast(other)).IsLessThan(contrast).Because($"{other}");
-        static double Contrast(S57Color line) => S57StyleTests.Contrast(Colors[(byte)line], Colors[(byte)S57Color.Deep]);
+        static double Contrast(S57Color line) => ColorMath.Contrast(Colors[(byte)line], Colors[(byte)S57Color.Deep]);
     }
 
     [Test]
@@ -275,19 +276,6 @@ public class S57StyleTests
         await Assert.That((chart.MayFade, chart.Missing, chart.DisplayTilePx)).IsEqualTo((false, MissingTile.Coarser, 256));
         await Assert.That(chart.Light.Packed.Length).IsEqualTo(Enum.GetValues<S57Color>().Length);
         await Assert.That(VectorStyles.Find("s57")).IsSameReferenceAs(chart);
-    }
-
-    // How bright a colour is, 0 to 1, as WCAG has it.
-    private static double Luminance(Rgba c)
-    {
-        static double Linear(byte v) => v / 255.0 is var s && s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
-    }
-
-    private static double Contrast(Rgba a, Rgba b)
-    {
-        double la = Luminance(a), lb = Luminance(b);
-        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
     }
 
     [Test]

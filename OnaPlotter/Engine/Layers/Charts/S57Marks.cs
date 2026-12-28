@@ -220,14 +220,14 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         {
             var shape = (S57Shape)(i / 2);
             if (!HasRing(shape)) continue;
-            (_rings[i] ??= new AtlasSprite(_host.Atlas)).Ask(S57MarkLooks.Ring(shape, wide: i % 2 == 1, _host.Theme.IsLight, _host.Theme.IsNight));
+            (_rings[i] ??= new AtlasSprite(_host.Atlas)).Ask(S57MarkLooks.Ring(shape, wide: i % 2 == 1, _host.Theme.Kind));
         }
     }
 
     private static bool HasRing(S57Shape shape) => S57Symbols.ShowsDepth(S57Symbol.Of(shape).WithDepth());
 
     private void Ask(AtlasSprite sprite, S57Symbol symbol) =>
-        sprite.Ask(S57MarkLooks.Of(symbol, _host.Theme.IsLight, _host.Theme.IsNight));
+        sprite.Ask(S57MarkLooks.Of(symbol, _host.Theme.Kind));
 
     private AtlasSprite LookOf(S57Symbol symbol)
     {
@@ -249,7 +249,8 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         var origin = _origin.Value;
         var marks = _list.Marks;
         Buffers.EnsureCapacityDiscarding(ref _records, marks.Length * (1 + DepthDigits.MaxQuads) * QuadRecord.Floats);
-        bool isLight = _host.Theme.IsLight, isNight = _host.Theme.IsNight, lowers = _depth.LowersTenths;
+        var kind = _host.Theme.Kind;
+        bool lowers = _depth.LowersTenths;
         bool digits = _digits.IsReady;
         Buffers.EnsureCapacityDiscarding(ref _boxes, marks.Length);
         bool boxed = false;
@@ -272,7 +273,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
                 if (digits && !ring.IsEmpty)
                 {
                     Sprite(n++, x, y, ring);
-                    n += _digits.Write(_records.AsSpan(n * QuadRecord.Floats), x, y, figure, lowers, S57MarkLooks.RingInk(ringShape, isLight, isNight));
+                    n += _digits.Write(_records.AsSpan(n * QuadRecord.Floats), x, y, figure, lowers, S57MarkLooks.RingInk(ringShape, kind));
                     box = S57MarkLooks.RingBox(shape, IsWide(figure));
                 }
                 else lacksSprite |= HasNoRoom();
@@ -300,7 +301,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
             _logger.LogWarning("[chart] the sprite atlas has no room for symbols of hazards or depths of the S-57 charts, which are not drawn");
         }
         _host.Scene.SetOrRemove(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), 0);
-        _soundings.Write(origin, _figures.Soundings, _digits, _depth, isLight, isNight);
+        _soundings.Write(origin, _figures.Soundings, _digits, _depth, kind);
         return boxed;
     }
 

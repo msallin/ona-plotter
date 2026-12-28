@@ -186,7 +186,7 @@ public class RenderPartsTests
             if (!S57Symbol.Of(shape).IsHazard) continue;
             foreach (bool wide in new[] { false, true })
             {
-                var sprite = S57MarkLooks.Ring(shape, wide, isLight: true, isNight: false).Shape;
+                var sprite = S57MarkLooks.Ring(shape, wide, ChartThemeKind.Light).Shape;
                 await Holds(S57MarkLooks.RingBox(shape, wide), $"{(int)sprite}{(wide ? "w" : "")}");
             }
         }

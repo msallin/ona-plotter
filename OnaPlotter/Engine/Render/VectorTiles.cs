@@ -190,7 +190,7 @@ public sealed class VectorTiles
     /// <summary>The colours a layer has on the page's theme.</summary>
     internal StylePalette PaletteOf(TileLayer layer, VectorChartStyle style)
     {
-        var full = _theme.IsNight ? style.Night : _theme.IsLight ? style.Light : style.Dark;
+        var full = style.PaletteOf(_theme.Kind);
         if (!style.MayFade || layer.Opacity == 1) return full;
         // Kept until one of the two changes: this is asked for every step of the
         // decoding.

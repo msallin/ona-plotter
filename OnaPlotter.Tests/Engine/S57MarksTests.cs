@@ -10,6 +10,7 @@ using OnaPlotter.Engine.Vector;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Tests.ColorMath;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -365,27 +366,28 @@ public class S57MarksTests
     // What the marks' ink is read on: the fills of hazards, which no filter
     // touches, and the shades, which at night go through one.
     [Test]
-    [Arguments(true, false)]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    public async Task In_Every_Theme_A_Figure_Reads_On_Every_Shade(bool light, bool night)
+    [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.Dark)]
+    [Arguments(ChartThemeKind.Night)]
+    public async Task In_Every_Theme_A_Figure_Reads_On_Every_Shade(ChartThemeKind kind)
     {
-        var palette = night ? S57Style.NightPalette : light ? S57Style.LightPalette : S57Style.DarkPalette;
+        var palette = S57Style.Chart.PaletteOf(kind);
+        bool night = kind == ChartThemeKind.Night;
         Rgba Shade(S57Color color) => OnScreen(palette[(byte)color], night);
-        var ink = S57MarkLooks.SoundingInk(light, night);
+        var ink = S57MarkLooks.SoundingInk(kind);
 
         // A sounding may stand on any of them.
         foreach (var color in new[] { S57Color.VeryShallow, S57Color.Shallow, S57Color.Medium, S57Color.Deep, S57Color.Drying,
             S57Color.Unsurveyed, S57Color.Hazard })
         {
             // Only the dark theme's area over a hazard is nearer to the ink.
-            double least = !light && !night && color == S57Color.Hazard ? 3 : 4.5;
+            double least = kind == ChartThemeKind.Dark && color == S57Color.Hazard ? 3 : 4.5;
             await Assert.That(Contrast(ink, Shade(color))).IsGreaterThanOrEqualTo(least).Because($"{color}");
         }
         foreach (var shape in new[] { S57Shape.WreckDeep, S57Shape.WreckDanger, S57Shape.RockCovers, S57Shape.ObstructionDanger, S57Shape.AreaDepth })
         {
-            var ground = S57MarkLooks.Ring(shape, wide: false, light, night).Fill;
-            await Assert.That(Contrast(S57MarkLooks.RingInk(shape, light, night), ground)).IsGreaterThanOrEqualTo(4.5).Because($"{shape}");
+            var ground = S57MarkLooks.Ring(shape, wide: false, kind).Fill;
+            await Assert.That(Contrast(S57MarkLooks.RingInk(shape, kind), ground)).IsGreaterThanOrEqualTo(4.5).Because($"{shape}");
         }
     }
 
@@ -526,9 +528,9 @@ public class S57MarksTests
     public async Task Each_Theme_Has_Its_Colours_And_Red_Green_And_Yellow_Differ()
     {
         var edges = new List<Rgba>();
-        foreach (var (light, night) in new[] { (true, false), (false, false), (false, true) })
+        foreach (var kind in Enum.GetValues<ChartThemeKind>())
         {
-            var specs = new[] { 3, 4, 6, 1 }.Select(c => S57MarkLooks.Of(S57Symbol.Of(S57Shape.BuoyCan, c1: c), light, night)).ToList();
+            var specs = new[] { 3, 4, 6, 1 }.Select(c => S57MarkLooks.Of(S57Symbol.Of(S57Shape.BuoyCan, c1: c), kind)).ToList();
             await Assert.That(specs.Select(s => s.Fill).Distinct().Count()).IsEqualTo(4);
             edges.Add(specs[0].Stroke);
         }
@@ -536,16 +538,16 @@ public class S57MarksTests
     }
 
     [Test]
-    [Arguments(true, false)]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    public async Task A_Dangerous_Hazard_Is_Filled_And_A_Deep_One_Is_Not(bool light, bool night)
+    [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.Dark)]
+    [Arguments(ChartThemeKind.Night)]
+    public async Task A_Dangerous_Hazard_Is_Filled_And_A_Deep_One_Is_Not(ChartThemeKind kind)
     {
         foreach (var shape in new[] { S57Shape.WreckDanger, S57Shape.RockDanger, S57Shape.ObstructionDanger, S57Shape.RockAwash,
             S57Shape.RockCovers, S57Shape.ObstructionCovers, S57Shape.WreckShowing, S57Shape.RockDry, S57Shape.ObstructionDry })
-            await Assert.That(S57MarkLooks.Of(S57Symbol.Of(shape), light, night).Fill.A).IsEqualTo((byte)255);
+            await Assert.That(S57MarkLooks.Of(S57Symbol.Of(shape), kind).Fill.A).IsEqualTo((byte)255);
         foreach (var shape in new[] { S57Shape.WreckDeep, S57Shape.RockDeep, S57Shape.ObstructionDeep })
-            await Assert.That(S57MarkLooks.Of(S57Symbol.Of(shape), light, night).Fill.A).IsEqualTo((byte)0);
+            await Assert.That(S57MarkLooks.Of(S57Symbol.Of(shape), kind).Fill.A).IsEqualTo((byte)0);
     }
 
     // The atlas and the chart number them alike.
@@ -605,13 +607,14 @@ public class S57MarksTests
     // A disc near the colour of what it lies on would look like an open one,
     // which says that the water over it is deep.
     [Test]
-    [Arguments(true, false)]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    public async Task A_Filled_Hazard_Stands_Out_From_Its_Ground(bool light, bool night)
+    [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.Dark)]
+    [Arguments(ChartThemeKind.Night)]
+    public async Task A_Filled_Hazard_Stands_Out_From_Its_Ground(ChartThemeKind kind)
     {
-        var palette = night ? S57Style.NightPalette : light ? S57Style.LightPalette : S57Style.DarkPalette;
-        Rgba Fill(S57Shape shape) => S57MarkLooks.Of(S57Symbol.Of(shape), light, night).Fill;
+        var palette = S57Style.Chart.PaletteOf(kind);
+        bool night = kind == ChartThemeKind.Night;
+        Rgba Fill(S57Shape shape) => S57MarkLooks.Of(S57Symbol.Of(shape), kind).Fill;
 
         foreach (var shade in new[] { S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow, S57Color.Hazard })
             await Assert.That(Contrast(Fill(S57Shape.ObstructionDanger), OnScreen(palette[(byte)shade], night))).IsGreaterThan(1.4);
@@ -630,24 +633,14 @@ public class S57MarksTests
         return new((byte)Math.Round(seen[0] * 255), (byte)Math.Round(seen[1] * 255), (byte)Math.Round(seen[2] * 255), 255);
     }
 
-    // The contrast ratio of WCAG, 1 for two colours as bright.
-    private static double Contrast(Rgba a, Rgba b)
-    {
-        static double Linear(byte v) => v / 255.0 <= 0.04045 ? v / 255.0 / 12.92 : Math.Pow((v / 255.0 + 0.055) / 1.055, 2.4);
-        static double Luminance(Rgba c) => 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
-        double x = Luminance(a), y = Luminance(b);
-        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
-    }
-
-    // At night only the marks ask for the light theme, so that answer stands for
-    // any fault of theirs.
+    // With a new chart the marks are the first to ask for the page's theme, so
+    // that answer, failing once, stands for any fault of theirs.
     [Test]
     public async Task A_Failure_Is_Told_And_Tried_Again_With_The_Chart()
     {
         Sighted[] marks = [RedCan(At(0.1, 0))];
         var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
-        rig.Host.Theme.SetNight(true);
-        rig.Bridge.ThrowOnIsLightTheme = true;
+        rig.Bridge.ThrowOnNextIsLightTheme = true;
         rig.Add("enc");
         rig.Settle();
 
@@ -658,7 +651,6 @@ public class S57MarksTests
         // The chart goes on.
         await Assert.That(rig.Host.Tiles.Layers[0].Tiles.Selection.Draw.IsEmpty).IsFalse();
 
-        rig.Bridge.ThrowOnIsLightTheme = false;
         rig.Charts.RemoveChartLayer("enc");
         rig.Settle();
         await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);

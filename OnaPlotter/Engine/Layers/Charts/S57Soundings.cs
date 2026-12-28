@@ -20,7 +20,7 @@ internal sealed class S57Soundings(SceneBuffers scene)
 
     /// <summary>Writes them. Nothing is drawn while the digits are not
     /// ready.</summary>
-    public void Write(WorldPoint origin, ReadOnlySpan<ChosenSounding> soundings, DepthDigits digits, Unit unit, bool isLight, bool isNight)
+    public void Write(WorldPoint origin, ReadOnlySpan<ChosenSounding> soundings, DepthDigits digits, Unit unit, ChartThemeKind kind)
     {
         if (Batch == BatchHandle.None) Batch = scene.Create(SceneSlot.ChartMarks, BatchKind.TexturedQuads);
         int n = 0;
@@ -31,7 +31,7 @@ internal sealed class S57Soundings(SceneBuffers scene)
             foreach (ref readonly var sounding in soundings)
             {
                 n += digits.Write(_records.AsSpan(n * QuadRecord.Floats), (float)(sounding.At.X - origin.X), (float)(sounding.At.Y - origin.Y),
-                    unit.DepthFigure(sounding.DepthM), lowers, S57MarkLooks.SoundingInk(isLight, isNight));
+                    unit.DepthFigure(sounding.DepthM), lowers, S57MarkLooks.SoundingInk(kind));
             }
         }
         scene.SetOrRemove(Batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), Order);
