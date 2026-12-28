@@ -41,10 +41,9 @@ OnaPlotter/wwwroot/js/version.g.js
 test-results/
 playwright-report/
 
-# Coverage + Stryker artefacts (local dev only).
+# Coverage artefacts (local dev only).
 coverage-report/
 coverage.cobertura.xml
-StrykerOutput/
 
 # Local test harness for the signalk-testing skill: disposable
 # Signal K server config + OnaPlotter webapp bundle + WS probe

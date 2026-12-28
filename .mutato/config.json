@@ -1,0 +1,24 @@
+{
+  "$schema": "https://mutato.dev/schema/v1/config.json",
+  "projects": [
+    "OnaPlotter/OnaPlotter.csproj"
+  ],
+  "test-projects": [
+    "OnaPlotter.Tests/OnaPlotter.Tests.csproj"
+  ],
+  "files": [
+    "OnaPlotter/Services/Alarms/*.cs",
+    "OnaPlotter/Services/Alarms/**/*.cs",
+    "OnaPlotter/Utilities/Cpa.cs",
+    "OnaPlotter/Utilities/Colregs.cs",
+    "OnaPlotter/Utilities/AisSart.cs",
+    "OnaPlotter/Utilities/AisPalette.cs",
+    "OnaPlotter/Services/DeadmanTracker.cs",
+    "OnaPlotter/Services/AisStore.cs"
+  ],
+  "workers": 4,
+  "thresholds": {
+    "high": 85,
+    "break": 0
+  }
+}

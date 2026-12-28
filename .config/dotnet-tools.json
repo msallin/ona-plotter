@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "mutato": {
+      "version": "0.9.14",
+      "commands": [
+        "mutato"
+      ],
+      "rollForward": false
+    }
+  }
+}
