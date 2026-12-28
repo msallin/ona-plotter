@@ -275,7 +275,7 @@ public class VectorTilesTests
             new("DEPARE", new("DRVAL1", []) { Range = new(0, 5) }, 0, 14, StylePart.Fill, 0),
             new("COALNE", new("", []), 0, 14, StylePart.Line, 1, new(0, 1, 14, 1)),
         ]),
-        Light = Greens(1), Dark = Greens(2), Night = Greens(3),
+        Light = Greens(1), Dark = Greens(2), Night = Greens(3), HighContrast = Greens(4),
         ZoomOffset = 0,
         Missing = MissingTile.Coarser,
         MayFade = false,

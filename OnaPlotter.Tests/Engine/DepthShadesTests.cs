@@ -47,20 +47,23 @@ public class DepthShadesTests
     }
 
     [Test]
-    [Arguments(true, false)]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    public async Task A_Swatch_Has_The_Colour_The_Screen_Shows(bool light, bool night)
+    [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.HighContrast)]
+    [Arguments(ChartThemeKind.Dark)]
+    [Arguments(ChartThemeKind.Night)]
+    public async Task A_Swatch_Has_The_Colour_The_Screen_Shows(ChartThemeKind look)
     {
+        bool night = look == ChartThemeKind.Night;
         var rig = new S57Rig();
-        rig.Bridge.LightTheme = light;
+        rig.Bridge.LightTheme = look == ChartThemeKind.Light;
+        rig.Bridge.HighContrastTheme = look == ChartThemeKind.HighContrast;
         rig.Host.Theme.Refresh();
         rig.Host.Theme.SetNight(night);
         var filter = new ChartFilter(120, 80, 90);
         rig.Charts.SetChartFilter(filter);
         rig.Settle();
 
-        var palette = S57Style.Chart.PaletteOf(night ? ChartThemeKind.Night : light ? ChartThemeKind.Light : ChartThemeKind.Dark);
+        var palette = S57Style.Chart.PaletteOf(look);
         var sent = rig.Bridge.SlotMatrices[SceneSlot.BaseCharts];
         foreach (var (shade, color) in rig.Charts.DepthShades.Zip(new[]
         {

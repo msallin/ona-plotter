@@ -87,6 +87,13 @@ public static class OsmBaseStyle
         Land: Rgb(0x4A4636), Water: Rgb(0x1B2A35), Coast: Rgb(0x8AA9BA), Ice: Rgb(0x585A5A), Sand: Rgb(0x55503F),
         Wetland: Rgb(0x3D5943), BuiltUp: Rgb(0x5A5440), RoadMajor: Rgb(0x7A7260), RoadMinor: Rgb(0x5F5A49), Ferry: Rgb(0x5C7B8D), Reserve: Rgb(0x6E9F62));
 
+    /// <summary>The colours on its high-contrast theme: saturated land, water
+    /// well apart from it, and dark lines. The water is greyer than any depth
+    /// shade of an electronic chart, as it claims no depth.</summary>
+    public static StylePalette HighContrastPalette { get; } = Palette(
+        Land: Rgb(0xFFE08A), Water: Rgb(0xA6BAC6), Coast: Rgb(0x000000), Ice: Rgb(0xF4F4F0), Sand: Rgb(0xFFF3C4),
+        Wetland: Rgb(0x86AA5C), BuiltUp: Rgb(0xE9BE5E), RoadMajor: Rgb(0x8A6420), RoadMinor: Rgb(0xB08A40), Ferry: Rgb(0x3E6076), Reserve: Rgb(0x1F6B1A));
+
     /// <summary>The colours in night mode, whose filter dims them as it does
     /// a chart of images. It leaves brightness only, white at 1.6 times black
     /// (WCAG contrast), so water, tidal flats, land and shore share that evenly,
@@ -102,6 +109,7 @@ public static class OsmBaseStyle
         Rules = Style,
         Light = LightPalette,
         Dark = DarkPalette,
+        HighContrast = HighContrastPalette,
         Night = NightPalette,
         ZoomOffset = -1,
         Missing = MissingTile.Nothing,

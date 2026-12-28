@@ -21,6 +21,9 @@ public sealed class VectorChartStyle
     /// <summary>The colours on its dark theme.</summary>
     public required StylePalette Dark { get; init; }
 
+    /// <summary>The colours on its high-contrast theme.</summary>
+    public required StylePalette HighContrast { get; init; }
+
     /// <summary>The colours in night mode, before its filter dims
     /// them.</summary>
     public required StylePalette Night { get; init; }
@@ -29,8 +32,8 @@ public sealed class VectorChartStyle
     public StylePalette PaletteOf(ChartThemeKind kind) => kind switch
     {
         ChartThemeKind.Dark => Dark,
-        // High contrast takes the light colours.
-        ChartThemeKind.Light or ChartThemeKind.HighContrast => Light,
+        ChartThemeKind.Light => Light,
+        ChartThemeKind.HighContrast => HighContrast,
         ChartThemeKind.Night => Night,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };

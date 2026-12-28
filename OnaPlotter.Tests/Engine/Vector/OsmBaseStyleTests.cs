@@ -166,7 +166,7 @@ public class OsmBaseStyleTests
     [Test]
     public async Task The_Palettes_Are_Opaque()
     {
-        foreach (var palette in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.NightPalette })
+        foreach (var palette in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.NightPalette, OsmBaseStyle.HighContrastPalette })
         {
             await Assert.That(Enum.GetValues<OsmColor>().All(c => palette[(byte)c].A == 255)).IsTrue();
         }
@@ -175,7 +175,7 @@ public class OsmBaseStyleTests
     [Test]
     public async Task The_Shore_Is_The_Clearest_Line_On_Land_And_On_Water()
     {
-        foreach (var p in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette })
+        foreach (var p in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.HighContrastPalette })
         {
             foreach (var under in new[] { p.Land, p.Water })
             {

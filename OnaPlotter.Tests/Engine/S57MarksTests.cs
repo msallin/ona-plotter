@@ -535,7 +535,7 @@ public class S57MarksTests
             await Assert.That(specs.Select(s => s.Fill).Distinct().Count()).IsEqualTo(4);
             edges.Add(specs[0].Stroke);
         }
-        await Assert.That(edges.Distinct().Count()).IsEqualTo(3);
+        await Assert.That(edges.Distinct().Count()).IsEqualTo(4);
     }
 
     [Test]

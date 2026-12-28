@@ -94,8 +94,10 @@ public sealed record LabelLookStyle(
 /// 11 px weight 600, in the colours of its arrow
 /// (<c>--map-current-ink</c>, <c>--map-current-halo</c>) in every theme.</item>
 /// </list>
-/// Each comes in the dark and light theme (night takes the dark one) and in big type
-/// (<see cref="For"/>). Spaces collapse as in HTML (<c>glAtlas.js</c>).
+/// Each comes in the dark, light and high-contrast theme (night takes the dark
+/// one) and in big type (<see cref="For"/>). High contrast has opaque white boxes
+/// with black ink and a 1 px black border (the CPA chips keep their severity's
+/// border and ink), and map names in black with a white halo. Spaces collapse as in HTML (<c>glAtlas.js</c>).
 /// No look has a drop shadow: it would fall outside the box the placer
 /// reserves, and the boxes are opaque or nearly so.
 /// <para>When adding a <see cref="LabelLook"/>: add its style to every table
@@ -127,6 +129,10 @@ public sealed class LabelLooks
     private static LabelLookStyle Name(string fill, string text, bool big) => big
         ? new(14, 400, 14, 400, BigNameLineHeight, 7, 3, 0, 4, fill, text, "transparent")
         : new(11, 400, 11, 400, NameLineHeight, 6, 2, 0, 4, fill, text, "transparent");
+
+    // High contrast's name pill: the same with a border.
+    private static LabelLookStyle BorderedName(string fill, string text, string border, bool big) =>
+        Name(fill, text, big) with { BorderPx = 1, Border = border };
 
     private static LabelLookStyle Chip(string fill, string text, string border, bool big) => big
         ? new(14, 500, 15.5, 700, ChipLineHeight, 10, 5, 1, 4, fill, text, border)
@@ -162,6 +168,8 @@ public sealed class LabelLooks
     private static readonly LabelLookStyle EditNumberLabel =
         new(11, 700, 11, 700, 1, 1, 0, 0, 0, "transparent", "var(--map-on-edit, #0f172a)", "transparent");
 
+    private const string HighContrastInk = "var(--map-label-ink, #000000)", HighContrastEdge = "var(--map-label-edge, #000000)";
+
     private static LabelLookStyle MeasurePanel(string fill, string text, string border) =>
         new(11.5, 500, 11.5, 500, 1.3, 10, 4, 1, 6, fill, text, border);
 
@@ -177,7 +185,10 @@ public sealed class LabelLooks
     private const string LightInk = "var(--map-name-ink, #2b2b2b)", LightWaterInk = "var(--map-name-water-ink, #24516e)",
         LightHalo = "var(--map-name-halo, rgba(255, 250, 235, 0.85))";
 
-    // The same in both themes, as its arrow.
+    private const string HighContrastMapInk = "var(--map-name-ink, #000000)",
+        HighContrastWaterInk = "var(--map-name-water-ink, #000000)", HighContrastHalo = "var(--map-name-halo, #ffffff)";
+
+    // The same in every theme, as its arrow.
     private static LabelLookStyle DriftFigure(bool big) => OnMap(big ? 13.5 : 11, 600, "var(--map-current-ink, #6d28d9)",
         "var(--map-current-halo, rgba(255, 255, 255, 0.85))");
 
@@ -215,6 +226,23 @@ public sealed class LabelLooks
         OnMap(big ? 13.5 : 11, 400, LightWaterInk, LightHalo, italic: true),
         DriftFigure(big));
 
+    private static LabelLooks HighContrastOf(bool big) => new(MapFontFamily,
+        BorderedName("#ffffff", "#000000", HighContrastEdge, big),
+        Chip("#ffffff", "#7f0012", "var(--sev-danger, #7f0012)", big),
+        Chip("#ffffff", "#5a2e00", "var(--sev-warn, #5a2e00)", big),
+        VectorPill with { Fill = "#ffffff", Text = "#000000", Border = HighContrastEdge },
+        RangeRingLabel,
+        RadarRingLabel,
+        RadarRingActiveLabel,
+        RouteWaypointLabel,
+        EditNumberLabel,
+        MeasurePanel("#ffffff", HighContrastInk, HighContrastEdge),
+        RouteLegPanel("#ffffff", HighContrastInk, HighContrastEdge),
+        OnMap(big ? 16 : 13, 600, HighContrastMapInk, HighContrastHalo),
+        OnMap(big ? 13.5 : 11, 500, HighContrastMapInk, HighContrastHalo),
+        OnMap(big ? 13.5 : 11, 400, HighContrastWaterInk, HighContrastHalo, italic: true),
+        DriftFigure(big));
+
     /// <summary>The default (dark) theme: a dark pill, light ink.</summary>
     public static LabelLooks Dark { get; } = DarkOf(big: false);
 
@@ -228,11 +256,18 @@ public sealed class LabelLooks
     /// <summary><see cref="Light"/> under <c>.map-container.big-type</c>.</summary>
     public static LabelLooks LightBigType { get; } = LightOf(big: true);
 
+    /// <summary><c>.theme-high-contrast</c>: white boxes, black ink.</summary>
+    public static LabelLooks HighContrast { get; } = HighContrastOf(big: false);
+
+    /// <summary><see cref="HighContrast"/> under <c>.map-container.big-type</c>.</summary>
+    public static LabelLooks HighContrastBigType { get; } = HighContrastOf(big: true);
+
     /// <summary>The looks for a theme and type size. Night takes the dark ones,
     /// whose colour tokens it redefines.</summary>
     public static LabelLooks For(ChartThemeKind kind, bool bigType) => kind switch
     {
-        ChartThemeKind.Light or ChartThemeKind.HighContrast => bigType ? LightBigType : Light,
+        ChartThemeKind.Light => bigType ? LightBigType : Light,
+        ChartThemeKind.HighContrast => bigType ? HighContrastBigType : HighContrast,
         ChartThemeKind.Dark or ChartThemeKind.Night => bigType ? DarkBigType : Dark,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };
