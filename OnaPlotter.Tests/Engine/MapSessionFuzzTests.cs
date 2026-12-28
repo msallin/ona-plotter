@@ -690,7 +690,7 @@ public class MapSessionFuzzTests
         {
             bool on = _rng.Next(2) == 0;
             int n = _rng.Next(1, 5);
-            (string key, Action<MapSession> push) = _rng.Next(13) switch
+            (string key, Action<MapSession> push) = _rng.Next(14) switch
             {
                 0 => ("night", s => s.Layers.Style.SetNightMode(on)),
                 1 => ("big type", s => s.Layers.Style.SetBigType(on)),
@@ -704,6 +704,7 @@ public class MapSessionFuzzTests
                 9 => ("mmsi", s => s.Layers.OwnShip.SetOwnMmsi(on ? "211999999" : "")),
                 10 => ("clip", s => s.Layers.Track.SetServerTrackClipToBounds(_world.Clip)),
                 11 => ("circle", s => { if (on) s.Layers.NotesRegions.SetCirclePreview(_baseLat, _baseLon, 100 * n); else s.Layers.NotesRegions.ClearCirclePreview(); }),
+                12 => ("chart theme", s => s.Layers.Style.SetChartTheme((ChartThemeChoice)(n % 4))),
                 _ => ("orientation", (Action<MapSession>)(s => s.Layers.View.SetMapOrientation(on ? OrientationMode.Head : OrientationMode.North))),
             };
             Did(S($"{key} {on} {n}"));

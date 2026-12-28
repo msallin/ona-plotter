@@ -1459,6 +1459,37 @@ public class AppSettingsServiceTests
     }
 
     [Test]
+    [Arguments(ChartThemeChoice.SameAsApp, "app")]
+    [Arguments(ChartThemeChoice.Dark, "dark")]
+    [Arguments(ChartThemeChoice.Light, "light")]
+    [Arguments(ChartThemeChoice.HighContrast, "high-contrast")]
+    public async Task ChartTheme_Is_Stored_By_Name_And_Kept(ChartThemeChoice choice, string stored)
+    {
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        await Assert.That(svc.ChartTheme).IsEqualTo(ChartThemeChoice.SameAsApp);
+
+        await svc.SetChartThemeAsync(choice);
+
+        await Assert.That(await kv.GetAsync(SettingKeys.ChartTheme)).IsEqualTo(stored);
+        var next = new AppSettingsService(kv);
+        await next.InitializeAsync();
+        await Assert.That(next.ChartTheme).IsEqualTo(choice);
+    }
+
+    [Test]
+    public async Task ChartTheme_Of_An_Unknown_Text_Is_The_Apps()
+    {
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.ChartTheme, "sepia");
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.ChartTheme).IsEqualTo(ChartThemeChoice.SameAsApp);
+    }
+
+    [Test]
     public async Task BigType_ExpandAllHud_ShowKeyboardHints_RoundTrip()
     {
         // Cluster of accessibility / power-user toggles. Each is its

@@ -27,7 +27,7 @@ public class MapDisplaySettingsControllerTests
     // The view, the boat, the waypoints, the radar, the current,
     // the edit tools, and the charts.
     private const int UnitLayers = 7;
-    private const int ValueCount = 13 + UnitLayers;
+    private const int ValueCount = 14 + UnitLayers;
 
     private static string UnitsCall(UnitSystem units) => new ChartCall("SetUnits", [units]).ToString();
 
@@ -53,6 +53,7 @@ public class MapDisplaySettingsControllerTests
             "SetRadarBearingCorrection[0]",
             "SetAtonsVisible[true]",
             "SetAisLabelsVisible[true]",
+            "SetChartTheme[0]",
             "SetBigType[false]",
             "SetPositionFormat[0]",
             .. Enumerable.Repeat(UnitsCall(UnitSystem.NauticalMetric), UnitLayers),
@@ -93,6 +94,7 @@ public class MapDisplaySettingsControllerTests
     [Arguments("SetAtonsVisible[false]")]
     [Arguments("SetAisLabelsVisible[false]")]
     [Arguments("SetBigType[true]")]
+    [Arguments("SetChartTheme[3]")]
     [Arguments("SetPositionFormat[1]")]
     [Arguments("SetRadarUseWireBearing[false]")]
     [Arguments("SetRadarClutterFilter[false]")]
@@ -117,6 +119,7 @@ public class MapDisplaySettingsControllerTests
             case "SetAtonsVisible": settings.AtonsVisible = false; break;
             case "SetAisLabelsVisible": settings.AisLabelsVisible = false; break;
             case "SetBigType": settings.BigType = true; break;
+            case "SetChartTheme": settings.ChartTheme = ChartThemeChoice.HighContrast; break;
             case "SetPositionFormat": settings.PositionFormat = CoordinateFormat.Dd; break;
             case "SetRadarUseWireBearing": settings.RadarUseWireBearing = false; break;
             case "SetRadarClutterFilter": settings.RadarClutterFilter = false; break;

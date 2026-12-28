@@ -143,6 +143,10 @@ public interface IMapDisplaySettings
     /// <see cref="OnaPlotter.Utilities.ChartUpscale"/>.</summary>
     int ChartUpscaleLevels { get; }
 
+    /// <summary>The chart's theme: the page's own (the default) or one of its
+    /// own, which night mode wins over.</summary>
+    ChartThemeChoice ChartTheme { get; }
+
     /// <summary>Harbor mode: bundled AIS + collision suppressions.
     /// In-memory only - never persisted (see settings rationale).</summary>
     bool HarborMode { get; }
@@ -326,6 +330,7 @@ public interface IMapDisplaySettings
     Task SetChartBrightnessPercentAsync(int value);
     Task SetChartUpscaleEnabledAsync(bool value);
     Task SetChartUpscaleLevelsAsync(int value);
+    Task SetChartThemeAsync(ChartThemeChoice value);
     Task SetHarborModeAsync(bool value);
     Task SetBigTypeAsync(bool value);
     Task SetPositionFormatAsync(CoordinateFormat value);

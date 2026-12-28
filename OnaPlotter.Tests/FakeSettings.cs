@@ -75,6 +75,7 @@ internal sealed class FakeSettings : IAppSettings
     public bool BigType { get; set; } = false;
     public CoordinateFormat PositionFormat { get; set; } = CoordinateFormats.Default;
     public UnitChoice Units { get; set; }
+    public ChartThemeChoice ChartTheme { get; set; }
     public bool ExpandAllHud { get; set; } = false;
     public string SailingMode { get; set; } = "cruise";
     public string OwnVesselType { get; set; } = "power";
@@ -222,6 +223,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetDeadmanNightMinutesAsync(double v) { DeadmanNightMinutes = v; return Task.CompletedTask; }
     public Task SetSnoozeDurationMinutesAsync(int v) { SnoozeDurationMinutes = v; return Task.CompletedTask; }
     public Task SetPositionFormatAsync(CoordinateFormat v) { PositionFormat = v; return Task.CompletedTask; }
+    public Task SetChartThemeAsync(ChartThemeChoice v) { ChartTheme = v; return Task.CompletedTask; }
     public Task SetUnitsAsync(UnitChoice v)
     {
         Units = v;

@@ -48,6 +48,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
 
     // Style
     public void SetBigType(bool enabled) { }
+    public void SetChartTheme(ChartThemeChoice choice) { }
     public void SetNightMode(bool enabled) { }
     public void RefreshPalette() { }
 

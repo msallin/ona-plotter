@@ -194,6 +194,19 @@ public class HistoryMapLifecycleTests
     }
 
     [Test]
+    public async Task The_Map_Takes_The_Chart_Theme_At_The_Start_And_On_Each_Change()
+    {
+        var settings = new FakeSettings { ChartTheme = ChartThemeChoice.HighContrast };
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new NoTrackApi(), new FakeChartApi(), settings);
+        var cut = ctx.Render<History>();
+
+        await Eventually.Is(() => gl.CanvasTheme == ChartThemeKind.HighContrast);
+        await cut.InvokeAsync(() => { settings.ChartTheme = ChartThemeChoice.Light; settings.InvokeOnSettingsChanged(); });
+        await Assert.That(gl.CanvasTheme).IsEqualTo(ChartThemeKind.Light);
+    }
+
+    [Test]
     public async Task Page_Left_While_The_Renderer_Loads_Lets_It_Go_And_Starts_Nothing()
     {
         var load = new TaskCompletionSource<IGlBridge>(TaskCreationOptions.RunContinuationsAsynchronously);

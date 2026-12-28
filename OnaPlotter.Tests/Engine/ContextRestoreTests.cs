@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Render;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Layers.Regions;
@@ -137,6 +138,24 @@ public class ContextRestoreTests
         await Assert.That(chart.Bridge.Batches).IsEmpty();
         chart.Bridge.RestoreContext();
         await Assert.That(SessionScene.Difference(before, chart.Settled())).IsNull();
+        await chart.CheckAndClose();
+    }
+
+    // The canvas keeps the look it was told, also one told while the context was
+    // lost.
+    [Test]
+    public async Task The_Charts_Own_Theme_Is_On_The_Canvas_After_It()
+    {
+        var chart = new Chart();
+        chart.Settled();
+        chart.Session.Layers.Style.SetChartTheme(ChartThemeChoice.HighContrast);
+
+        chart.Bridge.LoseContext();
+        chart.Session.Layers.Style.SetChartTheme(ChartThemeChoice.Dark);
+        chart.Bridge.RestoreContext();
+        chart.Settled();
+
+        await Assert.That(chart.Bridge.CanvasTheme).IsEqualTo(ChartThemeKind.Dark);
         await chart.CheckAndClose();
     }
 

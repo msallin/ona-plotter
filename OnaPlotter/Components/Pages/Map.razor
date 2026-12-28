@@ -1370,6 +1370,9 @@
         // Only now are the layers the chart's own. They go with it.
         map.Layers.Charts.DepthShadesChanged += Refresh;
         mapInitialized = true;
+        // Before the first frame, so the chart never shows in the page's
+        // colours first.
+        Attempt("Set the chart's theme", () => map.Layers.Style.SetChartTheme(Settings.ChartTheme));
         // Context loss and restore, tile stalls: Map.EngineHealth.razor.cs.
         AttachEngineHealth(map);
 

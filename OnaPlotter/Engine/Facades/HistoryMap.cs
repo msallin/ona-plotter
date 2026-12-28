@@ -342,6 +342,13 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         catch (Exception ex) { Logged(nameof(SetNightMode), ex); }
     }
 
+    public void SetChartTheme(ChartThemeChoice choice)
+    {
+        if (Live() is not { } host) return;
+        try { host.Theme.SetChoice(choice); }
+        catch (Exception ex) { Logged(nameof(SetChartTheme), ex); }
+    }
+
     public void RefreshPalette()
     {
         if (Live() is not { } host) return;

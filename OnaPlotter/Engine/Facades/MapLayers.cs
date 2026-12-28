@@ -571,8 +571,8 @@ public interface IRadarLayer : IShowsUnits
     void SetRadarBearingCorrection(double degrees);
 }
 
-/// <summary>What the whole chart is drawn in: the page's theme, night mode
-/// and big type.</summary>
+/// <summary>What the whole chart is drawn in: the page's or its own theme,
+/// night mode and big type.</summary>
 public interface IMapStyleLayer
 {
     /// <summary>The helm's big-type setting for the chart's labels: the
@@ -581,6 +581,10 @@ public interface IMapStyleLayer
 
     /// <summary>The chart's colours for the dark hours.</summary>
     void SetNightMode(bool enabled);
+
+    /// <summary>The helm's theme for the chart: one of its own, or the page's.
+    /// Night mode wins over it.</summary>
+    void SetChartTheme(ChartThemeChoice choice);
 
     /// <summary>The page's theme or night class changed: the chart reads the
     /// <c>--map-*</c> palette again and draws everything in it.</summary>
