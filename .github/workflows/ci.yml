@@ -124,7 +124,7 @@ jobs:
           .nuget/packages
 
       - name: Upload the build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-app
           path: e2e-app.tar
@@ -286,7 +286,7 @@ jobs:
       # and error-context.md land in test-results/.
       - name: Upload Playwright results on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-results-${{ matrix.browser }}-${{ matrix.shard }}
           path: OnaPlotter.UiTests/test-results/
@@ -378,7 +378,7 @@ jobs:
         run: npm pack
 
       - name: Upload webapp bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: signalk-onaplotter-${{ github.run_number }}
           path: staging/signalk-onaplotter/signalk-onaplotter-*.tgz
