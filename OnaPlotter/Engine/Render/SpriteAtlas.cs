@@ -35,9 +35,9 @@ public enum SpriteShape
     MobBeacon = 6,
     /// <summary><see cref="Beacon"/> reading "EPIRB".</summary>
     EpirbBeacon = 7,
-    /// <summary>The "×" of a closest-approach point (a bold 22 px glyph with
-    /// its dark text shadow) in <see cref="SpriteSpec.Fill"/>, in a
-    /// <see cref="SpriteSpec.SizePx"/> square.</summary>
+    /// <summary>The "×" of a closest-approach point: two strokes of
+    /// <see cref="SpriteSpec.StrokePx"/> in <see cref="SpriteSpec.Fill"/>, with
+    /// a dark shadow, in a <see cref="SpriteSpec.SizePx"/> square.</summary>
     Cross = 8,
 
     // The aids to navigation, each in its fixed IALA Region A colours in its
@@ -494,7 +494,7 @@ public sealed class SpriteAtlas
         (int)Math.Ceiling((spec.SizePx + spec.StrokePx + 2 + 2 * MarginPx(spec.Shape)) * devicePixelRatio);
 
     // CSS px a shape's glow or shadow reaches past its box on each side: the
-    // beacon's 6 px red drop shadow, the cross's 4 px text shadow, the shadow
+    // beacon's 6 px red drop shadow, the cross's 4 px shadow, the shadow
     // or glow of an annotation's symbol (glAnnotationSprites.js).
     private static int MarginPx(SpriteShape shape) => shape switch
     {
