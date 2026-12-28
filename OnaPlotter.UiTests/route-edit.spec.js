@@ -58,7 +58,7 @@ const EDIT_COLOR = '#a78bfa';
 const HANDLE_PIXELS = 100;
 const HANDLE_HALF = 9;
 /** --map-bearing, the active route's legs ahead, drawn at 0.8. */
-const LEG_COLOR = '#06b6d4';
+const LEG_COLOR = '#22d3ee';
 const LEG_TOLERANCE = 60;
 const LEG_PIXELS = 5;
 const LEG_HALF = 6;

@@ -1081,7 +1081,8 @@ the same for the data and the link, once per waking.
   (`RequestPulseFrame`, §2.1, and `IWakeSource` while every ring in view
   is invisible and no beacon is in view) and hold still under `IGlBridge.PrefersReducedMotion`.
 - **Colours** follow the theme (`AisColors`, §10.8); the ship-type colours
-  (`AisPalette`) are fixed.
+  (`AisPalette`) keep their hue, darkened on the COG vectors of a light
+  chart (`AisColors.VectorScale`: 0.45, high contrast 0.3).
 - **Hits.** The key is `AisHitKey` (slot generation, slot, part), so
   `TryResolveHit` never names a vessel that left. `FocusVessel` raises
   `VesselFocused`, which opens the popup (§10.6). See `AisLayerTests`.
@@ -1388,8 +1389,13 @@ the same for the data and the link, once per waking.
   layers follow it through `ThemeColors`, so the first frame after a change
   is drawn in the new colours; the own track, the edit tools and the charts'
   night filter compare its `Version` or `IsNight` themselves. A rebuild of
-  the label atlas reads no colour again. The hazard red and its glyph are
-  the same in every theme.
+  the label atlas reads no colour again. A hazard's fill and glyph red is the same in every
+  theme; its edge takes the theme's danger ink.
+- **Inks.** Every chart ink, at its drawn opacity, has a contrast of 2 to
+  every area of its theme's S-57 and base-map palettes (on the dark chart, or
+  an OKLab difference of 13), and `--map-empty` is told from every depth
+  shade (`ChartInkTests`). The light charts' `--sev-warn` and `--sev-danger`
+  are darker than the app's, on the canvas only.
 - See `MapPopupLayerTests`, `glAnnotationSprites.test.mjs` and
   `notes-regions.spec.js` (fills through the real shader, a concave notch
   and the antimeridian included; popups, tooltip, panel focus, preview).

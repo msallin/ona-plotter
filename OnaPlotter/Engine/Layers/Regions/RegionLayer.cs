@@ -52,12 +52,17 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     public const int GlyphOrder = 200;
 
     public const string ColorToken = "var(--ann-region, #d4a850)";
+    // The fill's own colour: a light chart darkens the edge only, so the fill
+    // stays a tint and the depths under it keep their shades.
+    internal const string TintToken = "var(--ann-region-tint, #d4a850)";
     public const float WidthPx = 1.8f;
     public const float HazardWidthPx = 2.4f;
     public const double EdgeOpacity = 0.92;
     public const double FillOpacity = 0.18;
 
-    // The hazard red is the same in every theme.
+    // The hazard's fill and glyph red is the same in every theme; its edge,
+    // which must stand out from the chart, is the theme's danger ink.
+    internal const string HazardEdgeToken = "var(--sev-danger, #dc2626)";
     public static readonly Rgba HazardColor = new(0xdc, 0x26, 0x26, 255);
     public const double HazardFillOpacity = 0.20;
 
@@ -117,7 +122,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
-        _colors = new ThemeColors(host, OnColors, ColorToken);
+        _colors = new ThemeColors(host, OnColors, ColorToken, HazardEdgeToken, TintToken);
         _glyphs = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
         // Up front, so the first hazard has its glyph in its first frame.
         _glyphSprite = host.Atlas.Sprite(HazardGlyph);
@@ -326,7 +331,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
 
     private void OnColors()
     {
-        foreach (var region in _regions) if (!region.IsHazard) MarkDirty(region);
+        foreach (var region in _regions) MarkDirty(region);
     }
 
     private void Forget(Region region)
@@ -492,9 +497,10 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     {
         var origin = _origin.Value;
         var color = hazard ? HazardColor : _colors[0];
+        var edgeColor = hazard ? _colors[1] : color;
         if (ring.IsFilled)
         {
-            var fill = color.WithOpacity(hazard ? HazardFillOpacity : FillOpacity);
+            var fill = hazard ? HazardColor.WithOpacity(HazardFillOpacity) : _colors[2].WithOpacity(FillOpacity);
             var corners = ring.Triangles!;
             double x = ring.Middle.X + ring.Shift - origin.X, y = ring.Middle.Y - origin.Y;
             var records = Records(ring.Copies * corners.Length / 2 * TriangleVertex.Floats);
@@ -512,7 +518,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
         {
             // The points stay in their own copy: the origin moves instead.
             Polylines.WriteRecords(ring.Points, new WorldPoint(origin.X - ring.Shift - copy, origin.Y),
-                hazard ? HazardWidthPx : WidthPx, 0, 0, color.WithOpacity(EdgeOpacity), edge[(copy * length)..]);
+                hazard ? HazardWidthPx : WidthPx, 0, 0, edgeColor.WithOpacity(EdgeOpacity), edge[(copy * length)..]);
         }
         _host.Scene.Set(ring.Edge, origin, edge);
         ring.IsDrawn = true;

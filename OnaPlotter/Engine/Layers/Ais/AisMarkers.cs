@@ -51,8 +51,8 @@ internal sealed class AisMarkers
     public const float RingDiameterPx = 12;
     public const float RingBorderPx = 2;
 
-    private static readonly SpriteSpec RingSprite = new(SpriteShape.Circle, RingDiameterPx * AisPulse.RingMaxScale,
-        RingBorderPx * AisPulse.RingMaxScale, Rgba.Transparent, AisColors.PulseRing);
+    private static SpriteSpec RingSprite(Rgba border) => new(SpriteShape.Circle, RingDiameterPx * AisPulse.RingMaxScale,
+        RingBorderPx * AisPulse.RingMaxScale, Rgba.Transparent, border);
 
     private enum Motion : byte { Beacon, Ring }
 
@@ -134,7 +134,7 @@ internal sealed class AisMarkers
     {
         _alarmCross = _atlas.Sprite(Cross(colors.AlarmCross));
         _warnCross = _atlas.Sprite(Cross(colors.WarnLine));
-        _ring = _atlas.Sprite(RingSprite);
+        _ring = _atlas.Sprite(RingSprite(colors.PulseRing));
         foreach (var shape in (ReadOnlySpan<SpriteShape>)
             [SpriteShape.SartBeacon, SpriteShape.MobBeacon, SpriteShape.EpirbBeacon])
             _atlas.Sprite(BeaconSprite(shape));

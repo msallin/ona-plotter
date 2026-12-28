@@ -11,7 +11,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// markers:
 /// <list type="bullet">
 /// <item><see cref="Vectors"/>: each COG vector, 1.5 px dashed 6 4 in the
-/// vector tone's colour, with its tip as a 5 px dot;</item>
+/// vector tone's colour (<see cref="AisColors.Vector"/>), with its tip as a 5 px dot;</item>
 /// <item><see cref="Overlays"/>: each CPA overlay's projection from the
 /// target to its closest-approach point (0.8 px, dashed 2 7, at 0.5) and the
 /// closest-approach segment between the two points (1.6 px at 0.85), red for
@@ -75,6 +75,7 @@ internal sealed class AisLines
         var ownCpaPoints = scene.OwnCpaPoints;
 
         int vectors = 0, lines = 0;
+        double shipScale = colors.VectorScale;
         for (int slot = 0; slot < scene.SlotCount; slot++)
         {
             if (!scene.IsLive(slot)) continue;
@@ -82,7 +83,7 @@ internal sealed class AisLines
             if (hasVector[slot])
             {
                 var end = Continue(vectorEnds[slot], start);
-                var color = colors.Tone(vectorTones[slot], scene.Static(slot).ShipColor);
+                var color = colors.Vector(vectorTones[slot], scene.Static(slot).ShipColor, shipScale);
                 Line(ref _vectorRecords, ref vectors, origin, start, end, VectorWidthPx, VectorDashPx, VectorGapPx, color);
                 // The tip: a segment of no length is a round dot of its width.
                 Line(ref _vectorRecords, ref vectors, origin, end, end, TipWidthPx, 0, 0, color);

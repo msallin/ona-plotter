@@ -68,11 +68,11 @@ public sealed record LabelLookStyle(
 /// <c>--map-radar-ring-label</c> and <c>--map-radar-ring-label-active</c>
 /// (night mode redefines both), with no text halo.</item>
 /// <item><see cref="LabelLook.RouteWaypoint"/>: the active route's
-/// next-waypoint label: 11 px weight 600 in white on <c>--map-bearing</c> at
-/// 0.92, line height 1.5, padding 2 x 6 px, no border, radius 4 px, in every
+/// next-waypoint label: 11 px weight 600 in <c>--map-on-bearing</c> on
+/// <c>--map-bearing</c> at 0.92, line height 1.5, padding 2 x 6 px, no border, radius 4 px, in every
 /// theme and type size.</item>
 /// <item><see cref="LabelLook.EditNumber"/>: the number in a
-/// route edit's handle: 11 px bold white, no box, in every theme and type
+/// route edit's handle: 11 px bold <c>--map-on-edit</c>, no box, in every theme and type
 /// size.</item>
 /// <item><see cref="LabelLook.Measure"/>: a measured distance: 11.5 px
 /// weight 500, line height 1.3, padding 4 x 10 px, a 1 px border, radius
@@ -149,10 +149,10 @@ public sealed class LabelLooks
 
     // One style for every theme and type size; its fill follows the token.
     private static readonly LabelLookStyle RouteWaypointLabel =
-        new(11, 600, 11, 600, NameLineHeight, 6, 2, 0, 4, "var(--map-bearing, #06b6d4)", "#ffffff", "transparent") { FillOpacity = 0.92 };
+        new(11, 600, 11, 600, NameLineHeight, 6, 2, 0, 4, "var(--map-bearing, #06b6d4)", "var(--map-on-bearing, #0f172a)", "transparent") { FillOpacity = 0.92 };
 
     private static readonly LabelLookStyle EditNumberLabel =
-        new(11, 700, 11, 700, 1, 1, 0, 0, 0, "transparent", "#ffffff", "transparent");
+        new(11, 700, 11, 700, 1, 1, 0, 0, 0, "transparent", "var(--map-on-edit, #0f172a)", "transparent");
 
     private static LabelLookStyle MeasurePanel(string fill, string text, string border) =>
         new(11.5, 500, 11.5, 500, 1.3, 10, 4, 1, 6, fill, text, border);

@@ -124,7 +124,8 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     private readonly ThemeColors _colors;
     // By PinLook and whether it is being raised.
     private readonly AtlasSprite[] _pinSprites = new AtlasSprite[6];
-    private readonly int _handleShadow, _handleDisc, _handleDot;
+    private readonly int _handleShadow;
+    private int _handleDisc, _handleDot;
 
     private bool _pinDirty, _ringDirty, _lineDirty, _trailDirty, _handleDirty;
     private int _ringSegments = CircleFigure.MinSegments;
@@ -148,13 +149,12 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
         _onGesture = OnGesture;
         // Every sprite is in the atlas before a watch needs it, so a state
         // change draws in its frame, not after a rebuild.
-        _colors = new ThemeColors(host, OnColors, AnchorLook.OkToken, AnchorLook.DragToken);
+        _colors = new ThemeColors(host, OnColors, AnchorLook.OkToken, AnchorLook.DragToken, AnchorLook.AmberToken);
         for (int i = 0; i < _pinSprites.Length; i++) _pinSprites[i] = new AtlasSprite(host.Atlas);
         AskPins();
         _handleShadow = host.Atlas.Sprite(AnchorLook.HandleShadow);
-        _handleDisc = host.Atlas.Sprite(AnchorLook.HandleDisc);
-        _handleDot = host.Atlas.Sprite(AnchorLook.HandleDot);
-        _labels = new PlacedLabelBatch(host, glyphs, this, LabelOrder, LeaderWidthPx, AnchorLook.Amber);
+        AskHandle();
+        _labels = new PlacedLabelBatch(host, glyphs, this, LabelOrder, LeaderWidthPx, Amber);
 
         host.Gesture += _onGesture;
         host.AddLabelSource(this);
@@ -179,7 +179,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     internal (double Lat, double Lon) Position => (_lat, _lon);
 
     /// <summary>The circle as it is drawn now (tests).</summary>
-    internal RingStyle RingLook => AnchorLook.Ring(Unarmed, _previewing, _raising, _inside, Ok, _colors[1]);
+    internal RingStyle RingLook => AnchorLook.Ring(Unarmed, _previewing, _raising, _inside, Ok, _colors[1], Amber);
 
     long ILabelSource.LabelVersion => _labelVersion;
 
@@ -191,6 +191,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     private bool Unarmed => _incomplete || !IsRadius(_radiusMeters);
 
     private Rgba Ok => _colors[0];
+    private Rgba Amber => _colors[2];
 
     private static bool IsRadius(double meters) => double.IsFinite(meters) && meters > 0;
 
@@ -391,14 +392,14 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
         }
         if (_lineDirty)
         {
-            var color = AnchorLook.OverlayColor(Unarmed, Ok)
+            var color = AnchorLook.OverlayColor(Unarmed, Ok, Amber)
                 .WithOpacity(_raising ? AnchorLook.RaisingLineOpacity : AnchorLook.LineOpacity);
             _figures.WriteLine(_boat is { } b ? Projection.ToWorld(b.Lat, b.Lon) : null, _drawn, color);
             _lineDirty = false;
         }
         if (_trailDirty)
         {
-            _figures.Trail.Write(_trail, _drawn.X, AnchorLook.OverlayColor(Unarmed, Ok).WithOpacity(AnchorLook.TrailOpacity));
+            _figures.Trail.Write(_trail, _drawn.X, AnchorLook.OverlayColor(Unarmed, Ok, Amber).WithOpacity(AnchorLook.TrailOpacity));
             _trailDirty = false;
         }
         if (_handleDirty)
@@ -416,7 +417,9 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     private void OnColors()
     {
         AskPins();
-        _pinDirty = _ringDirty = _lineDirty = _trailDirty = true;
+        AskHandle();
+        _labels.LeaderColor = Amber;
+        _pinDirty = _ringDirty = _lineDirty = _trailDirty = _handleDirty = true;
     }
 
     // --- Gestures ---------------------------------------------------------------------------
@@ -551,13 +554,20 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
 
     private AtlasSprite PinSprite() => _pinSprites[(int)(Unarmed ? PinLook.Incomplete : _pinEdge) * 2 + (_raising ? 1 : 0)];
 
+    // The move handle in the theme's amber.
+    private void AskHandle()
+    {
+        _handleDisc = _host.Atlas.Sprite(AnchorLook.HandleDisc(Amber));
+        _handleDot = _host.Atlas.Sprite(AnchorLook.HandleDot(Amber));
+    }
+
     // The pins in the colours of the theme.
     private void AskPins()
     {
         for (int look = 0; look < 3; look++)
         {
-            _pinSprites[look * 2].Ask(AnchorLook.Pin((PinLook)look, raising: false, Ok));
-            _pinSprites[look * 2 + 1].Ask(AnchorLook.Pin((PinLook)look, raising: true, Ok));
+            _pinSprites[look * 2].Ask(AnchorLook.Pin((PinLook)look, raising: false, Ok, Amber));
+            _pinSprites[look * 2 + 1].Ask(AnchorLook.Pin((PinLook)look, raising: true, Ok, Amber));
         }
     }
 

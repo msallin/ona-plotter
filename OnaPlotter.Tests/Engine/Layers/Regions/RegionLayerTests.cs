@@ -48,14 +48,14 @@ public class RegionLayerTests
     }
 
     [Test]
-    public async Task A_Hazard_Is_Red_With_A_Warning_Glyph_At_Its_Centroid_Over_The_Marks()
+    public async Task A_Hazard_Is_Red_With_A_Danger_Ink_Edge_And_A_Warning_Glyph_At_Its_Centroid_Over_The_Marks()
     {
         var rig = new AnnotationRig();
         rig.Add("h", rig.Box(300, 200, 200, 100), hazard: true);
         rig.Bridge.Settle();
 
         await Assert.That(rig.FillColor("h")).IsEqualTo(RegionLayer.HazardColor.WithOpacity(RegionLayer.HazardFillOpacity));
-        await Assert.That(rig.EdgeColor("h")).IsEqualTo(RegionLayer.HazardColor.WithOpacity(RegionLayer.EdgeOpacity));
+        await Assert.That(rig.EdgeColor("h")).IsEqualTo(AnnotationRig.DangerInk.WithOpacity(RegionLayer.EdgeOpacity));
         await Assert.That(rig.Records(rig.Regions.Batches("h").Edge)[LineRecord.Width]).IsEqualTo(RegionLayer.HazardWidthPx);
         var glyph = rig.QuadPoints(rig.Regions.Glyphs).Single();
         await Assert.That(glyph.X).IsEqualTo(400).Within(0.1);
@@ -626,12 +626,13 @@ public class RegionLayerTests
         rig.Bridge.Settle();
         var night = new Rgba(90, 40, 20, 255);
         rig.Bridge.Colors[RegionLayer.ColorToken] = night.Packed;
+        rig.Bridge.Colors[RegionLayer.TintToken] = night.Packed;
         rig.Host.Theme.Refresh();
         rig.Bridge.Settle();
 
         await Assert.That(rig.FillColor("r")).IsEqualTo(night.WithOpacity(RegionLayer.FillOpacity));
         await Assert.That(rig.EdgeColor("r")).IsEqualTo(night.WithOpacity(RegionLayer.EdgeOpacity));
-        await Assert.That(rig.EdgeColor("h")).IsEqualTo(RegionLayer.HazardColor.WithOpacity(RegionLayer.EdgeOpacity));
+        await Assert.That(rig.EdgeColor("h")).IsEqualTo(AnnotationRig.DangerInk.WithOpacity(RegionLayer.EdgeOpacity));
     }
 
     [Test]

@@ -35,6 +35,7 @@ public class AnchorLayerTests
     private const double Lat = 43.2, Lon = -7.6;
     private static readonly Rgba Ok = new(34, 197, 94, 255);
     private static readonly Rgba Drag = new(239, 68, 68, 255);
+    private static readonly Rgba Amber = new(245, 158, 11, 255);
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
     private sealed class Rig : ChartRig
@@ -49,6 +50,7 @@ public class AnchorLayerTests
             var log = new RecordingLogger<AnchorLayerTests>();
             Bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
             Bridge.Colors[AnchorLook.DragToken] = Drag.Packed;
+            Bridge.Colors[AnchorLook.AmberToken] = Amber.Packed;
             Glyphs = new GlyphAtlas(Bridge, log);
             Host = new GlEngineHost(Bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
                 log, 0, ChartUpscale.MapMaxZoom, gridPhaseMs: 0, labelMetrics: Glyphs,
@@ -372,7 +374,7 @@ public class AnchorLayerTests
 
         // Never an armed pin without its circle: the incomplete look and label.
         await Assert.That(rig.Has(rig.F.Ring.Edge)).IsFalse();
-        await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(AnchorLook.Amber);
+        await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(Amber);
         await Assert.That(rig.Placed.Single().Text).IsEqualTo(AnchorLook.IncompleteText);
 
         // A good radius arms it; a bad one after it changes nothing.
@@ -618,11 +620,11 @@ public class AnchorLayerTests
         rig.Bridge.Settle();
 
         var pin = rig.SpriteOf(rig.F.Pin);
-        await Assert.That(pin.Fill).IsEqualTo(AnchorLook.Amber);
+        await Assert.That(pin.Fill).IsEqualTo(Amber);
         await Assert.That(pin.Stroke).IsEqualTo(AnchorLook.IncompletePinStrokePx);
         await Assert.That(rig.Has(rig.F.Ring.Edge)).IsFalse();
         await Assert.That(rig.Has(rig.F.Ring.Fill)).IsFalse();
-        await Assert.That(rig.LineColor(rig.F.Line)).IsEqualTo(AnchorLook.Amber.WithOpacity(AnchorLook.LineOpacity));
+        await Assert.That(rig.LineColor(rig.F.Line)).IsEqualTo(Amber.WithOpacity(AnchorLook.LineOpacity));
 
         var label = rig.Placed.Single();
         await Assert.That(label.Text).IsEqualTo(AnchorLook.IncompleteText);
@@ -642,7 +644,7 @@ public class AnchorLayerTests
 
         rig.Layer.UpdateAnchorRadius(45);
         rig.Bridge.Settle();
-        await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(AnchorLook.Amber);
+        await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Amber);
         await Assert.That(rig.LineField(rig.F.Ring.Edge, LineRecord.Width)).IsEqualTo(AnchorLook.PreviewRingWidthPx);
         await Assert.That(rig.LineField(rig.F.Ring.Edge, LineRecord.Dash)).IsEqualTo(AnchorLook.PreviewRingDashPx);
         await Assert.That(rig.LineField(rig.F.Ring.Edge, LineRecord.Gap)).IsEqualTo(AnchorLook.PreviewRingGapPx);
@@ -769,8 +771,8 @@ public class AnchorLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.F.Ring.Edge)).IsFalse();
         var pin = rig.SpriteOf(rig.F.Pin);
-        await Assert.That(pin.Fill).IsEqualTo(AnchorLook.Amber.WithOpacity(AnchorLook.RaisingPinFillOpacity));
-        await Assert.That(pin.Stroked).IsEqualTo(AnchorLook.Amber.WithOpacity(AnchorLook.RaisingPinStrokeOpacity));
+        await Assert.That(pin.Fill).IsEqualTo(Amber.WithOpacity(AnchorLook.RaisingPinFillOpacity));
+        await Assert.That(pin.Stroked).IsEqualTo(Amber.WithOpacity(AnchorLook.RaisingPinStrokeOpacity));
 
         rig.Layer.SetAnchorRaising(false);
         rig.Bridge.Settle();
@@ -1057,6 +1059,7 @@ public class AnchorLayerTests
         // Through the session: the own boat on the anchor and a MOB on it.
         var bridge = new FakeGlBridge();
         bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
+        bridge.Colors[AnchorLook.AmberToken] = Amber.Packed;
         var session = new MapSession(bridge, new RecordingLogger<AnchorLayerTests>(), new RadarOverlayHost(),
             _ => { }, gridPhaseMs: 0);
         session.Start(TestMapInit.At(Lat, Lon, 17));
@@ -1388,9 +1391,9 @@ public class AnchorLayerTests
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Log).Contains("upload " + rig.F.Ring.Edge.Value);
-        await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(AnchorLook.Amber);
+        await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Amber);
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(rig.Px(50)).Within(0.01);
-        await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(AnchorLook.Amber);
+        await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(Amber);
         await Assert.That(rig.Bridge.Log).Contains("upload " + rig.Layer.Labels.Labels.Value);
         await Assert.That(rig.Placed.Single().Text).IsEqualTo(AnchorLook.IncompleteText);
     }

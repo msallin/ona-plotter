@@ -23,10 +23,11 @@ const LEG_TOLERANCE = 60;
 
 /**
  * Serves every chart tile in one dark colour, against which the ruler and
- * the other things a spec draws stand out (the empty chart's own colour is
- * close to the ruler's). Call before the page loads.
+ * the other things a spec draws stand out, and asks for the dark theme, whose
+ * inks are made for it. Call before the page loads.
  */
 export async function darkChart(page) {
+    await page.emulateMedia({ colorScheme: 'dark' });
     const tile = solidPng([24, 40, 56]);
     const clear = solidPng([0, 0, 0, 0]);
     const serve = body => route => route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body });
