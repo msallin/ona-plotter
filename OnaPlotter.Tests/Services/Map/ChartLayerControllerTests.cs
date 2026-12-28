@@ -17,6 +17,7 @@ public class ChartLayerControllerTests
     private sealed class FakeCharts : IChartLayers
     {
         public IReadOnlyList<DepthShade> DepthShades => [];
+        public event Action? DepthShadesChanged { add { } remove { } }
 
         public List<string> Added { get; } = [];
         public List<string> Removed { get; } = [];

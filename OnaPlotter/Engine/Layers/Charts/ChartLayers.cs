@@ -94,6 +94,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private DepthShade[]? _shades;
     private long _shadesTheme;
     private ChartFilter _shadesFilter;
+    private bool _hasDepths;
     private bool _swapsPending;
     private bool _disposed;
 
@@ -213,6 +214,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     {
         if (!_disposed) _filters.SetFilter(filter);
     }
+
+    public event Action? DepthShadesChanged;
 
     public IReadOnlyList<DepthShade> DepthShades
     {
@@ -390,7 +393,15 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         }
     }
 
-    private void CreditDepths() => _depthCredit.Set(HasDepths());
+    // After the charts changed: what depends on whether one of them has depths.
+    private void CreditDepths()
+    {
+        bool has = HasDepths();
+        _depthCredit.Set(has);
+        if (has == _hasDepths) return;
+        _hasDepths = has;
+        DepthShadesChanged?.Invoke();
+    }
 
     // Whether a chart with depths is held.
     private bool HasDepths()

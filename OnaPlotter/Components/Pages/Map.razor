@@ -1362,6 +1362,8 @@
             MapElementId, opening.Lat, opening.Lon, opening.Zoom,
             ClientCaps.IsSlowClient, ChartUpscale.MapMaxZoom,
             Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
+        // Only now are the layers the chart's own. They go with it.
+        map.Layers.Charts.DepthShadesChanged += Refresh;
         mapInitialized = true;
         // Context loss and restore, tile stalls: Map.EngineHealth.razor.cs.
         AttachEngineHealth(map);
@@ -1724,8 +1726,13 @@
             ChartFilter.DefaultPercent);
     }
 
-    // The layout has set the theme's classes: the chart's colours are read again.
-    private void RefreshMapPalette() => _map?.Layers.Style.RefreshPalette();
+    // The layout has set the theme's classes: the chart's colours are read again,
+    // and the legend, which shows them.
+    private void RefreshMapPalette()
+    {
+        _map?.Layers.Style.RefreshPalette();
+        Refresh();
+    }
 
     public async Task OnKeyShortcut(string key)
     {
