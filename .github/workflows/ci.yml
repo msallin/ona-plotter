@@ -260,7 +260,7 @@ jobs:
             region-edit route-save route-fit pin-edit
             ais aton charts popups anchor notes-regions
             history context-loss night-overlays forecast-overlays units limit-fields
-            indexed-triangles vector-base vector-names s57-charts
+            indexed-triangles vector-base vector-names s57-charts chart-theme
             fuzz
           CHROMIUM: >-
             hud-layout layout-matrix weather hung-tiles

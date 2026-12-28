@@ -6291,6 +6291,20 @@ html:fullscreen .chart-panel {
    the row reads as a child control of the checkbox above. */
 .weather-opacity-row { padding: 0.25rem 0 0.25rem 1.85rem; }
 
+/* The chart's theme: chips that wrap in a narrow panel, each a touch
+   target. */
+.chart-theme-group { padding: 0.35rem 0 0.25rem; }
+.chart-theme-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    padding: 0.35rem 0;
+}
+.chart-theme-chips .map-btn {
+    min-height: 44px;
+    min-width: 44px;
+}
+
 /* Chart-display CSS-filter group at the bottom of the Charts section
    in the Layers panel: contrast / saturation / brightness sliders
    plus a Reset button when any channel is non-default. Mirrors the
@@ -7294,6 +7308,15 @@ button.hud-card-progress {
     display: inline-block;
     flex-shrink: 0;
 }
+/* A symbol's swatch stands on the chart's deep water, since the chart's
+   theme need not be the panel's. The night chart is the night panel's. */
+.legend-list:not(.legend-s57) li {
+    background: linear-gradient(90deg,
+        transparent 4px, var(--legend-ground, transparent) 4px 34px, transparent 34px);
+}
+.legend-list[data-chart-theme="dark"] { --legend-ground: #0a0f13; }
+.legend-list[data-chart-theme="light"] { --legend-ground: #f4fafd; }
+.legend-list[data-chart-theme="high-contrast"] { --legend-ground: #ffffff; }
 /* Each swatch is a simple fill - fidelity to the actual icon
    (SVG chevron etc.) would double the CSS for almost no gain; a
    solid swatch of the right hue anchors the name in the reader's

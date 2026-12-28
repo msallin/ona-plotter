@@ -35,6 +35,28 @@
                @onchange="e => OnToggleShowAll.InvokeAsync((bool)(e.Value ?? false))" />
         <span>Show all</span>
     </label>
+    <div class="chart-theme-group" @onclick:stopPropagation>
+        <span class="chart-filter-title">Chart theme</span>
+        <div class="chart-theme-chips" role="radiogroup" aria-label="Chart theme">
+            @foreach (var (choice, label) in Themes)
+            {
+                <button @key="choice" type="button" role="radio"
+                        class="map-btn @(Theme == choice ? "active" : "")"
+                        aria-checked="@(Theme == choice ? "true" : "false")"
+                        @onclick="() => OnTheme.InvokeAsync(choice)">@label</button>
+            }
+        </div>
+        <div class="chart-section-hint">
+            For the built-in map and S-57 charts, and the symbols over every chart. Charts
+            made of images keep their own colours.
+        </div>
+        @if (NightMode)
+        {
+            <div class="chart-section-hint chart-theme-night" role="status">
+                Night mode uses its own colours. Your choice returns afterwards.
+            </div>
+        }
+    </div>
     @* Row shape is the same for every chart - reorder arrows always
        present so the affordance is stable and the row doesn't
        jump width when rendering flips. Disabled state on an arrow
@@ -298,6 +320,21 @@
     /// pinned to "what's near here".</summary>
     [Parameter] public bool ShowAll { get; set; }
     [Parameter] public EventCallback<bool> OnToggleShowAll { get; set; }
+
+    /// <summary>The helm's theme for the chart.</summary>
+    [Parameter] public ChartThemeChoice Theme { get; set; }
+    [Parameter] public EventCallback<ChartThemeChoice> OnTheme { get; set; }
+
+    /// <summary>Night mode, which goes before the choice.</summary>
+    [Parameter] public bool NightMode { get; set; }
+
+    private static readonly (ChartThemeChoice Choice, string Label)[] Themes =
+    [
+        (ChartThemeChoice.SameAsApp, "Same as app"),
+        (ChartThemeChoice.Dark, "Dark"),
+        (ChartThemeChoice.Light, "Light"),
+        (ChartThemeChoice.HighContrast, "High contrast"),
+    ];
 
     // Collapsed by default - the Layers panel opens compact, the user
     // expands only the sections they need.

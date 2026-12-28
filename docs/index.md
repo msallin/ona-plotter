@@ -43,6 +43,10 @@ and enter your SignalK server's URL. Two requirements on the server side:
   the latter down to the deepest zoom, with harbours, marinas, airports and
   nature reserves where OpenStreetMap has them (a missing one means
   nothing); OpenSeaMap seamarks and rain radar.
+- **A theme for the chart**, apart from the app's (*Layers*, *Charts*): Same as
+  app, Dark, Light or High contrast, for the vector base map, S-57 charts and
+  the symbols over every chart. Charts made of images keep their own colours,
+  and night mode goes before the choice.
 - **Follow mode** with more chart ahead of the boat than astern, clear of
   the cards at every screen size, and back to the boat by itself after a
   pan if you want (*Settings*, *Map elements*).
