@@ -196,4 +196,22 @@ public class ChartThemeTests
         await Assert.That(theme.Color(Token)).IsNotEqualTo(early);
         await Assert.That(theme.Color(Token)).IsEqualTo(night);
     }
+
+    [Test]
+    public async Task A_Choice_Whose_Look_Cannot_Be_Read_Is_Taken_When_Asked_Again()
+    {
+        var rig = new AnnotationRig();
+        rig.Host.Theme.SetChoice(ChartThemeChoice.Dark);
+        rig.Host.Theme.Refresh();
+        long version = rig.Host.Theme.Version;
+        rig.Bridge.LightTheme = true;
+
+        rig.Bridge.ThrowOnNextPageTheme = true;
+        await Assert.That(() => rig.Host.Theme.SetChoice(ChartThemeChoice.SameAsApp)).Throws<InvalidOperationException>();
+        await Assert.That(rig.Host.Theme.Choice).IsEqualTo(ChartThemeChoice.Dark);
+
+        rig.Host.Theme.SetChoice(ChartThemeChoice.SameAsApp);
+        await Assert.That(rig.Host.Theme.Kind).IsEqualTo(ChartThemeKind.Light);
+        await Assert.That(rig.Host.Theme.Version).IsGreaterThan(version);
+    }
 }
