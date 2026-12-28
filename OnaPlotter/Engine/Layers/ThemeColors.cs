@@ -24,7 +24,7 @@ internal sealed class ThemeColors : IFrameStage, IDisposable
     /// <param name="host">The chart's engine.</param>
     /// <param name="changed">Called when a colour changed, in the
     /// <see cref="FramePhase.Input"/> phase of the frame that draws it.</param>
-    /// <param name="tokens">CSS colours, e.g. <c>var(--sk-accent, #38bdf8)</c>.</param>
+    /// <param name="tokens">CSS colours, e.g. <c>var(--map-accent, #38bdf8)</c>.</param>
     public ThemeColors(GlEngineHost host, Action changed, params string[] tokens)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));

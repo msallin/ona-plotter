@@ -640,7 +640,7 @@ public class S57MarksTests
     {
         Sighted[] marks = [RedCan(At(0.1, 0))];
         var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
-        rig.Bridge.ThrowOnNextIsLightTheme = true;
+        rig.Bridge.ThrowOnNextPageTheme = true;
         rig.Add("enc");
         rig.Settle();
 

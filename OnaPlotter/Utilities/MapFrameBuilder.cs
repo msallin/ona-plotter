@@ -146,7 +146,7 @@ public sealed class MapFrameBuilder
         bool fix = pos is not null && !positionStale;
 
         // Track segment: [lat, lon, speedBucket, prevLat, prevLon]. The
-        // bucket indexes SpeedColor.PaletteFor. Emitted only when BOTH
+        // bucket indexes SpeedBuckets.Buckets. Emitted only when BOTH
         // endpoints are known AND the configured cadence has elapsed since
         // the last emit. Without the cadence gate the trail's segment cap is
         // used up in 1-2 minutes on bursty feeds and the helm sees only the

@@ -52,7 +52,7 @@ internal static class S57MarkLooks
     private static Theme ThemeOf(ChartThemeKind kind) => kind switch
     {
         ChartThemeKind.Dark => Dark,
-        ChartThemeKind.Light => Light,
+        ChartThemeKind.Light or ChartThemeKind.HighContrast => Light,
         ChartThemeKind.Night => Night,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };

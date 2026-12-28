@@ -21,9 +21,8 @@ public static class HistorySegmentRender
     /// the passages instead of the dwell jitter.</summary>
     public const string StyleStationaryDot = "stationaryDot";
 
-    // Colours are CSS colours or "var(--token, fallback)" theme references
-    // that the map resolves against the live :root properties,
-    // so a theme flip recolours the track on the next render.
+    // Colours are var(--token, fallback) theme references that the map
+    // resolves in the chart's theme, and again when that changes.
 
     /// <summary>First trip colour: the live-track token, so a one-trip
     /// view keeps the colour the helm knows from the Map page.</summary>
@@ -33,15 +32,16 @@ public static class HistorySegmentRender
     /// <summary>Playback scrub marker.</summary>
     public const string PlaybackColor = "var(--map-playback, #fbbf24)";
     /// <summary>Current boat position marker.</summary>
-    public const string BoatColor = "var(--sk-accent, #60a5fa)";
+    public const string BoatColor = "var(--map-accent, #60a5fa)";
 
     /// <summary>Moving trips cycle through these hues so consecutive
     /// passages are distinguishable without opening the tooltip.</summary>
     public static IReadOnlyList<string> TripPalette { get; } =
     [
         MovingBaseColor,
-        "#a78bfa", "#fbbf24", "#34d399",
-        "#60a5fa", "#f87171", "#22d3ee", "#fb923c",
+        "var(--map-trip-2, #a78bfa)", "var(--map-trip-3, #fbbf24)", "var(--map-trip-4, #34d399)",
+        "var(--map-trip-5, #60a5fa)", "var(--map-trip-6, #f87171)", "var(--map-trip-7, #22d3ee)",
+        "var(--map-trip-8, #fb923c)",
     ];
 
     /// <summary>One segment as the History map draws it.

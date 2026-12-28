@@ -25,8 +25,8 @@ internal sealed class OwnShipColors(GlEngineHost host, Action changed) : IDispos
     /// <summary>The port-tack laylines.</summary>
     public const string PortToken = "var(--map-mob, #ef4444)";
 
-    /// <summary>The distance rings, a fixed grey.</summary>
-    public const string RingToken = "#888";
+    /// <summary>The distance rings.</summary>
+    public const string RingToken = "var(--map-distance-ring, #888888)";
 
     private readonly ThemeColors _theme = new(host, changed, OwnToken, CurrentToken, BearingToken, StarboardToken,
         PortToken, RingToken);

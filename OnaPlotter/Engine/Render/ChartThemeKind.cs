@@ -6,5 +6,6 @@ public enum ChartThemeKind
 {
     Dark,
     Light,
+    HighContrast,
     Night,
 }

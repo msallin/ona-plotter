@@ -208,7 +208,7 @@ public sealed class ServerTrackController
     /// <summary>
     /// Fetches the server track for the current duration and pushes
     /// it to the chart as <c>[lat, lon, speedBucket]</c> triples so
-    /// the renderer can colour runs from SpeedColor.BucketPalette (same
+    /// the renderer can colour runs from the ramp of SpeedColor (same
     /// scheme as the local own-track polyline). Null SOG (e.g.
     /// early-cruise samples before SK derived SOG from the position
     /// delta) lands in bucket 0, the slowest band, visually consistent

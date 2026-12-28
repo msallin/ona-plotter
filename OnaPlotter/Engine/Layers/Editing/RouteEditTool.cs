@@ -24,7 +24,7 @@ internal sealed class RouteEditTool : EditTool
         : base(host, glyphs, route, SceneSlot.EditHandles, order)
     {
         _route = route;
-        _handles = new HandleSprites(host.Atlas);
+        _handles = new HandleSprites(host);
         ResolveColors();
     }
 
@@ -57,6 +57,6 @@ internal sealed class RouteEditTool : EditTool
     {
         var was = _color;
         _color = Host.Theme.Color(EditLook.RouteToken);
-        return _color != was;
+        return _handles.ResolveColor() | _color != was;
     }
 }

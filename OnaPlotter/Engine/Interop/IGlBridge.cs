@@ -1,3 +1,5 @@
+using OnaPlotter.Engine.Render;
+
 namespace OnaPlotter.Engine.Interop;
 
 /// <summary>
@@ -176,10 +178,15 @@ public interface IGlBridge
     /// <see cref="GlEngineHost.SetSlotColorMatrix"/>, which also redraws.</summary>
     void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> uniforms, int stages, int stamp);
 
-    /// <summary>Whether the page renders its light palette (the
-    /// <c>theme-effective-light</c> class themeApply.js sets): the label
-    /// looks follow it.</summary>
-    bool IsLightTheme();
+    /// <summary>The theme of the page: dark, light or high contrast, never
+    /// night (<c>theme-effective-light</c> and <c>theme-high-contrast</c> on
+    /// the document).</summary>
+    ChartThemeKind PageTheme();
+
+    /// <summary>Makes the canvas take the colour tokens of a look
+    /// (<c>data-chart-theme</c>), which <see cref="ResolveColor"/> and the
+    /// background are read from.</summary>
+    void SetChartTheme(ChartThemeKind kind);
 
     /// <summary>Whether the helm asked the system for less motion
     /// (<c>prefers-reduced-motion: reduce</c>): the chart's pulses then hold

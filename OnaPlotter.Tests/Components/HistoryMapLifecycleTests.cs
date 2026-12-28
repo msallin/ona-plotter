@@ -288,7 +288,7 @@ public class HistoryMapLifecycleTests
         await using var ctx = NewContext(Loaded(gl), new NoTrackApi(), new FakeChartApi(), pageTheme: theme);
         var cut = ctx.Render<History>();
         await Eventually.Is(() => gl.Events is not null);
-        int Reads() => gl.Log.Count(c => c == "isLightTheme");
+        int Reads() => gl.Log.Count(c => c == "pageTheme");
 
         int before = Reads();
         await cut.InvokeAsync(theme.Announce);

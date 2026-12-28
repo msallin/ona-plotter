@@ -120,4 +120,45 @@ public class AppCssTokenTests
         foreach (string s in systemSelectors)
             await Assert.That(s).Contains(".theme-effective-light");
     }
+
+    /// <summary>The tokens a chart block declares, found by its whole
+    /// selector list.</summary>
+    private static HashSet<string> ChartBlock(string css, string theme)
+    {
+        var rule = Regex.Match(css, $@"\[data-chart-theme=""{theme}""\]\s*\{{([^}}]*)\}}");
+        return TokenDeclaration.Matches(rule.Groups[1].Value).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+    }
+
+    [Test]
+    public async Task EveryColourTheChartAsksFor_IsAChartToken()
+    {
+        var dark = ChartBlock(ReadCss(), "dark");
+        var asked = new[] { "Engine", "Utilities" }
+            .SelectMany(folder => Directory.EnumerateFiles(RepoFiles.PathOf("OnaPlotter", folder), "*.cs", SearchOption.AllDirectories))
+            // A CSS colour as code writes it: a string literal (comments
+            // name examples, and other code writes style lengths).
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"""var\(\s*(--[\w-]+)"))
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        await Assert.That(asked.Count).IsGreaterThan(20);
+        await Assert.That(asked.Except(dark).Order(StringComparer.Ordinal)).IsEmpty()
+            .Because("the canvas reads its colours from its chart theme's block only");
+    }
+
+    [Test]
+    public async Task TheChartThemes_HaveTheSameTokens_AllOfThemWithADarkAndANightValue()
+    {
+        string css = ReadCss();
+        var dark = ChartBlock(css, "dark");
+        var light = ChartBlock(css, "light");
+        var highContrast = ChartBlock(css, "high-contrast");
+        var night = TokenDeclaration.Matches(RuleBody(css, ".night-mode-global {", out _)!)
+            .Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+
+        await Assert.That(light).IsNotEmpty();
+        await Assert.That(light.SetEquals(highContrast)).IsTrue();
+        await Assert.That(light.Except(dark).Order(StringComparer.Ordinal)).IsEmpty();
+        await Assert.That(light.Except(night).Order(StringComparer.Ordinal)).IsEmpty();
+    }
 }

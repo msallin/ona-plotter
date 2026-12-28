@@ -7,7 +7,7 @@ namespace OnaPlotter.Utilities;
 public sealed class TrackPolylineRun
 {
     /// <summary>Speed-bucket index into <see cref="SpeedBuckets.Buckets"/>
-    /// and <see cref="SpeedColor.PaletteFor"/>.</summary>
+    /// which <see cref="SpeedColor"/>'s ramp colours.</summary>
     public int Bucket { get; init; }
 
     /// <summary>Run coordinates as <c>[lat, lon]</c> pairs. Adjacent

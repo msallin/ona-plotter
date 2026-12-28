@@ -73,6 +73,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         public bool Visible;
         public BatchHandle Batch;
         public WorldPoint World;
+        public string ColorCss = "";
         public int Sprite;
         public int Order;
     }
@@ -113,6 +114,8 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     private long _culledFor = -1;
     private bool _markersDirty;
     private long _atlasVersion = -1;
+    // The theme the track and the markers have their colours of.
+    private long _themeVersion;
     private (bool In, bool Out)? _zoomButtons;
     // What the tooltip shows now: the hit item and point, so it is
     // reformatted only when the hover moves to another one.
@@ -371,9 +374,9 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         if (Live() is not { } host) return;
         try
         {
-            var c = Rgba.FromPacked(host.Bridge.ResolveColor(color));
             marker.World = Near(host, lat, lon);
-            marker.Sprite = host.Atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * marker.RadiusPx, marker.StrokePx, c, c));
+            marker.ColorCss = color;
+            Paint(host, marker);
             marker.Order = _nextOrder++;
             marker.Visible = true;
             _markersDirty = true;
@@ -406,12 +409,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         if (Live() is not { } host) return;
         try
         {
-            Dictionary<string, Rgba> colors = [];
-            _nextOrder = _track.Render(host.Scene, host.Atlas, segments, spec =>
-            {
-                if (!colors.TryGetValue(spec, out var c)) colors[spec] = c = Rgba.FromPacked(host.Bridge.ResolveColor(spec));
-                return c;
-            }, host.Camera, _nextOrder);
+            _nextOrder = _track.Render(host.Scene, host.Atlas, segments, host.Theme.Color, host.Camera, _nextOrder);
             HideTooltip();
             _trackDirty = true;
             if (fitBounds && _track.TryBounds(out var min, out var max)) Fit(host, min, max);
@@ -454,7 +452,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
 
     private void Logged(string entry, Exception ex) => _life.Logged(entry, ex);
 
-    // The Layers phase of the frame: night mode, and batches whose data or atlas rects changed.
+    // The Layers phase of the frame: night mode, the theme's colours, and batches whose data or atlas rects changed.
     void IFrameStage.Run(double t)
     {
         var host = _life.Host!;
@@ -463,6 +461,14 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         if (_swapPending) SettleSwap(host);
         if (_retry is { } retry && _stall.MayAsk(retry.Take(), t) && !host.Tiles.IsOffline(_stalledUrl!))
             SetVectorUrl(host, _stalledUrl!);
+        if (host.Theme.Version != _themeVersion)
+        {
+            _themeVersion = host.Theme.Version;
+            _track.Recolor(host.Atlas, host.Theme.Color);
+            if (_boat.Visible) Paint(host, _boat);
+            if (_playback.Visible) Paint(host, _playback);
+            _trackDirty = _markersDirty = true;
+        }
         if (StandInMayGo(host))
         {
             var (batch, attribution) = _standIn!.Value;
@@ -500,6 +506,12 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         if (_zoomButtons == buttons) return;
         _zoomButtons = buttons;
         host.Bridge.SetZoomButtons(buttons.Item1, buttons.Item2);
+    }
+
+    private static void Paint(GlEngineHost host, Marker m)
+    {
+        var color = host.Theme.Color(m.ColorCss);
+        m.Sprite = host.Atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * m.RadiusPx, m.StrokePx, color, color));
     }
 
     private void WriteMarker(GlEngineHost host, Marker m)

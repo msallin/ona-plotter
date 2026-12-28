@@ -531,21 +531,34 @@ internal sealed class FakeGlBridge : IGlBridge
     public int AtlasEntryAt(float u0, float v0) =>
         AtlasPlaces.FindIndex(p => (float)p.U == u0 && (float)p.V == v0);
 
-    /// <summary>What <see cref="IsLightTheme"/> answers.</summary>
+    /// <summary>The page is in its light theme.</summary>
     public bool LightTheme { get; set; }
 
-    public bool ThrowOnIsLightTheme { get; set; }
+    /// <summary>The page is in its high-contrast theme, which is a light
+    /// one.</summary>
+    public bool HighContrastTheme { get; set; }
+
+    public bool ThrowOnPageTheme { get; set; }
 
     /// <summary>The next question alone fails.</summary>
-    public bool ThrowOnNextIsLightTheme { get; set; }
+    public bool ThrowOnNextPageTheme { get; set; }
 
-    public bool IsLightTheme()
+    public ChartThemeKind PageTheme()
     {
-        bool once = ThrowOnNextIsLightTheme;
-        ThrowOnNextIsLightTheme = false;
-        if (once || ThrowOnIsLightTheme) throw new InvalidOperationException("isLightTheme failed");
-        Log.Add("isLightTheme");
-        return LightTheme;
+        bool once = ThrowOnNextPageTheme;
+        ThrowOnNextPageTheme = false;
+        if (once || ThrowOnPageTheme) throw new InvalidOperationException("pageTheme failed");
+        Log.Add("pageTheme");
+        return HighContrastTheme ? ChartThemeKind.HighContrast : LightTheme ? ChartThemeKind.Light : ChartThemeKind.Dark;
+    }
+
+    /// <summary>What the canvas was last told, or null.</summary>
+    public ChartThemeKind? CanvasTheme { get; private set; }
+
+    public void SetChartTheme(ChartThemeKind kind)
+    {
+        CanvasTheme = kind;
+        Log.Add("chartTheme " + kind);
     }
 
     /// <summary>What <see cref="PrefersReducedMotion"/> answers.</summary>

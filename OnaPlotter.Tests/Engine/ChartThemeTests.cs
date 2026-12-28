@@ -1,3 +1,4 @@
+using TUnit.Assertions.Enums;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Tests.Engine.Layers.Regions;
@@ -56,6 +57,20 @@ public class ChartThemeTests
     }
 
     [Test]
+    public async Task The_Canvas_Carries_The_Theme_Before_A_Colour_Is_Read_From_It()
+    {
+        var bridge = new FakeGlBridge { HighContrastTheme = true };
+        var theme = new ChartTheme(bridge);
+
+        theme.Color(Token);
+        theme.Color(Other);
+
+        await Assert.That(bridge.CanvasTheme).IsEqualTo(ChartThemeKind.HighContrast);
+        await Assert.That(bridge.Log).IsEquivalentTo(
+            ["pageTheme", "chartTheme HighContrast", "color " + Token, "color " + Other], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task The_Kind_Is_The_Pages_And_Night_Mode_Goes_Before_It()
     {
         var bridge = new FakeGlBridge { LightTheme = true };
@@ -69,11 +84,11 @@ public class ChartThemeTests
         await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Dark);
 
         bridge.LightTheme = true;
-        bridge.ThrowOnIsLightTheme = true;
+        bridge.ThrowOnPageTheme = true;
         theme.SetNight(true);
         await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Night);
 
-        bridge.ThrowOnIsLightTheme = false;
+        bridge.ThrowOnPageTheme = false;
         theme.SetNight(false);
         await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Light);
     }
