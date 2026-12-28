@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Engine.Vector;
@@ -23,6 +24,15 @@ public sealed class VectorChartStyle
     /// <summary>The colours in night mode, before its filter dims
     /// them.</summary>
     public required StylePalette Night { get; init; }
+
+    /// <summary>The colours of a look.</summary>
+    public StylePalette PaletteOf(ChartThemeKind kind) => kind switch
+    {
+        ChartThemeKind.Dark => Dark,
+        ChartThemeKind.Light => Light,
+        ChartThemeKind.Night => Night,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
+    };
 
     /// <summary><see cref="ChartTileSource.ZoomOffset"/> of its
     /// tiles.</summary>

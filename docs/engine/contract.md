@@ -437,8 +437,8 @@ binds units 3 to 8 sets 1 active again before the next batch.
   `MapStyleLayer` (the session's `Style` layer) keeps them in step with the
   page: `IMapStyleLayer.SetBigType` (the page pushes `Settings.BigType`; it
   is recorded and replayed with the control state) picks the big-type looks,
-  and a theme change (`IGlBridge.IsLightTheme`, the `theme-effective-light`
-  class) picks light or dark and redraws (`SetLooks`, `ThemeChanged`).
+  and a theme or night-mode change picks the looks of `ChartTheme.Kind` and
+  redraws (`SetLooks`, `ThemeChanged`); night takes the dark ones.
 - **Two atlases.** The map's names have a `GlyphAtlas` of their own
   (`texture: QuadRecord.MapNameTexture`, §6.4) with only the sources added to
   it, a cap on new labels per frame and on height, and no empty pills.
@@ -1368,7 +1368,10 @@ the same for the data and the link, once per waking.
   so an unchanged redraw changes, uploads and allocates nothing and an
   open popup stays.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
-  page's colours and of night mode on a chart. `RefreshPalette` and
+  page's colours, of night mode and of the look on a chart (`Kind`: night in
+  night mode, else dark or light as the page's `theme-effective-light` class
+  says). Palettes, mark colours and label looks are picked by `Kind` alone.
+  `RefreshPalette` and
   `SetNightMode` of `IMapStyleLayer`, and the same two of `HistoryMap`,
   tell it, and it tells nobody but the host and the label looks. Most
   layers follow it through `ThemeColors`, so the first frame after a change

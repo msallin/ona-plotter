@@ -3,6 +3,7 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Tests.ColorMath;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -13,19 +14,13 @@ public class DepthShadeFilterTests
     // The sliders of the Charts section.
     private const int SliderMin = 50, SliderMax = 150, SliderStep = 5;
 
-    private static double Luminance(string css)
-    {
-        static double Linear(string hex)
-        {
-            double s = byte.Parse(hex, NumberStyles.HexNumber) / 255.0;
-            return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        }
-        return 0.2126 * Linear(css[1..3]) + 0.7152 * Linear(css[3..5]) + 0.0722 * Linear(css[5..7]);
-    }
+    private static Rgba Parse(string css) => new(
+        byte.Parse(css.AsSpan(1, 2), NumberStyles.HexNumber), byte.Parse(css.AsSpan(3, 2), NumberStyles.HexNumber),
+        byte.Parse(css.AsSpan(5, 2), NumberStyles.HexNumber), 255);
 
     // The four water shades, from the deepest.
-    private static double[] WaterBrightness(S57Rig rig) =>
-        [.. rig.Charts.DepthShades.Skip(1).Take(4).Reverse().Select(s => Luminance(s.Color))];
+    private static Rgba[] WaterShades(S57Rig rig) =>
+        [.. rig.Charts.DepthShades.Skip(1).Take(4).Reverse().Select(s => Parse(s.Color))];
 
     [Test]
     [Arguments(true, false)]
@@ -46,15 +41,15 @@ public class DepthShadeFilterTests
         for (int brightness = SliderMin; brightness <= SliderMax; brightness += SliderStep)
         {
             rig.Charts.SetChartFilter(new ChartFilter(contrast, saturation, brightness));
-            var water = WaterBrightness(rig);
+            var water = WaterShades(rig);
             for (int i = 1; i < water.Length; i++)
             {
-                double deeper = water[i - 1], shallower = water[i];
-                double apart = (Math.Max(deeper, shallower) + 0.05) / (Math.Min(deeper, shallower) + 0.05);
+                Rgba deeper = water[i - 1], shallower = water[i];
+                double apart = Contrast(deeper, shallower);
                 // The night filter leaves little between the shades as they
                 // are; a helm who dims the chart below that keeps the order.
                 double least = !night ? 1.08 : contrast >= 100 && brightness >= 100 ? 1.04 : 1;
-                if (deeper > shallower != deepIsBright || apart < least)
+                if (Luminance(deeper) > Luminance(shallower) != deepIsBright || apart < least)
                     fused.Add($"{contrast}/{saturation}/{brightness}: step {i}, {apart:F3}");
             }
         }

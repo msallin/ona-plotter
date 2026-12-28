@@ -5,7 +5,7 @@ namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
 /// The chart's <see cref="ChartTheme"/> as the page sets it, and the label
-/// looks kept in step with it: the light or dark theme (<see cref="ChartTheme.IsLight"/>)
+/// looks kept in step with it: the <see cref="ChartTheme.Kind"/>
 /// and big type (<c>.map-container.big-type</c>) pick the
 /// <see cref="LabelLooks.For">looks</see>, and a theme or night-mode change
 /// draws them again in their colour tokens (<c>--sev-danger</c>,
@@ -56,7 +56,7 @@ public sealed class MapStyleLayer : IMapStyleLayer
 
     private void Apply()
     {
-        var looks = LabelLooks.For(_theme.IsLight, _bigType);
+        var looks = LabelLooks.For(_theme.Kind, _bigType);
         foreach (var atlas in _atlases) atlas.SetLooks(looks);
     }
 }

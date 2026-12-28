@@ -54,4 +54,27 @@ public class ChartThemeTests
         await Assert.That(rig.Bridge.LabelResets).IsGreaterThan(resets);
         await Assert.That(rig.Bridge.Log.Where(l => l.StartsWith("color ", StringComparison.Ordinal))).IsEmpty();
     }
+
+    [Test]
+    public async Task The_Kind_Is_The_Pages_And_Night_Mode_Goes_Before_It()
+    {
+        var bridge = new FakeGlBridge { LightTheme = true };
+        var theme = new ChartTheme(bridge);
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Light);
+
+        // The page changes; the chart hears of it with the refresh.
+        bridge.LightTheme = false;
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Light);
+        theme.Refresh();
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Dark);
+
+        bridge.LightTheme = true;
+        bridge.ThrowOnIsLightTheme = true;
+        theme.SetNight(true);
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Night);
+
+        bridge.ThrowOnIsLightTheme = false;
+        theme.SetNight(false);
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Light);
+    }
 }

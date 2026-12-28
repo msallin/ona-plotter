@@ -3,8 +3,8 @@ using OnaPlotter.Engine.Interop;
 namespace OnaPlotter.Engine.Render;
 
 /// <summary>
-/// The page's theme as one chart draws it: the colours of its CSS tokens,
-/// light or dark, and night mode. One per engine
+/// The page's theme as one chart draws it: the colours of its CSS tokens and
+/// the <see cref="Kind"/> of look. One per engine
 /// (<see cref="GlEngineHost.Theme"/>). The page says when it changed
 /// (<see cref="Refresh"/>, <see cref="SetNight"/>); everything drawn in its
 /// colours follows <see cref="Version"/>, a layer through
@@ -15,16 +15,19 @@ public sealed class ChartTheme
 {
     private readonly IGlBridge _bridge;
     private readonly Dictionary<string, Rgba> _colors = new(StringComparer.Ordinal);
-    private bool? _light;
+    // The page's own look, night mode aside; null until asked.
+    private ChartThemeKind? _page;
 
     public ChartTheme(IGlBridge bridge) => _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
 
     /// <summary>Counts the changes.</summary>
     public long Version { get; private set; }
 
-    /// <summary>The page is in its light theme
-    /// (<see cref="IGlBridge.IsLightTheme"/>).</summary>
-    public bool IsLight => _light ??= _bridge.IsLightTheme();
+    /// <summary>The look the chart is drawn in: the night one in night mode,
+    /// else the page's (<see cref="IGlBridge.IsLightTheme"/>). The one place
+    /// that decides it.</summary>
+    public ChartThemeKind Kind => IsNight ? ChartThemeKind.Night
+        : _page ??= _bridge.IsLightTheme() ? ChartThemeKind.Light : ChartThemeKind.Dark;
 
     /// <summary>Night mode, as last <see cref="SetNight">set</see>.</summary>
     public bool IsNight { get; private set; }
@@ -46,7 +49,7 @@ public sealed class ChartTheme
     public void Refresh()
     {
         _colors.Clear();
-        _light = null;
+        _page = null;
         Version++;
         Changed?.Invoke();
     }

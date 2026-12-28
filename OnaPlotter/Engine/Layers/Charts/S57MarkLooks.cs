@@ -49,10 +49,18 @@ internal static class S57MarkLooks
         Edge: Rgb(0xC8A898), Coast: Rgb(0xC8A898), Hazard: Rgb(0x6A2A1A), Drying: Rgb(0x3A4A2A), Land: Rgb(0x442318), Structure: Rgb(0x6A4A30),
         DeepRing: Rgb(0x180C08), OnHazard: Rgb(0xD8B8A8), OnOther: Rgb(0xD8B8A8), Sounding: Rgb(0xD8B8A8));
 
-    /// <summary>The sprite to ask the atlas for.</summary>
-    public static SpriteSpec Of(S57Symbol symbol, bool isLight, bool isNight)
+    private static Theme ThemeOf(ChartThemeKind kind) => kind switch
     {
-        var theme = isNight ? Night : isLight ? Light : Dark;
+        ChartThemeKind.Dark => Dark,
+        ChartThemeKind.Light => Light,
+        ChartThemeKind.Night => Night,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
+    };
+
+    /// <summary>The sprite to ask the atlas for.</summary>
+    public static SpriteSpec Of(S57Symbol symbol, ChartThemeKind kind)
+    {
+        var theme = ThemeOf(kind);
         var shape = symbol.Shape;
         var fill = shape switch
         {
@@ -133,9 +141,9 @@ internal static class S57MarkLooks
 
     /// <summary>The ring round the depth over a hazard, or the oval under the
     /// depth of its area.</summary>
-    public static SpriteSpec Ring(S57Shape shape, bool wide, bool isLight, bool isNight)
+    public static SpriteSpec Ring(S57Shape shape, bool wide, ChartThemeKind kind)
     {
-        var theme = isNight ? Night : isLight ? Light : Dark;
+        var theme = ThemeOf(kind);
         var sprite = shape switch
         {
             S57Shape.WreckDeep or S57Shape.WreckDanger => SpriteShape.ChartWreckDepth,
@@ -153,16 +161,16 @@ internal static class S57MarkLooks
     }
 
     /// <summary>The ink of the figure on such a ring.</summary>
-    public static Rgba RingInk(S57Shape shape, bool isLight, bool isNight)
+    public static Rgba RingInk(S57Shape shape, ChartThemeKind kind)
     {
-        var theme = isNight ? Night : isLight ? Light : Dark;
+        var theme = ThemeOf(kind);
         return shape is S57Shape.WreckDanger or S57Shape.RockDanger or S57Shape.ObstructionDanger or S57Shape.RockAwash or S57Shape.AreaDepth
             ? theme.OnHazard : theme.OnOther;
     }
 
     /// <summary>The ink of a sounding, one for all depths: a sounding may stand
     /// on any shade, a deep one on a shallow one.</summary>
-    public static Rgba SoundingInk(bool isLight, bool isNight) => (isNight ? Night : isLight ? Light : Dark).Sounding;
+    public static Rgba SoundingInk(ChartThemeKind kind) => ThemeOf(kind).Sounding;
 
     /// <summary>The side of the sprite's box, CSS px.</summary>
     public static double SizePx(S57Shape shape) => shape switch

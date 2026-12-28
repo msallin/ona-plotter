@@ -226,8 +226,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
             var theme = _host.Theme;
             if (_shades is null || _shadesTheme != theme.Version || _shadesFilter != _filters.Filter)
             {
+                var palette = S57Style.Chart.PaletteOf(theme.Kind);
                 bool night = theme.IsNight;
-                var palette = night ? S57Style.NightPalette : theme.IsLight ? S57Style.LightPalette : S57Style.DarkPalette;
                 DepthShade Shade(DepthShadeKind kind, S57Color color, double? fromM = null)
                 {
                     var seen = _filters.OnBaseChart(palette[(byte)color], night);

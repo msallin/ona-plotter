@@ -536,9 +536,14 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public bool ThrowOnIsLightTheme { get; set; }
 
+    /// <summary>The next question alone fails.</summary>
+    public bool ThrowOnNextIsLightTheme { get; set; }
+
     public bool IsLightTheme()
     {
-        if (ThrowOnIsLightTheme) throw new InvalidOperationException("isLightTheme failed");
+        bool once = ThrowOnNextIsLightTheme;
+        ThrowOnNextIsLightTheme = false;
+        if (once || ThrowOnIsLightTheme) throw new InvalidOperationException("isLightTheme failed");
         Log.Add("isLightTheme");
         return LightTheme;
     }

@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Vector;
+using static OnaPlotter.Tests.ColorMath;
 
 namespace OnaPlotter.Tests.Engine.Vector;
 
@@ -169,19 +170,6 @@ public class OsmBaseStyleTests
         {
             await Assert.That(Enum.GetValues<OsmColor>().All(c => palette[(byte)c].A == 255)).IsTrue();
         }
-    }
-
-    // How bright a colour is, 0 to 1, as WCAG has it.
-    private static double Luminance(Rgba c)
-    {
-        static double Linear(byte v) => v / 255.0 is var s && s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-        return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
-    }
-
-    private static double Contrast(Rgba a, Rgba b)
-    {
-        double la = Luminance(a), lb = Luminance(b);
-        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
     }
 
     [Test]

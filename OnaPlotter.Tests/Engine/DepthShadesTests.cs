@@ -60,7 +60,7 @@ public class DepthShadesTests
         rig.Charts.SetChartFilter(filter);
         rig.Settle();
 
-        var palette = night ? S57Style.NightPalette : light ? S57Style.LightPalette : S57Style.DarkPalette;
+        var palette = S57Style.Chart.PaletteOf(night ? ChartThemeKind.Night : light ? ChartThemeKind.Light : ChartThemeKind.Dark);
         var sent = rig.Bridge.SlotMatrices[SceneSlot.BaseCharts];
         foreach (var (shade, color) in rig.Charts.DepthShades.Zip(new[]
         {

@@ -884,13 +884,14 @@ public class GlyphAtlasTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(false, true)]
-    [Arguments(true, true)]
-    public async Task Each_Theme_And_Type_Size_Has_Its_Looks(bool light, bool bigType)
+    [Arguments(ChartThemeKind.Dark, false)]
+    [Arguments(ChartThemeKind.Light, false)]
+    [Arguments(ChartThemeKind.Night, false)]
+    [Arguments(ChartThemeKind.Dark, true)]
+    [Arguments(ChartThemeKind.Light, true)]
+    public async Task Each_Theme_And_Type_Size_Has_Its_Looks(ChartThemeKind kind, bool bigType)
     {
-        var looks = LabelLooks.For(light, bigType);
+        var looks = LabelLooks.For(kind, bigType);
         var name = looks.NameStyle;
         var chip = looks.CpaWarnStyle;
 
@@ -900,9 +901,9 @@ public class GlyphAtlasTests
             .IsEqualTo(bigType ? (14.0, 1.15, 3.0, 7.0) : (11.0, 1.5, 2.0, 6.0));
         await Assert.That((chip.FontPx, chip.TitlePx, chip.PaddingYPx, chip.PaddingXPx))
             .IsEqualTo(bigType ? (14.0, 15.5, 5.0, 10.0) : (11.0, 11.5, 3.0, 8.0));
-        await Assert.That(name.Fill).IsEqualTo(light ? "#ffffff" : "rgb(15, 18, 25)");
+        await Assert.That(name.Fill).IsEqualTo(kind == ChartThemeKind.Light ? "#ffffff" : "rgb(15, 18, 25)");
         await Assert.That(chip.Border).StartsWith("var(--sev-warn");
-        await Assert.That(LabelLooks.For(light, bigType)).IsSameReferenceAs(looks);
+        await Assert.That(LabelLooks.For(kind, bigType)).IsSameReferenceAs(looks);
     }
 
     [Test]
@@ -913,7 +914,7 @@ public class GlyphAtlasTests
         rig.Settle();
         rig.Glyphs.TryMeasure("Freya", LabelLook.Name, out _, out float small);
 
-        rig.Glyphs.SetLooks(LabelLooks.For(light: false, bigType: true));
+        rig.Glyphs.SetLooks(LabelLooks.For(ChartThemeKind.Dark, bigType: true));
         rig.Bridge.Frame();
 
         rig.Glyphs.TryMeasure("Freya", LabelLook.Name, out _, out float big);
