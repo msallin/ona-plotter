@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using Bunit;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Components.Map.Layers;
@@ -52,7 +53,10 @@ public class DepthShadeLegendTests
 
         var legends = cut.FindAll(".chart-depth-legend");
         await Assert.That(legends.Count).IsEqualTo(1);
-        await Assert.That(legends[0].PreviousElementSibling!.TextContent).Contains("a");
+        // The name alone: the rest of a row's text has an "a" in every chart's.
+        var name = legends[0].PreviousElementSibling!.QuerySelector(".chart-name")!.ChildNodes.OfType<IText>()
+            .Select(t => t.Text.Trim()).Single(t => t.Length > 0);
+        await Assert.That(name).IsEqualTo("a");
     }
 
     [Test]
