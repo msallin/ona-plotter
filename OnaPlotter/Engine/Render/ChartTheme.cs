@@ -84,9 +84,21 @@ public sealed class ChartTheme
     public void SetChoice(ChartThemeChoice choice)
     {
         if (choice == Choice) return;
+        var previous = Choice;
         Choice = choice;
+        ChartThemeKind kind;
+        try
+        {
+            kind = Resolve();
+        }
+        catch
+        {
+            // Unchanged, so that the same choice asked again is taken.
+            Choice = previous;
+            throw;
+        }
         // Against what the canvas carries: what is drawn was drawn in that.
-        if (Resolve() != _sent) Recolor();
+        if (kind != _sent) Recolor();
     }
 
     /// <summary>A chart of images came to lie under what is drawn, or the
