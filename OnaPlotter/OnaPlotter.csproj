@@ -4,6 +4,8 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>
     <!-- Ships only the invariant culture instead of the 2.6 MB of ICU
          tables that Blazor otherwise bundles (icudt_CJK/no_CJK/EFIGS).
          We don't localise the chartplotter, and every format call uses
@@ -71,6 +73,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Gateway" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

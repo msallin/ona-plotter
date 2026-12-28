@@ -8,6 +8,12 @@
         "resolved": "11.0.1",
         "contentHash": "zg+7eHdQl5MJqpSFvLN/SyfuxiMo7nM3QZY9KnOU8J1uZQ6aPToYYr58Qrmhp4pVHfxvpms5dP4dkSwsIZvO9g=="
       },
+      "Microsoft.AspNetCore.Components.Gateway": {
+        "type": "Direct",
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "/dznL5/u3YpKoBKk90XBeaWe6KPg88O6o46gQ2m3BBRhBDHzmp7+tOoy9H7pW/jBlTZtoYG0dDzv2ve/fIaAMA=="
+      },
       "Microsoft.AspNetCore.Components.WebAssembly": {
         "type": "Direct",
         "requested": "[11.0.1, )",
