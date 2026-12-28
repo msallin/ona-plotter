@@ -14,7 +14,7 @@ import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.
 import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
 import {
     colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt, withoutChrome,
-    withoutRadar, withoutServerCourse, withoutVesselList,
+    withoutRadar, withoutServerCourse, withoutVesselList, withoutWeather,
 } from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
@@ -70,6 +70,7 @@ test.describe('Notes and regions on the chart', () => {
         await withoutServerCourse(page);
         await withoutVesselList(page);
         await withoutRadar(page);
+        await withoutWeather(page);
         await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
         await startAt(page, BOAT, ZOOM);
         await page.goto('map');
