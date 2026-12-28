@@ -1,5 +1,6 @@
 @using OnaPlotter.Engine.Facades
 @using OnaPlotter.Models
+@using OnaPlotter.Utilities
 
 @* Chart overlays (tile layers). Single inline list: each chart row
    carries a quick-bar checkbox; charts that are currently rendering
@@ -220,6 +221,12 @@
                    aria-label="Chart brightness" />
             <span class="slider-row-value">@_displayBrightness%</span>
         </div>
+        @if (SlidersLimited)
+        {
+            <div class="chart-section-hint chart-filter-limit" role="status">
+                Electronic charts stay at 100% contrast and brightness, so their depth shades stay apart.
+            </div>
+        }
     </div>
 }
 
@@ -316,6 +323,16 @@
     private int _lastContrastParam = 100;
     private int _lastSaturationParam = 100;
     private int _lastBrightnessParam = 100;
+
+    // Whether the base charts take less than the sliders say.
+    private bool SlidersLimited
+    {
+        get
+        {
+            var set = new ChartFilter(_displayContrast, _displaySaturation, _displayBrightness);
+            return DepthShades.Count > 0 && set != set.CappedForDepths();
+        }
+    }
 
     protected override void OnParametersSet()
     {

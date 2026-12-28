@@ -515,6 +515,10 @@ binds units 3 to 8 sets 1 active again before the next batch.
   night wash on the base charts of the chart page. Icons, labels, tracks and
   the forecast symbols and the marks of electronic charts (`ChartMarks`) keep
   their C# night palettes, so the alarm colours are never filtered.
+- **While an electronic chart is drawn** the base charts take contrast and
+  brightness up to 100 % only (`ChartFilter.CappedForDepths`); above that its
+  depth shades clip to one colour. The setting is kept, overlay charts take it
+  whole, and Layers says so (`DepthShadeFilterTests`).
 - It is the renderer's state, not the GPU's: it survives a context loss,
   and C# sends it once per change.
 - See `SlotColorChainsTests`, `glColorMatrix.test.mjs`,

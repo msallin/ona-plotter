@@ -36,6 +36,13 @@ public readonly record struct ChartFilter(int Contrast, int Saturation, int Brig
     public ChartFilter Clamped() =>
         new(ClampContrastSaturation(Contrast), ClampContrastSaturation(Saturation), ClampBrightness(Brightness));
 
+    /// <summary>The filter as the base charts take it while an electronic
+    /// chart is drawn: contrast and brightness go no higher than
+    /// <see cref="DefaultPercent"/>. Above it, pale depth shades clip to the
+    /// same colour.</summary>
+    public ChartFilter CappedForDepths() =>
+        this with { Contrast = Math.Min(Contrast, DefaultPercent), Brightness = Math.Min(Brightness, DefaultPercent) };
+
     /// <summary>Clamp a contrast OR saturation slider value into the
     /// supported range.</summary>
     public static int ClampContrastSaturation(int value)

@@ -10,7 +10,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// saturation and brightness) is on the chart slots,
 /// <see cref="SceneSlot.BaseCharts"/> and
 /// <see cref="SceneSlot.ChartOverlays"/>, never on the weather or the
-/// radar.</item>
+/// radar. While an electronic chart is drawn (<see cref="SetDepths"/>) the
+/// base charts take it <see cref="ChartFilter.CappedForDepths">capped</see>,
+/// so its depth shades stay apart.</item>
 /// <item><b>Night mode</b> (the <see cref="AppendNight"/> chain) is on
 /// <see cref="SceneSlot.BaseCharts"/>, <see cref="SceneSlot.WeatherTiles"/>,
 /// <see cref="SceneSlot.ChartOverlays"/> and
@@ -63,6 +65,9 @@ public sealed class SlotColorFilters
     /// <summary>The chart filter's percentages, clamped.</summary>
     public ChartFilter Filter { get; private set; } = ChartFilter.None;
 
+    /// <summary>Whether an electronic chart is among the base charts.</summary>
+    public bool Depths { get; private set; }
+
     /// <summary>Takes night mode from the engine's
     /// <see cref="ChartTheme"/>.</summary>
     public void FollowTheme()
@@ -85,6 +90,15 @@ public sealed class SlotColorFilters
         Apply();
     }
 
+    /// <summary>An electronic chart came or went; the base charts follow at
+    /// once.</summary>
+    public void SetDepths(bool depths)
+    {
+        if (depths == Depths) return;
+        Depths = depths;
+        Apply();
+    }
+
     /// <summary>Appends the night wash: <c>#b05a40</c> multiplied in.</summary>
     public static ColorChain AppendNightWash(ColorChain chain) =>
         chain.Multiply(0xb0 / 255.0, 0x5a / 255.0, 0x40 / 255.0);
@@ -99,37 +113,34 @@ public sealed class SlotColorFilters
     /// night is the caller's, as the slots follow it only at the next frame.</summary>
     public Rgba OnBaseChart(Rgba color, bool night)
     {
-        ComposeChain(chartFilter: true, wash: _nightWash, night);
+        ComposeChain(BaseFilter, wash: _nightWash, night);
         return _chain.Apply(color);
     }
 
     private void Apply()
     {
-        int length = Compose(chartFilter: true, wash: _nightWash);
-        Send(SceneSlot.BaseCharts, length);
-        if (_nightWash) length = Compose(chartFilter: true, wash: false);
-        Send(SceneSlot.ChartOverlays, length);
-        length = Compose(chartFilter: false, wash: false);
+        Send(SceneSlot.BaseCharts, Compose(BaseFilter, _nightWash));
+        Send(SceneSlot.ChartOverlays, Compose(Filter, wash: false));
+        int length = Compose(ChartFilter.None, wash: false);
         Send(SceneSlot.WeatherTiles, length);
         Send(SceneSlot.RadarSweep, length);
     }
 
+    private ChartFilter BaseFilter => Depths ? Filter.CappedForDepths() : Filter;
+
     // The chain of a slot into _scratch. Returns its length.
-    private int Compose(bool chartFilter, bool wash)
+    private int Compose(ChartFilter filter, bool wash)
     {
-        ComposeChain(chartFilter, wash, Night);
+        ComposeChain(filter, wash, Night);
         return _chain.CopyTo(_scratch);
     }
 
     // The chart filter, then at night the wash and the night filter.
-    private void ComposeChain(bool chartFilter, bool wash, bool night)
+    private void ComposeChain(ChartFilter filter, bool wash, bool night)
     {
         _chain.Clear();
-        if (chartFilter)
-        {
-            var (c, s, b) = Filter;
-            _chain.Contrast(c / 100.0).Saturate(s / 100.0).Brightness(b / 100.0);
-        }
+        var (c, s, b) = filter;
+        _chain.Contrast(c / 100.0).Saturate(s / 100.0).Brightness(b / 100.0);
         if (night)
         {
             if (wash) AppendNightWash(_chain);

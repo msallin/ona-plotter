@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Components.Map.Layers;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Tests.Components;
@@ -269,5 +270,25 @@ public class ChartsSectionTests
         await Assert.That(row.QuerySelector(".chart-not-shown")!.TextContent).Contains("Sectors of lights, landmarks and restricted areas are not drawn");
         // Of other charts nobody expects it.
         await Assert.That(cut.FindAll(".chart-not-shown").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true, 150, 100, true)]
+    [Arguments(true, 100, 150, true)]
+    [Arguments(true, 80, 90, false)]
+    [Arguments(false, 150, 150, false)]
+    public async Task A_Note_Says_When_An_Electronic_Chart_Limits_The_Sliders(bool electronic, int contrast, int brightness, bool shown)
+    {
+        using var ctx = new Bunit.BunitContext();
+        DepthShade[] shades = electronic ? [new(DepthShadeKind.Depth, 0, "#72b2e4")] : [];
+        var cut = ctx.Render<ChartsSection>(p => p
+            .Add(x => x.Charts, [Chart("a", "A")])
+            .Add(x => x.Enabled, [])
+            .Add(x => x.DepthShades, shades)
+            .Add(x => x.ContrastPercent, contrast)
+            .Add(x => x.BrightnessPercent, brightness));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(cut.FindAll(".chart-filter-limit").Count).IsEqualTo(shown ? 1 : 0);
     }
 }
