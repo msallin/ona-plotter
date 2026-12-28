@@ -16,6 +16,11 @@
 // there too: intended, the child is the better picture of that place.
 // Batches without a group (sprites) draw with the depth test off.
 //
+// Casing. A theme may give the lines over the chart a rim (the token
+// --map-casing, on a dark chart). Such a batch draws twice: the lines, then
+// the rim at their sides, which the depth test keeps off every line of the
+// group. Lines of the tile slots are the chart's own and have none.
+//
 // Slot colour chain. A batch whose slot has a colour chain draws with
 // u_batch.w = 1 and that chain on its program (glColorMatrix.js), which
 // uploads only when the program holds other values; with none it is 0 and
@@ -47,6 +52,10 @@ import {
 } from './glCamera.js';
 
 export const MIN_DEPTH_BITS = 16;
+/** The first SceneSlot (Engine/SceneBuffers.cs) whose lines take the casing:
+ * Regions; all from there lie over the chart. */
+export const FIRST_CASED_SLOT = 7;
+export const CASING_WIDTH_PX = 1;
 const MAX_GROUPS_PER_CLEAR = 1024;
 
 /** Groups per depth clear for a depth buffer of `bits`: 256 levels each. */
@@ -66,7 +75,7 @@ export function groupDepthHi(n, perClear) {
  * which a radar batch names by id;
  * `background` the clear colour (r, g, b in 0..1), read at every draw.
  */
-export function createDrawer(gl, depthBits, pool, matrices, textures, background) {
+export function createDrawer(gl, depthBits, pool, matrices, textures, background, casing = new Float32Array(4)) {
     const perClear = groupsPerClear(depthBits);
     const slice = 1 / perClear;
     const matrix = new Float32Array(16);
@@ -209,7 +218,14 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, runs[r * 3 + 1]);
                 }
             } else if (batch.kind === BATCH_LINES) {
+                const rim = casing[3] > 0 && batch.slot >= FIRST_CASED_SLOT ? CASING_WIDTH_PX : 0;
+                gl.uniform2f(u.u_rim, rim, 0);
+                if (rim > 0) gl.uniform4fv(u.u_casing, casing);
                 gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+                if (rim > 0) {
+                    gl.uniform2f(u.u_rim, rim, 1);
+                    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
+                }
             } else if (batch.kind === BATCH_RADAR) {
                 if (!bindRadar(batch.radar)) continue;
                 gl.uniform4fv(u.u_radar, batch.radar.params);

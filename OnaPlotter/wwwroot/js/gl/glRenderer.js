@@ -112,6 +112,8 @@ export function createGlRenderer(env, net) {
     // Renderer state, not GPU state: kept across a context loss.
     const matrices = createSlotMatrices();
     const background = new Float32Array(3);
+    // The lines' casing, red, green, blue and alpha; none while alpha is 0.
+    const casing = new Float32Array(4);
     let depthBits, maxTextureSize, atlasMax, pool, programs, store, textures, drawer;
 
     // The context's limits and all that is built on them, at the start and
@@ -125,7 +127,7 @@ export function createGlRenderer(env, net) {
         programs = createPrograms(gl);
         store = createBatchStore(gl, programs, pool);
         textures = createTextureStore(gl, maxTextureSize);
-        drawer = createDrawer(gl, depthBits, pool, matrices, textures, background);
+        drawer = createDrawer(gl, depthBits, pool, matrices, textures, background, casing);
     }
 
     try {
@@ -323,18 +325,29 @@ export function createGlRenderer(env, net) {
         }
     }
 
-    // Reads the canvas's CSS background colour, which is the chart theme's, and
-    // gives it to the host, which shows while the canvas has no picture and
-    // where a resize has not reached. Whether it changed.
-    function readBackground() {
-        const color = env.window.getComputedStyle(canvas).backgroundColor;
-        host.style.background = color;
-        const packed = packCssColor(color);
+    // Reads the canvas's CSS background colour and the lines' casing, which
+    // are the chart theme's. The background also goes to the host, which shows
+    // while the canvas has no picture and where a resize has not reached.
+    // Whether either changed.
+    function readChartColors() {
+        const style = env.window.getComputedStyle(canvas);
+        host.style.background = style.backgroundColor;
+        const background32 = packCssColor(style.backgroundColor);
+        colorCanvas.fillStyle = 'rgba(0, 0, 0, 0)';
+        colorCanvas.fillStyle = style.getPropertyValue('--map-casing').trim();
+        const casing32 = packCssColor(String(colorCanvas.fillStyle));
+        const changedBackground = unpack(background32, background);
+        return unpack(casing32, casing) || changedBackground;
+    }
+
+    // A packed colour into 0..1 channels, as many as `into` holds. Whether
+    // they changed.
+    function unpack(packed, into) {
         let changed = false;
-        for (let k = 0; k < 3; k++) {
-            const before = background[k];
-            background[k] = ((packed >> (8 * k)) & 0xff) / 255;
-            if (background[k] !== before) changed = true;
+        for (let k = 0; k < into.length; k++) {
+            const before = into[k];
+            into[k] = ((packed >>> (8 * k)) & 0xff) / 255;
+            if (into[k] !== before) changed = true;
         }
         return changed;
     }
@@ -342,9 +355,9 @@ export function createGlRenderer(env, net) {
     // The theme and night classes sit on the page's elements around the
     // chart, and change without a frame of the engine's.
     function watchBackground() {
-        readBackground();
+        readChartColors();
         themeObserver = new env.MutationObserver(() => {
-            if (readBackground() && shown) draw();
+            if (readChartColors() && shown) draw();
         });
         for (let el = parent; el; el = el.parentElement) {
             themeObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
@@ -629,7 +642,7 @@ export function createGlRenderer(env, net) {
         /** The canvas takes this look's colour tokens (app.css). */
         setChartTheme(theme) {
             canvas.setAttribute('data-chart-theme', theme);
-            if (host && readBackground() && shown) draw();
+            if (host && readChartColors() && shown) draw();
         },
 
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */

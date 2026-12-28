@@ -92,4 +92,23 @@ public class ChartThemeTests
         theme.SetNight(false);
         await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Light);
     }
+
+    // The page tells of night mode before it has its night class, then again
+    // once it has: the look is the same both times, the colours are not.
+    [Test]
+    public async Task A_Refresh_Reads_The_Colours_Again_Though_The_Look_Is_The_Same()
+    {
+        var bridge = new FakeGlBridge();
+        var theme = new ChartTheme(bridge);
+        theme.SetNight(true);
+        var early = theme.Color(Token);
+
+        var night = new Rgba(9, 8, 7, 255);
+        bridge.Colors[Token] = night.Packed;
+        theme.Refresh();
+
+        await Assert.That(theme.Kind).IsEqualTo(ChartThemeKind.Night);
+        await Assert.That(theme.Color(Token)).IsNotEqualTo(early);
+        await Assert.That(theme.Color(Token)).IsEqualTo(night);
+    }
 }

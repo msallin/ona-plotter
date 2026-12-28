@@ -66,7 +66,8 @@ public sealed record LabelLookStyle(
 /// the radar's range rings: 10 px weight 500, the active one 11 px bold,
 /// line height 1, no box, ink from
 /// <c>--map-radar-ring-label</c> and <c>--map-radar-ring-label-active</c>
-/// (night mode redefines both), with no text halo.</item>
+/// (night mode redefines both), ringed in <c>--map-casing</c> (dark charts
+/// only; clear elsewhere).</item>
 /// <item><see cref="LabelLook.RouteWaypoint"/>: the active route's
 /// next-waypoint label: 11 px weight 600 in <c>--map-on-bearing</c> on
 /// <c>--map-bearing</c> at 0.92, line height 1.5, padding 2 x 6 px, no border, radius 4 px, in every
@@ -140,12 +141,16 @@ public sealed class LabelLooks
         new(10, 600, 10, 600, NameLineHeight, 1, 0, 0, 0, "transparent", text, "transparent");
 
     // Line height 1, no box, the same clear edge; the active ring's label
-    // heavier. Ink from the theme's (and night mode's) tokens.
-    private static readonly LabelLookStyle RadarRingLabel =
-        new(10, 500, 10, 500, 1, 1, 0, 0, 0, "transparent", "var(--map-radar-ring-label, #94a3b8)", "transparent");
+    // heavier. Ink from the theme's (and night mode's) tokens, ringed in the
+    // lines' casing where the theme has one.
+    private static LabelLookStyle RadarRing(double px, int weight, string ink) =>
+        new(px, weight, px, weight, 1, 1, 0, 0, 0, "transparent", ink, "transparent")
+        { HaloPx = 1.5, Halo = "var(--map-casing, transparent)" };
+
+    private static readonly LabelLookStyle RadarRingLabel = RadarRing(10, 500, "var(--map-radar-ring-label, #94a3b8)");
 
     private static readonly LabelLookStyle RadarRingActiveLabel =
-        new(11, 700, 11, 700, 1, 1, 0, 0, 0, "transparent", "var(--map-radar-ring-label-active, #e2e8f0)", "transparent");
+        RadarRing(11, 700, "var(--map-radar-ring-label-active, #e2e8f0)");
 
     // One style for every theme and type size; its fill follows the token.
     private static readonly LabelLookStyle RouteWaypointLabel =

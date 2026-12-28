@@ -167,6 +167,8 @@ in vec4 a_color;
 uniform mat4 u_matrix;
 uniform vec4 u_frame;
 uniform vec4 u_cam;
+uniform highp vec2 u_rim;
+out float v_rim;
 out vec2 v_local;
 out float v_length;
 out float v_radius;
@@ -183,7 +185,8 @@ void main() {
     vec2 dir = len > 1e-6 ? d / len : vec2(1.0, 0.0);
     vec2 n = vec2(-dir.y, dir.x);
     float radius = a_style.x * 0.5 * dpr;
-    float reach = radius + 1.0;
+    v_rim = u_rim.x * dpr;
+    float reach = radius + v_rim + 1.0;
     float along = mix(-reach, len + reach, a_corner.x);
     float across = a_corner.y * reach;
     vec2 pos = p0 + dir * along + n * across;
@@ -204,7 +207,10 @@ in float v_radius;
 in float v_start;
 in vec2 v_dash;
 in vec4 v_color;
+in float v_rim;
 uniform vec4 u_batch;
+uniform highp vec2 u_rim;
+uniform vec4 u_casing;
 out vec4 o_color;
 ${COLOR_MATRIX_GLSL}
 // Distance along the line from x to the interval [a, b] clipped to the
@@ -230,9 +236,27 @@ void main() {
     }
     float dist = length(vec2(along, v_local.y));
     float coverage = clamp(v_radius - dist + 0.5, 0.0, 1.0);
-    if (coverage <= 0.0) discard;
-    gl_FragDepth = u_batch.y - u_batch.z * (0.01 + 0.98 * coverage);
-    o_color = v_color * coverage;
+    if (v_rim <= 0.0) {
+        if (coverage <= 0.0) discard;
+        gl_FragDepth = u_batch.y - u_batch.z * (0.01 + 0.98 * coverage);
+        o_color = v_color * coverage;
+    } else {
+        // The casing is as see-through as its line.
+        float alpha = u_casing.a * v_color.a;
+        vec4 casing = vec4(u_casing.rgb * alpha, alpha);
+        if (u_rim.y < 0.5) {
+            // The line, its soft edge over the casing: in the deeper half of
+            // the slice, so that no casing covers it.
+            if (coverage <= 0.0) discard;
+            gl_FragDepth = u_batch.y - u_batch.z * (0.5 + 0.49 * coverage);
+            o_color = mix(casing, v_color, coverage);
+        } else {
+            float outer = clamp(v_radius + v_rim - dist + 0.5, 0.0, 1.0);
+            if (coverage > 0.0 || outer <= 0.0) discard;
+            gl_FragDepth = u_batch.y - u_batch.z * (0.01 + 0.48 * outer);
+            o_color = casing * outer;
+        }
+    }
     if (u_batch.w > 0.5) o_color = applySlotColor(o_color);
 }`;
 
@@ -371,7 +395,7 @@ const TRI_ATTRIBS = [
 ];
 
 const UNIFORMS = [
-    'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_atlas', 'u_glyphs', 'u_names', 'u_tiles', 'u_texture', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
+    'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_rim', 'u_casing', 'u_atlas', 'u_glyphs', 'u_names', 'u_tiles', 'u_texture', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
     'u_radar', 'u_radarOpacity', 'u_radarExtent', 'u_lut', 'u_origins', 'u_part0', 'u_part1', 'u_part2', 'u_part3',
 ];
 

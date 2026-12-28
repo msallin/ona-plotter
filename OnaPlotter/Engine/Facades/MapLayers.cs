@@ -291,6 +291,9 @@ public interface IChartLayers : IShowsUnits
     /// that changed it.</summary>
     ChartFilterLimits BaseFilterLimits { get; }
 
+    /// <summary>The look the chart is drawn in.</summary>
+    ChartThemeKind Look { get; }
+
     /// <summary>Adds a chart of tiles.</summary>
     void AddChartLayer(ChartSource source);
 

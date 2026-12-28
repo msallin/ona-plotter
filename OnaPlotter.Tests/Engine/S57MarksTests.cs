@@ -367,6 +367,7 @@ public class S57MarksTests
     // touches, and the shades, which at night go through one.
     [Test]
     [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.HighContrast)]
     [Arguments(ChartThemeKind.Dark)]
     [Arguments(ChartThemeKind.Night)]
     public async Task In_Every_Theme_A_Figure_Reads_On_Every_Shade(ChartThemeKind kind)
@@ -539,6 +540,7 @@ public class S57MarksTests
 
     [Test]
     [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.HighContrast)]
     [Arguments(ChartThemeKind.Dark)]
     [Arguments(ChartThemeKind.Night)]
     public async Task A_Dangerous_Hazard_Is_Filled_And_A_Deep_One_Is_Not(ChartThemeKind kind)
@@ -608,6 +610,7 @@ public class S57MarksTests
     // which says that the water over it is deep.
     [Test]
     [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.HighContrast)]
     [Arguments(ChartThemeKind.Dark)]
     [Arguments(ChartThemeKind.Night)]
     public async Task A_Filled_Hazard_Stands_Out_From_Its_Ground(ChartThemeKind kind)

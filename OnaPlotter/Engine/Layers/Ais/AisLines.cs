@@ -13,7 +13,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <item><see cref="Vectors"/>: each COG vector, 1.5 px dashed 6 4 in the
 /// vector tone's colour (<see cref="AisColors.Vector"/>), with its tip as a 5 px dot;</item>
 /// <item><see cref="Overlays"/>: each CPA overlay's projection from the
-/// target to its closest-approach point (0.8 px, dashed 2 7, at 0.5) and the
+/// target to its closest-approach point (0.8 px, dashed 2 7, at 0.7) and the
 /// closest-approach segment between the two points (1.6 px at 0.85), red for
 /// an alarm, amber for a warning. With an own CPA point the own boat's
 /// projection to it is drawn too, styled as the target's, from the own fix
@@ -37,7 +37,7 @@ internal sealed class AisLines
     public const float ProjectionWidthPx = 0.8f;
     public const float ProjectionDashPx = 2;
     public const float ProjectionGapPx = 7;
-    public const double ProjectionOpacity = 0.5;
+    public const double ProjectionOpacity = 0.7;
     public const float SegmentWidthPx = 1.6f;
     public const double SegmentOpacity = 0.85;
 

@@ -191,7 +191,7 @@
     @if (legendOpen)
     {
         <HoldsChart />
-        <LegendOverlay OnDismiss="() => legendOpen = false" DepthShades="DepthShades" />
+        <LegendOverlay OnDismiss="() => legendOpen = false" DepthShades="DepthShades" Look="ChartLook" />
     }
 
     @if (forecastHere is { } here)
@@ -841,6 +841,8 @@
 
     // The legend's depth shades: of the charts as they are at this render.
     private IReadOnlyList<DepthShade> DepthShades => _map?.Layers.Charts.DepthShades ?? [];
+
+    private OnaPlotter.Engine.Render.ChartThemeKind ChartLook => _map?.Layers.Charts.Look ?? default;
 
     private ChartFilterLimits BaseFilterLimits => _map?.Layers.Charts.BaseFilterLimits ?? ChartFilterLimits.None;
 

@@ -284,10 +284,10 @@ public class OwnShipLayerTests
         await Assert.That(ColorOf(bearing, LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.7));
         await IsAt(rig.LineStart(batch, 0), rig.ScreenOf(Lat, Lon));
         await IsAt(rig.LineEnd(batch, 0), rig.ScreenOf(Lat + 0.01, Lon));
-        // The ring: 100 m round the waypoint, dashed 4 4 at 0.55.
+        // The ring: 100 m round the waypoint, dashed 4 4 at 0.65.
         var ring = rig.Line(batch, 1);
         await Assert.That(ring[LineRecord.Dash]).IsEqualTo(4f);
-        await Assert.That(ColorOf(ring, LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.55));
+        await Assert.That(ColorOf(ring, LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.65));
         var wp = rig.ScreenOf(Lat + 0.01, Lon);
         double radiusPx = 100 / Projection.MetersPerWorldUnit(Lat + 0.01) * rig.Camera.Scale;
         await Assert.That((rig.LineStart(batch, 1) - wp).Length).IsEqualTo(radiusPx).Within(0.05);

@@ -6,9 +6,8 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <summary>
 /// The AIS layer's colours, resolved against the live theme: the colour roles of <see cref="AisTone"/>
 /// and the CPA overlay's lines and crosses.
-/// The light theme's darker crosses (<c>#b91c1c</c>, <c>#b45309</c>) are
-/// what <c>--sev-danger</c> and <c>--sev-warn</c> hold under
-/// <c>.theme-effective-light</c>, so the tokens give them.
+/// The crosses are the chart's <c>--sev-danger</c> and <c>--sev-warn</c>,
+/// darker on a light chart.
 /// They follow the theme (<see cref="ThemeColors"/>). The ship-type colours
 /// (<see cref="AisPalette"/>) keep their hue in every theme; a light chart
 /// darkens them on the COG vectors, which have no edge of their own

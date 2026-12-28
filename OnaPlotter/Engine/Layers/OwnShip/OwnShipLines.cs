@@ -13,7 +13,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <item><see cref="Current"/>: the current arrow, 1.5 px dashed 4 3 at 0.5
 /// in <c>--map-current</c>;</item>
 /// <item><see cref="Course"/>: the bearing line, 2 px dashed 6 4 at 0.7, and
-/// the arrival ring, 1 px dashed 4 4 at 0.55, in <c>--map-bearing</c>, both
+/// the arrival ring, 1 px dashed 4 4 at 0.65, in <c>--map-bearing</c>, both
 /// at <see cref="StoppingOpacity"/> while a Stop Navigation is pending;</item>
 /// <item><see cref="Vector"/>: the COG vector, 1.5 px dashed 6 4 at 0.85 in
 /// <c>--map-own</c>, with its tip, a 6 px dot at full opacity.</item>
@@ -53,7 +53,7 @@ internal sealed class OwnShipLines : IDisposable
     public const double BearingOpacity = 0.7;
     public const float ArrivalWidthPx = 1;
     public const float ArrivalDashPx = 4;
-    public const double ArrivalOpacity = 0.55;
+    public const double ArrivalOpacity = 0.65;
 
     /// <summary>Every course part's opacity while a Stop Navigation waits
     /// for the server (<c>STOPPING_OPACITY</c>).</summary>

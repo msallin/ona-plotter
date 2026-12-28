@@ -170,14 +170,7 @@ internal sealed partial class GlBridge : IGlBridge
 
     public ChartThemeKind PageTheme() => (ChartThemeKind)PageThemeJs(_renderer);
 
-    public void SetChartTheme(ChartThemeKind kind) => SetChartThemeJs(_renderer, kind switch
-    {
-        ChartThemeKind.Dark => "dark",
-        ChartThemeKind.Light => "light",
-        ChartThemeKind.HighContrast => "high-contrast",
-        ChartThemeKind.Night => "night",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
-    });
+    public void SetChartTheme(ChartThemeKind kind) => SetChartThemeJs(_renderer, kind.CssName());
 
     public bool PrefersReducedMotion() => PrefersReducedMotionJs(_renderer);
 

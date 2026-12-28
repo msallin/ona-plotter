@@ -218,6 +218,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
 
     public event Action? DepthShadesChanged;
 
+    public ChartThemeKind Look => _disposed ? ChartThemeKind.Dark : _host.Theme.Kind;
+
     public ChartFilterLimits BaseFilterLimits => _disposed ? ChartFilterLimits.None : _filters.Limits;
 
     public IReadOnlyList<DepthShade> DepthShades
