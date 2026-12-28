@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+using OnaPlotter.Engine.Render;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Components.Map.Layers;
@@ -273,18 +275,21 @@ public class ChartsSectionTests
     }
 
     [Test]
-    [Arguments(true, 150, 100, true)]
-    [Arguments(true, 100, 150, true)]
-    [Arguments(true, 80, 90, false)]
-    [Arguments(false, 150, 150, false)]
-    public async Task A_Note_Says_When_An_Electronic_Chart_Limits_The_Sliders(bool electronic, int contrast, int brightness, bool shown)
+    [Arguments(ChartThemeKind.Dark, true, 150, 100, true)]
+    [Arguments(ChartThemeKind.Dark, true, 80, 90, false)]
+    [Arguments(ChartThemeKind.Dark, false, 150, 150, false)]
+    [Arguments(ChartThemeKind.Light, true, 80, 80, true)]
+    [Arguments(ChartThemeKind.Light, false, 70, 100, true)]
+    [Arguments(ChartThemeKind.Night, true, 90, 100, true)]
+    public async Task A_Note_Says_When_The_Base_Charts_Take_Less_Than_The_Sliders_Say(
+        ChartThemeKind look, bool electronic, int contrast, int brightness, bool shown)
     {
         using var ctx = new Bunit.BunitContext();
-        DepthShade[] shades = electronic ? [new(DepthShadeKind.Depth, 0, "#72b2e4")] : [];
+        var limits = ChartFilterLimits.For(look, depths: electronic, palettes: electronic || look == ChartThemeKind.Light);
         var cut = ctx.Render<ChartsSection>(p => p
             .Add(x => x.Charts, [Chart("a", "A")])
             .Add(x => x.Enabled, [])
-            .Add(x => x.DepthShades, shades)
+            .Add(x => x.FilterLimits, limits)
             .Add(x => x.ContrastPercent, contrast)
             .Add(x => x.BrightnessPercent, brightness));
         cut.Find(".section-toggle").Click();
