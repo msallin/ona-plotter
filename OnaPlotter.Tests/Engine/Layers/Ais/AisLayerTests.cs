@@ -73,6 +73,9 @@ public class AisLayerTests
             return ((SpriteShape)(int)spec[0], Rgba.FromPacked((int)spec[3]));
         }
 
+        /// <summary>The stroke width of the sprite a quad draws.</summary>
+        public double StrokeOf(ReadOnlySpan<float> quad) => SpriteSpecOf(quad)[2];
+
         /// <summary>The label text a glyph quad draws.</summary>
         public string TextOf(ReadOnlySpan<float> quad)
         {
@@ -244,7 +247,8 @@ public class AisLayerTests
         await Assert.That(projection[LineRecord.Dash]).IsEqualTo(AisLines.ProjectionDashPx);
         await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(projection)[LineRecord.Color]))
             .IsEqualTo(AlarmLine.WithOpacity(AisLines.ProjectionOpacity));
-        await Assert.That(segment[LineRecord.Width]).IsEqualTo(AisLines.SegmentWidthPx);
+        await Assert.That(segment[LineRecord.Width]).IsEqualTo(AisLines.AlarmSegmentWidthPx);
+        double alarmStroke = rig.StrokeOf(Rig.Quad(crosses, 0));
         await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(segment)[LineRecord.Color]))
             .IsEqualTo(AlarmLine.WithOpacity(AisLines.SegmentOpacity));
         // The alarm chip rides the segment.
@@ -257,6 +261,11 @@ public class AisLayerTests
         await Assert.That(rig.SpriteOf(Rig.Quad(rig.Records(rig.Layer.Markers.Crosses), 0))).IsEqualTo((SpriteShape.Cross, WarnLine));
         await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(Rig.Line(rig.Records(rig.Layer.Lines.Overlays), 1))[LineRecord.Color]))
             .IsEqualTo(WarnLine.WithOpacity(AisLines.SegmentOpacity));
+        // Told from an alarm without the colour: a thinner line and cross.
+        await Assert.That(Rig.Line(rig.Records(rig.Layer.Lines.Overlays), 1)[LineRecord.Width])
+            .IsLessThanOrEqualTo(AisLines.AlarmSegmentWidthPx / 1.5f);
+        await Assert.That(rig.StrokeOf(Rig.Quad(rig.Records(rig.Layer.Markers.Crosses), 0)))
+            .IsLessThanOrEqualTo(alarmStroke / 1.5);
         await Assert.That(rig.LabelTexts().Any(t => t.Contains('\n'))).IsFalse();
 
         // Without the own CPA point only the target side is drawn.
