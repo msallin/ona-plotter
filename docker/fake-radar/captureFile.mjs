@@ -94,7 +94,7 @@ export function parseCapture(bytes) {
     try {
         header = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(PREAMBLE_LENGTH, headerEnd)));
     } catch (e) {
-        throw new Error(`capture: header is not JSON (${e.message})`);
+        throw new Error(`capture: header is not JSON (${e.message})`, { cause: e });
     }
     validateHeader(header);
 
