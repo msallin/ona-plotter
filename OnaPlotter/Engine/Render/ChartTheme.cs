@@ -132,9 +132,11 @@ public sealed class ChartTheme
     private void Recolor()
     {
         _colors.Clear();
+        // Counted first: should the look not be readable now, whoever compares
+        // Version still reads the colours again.
+        Version++;
         // At once: the background follows the canvas, colour read or not.
         _ = Kind;
-        Version++;
         Changed?.Invoke();
     }
 }
