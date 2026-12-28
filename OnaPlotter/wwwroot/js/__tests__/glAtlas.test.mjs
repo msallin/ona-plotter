@@ -166,17 +166,21 @@ test('a beacon is the red bullseye with its glow, and reads its category', () =>
     assert.equal(ops.filter((o) => o[0] === 'strokeText').length, 3);
 });
 
-test('a cross is the bold severity "×" under its two dark shadows', () => {
-    const f = fakeCanvasFactory();
+test('a cross is two arms of its stroke width in the severity colour under two dark shadows', () => {
     const red = (0xef | (0x44 << 8) | (0x44 << 16) | (255 << 24)) | 0;
-    raster(f, 1, Float64Array.of(SHAPE_CROSS, 18, 0, red, 0, 0, 0, 0, 0, 0), 28);
+    for (const width of [4.5, 2]) {
+        const f = fakeCanvasFactory();
+        raster(f, 1, Float64Array.of(SHAPE_CROSS, 18, width, red, 0, 0, 0, 0, 0, 0), 28);
 
-    const ops = f.canvases.at(-1).ctx.ops;
-    assert.deepEqual(ops.filter((o) => o[0] === 'fillText').map((o) => o[1]), ['\u00d7', '\u00d7']);
-    assert.ok(ops.some((o) => o[0] === 'set' && o[1] === 'fillStyle' && o[2] === cssRgba(red)));
-    assert.ok(ops.some((o) => o[0] === 'set' && o[1] === 'font' && o[2] === '700 22px sans-serif'));
-    const blurs = ops.filter((o) => o[0] === 'set' && o[1] === 'shadowBlur').map((o) => o[2]);
-    assert.deepEqual(blurs, [4, 2]);
+        const ops = f.canvases.at(-1).ctx.ops;
+        const set = (name) => ops.filter((o) => o[0] === 'set' && o[1] === name).map((o) => o[2]);
+        assert.deepEqual(ops.filter((o) => o[0] === 'moveTo' || o[0] === 'lineTo'),
+            [['moveTo', -5.5, -5.5], ['lineTo', 5.5, 5.5], ['moveTo', 5.5, -5.5], ['lineTo', -5.5, 5.5]]);
+        assert.deepEqual(set('lineWidth'), [width]);
+        assert.deepEqual(set('strokeStyle'), [cssRgba(red)]);
+        assert.deepEqual(set('shadowBlur'), [4, 2]);
+        assert.equal(ops.filter((o) => o[0] === 'stroke').length, 2);
+    }
 });
 
 test('the own boat without a heading is a ring: halo, white, the fill, then the outlined dot', () => {

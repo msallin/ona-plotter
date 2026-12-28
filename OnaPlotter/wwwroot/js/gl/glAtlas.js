@@ -134,20 +134,24 @@ function drawBeacon(ctx, shape, dpr) {
     ctx.fillText(text, 0, 3);
 }
 
-// The CPA cross: a bold 22 px "×" in the severity colour under two dark text
-// shadows (2 px at 0.85, 4 px at 0.55), centred in its box.
-function drawCross(ctx, fill, dpr) {
+// The CPA cross: a "×" with arms `strokePx` wide in the severity colour under
+// two dark shadows (2 px at 0.85, 4 px at 0.55), centred in its box.
+function drawCross(ctx, strokePx, fill, dpr) {
+    const arm = 5.5;
     ctx.scale(dpr, dpr);
-    ctx.font = '700 22px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = cssRgba(fill);
+    ctx.beginPath();
+    ctx.moveTo(-arm, -arm);
+    ctx.lineTo(arm, arm);
+    ctx.moveTo(arm, -arm);
+    ctx.lineTo(-arm, arm);
+    ctx.lineWidth = strokePx;
+    ctx.strokeStyle = cssRgba(fill);
     ctx.shadowColor = 'rgba(0,0,0,0.55)';
     ctx.shadowBlur = 4 * dpr;
-    ctx.fillText('\u00d7', 0, 0);
+    ctx.stroke();
     ctx.shadowColor = 'rgba(0,0,0,0.85)';
     ctx.shadowBlur = 2 * dpr;
-    ctx.fillText('\u00d7', 0, 0);
+    ctx.stroke();
 }
 
 // The own boat's ring in a size x size box scaled by dpr: the
@@ -262,7 +266,7 @@ function drawSprite(ctx, specs, i, x, y, px, dpr) {
     if (shape === SHAPE_RADAR_TARGET || shape === SHAPE_CROSS || shape === SHAPE_OWN_RING || isBeacon(shape)) {
         if (shape === SHAPE_RADAR_TARGET) drawRadarTarget(ctx, specs[o + 1], specs[o + 3], dpr);
         else if (shape === SHAPE_OWN_RING) drawOwnRing(ctx, specs[o + 1], specs[o + 3], dpr);
-        else if (shape === SHAPE_CROSS) drawCross(ctx, specs[o + 3], dpr);
+        else if (shape === SHAPE_CROSS) drawCross(ctx, specs[o + 2], specs[o + 3], dpr);
         else drawBeacon(ctx, shape, dpr);
         ctx.restore();
         return;

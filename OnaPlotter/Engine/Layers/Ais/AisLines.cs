@@ -14,8 +14,9 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// vector tone's colour (<see cref="AisColors.Vector"/>), with its tip as a 5 px dot;</item>
 /// <item><see cref="Overlays"/>: each CPA overlay's projection from the
 /// target to its closest-approach point (0.8 px, dashed 2 7, at 0.7) and the
-/// closest-approach segment between the two points (1.6 px at 0.85), red for
-/// an alarm, amber for a warning. With an own CPA point the own boat's
+/// closest-approach segment between the two points (at 0.85; 3 px and red for
+/// an alarm, 1.6 px and amber for a warning, so that the width tells them
+/// apart without the colour). With an own CPA point the own boat's
 /// projection to it is drawn too, styled as the target's, from the own fix
 /// the own-ship layer feeds (<see cref="AisLayer.SetBoatPosition"/>);
 /// without an own CPA point only the target side is drawn.</item>
@@ -38,7 +39,8 @@ internal sealed class AisLines
     public const float ProjectionDashPx = 2;
     public const float ProjectionGapPx = 7;
     public const double ProjectionOpacity = 0.7;
-    public const float SegmentWidthPx = 1.6f;
+    public const float AlarmSegmentWidthPx = 3;
+    public const float WarnSegmentWidthPx = 1.6f;
     public const double SegmentOpacity = 0.85;
 
     private readonly SceneBuffers _scene;
@@ -102,7 +104,7 @@ internal sealed class AisLines
                     ProjectionWidthPx, ProjectionDashPx, ProjectionGapPx, lineColor.WithOpacity(ProjectionOpacity));
                 drewOwn = true;
             }
-            Line(ref _overlayRecords, ref lines, origin, own, cpa, SegmentWidthPx, 0, 0, lineColor.WithOpacity(SegmentOpacity));
+            Line(ref _overlayRecords, ref lines, origin, own, cpa, SegmentWidth(overlay), 0, 0, lineColor.WithOpacity(SegmentOpacity));
         }
         DrewOwnProjection = drewOwn;
         _scene.SetOrRemove(Vectors, origin, _vectorRecords.AsSpan(0, vectors * LineRecord.Floats), VectorOrder);
@@ -114,7 +116,7 @@ internal sealed class AisLines
     public void Test(HitTester tester, AisScene scene, ReadOnlySpan<int> generations)
     {
         var touch = tester.World;
-        double reach = tester.ReachPx(SegmentWidthPx / 2) / tester.Camera.Scale;
+        double reach = tester.ReachPx(AlarmSegmentWidthPx / 2) / tester.Camera.Scale;
         var overlays = scene.CpaOverlays;
         var cpaPoints = scene.CpaPoints;
         var hasOwnCpa = scene.HasOwnCpaPoint;
@@ -134,7 +136,7 @@ internal sealed class AisLines
             segment[0] = own;
             segment[1] = cpa;
             tester.TestPolyline(new HitTarget(SceneSlot.CpaOverlays, OverlayOrder, Overlays,
-                AisHitKey.Of(slot, generations[slot], AisHitPart.Segment)), segment, SegmentWidthPx);
+                AisHitKey.Of(slot, generations[slot], AisHitPart.Segment)), segment, SegmentWidth(overlays[slot]));
         }
     }
 
@@ -144,6 +146,9 @@ internal sealed class AisLines
         _scene.Destroy(Vectors);
         _scene.Destroy(Overlays);
     }
+
+    private static float SegmentWidth(AisCpaOverlay overlay) =>
+        overlay == AisCpaOverlay.Alarm ? AlarmSegmentWidthPx : WarnSegmentWidthPx;
 
     private static WorldPoint Continue(WorldPoint p, WorldPoint from) => new(WorldWrap.Continue(p.X, from.X), p.Y);
 

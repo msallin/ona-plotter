@@ -45,6 +45,11 @@ internal sealed class AisMarkers
     /// <summary>The cross's box, CSS px.</summary>
     public const float CrossPx = 18;
 
+    // The arms of the crosses: an alarm's is clearly bolder than a warning's,
+    // which tells them apart without their colours.
+    public const float AlarmCrossStrokePx = 4.5f;
+    public const float WarnCrossStrokePx = 2;
+
     /// <summary>The ring at rest: a 10 px circle with a 2 px border, so 12 px
     /// at the stroke's centre; it is rasterised at its widest and drawn
     /// scaled down.</summary>
@@ -132,8 +137,8 @@ internal sealed class AisMarkers
     /// </summary>
     public void AddFixedSprites(AisColors colors)
     {
-        _alarmCross = _atlas.Sprite(Cross(colors.AlarmCross));
-        _warnCross = _atlas.Sprite(Cross(colors.WarnLine));
+        _alarmCross = _atlas.Sprite(Cross(colors.AlarmCross, AlarmCrossStrokePx));
+        _warnCross = _atlas.Sprite(Cross(colors.WarnLine, WarnCrossStrokePx));
         _ring = _atlas.Sprite(RingSprite(colors.PulseRing));
         foreach (var shape in (ReadOnlySpan<SpriteShape>)
             [SpriteShape.SartBeacon, SpriteShape.MobBeacon, SpriteShape.EpirbBeacon])
@@ -396,5 +401,6 @@ internal sealed class AisMarkers
     internal static SpriteSpec BeaconSprite(SpriteShape shape) =>
         new(shape, AisSymbols.BeaconIconPx, 0, Rgba.Transparent, Rgba.Transparent);
 
-    internal static SpriteSpec Cross(Rgba fill) => new(SpriteShape.Cross, CrossPx, 0, fill, Rgba.Transparent);
+    internal static SpriteSpec Cross(Rgba fill, float strokePx) =>
+        new(SpriteShape.Cross, CrossPx, strokePx, fill, Rgba.Transparent);
 }

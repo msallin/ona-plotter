@@ -1434,7 +1434,10 @@ the same for the data and the link, once per waking.
   leg to a boat without a fix and a stale own boat. The canvas has its own
   `--sev-danger` on the dark and light charts and `--sev-warn` on the light
   ones; the app keeps its severity colours. The map legend's swatches carry
-  the chart's `data-chart-theme` (`IChartLayers.Look`).
+  the chart's `data-chart-theme` (`IChartLayers.Look`), and those of the
+  symbols stand on that look's deep water (`ChartLegendGroundTests`). An
+  alarm and a warning differ in the width of their lines and crosses as
+  well as in colour.
 - See `MapPopupLayerTests`, `glAnnotationSprites.test.mjs` and
   `notes-regions.spec.js` (fills through the real shader, a concave notch
   and the antimeridian included; popups, tooltip, panel focus, preview).
