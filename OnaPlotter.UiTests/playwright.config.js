@@ -22,6 +22,14 @@ const BASE_URL = process.env.BASE_URL ?? 'https://openplotter.local/signalk-onap
 // Recording costs a test half of its CPU time, which CI's WebGL needs.
 const RECORD = process.env.CI ? 'off' : 'retain-on-failure';
 
+// A desktop preset without its `screen`, which then follows the viewport. A
+// spec that emulates a phone sets the viewport alone, and a touch device with
+// a desktop's screen gets the app's large-screen defaults.
+export function desktop(name) {
+    const { screen: _screen, ...device } = devices[name];
+    return device;
+}
+
 export default defineConfig({
     testDir: __dirname,
     testMatch: '**/*.spec.js',
@@ -48,7 +56,7 @@ export default defineConfig({
     projects: [
         {
             name: 'chromium',
-            use: { ...devices['Desktop Chrome'] },
+            use: desktop('Desktop Chrome'),
         },
         // WebKit ~= Safari engine. Catches most iOS Safari / macOS Safari
         // rendering differences (backdrop-filter, dvh handling, container
@@ -56,7 +64,7 @@ export default defineConfig({
         // still need a device pass.
         {
             name: 'webkit',
-            use: { ...devices['Desktop Safari'] },
+            use: desktop('Desktop Safari'),
         },
     ],
 });
