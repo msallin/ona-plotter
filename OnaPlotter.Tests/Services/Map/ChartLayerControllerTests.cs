@@ -18,6 +18,7 @@ public class ChartLayerControllerTests
     {
         public IReadOnlyList<DepthShade> DepthShades => [];
         public event Action? DepthShadesChanged { add { } remove { } }
+        public ChartFilterLimits BaseFilterLimits => ChartFilterLimits.None;
 
         public List<string> Added { get; } = [];
         public List<string> Removed { get; } = [];

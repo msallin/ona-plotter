@@ -633,15 +633,17 @@ public class S57MarksTests
         return new((byte)Math.Round(seen[0] * 255), (byte)Math.Round(seen[1] * 255), (byte)Math.Round(seen[2] * 255), 255);
     }
 
-    // With a new chart the marks are the first to ask for the page's theme, so
-    // that answer, failing once, stands for any fault of theirs.
+    // With a chart of the engine alone the marks are the first to ask for the
+    // page's theme, so that answer, failing once, stands for any fault of theirs.
     [Test]
     public async Task A_Failure_Is_Told_And_Tried_Again_With_The_Chart()
     {
         Sighted[] marks = [RedCan(At(0.1, 0))];
         var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
         rig.Bridge.ThrowOnNextPageTheme = true;
-        rig.Add("enc");
+        var chart = rig.Host.Tiles.Add("https://enc/{z}/{x}/{y}",
+            VectorTiles.SourceOf(S57Style.Chart, (int)S57Rig.FirstZoom, (int)S57Rig.LastZoom, null), SceneSlot.BaseCharts, 60, 1,
+            S57Style.Chart);
         rig.Settle();
 
         await Assert.That(rig.Marks.AreMissing).IsTrue();
@@ -651,7 +653,7 @@ public class S57MarksTests
         // The chart goes on.
         await Assert.That(rig.Host.Tiles.Layers[0].Tiles.Selection.Draw.IsEmpty).IsFalse();
 
-        rig.Charts.RemoveChartLayer("enc");
+        rig.Host.Tiles.Remove(chart);
         rig.Settle();
         await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
         rig.Add("enc");

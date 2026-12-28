@@ -224,7 +224,9 @@
         @if (SlidersLimited)
         {
             <div class="chart-section-hint chart-filter-limit" role="status">
-                Electronic charts stay at 100% contrast and brightness, so their depth shades stay apart.
+                So that depths and symbols stay readable, base charts keep contrast at
+                @FilterLimits.MinContrast to @FilterLimits.MaxContrast% and brightness at
+                @FilterLimits.MinBrightness to @FilterLimits.MaxBrightness% here.
             </div>
         }
     </div>
@@ -240,6 +242,10 @@
     /// <summary>The depth shades of the electronic charts that are on
     /// (<see cref="IChartLayers.DepthShades"/>); empty without one.</summary>
     [Parameter] public IReadOnlyList<DepthShade> DepthShades { get; set; } = [];
+
+    /// <summary>How far the chart filter goes on the base charts
+    /// (<see cref="IChartLayers.BaseFilterLimits"/>).</summary>
+    [Parameter] public ChartFilterLimits FilterLimits { get; set; } = ChartFilterLimits.None;
 
     /// <summary>Charts the user has picked for the on-map quick-switch
     /// bar. The checkbox in this panel edits membership of this set;
@@ -330,7 +336,7 @@
         get
         {
             var set = new ChartFilter(_displayContrast, _displaySaturation, _displayBrightness);
-            return DepthShades.Count > 0 && set != set.CappedForDepths();
+            return set != FilterLimits.Apply(set);
         }
     }
 

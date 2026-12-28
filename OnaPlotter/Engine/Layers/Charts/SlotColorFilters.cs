@@ -10,9 +10,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// saturation and brightness) is on the chart slots,
 /// <see cref="SceneSlot.BaseCharts"/> and
 /// <see cref="SceneSlot.ChartOverlays"/>, never on the weather or the
-/// radar. While an electronic chart is drawn (<see cref="SetDepths"/>) the
-/// base charts take it <see cref="ChartFilter.CappedForDepths">capped</see>,
-/// so its depth shades stay apart.</item>
+/// radar. The base charts take it within the
+/// <see cref="ChartFilterLimits"/> of the look and of what is among them
+/// (<see cref="SetContent"/>).</item>
 /// <item><b>Night mode</b> (the <see cref="AppendNight"/> chain) is on
 /// <see cref="SceneSlot.BaseCharts"/>, <see cref="SceneSlot.WeatherTiles"/>,
 /// <see cref="SceneSlot.ChartOverlays"/> and
@@ -65,14 +65,22 @@ public sealed class SlotColorFilters
     /// <summary>The chart filter's percentages, clamped.</summary>
     public ChartFilter Filter { get; private set; } = ChartFilter.None;
 
-    /// <summary>Whether an electronic chart is among the base charts.</summary>
-    public bool Depths { get; private set; }
+    // What is among the base charts (SetContent).
+    private bool _depths, _palettes;
+    // The theme's version the slots were last set in, and its look.
+    private long _themeVersion;
+    private ChartThemeKind _look;
 
-    /// <summary>Takes night mode from the engine's
+    /// <summary>The limits of the chart filter on the base charts in the
+    /// chart's theme.</summary>
+    public ChartFilterLimits Limits => ChartFilterLimits.For(_host.Theme.Kind, _depths, _palettes);
+
+    /// <summary>Takes night mode and the look from the engine's
     /// <see cref="ChartTheme"/>.</summary>
     public void FollowTheme()
     {
-        if (Night != _host.Theme.IsNight) SetNight(_host.Theme.IsNight);
+        var theme = _host.Theme;
+        if (Night != theme.IsNight || _themeVersion != theme.Version) SetNight(theme.IsNight);
     }
 
     /// <summary>Night mode on or off; the slots follow at once.</summary>
@@ -90,12 +98,12 @@ public sealed class SlotColorFilters
         Apply();
     }
 
-    /// <summary>An electronic chart came or went; the base charts follow at
-    /// once.</summary>
-    public void SetDepths(bool depths)
+    /// <summary>A chart came or went: whether an electronic chart and whether
+    /// a vector chart is among the base charts, which follow at once.</summary>
+    public void SetContent(bool depths, bool palettes)
     {
-        if (depths == Depths) return;
-        Depths = depths;
+        if (depths == _depths && palettes == _palettes) return;
+        (_depths, _palettes) = (depths, palettes);
         Apply();
     }
 
@@ -113,20 +121,22 @@ public sealed class SlotColorFilters
     /// night is the caller's, as the slots follow it only at the next frame.</summary>
     public Rgba OnBaseChart(Rgba color, bool night)
     {
-        ComposeChain(BaseFilter, wash: _nightWash, night);
+        ComposeChain(BaseFilter(night ? ChartThemeKind.Night : _host.Theme.Kind), wash: _nightWash, night);
         return _chain.Apply(color);
     }
 
     private void Apply()
     {
-        Send(SceneSlot.BaseCharts, Compose(BaseFilter, _nightWash));
+        _themeVersion = _host.Theme.Version;
+        _look = _host.Theme.Kind;
+        Send(SceneSlot.BaseCharts, Compose(BaseFilter(Night ? ChartThemeKind.Night : _look), _nightWash));
         Send(SceneSlot.ChartOverlays, Compose(Filter, wash: false));
         int length = Compose(ChartFilter.None, wash: false);
         Send(SceneSlot.WeatherTiles, length);
         Send(SceneSlot.RadarSweep, length);
     }
 
-    private ChartFilter BaseFilter => Depths ? Filter.CappedForDepths() : Filter;
+    private ChartFilter BaseFilter(ChartThemeKind look) => ChartFilterLimits.For(look, _depths, _palettes).Apply(Filter);
 
     // The chain of a slot into _scratch. Returns its length.
     private int Compose(ChartFilter filter, bool wash)

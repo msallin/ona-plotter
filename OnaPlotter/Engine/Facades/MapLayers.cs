@@ -286,6 +286,11 @@ public interface IChartLayers : IShowsUnits
     /// frame than the call. Not raised for a change of their colours.</summary>
     event Action? DepthShadesChanged;
 
+    /// <summary>How far the chart filter goes on the base charts, in the
+    /// chart's theme; <see cref="DepthShadesChanged"/> also tells of a chart
+    /// that changed it.</summary>
+    ChartFilterLimits BaseFilterLimits { get; }
+
     /// <summary>Adds a chart of tiles.</summary>
     void AddChartLayer(ChartSource source);
 

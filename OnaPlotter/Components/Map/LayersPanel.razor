@@ -42,6 +42,7 @@
 
     <ChartsSection Charts="FilteredCharts"
                    DepthShades="DepthShades"
+                   FilterLimits="ChartFilterLimits"
                    Enabled="EnabledCharts"
                    QuickBarCharts="QuickBarCharts"
                    OnToggleQuickBar="OnToggleChartQuickBar"
@@ -335,6 +336,7 @@
     /// <summary>The depth shades of the electronic charts that are on, for
     /// <see cref="ChartsSection"/>'s legend.</summary>
     [Parameter] public IReadOnlyList<OnaPlotter.Engine.Facades.DepthShade> DepthShades { get; set; } = [];
+    [Parameter] public OnaPlotter.Utilities.ChartFilterLimits ChartFilterLimits { get; set; } = OnaPlotter.Utilities.ChartFilterLimits.None;
 
     // Forwarded to ChartsSection's "Display" group at the bottom of
     // the chart list. Same preview/commit pattern as the weather

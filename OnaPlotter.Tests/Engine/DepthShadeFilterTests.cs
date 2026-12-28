@@ -8,7 +8,9 @@ using static OnaPlotter.Tests.ColorMath;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>Whatever the chart filter's sliders say, the depth shades of an
-/// electronic chart keep their order and stay apart.</summary>
+/// electronic chart keep their order and stay apart: by day by their contrast,
+/// at night, where the shades are too dark for a ratio to say much, by their
+/// OKLab difference.</summary>
 public class DepthShadeFilterTests
 {
     // The sliders of the Charts section.
@@ -23,17 +25,21 @@ public class DepthShadeFilterTests
         [.. rig.Charts.DepthShades.Skip(1).Take(4).Reverse().Select(s => Parse(s.Color))];
 
     [Test]
-    [Arguments(true, false)]
-    [Arguments(false, false)]
-    [Arguments(false, true)]
-    public async Task Every_Slider_Setting_Keeps_The_Depth_Shades_In_Order_And_Apart(bool light, bool night)
+    [Arguments(ChartThemeKind.Light)]
+    [Arguments(ChartThemeKind.HighContrast)]
+    [Arguments(ChartThemeKind.Dark)]
+    [Arguments(ChartThemeKind.Night)]
+    public async Task Every_Slider_Setting_Keeps_The_Depth_Shades_In_Order_And_Apart(ChartThemeKind look)
     {
+        bool night = look == ChartThemeKind.Night;
+        bool light = look is ChartThemeKind.Light or ChartThemeKind.HighContrast;
         var rig = new S57Rig();
         rig.Bridge.LightTheme = light;
+        rig.Bridge.HighContrastTheme = look == ChartThemeKind.HighContrast;
         rig.Host.Theme.Refresh();
         rig.Host.Theme.SetNight(night);
         // The deeper the water, the brighter only on the light theme.
-        bool deepIsBright = light && !night;
+        bool deepIsBright = light;
         var fused = new List<string>();
 
         for (int contrast = SliderMin; contrast <= SliderMax; contrast += SliderStep)
@@ -45,10 +51,8 @@ public class DepthShadeFilterTests
             for (int i = 1; i < water.Length; i++)
             {
                 Rgba deeper = water[i - 1], shallower = water[i];
-                double apart = Contrast(deeper, shallower);
-                // The night filter leaves little between the shades as they
-                // are; a helm who dims the chart below that keeps the order.
-                double least = !night ? 1.08 : contrast >= 100 && brightness >= 100 ? 1.04 : 1;
+                double apart = night ? Difference(deeper, shallower) : Contrast(deeper, shallower);
+                double least = night ? 2 : 1.08;
                 if (Luminance(deeper) > Luminance(shallower) != deepIsBright || apart < least)
                     fused.Add($"{contrast}/{saturation}/{brightness}: step {i}, {apart:F3}");
             }

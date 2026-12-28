@@ -95,7 +95,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private DepthShade[]? _shades;
     private long _shadesTheme;
     private ChartFilter _shadesFilter;
-    private bool _hasDepths;
+    private bool _hasDepths, _hasPalettes;
     private bool _swapsPending;
     private bool _disposed;
 
@@ -217,6 +217,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     }
 
     public event Action? DepthShadesChanged;
+
+    public ChartFilterLimits BaseFilterLimits => _disposed ? ChartFilterLimits.None : _filters.Limits;
 
     public IReadOnlyList<DepthShade> DepthShades
     {
@@ -395,15 +397,23 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     }
 
     // What follows from the charts having changed: the credit of the depths,
-    // how far the chart filter may go, and the shades they are drawn in.
+    // the shades they are drawn in, and how far the chart filter may go.
     private void DepthsChanged()
     {
-        bool has = HasDepths();
-        _depthCredit.Set(has);
-        _filters.SetDepths(has);
-        if (has == _hasDepths) return;
-        _hasDepths = has;
+        bool depths = HasDepths(), palettes = HasPalettes();
+        _depthCredit.Set(depths);
+        _filters.SetContent(depths, palettes);
+        if (depths == _hasDepths && palettes == _hasPalettes) return;
+        (_hasDepths, _hasPalettes) = (depths, palettes);
         DepthShadesChanged?.Invoke();
+    }
+
+    // Whether a base chart is drawn in the look's colours.
+    private bool HasPalettes()
+    {
+        foreach (var chart in _charts)
+            if (chart.Descriptor is { Style: not null, Overlay: false }) return true;
+        return false;
     }
 
     // Whether a chart with depths is held.

@@ -515,10 +515,16 @@ binds units 3 to 8 sets 1 active again before the next batch.
   night wash on the base charts of the chart page. Icons, labels, tracks and
   the forecast symbols and the marks of electronic charts (`ChartMarks`) keep
   their C# night palettes, so the alarm colours are never filtered.
-- **While an electronic chart is drawn** the base charts take contrast and
-  brightness up to 100 % only (`ChartFilter.CappedForDepths`); above that its
-  depth shades clip to one colour. The setting is kept, overlay charts take it
-  whole, and Layers says so (`DepthShadeFilterTests`).
+- **The base charts' limits** (`ChartFilterLimits`, by the look and by what
+  is among them), so that what is read on them stays readable. With an
+  electronic chart, contrast and brightness go up to 100 % only (above that
+  its pale depth shades clip to one colour), and at night contrast stays at
+  100 % and brightness goes down to 80 % only (below that the shades fuse).
+  With a chart drawn in the look's colours (a vector chart), the light looks
+  take contrast from 75 % and brightness from 85 % (below that the dark inks
+  vanish on the ground). The setting is kept, overlay charts take it whole,
+  and Layers says when the base charts take less or more than the sliders
+  say (`DepthShadeFilterTests`, `ChartInkTests`).
 - It is the renderer's state, not the GPU's: it survives a context loss,
   and C# sends it once per change.
 - See `SlotColorChainsTests`, `glColorMatrix.test.mjs`,
