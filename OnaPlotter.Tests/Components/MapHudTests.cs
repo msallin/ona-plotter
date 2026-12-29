@@ -35,6 +35,7 @@ public class MapHudTests
         public double? TwsMean1Min => null;
         public double? AwsMean1Min { get; init; }
         public double? SogMean30Sec => null;
+        public double? StwMean30Sec { get; init; }
         public double? CogTrueMean30Sec => null;
         public double? CogMagneticMean30Sec => null;
         public double? CogTrueSettled => null;
@@ -1098,6 +1099,71 @@ public class MapHudTests
         data.Apply("environment.tide.heightNow", 1.2);
         await Assert.That(HudSnapshot.From(data, avg, Live(), t1))
             .IsNotEqualTo(HudSnapshot.From(data, avg, Live(), t0));
+    }
+
+    /// <summary>The race card shows the smoothed log, and which speed it is as
+    /// soon as the boat is known to have a log.</summary>
+    [Test]
+    public async Task HudSnapshot_ChangesWithTheSpeedOfTheRaceCard()
+    {
+        var data = new NavigationData(new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow));
+        var now = TestClock.FixedUtcNow;
+        var before = HudSnapshot.From(data, new StubNavigationAverages(), Live(), now);
+        await Assert.That(HudSnapshot.From(data, new StubNavigationAverages { StwMean30Sec = 3 }, Live(), now)).IsNotEqualTo(before);
+
+        data.BeginSubscription();
+        data.Apply("navigation.speedThroughWater", 3.0, now.Ticks, "log");
+        await Assert.That(data.SpeedThroughWater).IsNull();
+        await Assert.That(HudSnapshot.From(data, new StubNavigationAverages(), Live(), now)).IsNotEqualTo(before);
+    }
+
+    // --- Race card ---
+
+    private static async Task<IRenderedComponent<MapHud>> RenderRaceAsync(Bunit.BunitContext ctx, NavigationData data,
+        TimeProvider time, INavigationAverages? averages = null)
+    {
+        // 10 kn at every angle.
+        var polar = new PolarService(new InMemoryKv(), Microsoft.Extensions.Logging.Abstractions.NullLogger<PolarService>.Instance);
+        await polar.ImportAsync("TWA,10\n40,10\n150,10");
+        var cut = Render(ctx, data, time, averages: averages);
+        cut.Render(p => p.Add(x => x.Polar, polar).Add(x => x.SailingMode, "race"));
+        return cut;
+    }
+
+    private static string RaceRow(IRenderedComponent<MapHud> cut, string key) =>
+        cut.FindAll(".race-panel .race-row, .race-panel .race-opt")
+            .Single(r => r.QuerySelector(".race-k")!.TextContent.Trim().StartsWith(key, StringComparison.Ordinal))
+            .TextContent;
+
+    [Test]
+    public async Task RaceCard_ComparesTheSmoothedLogWithThePolar_AndASilentOneGivesDashes()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        data.Apply("navigation.speedThroughWater", 1.0);
+        var cut = await RenderRaceAsync(ctx, data, time,
+            new StubNavigationAverages { StwMean30Sec = Unit.Knots.ToSi(9.6) });
+
+        await Assert.That(RaceRow(cut, "TWA")).Contains("52");
+        await Assert.That(RaceRow(cut, "Target")).Contains("10.0kn");
+        await Assert.That(RaceRow(cut, "BSP")).Contains("9.6kn").And.Contains("96%");
+        await Assert.That(cut.FindAll(".race-panel .race-row.depth-ok").Count).IsEqualTo(1);
+        await Assert.That(RaceRow(cut, "Opt TWA")).Contains("40").And.Contains("-12");
+
+        data.Apply("navigation.speedThroughWater", OnaPlotter.Models.DeltaValue.Null);
+        cut.Render();
+        await Assert.That(RaceRow(cut, "BSP")).Contains("--").And.Contains("No live STW").And.DoesNotContain("%");
+        await Assert.That(RaceRow(cut, "Target")).Contains("10.0kn");
+    }
+
+    [Test]
+    public async Task RaceCard_WithoutALog_NamesSog()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        var cut = await RenderRaceAsync(ctx, data, time);
+
+        await Assert.That(RaceRow(cut, "SOG")).Contains("5.8kn").And.Contains("58%");
     }
 
     // --- Tide station distance ---

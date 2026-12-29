@@ -43,7 +43,7 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public const int LiveWindSamplePeriodMs = 5_000;
 
     /// <summary>Period between live sample additions for the 5 min
-    /// boat-motion channels (SOG with its COG companions, TWA).
+    /// boat-motion channels (SOG with its COG companions, STW, TWA).
     /// Self deltas arrive in bursts of 25-35 per second, unevenly spread
     /// across paths; sampling every delta would weight each mean by how
     /// bursty the feed happened to be. One sample per second makes the
@@ -65,6 +65,7 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     private DateTime _twdGateUtc = DateTime.MinValue;
     private DateTime _awaGateUtc = DateTime.MinValue;
     private DateTime _sogGateUtc = DateTime.MinValue;
+    private DateTime _stwGateUtc = DateTime.MinValue;
     private DateTime _twaGateUtc = DateTime.MinValue;
 
     public RollingScalarSeries Tws { get; }
@@ -73,6 +74,7 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public RollingDirectionSeries Awa { get; }
     public RollingDirectionSeries Twa { get; }
     public RollingScalarSeries Sog { get; }
+    public RollingScalarSeries Stw { get; }
     /// <summary>Per-axis COG buffers. Sample directly off the raw
     /// <c>CourseOverGroundTrue</c> / <c>CourseOverGroundMagnetic</c>
     /// fields so the helm's CogReadoutSource / OwnCogVectorSource
@@ -115,6 +117,7 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
         // 5 min leaves room for a future "what's my last 5 min mean"
         // chip without re-instrumenting the sampler.
         Sog = new RollingScalarSeries(TimeSpan.FromMinutes(5), _time);
+        Stw = new RollingScalarSeries(TimeSpan.FromMinutes(5), _time);
         // Per-axis, 5 min retention; sampled off the raw True / Magnetic
         // fields independently of the helm's PreferMagneticCourse pick.
         CogTrue = new RollingDirectionSeries(TimeSpan.FromMinutes(5), _time);
@@ -141,6 +144,7 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public double? TwsMean1Min => WhileLive(_live?.WindSpeedTrue, Tws, TimeSpan.FromMinutes(1));
     public double? AwsMean1Min => WhileLive(_live?.WindSpeedApparent, Aws, TimeSpan.FromMinutes(1));
     public double? SogMean30Sec => WhileLive(_live?.SpeedOverGround, Sog, TimeSpan.FromSeconds(30));
+    public double? StwMean30Sec => WhileLive(_live?.SpeedThroughWater, Stw, TimeSpan.FromSeconds(30));
     public double? CogTrueMean30Sec => WhileLive(_live?.CourseOverGroundTrue, CogTrue, TimeSpan.FromSeconds(30));
     public double? CogMagneticMean30Sec => WhileLive(_live?.CourseOverGroundMagnetic, CogMagnetic, TimeSpan.FromSeconds(30));
     public double? CogTrueSettled => Settled(_live?.CourseOverGroundTrue, CogTrue);
@@ -200,6 +204,11 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
         {
             Twa.Add(twa);
             _twaGateUtc = now;
+        }
+        if (d.SpeedThroughWater is double stw && GatePassed(_stwGateUtc, now, LiveMotionSamplePeriodMs))
+        {
+            Stw.Add(stw);
+            _stwGateUtc = now;
         }
         if (d.SpeedOverGround is double sog && GatePassed(_sogGateUtc, now, LiveMotionSamplePeriodMs))
         {

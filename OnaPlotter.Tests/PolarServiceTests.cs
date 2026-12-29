@@ -65,24 +65,6 @@ public class PolarServiceTests
     }
 
     [Test]
-    public async Task GetPerformance_ReturnsRatio()
-    {
-        var svc = NewService();
-        await svc.ImportAsync(SampleCsv);
-
-        // Target at 60,10 is 6.0. Actual 3.0 -> 0.5
-        var perf = svc.GetPerformance(3.0, 60, 10);
-        await Assert.That(perf).IsEqualTo(0.5);
-    }
-
-    [Test]
-    public async Task GetPerformance_NullWithoutPolar()
-    {
-        var svc = NewService();
-        await Assert.That(svc.GetPerformance(5, 45, 10)).IsNull();
-    }
-
-    [Test]
     public async Task GetPolarCurve_ReturnsAllTwaPoints()
     {
         var svc = NewService();

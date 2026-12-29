@@ -74,6 +74,22 @@ public class NavigationAveragesTests
     }
 
     [Test]
+    public async Task Stw_Sampled_30s_Window_OncePerSecond()
+    {
+        var h = new SampleHarness();
+        h.Nav.Apply("navigation.speedThroughWater", 4.0);
+        h.Sample();
+        h.Clock.Advance(TimeSpan.FromMilliseconds(500));
+        h.Nav.Apply("navigation.speedThroughWater", 9.0);
+        h.Sample();
+        h.Clock.Advance(TimeSpan.FromSeconds(16));
+        h.Nav.Apply("navigation.speedThroughWater", 6.0);
+        h.Sample();
+
+        await Assert.That(h.Avg.StwMean30Sec).IsEqualTo(5.0);
+    }
+
+    [Test]
     public async Task Cog_Sampled_When_Moving()
     {
         var h = new SampleHarness();

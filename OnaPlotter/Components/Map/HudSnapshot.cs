@@ -29,7 +29,7 @@ public readonly record struct HudLiveInputs(
 /// read belongs in here, including the time-derived ones (depth
 /// freshness badge, tide countdown, ETA); a missing field is a HUD that
 /// silently stops updating. <see cref="StaleInstruments"/> carries most
-/// stale badges; it lacks a fix or heading not confirmed yet, so those have
+/// stale badges; it lacks a fix, heading or log not confirmed yet, so those have
 /// their own fields in <see cref="MotionPart"/>.
 /// </summary>
 public readonly record struct HudSnapshot(
@@ -45,7 +45,8 @@ public readonly record struct HudSnapshot(
     long MinuteBucket)
 {
     public readonly record struct MotionPart(
-        long Sog, long SogMean, long Stw,
+        // Whether there is a log decides which speed the race card shows.
+        long Sog, long SogMean, long Stw, long StwMean, bool HasLog,
         long Cog, long CogTrueMean, long CogMagneticMean,
         // Which references are published and the variation decide the
         // T / M suffixes, the alternate heading and the conversions
@@ -117,7 +118,8 @@ public readonly record struct HudSnapshot(
 
         return new(
             new MotionPart(
-                Speed(data.SpeedOverGround), Speed(avg.SogMean30Sec), Speed(data.SpeedThroughWater),
+                Speed(data.SpeedOverGround), Speed(avg.SogMean30Sec),
+                Speed(data.SpeedThroughWater), Speed(avg.StwMean30Sec), data.HasReading(InstrumentChannel.SpeedThroughWater),
                 Q(data.CourseOverGround, 2), Q(avg.CogTrueMean30Sec, 2), Q(avg.CogMagneticMean30Sec, 2),
                 Q(data.CourseOverGroundTrue, 2), Q(data.CourseOverGroundMagnetic, 2),
                 data.PreferMagneticCourse, Q(data.MagneticVariation, 3),

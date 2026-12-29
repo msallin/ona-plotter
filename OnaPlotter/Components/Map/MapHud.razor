@@ -423,9 +423,8 @@
    Compact performance card: current TWA, target boat speed from the
    polar, actual speed, optimal TWA for the current tack. Only shown
    in Race mode so cruisers don't get numbers they don't need, and
-   only when the data behind each number is actually present (no
-   polar -> card hidden; no wind -> hidden). *@
-@if (ShowRacePanel)
+   only with a polar and live wind. *@
+@if (ShowRacePanel && Polar is { HasPolar: true } polar)
 {
         <div class="hud-card race-panel">
             <div class="hud-label">Race</div>
@@ -436,57 +435,37 @@
                 // wind oscillation flips the target reading by ~0.3 kn,
                 // which the helm reads as a trim problem and
                 // unnecessarily chases the trim. Live values fall back
-                // during the warmup window. Same smoothed SOG as the
-                // top-left HUD so "did my last trim change land?"
-                // reads consistently across cards.
-                double twaRad = Avg.TwaMean30Sec ?? Data.WindAngleTrue!.Value;
-                double twsMs = Avg.TwsMean1Min ?? Data.WindSpeedTrue!.Value;
-                int twaDeg = (int)Math.Round(Math.Abs(twaRad * GeoMath.RadToDeg));
-                double twsKn = twsMs * Format.MsToKnots;
-                double? targetKn = Polar?.GetTargetSpeed(twaDeg, twsKn);
-                double? sogMs = Avg.SogMean30Sec ?? Data.SpeedOverGround;
-                double? actualKn = sogMs is double sg
-                    ? sg * Format.MsToKnots : null;
-                var opt = IsUpwind(twaDeg)
-                    ? Polar?.GetOptimalUpwind(twsKn)
-                    : Polar?.GetOptimalDownwind(twsKn);
-                // Performance ratio used for the colour-coded class.
-                double? perf = (targetKn is > 0 && actualKn is not null)
-                    ? actualKn / targetKn.Value : null;
-                string perfClass = perf switch
-                {
-                    null => "",
-                    >= 0.95 => "depth-ok",
-                    >= 0.80 => "depth-warn",
-                    _       => "depth-danger",
-                };
+                // during the warmup window. The boat's speed is smoothed
+                // as the SOG of the top-left HUD is.
+                var speed = BoatSpeed.For(Data, Avg.StwMean30Sec, Avg.SogMean30Sec);
+                var figures = PolarFigures.From(polar, speed,
+                    Avg.TwaMean30Sec ?? Data.WindAngleTrue, Avg.TwsMean1Min ?? Data.WindSpeedTrue);
+                int twaDeg = (int)Math.Round(figures.TwaDeg!.Value);
             }
             <div class="race-row">
                 <span class="race-k">TWA</span>
                 <span class="race-v">@twaDeg&deg;</span>
             </div>
-            @if (targetKn is not null && actualKn is not null)
+            <div class="race-row">
+                <span class="race-k">Target</span>
+                <span class="race-v">@Units.Speed.Text(Unit.Knots.ToSi(figures.TargetKn))<span class="hud-unit">@Units.Speed.Symbol</span></span>
+            </div>
+            <div class="race-row @PolarBands.CssClass(figures.Band)">
+                <span class="race-k" title="@(speed.IsByLog ? "Speed through the water, by the log" : "Speed over ground: the boat has no log")">@(speed.IsByLog ? "BSP" : "SOG") @StaleBadges.For(Data, speed.Channel)</span>
+                <span class="race-v">@Units.Speed.Text(speed.Ms)<span class="hud-unit">@Units.Speed.Symbol</span></span>
+                @if (figures.Ratio is double ratio)
+                {
+                    <span class="race-perf">@((ratio * 100).ToString("F0"))%</span>
+                }
+            </div>
+            @if (figures.Optimum is { } o)
             {
-                <div class="race-row">
-                    <span class="race-k">Target</span>
-                    <span class="race-v">@Units.Speed.Text(Unit.Knots.ToSi(targetKn.Value))<span class="hud-unit">@Units.Speed.Symbol</span></span>
-                </div>
-                <div class="race-row @perfClass">
-                    <span class="race-k">SOG</span>
-                    <span class="race-v">@Units.Speed.Text(sogMs)<span class="hud-unit">@Units.Speed.Symbol</span></span>
-                    @if (perf is not null)
-                    {
-                        <span class="race-perf">@((perf.Value * 100).ToString("F0"))%</span>
-                    }
-                </div>
-            }
-            @if (opt is { } o)
-            {
+                int optDeg = (int)Math.Round(o.TwaDeg);
                 <div class="race-opt" title="@($"VMG {PolarSpeed(o.VmgKn)} @ {PolarSpeed(o.BspKn)} BSP")">
                     <span class="race-k">Opt TWA</span>
-                    <span class="race-v">@((int)Math.Round(o.TwaDeg))&deg;</span>
-                    <span class="race-opt-delta @OptDeltaClass(twaDeg, (int)Math.Round(o.TwaDeg))">
-                        @FormatOptDelta(twaDeg, (int)Math.Round(o.TwaDeg))
+                    <span class="race-v">@optDeg&deg;</span>
+                    <span class="race-opt-delta @OptDeltaClass(twaDeg, optDeg)">
+                        @FormatOptDelta(twaDeg, optDeg)
                     </span>
                 </div>
             }
@@ -1268,16 +1247,8 @@
     // --- Race HUD gating ---------------------------------------------
     private bool ShowRacePanel =>
         SailingMode == "race"
-        && Polar is { HasPolar: true }
         && Data.WindAngleTrue.HasValue
-        && Data.WindSpeedTrue.HasValue
-        && Data.SpeedOverGround.HasValue;
-
-    // Upwind = TWA closer to 0 than to 180. Simpler test than a fixed
-    // threshold because "upwind" shifts with your polar: a modern
-    // fractional rig goes upwind to 30 deg, a classic full-keeler
-    // only to 45. <90 is the safe line.
-    private static bool IsUpwind(int twaDeg) => twaDeg <= 90;
+        && Data.WindSpeedTrue.HasValue;
 
     /// <summary>Difference between actual TWA and optimal TWA as a
     /// signed angle + "PT/STB" compass direction for the needed tack.

@@ -1,7 +1,7 @@
 @* SailSteer: circular compass display combining wind, heading, COG, laylines, and waypoint bearing.
    Compass face rotates opposite to heading so the boat always points up; data readouts sit fixed at
-   the corners. Empty state when no wind data, polar-driven target TWA hints (second arrow at optimal
-   upwind / downwind angle), VMG-vs-target perf bar on the right, plus a no-go zone band around the
+   the corners. Empty state when no wind data, the polar's best angle (dashed tgt ticks) and a
+   VMG-vs-target bar under the ring while beating or running, plus a no-go zone band around the
    wind direction (red/green sectors either side of the wind make the no-go zone read at a glance
    even on a tablet in sun glare). Every in-dial text label (N / E / S / W, the 30° numbers, TWD /
    AWD / S / P / tgt) is drawn OUTSIDE the rotating compass group and placed by DialLabel so it
@@ -40,7 +40,13 @@
             TackHeadings? tacks = windFromDeg is double from && Data.WindAngleTrue is double twa
                 ? TackHeadings.From(from, twa * GeoMath.RadToDeg)
                 : null;
-            TackHeadings? targetTacks = TargetTacks;
+            var speed = BoatSpeed.For(Data);
+            var figures = PolarFigures.From(Polar, speed, Data.WindAngleTrue, Data.WindSpeedTrue);
+            // On a reach the best VMG is nothing to steer for: no target then.
+            OptimalPoint? vmgTarget = figures.OnVmgCourse ? figures.Optimum : null;
+            TackHeadings? targetTacks = windFromDeg is double wind && vmgTarget is { } best
+                ? TackHeadings.From(wind, best.TwaDeg)
+                : null;
             // Card label anchors and boxes, once per render: the card
             // labels are drawn from the anchors, and the tgt labels keep
             // clear of the boxes. The obstacle span also holds the AWD
@@ -152,22 +158,32 @@
         @* === VMG-to-target performance bar ===
            Bottom centre, under the ring between the SOG and COG
            readouts: the one free spot outside the ring, clear of every
-           ring mark. Shows current VMG vs polar-target as a horizontal
-           fill: green when on-polar (within 5%), amber otherwise.
+           ring mark. While beating or running, current VMG vs
+           polar-target as a horizontal fill: green from 95% of the
+           target, amber below. A silent instrument is named in place
+           of the figures.
            Inline HTML via foreignObject so the shared .perf-meter CSS
            applies; keeps the SVG pure for the dial. *@
-        @if (VmgMeter is (double vmgKn, double targetVmgKn, bool onPolar))
+        @if (vmgTarget is { } target)
         {
             <foreignObject x="@VmgBox.Left" y="@VmgBox.Top" width="@(VmgBox.Right - VmgBox.Left)" height="@(VmgBox.Bottom - VmgBox.Top)">
                 <div xmlns="http://www.w3.org/1999/xhtml" class="sailsteer-vmg-bar"
-                     title="VMG vs polar target">
+                     title="@(speed.IsByLog ? "VMG by log vs polar target" : "VMG by SOG vs polar target: the boat has no log")">
                     <div class="sailsteer-vmg-bar-label">
-                        <span>VMG @PolarSpeed(vmgKn)</span>
-                        <span>@PolarSpeed(targetVmgKn) tgt</span>
+                        @if (Data.IsStale(speed.Channel))
+                        {
+                            <span style="color: var(--sev-warn);">No live @(speed.IsByLog ? "STW" : "SOG")</span>
+                            <span>@Unit.Missing</span>
+                        }
+                        else
+                        {
+                            <span>VMG @PolarSpeed(figures.VmgKn)</span>
+                            <span>@PolarSpeed(target.VmgKn) tgt</span>
+                        }
                     </div>
                     <div class="perf-meter">
-                        <div class="perf-meter-fill @(onPolar ? "" : "off-polar")"
-                             style="transform: scaleX(@(Math.Clamp(vmgKn / Math.Max(targetVmgKn, 0.1), 0, 1).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));"></div>
+                        <div class="perf-meter-fill @(figures.OnTarget ? "" : "off-polar")"
+                             style="transform: scaleX(@(Math.Clamp(figures.VmgRatio ?? 0, 0, 1).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));"></div>
                     </div>
                 </div>
             </foreignObject>
@@ -205,7 +221,7 @@
                ticks sit on top and remain readable. *@
             @if (windFromDeg is double bandDeg)
             {
-                var noGo = TackHeadings.From(bandDeg, NoGoHalfWidthDeg());
+                var noGo = TackHeadings.From(bandDeg, NoGoHalfWidthDeg(figures));
                 @SvgArcBand(Cx, Cy, R, RimBandInnerR, noGo.Starboard, bandDeg, "var(--sev-ok)", 0.55)
                 @SvgArcBand(Cx, Cy, R, RimBandInnerR, bandDeg, noGo.Port, "var(--sev-danger)", 0.55)
             }
@@ -238,14 +254,15 @@
 
             @* === TARGET laylines (polar-optimal TWA, lines only;
                    labels drawn after the group). Dashed inner stroke -
-                   "this is where you SHOULD be sailing for best VMG".
+                   "this is where you SHOULD be sailing for best VMG" while
+                   beating or running.
                    When the actual layline (solid, outer) and target
                    layline (dashed, inner) coincide, you're on polar. *@
-            @if (targetTacks is TackHeadings target)
+            @if (targetTacks is TackHeadings targetTick)
             {
-                @Tick(target.Starboard, TargetTickInnerR, TargetTickOuterR, "var(--sev-ok)",
+                @Tick(targetTick.Starboard, TargetTickInnerR, TargetTickOuterR, "var(--sev-ok)",
                     "Starboard polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
-                @Tick(target.Port, TargetTickInnerR, TargetTickOuterR, "var(--sev-danger)",
+                @Tick(targetTick.Port, TargetTickInnerR, TargetTickOuterR, "var(--sev-danger)",
                     "Port polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
             }
 
@@ -493,7 +510,13 @@
             <div class="sailsteer-legend-row">
                 <span class="sailsteer-legend-swatch sailsteer-legend-swatch-dashed"></span>
                 <span><strong>tgt</strong> dashed ticks &mdash; polar-optimum target angles
-                for current TWS. When solid + dashed coincide, you're sailing on polar.</span>
+                for current TWS while beating or running. When solid + dashed coincide, you're
+                sailing on polar.</span>
+            </div>
+            <div class="sailsteer-legend-row">
+                <span class="sailsteer-legend-swatch" style="background: var(--sev-ok);"></span>
+                <span><strong>VMG</strong> bar &mdash; your speed to windward or leeward against
+                the polar's best while beating or running. By the log; by SOG only on a boat without one.</span>
             </div>
             <div class="sailsteer-legend-row">
                 <span class="sailsteer-legend-swatch" style="background: var(--sev-warn);"></span>
@@ -516,7 +539,7 @@
 
     // The meter's figures come from the polar, in knots. It is too narrow for a
     // unit: they are in that of the speeds around it.
-    private string PolarSpeed(double knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
+    private string PolarSpeed(double? knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
 
     private const double Cx = SailSteerRing.Cx;
     private const double Cy = SailSteerRing.Cy;
@@ -748,13 +771,12 @@
     /// loaded or TWS is missing. The wind-side rim band runs from
     /// (TWD - half) to (TWD + half) on the compass.
     /// </summary>
-    private double NoGoHalfWidthDeg()
+    private double NoGoHalfWidthDeg(PolarFigures figures)
     {
-        if (!Polar.HasPolar) return NoGoHalfWidthFallbackDeg;
-        if (Data.WindSpeedTrue is not double twsMs) return NoGoHalfWidthFallbackDeg;
-        double twsKn = twsMs * Format.MsToKnots;
-        var t = Polar.GetOptimalUpwind(twsKn);
-        return t is OptimalPoint p ? p.TwaDeg : NoGoHalfWidthFallbackDeg;
+        var upwind = figures.IsUpwind ? figures.Optimum
+            : Data.WindSpeedTrue is double tws ? Polar.GetOptimalUpwind(Unit.Knots.FromSi(tws))
+            : null;
+        return upwind?.TwaDeg ?? NoGoHalfWidthFallbackDeg;
     }
 
     /// <summary>
@@ -829,59 +851,6 @@
                     "SignalK is feeding, but environment.wind.* and navigation.headingTrue paths haven't arrived. Check the wind / compass instrument is powered and reporting.");
         return ("Awaiting first sample",
                 "Connected. Waiting for SignalK to deliver environment.wind.* and navigation.headingTrue.");
-    }
-
-    /// <summary>
-    /// The headings of both tacks (degrees true) at the polar's optimum for
-    /// the current TWD + TWS, or null when the polar isn't loaded, a wind
-    /// reading is missing, or the polar has no optimum on the point of sail.
-    /// </summary>
-    private TackHeadings? TargetTacks
-    {
-        get
-        {
-            if (!Polar.HasPolar) return null;
-            if (Data.WindDirectionTrue is not double twdRad) return null;
-            if (Data.WindSpeedTrue is not double twsMs) return null;
-            if (Data.WindAngleTrue is not double twaRad) return null;
-            double twsKn = twsMs * Format.MsToKnots;
-            double absTwa = Math.Abs(twaRad * GeoMath.RadToDeg);
-            // Pick the branch of the polar curve that matches where the
-            // helmsman is actually sailing. Upwind targets are only useful
-            // when the boat is roughly upwind; dittos for downwind.
-            OptimalPoint? target = absTwa < 90
-                ? Polar.GetOptimalUpwind(twsKn)
-                : Polar.GetOptimalDownwind(twsKn);
-            if (target is not OptimalPoint t) return null;
-            return TackHeadings.From(twdRad * GeoMath.RadToDeg, t.TwaDeg);
-        }
-    }
-
-    /// <summary>
-    /// VMG-vs-target meter. actual = current boat VMG magnitude (SOG *
-    /// |cos(TWA)|), target = polar VMG at current TWS from the relevant
-    /// optimum. onPolar=true when actual is within 5% of target.
-    /// Returns null when any input is missing.
-    /// </summary>
-    private (double Actual, double Target, bool OnPolar)? VmgMeter
-    {
-        get
-        {
-            if (!Polar.HasPolar) return null;
-            if (Data.SpeedOverGround is not double sogMs) return null;
-            if (Data.WindSpeedTrue is not double twsMs) return null;
-            if (Data.WindAngleTrue is not double twaRad) return null;
-            double sogKn = sogMs * Format.MsToKnots;
-            double twsKn = twsMs * Format.MsToKnots;
-            double absTwa = Math.Abs(twaRad * GeoMath.RadToDeg);
-            OptimalPoint? target = absTwa < 90
-                ? Polar.GetOptimalUpwind(twsKn)
-                : Polar.GetOptimalDownwind(twsKn);
-            if (target is not OptimalPoint t) return null;
-            double actualVmg = sogKn * Math.Abs(Math.Cos(twaRad));
-            bool onPolar = Math.Abs(actualVmg - t.VmgKn) / Math.Max(t.VmgKn, 0.1) < 0.05;
-            return (actualVmg, t.VmgKn, onPolar);
-        }
     }
 
     private static string F(double v) => v.ToString("F1");

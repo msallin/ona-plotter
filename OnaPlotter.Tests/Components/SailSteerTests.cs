@@ -29,7 +29,6 @@ public class SailSteerTests
         public Task ImportAsync(string csv) => Task.CompletedTask;
         public Task ClearAsync() => Task.CompletedTask;
         public double? GetTargetSpeed(double twaDeg, double twsKn) => null;
-        public double? GetPerformance(double sogKn, double twaDeg, double twsKn) => null;
         public (double Twa, double Speed)[] GetPolarCurve(double twsKn) => [];
         public OptimalPoint? GetOptimalUpwind(double twsKn) => null;
         public OptimalPoint? GetOptimalDownwind(double twsKn) => null;
