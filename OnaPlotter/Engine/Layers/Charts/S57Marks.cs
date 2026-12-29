@@ -27,7 +27,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// together, is chosen by <see cref="S57FigureList"/>.</para>
 ///
 /// <para><b>When.</b> Which marks (<see cref="S57MarkList"/>) is chosen again
-/// when what the tiles draw changes, also during a gesture, and the figures then,
+/// when what may be seen of the charts changes (<see cref="TileLayers.MarksVersion"/>),
+/// also during a gesture, and the figures then,
 /// when the zoom steps (<see cref="S57FigureList.StepOf"/>), with a new unit and
 /// after a turn (<see cref="S57FigureList.TurnStepDeg"/>); both are written
 /// again then, and when the origin, the theme or the sprite atlas changed.
@@ -66,7 +67,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     // What was written for each chosen mark covers, about its point; empty for
     // one not drawn.
     private PxBox[] _boxes = [];
-    private long _base = -1, _theme = -1, _atlas = -1;
+    private long _marksSeen = -1, _theme = -1, _atlas = -1;
     private long _obstacleVersion;
     private bool _hasFailed, _lacksSprite, _loggedNoRoom, _disposed;
 
@@ -111,11 +112,11 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     internal bool TryTileOf(int i, out ReadOnlySpan<S57Mark> marks, out ReadOnlySpan<byte> facts)
     {
         var chosen = _list.Marks[i];
-        var tile = TileOf(i);
+        var tile = _host.VectorTiles.FeaturesOf(TileOf(i));
         facts = default;
-        marks = _host.VectorTiles.MarksOf(tile);
+        marks = tile.Marks;
         if ((uint)chosen.Mark >= (uint)marks.Length || marks[chosen.Mark].Symbol != chosen.Symbol) return false;
-        facts = _host.VectorTiles.FactsOf(tile);
+        facts = tile.Facts;
         return true;
     }
 
@@ -187,10 +188,10 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
             AskLooks();
         }
         bool moved = _origin.Update(_host.Camera);
-        bool chosen = isNew || _host.Tiles.BaseVersion != _base;
+        bool chosen = isNew || _host.Tiles.MarksVersion != _marksSeen;
         if (chosen)
         {
-            _base = _host.Tiles.BaseVersion;
+            _marksSeen = _host.Tiles.MarksVersion;
             _list.Choose(_host.Tiles, _host.VectorTiles);
         }
         double step = S57FigureList.StepOf(_host.Camera.Zoom), bearing = _host.Camera.BearingDeg;

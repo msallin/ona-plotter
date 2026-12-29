@@ -96,7 +96,7 @@ internal sealed class S57FigureList
         {
             if (layer.Style?.HasMarks != true) continue;
             foreach (var tile in layer.Tiles.Selection.Draw)
-                most += tiles.SoundingsOf(new TileKey(layer.Tiles.Source, tile.Id)).Length;
+                most += tiles.FeaturesOf(new TileKey(layer.Tiles.Source, tile.Id)).Soundings.Length;
         }
         _count = _soundingCount = 0;
         Buffers.EnsureCapacityDiscarding(ref _figures, marks.Length);
@@ -141,18 +141,19 @@ internal sealed class S57FigureList
             _covers.Of(layers, layer);
             foreach (var tile in layer.Tiles.Selection.Draw)
             {
-                var soundings = tiles.SoundingsOf(new TileKey(layer.Tiles.Source, tile.Id));
-                if (soundings.IsEmpty) continue;
-                _covers.Tile(tile);
+                var soundings = tiles.FeaturesOf(new TileKey(layer.Tiles.Source, tile.Id)).Soundings;
+                if (soundings.Length == 0) continue;
+                _covers.Tile(tiles, tile);
                 var origin = tile.Origin;
                 double size = tile.Size;
-                foreach (ref readonly var sounding in soundings)
+                foreach (ref readonly var sounding in soundings.AsSpan())
                 {
                     var at = new WorldPoint(origin.X + sounding.X * size, origin.Y + sounding.Y * size);
-                    if (!_covers.Hides(layers, tiles, at)) Add(at, sounding.DepthM, -1);
+                    if (!_covers.Hides(layers, at)) Add(at, sounding.DepthM, -1);
                 }
             }
         }
+        _covers.Clear();
     }
 
     // Keeps the sounding for each hazard whose symbol meets its figure.

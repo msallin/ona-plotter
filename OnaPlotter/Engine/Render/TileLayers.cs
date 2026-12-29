@@ -76,12 +76,28 @@ public sealed class TileLayers
     /// other tiles, or lie elsewhere in the stack.</summary>
     internal long BaseVersion { get; private set; }
 
+    /// <summary>Another number whenever what is seen of an electronic chart may
+    /// be another: with its own tiles, with those of a base chart above it, and
+    /// with the stack. Not with the tiles of the map below.</summary>
+    internal long MarksVersion { get; private set; }
+
     // What is drawn over a vector layer changed after the layers' turn of this
     // frame: they get another.
-    private void BaseChanged()
+    private void BaseChanged(bool bearsOnMarks)
     {
         BaseVersion++;
+        if (bearsOnMarks) MarksVersion++;
         if (HasVector) _requestFrame();
+    }
+
+    // Whether the tiles of a layer are an electronic chart's or may cover one's
+    // (IsCovered).
+    private bool BearsOnMarks(TileLayer layer)
+    {
+        if (layer.IsElectronic) return true;
+        foreach (var other in _layers)
+            if (other.IsElectronic && other.Order < layer.Order) return true;
+        return false;
     }
 
     /// <summary>Whether a base chart above <paramref name="layer"/>, of images
@@ -119,7 +135,7 @@ public sealed class TileLayers
             int n = place.Id.Dimension;
             double inX = x * n - place.Id.X, inY = point.Y * n - place.Id.Y;
             if (inX is < 0 or >= 1 || inY is < 0 or >= 1) continue;
-            if (_vectors.AreaTo(new TileKey(layer.Tiles.Source, place.Id), inX, inY) is var end && end > inY) return (place.Id.Y + end) / n;
+            if (_vectors.FeaturesOf(new TileKey(layer.Tiles.Source, place.Id)).AreaTo(inX, inY) is var end && end > inY) return (place.Id.Y + end) / n;
         }
         return point.Y;
     }
@@ -230,7 +246,7 @@ public sealed class TileLayers
         if (layer is null) return false;
         layer.Opacity = opacity;
         layer.Tint = Rgba.White.WithOpacity(opacity);
-        OnDrawChanged(layer.Tiles);
+        Redraw(layer, bearsOnMarks: true);
         _requestFrame();
         return true;
     }
@@ -243,7 +259,8 @@ public sealed class TileLayers
         if (layer is null) return false;
         layer.Order = order;
         _activeStale = true;
-        OnDrawChanged(layer.Tiles);
+        // Also when it went below: it covers the chart no more.
+        Redraw(layer, bearsOnMarks: true);
         _requestFrame();
         return true;
     }
@@ -334,13 +351,18 @@ public sealed class TileLayers
         var layer = BySource(chart.Source);
         if (layer is null) return;
         layer.Tiles = chart;
-        if (layer.IsVector || layer.Slot == SceneSlot.BaseCharts) BaseChanged();
+        Redraw(layer, BearsOnMarks(layer));
+    }
+
+    private void Redraw(TileLayer layer, bool bearsOnMarks)
+    {
+        if (layer.IsVector || layer.Slot == SceneSlot.BaseCharts) BaseChanged(bearsOnMarks);
         if (layer.IsVector)
         {
             _vectors.Draw(layer);
             return;
         }
-        var draw = chart.Selection.Draw;
+        var draw = layer.Tiles.Selection.Draw;
         if (draw.Length == 0)
         {
             SetEmpty(layer);
@@ -356,7 +378,7 @@ public sealed class TileLayers
         for (int i = draw.Length - 1; i >= 0; i--)
         {
             var t = draw[i];
-            if (!_frame.TryGetTextureId(new TileKey(chart.Source, t.Id), out int texture)) continue;
+            if (!_frame.TryGetTextureId(new TileKey(layer.Tiles.Source, t.Id), out int texture)) continue;
             var o = t.Origin;
             QuadRecord.WriteTile(_records.AsSpan(n * QuadRecord.Floats), texture,
                 (float)(o.X - origin.X), (float)(o.Y - origin.Y), (float)t.Size, layer.Tint);
@@ -393,7 +415,7 @@ public sealed class TileLayers
         if (layer is null) return;
         _layers.Remove(layer);
         _scene.Destroy(layer.Batch);
-        BaseChanged();
+        BaseChanged(bearsOnMarks: true);
         if (_layers.Count == 0) _records = NewRecords();
         HasVector = false;
         bool isStyleUsed = false;
@@ -449,6 +471,9 @@ public sealed class TileLayer
     /// <summary>Its tiles are data, drawn by <see cref="VectorTiles"/>;
     /// <see cref="Batch"/> then only names the layer.</summary>
     public bool IsVector => Style is not null;
+
+    /// <summary>It has marks, or tells where it is enlarged.</summary>
+    internal bool IsElectronic => Style is { } style && (style.HasMarks || style.EnlargedLine is not null);
 
     /// <summary>The drawn source handle; changes on a swap.</summary>
     public int Source { get; internal set; }

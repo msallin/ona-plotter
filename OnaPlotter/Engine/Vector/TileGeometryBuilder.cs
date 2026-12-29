@@ -338,7 +338,7 @@ public sealed class TileGeometryBuilder
         // The points only of what is drawn: most tiles have more of woods and
         // paths than of anything else.
         var failure = MvtGeometry.DecodeTags(tile, index, _layer, _nextFeature++, _feature);
-        _rule = failure == DecodeFailure.None ? _matcher.Match(_feature) : -1;
+        _rule = failure == DecodeFailure.None ? _matcher.Match(tile, index, _feature) : -1;
         if (_rule >= 0) failure = MvtGeometry.DecodePoints(tile, _feature);
         _pointsDecoded += _feature.PointCount;
         if (failure == DecodeFailure.None && _pointsDecoded > DecodeLimits.MaxPoints) failure = DecodeFailure.TooManyPoints;
@@ -390,14 +390,15 @@ public sealed class TileGeometryBuilder
         int most = ofRoles ? DecodeLimits.MaxPolygonPoints : DecodeLimits.MaxUnsortedPolygonPoints;
         do
         {
-            var ring = _feature.Part(_nextPart++);
+            int part = _nextPart++;
+            var ring = _feature.Part(part);
             // The holes of a polygon that is not in the tile, or is too small.
             // More rings do not make one that is too large smaller.
             if (outside || _pointCount > most) continue;
             read += ring.Length / 2;
             // Without roles a hole counts as area too: too wide a line, not one
             // too thin for lakes that lie apart.
-            if (measures) Measure(ring, isHole: ofRoles && _around > 0);
+            if (measures) Measure(part, isHole: ofRoles && _around > 0);
             thinnedAway |= !AddRing(ring);
             outside = ofRoles && _ringCount == 0;
         }
@@ -478,8 +479,9 @@ public sealed class TileGeometryBuilder
     // Adds a ring as the tile has it to the polygon's size. Not cut at the
     // tile's edge: a lake would be as narrow as the bit of it in the tile, and
     // its shore thinner than in the next.
-    private void Measure(ReadOnlySpan<int> ring, bool isHole)
+    private void Measure(int part, bool isHole)
     {
+        var ring = _feature.Part(part);
         double around = 0;
         int x = ring[^2], y = ring[^1];
         for (int i = 0; i < ring.Length; i += 2)
@@ -488,7 +490,7 @@ public sealed class TileGeometryBuilder
             around += Math.Sqrt(dx * dx + dy * dy);
             (x, y) = (ring[i], ring[i + 1]);
         }
-        double twiceArea = Math.Abs((double)MvtGeometry.ShoelaceTwiceArea(ring));
+        double twiceArea = Math.Abs((double)_feature.PartTwiceArea[part]);
         _around += around;
         _twiceArea += isHole ? -twiceArea : twiceArea;
     }

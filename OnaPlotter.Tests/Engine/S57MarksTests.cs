@@ -500,6 +500,44 @@ public class S57MarksTests
         await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo([S57Shape.WreckDanger]);
     }
 
+    // Most charts lie on a map of images, whose tiles come all through a pan.
+    [Test]
+    public async Task Only_A_Chart_Above_Makes_The_Marks_Be_Chosen_Again()
+    {
+        var rig = Rig([RedCan(At(0.1, 0))]);
+        BatchHandle Raster(string url, int order)
+        {
+            var raster = rig.Host.Tiles.Add(url + "/{z}/{x}/{y}", new ChartTileSource(1, 18, 0), SceneSlot.BaseCharts, order, 1);
+            rig.Settle();
+            return raster;
+        }
+        long version = rig.Marks.ChoiceVersion;
+        bool IsChosenAgain() => version != (version = rig.Marks.ChoiceVersion);
+        void Order(BatchHandle layer, int order)
+        {
+            rig.Host.Tiles.SetOrder(layer, order);
+            rig.Settle();
+        }
+
+        var below = Raster("below", -1);
+        await Assert.That(rig.Host.Tiles.Find(below)!.Tiles.Selection.Draw.IsEmpty).IsFalse();
+        await Assert.That(IsChosenAgain()).IsFalse();
+        var above = Raster("above", 1000);
+        await Assert.That(IsChosenAgain()).IsTrue();
+        await Assert.That(Chosen(rig)).IsEmpty();
+
+        Order(above, -2);
+        await Assert.That(IsChosenAgain()).IsTrue();
+        await Assert.That(Chosen(rig).Count).IsEqualTo(1);
+        Order(below, 1000);
+        await Assert.That(IsChosenAgain()).IsTrue();
+        await Assert.That(Chosen(rig)).IsEmpty();
+        rig.Host.Tiles.Remove(below);
+        rig.Settle();
+        await Assert.That(IsChosenAgain()).IsTrue();
+        await Assert.That(Chosen(rig).Count).IsEqualTo(1);
+    }
+
     // Two electronic charts, as the helm orders them: an overview that ends at
     // zoom 9 over a detailed one, or under it. The hazards and islets of the
     // lower one stay; its aids are hidden.

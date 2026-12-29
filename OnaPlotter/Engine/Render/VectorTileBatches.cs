@@ -12,9 +12,6 @@ namespace OnaPlotter.Engine.Render;
 /// when that did not change. Out of the draw list its batches are hidden, not
 /// gone, so a pan back uploads nothing. New colours and a new place in the stack
 /// are written when it is next drawn.
-/// It keeps the tile's names, which <c>MapNames</c> draws, its marks and
-/// soundings, which <c>S57Marks</c> draws, and its gaps, which <c>ChartLimits</c> and
-/// <c>S57Marks</c> go by.
 /// </summary>
 internal sealed class VectorTileBatches
 {
@@ -33,36 +30,27 @@ internal sealed class VectorTileBatches
         public required StylePalette Palette;
     }
 
-    public VectorTileBatches(SceneBuffers scene, SceneSlot slot)
+    public VectorTileBatches(SceneBuffers scene, SceneSlot slot, TileFeatures features)
     {
         _scene = scene;
         _slot = slot;
+        Features = features;
     }
 
-    public TileName[] Names { get; set; } = [];
+    /// <summary>What the tile tells besides these batches.</summary>
+    public TileFeatures Features { get; }
 
-    /// <summary>Where the tile has no area
-    /// (<see cref="TileCoverage.CopyGapsTo"/>); empty for one without
-    /// gaps.</summary>
-    public ulong[] Gaps { get; set; } = [];
-
-    /// <summary>The marks of an electronic chart's tile.</summary>
-    public S57Mark[] Marks { get; set; } = [];
-
-    /// <summary>The soundings of an electronic chart's tile.</summary>
-    public S57Sounding[] Soundings { get; set; } = [];
-
-    /// <summary>The facts of those marks
-    /// (<see cref="S57FactReader"/>).</summary>
-    public byte[] Facts { get; set; } = [];
-
-    /// <summary>Some of the tile's areas are not drawn
-    /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>
-    public bool LacksAreas { get; set; }
-
-    /// <summary>Some of its marks could not be read
-    /// (<see cref="S57MarkReader.LacksMarks"/>).</summary>
-    public bool LacksMarks { get; set; }
+    /// <summary>The memory of the arrays the scene keeps the tile's records in,
+    /// for one world copy.</summary>
+    public long StorageBytes
+    {
+        get
+        {
+            long floats = 0;
+            foreach (var (batch, _) in _copies[0].Parts) floats += _scene[batch].Capacity;
+            return floats * sizeof(float);
+        }
+    }
 
     /// <summary>Takes a tile's records, hidden until it is drawn.</summary>
     public void Fill(TileId id, TileGeometryBuilder tile, int chartZ, StylePalette palette)

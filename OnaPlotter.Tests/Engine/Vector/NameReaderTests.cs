@@ -235,6 +235,60 @@ public class NameReaderTests
             "Elbe:River Alster:River Round the island:River Town:Town");
     }
 
+    [Test]
+    public async Task A_River_Is_Told_Only_By_An_Area_It_Lies_In()
+    {
+        // The area is a triangle with a hole, its box the whole tile.
+        static void World(MvtWriter t) => t
+            .Layer("waterway", l => l
+                .Line([[0, 100, 200, 100]], Named("In it", "river"))
+                .Line([[3000, 3900, 3200, 3900]], Named("In its box alone", "river"))
+                .Line([[900, 500, 1100, 500]], Named("In its hole", "river")))
+            .Layer("water", l => l.Polygon([[0, 0, 4096, 0, 0, 4096], TestRings.Reversed(TestRings.Rect(800, 300, 1200, 700))], ("class", "river")));
+
+        await Assert.That(string.Join(' ', Read(World).Select(n => n.Class))).IsEqualTo("River Brook Brook");
+    }
+
+    [Test]
+    public async Task Every_Area_Is_Looked_At_Until_Each_River_Has_One()
+    {
+        static void World(MvtWriter t) => t
+            .Layer("waterway", l => l
+                .Line([[0, 100, 200, 100]], Named("First", "river"))
+                .Line([[0, 3000, 200, 3000]], Named("Second", "river")))
+            .Layer("water", l => l
+                .Polygon([TestRings.Rect(0, 0, 400, 400)], ("class", "river"))
+                .Polygon([TestRings.Rect(0, 2900, 400, 3100)], ("class", "river")));
+
+        await Assert.That(string.Join(' ', Read(World).Select(n => n.Class))).IsEqualTo("River River");
+    }
+
+    [Test]
+    public async Task Areas_Are_Looked_At_Only_While_A_River_Lacks_One()
+    {
+        // The river's name is in every area, the brook's in none.
+        byte[] tile = new MvtWriter()
+            .Layer("waterway", l => l.Line([[0, 100, 200, 100]], Named("Elbe", "river")))
+            .Layer("water", l => { for (int i = 0; i < 1_000; i++) l.Polygon([TestRings.Rect(0, 0, 400, 400)], ("class", "river")); })
+            .ToArray();
+        byte[] brook = new MvtWriter().Layer("waterway", l => l.Line([[0, 100, 200, 100]], Named("Ditch", "river"))).ToArray();
+        var reader = new NameReader();
+        int Steps(byte[] bytes, TileId id)
+        {
+            var index = new MvtTileIndex();
+            MvtReader.Index(bytes, index);
+            reader.Start(id);
+            int steps = 1;
+            while (!reader.Continue(bytes, index, 2_000)) steps++;
+            return steps;
+        }
+
+        await Assert.That(Steps(tile, Id)).IsEqualTo(1);
+        // Nor in a tile of small scale, whatever the tile before it lacked.
+        Steps(brook, Id);
+        await Assert.That(Steps(tile, new TileId(8, 5, 5))).IsEqualTo(1);
+    }
+
     // --- Keys ----------------------------------------------------------------------------------
 
     [Test]

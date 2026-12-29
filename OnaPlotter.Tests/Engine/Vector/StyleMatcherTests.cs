@@ -37,7 +37,7 @@ public class StyleMatcherTests
         return [.. areas.Select((_, i) =>
         {
             MvtDecoding.Decode(tile, index, 0, i, feature);
-            return matcher.Match(feature);
+            return matcher.Match(tile, index, feature);
         })];
     }
 
@@ -48,8 +48,10 @@ public class StyleMatcherTests
         (9.1f, 0), (1.8f, 1), (1.7999f, 2),
         // Whole numbers in each of the types a tile has for them.
         (10L, 0), (9UL, 1), (5, 1), (0L, 2), (-1, 3), (-1L, 3),
+        // Written as text, as some converters do with every attribute.
+        ("-1.5", 3), ("12", 0), ("9.1", 0),
         // No depth at all.
-        ("9.1", 2), (true, 2), (double.NaN, 2), (double.PositiveInfinity, 2), (1e300, 2),
+        ("x", 2), ("12 m", 2), ("", 2), ("NaN", 2), ("Infinity", 2), (true, 2), (double.NaN, 2), (double.PositiveInfinity, 2), (1e300, 2),
     ];
 
     [Test]
@@ -64,6 +66,32 @@ public class StyleMatcherTests
         // Also where the layer has none anywhere.
         await Assert.That(RulesOf(Style, [("DRVAL2", 20.0)], [])!.SequenceEqual([2, 2])).IsTrue();
         await Assert.That(RulesOf(new("s", [Depths(new(0, 5))]), [("DRVAL2", 20.0)])).IsNull();
+    }
+
+    [Test]
+    public async Task A_Value_Features_Share_Takes_Each_The_Same_Rule() =>
+        await Assert.That(RulesOf(Style, [("DRVAL1", 5.0)], [("DRVAL1", 20.0)], [("DRVAL1", 5.0)])!.SequenceEqual([1, 0, 1])).IsTrue();
+
+    // Every layer numbers its values anew.
+    [Test]
+    public async Task A_Layer_Is_Matched_By_Its_Own_Values()
+    {
+        byte[] tile = new MvtWriter()
+            .Layer("DEPARE", l => l.Polygon([[0, 0, 9, 0, 9, 9]], ("DRVAL1", 20.0)))
+            .Layer("DEPARE", l => l.Polygon([[0, 0, 9, 0, 9, 9]], ("DRVAL1", -1.0)))
+            .ToArray();
+        var index = new MvtTileIndex();
+        MvtReader.Index(tile, index);
+        var matcher = new StyleMatcher(Style);
+        var feature = new MvtFeatureBuffer();
+        int RuleOf(int layer)
+        {
+            matcher.BindLayer(tile, index, layer, 12);
+            MvtDecoding.Decode(tile, index, layer, 0, feature);
+            return matcher.Match(tile, index, feature);
+        }
+
+        await Assert.That((RuleOf(0), RuleOf(1))).IsEqualTo((0, 3));
     }
 
     [Test]

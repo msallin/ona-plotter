@@ -1,3 +1,5 @@
+using System.Buffers.Text;
+
 namespace OnaPlotter.Engine.Vector;
 
 /// <summary>
@@ -28,6 +30,10 @@ public static class MvtReader
 {
     private const int DefaultVersion = 1;
     private const int DefaultExtent = 4096;
+
+    /// <summary>The most bytes read of a number written as text; a longer one
+    /// does not read.</summary>
+    internal const int MaxNumberBytes = 64;
 
     /// <summary>Indexes a tile's layers, tables and features: the first
     /// failure, with nothing indexed, or None.</summary>
@@ -103,6 +109,19 @@ public static class MvtReader
         if (extent is < DecodeLimits.MinExtent or > DecodeLimits.MaxExtent) return DecodeFailure.BadExtent;
         into.AddLayer((int)version, (int)extent, name);
         return DecodeFailure.None;
+    }
+
+    /// <summary>The number a value is, also one written as text, as some
+    /// converters write every attribute. False for any other value, and for a
+    /// text that is not a number as a whole or is past
+    /// <see cref="MaxNumberBytes"/>.</summary>
+    internal static bool TryReadNumber(ReadOnlySpan<byte> tile, in MvtValue value, out double number)
+    {
+        number = value.Number;
+        if (value.Kind is MvtValueKind.Double or MvtValueKind.Int) return true;
+        if (value.Kind != MvtValueKind.String || value.Length > MaxNumberBytes) return false;
+        var text = MvtTileIndex.Text(tile, value);
+        return Utf8Parser.TryParse(text, out number, out int read) && read == text.Length;
     }
 
     /// <summary>Reads one Value message; <see cref="MvtValueKind.None"/>

@@ -17,11 +17,12 @@ namespace OnaPlotter.Engine.Render;
 /// a little over. A tile stopped at a large polygon goes on in the first frame
 /// the camera is still.</para>
 ///
-/// <para><b>Memory.</b> A tile's records are in the scene and on the GPU; the
-/// frame's budget counts both, but not the tile's names, marks or soundings, some
+/// <para><b>Memory.</b> A tile's records are on the GPU and in the scene, there in
+/// pooled arrays of up to twice their size. The frame's budget counts the records
+/// and the whole arrays, but not the tile's names, marks or soundings, some
 /// kilobytes. Its rings are planned with what the tiles in view take: tiles run
-/// from kilobytes to megabytes. Until a view is complete that is <see cref="HeaviestTileBytes"/>, so no ring is asked for on a
-/// guess.</para>
+/// from kilobytes to megabytes. Until a view is complete that is
+/// <see cref="HeaviestTileBytes"/>, so no ring is asked for on a guess.</para>
 ///
 /// <para><b>Failures.</b> A tile that cannot be decoded, or whose decoding
 /// throws, is logged and left out; the frame goes on.</para>
@@ -35,8 +36,10 @@ public sealed class VectorTiles
     public const double StillBudgetMs = 10;
     public const double BusyBudgetMs = 3;
 
-    /// <summary>What the heaviest tiles known take, in both copies.</summary>
-    public const long HeaviestTileBytes = 4_400_000;
+    /// <summary>The most the heaviest tiles known may take: three times their
+    /// records of 2.2 MB, once on the GPU and up to twice in the scene's
+    /// arrays.</summary>
+    public const long HeaviestTileBytes = 6_600_000;
 
     /// <summary>So many tiles in view missing within
     /// <see cref="MissingWindowMs"/> are a sign that the address is an old one
@@ -127,6 +130,7 @@ public sealed class VectorTiles
     {
         var (key, id) = (entry.Key, entry.Id);
         VectorTileDecoder decoder;
+        long heldBytes = 0;
         try
         {
             // The frame cancels the tiles of a source with the source.
@@ -135,20 +139,15 @@ public sealed class VectorTiles
             if (!decoder.Step(entry, PaletteOf(layer, style), cameraBusy)) return;
             if (decoder.Failure == DecodeFailure.None)
             {
-                var tile = new VectorTileBatches(_scene, layer.Slot);
+                var features = FeaturesOf(decoder, style);
+                var tile = new VectorTileBatches(_scene, layer.Slot, features);
                 _tiles.Add(key, tile);
                 tile.Fill(key.Tile, decoder.Tile, layer.Order, decoder.Palette);
-                tile.Names = decoder.Names.ToArray();
-                tile.Marks = decoder.Marks.ToArray();
-                tile.Soundings = decoder.Soundings.ToArray();
-                tile.Facts = decoder.Facts.ToArray();
-                if (style.EnlargedLine is not null) tile.Gaps = decoder.Tile.Gaps();
-                tile.LacksMarks = decoder.LacksMarks;
-                tile.LacksAreas = decoder.Tile.LostPolygons > 0;
-                if (decoder.Tile.LostPolygons > 0)
+                heldBytes = decoder.Tile.RecordBytes + tile.StorageBytes;
+                if (features.LacksAreas)
                     _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is drawn without {Count} areas too large or tangled",
                         key.Tile.Z, key.Tile.X, key.Tile.Y, decoder.Tile.LostPolygons);
-                if (tile.LacksMarks)
+                if (features.LacksMarks)
                     _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is drawn without some of its marks, which do not read",
                         key.Tile.Z, key.Tile.X, key.Tile.Y);
             }
@@ -163,16 +162,24 @@ public sealed class VectorTiles
         }
         if (decoder.Failure == DecodeFailure.None)
         {
-            _store.MarkReady(key, decoder.Tile.RecordBytes, decoder.Tile.HasGaps);
-            _frame.OnTileLoaded(id, HeldBytes(decoder.Tile.RecordBytes), t, decoder.Tile.HasGaps);
+            _store.MarkReady(key, heldBytes, decoder.Tile.HasGaps);
+            _frame.OnTileLoaded(id, heldBytes, t, decoder.Tile.HasGaps);
             return;
         }
         Drop(key);
         _frame.OnTileFailed(id, TileReply.Unusable, t);
     }
 
-    // The scene's copy and the GPU's.
-    private static long HeldBytes(long recordBytes) => 2 * recordBytes;
+    private static TileFeatures FeaturesOf(VectorTileDecoder decoder, VectorChartStyle style) => new()
+    {
+        Names = decoder.Names.ToArray(),
+        Marks = decoder.Marks.ToArray(),
+        Soundings = decoder.Soundings.ToArray(),
+        Facts = decoder.Facts.ToArray(),
+        Gaps = style.EnlargedLine is null ? [] : decoder.Tile.Gaps(),
+        LacksMarks = decoder.LacksMarks,
+        LacksAreas = decoder.Tile.LostPolygons > 0,
+    };
 
     private VectorTileDecoder DecoderFor(VectorChartStyle style)
     {
@@ -216,57 +223,9 @@ public sealed class VectorTiles
     /// <summary>Whether tiles in view are here and still being decoded.</summary>
     internal bool IsDecodingView => _store.HasWantedUndecoded;
 
-    /// <summary>The names on a tile; none for one that is not
-    /// decoded.</summary>
-    internal ReadOnlySpan<TileName> NamesOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Names : [];
-
-    /// <summary>The marks of a tile; none for one that is not
-    /// decoded.</summary>
-    internal ReadOnlySpan<S57Mark> MarksOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Marks : [];
-
-    /// <summary>The soundings of a tile; none for one that is not
-    /// decoded.</summary>
-    internal ReadOnlySpan<S57Sounding> SoundingsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Soundings : [];
-
-    /// <summary>The facts of a tile's marks (<see cref="S57Mark.Facts"/>); none
-    /// for one that is not decoded.</summary>
-    internal ReadOnlySpan<byte> FactsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Facts : [];
-
-    /// <summary>Whether some of a tile's marks could not be read.</summary>
-    internal bool LacksMarks(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksMarks;
-
-    /// <summary>Whether a tile that is here has an area at a place, in shares of
-    /// its side: not in a gap (<see cref="GapsOf"/>), and not for a tile that is
-    /// not here.</summary>
-    internal bool HasAreaAt(TileKey key, double x, double y)
-    {
-        if (!_tiles.TryGetValue(key, out var tile)) return false;
-        if (tile.Gaps.Length == 0) return true;
-        int column = Math.Min((int)(x * TileCoverage.Side), TileCoverage.Side - 1);
-        int row = Math.Min((int)(y * TileCoverage.Side), TileCoverage.Side - 1);
-        return ((tile.Gaps[row] >> column) & 1) == 0;
-    }
-
-    /// <summary>Where a tile that is here has no area
-    /// (<see cref="TileCoverage.CopyGapsTo"/>); empty for one without gaps, and
-    /// for a style that does not tell what is enlarged.</summary>
-    internal ReadOnlySpan<ulong> GapsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Gaps : [];
-
-    /// <summary>How far south of a place in a tile, both in shares of its side,
-    /// it has no gap (<see cref="GapsOf"/>): 1 for down to its edge, and
-    /// <paramref name="y"/> itself for a place in a gap.</summary>
-    internal double AreaTo(TileKey key, double x, double y)
-    {
-        var gaps = GapsOf(key);
-        if (gaps.IsEmpty) return 1;
-        int column = (int)(x * TileCoverage.Side), first = (int)(y * TileCoverage.Side), row = first;
-        while (row < TileCoverage.Side && ((gaps[row] >> column) & 1) == 0) row++;
-        return row == first ? y : (double)row / TileCoverage.Side;
-    }
-
-    /// <summary>Whether a tile that is here is drawn without some of its
-    /// areas.</summary>
-    internal bool LacksAreas(TileKey key) => _tiles.TryGetValue(key, out var tile) && tile.LacksAreas;
+    /// <summary>What a tile tells besides its picture;
+    /// <see cref="TileFeatures.None"/> for one that is not decoded.</summary>
+    internal TileFeatures FeaturesOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Features : TileFeatures.None;
 
     // Prices the chart's rings by the tiles in view; a view at the same zoom
     // that is not complete yet keeps the price of the last. The new metadata
@@ -282,7 +241,7 @@ public sealed class VectorTiles
             var key = new TileKey(chart.Source, place.Id);
             if (_store.TryGet(key, out var entry) && entry.State == VectorTileState.Ready)
             {
-                bytes += HeldBytes(entry.RecordBytes);
+                bytes += entry.HeldBytes;
                 tiles++;
             }
             else if (_frame.StateOf(key) != TileState.Failed)
@@ -328,7 +287,7 @@ public sealed class VectorTiles
         {
             // One restored before may have been evicted for this one.
             if (!_store.TryGet(key, out var entry)) continue;
-            long? bytes = entry.State == VectorTileState.Ready ? HeldBytes(entry.RecordBytes) : null;
+            long? bytes = entry.State == VectorTileState.Ready ? entry.HeldBytes : null;
             if (_frame.Restore(key, bytes, out int id, entry.HasGaps)) _store.Rekey(key, id);
             else Drop(key);
         }

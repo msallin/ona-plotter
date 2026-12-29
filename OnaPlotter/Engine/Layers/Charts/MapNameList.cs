@@ -145,7 +145,7 @@ internal sealed class MapNameList : ILabelSource
         int zoom = (int)Math.Floor(camera.Zoom + 0.5);
         foreach (var place in layer.Tiles.Selection.Draw)
         {
-            foreach (ref readonly var name in tiles.NamesOf(new TileKey(layer.Source, place.Id)))
+            foreach (ref readonly var name in tiles.FeaturesOf(new TileKey(layer.Source, place.Id)).Names.AsSpan())
             {
                 if (zoom < OsmBaseNames.Of(name.Class).MinZoom || others.Has(name.Class)
                     || (name.Length > 0 && name.Length * camera.Scale < name.Text.Length * LetterPx)) continue;

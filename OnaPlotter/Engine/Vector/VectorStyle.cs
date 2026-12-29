@@ -67,7 +67,7 @@ public readonly record struct StyleTag(string Key, string Value);
 /// <summary>The numbers from <paramref name="From"/> up to, but not
 /// including, <paramref name="Below"/>. They are compared as
 /// <see cref="float"/>s, so 1.8 is in the range that starts there whichever of
-/// a tile's number types it was written in.</summary>
+/// a tile's number types it was written in, also as text.</summary>
 /// <param name="OrMissing">Whether a feature without the tag is in it too, or
 /// one whose value is no finite number.</param>
 public readonly record struct StyleRange(float From, float Below, bool OrMissing = false)

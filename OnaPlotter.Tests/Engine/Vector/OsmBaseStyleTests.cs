@@ -104,7 +104,7 @@ public class OsmBaseStyleTests
             foreach (var feature in group)
             {
                 MvtDecoding.Decode(tile, index, layer, at++, buffer);
-                int match = matcher.Match(buffer);
+                int match = matcher.Match(tile, index, buffer);
                 OsmColor? expected = zoom is <= 14 && zoom >= feature.From ? feature.Color : null;
                 OsmColor? color = match < 0 ? null : (OsmColor)OsmBaseStyle.Style.Rules[match].Color;
                 await Assert.That(color).IsEqualTo(expected).Because($"{feature} at {zoom}");
@@ -136,7 +136,7 @@ public class OsmBaseStyleTests
         await Assert.That(matcher.BindLayer(tile, index, 0, 14)).IsFalse();
         await Assert.That(matcher.BindLayer(tile, index, 1, 14)).IsFalse();
         await Assert.That(matcher.BindLayer(tile, index, 2, 14)).IsTrue();
-        await Assert.That(OsmBaseStyle.Style.Rules[matcher.Match(buffer)].Layer).IsEqualTo("water");
+        await Assert.That(OsmBaseStyle.Style.Rules[matcher.Match(tile, index, buffer)].Layer).IsEqualTo("water");
     }
 
     [Test]

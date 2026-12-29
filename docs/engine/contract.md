@@ -773,8 +773,9 @@ replacements', and everything else of §8 holds for both kinds.
 - **Gaps.** `OnTileLoaded` and `Restore` say whether a part of the tile's own
   square has no area (`TileCoverage`, seen at 64 x 64 points); the store
   remembers it for a restore (`VectorTileEntry.HasGaps`).
-- **Budget.** Such a tile counts in the same `TileBudget` by the bytes of its
-  records in both copies, as a page of its own.
+- **Budget.** Such a tile counts in the same `TileBudget` as a page of its own, by
+  the bytes of its records on the GPU and of the pooled arrays the scene keeps
+  them in (`VectorTileBatches.StorageBytes`).
 
 ### 8.6 Vector layers (`VectorTiles`)
 
@@ -786,6 +787,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 
 - **Owners.** The pyramid and decoding budget: `VectorTiles`; the next tile:
   `VectorTileStore`; the batches per tile and world copy: `VectorTileBatches`;
+  what a tile tells besides its picture: `TileFeatures`;
   the names: `NameReader`, drawn by `MapNames` (§6.4); the marks of electronic
   charts (`VectorChartStyle.HasMarks`, which have no names), their soundings and
   the places for the depths of their wide hazard areas: `S57MarkReader`,
@@ -1000,7 +1002,8 @@ the same for the data and the link, once per waking.
   where it has no data, which counts as loaded, so a base-map switch
   completes there too. The server's S-57 charts are switched on like its
   charts of images and go on top.
-- **What an electronic chart lacks** (`ChartLimits`), for a style with a
+- **What an electronic chart lacks** (`ChartLimits`, its notice
+  `ViewNotice`), for a style with a
   `VectorChartStyle.EnlargedLine`. Upright lines, in the chart's slot and order,
   lie over what is drawn from tiles coarser than the view's; they follow the view
   in every frame that changes its tiles. One notice goes to the page
@@ -1012,7 +1015,7 @@ the same for the data and the link, once per waking.
   narrow that it lies between two lines. A drawn tile on screen whose marks do
   not all read is told as missing under any chart or finer tile too, as hazards
   are drawn over those. It goes by the
-  tiles' gaps (`VectorTiles.GapsOf`), not by the chart's bounds, which are wider
+  tiles' gaps (`TileFeatures.Gaps`), not by the chart's bounds, which are wider
   than its data: only for *off* there is nothing better than the bounds. That a
   chart has nothing at a place within them is not told. A server that fills its holes
   itself, as charts-provider-simple does, does not tell, so nor does the notice.
@@ -1023,7 +1026,7 @@ the same for the data and the link, once per waking.
   `S57Symbols` says what a feature looks like, `S57MarkLooks` in which colours of
   the theme, and `S57MarkList` which are drawn:
   - A buoy, beacon or light of a coarser tile is left out where a finer tile of
-    the chart that is drawn has an area (`VectorTiles.HasAreaAt`), unless that
+    the chart that is drawn has an area (`TileFeatures.HasAreaAt`), unless that
     tile lacks marks. A hazard or an islet is never left out for that: a finer
     tile may not have it again. Only tiles in the draw list are read, so what
     only a coarser tile has goes once finer tiles take its whole place.
@@ -1065,8 +1068,9 @@ the same for the data and the link, once per waking.
     in `SceneSlot.ChartMarks`; soundings and islets are not. Labels keep clear of
     the same boxes.
 
-  Which marks are chosen again only when what the tiles draw changes, and the
-  figures then, at a step of the zoom, with a new unit and after a turn of more
+  Which marks are chosen again only when the tiles drawn of an electronic chart or
+  of a base chart above one change, or the stack (`TileLayers.MarksVersion`), and
+  the figures then, at a step of the zoom, with a new unit and after a turn of more
   than 3 degrees. A failure
   takes the marks and soundings off, not the chart, until every such chart was
   off, and `ChartLimits` says "Marks missing". It says so too where the atlas has
