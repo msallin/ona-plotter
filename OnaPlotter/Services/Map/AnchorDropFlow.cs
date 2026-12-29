@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -90,7 +91,7 @@ public sealed class AnchorDropFlow : IDisposable
     /// <summary>Whether the anchor that is down is armed with
     /// <see cref="OwnRadius"/>.</summary>
     public bool IsOwnRadiusActive => OwnRadius is double mine
-        && _client.Data.AnchorMaxRadius is double now && Math.Abs(mine - now) < 0.5;
+        && _client.Data.AnchorMaxRadius is double now && AnchorIdentity.IsSameRadius(mine, now);
 
     /// <summary>Raised when <see cref="RequestInFlight"/> or
     /// <see cref="Pending"/> changed.</summary>

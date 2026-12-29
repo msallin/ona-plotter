@@ -13,7 +13,7 @@ public sealed class LastAnchorNotice : IDisposable
 
     /// <summary>How long the toast stays (s): long enough to read twice at
     /// the helm.</summary>
-    public const int DurationSec = 20;
+    private const int DurationSec = 20;
 
     private readonly NavigationData _data;
     private readonly IToastService _toasts;

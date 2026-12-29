@@ -1,33 +1,13 @@
 using Bunit;
 using OnaPlotter.Components.Map;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// bUnit tests for the v2.0.0+ two-state anchor panel.
-///
-/// State A (Drop): no anchor active; only a Drop button + Close.
-/// Tapping Drop fires <c>OnDrop</c> (no radius arg - step 2 carries
-/// that).
-///
-/// State B (SetRadius): position pinned server-side; the helm picks
-/// the radius. Pick-then-Set UX:
-///   - Chip taps (numeric OR Auto) update the panel's internal pick
-///     and fire <c>OnPreviewRadius(N)</c>. The parent uses that to
-///     resize the on-map alarm ring as a visual preview - NO PUT.
-///   - The Set button fires <c>OnSetRadius(effective)</c>; that's
-///     where the parent does the PUT and closes the panel.
-///   - SetRadius mode has NO Close button (helm exits without
-///     committing by raising via the bottom-bar Anchor button).
-///   - Auto chip + boat drift: when AutoPreviewRadius changes while
-///     Auto is the pick, the panel re-emits OnPreviewRadius with the
-///     new value - the on-map ring follows the boat in 5 m steps.
-///
-/// Pinning the contracts here so a future refactor that re-couples
-/// the preview/commit pair (e.g. live-commit chips that also fire
-/// PUT on tap) breaks the test, not the helm trying to anchor at
-/// sundown.
+/// The anchor panel's two layouts: a drop without a radius, and the radius,
+/// where a chip only previews and Set alone sends.
 /// </summary>
 public class AnchorEditPanelTests
 {
@@ -39,8 +19,7 @@ public class AnchorEditPanelTests
         string suggestion = "")
     {
         return ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.Drop)
-            .Add(x => x.InitialRadiusMeters, 0)
+            .Add(x => x.Step, AnchorPanelStep.Drop)
             .Add(x => x.Busy, busy)
             .Add(x => x.SuggestionLabel, suggestion)
             .Add(x => x.OnDrop, Microsoft.AspNetCore.Components.EventCallback.Factory
@@ -51,7 +30,7 @@ public class AnchorEditPanelTests
 
     private static IRenderedComponent<AnchorEditPanel> RenderSetRadius(
         Bunit.BunitContext ctx,
-        double initial = 30,
+        double? initial = 30,
         bool busy = false,
         Action<double>? onPreviewRadius = null,
         Action<double>? onSetRadius = null,
@@ -69,7 +48,7 @@ public class AnchorEditPanelTests
         Action<double>? onChainLengthChanged = null)
     {
         return ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
+            .Add(x => x.Step, AnchorPanelStep.Adjust)
             .Add(x => x.InitialRadiusMeters, initial)
             .Add(x => x.InitialPickIsAuto, initialPickIsAuto)
             .Add(x => x.Busy, busy)
@@ -197,10 +176,7 @@ public class AnchorEditPanelTests
     [Test]
     public async Task SetRadiusMode_NoCloseButton()
     {
-        // Field-study: "Cancel" / "Close" misled both sailors into
-        // thinking the dropped pin would be aborted. SetRadius
-        // mode has no escape button - helm raises via the Anchor
-        // button if they don't want to set a radius.
+        // After a drop a "Close" reads as if it took the anchor back.
         using var ctx = new Bunit.BunitContext();
         var cut = RenderSetRadius(ctx);
 
@@ -233,11 +209,11 @@ public class AnchorEditPanelTests
     }
 
     [Test]
-    [Arguments(AnchorEditPanel.UnseededInitialRadius, null, false)]
+    [Arguments(null, null, false)]
     // Set through Auto at 47 m, adjusted later: its own chip is there, but the
     // choice was Auto.
     [Arguments(47, 47, true)]
-    public async Task SetRadiusMode_AutoIsTheOnlyActiveChip(double initial, int? autoPreview, bool initialPickIsAuto)
+    public async Task SetRadiusMode_AutoIsTheOnlyActiveChip(double? initial, int? autoPreview, bool initialPickIsAuto)
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderSetRadius(ctx, initial: initial,
@@ -261,13 +237,13 @@ public class AnchorEditPanelTests
         // (The initial-mount preview emit is verified separately in
         // SetRadiusMode_AutoPreviewChange_RefiresPreview_WhenAutoIsPicked
         // and InitialRadiusMeters seeding tests; here we render with
-        // Unseeded + null AutoPreviewRadius so no initial emit fires
+        // no radius + null AutoPreviewRadius so no initial emit fires
         // and the chip click is the only preview event.)
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var commits = new List<double>();
         var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
+            initial: null,
             autoPreview: null,
             onPreviewRadius: r => preview.Add(r),
             onSetRadius: r => commits.Add(r));
@@ -287,12 +263,12 @@ public class AnchorEditPanelTests
         // delta). Tap is panel-internal only; OnPreviewRadius stays
         // silent because there's nothing to preview. The chip face
         // remains plain "Auto" and Set stays disabled.
-        // (initial=Unseeded keeps Auto active from the start so
+        // (initial=null keeps Auto active from the start so
         // there's no initial-mount emit either.)
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
+            initial: null,
             autoPreview: null,
             onPreviewRadius: r => preview.Add(r));
 
@@ -308,12 +284,12 @@ public class AnchorEditPanelTests
         // the active pick: 75 -> AutoPreviewRadius. Pin so a refactor
         // that caches the last numeric value across an Auto pick
         // (and thereby ships the wrong preview) breaks the test.
-        // (initial=Unseeded with autoPreview=47 fires preview(47) on
+        // (initial=null with autoPreview=47 fires preview(47) on
         // mount; the click sequence then adds 75 and 47.)
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
+            initial: null,
             autoPreview: 47,
             onPreviewRadius: r => preview.Add(r));
 
@@ -337,7 +313,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         var commits = new List<double>();
         var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
+            initial: null,
             autoPreview: null,
             onSetRadius: r => commits.Add(r));
 
@@ -409,8 +385,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
-            .Add(x => x.InitialRadiusMeters, AnchorEditPanel.UnseededInitialRadius)
+            .Add(x => x.Step, AnchorPanelStep.Adjust)
             .Add(x => x.AutoPreviewRadius, 30)
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<double>(this, r => preview.Add(r))));
@@ -436,8 +411,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
-            .Add(x => x.InitialRadiusMeters, AnchorEditPanel.UnseededInitialRadius)
+            .Add(x => x.Step, AnchorPanelStep.Adjust)
             .Add(x => x.AutoPreviewRadius, 30)
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<double>(this, r => preview.Add(r))));
@@ -467,8 +441,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
-            .Add(x => x.InitialRadiusMeters, AnchorEditPanel.UnseededInitialRadius)
+            .Add(x => x.Step, AnchorPanelStep.Adjust)
             .Add(x => x.AutoPreviewRadius, 30)
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<double>(this, r => preview.Add(r))));
@@ -574,13 +547,13 @@ public class AnchorEditPanelTests
     {
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.Drop)
+            .Add(x => x.Step, AnchorPanelStep.Drop)
             .Add(x => x.InitialRadiusMeters, 30));
 
         await Assert.That(cut.FindAll(".anchor-edit-chips").Count).IsEqualTo(0);
 
         cut.Render(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius));
+            .Add(x => x.Step, AnchorPanelStep.Adjust));
 
         await Assert.That(cut.FindAll(".anchor-edit-chips").Count).IsEqualTo(1);
         await Assert.That(cut.FindAll(".anchor-edit-set").Count).IsEqualTo(1);
@@ -616,7 +589,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         var commits = new List<AnchorEditPanel.AnchorSetCommit>();
         var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
+            initial: null,
             autoPreview: 47,
             onSetCommit: c => commits.Add(c));
 
@@ -636,7 +609,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         var commits = new List<AnchorEditPanel.AnchorSetCommit>();
         var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
+            initial: null,
             autoPreview: 47,
             onSetCommit: c => commits.Add(c));
 
@@ -806,7 +779,7 @@ public class AnchorEditPanelTests
         // the server delta. The active chip should track that.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Mode, AnchorEditPanel.AnchorPanelMode.SetRadius)
+            .Add(x => x.Step, AnchorPanelStep.Adjust)
             .Add(x => x.InitialRadiusMeters, 30));
 
         var actives = cut.FindAll(".anchor-edit-chips .map-btn.active");

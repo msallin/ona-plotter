@@ -13,8 +13,8 @@ namespace OnaPlotter.Services.Map;
 /// be forgotten silently. It opens once per such sighting, not on every
 /// data tick, so a helm who closes it isn't fought; closing it for this
 /// pin keeps it closed for this pin (the amber HUD card still offers
-/// it). A drop at a new spot (more than <see cref="DismissMatchMeters"/>
-/// away) counts as a new sighting. While a route or region edit is open,
+/// it). A drop at a new spot (<see cref="AnchorIdentity.IsSamePin"/>)
+/// counts as a new sighting. While a route or region edit is open,
 /// or a raise is in flight, the reopen waits and happens once that ends,
 /// if the anchor is still not armed.
 ///
@@ -27,10 +27,6 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public sealed class AnchorPanelReopenPolicy
 {
-    /// <summary>Two pins closer than this are the same drop (GPS jitter
-    /// on one fix); farther apart is a new drop.</summary>
-    public const double DismissMatchMeters = 1.0;
-
     private (double Lat, double Lon)? _seenPin;
     private bool _pending;
     private (double Lat, double Lon)? _dismissedPin;
@@ -96,5 +92,5 @@ public sealed class AnchorPanelReopenPolicy
     public void ForgetDismissal() => _dismissedPin = null;
 
     private static bool SamePin((double Lat, double Lon) pin, double lat, double lon) =>
-        GeoMath.HaversineMeters(pin.Lat, pin.Lon, lat, lon) <= DismissMatchMeters;
+        AnchorIdentity.IsSamePin(pin.Lat, pin.Lon, lat, lon);
 }

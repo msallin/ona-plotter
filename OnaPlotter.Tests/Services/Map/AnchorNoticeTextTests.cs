@@ -19,6 +19,8 @@ public class AnchorNoticeTextTests
             "No answer to the anchor raise - the anchor watch may be gone, waiting to see");
         yield return (new AnchorNotice.RaiseUnanswered(IsSetStopped: true), ToastLevel.Error,
             "No answer to the anchor raise - the anchor watch may be gone, waiting to see" + Stopped);
+        yield return (new AnchorNotice.RaiseNotConfirmed(), ToastLevel.Warning,
+            "Anchor raise not confirmed by server - still anchored");
         yield return (new AnchorNotice.RaiseInProgress(), ToastLevel.Warning,
             "The anchor is being raised - radius and position are not sent");
         yield return (new AnchorNotice.DropPending(), ToastLevel.Info,

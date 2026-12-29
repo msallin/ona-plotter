@@ -117,14 +117,6 @@ public class AnchorPanelReopenPolicyTests
     }
 
     [Test]
-    public async Task Gps_Jitter_Below_1m_Is_The_Same_Pin()
-    {
-        var p = new AnchorPanelReopenPolicy();
-        await Assert.That(Tick(p)).IsTrue();
-        await Assert.That(Tick(p, lat: Lat + 0.000005)).IsFalse();   // ~0.55 m
-    }
-
-    [Test]
     public async Task Incomplete_False_Then_True_Reopens()
     {
         // Radius set, later cleared again by another plotter: new sighting.

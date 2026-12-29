@@ -7,8 +7,7 @@ namespace OnaPlotter.Services.Map;
 /// Drives the on-map server-anchor visualisation in response to
 /// <c>NavigationData</c> deltas. Owns the diff state needed to keep
 /// the chart quiet when nothing meaningful changed (anchor not
-/// drawn yet, position and radius unchanged) and runs the
-/// raise-confirmation watchdog.
+/// drawn yet, position and radius unchanged).
 ///
 /// <para>It also owns the Set-radius panel's ring preview, so that what
 /// is drawn and what the diff state believes is drawn never part: a
@@ -21,10 +20,8 @@ namespace OnaPlotter.Services.Map;
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c> once the
 /// chart engine has opened; per-tick syncs come from
-/// <c>HandleDataChanged</c>; raised manually via
-/// <see cref="MarkRaisePending"/> when the helm taps the Anchor button so the
-/// watchdog window opens at the same moment as the REST round-trip. Nothing
-/// to dispose: once the page has left, the chart's layers are silent.
+/// <c>HandleDataChanged</c>. Nothing to dispose: once the page has left, the
+/// chart's layers are silent.
 ///
 /// Threading: Blazor WASM is single-threaded; the controller assumes
 /// every public call runs on the renderer's synchronisation context,
@@ -33,15 +30,6 @@ namespace OnaPlotter.Services.Map;
 public sealed class ServerAnchorController
 {
     private readonly IMapLayerSource _map;
-    private readonly Func<bool> _isSignalKConnected;
-    private readonly Action<string> _raiseTimeoutWarning;
-    private readonly TimeProvider _time;
-
-    /// <summary>How long to wait for a server-confirmation delta after
-    /// the helm tapped raise before surfacing a "didn't confirm" warning
-    /// and un-dimming the on-map marker. Matches the value the page
-    /// used before the extraction.</summary>
-    private const int RaiseTimeoutSec = 5;
 
     /// <summary>Circle geometry for an anchor dropped without a radius.
     /// Never shown as a watch ring (the chart hides it while
@@ -54,7 +42,6 @@ public sealed class ServerAnchorController
     private double _lastPushedRadius;
     private double _lastPushedLat;
     private double _lastPushedLon;
-    private DateTime? _raisePendingUtc;
     /// <summary>Tracks the last-pushed "incomplete" state (pin set
     /// but radius not yet armed). Diffed against the live state on
     /// each tick so it is pushed only when it changes.</summary>
@@ -76,82 +63,37 @@ public sealed class ServerAnchorController
     /// chart. Until then the panel offers no Move.</summary>
     public bool ServerAnchorDrawn => _serverAnchorDrawn;
 
-    /// <summary>True while a raise awaits the server's confirmation (the
-    /// "raising" dim).</summary>
-    public bool RaisePending => _raisePendingUtc is not null;
-
     /// <summary>
     /// The watch circle as it should be drawn for <paramref name="data"/>:
     /// the server's anchor and MaxRadius (the placeholder while it isn't
-    /// armed) and this controller's raise state; null with no anchor. For
+    /// armed) and whether its raise awaits the server; null with no anchor. For
     /// the relative-plot fallback, which must show the anchor watch even
     /// when the chart never took the push (it failed, its context is
     /// gone), so it is derived from the wanted state, not from what was
     /// drawn. The radius is the server's, not a SetRadius preview.
     /// </summary>
-    public AnchorRing? RingFor(NavigationData data)
+    public static AnchorRing? RingFor(NavigationData data, bool isRaising)
     {
         ArgumentNullException.ThrowIfNull(data);
         if (!data.AnchorActive || data.AnchorLatitude is not double lat || data.AnchorLongitude is not double lon)
             return null;
         return new AnchorRing(lat, lon, data.AnchorMaxRadius ?? PlaceholderRadiusMeters,
-            Incomplete: data.AnchorIncomplete, Raising: RaisePending);
+            Incomplete: data.AnchorIncomplete, Raising: isRaising);
     }
 
-    private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
-
-    public ServerAnchorController(
-        IMapLayerSource map,
-        Func<bool> isSignalKConnected,
-        Action<string> raiseTimeoutWarning,
-        TimeProvider time)
-    {
+    public ServerAnchorController(IMapLayerSource map) =>
         _map = map ?? throw new ArgumentNullException(nameof(map));
-        _isSignalKConnected = isSignalKConnected ?? throw new ArgumentNullException(nameof(isSignalKConnected));
-        _raiseTimeoutWarning = raiseTimeoutWarning ?? throw new ArgumentNullException(nameof(raiseTimeoutWarning));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
-    }
 
     /// <summary>
-    /// Arms the raise-confirmation watchdog. Called from the page's
-    /// raise path BEFORE <c>AnchorAlarmApi.RaiseAsync</c> awaits so the
-    /// helm sees the visual "raising" feedback during the in-flight
-    /// PUT (HttpClient.Timeout is 8 s; arming after the response left
-    /// the helm with no signal during the wait). The next
-    /// <see cref="SettleRaise"/> that still sees <c>Data.AnchorActive</c>
-    /// after <see cref="RaiseTimeoutSec"/> fires the warning callback.
-    /// </summary>
-    public void MarkRaisePending() => _raisePendingUtc = UtcNow();
-
-    /// <summary>
-    /// Cancels a previously-armed raise watchdog. Called when the PUT
-    /// itself fails (network error, 4xx) so the watchdog doesn't fire
-    /// a misleading "didn't confirm" warning on top of the failure
-    /// toast the page already surfaced.
-    /// </summary>
-    public void CancelRaisePending() => _raisePendingUtc = null;
-
-    /// <summary>
-    /// The anchor is gone, and a raise through. Called on the message that says
-    /// so: a new anchor can be here before the next <see cref="Sync"/>,
-    /// which is then drawn as one, not as the old one moved.
+    /// The anchor is gone. Called on the message that says so: a new one can be
+    /// here before the next <see cref="Sync"/>, which is then drawn as one, not
+    /// as the old one moved.
     /// </summary>
     public void FollowAnchorGone()
     {
-        CancelRaisePending();
         _isDrawnAnchorGone = _serverAnchorDrawn;
         // A preview belongs to the pin it was picked for.
         _previewRadius = null;
-    }
-
-    /// <summary>
-    /// The wait for a raise starts anew. Called when the link goes or comes
-    /// back: what became of the anchor can only be heard from then on, and
-    /// not with the first message.
-    /// </summary>
-    public void RestartRaiseWait()
-    {
-        if (RaisePending) MarkRaisePending();
     }
 
     /// <summary>
@@ -285,24 +227,6 @@ public sealed class ServerAnchorController
             // Nothing drawn and nothing to draw: the redraw is moot.
             _redraw = false;
         }
-    }
-
-    /// <summary>
-    /// The raise is through once the anchor is gone. True when it was waited for
-    /// too long, which the helm is told: the anchor is still there, and is not to
-    /// look raised. Called on every message and on a timer.
-    /// </summary>
-    public bool SettleRaise(NavigationData data)
-    {
-        if (_raisePendingUtc is not { } since) return false;
-        if (data.AnchorActive)
-        {
-            // While the link is down nobody knows: the anchor can be gone.
-            if (!_isSignalKConnected() || (UtcNow() - since).TotalSeconds <= RaiseTimeoutSec) return false;
-            _raiseTimeoutWarning("Anchor raise not confirmed by server - still anchored");
-        }
-        _raisePendingUtc = null;
-        return data.AnchorActive;
     }
 }
 

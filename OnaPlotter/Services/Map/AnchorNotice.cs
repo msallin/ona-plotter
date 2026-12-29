@@ -14,10 +14,15 @@ public abstract record AnchorNotice
     public sealed record Raised : AnchorNotice;
 
     /// <summary>No answer to the raise: the anchor may be gone. Followed by
-    /// <see cref="Raised"/> when it is, or by the watchdog's warning.</summary>
+    /// <see cref="Raised"/> when it is, or by
+    /// <see cref="RaiseNotConfirmed"/>.</summary>
     /// <param name="IsSetStopped">The raise stopped a move or radius that was
     /// out.</param>
     public sealed record RaiseUnanswered(bool IsSetStopped) : AnchorNotice;
+
+    /// <summary>The anchor is still there a while after its raise: it is not
+    /// waited for any more.</summary>
+    public sealed record RaiseNotConfirmed : AnchorNotice;
 
     /// <summary>The server did not do it, or, for a move or a radius, did not
     /// answer.</summary>

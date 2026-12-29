@@ -13,7 +13,7 @@ namespace OnaPlotter.Services.Alarms;
 /// the current pin. It is persisted per pin (<see cref="StorageKey"/>)
 /// so a reload mid-gap keeps counting: reloading at minute 4 of a 5 min
 /// window still fires at minute 5, not minute 9. A stored stamp is only
-/// adopted for the same pin (within <see cref="SamePinMeters"/>), when
+/// adopted for the same pin (<see cref="AnchorIdentity.IsSamePin"/>), when
 /// it is earlier than the live one, not in the future (clock moved
 /// back) and at most <see cref="MaxAdoptedAge"/> old. The record is also
 /// dropped once settled data shows no anchor at all (the gap ended while
@@ -29,10 +29,6 @@ namespace OnaPlotter.Services.Alarms;
 public sealed class AnchorIncompleteTracker
 {
     internal const string StorageKey = "anchor.incompleteSince.v1";
-
-    /// <summary>Two pins closer than this are the same drop (GPS jitter);
-    /// farther apart is a new drop with a fresh clock.</summary>
-    internal const double SamePinMeters = 1.0;
 
     /// <summary>Oldest stored stamp a reload may adopt. Adoption exists for
     /// a reload inside one gap (minutes). The window tops out at 60 min and
@@ -149,7 +145,7 @@ public sealed class AnchorIncompleteTracker
             else
             {
                 var now = _time.GetUtcNow().UtcDateTime;
-                if (_pin is not { } pin || !SamePin(pin.Lat, pin.Lon, pinLat, pinLon))
+                if (_pin is not { } pin || !AnchorIdentity.IsSamePin(pin.Lat, pin.Lon, pinLat, pinLon))
                 {
                     _pin = (pinLat, pinLon);
                     _since = now;
@@ -159,7 +155,7 @@ public sealed class AnchorIncompleteTracker
                 {
                     _stored = null;
                     _storedJson = null;
-                    if (SamePin(rec.Latitude, rec.Longitude, pinLat, pinLon)
+                    if (AnchorIdentity.IsSamePin(rec.Latitude, rec.Longitude, pinLat, pinLon)
                         && rec.SinceUtc < _since && rec.SinceUtc <= now
                         && now - rec.SinceUtc <= MaxAdoptedAge)
                     {
@@ -234,9 +230,6 @@ public sealed class AnchorIncompleteTracker
         var json = Serialize(record);
         BackgroundKick.Run(() => _kv.SetAsync(StorageKey, json), _logger, "Store anchor-not-armed stamp");
     }
-
-    private static bool SamePin(double lat1, double lon1, double lat2, double lon2) =>
-        GeoMath.HaversineMeters(lat1, lon1, lat2, lon2) <= SamePinMeters;
 }
 
 /// <summary>Persisted first sighting of an anchor pin without an alarm
