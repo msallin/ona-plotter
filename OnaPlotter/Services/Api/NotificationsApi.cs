@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Services.Api;
 
@@ -108,13 +109,30 @@ public sealed class NotificationsApi : INotificationsApi
     /// <inheritdoc/>
     public async Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default)
     {
+        Dictionary<string, JsonElement>? entries;
         try
         {
-            return await ResourceHttp.GetDictAsync(
+            entries = await ResourceHttp.GetDictAsync(
                 _http, _baseUrl.Combine(SignalKUrls.NotificationsPath), _logger,
-                Json.SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope, ct, CallTimeout);
+                SignalkJsonContext.Default.DictionaryStringJsonElement, ct, CallTimeout);
         }
         // A caller that gave up has no list either.
         catch (OperationCanceledException) { return null; }
+        if (entries is null) return null;
+
+        // One by one: any plugin may have an entry in it that cannot be read.
+        var active = new Dictionary<string, ServerNotificationEnvelope>(entries.Count);
+        foreach (var (id, json) in entries)
+        {
+            try
+            {
+                if (json.Deserialize(SignalkJsonContext.Default.ServerNotificationEnvelope) is { } entry) active[id] = entry;
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            {
+                _logger.LogWarning("Notification {Id} cannot be read: {Message}", id, ex.Message);
+            }
+        }
+        return active;
     }
 }

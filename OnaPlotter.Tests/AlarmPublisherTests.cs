@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -140,21 +141,25 @@ public class AlarmPublisherTests
     {
         public List<(string Path, NotificationPayload Body)> Raised { get; } = [];
         public List<string> Cleared { get; } = [];
+        /// <summary>The raises and clears in the order they were sent.</summary>
+        public string Requests { get; private set; } = "";
+        private void Sent(string request) => Requests += Requests.Length == 0 ? request : $", {request}";
         public Func<string, NotificationPayload, ApiResult<string>>? RaiseHandler { get; set; }
         public Func<string, NotificationPayload, Task<ApiResult<string>>>? AsyncRaiseHandler { get; set; }
 
         public Task<ApiResult> AcknowledgeAsync(string id, CancellationToken ct = default)
             => Task.FromResult(ApiResult.Ok);
         public List<string> Silenced { get; } = [];
-        public ApiResult SilenceResult { get; set; } = ApiResult.Ok;
+        public Func<ApiResult> SilenceHandler { get; set; } = () => ApiResult.Ok;
         public Task<ApiResult> SilenceAsync(string id, CancellationToken ct = default)
         {
             Silenced.Add(id);
-            return Task.FromResult(SilenceResult);
+            return Task.FromResult(SilenceHandler());
         }
         public Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default)
         {
             Raised.Add((path, body));
+            Sent($"raise {body.State}");
             // Async handler wins when set; lets tests defer completion
             // via TaskCompletionSource without blocking the calling
             // thread synchronously (which would deadlock the test
@@ -171,6 +176,7 @@ public class AlarmPublisherTests
         public Task<ApiResult> ClearAsync(string id, CancellationToken ct = default)
         {
             Cleared.Add(id);
+            Sent($"clear {id}");
             return AsyncClearHandler?.Invoke(id) ?? Task.FromResult(ApiResult.Ok);
         }
 
@@ -207,6 +213,27 @@ public class AlarmPublisherTests
         public Task SilenceAsync() => Task.CompletedTask;
     }
 
+    private static AlarmPublisher NewPublisher(IAlarmManager manager, INotificationsApi api,
+        PublishedAlarmTracker? tracker = null, ServerNotificationStore? store = null,
+        FakeSignalkClient? client = null, TimeProvider? time = null, IKeyValueStore? storage = null)
+    {
+        time ??= TestClock.New();
+        if (client is null)
+        {
+            client = new FakeSignalkClient();
+            client.Connect();
+        }
+        return new AlarmPublisher(manager, api, tracker ?? new PublishedAlarmTracker(time),
+            store ?? new ServerNotificationStore(time), client, new ClientErrorRelay(new NoPageRuntime()),
+            storage ?? new InMemoryKv(), time);
+    }
+
+    private const string ShallowPath = "notifications.environment.depth.belowSurface";
+    private const string WindShiftPath = "notifications.environment.wind.shift";
+
+    private static AlarmInfo WindShift() =>
+        new(AlarmRuleId.WindShift, "WIND SHIFT", "Wind veered 30°", AlarmSeverity.Warn);
+
     // -----------------------------------------------------------------
     // Title -> Path mapping. Pin every supported title so a refactor
     // that drops a case fails the build instead of silently making the
@@ -228,8 +255,8 @@ public class AlarmPublisherTests
     {
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        await using var pub = NewPublisher(mgr, api, tracker);
 
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
 
@@ -250,7 +277,7 @@ public class AlarmPublisherTests
         var api = new FakeApi();
         var client = new FakeSignalkClient();
         client.Connect();
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), signalk: client);
+        await using var pub = NewPublisher(mgr, api, client: client);
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
 
         client.Disconnect();
@@ -263,22 +290,122 @@ public class AlarmPublisherTests
     }
 
     [Test]
-    public async Task AlarmStillActiveAfterReconnect_NotCleared()
+    public async Task AlarmStillActiveAfterReconnect_IsRaisedAgainOnceItsOldIdIsCleared()
     {
-        // The re-raise overlays the same server notification; clearing
-        // the orphaned id would wipe the live one.
+        // The server may have restarted and lost it. The other way round the
+        // clear would end the new one on the other plotters.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
         var client = new FakeSignalkClient();
         client.Connect();
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), signalk: client);
-        mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
+        await using var pub = NewPublisher(mgr, api, client: client);
+        mgr.Set(Shallow());
 
         client.Disconnect();
         client.Connect();
 
-        await Assert.That(api.Cleared).IsEmpty();
-        await Assert.That(api.Raised.Count).IsEqualTo(2);
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, clear id-1, raise alarm");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ARaiseAnsweredOverTheNextLink_IsMadeAgain(bool hasLanded)
+    {
+        var mgr = new StubAlarmManager();
+        var answer = new TaskCompletionSource<ApiResult<string>>();
+        var api = new FakeApi { AsyncRaiseHandler = (_, _) => answer.Task };
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, api, client: client);
+        mgr.Set(Shallow());
+
+        client.Disconnect();
+        client.Connect();
+        // One request at a time, whatever the link does.
+        await Assert.That(api.Raised.Count).IsEqualTo(1);
+        api.AsyncRaiseHandler = null;
+        answer.SetResult(hasLanded ? ApiResult<string>.Ok("late") : ApiResult<string>.Fail("timed out"));
+
+        await Assert.That(api.Requests).IsEqualTo(
+            hasLanded ? "raise alarm, clear late, raise alarm" : "raise alarm, raise alarm");
+    }
+
+    [Test]
+    public async Task WithoutALink_NothingIsSentUntilItIsBack()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var client = new FakeSignalkClient();
+        await using var pub = NewPublisher(mgr, api, client: client);
+
+        mgr.Set(Shallow());
+        await Assert.That(api.Requests).IsEmpty();
+        client.Connect();
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm");
+    }
+
+    [Test]
+    [Arguments(59, true)]
+    [Arguments(60, false)]
+    public async Task ADisconnect_LeavesThePathOwnedForAMinute(int seconds, bool isOwned)
+    {
+        // The server's replay of the own alarm is not another plotter's;
+        // what another plotter raises there later is.
+        var mgr = new StubAlarmManager();
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, new FakeApi(), tracker, time: time, client: client);
+        mgr.Set(Shallow());
+
+        client.Disconnect();
+        time.Advance(TimeSpan.FromSeconds(seconds));
+
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsEqualTo(isOwned);
+    }
+
+    [Test]
+    public async Task TwoDisconnectsWithinAMinute_ReleaseEveryPath()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, api, tracker, time: time, client: client);
+        mgr.Set(Shallow(), WindShift());
+
+        client.Disconnect();
+        mgr.Set(WindShift());
+        client.Connect();
+        time.Advance(TimeSpan.FromSeconds(30));
+        client.Disconnect();
+        time.Advance(TimeSpan.FromSeconds(60));
+
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsFalse();
+        await Assert.That(tracker.IsOwnedPath(WindShiftPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task APathRaisedAgainAfterADisconnect_StaysOwned()
+    {
+        var mgr = new StubAlarmManager();
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, new FakeApi(), tracker, time: time, client: client);
+        mgr.Set(Shallow());
+
+        client.Disconnect();
+        client.Connect();
+        time.Advance(TimeSpan.FromMinutes(5));
+
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsTrue();
     }
 
     [Test]
@@ -292,8 +419,8 @@ public class AlarmPublisherTests
         // presence of the Acknowledger handle and skip.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        await using var pub = NewPublisher(mgr, api, tracker);
 
         // Synthetic acknowledger marks the alarm as server-sourced;
         // the actual ack call is irrelevant here - we're testing
@@ -316,8 +443,8 @@ public class AlarmPublisherTests
         // anything.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        await using var pub = NewPublisher(mgr, api, tracker);
 
         mgr.Set(
             new AlarmInfo(AlarmRuleId.Sart, "SART", "Beacon", AlarmSeverity.Danger),
@@ -328,33 +455,290 @@ public class AlarmPublisherTests
     }
 
     [Test]
-    public async Task RaiseFailure_ReleasesOwnership_NextChangeRetries()
+    [Arguments(null)] // no answer
+    [Arguments(500)]
+    public async Task AFailedRaise_IsTriedAgainUntilItLands(int? status)
     {
-        // Server returns 5xx (busy) on first attempt: drop the path
-        // ownership so the next OnAlarmsChanged fires another raise.
-        // Without this a transient failure permanently disables
-        // cross-plotter sync until app restart.
+        // WIND SHIFT keeps its text: no change of an alarm would bring
+        // another try.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { RaiseHandler = (_, _) => ApiResult<string>.Fail("busy", status) };
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        await using var pub = NewPublisher(mgr, api, tracker, time: time);
+        mgr.Set(WindShift());
+        await Assert.That(tracker.IsOwnedPath(WindShiftPath)).IsFalse();
+
+        // 5, then 10 seconds; a new text does not hurry it.
+        time.Advance(TimeSpan.FromSeconds(4.9));
+        mgr.Set(WindShift() with { Message = "Wind veered 31°" });
+        await Assert.That(api.Raised.Count).IsEqualTo(1);
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        await Assert.That(api.Raised.Count).IsEqualTo(2);
+        await Assert.That(api.Raised[1].Body.Message).IsEqualTo("Wind veered 31°");
+        time.Advance(TimeSpan.FromSeconds(9.9));
+        await Assert.That(api.Raised.Count).IsEqualTo(2);
+        api.RaiseHandler = null;
+        time.Advance(TimeSpan.FromSeconds(0.1));
+
+        await Assert.That(api.Raised.Count).IsEqualTo(3);
+        await Assert.That(tracker.IsOwnedPath(WindShiftPath)).IsTrue();
+        time.Advance(TimeSpan.FromHours(1));
+        await Assert.That(api.Requests).IsEqualTo("raise warn, raise warn, raise warn");
+    }
+
+    [Test]
+    public async Task ARaiseThatKeepsFailing_IsTriedEveryMinute()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { RaiseHandler = (_, _) => ApiResult<string>.Fail("timed out") };
+        var time = TestClock.New();
+        await using var pub = NewPublisher(mgr, api, time: time);
+        mgr.Set(WindShift());
+        foreach (int wait in new[] { 5, 10, 20, 40 }) time.Advance(TimeSpan.FromSeconds(wait));
+        await Assert.That(api.Raised.Count).IsEqualTo(5);
+
+        time.Advance(TimeSpan.FromSeconds(59));
+        await Assert.That(api.Raised.Count).IsEqualTo(5);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(api.Raised.Count).IsEqualTo(6);
+        time.Advance(TimeSpan.FromSeconds(60));
+
+        await Assert.That(api.Raised.Count).IsEqualTo(7);
+    }
+
+    [Test]
+    [Arguments(400)]
+    [Arguments(401)]
+    [Arguments(403)]
+    [Arguments(404)] // an older server
+    [Arguments(501)]
+    public async Task ARefusedRaise_IsTriedAgainOnlyForAnotherAlarmOrLink(int status)
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { RaiseHandler = (_, _) => ApiResult<string>.Fail("no", status) };
+        var time = TestClock.New();
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, api, client: client, time: time);
+        mgr.Set(Shallow(AlarmSeverity.Warn));
+
+        time.Advance(TimeSpan.FromHours(1));
+        mgr.Set(Shallow(AlarmSeverity.Warn) with { Message = "Depth 1.7m" });
+        await Assert.That(api.Requests).IsEqualTo("raise warn");
+
+        mgr.Set(Shallow(AlarmSeverity.Danger));
+        await Assert.That(api.Requests).IsEqualTo("raise warn, raise alarm");
+        client.Disconnect();
+        client.Connect();
+        await Assert.That(api.Requests).IsEqualTo("raise warn, raise alarm, raise alarm");
+    }
+
+    [Test]
+    public async Task AnAlarmThatGotWorseDuringARefusedRaise_IsRaisedAtOnce()
+    {
+        var mgr = new StubAlarmManager();
+        var answer = new TaskCompletionSource<ApiResult<string>>();
+        var api = new FakeApi { AsyncRaiseHandler = (_, _) => answer.Task };
+        await using var pub = NewPublisher(mgr, api);
+        mgr.Set(Shallow(AlarmSeverity.Warn));
+        mgr.Set(Shallow(AlarmSeverity.Danger));
+
+        api.AsyncRaiseHandler = null;
+        answer.SetResult(ApiResult<string>.Fail("no", 403));
+
+        await Assert.That(api.Requests).IsEqualTo("raise warn, raise alarm");
+    }
+
+    [Test]
+    public async Task AnAlarmThatEndsBeforeItsRaiseLands_IsNotRaised()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { RaiseHandler = (_, _) => ApiResult<string>.Fail("timed out") };
+        var time = TestClock.New();
+        await using var pub = NewPublisher(mgr, api, time: time);
+        mgr.Set(Shallow());
+
+        mgr.Set();
+        time.Advance(TimeSpan.FromHours(1));
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm");
+    }
+
+    [Test]
+    public async Task AFailedClear_IsTriedAgainUntilItIsAnswered()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { AsyncClearHandler = _ => Task.FromResult(ApiResult.Fail("bad gateway", 502)) };
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        await using var pub = NewPublisher(mgr, api, tracker, time: time);
+        mgr.Set(Shallow());
+        mgr.Set();
+        // Still ours, so it does not show here as another plotter's.
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsTrue();
+
+        api.AsyncClearHandler = null;
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        await Assert.That(api.Cleared).IsEquivalentTo(["id-1", "id-1"]);
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsFalse();
+        time.Advance(TimeSpan.FromHours(1));
+        await Assert.That(api.Cleared.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task AClearThatKeepsFailing_HidesAnotherPlottersAlarmForAMinuteOnly()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { AsyncClearHandler = _ => Task.FromResult(ApiResult.Fail("timed out")) };
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        await using var pub = NewPublisher(mgr, api, tracker, time: time);
+        mgr.Set(Shallow());
+        mgr.Set();
+
+        time.Advance(TimeSpan.FromSeconds(59));
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsTrue();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsFalse();
+        // Nor does the next try take it back.
+        time.Advance(TimeSpan.FromSeconds(30));
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsFalse();
+
+        // An alarm of our own does.
+        mgr.Set(Shallow());
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsTrue();
+    }
+
+    [Test]
+    public async Task WhatFailed_WaitsForTheLink_AndGoesOnWithIt()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { AsyncClearHandler = _ => Task.FromResult(ApiResult.Fail("timed out")) };
+        var time = TestClock.New();
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, api, client: client, time: time);
+        mgr.Set(Shallow());
+        mgr.Set();
+
+        client.Disconnect();
+        time.Advance(TimeSpan.FromMinutes(10));
+        await Assert.That(api.Cleared.Count).IsEqualTo(1);
+        client.Connect();
+
+        await Assert.That(api.Cleared.Count).IsEqualTo(2);
+    }
+
+    // --- A page that was closed ----------------------------------------
+
+    private static string Record(params string[] pathsAndIds) => JsonSerializer.Serialize(
+        pathsAndIds.Chunk(2).Select(x => new { Path = x[0], Id = x[1] }));
+
+    [Test]
+    public async Task WhatThisPlotterHasOnTheServer_IsRecorded()
+    {
+        var mgr = new StubAlarmManager();
+        var storage = new InMemoryKv();
+        await using var pub = NewPublisher(mgr, new FakeApi(), storage: storage);
+
+        mgr.Set(Shallow(), WindShift());
+        await Assert.That(storage.Values[AlarmPublisher.StorageKey]).IsEqualTo(Record(ShallowPath, "id-1", WindShiftPath, "id-2"));
+        mgr.Set(WindShift());
+        await Assert.That(storage.Values[AlarmPublisher.StorageKey]).IsEqualTo(Record(WindShiftPath, "id-2"));
+        mgr.Set();
+
+        await Assert.That(storage.Values).IsEmpty();
+    }
+
+    [Test]
+    public async Task WhatAClosedPageLeft_IsClearedOnTheFirstLink_AndBeforeTheAlarmIsRaised()
+    {
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        bool firstCall = true;
-        api.RaiseHandler = (_, _) =>
-        {
-            if (firstCall) { firstCall = false; return ApiResult<string>.Fail("503"); }
-            return ApiResult<string>.Ok("id-recovered");
-        };
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        var client = new FakeSignalkClient();
+        var storage = new InMemoryKv();
+        storage.Values[AlarmPublisher.StorageKey] = Record(WindShiftPath, "old-wind", ShallowPath, "old-shallow");
+        mgr.Set(Shallow());
+        await using var pub = NewPublisher(mgr, api, client: client, storage: storage);
+        await Assert.That(api.Requests).IsEmpty();
 
-        var alarm = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger);
-        mgr.Set(alarm);
-        // First raise failed: ownership released, ID not tracked.
-        await Assert.That(tracker.IsOwnedPath("notifications.environment.depth.belowSurface")).IsFalse();
+        client.Connect();
 
-        // Trigger another change (alarm message ticks down).
-        mgr.Set(alarm with { Message = "Depth 1.7m" });
+        await Assert.That(api.Requests).IsEqualTo("clear old-wind, clear old-shallow, raise alarm");
+        await Assert.That(storage.Values[AlarmPublisher.StorageKey]).IsEqualTo(Record(ShallowPath, "id-1"));
+    }
 
-        await Assert.That(api.Raised.Count).IsEqualTo(2);
-        await Assert.That(tracker.IsOwnedPath("notifications.environment.depth.belowSurface")).IsTrue();
+    [Test]
+    [Arguments("{")]
+    [Arguments("null")]
+    [Arguments("""[null, {"Id":"x"}, {"Path":"notifications.a","Id":""}]""")]
+    public async Task AnUnreadableRecord_HoldsNoAlarmBack(string record)
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var storage = new InMemoryKv();
+        storage.Values[AlarmPublisher.StorageKey] = record;
+        await using var pub = NewPublisher(mgr, api, storage: storage);
+
+        mgr.Set(Shallow());
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm");
+    }
+
+    /// <summary>A storage whose reads never end.</summary>
+    private sealed class StuckKv : InMemoryKv
+    {
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) =>
+            new TaskCompletionSource<string?>().Task;
+    }
+
+    [Test, TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
+    public async Task AStorageThatDoesNotAnswer_HoldsNoAlarmBackForLong()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var time = TestClock.New();
+        await using var pub = NewPublisher(mgr, api, storage: new StuckKv(), time: time);
+        mgr.Set(Shallow());
+        await Assert.That(api.Requests).IsEmpty();
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        for (int i = 0; i < 100 && api.Requests.Length == 0; i++) await Task.Yield();
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm");
+    }
+
+    [Test]
+    public async Task AFullStorage_DoesNotKeepAnAlarmFromTheServer()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        await using var pub = NewPublisher(mgr, api, storage: new FullKv());
+
+        mgr.Set(Shallow());
+        mgr.Set();
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, clear id-1");
+    }
+
+    [Test]
+    public async Task Dispose_DoesNotWaitForAStuckServer_AndLeavesTheClearToTheNextSession()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { AsyncClearHandler = _ => new TaskCompletionSource<ApiResult>().Task };
+        var time = TestClock.New();
+        var storage = new InMemoryKv();
+        var pub = NewPublisher(mgr, api, time: time, storage: storage);
+        mgr.Set(Shallow());
+
+        var disposed = pub.DisposeAsync().AsTask();
+        await Assert.That(disposed.IsCompleted).IsFalse();
+        time.Advance(AlarmPublisher.DisposeBudget);
+        await disposed.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(storage.Values[AlarmPublisher.StorageKey]).IsEqualTo(Record(ShallowPath, "id-1"));
     }
 
     [Test]
@@ -366,8 +750,8 @@ public class AlarmPublisherTests
         // banner for target B (each path has its own server id).
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        await using var pub = NewPublisher(mgr, api, tracker);
 
         mgr.Set(
             new AlarmInfo(AlarmRuleId.Cpa, "CPA", "Aurora", AlarmSeverity.Danger,
@@ -393,14 +777,11 @@ public class AlarmPublisherTests
     [Test]
     public async Task DispatchedClearOnDispose_FiresClearForEachRaised()
     {
-        // App teardown / nav-away: the publisher's DisposeAsync must
-        // DELETE every server notification it raised, otherwise the
-        // 60s GC leaves stale alarms visible to other plotters until
-        // it runs.
+        // The server keeps an alarm until somebody clears it.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        var pub = NewPublisher(mgr, api, tracker);
         mgr.Set(
             new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger),
             new AlarmInfo(AlarmRuleId.WindShift, "WIND SHIFT", "y", AlarmSeverity.Warn));
@@ -416,16 +797,15 @@ public class AlarmPublisherTests
     public async Task DisposedPublisher_IgnoresFurtherChanges()
     {
         // OnAlarmsChanged firing after DisposeAsync (e.g. one last
-        // tick during teardown) must not crash on the dictionary
-        // we just emptied.
+        // tick during teardown) raises nothing.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        var pub = NewPublisher(mgr, api, tracker);
         await pub.DisposeAsync();
 
         // Should be a no-op; the publisher unsubscribed in DisposeAsync,
-        // but defensive guard inside HandleAlarmsChanged covers the
+        // but defensive guard inside Reconcile covers the
         // race where an event fires between the unsubscribe and the
         // subscriber-list update.
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger));
@@ -441,8 +821,8 @@ public class AlarmPublisherTests
         // change that only added/removed others.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        await using var pub = NewPublisher(mgr, api, tracker);
 
         var shallow = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger);
         var wind = new AlarmInfo(AlarmRuleId.WindShift, "WIND SHIFT", "y", AlarmSeverity.Warn);
@@ -462,74 +842,89 @@ public class AlarmPublisherTests
     [Test]
     public async Task LateClearRace_ClearsAfterRaiseResolves()
     {
-        // Ordering: alarm fires (raise in flight), helm dismisses
-        // immediately (clear arrives BEFORE raise resolved). The
-        // raise-completion handler must notice the slot was already
-        // removed and fire the clear retroactively, otherwise the
-        // server entry would linger until the 60s GC.
+        // The alarm ends while its raise is in flight: it is cleared as
+        // soon as its id is known.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        // Deferred raise via TCS so we can drive the ordering: the
-        // raise is in flight while the OnAlarmsChanged for the clear
-        // fires.
+        var tracker = new PublishedAlarmTracker(TestClock.New());
         var raiseTcs = new TaskCompletionSource<ApiResult<string>>();
         api.AsyncRaiseHandler = (_, _) => raiseTcs.Task;
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        await using var pub = NewPublisher(mgr, api, tracker);
 
         mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger));
-        // The raise's await is suspended on the TCS; the publisher
-        // has reserved the slot in _raised. Now the alarm clears -
-        // HandleAlarmsChanged removes the slot and the late-completion
-        // path inside TryRaiseAsync should fire the clear when the
-        // TCS resolves.
         mgr.Set();
-        // Resolve the raise. The pending await resumes; finds no slot
-        // in _raised; fires ClearAsync directly.
         raiseTcs.SetResult(ApiResult<string>.Ok("late-id"));
 
         await Assert.That(api.Cleared).Contains("late-id");
     }
 
     [Test]
-    public async Task SeverityEscalation_RepublishesWithNewState()
+    public async Task SeverityEscalation_ClearsTheOldIdBeforeTheNewRaise()
     {
-        // A raised Warn that escalates to Danger must reach the other
-        // plotters as an alarm (sound) rather than staying a silent
-        // warn there.
+        // A cleared id states normal at the path: after the raise it would
+        // take the alarm off every other plotter just when it got worse.
         var mgr = new StubAlarmManager();
-        // SignalK derives the id from (context, path, $source): a
-        // re-raise on the same path overlays the same notification.
-        var api = new FakeApi { RaiseHandler = (path, _) => ApiResult<string>.Ok("id-" + path) };
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        var api = new FakeApi();
+        await using var pub = NewPublisher(mgr, api);
+        mgr.Set(Shallow(AlarmSeverity.Warn));
+        var cleared = new TaskCompletionSource<ApiResult>();
+        api.AsyncClearHandler = _ => cleared.Task;
 
-        var warn = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 2.1m", AlarmSeverity.Warn);
-        mgr.Set(warn);
-        mgr.Set(warn with { Severity = AlarmSeverity.Danger, Message = "Depth 1.4m" });
+        mgr.Set(Shallow(AlarmSeverity.Danger));
+        await Assert.That(api.Requests).IsEqualTo("raise warn, clear id-1");
+        cleared.SetResult(ApiResult.Ok);
 
-        await Assert.That(api.Raised.Count).IsEqualTo(2);
-        await Assert.That(api.Raised[1].Body.State).IsEqualTo("alarm");
+        await Assert.That(api.Requests).IsEqualTo("raise warn, clear id-1, raise alarm");
         await Assert.That(api.Raised[1].Body.Method).Contains("sound");
-        await Assert.That(api.Cleared.Count).IsEqualTo(0);
+        api.AsyncClearHandler = null;
+        mgr.Set();
+        await Assert.That(api.Cleared).IsEquivalentTo(["id-1", "id-2"]);
     }
 
     [Test]
-    public async Task SeverityEscalation_NewServerId_RetiresPreviousNotification()
+    public async Task AClearWithoutAnAnswer_HoldsTheRaiseBack()
     {
-        // A server that mints a fresh id on re-raise instead of
-        // overlaying would otherwise leave the warn-level notification
-        // behind next to the alarm-level one.
+        // The clear may still land, after the raise.
         var mgr = new StubAlarmManager();
-        var api = new FakeApi();   // id-1, id-2, ... per raise
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        var api = new FakeApi { AsyncClearHandler = _ => Task.FromResult(ApiResult.Fail("timed out")) };
+        var time = TestClock.New();
+        await using var pub = NewPublisher(mgr, api, time: time);
+        mgr.Set(Shallow(AlarmSeverity.Warn));
 
-        var warn = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 2.1m", AlarmSeverity.Warn);
-        mgr.Set(warn);
-        mgr.Set(warn with { Severity = AlarmSeverity.Danger });
+        mgr.Set(Shallow(AlarmSeverity.Danger));
+        await Assert.That(api.Requests).IsEqualTo("raise warn, clear id-1");
+        api.AsyncClearHandler = null;
+        time.Advance(TimeSpan.FromSeconds(5));
 
-        await Assert.That(api.Cleared).IsEquivalentTo(["id-1"]);
-        mgr.Set();
-        await Assert.That(api.Cleared).IsEquivalentTo(["id-1", "id-2"]);
+        await Assert.That(api.Requests).IsEqualTo("raise warn, clear id-1, clear id-1, raise alarm");
+    }
+
+    [Test]
+    [Arguments(400)] // the server does not know the id: it restarted
+    [Arguments(403)]
+    [Arguments(501)]
+    public async Task AClearThatIsRefused_LetsTheRaiseGo(int status)
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { AsyncClearHandler = _ => Task.FromResult(ApiResult.Fail("no", status)) };
+        await using var pub = NewPublisher(mgr, api);
+        mgr.Set(Shallow(AlarmSeverity.Warn));
+
+        mgr.Set(Shallow(AlarmSeverity.Danger));
+
+        await Assert.That(api.Requests).IsEqualTo("raise warn, clear id-1, raise alarm");
+    }
+
+    [Test]
+    public async Task TwoAlarmsAtOnePath_TheHigherRankedIsPublished()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        await using var pub = NewPublisher(mgr, api);
+
+        mgr.Set(Shallow(AlarmSeverity.Danger), Shallow(AlarmSeverity.Warn) with { TargetKey = "other" });
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm");
     }
 
     [Test]
@@ -537,7 +932,7 @@ public class AlarmPublisherTests
     {
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        await using var pub = NewPublisher(mgr, api);
 
         var a = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger);
         mgr.Set(a);
@@ -551,8 +946,7 @@ public class AlarmPublisherTests
     {
         // Raise in flight, alarm clears, alarm re-raises, then the first
         // raise resolves. Every id the server handed out must end up
-        // cleared once the alarm finally goes away; an overwritten
-        // in-flight id would linger on every plotter until server GC.
+        // cleared once the alarm finally goes away.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
         var pending = new Queue<TaskCompletionSource<ApiResult<string>>>();
@@ -562,8 +956,8 @@ public class AlarmPublisherTests
             pending.Enqueue(tcs);
             return tcs.Task;
         };
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
+        var tracker = new PublishedAlarmTracker(TestClock.New());
+        await using var pub = NewPublisher(mgr, api, tracker);
         var a = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger);
 
         mgr.Set(a);
@@ -592,7 +986,7 @@ public class AlarmPublisherTests
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
         var clearTcs = new TaskCompletionSource<ApiResult>();
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        await using var pub = NewPublisher(mgr, api);
         var a = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "x", AlarmSeverity.Danger);
 
         mgr.Set(a);
@@ -604,6 +998,52 @@ public class AlarmPublisherTests
         clearTcs.SetResult(ApiResult.Ok);
 
         await Assert.That(api.Raised.Count).IsEqualTo(2);
+    }
+
+    // --- A call that throws what no one expects ------------------------
+
+    [Test]
+    public async Task ARaiseThatThrows_IsTriedAgain()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { RaiseHandler = (_, _) => throw new InvalidOperationException("boom") };
+        var time = TestClock.New();
+        await using var pub = NewPublisher(mgr, api, time: time);
+        mgr.Set(Shallow());
+
+        api.RaiseHandler = null;
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        await Assert.That(api.Raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task AClearThatThrows_LeavesTheAlarmFreeToBeRaisedAgain()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { AsyncClearHandler = _ => throw new InvalidOperationException("boom") };
+        await using var pub = NewPublisher(mgr, api);
+        mgr.Set(Shallow());
+        mgr.Set();
+
+        api.AsyncClearHandler = null;
+        mgr.Set(Shallow());
+
+        await Assert.That(api.Raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ASilenceThatThrows_LeavesTheAlarmFreeToBeCleared()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { SilenceHandler = () => throw new InvalidOperationException("boom") };
+        await using var pub = NewPublisher(mgr, api);
+        mgr.Set(Shallow());
+        mgr.Set(Shallow(audible: false));
+
+        mgr.Set();
+
+        await Assert.That(api.Cleared).IsEquivalentTo(["id-1"]);
     }
 
     // --- Mute sync -----------------------------------------------------
@@ -618,7 +1058,7 @@ public class AlarmPublisherTests
     {
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        await using var pub = NewPublisher(mgr, api);
 
         mgr.Set(Shallow());
         await Assert.That(api.Silenced).IsEmpty();
@@ -639,8 +1079,8 @@ public class AlarmPublisherTests
         // A read-only login gets 403 on every write; retrying on each
         // CPA tick would hammer the server for nothing.
         var mgr = new StubAlarmManager();
-        var api = new FakeApi { SilenceResult = ApiResult.Fail("Unauthorized", 403) };
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        var api = new FakeApi { SilenceHandler = () => ApiResult.Fail("Unauthorized", 403) };
+        await using var pub = NewPublisher(mgr, api);
 
         mgr.Set(Shallow());
         mgr.Set(Shallow(audible: false));
@@ -654,7 +1094,7 @@ public class AlarmPublisherTests
     {
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        await using var pub = NewPublisher(mgr, api);
 
         mgr.Set(Shallow(AlarmSeverity.Warn));
         mgr.Set(Shallow(AlarmSeverity.Warn, audible: false));
@@ -677,7 +1117,7 @@ public class AlarmPublisherTests
         var api = new FakeApi();
         var gate = new TaskCompletionSource<ApiResult<string>>();
         api.AsyncRaiseHandler = (_, _) => gate.Task;
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker());
+        await using var pub = NewPublisher(mgr, api);
 
         mgr.Set(Shallow());
         mgr.Set(Shallow(audible: false));
@@ -685,6 +1125,75 @@ public class AlarmPublisherTests
 
         gate.SetResult(ApiResult<string>.Ok("id-late"));
         await Assert.That(api.Silenced).IsEquivalentTo(new[] { "id-late" });
+    }
+
+    // --- The path emptied while an alarm of ours stands there ----------
+
+    [Test]
+    public async Task ThePathClearedByAnotherPlotter_IsRaisedAgainOnce()
+    {
+        // Both plotters have a SHALLOW. The other one's ends, and with it the
+        // alarm on every plotter that had heard of ours before it.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var time = TestClock.New();
+        var store = new ServerNotificationStore(time);
+        await using var pub = NewPublisher(mgr, api, store: store, time: time);
+        mgr.Set(Shallow());
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "id-1");
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "theirs");
+
+        store.Apply(ShallowPath, "normal", "Depth 1.8m", id: "theirs");
+        time.Advance(TimeSpan.FromSeconds(4.9));
+        await Assert.That(api.Requests).IsEqualTo("raise alarm");
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, clear id-1, raise alarm");
+
+        time.Advance(TimeSpan.FromHours(1));
+        await Assert.That(api.Raised.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task TheOwnEscalation_EmptiesThePathOnlyForAMoment()
+    {
+        // The echoes come after the answers.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var time = TestClock.New();
+        var store = new ServerNotificationStore(time);
+        await using var pub = NewPublisher(mgr, api, store: store, time: time);
+        mgr.Set(Shallow(AlarmSeverity.Warn));
+        store.Apply(ShallowPath, "warn", "Depth 1.8m", id: "id-1");
+        mgr.Set(Shallow(AlarmSeverity.Danger));
+
+        store.Apply(ShallowPath, "normal", "Depth 1.8m", id: "id-1");
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "id-2");
+        time.Advance(TimeSpan.FromHours(1));
+
+        await Assert.That(api.Requests).IsEqualTo("raise warn, clear id-1, raise alarm");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AnEmptiedPath_WhoseAlarmEndsOrWhoseLinkDrops_IsNotCheckedAnyMore(bool hasEnded)
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var time = TestClock.New();
+        var store = new ServerNotificationStore(time);
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, api, store: store, client: client, time: time);
+        mgr.Set(Shallow());
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "id-1");
+        store.Apply(ShallowPath, "normal", "Depth 1.8m", id: "id-1");
+
+        if (hasEnded) mgr.Set();
+        else client.Disconnect();
+        time.Advance(TimeSpan.FromHours(1));
+
+        await Assert.That(api.Requests).IsEqualTo(hasEnded ? "raise alarm, clear id-1" : "raise alarm");
     }
 
     // --- Silence from another plotter ---------------------------------
@@ -700,7 +1209,7 @@ public class AlarmPublisherTests
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
         var store = new ServerNotificationStore();
-        await using var pub = new AlarmPublisher(mgr, api, new PublishedAlarmTracker(), store: store);
+        await using var pub = NewPublisher(mgr, api, store: store);
 
         mgr.Set(Shallow());
         store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
@@ -724,7 +1233,7 @@ public class AlarmPublisherTests
     {
         var mgr = new StubAlarmManager();
         var store = new ServerNotificationStore();
-        await using var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
+        await using var pub = NewPublisher(mgr, new FakeApi(), store: store);
         mgr.Set(Shallow());
 
         store.Apply("notifications.environment.depth.belowSurface", "alarm", "Depth 1.8m",
@@ -738,7 +1247,7 @@ public class AlarmPublisherTests
     {
         var mgr = new StubAlarmManager();
         var store = new ServerNotificationStore();
-        var pub = new AlarmPublisher(mgr, new FakeApi(), new PublishedAlarmTracker(), store: store);
+        var pub = NewPublisher(mgr, new FakeApi(), store: store);
         mgr.Set(Shallow());
         await pub.DisposeAsync();
 

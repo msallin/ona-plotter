@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -33,15 +34,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class MultiInstancePlotterTests
 {
-    /// <summary>Test clock seeded at a fixed UTC instant. Hidden
-    /// dependence on DateTime.UtcNow at construction would let a future
-    /// cross-plotter timing assertion go wall-clock-flaky; the fixed
-    /// seed keeps tests deterministic regardless of when they run.</summary>
-    private sealed class MutableClock
-    {
-        public DateTime Now { get; set; } = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-    }
-
     /// <summary>
     /// One plotter instance. Holds the alarm-stack pipeline (store ->
     /// rule -> manager) plus the AlarmManager-injected
@@ -64,17 +56,18 @@ public class MultiInstancePlotterTests
         public string Name { get; }
         public ServerNotificationStore Store { get; }
         public AlarmManager Manager { get; }
-        public MutableClock Clock { get; }
+        public FakeTimeProvider Time { get; } = TestClock.New();
         public PublishedAlarmTracker Tracker { get; }
         public AlarmPublisher Publisher { get; }
+        public FakeSignalkClient Client { get; } = new();
 
         public Plotter(string name, FakeServer server,
             params IAlarmRule[] localRules)
         {
             Name = name;
             Store = new ServerNotificationStore();
-            Clock = new MutableClock();
-            Tracker = new PublishedAlarmTracker();
+            Client.Connect();
+            Tracker = new PublishedAlarmTracker(Time);
             // Per-plotter API stub that delegates to the shared server.
             // Each plotter has its own instance so the server can tell
             // which plotter originated a call (for the "concurrent acks"
@@ -91,8 +84,9 @@ public class MultiInstancePlotterTests
             // is last so its emissions overlay if a (Title, TargetKey)
             // collides - matches the production rule order.
             var allRules = new List<IAlarmRule>(localRules) { bridgeRule };
-            Manager = AlarmManagerFactory.Create(allRules, new DelegateTimeProvider(() => Clock.Now));
-            Publisher = new AlarmPublisher(Manager, api, Tracker);
+            Manager = AlarmManagerFactory.Create(allRules, Time);
+            Publisher = new AlarmPublisher(Manager, api, Tracker, Store, Client,
+                new ClientErrorRelay(new NoPageRuntime()), new InMemoryKv(), Time);
         }
 
         /// <summary>Bumps the clock past AlarmManager.EvaluationIntervalMs
@@ -100,7 +94,7 @@ public class MultiInstancePlotterTests
         /// effect on the next tick.</summary>
         public void Tick()
         {
-            Clock.Now = Clock.Now.AddSeconds(2);
+            Time.Advance(TimeSpan.FromSeconds(2));
             Manager.Evaluate(new NavigationData(), []);
         }
     }
@@ -183,13 +177,11 @@ public class MultiInstancePlotterTests
     /// </summary>
     private sealed class FakeServer
     {
-        private readonly Dictionary<string, ServerNotification> _byPath = new(StringComparer.Ordinal);
-        // path -> server-assigned id. Real signalk-server derives the
-        // id from (context, path, $source) so a re-raise on the same
-        // path overlays the existing entry. Modelled here by reusing
-        // the same id when a path already exists.
-        private readonly Dictionary<string, string> _idByPath = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, string> _pathById = new(StringComparer.Ordinal);
+        // By id: every raise makes a new one, also at a path that has one.
+        private readonly Dictionary<string, ServerNotification> _byId = new(StringComparer.Ordinal);
+        /// <summary>What was stated last at each path, which is all a
+        /// plotter that joins hears of it.</summary>
+        private readonly Dictionary<string, ServerNotification> _lastByPath = new(StringComparer.Ordinal);
         private readonly List<Plotter> _plotters = new();
         private int _idSeq;
         public int AcknowledgeCallCount { get; private set; }
@@ -202,7 +194,7 @@ public class MultiInstancePlotterTests
             // Replay the active set on connect (matches the SignalK
             // hello + initial-values behaviour). New plotter joining
             // mid-watch sees existing armed notifications.
-            foreach (var n in _byPath.Values)
+            foreach (var n in _lastByPath.Values)
                 p.Store.Apply(n.Path, n.State, n.Message, n.Id, n.Status);
         }
 
@@ -213,41 +205,17 @@ public class MultiInstancePlotterTests
         {
             var sev = ServerNotificationStore.MapSeverity(state)
                 ?? throw new InvalidOperationException($"unmappable state {state}");
-            _byPath[path] = new ServerNotification(path, state, message, sev, id, status);
-            _idByPath[path] = id;
-            _pathById[id] = path;
-            FanOut(path, state, message, id, status);
+            State(new ServerNotification(path, state, message, sev, id, status));
         }
 
         /// <summary>Plotter-side raise: AlarmPublisher posted a
-        /// notification via INotificationsApi.RaiseAsync. Server
-        /// derives a stable id per path (overlay semantics) and fans
-        /// the resulting delta to every connected plotter, including
-        /// the publishing plotter itself.</summary>
+        /// notification via INotificationsApi.RaiseAsync. The delta goes to
+        /// every connected plotter, the one that raised it included.</summary>
         public string RaiseFromPlotter(string path, NotificationPayload payload)
         {
             RaiseCallCount++;
-            // Reuse the existing id for an overlay; mint a new one for
-            // a fresh path. Mirrors signalk-server's deterministic-id
-            // behaviour.
-            if (!_idByPath.TryGetValue(path, out var id))
-            {
-                id = $"server-{++_idSeq}";
-                _idByPath[path] = id;
-                _pathById[id] = path;
-            }
-            // Default status: full permissions. Real server derives
-            // canSilence/canAcknowledge from the PGN translation map;
-            // synthetic v2 alarms default to permissive so cross-
-            // plotter ack works as expected.
-            var status = new NotificationStatus(
-                Silenced: false, Acknowledged: false,
-                CanSilence: true, CanAcknowledge: true);
-            var sev = ServerNotificationStore.MapSeverity(payload.State)
-                ?? AlarmSeverity.Danger;
-            _byPath[path] = new ServerNotification(
-                path, payload.State, payload.Message, sev, id, status);
-            FanOut(path, payload.State, payload.Message, id, status);
+            var id = $"server-{++_idSeq}";
+            Raise(path, payload.State, payload.Message, id, FullPermissions);
             return id;
         }
 
@@ -258,37 +226,26 @@ public class MultiInstancePlotterTests
         public void Acknowledge(string id)
         {
             AcknowledgeCallCount++;
-            var entry = _byPath.Values.FirstOrDefault(n => n.Id == id);
-            if (entry is null) return;
+            if (!_byId.TryGetValue(id, out var entry)) return;
             // Already acked: idempotent.
             if (entry.Status?.Acknowledged == true) return;
             var ackedStatus = entry.Status! with { Acknowledged = true };
-            var updated = entry with { Status = ackedStatus };
-            _byPath[entry.Path] = updated;
-            FanOut(entry.Path, entry.State, entry.Message, id, ackedStatus);
+            State(entry with { Status = ackedStatus });
         }
 
-        /// <summary>Server-side clear: DELETE /notifications/{id}. The
-        /// canonical state transitions to "normal" and a delta with
-        /// state=normal is fanned out so every plotter's store drops
-        /// the entry.</summary>
+        /// <summary>Server-side clear: DELETE /notifications/{id}. States
+        /// normal at the path, whatever else was raised there.</summary>
         public void ClearById(string id)
         {
             ClearCallCount++;
-            if (!_pathById.TryGetValue(id, out var path)) return;
-            _byPath.Remove(path);
-            _idByPath.Remove(path);
-            _pathById.Remove(id);
-            // state="normal" tells every store's Apply to drop the path.
-            foreach (var p in _plotters)
-                p.Store.Apply(path, "normal", null);
+            if (_byId.TryGetValue(id, out var entry)) State(entry with { State = "normal" });
         }
 
-        private void FanOut(string path, string state, string? message,
-            string id, NotificationStatus status)
+        private void State(ServerNotification n)
         {
+            _byId[n.Id!] = _lastByPath[n.Path] = n;
             foreach (var p in _plotters)
-                p.Store.Apply(path, state, message, id, status);
+                p.Store.Apply(n.Path, n.State, n.Message, n.Id, n.Status);
         }
     }
 
@@ -601,8 +558,8 @@ public class MultiInstancePlotterTests
         await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(0);
 
         // Step past the dismiss cooldown (default 30s for non-CPA).
-        a.Clock.Now = a.Clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 5);
-        b.Clock.Now = b.Clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 5);
+        a.Time.Advance(TimeSpan.FromSeconds(AlarmManager.DismissCooldownSeconds + 5));
+        b.Time.Advance(TimeSpan.FromSeconds(AlarmManager.DismissCooldownSeconds + 5));
 
         // Server re-arms the same path with a new id (fresh generation).
         server.Raise("notifications.navigation.anchor.position", "alarm",
@@ -797,36 +754,59 @@ public class MultiInstancePlotterTests
     }
 
     [Test]
-    public async Task BothPlottersFireSameLocalAlarm_ServerOverlaysViaSamePath()
+    public async Task BothPlottersRaiseTheSameAlarm_EachShowsItsOwn()
     {
-        // Both A and B's local SHALLOW rules fire (both boats at the
-        // same anchorage seeing 1.8m). Both publishers POST to the
-        // same path. The server's path-based id derivation overlays
-        // (returns the same id), so each plotter ends up tracking the
-        // same id and the system stays in steady state.
-        //
-        // This is what protects the cross-plotter sync from a thunder-
-        // herd - N plotters with the same threat don't create N
-        // distinct server notifications.
+        // Both devices see 1.8 m. The server has two notifications at the
+        // path, and neither plotter takes the other's for a second alarm.
         var server = new FakeServer();
-        var ruleA = new LocalStubRule("SHALLOW", 100, AlarmSeverity.Danger);
-        var ruleB = new LocalStubRule("SHALLOW", 100, AlarmSeverity.Danger);
-        var a = new Plotter("PlotterA", server, ruleA);
-        var b = new Plotter("PlotterB", server, ruleB);
+        var a = new Plotter("PlotterA", server, new LocalStubRule("SHALLOW", 100, AlarmSeverity.Danger));
+        var b = new Plotter("PlotterB", server, new LocalStubRule("SHALLOW", 100, AlarmSeverity.Danger));
         server.Connect(a); server.Connect(b);
 
         a.Tick(); b.Tick();
-        await SettleAsync();
         a.Tick(); b.Tick();
 
-        // Server saw two raise calls but only one canonical record.
         await Assert.That(server.RaiseCallCount).IsEqualTo(2);
-        // Each plotter's local rule is the source of truth for its own
-        // banner; the bridge echo is suppressed via tracker.
-        await Assert.That(a.Manager.ActiveAlarms.Count).IsEqualTo(1);
-        await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(1);
-        await Assert.That(a.Manager.ActiveAlarms[0].Title).IsEqualTo("SHALLOW");
-        await Assert.That(b.Manager.ActiveAlarms[0].Title).IsEqualTo("SHALLOW");
+        await Assert.That(a.Manager.ActiveAlarms.Select(x => x.Title)).IsEquivalentTo(["SHALLOW"]);
+        await Assert.That(b.Manager.ActiveAlarms.Select(x => x.Title)).IsEquivalentTo(["SHALLOW"]);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task OneOfTwoEqualAlarmsEnds_TheOtherStaysOnAThirdPlotter(bool isTheLaterOne)
+    {
+        var server = new FakeServer();
+        var ended = new LocalStubRule("DEADMAN", 100, AlarmSeverity.Danger);
+        var a = new Plotter("PlotterA", server, ended);
+        var b = new Plotter("PlotterB", server, new LocalStubRule("DEADMAN", 100, AlarmSeverity.Danger));
+        var c = new Plotter("PlotterC", server);
+        server.Connect(a); server.Connect(b); server.Connect(c);
+        foreach (var p in isTheLaterOne ? new[] { b, a } : [a, b]) p.Tick();
+
+        ended.ShouldFire = false;
+        a.Tick();
+        b.Time.Advance(TimeSpan.FromSeconds(5));
+        c.Tick();
+
+        await Assert.That(c.Store.Count).IsEqualTo(1);
+        await Assert.That(c.Manager.ActiveAlarms.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AnAlarmThatGetsWorseOnA_GetsWorseOnB()
+    {
+        var server = new FakeServer();
+        var rule = new LocalStubRule("ANCHOR TIDE", 100, AlarmSeverity.Warn);
+        var a = new Plotter("PlotterA", server, rule);
+        var b = new Plotter("PlotterB", server);
+        server.Connect(a); server.Connect(b);
+        a.Tick(); b.Tick();
+
+        rule.Severity = AlarmSeverity.Danger;
+        a.Tick(); b.Tick();
+
+        await Assert.That(b.Manager.ActiveAlarms.Select(x => x.Severity)).IsEquivalentTo([AlarmSeverity.Danger]);
     }
 
     [Test]
@@ -885,7 +865,7 @@ public class MultiInstancePlotterTests
         await Assert.That(server.ClearCallCount).IsEqualTo(1);
 
         // Step past A's cooldown; A's rule re-fires.
-        a.Clock.Now = a.Clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 5);
+        a.Time.Advance(TimeSpan.FromSeconds(AlarmManager.DismissCooldownSeconds + 5));
         a.Tick();
         await SettleAsync();
         b.Tick();
