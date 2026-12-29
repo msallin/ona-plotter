@@ -204,11 +204,14 @@ public class ChartThemeTests
         var theme = new ChartTheme(bridge);
         _ = theme.Kind;
         long before = theme.Version;
+        int changes = 0;
+        theme.Changed += () => changes++;
         bridge.ThrowOnPageTheme = true;
 
         await Assert.That(theme.Refresh).ThrowsException();
 
         await Assert.That(theme.Version).IsGreaterThan(before);
+        await Assert.That(changes).IsEqualTo(1);
     }
 
     // The page tells of night mode before it has its night class, then again
