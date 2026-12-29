@@ -198,16 +198,20 @@ test('a tiny canvas still gets a circle of at least a pixel', () => {
     assert.equal(f[FRAME.rim], 1);
 });
 
-/** A document whose alarm banner stack and HUD obstacles sit at the given
- * rectangles ([left, top, width, height]), and the root rectangle. */
+const rect = ([l, t, rw, rh]) => ({ left: l, top: t, width: rw, height: rh, right: l + rw, bottom: t + rh });
+const element = (r, children = []) => ({ getBoundingClientRect: () => rect(r), children });
+/** A corner HUD stack as the CSS lays it out: a size container, so its own
+ * box is zero wide and its cards overflow it. */
+const stack = (...cards) => element([8, 8, 0, 100], cards.map((c) => element(c)));
+
+/** A document with the given alarm banner stack rectangle
+ * ([left, top, width, height]) and HUD obstacles, and the root rectangle. */
 function layoutDocument(w, h, { banner = null, hud = [] } = {}) {
-    const rect = ([l, t, rw, rh]) => ({ left: l, top: t, width: rw, height: rh, right: l + rw, bottom: t + rh });
-    const element = (r) => ({ getBoundingClientRect: () => rect(r) });
     return {
         root: element([0, 0, w, h]),
         doc: {
             querySelector: (sel) => (sel === '.alarm-banner-stack' && banner ? element(banner) : null),
-            querySelectorAll: () => hud.map(element),
+            querySelectorAll: () => hud,
         },
     };
 }
@@ -252,16 +256,18 @@ test('the HUD stacks and the quick bar keep the circle and the legend clear of t
     // (anchor watch), the bottom-centre route card and the quick bar, on an
     // iPad both ways and the helm screen.
     for (const [w, h] of [[1024, 698], [768, 954], [1920, 1000]]) {
-        const hud = [
-            [8, 8, 170, 300],
+        const cards = [
+            [8, 8, 170, 130],
+            [8, 146, 150, 160],
             [w - 230, h - 150, 222, 142],
             [w / 2 - 160, h - 90, 320, 82],
-            [w / 2 - 200, 64, 400, 36],
         ];
+        const quickBar = [w / 2 - 200, 64, 400, 36];
+        const hud = [stack(cards[0], cards[1]), stack(cards[2]), stack(cards[3]), element(quickBar)];
         const banner = [w / 2 - 300, 0, 600, 0];
         const s = layoutIn(w, h, 230, 64, layoutDocument(w, h, { banner, hud }));
         assert.ok(s.frame[FRAME.rim] >= MIN_USEFUL_RIM_PX, `${w}x${h} rim ${s.frame[FRAME.rim]}`);
-        assertClear(s.frame, w, h, 230, 64, [...hud, [0, 0, w, BANNER_RESERVE_PX]], `${w}x${h}`);
+        assertClear(s.frame, w, h, 230, 64, [...cards, quickBar, [0, 0, w, BANNER_RESERVE_PX]], `${w}x${h}`);
     }
 });
 
@@ -269,7 +275,7 @@ test('HUD stacks that would leave no useful circle give up their room, the banne
     // A phone with tall stacks down both sides: the circle may slide under
     // a HUD card rather than shrink to nothing.
     const w = 390, h = 700;
-    const hud = [[0, 0, 180, 700], [210, 0, 180, 700]];
+    const hud = [stack([0, 0, 180, 700]), stack([210, 0, 180, 700])];
     const s = layoutIn(w, h, 200, 40, layoutDocument(w, h, { banner: [0, 0, 390, 0], hud }));
 
     assert.ok(s.frame[FRAME.rim] >= MIN_USEFUL_RIM_PX);
@@ -277,7 +283,9 @@ test('HUD stacks that would leave no useful circle give up their room, the banne
 });
 
 test('a hidden or empty HUD stack takes no room', () => {
-    const layout = layoutDocument(1024, 698, { hud: [[8, 8, 0, 0], [2000, 8, 100, 100]] });
+    // No card, a hidden card, a flat element and one off the plot.
+    const hud = [stack(), stack([8, 8, 0, 0]), element([8, 8, 100, 0]), stack([2000, 8, 100, 100])];
+    const layout = layoutDocument(1024, 698, { hud });
     const s = createPlotState();
     measureInsets(layout.root, layout.doc, s.insets, s.bannerInsets);
 
@@ -346,6 +354,20 @@ test('the own boat points along its rotation from screen up', () => {
     const path = ctx.ops.slice(0, ownFill).reverse();
     const tip = path.find(o => o.op === 'moveTo').args;
     assert.ok(tip[0] > CX + 10 && Math.abs(tip[1] - CX) < 1e-6);
+});
+
+test('a target with a known heading is a boat pointing that way, and a tiny anchor circle stays visible', () => {
+    // 500 m east, heading south: the tip lies under the mark.
+    const ctx = recordingContext();
+    drawPlot(ctx, stateWith(record({
+        targets: [{ x: 500, y: 0, rot: Math.PI, code: code({ tone: CODE.toneBuddy, rot: true }) }],
+        anchor: { x: 0, y: 0, r: 0.1 },
+    })));
+
+    const fill = ctx.ops.findIndex(o => o.op === 'fill' && o.fill === 'buddy');
+    const tip = ctx.ops.slice(0, fill).reverse().find(o => o.op === 'moveTo').args;
+    assert.ok(close(tip[0], CX + 500 * RIM / 1000) && tip[1] > CX);
+    assert.equal(arcs(ctx.ops).filter(a => a[2] === 2).length, 1);
 });
 
 test('zero size or an empty record draws only what it can', () => {
@@ -592,6 +614,7 @@ function fakeBrowser({ dpr = 2, tokens = {} } = {}) {
     globalThis.ResizeObserver = class {
         constructor(cb) { this.cb = cb; this.targets = []; this.disconnected = false; resizeObservers.push(this); }
         observe(t) { this.targets.push(t); }
+        unobserve(t) { this.targets.splice(this.targets.indexOf(t), 1); }
         disconnect() { this.disconnected = true; }
     };
     globalThis.MutationObserver = class {
@@ -742,6 +765,30 @@ test('a resize relays out in the next animation frame, once, never inside the ob
         assert.equal(ctx.ops.length, 0, 'nothing after detach');
     } finally {
         delete globalThis.requestAnimationFrame;
+        b.restore();
+    }
+});
+
+test('every card of a HUD stack is observed once, and one that is gone no more', () => {
+    const b = fakeBrowser();
+    try {
+        const card = () => element([8, 8, 100, 50]);
+        const [first, second, third] = [card(), card(), card()];
+        const corner = { ...stack(), children: [first, second], classList: { contains: (c) => c === 'hud-stack' } };
+        const quickBar = { ...element([0, 0, 200, 40], [card()]), classList: { contains: () => false } };
+        b.hud.push(corner, quickBar);
+        const canvas = fakeCanvas(recordingContext());
+        const legend = fakeElement();
+        attach(canvas, fakeElement(), legend);
+        const observed = b.resizeObservers[0].targets;
+        assert.deepEqual(observed, [canvas, legend, corner, first, second, quickBar]);
+
+        corner.children = [second, third];
+        b.mutationObservers[0].cb([]);
+
+        assert.deepEqual(observed, [canvas, legend, corner, second, quickBar, third]);
+        detach(canvas);
+    } finally {
         b.restore();
     }
 });

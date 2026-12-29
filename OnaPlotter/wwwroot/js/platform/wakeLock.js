@@ -10,29 +10,45 @@
 // silently.
 
 let _sentinel = null;
+let _pending = null;
 let _wanted = false;
 let _visibilityHandlerInstalled = false;
 
-async function _acquire() {
-    if (!('wakeLock' in navigator)) return;
-    if (_sentinel) return;
+// One request at a time: a second sentinel would replace the first, which
+// then nobody could release.
+function _acquire() {
+    if (!('wakeLock' in navigator) || _sentinel) return Promise.resolve();
+    _pending ??= _request().finally(() => { _pending = null; });
+    return _pending;
+}
+
+async function _request() {
     try {
-        _sentinel = await navigator.wakeLock.request('screen');
+        const sentinel = await navigator.wakeLock.request('screen');
+        // Switched off while the browser was answering.
+        if (!_wanted) {
+            _letGo(sentinel);
+            return;
+        }
+        _sentinel = sentinel;
         // The 'release' event fires both on manual release and on
-        // OS-initiated drop (iOS backgrounding). Null the sentinel
-        // either way so a subsequent _acquire() can re-claim.
-        _sentinel.addEventListener('release', () => { _sentinel = null; });
+        // OS-initiated drop (iOS backgrounding), and may arrive after a
+        // later lock was taken.
+        sentinel.addEventListener('release', () => { if (_sentinel === sentinel) _sentinel = null; });
     } catch {
         // Permission denied, battery-saver, etc. - no retry;
         // nothing here short of bothering the user.
-        _sentinel = null;
     }
 }
 
+function _letGo(sentinel) {
+    sentinel.release().catch(() => { /* already released */ });
+}
+
 function _release() {
-    const s = _sentinel;
+    const sentinel = _sentinel;
     _sentinel = null;
-    if (s) { try { s.release(); } catch { /* already released */ } }
+    if (sentinel) _letGo(sentinel);
 }
 
 /**
@@ -41,15 +57,15 @@ function _release() {
  */
 export async function setWakeLock(on) {
     _wanted = !!on;
-    if (_wanted) {
-        await _acquire();
-        if (!_visibilityHandlerInstalled) {
-            _visibilityHandlerInstalled = true;
-            document.addEventListener('visibilitychange', () => {
-                if (_wanted && document.visibilityState === 'visible') _acquire();
-            });
-        }
-    } else {
+    if (!_wanted) {
         _release();
+        return;
     }
+    if (!_visibilityHandlerInstalled) {
+        _visibilityHandlerInstalled = true;
+        document.addEventListener('visibilitychange', () => {
+            if (_wanted && document.visibilityState === 'visible') _acquire();
+        });
+    }
+    await _acquire();
 }

@@ -48,10 +48,8 @@ export function getState() {
 }
 
 function notify() {
-    if (dotnetRef) {
-        try { dotnetRef.invokeMethodAsync('OnFullscreenChanged', getState()); }
-        catch { /* Blazor circuit gone; no-op. */ }
-    }
+    // Rejected when the layout was disposed as the call was on its way.
+    dotnetRef?.invokeMethodAsync('OnFullscreenChanged', getState()).catch(() => {});
 }
 
 export function subscribe(ref) {
