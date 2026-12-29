@@ -14,14 +14,13 @@ namespace OnaPlotter.Models;
 /// <c>int</c> bit masks).</item>
 /// <item>Give it a threshold in <see cref="InstrumentFreshness.StaleAfter"/>
 /// (<c>InstrumentFreshnessTests</c> fails for a channel without one).</item>
-/// <item>Add its path to <c>NavigationData.Apply</c>'s switch (a
-/// <c>Read</c> case) and to <c>NavigationData.ChannelOf</c> (nulls), and
-/// expose its getter through <c>NavigationData.Live</c>.</item>
+/// <item>Add its path to <c>NavigationData.ChannelOf</c>, and expose its
+/// getter through <c>NavigationData.Live</c>.</item>
 /// <item>Badge it where it is shown (<c>StaleBadges</c>).</item>
-/// <item>If a healthy source may send it only when it changes, its case is
-/// a <c>Report</c> instead of a <c>Read</c>, and its view shows
-/// <see cref="NavigationData.Reported"/> marked as last reported while it
-/// is not live.</item>
+/// <item>If a healthy source may send it only when it changes,
+/// <c>NavigationData.ApplyReading</c> takes it with <c>Report</c>, and its
+/// view shows <see cref="NavigationData.Reported"/> marked as last reported
+/// while it is not live.</item>
 /// </list>
 /// </summary>
 public enum InstrumentChannel

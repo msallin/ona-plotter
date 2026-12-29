@@ -340,6 +340,22 @@ public class CourseArrivalTests
     }
 
     [Test]
+    public async Task ADistanceWithdrawn_IsNeitherAnArrivalNorALeaving()
+    {
+        var nav = ArrivedAt(47.4);
+        var first = nav.LastArrival;
+        nav.Apply(Distance, 20);
+        nav.Apply(Distance, DeltaValue.Null);
+        ComeBack(nav);
+        await Assert.That(nav.LastArrival).IsSameReferenceAs(first);
+
+        nav.ApplyCourseNextPointPosition(47.5, 8.5);
+        nav.Apply(Distance, 500);
+        nav.Apply(Distance, DeltaValue.Null);
+        await Assert.That(nav.LastArrival).IsSameReferenceAs(first);
+    }
+
+    [Test]
     public async Task AnArrivalBeforeItsWaypoint_IsKeptUntilThatComes()
     {
         var nav = new NavigationData();

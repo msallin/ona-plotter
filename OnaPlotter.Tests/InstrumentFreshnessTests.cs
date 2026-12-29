@@ -127,6 +127,16 @@ public class InstrumentFreshnessTests
     }
 
     [Test]
+    [Arguments(InstrumentChannel.Position)]
+    [Arguments(InstrumentChannel.AutopilotState)]
+    public async Task ANumber_OnAPathThatCarriesNone_IsRefused(InstrumentChannel channel)
+    {
+        var nav = new NavigationData(TestClock.New());
+        await Assert.That(nav.Apply(PathOf(channel), 1.5)).IsFalse();
+        await Assert.That(nav.HasReading(channel)).IsFalse();
+    }
+
+    [Test]
     [Arguments(InstrumentChannel.Position, 15)]
     [Arguments(InstrumentChannel.SpeedOverGround, 15)]
     [Arguments(InstrumentChannel.CourseOverGroundTrue, 15)]
@@ -505,6 +515,79 @@ public class InstrumentFreshnessTests
         await Assert.That(nav.HeadingTrue).IsEqualTo(1.0);
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.2, t + 3 * TimeSpan.TicksPerSecond, "compass");
         await Assert.That(nav.HeadingTrue).IsEqualTo(1.2);
+    }
+
+    [Test]
+    [Arguments(-60, 4.0)]
+    [Arguments(0, 4.0)]
+    [Arguments(1, 9.0)]
+    public async Task Reconnect_ACachedDepthOfAnotherSounder_CountsOnlyWhenNewer(int secondsNewer, double expected)
+    {
+        // Two sounders on one path. SHALLOW rides on the last depth of the
+        // working one while the link is away; what the server kept of the
+        // other, dead for a minute, must not take its place.
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        long t = TestClock.FixedUtcNow.Ticks;
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 4.0, t, "sounder.fore");
+        clock.Advance(TimeSpan.FromSeconds(20));
+        nav.RefreshFreshness();
+        nav.BeginSubscription();
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 9.0, t + secondsNewer * TimeSpan.TicksPerSecond, "sounder.aft");
+        await Assert.That(nav.FreshGroundingDepth).IsEqualTo(expected);
+
+        // Its next reading shows that it lives.
+        nav.Apply(SkPaths.Environment.Depth.BelowKeel, 8.0, t + 21 * TimeSpan.TicksPerSecond, "sounder.aft");
+        await Assert.That(nav.DepthBelowKeel).IsEqualTo(8.0);
+    }
+
+    [Test]
+    [Arguments(-60, 54.1)]
+    [Arguments(0, 54.1)]
+    [Arguments(1, 60.0)]
+    public async Task Reconnect_ACachedFixOfAnotherGps_CountsOnlyWhenNewer(int secondsNewer, double expected)
+    {
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        long t = TestClock.FixedUtcNow.Ticks;
+        nav.ApplyPosition(54.1, 11.2, t, "gps.main");
+        clock.Advance(TimeSpan.FromSeconds(20));
+        nav.RefreshFreshness();
+        nav.BeginSubscription();
+        nav.ApplyPosition(60.0, 5.0, t + secondsNewer * TimeSpan.TicksPerSecond, "gps.backup");
+        await Assert.That(nav.Latitude).IsEqualTo(expected);
+
+        nav.ApplyPosition(60.1, 5.0, t + 21 * TimeSpan.TicksPerSecond, "gps.backup");
+        await Assert.That(nav.Latitude).IsEqualTo(60.1);
+        await Assert.That(nav.IsPositionStale).IsFalse();
+    }
+
+    [Test]
+    public async Task ACachedFixOfAnotherVessel_CountsAlsoWhenOlder()
+    {
+        // Its GPS is off: the chart shows where that boat was last, not where
+        // the boat of the last server is.
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.1, 11.2, 200, "gps.main");
+        clock.Advance(TimeSpan.FromSeconds(20));
+        nav.RefreshFreshness();
+        nav.EndConnection();
+        nav.ForgetVessel();
+        nav.BeginSubscription();
+        nav.ApplyPosition(60.0, 5.0, 100, "gps.backup");
+        await Assert.That(nav.Latitude).IsEqualTo(60.0);
+        await Assert.That(nav.IsPositionStale).IsTrue();
+    }
+
+    [Test]
+    public async Task ColdStart_OfTwoCachedFixes_TheNewerIsShown()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.BeginSubscription();
+        nav.ApplyPosition(54.1, 11.2, 200, "gps.main");
+        nav.ApplyPosition(60.0, 5.0, 100, "gps.backup");
+        await Assert.That(nav.Latitude).IsEqualTo(54.1);
     }
 
     // --- resume from sleep --------------------------------------------------

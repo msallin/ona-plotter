@@ -174,6 +174,19 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task NullTimeToGo_TakesTheOldOneAway_AndFires()
+    {
+        // Tacking upwind the course provider has no time to go: the last one
+        // must not stay on screen.
+        var r = NewRig();
+        r.Self("navigation.course.calcValues.timeToGo", "1200");
+        r.Self("navigation.course.calcValues.timeToGo", "null");
+
+        await Assert.That(r.Data.CourseNextPointTimeToGo).IsNull();
+        await Assert.That(r.DataChanged).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task NullPosition_AfterAFix_MarksItStale_KeepingTheLastFix()
     {
         var r = NewRig();

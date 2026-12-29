@@ -9,10 +9,11 @@ namespace OnaPlotter.Services.Alarms;
 /// <see cref="ICollisionAlertSource.CoversTarget"/>, never by this.</summary>
 public enum CollisionAlertsPresence
 {
-    /// <summary>Nothing from the plugin has ever been seen.</summary>
+    /// <summary>Nothing from the plugin was seen on this connection, or there
+    /// is none.</summary>
     Absent,
     /// <summary>The plugin is installed but reported nothing recently: no
-    /// traffic in range, stopped, or the connection is down.</summary>
+    /// traffic in range, or stopped.</summary>
     Stale,
     /// <summary>The plugin is reporting targets (or its status heartbeat
     /// is fresh).</summary>

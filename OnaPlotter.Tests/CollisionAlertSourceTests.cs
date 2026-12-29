@@ -415,6 +415,17 @@ public class CollisionAlertSourceTests
     }
 
     [Test]
+    public async Task Presence_OnTheNextServer_StartsAtAbsent()
+    {
+        // The last server's plugin was paused; this one may have none.
+        var r = new Rig();
+        r.Data.Apply("navigation.collisionAlerts.paused", 1.0);
+        await Assert.That(r.Source.Presence).IsEqualTo(CollisionAlertsPresence.Quiet);
+        r.Data.EndConnection();
+        await Assert.That(r.Source.Presence).IsEqualTo(CollisionAlertsPresence.Absent);
+    }
+
+    [Test]
     public async Task Presence_PausedFlagZeroOnly_Stale()
     {
         var r = new Rig();

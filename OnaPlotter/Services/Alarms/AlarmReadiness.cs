@@ -108,16 +108,16 @@ public static class AlarmReadiness
         var missing = new List<string>(3);
         if (!HasTide(data, nowUtc)) missing.Add("no tide data");
         // Depth below the keel is enough by itself; a sensor depth also
-        // needs the draft.
-        if (data.DepthBelowKeel is null)
+        // needs the draft. The rule rides through a sounder's short gap.
+        if (data.DepthBelowKeelLastKnown is null)
         {
-            if (data.Depth is null) missing.Add("no depth");
+            if (data.DepthLastKnown is null) missing.Add("no depth");
             else if (data.DraftFromSignalK is null) missing.Add("no boat draft");
         }
         if (missing.Count > 0) return Blocked($"Not working: {string.Join(", ", missing)}.");
         // The rule takes a draft of 0 at its word and overstates the water
         // under the keel by the real one.
-        if (data.DepthBelowKeel is null && data.DraftFromSignalK <= 0)
+        if (data.DepthBelowKeelLastKnown is null && data.DraftFromSignalK <= 0)
             return Blocked("May not warn: the boat's draft is 0 on the server.");
         return TidePrediction.LowWatersAhead(data.TideHeightLow, data.TideTimeLow, data.TideForecast,
                 nowUtc, settings.AnchorTideHorizonHours).Count == 0

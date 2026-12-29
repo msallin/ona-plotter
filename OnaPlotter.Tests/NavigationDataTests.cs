@@ -252,6 +252,53 @@ public class NavigationDataTests
     }
 
     [Test]
+    public async Task ACalculatedCourseValue_GoesWithTheProvidersNull()
+    {
+        (string Path, Func<NavigationData, double?> Property)[] rows =
+        [
+            ("navigation.course.calcValues.distance", n => n.CourseNextPointDistance),
+            ("navigation.course.calcValues.bearingTrue", n => n.CourseNextPointBearing),
+            ("navigation.course.calcValues.timeToGo", n => n.CourseNextPointTimeToGo),
+            ("navigation.course.calcValues.velocityMadeGood", n => n.CourseNextPointVmg),
+            ("navigation.course.calcValues.crossTrackError", n => n.CrossTrackError),
+            ("navigation.course.calcValues.route.distance", n => n.ActiveRouteDistanceRemaining),
+            ("navigation.course.calcValues.route.timeToGo", n => n.ActiveRouteTimeToGo),
+        ];
+        var nav = new NavigationData();
+        foreach (var (path, _) in rows) nav.Apply(path, 100.0);
+        using var all = Assert.Multiple();
+        foreach (var (path, property) in rows)
+        {
+            // Still there after the nulls of the others.
+            await Assert.That(property(nav)).IsEqualTo(100.0).Because(path);
+            await Assert.That(nav.Apply(path, DeltaValue.Null)).IsTrue().Because(path);
+            await Assert.That(property(nav)).IsNull().Because(path);
+            await Assert.That(nav.Apply(path, DeltaValue.Null)).IsFalse().Because(path);
+        }
+    }
+
+    [Test]
+    [Arguments(0.0, true)]
+    [Arguments(365 * 86_400.0, true)]
+    [Arguments(365 * 86_400.0 + 1, false)]
+    [Arguments(3e11, false)] // no date can be that far away
+    [Arguments(double.NaN, false)]
+    [Arguments(-1.0, false)]
+    public async Task ATimeToGo_IsKeptOnlyWhileItMeansSomething(double seconds, bool kept)
+    {
+        var nav = new NavigationData();
+        double? expected = kept ? seconds : null;
+
+        nav.Apply("navigation.course.calcValues.timeToGo", 600.0);
+        await Assert.That(nav.Apply("navigation.course.calcValues.timeToGo", seconds)).IsTrue();
+        await Assert.That(nav.CourseNextPointTimeToGo).IsEqualTo(expected);
+
+        nav.Apply("navigation.course.calcValues.route.timeToGo", 7200.0);
+        await Assert.That(nav.Apply("navigation.course.calcValues.route.timeToGo", seconds)).IsTrue();
+        await Assert.That(nav.ActiveRouteTimeToGo).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task Apply_NullValue_ReturnsFalse()
     {
         var nav = new NavigationData();
@@ -643,15 +690,11 @@ public class NavigationDataTests
     // --- ApplyBool: arrival circle / perpendicular passed flags ---
 
     [Test]
-    // The course provider publishes them under a different path from version
-    // to version, and the auto-advance needs both.
     [Arguments("notifications.navigation.course.perpendicularPassed", true)]
-    [Arguments("navigation.course.perpendicularPassed", true)]
     [Arguments("navigation.course.calcValues.perpendicularPassed", true)]
     [Arguments("notifications.navigation.course.arrivalCircleEntered", false)]
-    [Arguments("navigation.course.arrivalCircleEntered", false)]
     [Arguments("navigation.course.calcValues.arrivalCircleEntered", false)]
-    public async Task ApplyBool_CourseFlags_AcceptAllThreePaths(string path, bool perpendicular)
+    public async Task ApplyBool_CourseFlags_ComeAsNotificationAndAsValue(string path, bool perpendicular)
     {
         var nav = new NavigationData();
         await Assert.That(nav.ApplyBool(path, true)).IsTrue();

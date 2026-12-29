@@ -77,6 +77,10 @@ public sealed class CollisionAlertsPauseService
     /// try again, and a pause that ran out is not renewed.</summary>
     private bool _harborPauseTried;
     private int? _lastPaused;
+
+    /// <summary>The last flag any connection told: the plugin's pause may run
+    /// out while the link is away.</summary>
+    private int? _lastKnownPaused;
     private CollisionAlertsQuiet _lastShownQuiet;
     private bool _lastShownQuietStale;
 
@@ -95,7 +99,7 @@ public sealed class CollisionAlertsPauseService
         _settings = settings;
         _toasts = toasts;
         _log = log;
-        _lastPaused = client.Data.CollisionAlertsPaused;
+        _lastPaused = _lastKnownPaused = client.Data.CollisionAlertsPaused;
         _lastShownQuiet = ShownQuiet;
         _lastShownQuietStale = ShownQuietIsStale;
         // Singleton for the app's lifetime, like the client: no unsubscribe.
@@ -283,8 +287,9 @@ public sealed class CollisionAlertsPauseService
         bool stale = ShownQuietIsStale;
         if (paused == _lastPaused && shown == _lastShownQuiet && stale == _lastShownQuietStale) return;
 
-        bool resumed = _lastPaused == 1 && paused == 0;
+        bool resumed = _lastKnownPaused == 1 && paused == 0;
         _lastPaused = paused;
+        _lastKnownPaused = paused ?? _lastKnownPaused;
         _lastShownQuiet = shown;
         _lastShownQuietStale = stale;
         if (resumed)

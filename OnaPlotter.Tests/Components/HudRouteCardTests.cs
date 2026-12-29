@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Hud;
+using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -242,6 +243,22 @@ public class HudRouteCardTests
         await Assert.That(big.Find(".route-wx-row").TextContent).IsEqualTo("Next WP 14:20 \u00b7 14 kn 230° g20 \u00b7 1.2 m");
         await Assert.That(small.FindAll(".route-wx-row").Count).IsEqualTo(0);
         await Assert.That(none.FindAll(".route-wx-row").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ABoatHardlyMoving_HasNoArrivalTime()
+    {
+        // The course provider divides by a speed near zero.
+        var data = new NavigationData();
+        data.Apply("navigation.course.calcValues.timeToGo", 3e11);
+        data.Apply("navigation.course.calcValues.route.timeToGo", 3e11);
+        using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        var cut = ctx.Render<HudRouteCard>(p => p
+            .Add(x => x.Snapshot, Snap(ttg: data.CourseNextPointTimeToGo, routeDist: 9000, routeTtg: data.ActiveRouteTimeToGo)));
+
+        await Assert.That(cut.Markup).Contains("Route total");
+        await Assert.That(cut.Markup).DoesNotContain("ETA");
     }
 
     [Test]

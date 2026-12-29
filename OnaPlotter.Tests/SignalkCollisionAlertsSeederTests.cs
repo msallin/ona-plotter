@@ -106,6 +106,23 @@ public class SignalkCollisionAlertsSeederTests
     }
 
     [Test]
+    public async Task AnAnswerOfTheLastConnection_IsDropped()
+    {
+        var data = new NavigationData();
+        var http = ApiTestHelpers.MockClient(_ =>
+        {
+            data.EndConnection();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"paused":1}""") };
+        });
+        var seeder = new SignalkCollisionAlertsSeeder(http, ApiTestHelpers.FixedBaseUrl(), data,
+            NullLogger<SignalkCollisionAlertsSeeder>.Instance, () => { });
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(data.CollisionAlertsPaused).IsNull();
+    }
+
+    [Test]
     [Arguments(HttpStatusCode.NotFound, "{}")]
     [Arguments(HttpStatusCode.OK, "{}")]
     [Arguments(HttpStatusCode.OK, """{"paused":{"value":"yes"}}""")]
