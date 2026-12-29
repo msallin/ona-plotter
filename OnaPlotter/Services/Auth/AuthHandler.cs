@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Services.Auth;
 
@@ -11,7 +12,7 @@ namespace OnaPlotter.Services.Auth;
 /// platform handler so all *Api clients (RouteApi, NotificationsApi,
 /// ChartApi, ...) inherit the auth attachment for free.
 ///
-/// <para>Skips attachment in four cases:</para>
+/// <para>Skips attachment in five cases:</para>
 /// <list type="bullet">
 ///   <item>The request goes to another origin than
 ///   <see cref="ISignalKBaseUrl.BaseUrl"/> (place search, marine services):
@@ -21,20 +22,16 @@ namespace OnaPlotter.Services.Auth;
 ///   <item>Token expired (the cached value would just 401; let the
 ///   request go anonymous so the helm sees the right "not signed in"
 ///   response).</item>
-///   <item>Caller already attached an Authorization header (the auth
-///   login request itself, where the body carries the credentials).</item>
+///   <item>The login request: its body carries the credentials, and its
+///   answer says nothing about the login held.</item>
+///   <item>Caller already attached an Authorization header.</item>
 /// </list>
 ///
-/// <para>On a 401 response from the SignalK server, clears the token,
-/// unless a valid one the request did not carry is held: a login that landed while the request
-/// was out is not refused by its answer. The next render of the
-/// not-signed-in chip + auto-login attempt picks up from the cleared
-/// state. We deliberately do NOT silently re-login from inside the
-/// handler: a 401 mid-action means the helm's saved session expired,
-/// and replaying the original request behind their back risks a
-/// duplicate write (e.g. the route POST going through twice). Surfacing
-/// the 401 to the API client lets the caller decide whether to retry
-/// after a re-auth.</para>
+/// <para>signalk-server answers 401 for a token it refuses and for a user
+/// who lacks the right, so a 401 alone ends no login: the handler asks the
+/// server whether it still knows the token, and clears it only when not. It
+/// never signs in again itself: replaying the refused request could write
+/// twice, so the caller gets the 401.</para>
 /// </summary>
 public sealed class AuthHandler : DelegatingHandler
 {
@@ -50,7 +47,8 @@ public sealed class AuthHandler : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (!IsToServer(request.RequestUri)) return await base.SendAsync(request, cancellationToken);
+        if (!IsToServer(request.RequestUri) || request.RequestUri!.AbsolutePath == SignalKUrls.LoginPath)
+            return await base.SendAsync(request, cancellationToken);
 
         if (request.Headers.Authorization is null && _tokens.IsValid)
         {
@@ -62,12 +60,11 @@ public sealed class AuthHandler : DelegatingHandler
         }
 
         var response = await base.SendAsync(request, cancellationToken);
-
-        bool holdsNewerLogin = _tokens.IsValid
-            && _tokens.Token != request.Headers.Authorization?.Parameter;
-        if (response.StatusCode == HttpStatusCode.Unauthorized && _tokens.Token is not null && !holdsNewerLogin)
+        if (response.StatusCode == HttpStatusCode.Unauthorized && _tokens.Token is { } held
+            && await IsRefusedAsync(held, request, response, cancellationToken)
+            // A login that landed while the server was asked stays.
+            && _tokens.Token == held)
         {
-            // Saved session expired or was invalidated server-side.
             // ClearAsync's persistence wipe is best-effort; even if it
             // fails the in-memory copy is gone, so the next request
             // goes anonymous and the not-signed-in chip flips. The
@@ -77,6 +74,36 @@ public sealed class AuthHandler : DelegatingHandler
         }
 
         return response;
+    }
+
+    /// <summary>Whether <paramref name="held"/> is of no more use after the 401
+    /// to <paramref name="request"/>.</summary>
+    private async Task<bool> IsRefusedAsync(string held, HttpRequestMessage request, HttpResponseMessage response,
+        CancellationToken ct)
+    {
+        // Sent without it: it had expired, or came only after the request left.
+        if (request.Headers.Authorization?.Parameter != held) return !_tokens.IsValid;
+
+        try
+        {
+            // Read first, so that the caller gets it even when its time runs
+            // out over the question.
+            await response.Content.LoadIntoBufferAsync(ct);
+            using var question = AuthApi.LoginStatusRequest(new Uri(request.RequestUri!, SignalKUrls.LoginStatusPath));
+            question.Headers.Authorization = request.Headers.Authorization;
+            using var answer = await base.SendAsync(question, ct);
+            // A server without the question: the 401 is all there is.
+            if (answer.StatusCode == HttpStatusCode.NotFound) return true;
+            if (!answer.IsSuccessStatusCode) return false;
+            var status = await answer.Content.ReadFromJsonAsync(OnaJsonContext.Default.LoginStatus, ct);
+            return string.Equals(status?.Status, "notLoggedIn", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            // No answer, or none that can be read: the login stays, and the
+            // caller gets the 401 whatever went wrong here.
+            return false;
+        }
     }
 
     // Same scheme, host and port. Asked per request: the server can change in

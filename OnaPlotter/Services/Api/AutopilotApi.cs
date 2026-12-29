@@ -1,13 +1,12 @@
 using System.Text.Json.Nodes;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
-/// <summary>Thin HTTP client for the SignalK v2 autopilot API
-/// (<c>/signalk/v2/api/vessels/self/steering/autopilot/...</c>). Maps
-/// helm autopilot intents (engage, change target heading, dodge
-/// nudge) to PUT / POST requests against the SK autopilot router;
-/// returns null / ApiResult.Fail on transport failure so the helm UI
-/// degrades to a toast instead of crashing.</summary>
+/// <summary>Commands to the pilot over the server's v2 Autopilot API
+/// (<c>/signalk/v2/api/vessels/self/autopilots/...</c>). A command that did not
+/// get through, or found no pilot, is a failed <see cref="ApiResult"/> for the
+/// helm to be told of.</summary>
 public sealed class AutopilotApi : IAutopilotApi
 {
     private readonly HttpClient _http;
@@ -25,7 +24,7 @@ public sealed class AutopilotApi : IAutopilotApi
 
     public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default)
     {
-        var body = new JsonObject { ["value"] = deltaDeg * Math.PI / 180.0 };
+        var body = new JsonObject { ["value"] = deltaDeg * GeoMath.DegToRad, ["units"] = "rad" };
         return ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.AutopilotAdjustHeadingPath), body, ct);
     }
 }

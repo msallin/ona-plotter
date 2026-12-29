@@ -20,7 +20,8 @@ public sealed class LoginResult
     [JsonPropertyName("token")]
     public string? Token { get; set; }
 
-    /// <summary>Lifetime of <see cref="Token"/> in seconds. The server
+    /// <summary>Lifetime of <see cref="Token"/> in seconds, null for one that
+    /// never expires, which is signalk-server's default. The server
     /// also encodes this in the JWT's <c>exp</c> claim, but we honour
     /// the field-level value here so we don't have to base64-decode the
     /// JWT just to read its expiry.</summary>

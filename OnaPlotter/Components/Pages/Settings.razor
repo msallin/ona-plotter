@@ -1837,6 +1837,7 @@
     /// ("in 47 min"), else the UTC date and time.</summary>
     private string ExpiryText(DateTime expiresAt)
     {
+        if (expiresAt == DateTime.MaxValue) return "never";
         var remaining = expiresAt - Time.GetUtcNow().UtcDateTime;
         return remaining < TimeSpan.FromHours(1)
             ? $"in {Math.Max(1, (int)remaining.TotalMinutes)} min"

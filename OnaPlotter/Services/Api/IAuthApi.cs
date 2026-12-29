@@ -31,8 +31,8 @@ public interface IAuthApi
     Task<LoginResult?> LoginAsync(string server, string username, string password,
         CancellationToken ct = default);
 
-    /// <summary>POST to <c>/signalk/v1/auth/logout</c>. Server
-    /// invalidates the session token. Best-effort: failures
+    /// <summary>PUT to <c>/signalk/v1/auth/logout</c>. The server takes back
+    /// the session cookie of its login. Best-effort: failures
     /// (network, 401-when-already-out) don't bubble - the caller
     /// has already cleared the local token store on the way in.</summary>
     Task LogoutAsync(CancellationToken ct = default);

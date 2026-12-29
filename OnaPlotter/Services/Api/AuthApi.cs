@@ -43,28 +43,25 @@ public sealed class AuthApi : IAuthApi
 
     public async Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default)
     {
-        // Path is /skServer/loginStatus - NOT under /signalk/. The
-        // SK spec doesn't define an auth-status surface; signalk-
-        // server's internal admin endpoint is the de-facto source.
-        // BaseUrl strips the plugin mount (origin only), so this
-        // hits the SK server even when OnaPlotter runs under a
-        // /signalk-onaplotter/ webapp mount.
-        var url = _baseUrl.Combine("/skServer/loginStatus");
-
-        // Live server state: never answered from the browser's HTTP cache
-        // (the service worker passes /skServer/ through as well), so an
-        // offline probe fails and yields "unknown" instead of the last
-        // login the browser saw.
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.SetBrowserRequestCache(BrowserRequestCache.NoStore);
-
+        using var request = LoginStatusRequest(new Uri(_baseUrl.Combine(SignalKUrls.LoginStatusPath)));
         return await SendAsync("probe", token => _http.SendAsync(request, token), OnaJsonContext.Default.LoginStatus, ct);
+    }
+
+    /// <summary>Asks for the live state: never answered from the browser's HTTP
+    /// cache (the service worker passes /skServer/ through as well), so an
+    /// offline probe fails and yields "unknown" instead of the last login the
+    /// browser saw.</summary>
+    internal static HttpRequestMessage LoginStatusRequest(Uri url)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.SetBrowserRequestCache(BrowserRequestCache.NoStore);
+        return request;
     }
 
     public async Task<LoginResult?> LoginAsync(string server, string username, string password,
         CancellationToken ct = default)
     {
-        var url = server + "/signalk/v1/auth/login";
+        var url = server + SignalKUrls.LoginPath;
         var bodyJson = new JsonObject { ["username"] = username, ["password"] = password }.ToJsonString();
         // Content-Type MUST be exactly "application/json" - no charset.
         // signalk-server's /signalk/v1/auth/login does a strict equality
@@ -82,25 +79,43 @@ public sealed class AuthApi : IAuthApi
         return await SendAsync("login", token => _http.PostAsync(url, content, token), OnaJsonContext.Default.LoginResult, ct);
     }
 
-    /// <summary>Sends one request, which gets <see cref="ProbeTimeout"/>, and
-    /// reads the answer. Null when there is none to be had, a cancel by the
-    /// caller included: the reason goes to the log, not above Warning, as
-    /// the helm or the next poll tries again.</summary>
+    // PUT: the server knows no POST here. It takes back the session cookie; the
+    // token itself lives on until it expires, wherever a copy is.
+    public Task LogoutAsync(CancellationToken ct = default) =>
+        SendAsync("logout", token => _http.PutAsync(_baseUrl.Combine(SignalKUrls.LogoutPath), content: null, token), ct);
+
+    /// <summary><see cref="SendAsync(string, Func{CancellationToken, Task{HttpResponseMessage}}, CancellationToken)"/>
+    /// for an answer in JSON. Null also when it cannot be read.</summary>
     private async Task<T?> SendAsync<T>(string what, Func<CancellationToken, Task<HttpResponseMessage>> send,
         JsonTypeInfo<T> type, CancellationToken ct) where T : class
+    {
+        var json = await SendAsync(what, send, ct);
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize(json, type);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning("[auth] {What} parse failed: {Message}", what, ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Sends one request, which gets <see cref="ProbeTimeout"/>, and
+    /// returns the body of the answer. Null when there is none to be had, a
+    /// cancel by the caller included: the reason goes to the log, not above
+    /// Warning, as the helm or the next poll tries again.</summary>
+    private async Task<string?> SendAsync(string what, Func<CancellationToken, Task<HttpResponseMessage>> send,
+        CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(ProbeTimeout);
         try
         {
             using var response = await send(cts.Token);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("[auth] {What} HTTP {StatusCode}", what, (int)response.StatusCode);
-                return null;
-            }
-            var json = await response.Content.ReadAsStringAsync(cts.Token);
-            return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize(json, type);
+            if (response.IsSuccessStatusCode) return await response.Content.ReadAsStringAsync(cts.Token);
+            _logger.LogWarning("[auth] {What} HTTP {StatusCode}", what, (int)response.StatusCode);
         }
         catch (HttpRequestException ex)
         {
@@ -113,36 +128,6 @@ public sealed class AuthApi : IAuthApi
             // Routine on flaky LTE.
             _logger.LogInformation("[auth] {What} timed out", what);
         }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning("[auth] {What} parse failed: {Message}", what, ex.Message);
-        }
         return null;
-    }
-
-    public async Task LogoutAsync(CancellationToken ct = default)
-    {
-        var url = _baseUrl.Combine("/signalk/v1/auth/logout");
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(ProbeTimeout);
-        try
-        {
-            using var response = await _http.PostAsync(url, content: null, cts.Token);
-            // Don't surface non-success - the caller has already cleared
-            // the local token; the server-side invalidation is best-
-            // effort, the JWT will time out within timeToLive anyway.
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogInformation("[auth] logout HTTP {StatusCode}", (int)response.StatusCode);
-            }
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogInformation("[auth] logout transport failed: {Message}", ex.Message);
-        }
-        catch (TaskCanceledException)
-        {
-            _logger.LogInformation("[auth] logout timed out");
-        }
     }
 }

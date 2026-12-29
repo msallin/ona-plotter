@@ -370,6 +370,9 @@ the back/forward cache may find its build's cache gone.
 another server, so `ITokenStore` and `StoredPasswordFor` keep each credential with
 the base URL it came from and hand it out for that address only. Never store one
 without its server. `AuthHandler` sends the token to the server's own origin only.
+The server answers 401 also for a missing permission, so only its login status
+ends a login. `AuthSession` renews one that has an expiry, with the password the
+helm let it keep.
 
 **Resource payload shape.**
 `{ name, feature: { type, geometry, properties: {...} } }`. `properties` is

@@ -215,7 +215,8 @@ public sealed class SettingsPageTests
     [Arguments(45, "in 1 min")]
     [Arguments(3 * 24 * 3600, "2025-01-04 12:00 UTC")]
     [Arguments(-1, null)]
-    public async Task TheSignIn_TellsWhenTheTokenExpires(int secondsLeft, string? text)
+    [Arguments(null, "never")]
+    public async Task TheSignIn_TellsWhenTheTokenExpires(int? secondsLeft, string? text)
     {
         await using var ctx = new BunitContext();
         AddServices(ctx);
@@ -223,7 +224,7 @@ public sealed class SettingsPageTests
         await ctx.Services.GetRequiredService<IAppSettings>().SetStandaloneModeAsync(true);
         await ctx.Services.GetRequiredService<ITokenStore>().SetAsync(
             ctx.Services.GetRequiredService<ISignalKBaseUrl>().BaseUrl, "jwt",
-            TestClock.FixedUtcNow.AddSeconds(secondsLeft), persist: false);
+            secondsLeft is { } left ? TestClock.FixedUtcNow.AddSeconds(left) : DateTime.MaxValue, persist: false);
         var page = ctx.Render<Settings>();
         await page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
 
