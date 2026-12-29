@@ -47,15 +47,13 @@ public class ServiceClockTests
     {
         var clock = TestClock.New();
         clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Test+02", TimeSpan.FromHours(2), "Test+02", "Test+02"));
-        var localNow = new DateTime(2025, 1, 1, 14, 0, 0, DateTimeKind.Local);
+        var localNow = new DateTime(2025, 1, 1, 14, 0, 0);
 
         var history = new HistoryPageState(clock);
         var stats = new StatsPageState(clock);
 
-        await Assert.That(history.CustomToLocal).IsEqualTo(localNow);
-        await Assert.That(history.CustomFromLocal).IsEqualTo(localNow.AddHours(-6));
-        await Assert.That(stats.CustomToLocal).IsEqualTo(localNow);
-        await Assert.That(stats.CustomFromLocal).IsEqualTo(localNow.Date.AddDays(-7));
+        await Assert.That((history.Window.FromLocal, history.Window.ToLocal)).IsEqualTo((localNow.AddHours(-6), localNow));
+        await Assert.That((stats.Window.FromLocal, stats.Window.ToLocal)).IsEqualTo((localNow.Date.AddDays(-7), localNow));
     }
 
     [Test]

@@ -8026,7 +8026,7 @@ button.hud-card-progress {
    Top toolbar (filters + view toggle) sits at the top so changing
    the time window applies to BOTH map and table views without the
    helm having to scroll past the playback strip. The middle body
-   hosts the map (or the table overlay, depending on viewMode), and
+   hosts the map (or the table overlay, depending on the view), and
    the bottom controls strip carries playback + locate-boat + the
    bbox-filtered chart picker - visible only in map view since
    none of those controls are useful while reading the table. */
@@ -8180,21 +8180,14 @@ button.hud-card-progress {
        sticky scroll doesn't bleed text under the header. */
 }
 
-/* Coarse-pointer (iPad / phone helm) tap-target lift. The default
-   .form-select-sm + .form-control-sm + .btn-sm shapes are 28-31 px
-   tall; the iPad HIG floor is 44 px and helm thumbs in a moving
-   cockpit can't reliably hit anything under that. The .map-btn class
-   (used elsewhere on the History page) already has the coarse-pointer
-   override; the inputs we recently added need the same treatment. */
+/* The small shapes of the form fields and buttons are 28 to 31 px tall, less
+   than a thumb needs in a moving cockpit. */
 @media (pointer: coarse) {
-    .history-controls .form-select,
-    .history-controls .form-control {
+    .history-filters .form-select,
+    .history-filters .form-control,
+    .history-filters .btn,
+    .history-controls .form-select {
         min-height: 44px;
-    }
-    .history-controls .btn-group-sm > .btn {
-        min-height: 44px;
-        padding-top: 0.4rem;
-        padding-bottom: 0.4rem;
     }
     .history-charts-panel input[type="checkbox"],
     .history-table-view input[type="checkbox"] {
@@ -8322,8 +8315,15 @@ button.hud-card-progress {
     background-color: #f4f4f4;
     color: #bbb;
 }
-[data-history-input] {
+/* A row of filters, on the History and the Stats page. */
+.history-filters .form-select,
+.history-filters .form-control,
+.history-controls .form-select {
     width: auto;
+}
+.history-window-problem {
+    font-size: 0.85rem;
+    color: var(--sev-warn);
 }
 .history-trips-title {
     font-size: 1.1rem;

@@ -468,4 +468,42 @@ public class HudRadarCardTests
         await Assert.That(cut.FindAll(".radar-status-chip").Count).IsEqualTo(1);
         await Assert.That(cut.Find(".radar-status-nohdg").GetAttribute("title")!).StartsWith("Status: standby.");
     }
+
+    // --- What makes the card draw again ---------------------------------
+
+    [Test]
+    public async Task Draws_Again_Only_With_News()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var units = ctx.ShowIn(OnaPlotter.Utilities.UnitSystem.NauticalMetric);
+        RadarInfo[] radars = [Radar("r1"), Radar("r2")];
+        var caps = new Dictionary<string, RadarCapabilities?>();
+        var streams = new Dictionary<string, RadarStreamState>();
+        var cut = Render(ctx, radars, caps, streamStates: streams);
+        int drawn = cut.RenderCount;
+        void Pass() => cut.Render(p => p.Add(x => x.Radars, radars).Add(x => x.Capabilities, caps).Add(x => x.StreamStates, streams));
+
+        Pass();
+        await Assert.That(cut.RenderCount).IsEqualTo(drawn).Because("nothing has changed");
+
+        // The manager replaces what changed.
+        radars = [Radar("r1", range: 926), Radar("r2")];
+        Pass();
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("other radars");
+
+        caps = [];
+        Pass();
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("other capabilities");
+
+        streams = new() { ["r1"] = RadarStreamState.NoHeading };
+        Pass();
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("other stream states");
+
+        units.Set(OnaPlotter.Utilities.UnitSystem.ImperialUs);
+        cut.WaitForState(() => cut.RenderCount > drawn);
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("other units");
+
+        cut.Find(".radar-hud-picker").Change("r2");
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("another radar chosen");
+    }
 }

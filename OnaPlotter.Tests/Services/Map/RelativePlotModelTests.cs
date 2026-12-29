@@ -41,7 +41,7 @@ public class RelativePlotModelTests
     /// <summary>The own ship as the page builds it: the store's fix and
     /// the chart frame's rotation (the real <see cref="MapFrameBuilder"/>).</summary>
     private static RelativePlotOwnShip? FromFrame(NavigationData d) =>
-        RelativePlotOwnShip.From(d, new MapFrameBuilder().Build(d).Rotation);
+        RelativePlotOwnShip.From(d, new MapFrameBuilder(TimeProvider.System).Build(d).Rotation);
 
     /// <summary>The position <paramref name="meters"/> from own boat on
     /// true bearing <paramref name="bearingDeg"/>.</summary>

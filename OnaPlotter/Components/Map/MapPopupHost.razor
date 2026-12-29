@@ -61,7 +61,7 @@
             @switch (tooltip.Content)
             {
                 case WaypointTooltip wp:
-                    <div class="wp-tooltip-name">@(string.IsNullOrEmpty(wp.Name) ? PopupText.Prefix(wp.Id, 8) : wp.Name)</div>
+                    <div class="wp-tooltip-name">@ShortId.NameOr(wp.Name, wp.Id)</div>
                     <div class="wp-tooltip-coords">@CoordinateText.Position(wp.Lat, wp.Lon, PositionFormat)</div>
                     break;
                 case RouteVertexTooltip vertex:
@@ -79,7 +79,7 @@
                     }
                     break;
                 case NoteTooltip note:
-                    @(string.IsNullOrEmpty(note.Title) ? "(untitled)" : note.Title)
+                    @PopupText.Title(note.Title)
                     break;
             }
         </div>

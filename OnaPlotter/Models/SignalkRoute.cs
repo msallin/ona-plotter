@@ -29,6 +29,13 @@ public sealed class SignalkRoute : IStoredResource
     [JsonPropertyName("feature")]
     public GeoJsonFeature? Feature { get; set; }
 
+    /// <summary>The description that counts: the route's own, else the one in
+    /// <see cref="GeoJsonFeature.Properties"/>, where some clients put it
+    /// alone. A blank one is none.</summary>
+    [JsonIgnore]
+    public string? EffectiveDescription =>
+        string.IsNullOrWhiteSpace(Description) ? Feature?.Properties?.Description : Description;
+
     /// <summary>A copy this app made, on this plotter or another, that nobody
     /// has changed since: the only routes it deletes by itself
     /// (<see cref="TemporaryRoute"/>). Worked out once; a changed route comes as

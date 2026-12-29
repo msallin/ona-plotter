@@ -8,11 +8,12 @@
    Why this lives next to History rather than inside it: the helm-
    facing question is different. History is "show me where I went";
    Stats is "give me the totals". Squeezing both into one page would
-   demand a viewMode flip with completely different chrome on each
+   demand a view switch with completely different chrome on each
    side. Two routes keeps each page's affordances tight and lets the
    sidebar surface the use-cases independently. *@
 
 @page "/stats"
+@using OnaPlotter.Components.History
 @using OnaPlotter.Services.Api
 @using OnaPlotter.Models
 @using System.Globalization
@@ -38,54 +39,11 @@
         </p>
     </header>
 
-    @* Range picker. Mirrors the History page's preset/custom split so
-       the helm's muscle memory carries: dropdown for "this week / today"
-       glances, datetime-local inputs for "show me April 2024". The
-       helm's tablet timezone drives the inputs; we convert to UTC at
-       fetch time. *@
     <div class="card mb-3">
         <div class="card-body">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <select class="form-select form-select-sm w-auto"
-                        title="Window mode"
-                        @onchange="OnModeChanged">
-                    <option value="preset" selected="@(rangeMode == "preset")">Preset</option>
-                    <option value="custom" selected="@(rangeMode == "custom")">Custom</option>
-                </select>
-                @if (rangeMode == "preset")
-                {
-                    @* 1h + 6h presets added so daysailers / racing
-                       crews can see "this afternoon" totals without
-                       a trip-of-zero on a 24-hour window full of
-                       slip time. Long-haul presets cap at 365d -
-                       beyond that the aggregator + History API
-                       round-trip costs add up faster than the
-                       data is interesting. *@
-                    <select class="form-select form-select-sm w-auto"
-                            @onchange="OnTimespanChanged">
-                        <option value="1h"   selected="@(selectedTimespan == "1h")">Last 1 hour</option>
-                        <option value="6h"   selected="@(selectedTimespan == "6h")">Last 6 hours</option>
-                        <option value="1d"   selected="@(selectedTimespan == "1d")">Today (24 h)</option>
-                        <option value="3d"   selected="@(selectedTimespan == "3d")">Last 3 days</option>
-                        <option value="7d"   selected="@(selectedTimespan == "7d")">Last 7 days</option>
-                        <option value="30d"  selected="@(selectedTimespan == "30d")">Last 30 days</option>
-                        <option value="90d"  selected="@(selectedTimespan == "90d")">Last 90 days</option>
-                        <option value="365d" selected="@(selectedTimespan == "365d")">Last year</option>
-                    </select>
-                }
-                else
-                {
-                    <input type="datetime-local" class="form-control form-control-sm w-auto"
-                           title="Start of window (local time)"
-                           value="@Format.DateTimeLocalInput(customFromLocal)"
-                           @onchange="OnCustomFromChanged" />
-                    <span style="font-size:0.85rem; color:var(--sk-text-muted);">to</span>
-                    <input type="datetime-local" class="form-control form-control-sm w-auto"
-                           title="End of window (local time)"
-                           value="@Format.DateTimeLocalInput(customToLocal)"
-                           @onchange="OnCustomToChanged" />
-                }
-                <button class="btn btn-primary btn-sm" @onclick="Compute" disabled="@loading">
+            <div class="d-flex align-items-center gap-2 flex-wrap history-filters">
+                <HistoryWindowPicker @bind-Window="State.Window" />
+                <button class="btn btn-primary btn-sm" @onclick="Compute" disabled="@(loading || State.Window.Problem is not null)">
                     @if (loading)
                     {
                         <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
@@ -106,14 +64,13 @@
        specific question (e.g. "what's my season nm?" → 5 m is fine;
        "what was today's actual time underway?" → 30 s). *@
     <div class="card mb-3">
-        <div class="card-body py-2">
-            <label class="form-label mb-1" style="font-size:0.85rem;">Sampling resolution</label>
-            <select class="form-select form-select-sm w-auto"
-                    @onchange="OnResolutionChanged">
-                <option value="30s" selected="@(resolution == "30s")">30 s (high detail)</option>
-                <option value="1m"  selected="@(resolution == "1m")">1 minute</option>
-                <option value="5m"  selected="@(resolution == "5m")">5 minutes (fast)</option>
-                <option value="15m" selected="@(resolution == "15m")">15 minutes (long windows)</option>
+        <div class="card-body py-2 history-filters">
+            <label class="form-label mb-1" style="font-size:0.85rem;" for="stats-resolution">Sampling resolution</label>
+            <select id="stats-resolution" class="form-select form-select-sm" @bind="State.Resolution">
+                @foreach (var (value, label) in TrackChoices.Resolutions)
+                {
+                    <option value="@value">@label</option>
+                }
             </select>
             <small class="d-block mt-1" style="color:var(--sk-text-muted); font-size:0.8rem;">
                 Coarser resolution = faster fetch + lighter on the server.
@@ -128,7 +85,7 @@
         <LoadingState Label="Computing totals..." />
     }
 
-    @if (totals is { } t)
+    @if (State.Totals is { } t)
     {
         @* Drill-down: take this window into History's table view.
            Hands the helm a list of the individual trips behind the
@@ -406,18 +363,18 @@
            rather than a link-style one so it reads as a real
            affordance and helms don't miss the daily view. Chevron + count + clear "Show daily / Hide
            daily" verb. *@
-        @if (daily.Count > 0)
+        @if (State.Daily.Count > 0)
         {
             <button type="button"
                     class="btn btn-outline-secondary w-100 mt-3 d-flex align-items-center justify-content-center gap-2"
                     style="font-weight:500;"
-                    @onclick="() => showDaily = !showDaily"
-                    aria-expanded="@(showDaily ? "true" : "false")">
-                <span style="font-size:1.1rem; line-height:1;">@(showDaily ? "▾" : "▸")</span>
-                <span>@(showDaily ? "Hide" : "Show") daily breakdown</span>
-                <span class="badge bg-secondary">@daily.Count day@(daily.Count == 1 ? "" : "s")</span>
+                    @onclick="() => State.ShowDaily = !State.ShowDaily"
+                    aria-expanded="@(State.ShowDaily ? "true" : "false")">
+                <span style="font-size:1.1rem; line-height:1;">@(State.ShowDaily ? "▾" : "▸")</span>
+                <span>@(State.ShowDaily ? "Hide" : "Show") daily breakdown</span>
+                <span class="badge bg-secondary">@State.Daily.Count day@(State.Daily.Count == 1 ? "" : "s")</span>
             </button>
-            @if (showDaily)
+            @if (State.ShowDaily)
             {
                 <div class="table-responsive mt-2">
                     <table class="table table-sm">
@@ -433,7 +390,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var d in daily)
+                            @foreach (var d in State.Daily)
                             {
                                 <tr>
                                     <td>@d.LocalDate.ToString("ddd yyyy-MM-dd", CultureInfo.CurrentCulture)</td>
@@ -451,9 +408,9 @@
             }
         }
     }
-    else if (!loading && (answered || failure is not null))
+    else if (!loading && (State.Answered || State.Failure is not null))
     {
-        <NoTrackData Failure="failure" />
+        <NoTrackData Failure="State.Failure" />
     }
     else if (!loading)
     {
@@ -466,91 +423,9 @@
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
-    // Window state. Mirrors History.razor's split: presets for the
-    // common glance ("this week", "this year") + custom for the
-    // deliberate analysis ("April only"). Defaults restored from
-    // the StatsPageState singleton on OnInitialized so a helm who
-    // navigates to /map and back finds the page exactly where they
-    // left it. Save back happens in
-    // Dispose.
-    private string rangeMode = "preset";
-    private string selectedTimespan = "7d";
-    private DateTime customFromLocal = DateTime.Now.Date.AddDays(-7);
-    private DateTime customToLocal = DateTime.Now;
-    private string resolution = "5m";
-
+    // The page is what its state holds: a visit elsewhere finds it again as it
+    // was left.
     private bool loading;
-    // The server has answered a compute: without totals, the window is empty.
-    private bool answered;
-    private ApiResult? failure;
-    private StatsTotals? totals;
-    // The resolution the totals were computed at.
-    private string totalsResolution = "";
-    private IReadOnlyList<DailyStats> daily = [];
-    private bool showDaily;
-
-    protected override void OnInitialized()
-    {
-        // Restore from cache. First page-load: cache holds the
-        // hard-coded defaults above (StatsPageState ctor matches);
-        // every subsequent visit gets the helm's last-tapped values.
-        rangeMode = State.RangeMode;
-        selectedTimespan = State.SelectedTimespan;
-        customFromLocal = State.CustomFromLocal;
-        customToLocal = State.CustomToLocal;
-        resolution = State.Resolution;
-        showDaily = State.ShowDaily;
-        answered = State.Answered;
-        failure = State.Failure;
-        totals = State.Totals;
-        totalsResolution = State.TotalsResolution;
-        daily = State.Daily;
-    }
-
-    /// <summary>Snapshot the current UI state into the singleton
-    /// cache so the next visit sees the same values.</summary>
-    private void SaveToState()
-    {
-        State.RangeMode = rangeMode;
-        State.SelectedTimespan = selectedTimespan;
-        State.CustomFromLocal = customFromLocal;
-        State.CustomToLocal = customToLocal;
-        State.Resolution = resolution;
-        State.ShowDaily = showDaily;
-        State.Answered = answered;
-        State.Failure = failure;
-        State.Totals = totals;
-        State.TotalsResolution = totalsResolution;
-        State.Daily = daily;
-    }
-
-    private void OnModeChanged(ChangeEventArgs e)
-        => rangeMode = e.Value?.ToString() == "custom" ? "custom" : "preset";
-
-    private void OnTimespanChanged(ChangeEventArgs e)
-    {
-        var v = e.Value?.ToString();
-        if (!string.IsNullOrEmpty(v)) selectedTimespan = v;
-    }
-
-    private void OnResolutionChanged(ChangeEventArgs e)
-    {
-        var v = e.Value?.ToString();
-        if (!string.IsNullOrEmpty(v)) resolution = v;
-    }
-
-    private void OnCustomFromChanged(ChangeEventArgs e)
-    {
-        if (DateTime.TryParse(e.Value?.ToString(), out var dt))
-            customFromLocal = DateTime.SpecifyKind(dt, DateTimeKind.Unspecified);
-    }
-
-    private void OnCustomToChanged(ChangeEventArgs e)
-    {
-        if (DateTime.TryParse(e.Value?.ToString(), out var dt))
-            customToLocal = DateTime.SpecifyKind(dt, DateTimeKind.Unspecified);
-    }
-
     /// <summary>Coverage = (moving + stationary) / total window. Pulled
     /// out of markup because Razor doesn't allow <c>@{ }</c> blocks
     /// inside an already-open code-then-markup region without going
@@ -578,7 +453,7 @@
     {
         string from = DateTime.SpecifyKind(t.From, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
         string to = DateTime.SpecifyKind(t.To, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
-        return $"history?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&resolution={totalsResolution}&view=table";
+        return $"history?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&resolution={State.TotalsResolution}&view=table";
     }
 
     /// <summary>Format seconds as "Nh" for the headline number. Helm
@@ -605,48 +480,18 @@
     {
         // The former totals stay until there are new ones.
         loading = true;
-        var asked = resolution;
-        // 30 s timeout backstops a wedged or under-provisioned history
-        // server. Aggregate computes can hit that cap on long
-        // (year-scale) windows at 30 s resolution; the helm is asked
-        // to dial the resolution coarser via the dropdown when this
-        // fires. Matches the History page's timeout for consistency.
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30), Time);
+        var asked = State.Resolution;
+        var window = State.Window;
+        var (from, to) = window.Resolve(Time.GetUtcNow(), Time.LocalTimeZone);
+        using var cts = new CancellationTokenSource(HistoryWindow.AnswerTimeout, Time);
         _computeCts = cts;
         try
         {
-            // Resolve window. Custom mode swaps inverted ranges
-            // silently - helms occasionally edit the inputs in
-            // the wrong order; a swap is friendlier than an error.
-            DateTimeOffset? fromUtc = null, toUtc = null;
-            TimeSpan? window = null;
-            DateTime windowFrom, windowTo;
-            if (rangeMode == "custom")
-            {
-                var (lo, hi) = customFromLocal <= customToLocal
-                    ? (customFromLocal, customToLocal)
-                    : (customToLocal, customFromLocal);
-                fromUtc = new DateTimeOffset(lo.ToUniversalTime(), TimeSpan.Zero);
-                toUtc = new DateTimeOffset(hi.ToUniversalTime(), TimeSpan.Zero);
-                windowFrom = lo.ToUniversalTime();
-                windowTo = hi.ToUniversalTime();
-            }
-            else
-            {
-                // Preset: derive the absolute window from "now" so
-                // the totals page can echo back a concrete from/to
-                // even though the API call names its length only.
-                var length = TrackChoices.SpanOf(selectedTimespan, fallback: TimeSpan.FromDays(7));
-                window = length;
-                windowTo = Time.GetUtcNow().UtcDateTime;
-                windowFrom = windowTo - length;
-            }
-
             // Every fix in the window, wherever it was sailed: a segment
             // left out would silently under-count the nautical miles.
             var samplingStep = TrackChoices.SpanOf(asked, fallback: TimeSpan.FromMinutes(5));
             var answer = await TrackApi.GetServerTrackPointsAsync(
-                from: fromUtc, to: toUtc, window: window,
+                from: window.IsCustom ? from : null, to: window.IsCustom ? to : null, window: window.Length,
                 resolution: samplingStep, pathSet: TrackFetchPathSet.Stats, ct: cts.Token);
 
             if (_disposed) return;
@@ -655,22 +500,23 @@
                 Failed(ApiResult.Fail(answer.Error, answer.StatusCode));
                 return;
             }
-            failure = null;
-            answered = true;
+            State.Failure = null;
+            State.Answered = true;
             if (answer.Value is not { Length: >= 2 } points)
             {
-                totals = null;
-                daily = [];
+                State.Totals = null;
+                State.Daily = [];
                 return;
             }
 
             var segments = TrackSegmenter.Segment(points, samplingStep);
-            (totals, daily) = StatsAggregator.Aggregate(windowFrom, windowTo, points, segments, Time.LocalTimeZone);
-            totalsResolution = asked;
+            (State.Totals, State.Daily) = StatsAggregator.Aggregate(from.UtcDateTime, to.UtcDateTime, points, segments, Time.LocalTimeZone);
+            State.TotalsResolution = asked;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            if (!_disposed) Failed(ApiResult.Fail("no answer within 30 s, try a coarser resolution or a shorter window"));
+            if (!_disposed) Failed(ApiResult.Fail(
+                $"no answer within {HistoryWindow.AnswerTimeout.TotalSeconds} s, try a coarser resolution or a shorter window"));
         }
         finally
         {
@@ -683,8 +529,8 @@
     // of the window asked for.
     private void Failed(ApiResult why)
     {
-        failure = why;
-        if (totals is not null)
+        State.Failure = why;
+        if (State.Totals is not null)
             Toasts.Error($"Couldn't compute the totals, the former ones stay: {why.Error ?? "no reason given"}");
     }
 
@@ -738,11 +584,5 @@
     {
         _disposed = true;
         _computeCts?.Cancel();
-
-        // Persist the helm's last-seen state so the next visit
-        // restores the same view. Catches the case where they
-        // navigated away without tapping Compute (eg. tweaked the
-        // range then jumped to /map) - the new range survives.
-        SaveToState();
     }
 }

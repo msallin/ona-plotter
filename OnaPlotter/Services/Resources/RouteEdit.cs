@@ -47,9 +47,7 @@ public sealed class RouteEdit
         _openedCoords = coords;
         _mustWriteCoords = leavesOut;
         SourceMeta = RoutePointMetaMerge.ForParsedRoute(route);
-        Description = string.IsNullOrWhiteSpace(route.Description)
-            ? route.Feature?.Properties?.Description
-            : route.Description;
+        Description = route.EffectiveDescription;
     }
 
     /// <summary>The edit that goes on from <paramref name="draft"/>.</summary>

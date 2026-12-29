@@ -6,7 +6,7 @@
    and the list of the points show it. *@
 
 <div class="route-popup-body">
-    <div class="route-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? "Route " + PopupText.Prefix(Popup.Id, 6) : Popup.Name)</div>
+    <div class="route-popup-title">@PopupText.RouteTitle(Popup)</div>
     <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @Units.Distance.Text(Popup.TotalMeters, 1) @Units.Distance.Symbol@(Popup.Active ? " · active" : "")@(_isTemporary ? " · temporary" : "")</div>
     <div class="route-popup-actions">
         @if (Popup.Active)

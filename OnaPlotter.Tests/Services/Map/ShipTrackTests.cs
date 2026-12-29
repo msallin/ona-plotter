@@ -57,7 +57,7 @@ public class ShipTrackTests
     private readonly ChartTrack _chart = new();
     private readonly HistoryApi _history = new();
     private readonly TrackBuffer _local = new(TimeProvider.System);
-    private readonly MapFrameBuilder _frames = new();
+    private readonly MapFrameBuilder _frames = new(TimeProvider.System);
 
     private FakeMapLayers Map => new(MapLayers.Silent with { Track = _chart });
 

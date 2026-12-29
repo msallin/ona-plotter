@@ -4,7 +4,7 @@
 @inject TimeProvider Time
 
 <div class="resource-popup-inner">
-    <div class="resource-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled)" : Popup.Title)</div>
+    <div class="resource-popup-title">@PopupText.Title(Popup.Title)</div>
     @if (!string.IsNullOrEmpty(Popup.Description))
     {
         <div class="resource-popup-body">@PopupLines.Render(Popup.Description)</div>

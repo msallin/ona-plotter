@@ -79,7 +79,7 @@ public class OwnShipLayerTests
     internal static FramePayload Frame(double lat = Lat, double lon = Lon, double? icon = 0.5, double? cog = 0.5, double? sog = 3,
         bool stale = false, FrameCourseLine? course = null, FrameCurrentArrow? current = null,
         FrameLaylines? laylines = null, FrameTrack? track = null, bool fix = true) =>
-        new(fix ? new FramePos(lat, lon, icon, cog, sog, icon, new FrameReadout("--°", "--°"), stale) : null, track, course,
+        new(fix ? new FramePos(lat, lon, icon, cog, sog, icon, default, stale) : null, track, course,
             current, laylines, default, new FrameRotation(icon, cog, SettledCourseRad: cog));
 
     // --- The boat ------------------------------------------------------------------------------
@@ -661,12 +661,12 @@ public class OwnShipLayerTests
         var boat = new FreshBoat();
         rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 2);
         // The trail as the page seeds it (frames add no segment here).
-        boat.Builder.SuppressLocalTrack = true;
+        boat.Sources = boat.Sources with { SuppressLocalTrack = true };
         TrackFix[] trail = [new(Lat - 0.002, Lon, 2), new(Lat - 0.001, Lon, 2), new(Lat, Lon, 2)];
         TrackFix[] server = [new(Lat - 0.01, Lon, 1), new(Lat - 0.005, Lon, 2), new(Lat, Lon, 3)];
         rig.Session.Layers.Track.SetColoredTrack(trail);
         rig.Session.Layers.Track.SetServerTrack(server, false);
-        rig.Apply(boat.Builder.Build(boat.Nav));
+        rig.Apply(boat.Build());
         rig.Run();
         var before = Snapshot(rig);
         await Assert.That(before.All(s => !s.EndsWith(':'))).IsTrue();
@@ -750,13 +750,13 @@ public class OwnShipLayerTests
     {
         var rig = new Rig();
         var boat = new FreshBoat();
-        rig.Apply(boat.Builder.Build(boat.Nav));
+        rig.Apply(boat.Build());
         rig.Run();
         foreach (var batch in new[] { rig.Layer.Lines.Vector, rig.Layer.Lines.Course, rig.Layer.Lines.Current, rig.Layer.Lines.Laylines })
             await Assert.That(rig.Has(batch)).IsTrue();
 
         boat.Age(InstrumentFreshness.PositionStaleAfter);
-        rig.Apply(boat.Builder.Build(boat.Nav));
+        rig.Apply(boat.Build());
         rig.Run();
 
         foreach (var batch in new[] { rig.Layer.Lines.Vector, rig.Layer.Lines.Course, rig.Layer.Lines.Current, rig.Layer.Lines.Laylines })
@@ -774,18 +774,18 @@ public class OwnShipLayerTests
     {
         var rig = new Rig();
         var boat = new FreshBoat();
-        rig.Apply(boat.Builder.Build(boat.Nav));
+        rig.Apply(boat.Build());
         rig.Run();
         await Assert.That(Drawn()).IsEquivalentTo(["vector", "course", "destination", "current", "laylines"]);
 
         if (cause == "course cleared") boat.Nav.ClearCourse();
-        if (cause == "laylines off") boat.Builder.LaylinesVisible = false;
+        if (cause == "laylines off") boat.Sources = boat.Sources with { LaylinesVisible = false };
         if (cause == "wind lost") boat.Age(InstrumentFreshness.WindStaleAfter);
         if (cause == "current lost") boat.Age(InstrumentFreshness.CurrentStaleAfter);
         boat.Fix();
         if (cause != "wind lost") boat.Wind();
         if (cause != "current lost") boat.Current();
-        rig.Apply(boat.Builder.Build(boat.Nav));
+        rig.Apply(boat.Build());
         rig.Run();
 
         string[] left = [.. new[] { "vector", "course", "destination", "current", "laylines" }
@@ -895,12 +895,18 @@ public class OwnShipLayerTests
     {
         public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(TestClock.FixedUtcNow));
         public NavigationData Nav { get; }
-        public MapFrameBuilder Builder { get; }
+        private readonly MapFrameBuilder _builder;
+
+        /// <summary>What the page says about a tick.</summary>
+        public FrameSources Sources { get; set; } =
+            default(FrameSources) with { LaylinesVisible = true, ArrivalRadiusMeters = 80 };
+
+        public FramePayload Build() => _builder.Build(Nav, Sources);
 
         public FreshBoat()
         {
             Nav = new NavigationData(Clock);
-            Builder = new MapFrameBuilder { LaylinesVisible = true, TimeProvider = Clock, ArrivalRadiusMeters = 80 };
+            _builder = new MapFrameBuilder(Clock);
             Fix();
             Wind();
             Current();

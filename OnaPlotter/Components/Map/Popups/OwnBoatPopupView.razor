@@ -1,5 +1,5 @@
-@* The own boat's popup, from the fix when it opened. COG and HDG are C#'s readout text in
-   the helm's reference (FrameReadout); the MMSI and callsign are what the
+@* The own boat's popup, from the fix when it opened. COG and HDG are in the
+   helm's reference (FrameReadout); the MMSI and callsign are what the
    helm reads onto the VHF mic. *@
 
 @{
@@ -15,8 +15,8 @@
                     @(" ")<span class="popup-stale">(last fix, not live)</span>
                 }</td></tr>
             <tr><td>SOG</td><td>@Units.Speed.Text(fix.SogMs) @Units.Speed.Symbol</td></tr>
-            <tr><td>COG</td><td>@(fix.Readout.Cog ?? "--°")</td></tr>
-            <tr><td>HDG</td><td>@(fix.Readout.Heading ?? "--°")</td></tr>
+            <tr><td>COG</td><td>@OnaPlotter.Utilities.Directions.Text(fix.Readout.Cog)</td></tr>
+            <tr><td>HDG</td><td>@OnaPlotter.Utilities.Directions.Text(fix.Readout.Heading)</td></tr>
             @if (!string.IsNullOrEmpty(mmsi))
             {
                 <tr><td>MMSI</td><td>@mmsi</td></tr>

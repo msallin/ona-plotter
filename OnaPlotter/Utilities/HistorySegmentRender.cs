@@ -3,6 +3,19 @@ using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
 
+/// <summary>How the History map draws a segment.</summary>
+public enum SegmentStyle
+{
+    /// <summary>Solid polyline for a moving trip.</summary>
+    Moving,
+    /// <summary>Dashed polyline for a stationary dwell, so the helm
+    /// can see where the boat swung at anchor.</summary>
+    StationaryLine,
+    /// <summary>Single dot at the dwell's middle fix; keeps the eye on
+    /// the passages instead of the dwell jitter.</summary>
+    StationaryDot,
+}
+
 /// <summary>
 /// Pure-function helpers used by the History page to turn
 /// <see cref="TrackPoint"/>+<see cref="TrackSegment"/> pairs into the
@@ -12,15 +25,6 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class HistorySegmentRender
 {
-    /// <summary>Solid polyline for a moving trip.</summary>
-    public const string StyleMoving = "moving";
-    /// <summary>Dashed polyline for a stationary dwell, so the helm
-    /// can see where the boat swung at anchor.</summary>
-    public const string StyleStationaryLine = "stationaryLine";
-    /// <summary>Single dot at the dwell's middle fix; keeps the eye on
-    /// the passages instead of the dwell jitter.</summary>
-    public const string StyleStationaryDot = "stationaryDot";
-
     // Colours are var(--token, fallback) theme references that the map
     // resolves in the chart's theme, and again when that changes.
 
@@ -55,7 +59,7 @@ public static class HistorySegmentRender
     public sealed record SegmentPayload(
         int Index,
         ReadOnlyMemory<TrackPoint> Points,
-        string Style,
+        SegmentStyle Style,
         string Color,
         string Tooltip,
         Unit DepthUnit);
@@ -80,10 +84,11 @@ public static class HistorySegmentRender
         {
             var s = segments[segIdx];
             ReadOnlyMemory<TrackPoint> drawn = s.PointsIn(points);
-            string style, color;
+            SegmentStyle style;
+            string color;
             if (s.IsStationary)
             {
-                style = stationaryAsDot ? StyleStationaryDot : StyleStationaryLine;
+                style = stationaryAsDot ? SegmentStyle.StationaryDot : SegmentStyle.StationaryLine;
                 if (stationaryAsDot) drawn = drawn.Slice(drawn.Length / 2, 1);
                 color = StationaryColor;
             }
@@ -91,7 +96,7 @@ public static class HistorySegmentRender
             {
                 // Count only moving segments so the first trip always gets
                 // the base colour however many dwells precede it.
-                style = StyleMoving;
+                style = SegmentStyle.Moving;
                 color = TripPalette[movingCount % TripPalette.Count];
                 movingCount++;
             }

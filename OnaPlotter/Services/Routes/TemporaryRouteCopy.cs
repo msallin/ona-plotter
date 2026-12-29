@@ -65,7 +65,7 @@ internal static class TemporaryRouteCopy
         string source = (route.IsTemporary ? TemporaryRoute.SourceNameOf(route) : null)
             ?? (string.IsNullOrWhiteSpace(route.Name) ? "Route" : route.Name);
         string name = $"{source} → {(RoutePointNames.IsGeneric(endName) ? $"WP {end + 1}" : endName)}";
-        string description = (string.IsNullOrWhiteSpace(route.Description) ? properties?.Description : route.Description) ?? "";
+        string description = route.EffectiveDescription ?? "";
         var copy = new JsonObject
         {
             ["name"] = name,

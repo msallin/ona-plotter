@@ -51,11 +51,11 @@ public class RoutesSectionTests
         var (ctx, _) = Context();
         using var _ctx = ctx;
         var cut = ctx.Render<RoutesSection>(p => p
-            .Add(x => x.Routes, new[] { Route("abcd1234-rest", "My Passage"), Route("aabbccdd-x") }));
+            .Add(x => x.Routes, new[] { Route("abcd1234-rest", "My Passage"), Route("aabbccdd-x"), Route("11223344-x", " ") }));
         cut.Find(".section-toggle").Click();
 
-        await Assert.That(cut.Markup).Contains("My Passage");
-        await Assert.That(cut.Markup).Contains("aabbccdd");
+        await Assert.That(string.Join(",", cut.FindAll(".chart-name").Select(n => n.TextContent)))
+            .IsEqualTo("My Passage,aabbccdd,11223344");
     }
 
     [Test]

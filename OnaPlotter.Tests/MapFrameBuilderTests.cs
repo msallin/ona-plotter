@@ -27,7 +27,7 @@ public class MapFrameBuilderTests
     [Test]
     public async Task NoPosition_Builds_EmptyFrame()
     {
-        var b = new MapFrameBuilder();
+        var b = new MapFrameBuilder(TimeProvider.System);
         var frame = b.Build(new NavigationData());
         await Assert.That(frame.Pos).IsNull();
         await Assert.That(frame.Track).IsNull();
@@ -38,8 +38,12 @@ public class MapFrameBuilderTests
 
     // - Own-boat angles: geometry true, readout in the helm's reference --
 
+    private static readonly FrameSources Laylines = default(FrameSources) with { LaylinesVisible = true };
+
     private static double Rad(double deg) => deg * Math.PI / 180.0;
     private static double Deg(double rad) => rad * 180.0 / Math.PI;
+    private static DirectionReading True(double deg) => new(Rad(deg), NorthReference.True);
+    private static DirectionReading Magnetic(double deg) => new(Rad(deg), NorthReference.Magnetic);
 
     /// <summary>A boat whose instruments publish magnetic only (fluxgate
     /// compass, magnetic COG) plus the variation, with the helm reading
@@ -69,12 +73,12 @@ public class MapFrameBuilderTests
         // COG mean 115° true. Icon, head-up, course-up and the COG vector
         // all turn by true; the popup still reads the helm's magnetic.
         var (nav, sources) = MagneticBoat(variationDeg: 10);
-        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, sources).Pos!.Value;
 
         await Assert.That(Deg(pos.IconTrueRad!.Value)).IsEqualTo(110).Within(1e-9);
         await Assert.That(Deg(pos.HeadingTrueRad!.Value)).IsEqualTo(110).Within(1e-9);
         await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(115).Within(1e-9);
-        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "100°M", Cog: "105°M"));
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: Magnetic(100), Cog: Magnetic(105)));
     }
 
     [Test]
@@ -85,12 +89,12 @@ public class MapFrameBuilderTests
         // course-up angle (north up, ChartRotation), never one off by the
         // variation; the readout is unaffected.
         var (nav, sources) = MagneticBoat(variationDeg: null);
-        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, sources).Pos!.Value;
 
         await Assert.That(pos.IconTrueRad).IsNull();
         await Assert.That(pos.HeadingTrueRad).IsNull();
         await Assert.That(pos.CogTrueRad).IsNull();
-        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "100°M", Cog: "105°M"));
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: Magnetic(100), Cog: Magnetic(105)));
     }
 
     [Test]
@@ -102,7 +106,7 @@ public class MapFrameBuilderTests
     public async Task The_Settled_Course_Is_True_Whatever_The_Vector_Shows(double? trueDeg, double? magneticDeg, double? expected)
     {
         var (nav, sources) = MagneticBoat(variationDeg: 10);
-        var rotation = new MapFrameBuilder().Build(nav, sources with
+        var rotation = new MapFrameBuilder(TimeProvider.System).Build(nav, sources with
         {
             CogTrueSettled = trueDeg is { } t ? Rad(t) : null,
             CogMagneticSettled = magneticDeg is { } m ? Rad(m) : null,
@@ -121,7 +125,7 @@ public class MapFrameBuilderTests
         // has none.
         var (nav, sources) = MagneticBoat(variationDeg: null);
         nav.Apply("navigation.courseOverGroundTrue", Rad(98));
-        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, sources).Pos!.Value;
 
         await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(98).Within(1e-9);
         await Assert.That(Deg(pos.IconTrueRad!.Value)).IsEqualTo(98).Within(1e-9);
@@ -141,20 +145,20 @@ public class MapFrameBuilderTests
         var sources = new FrameSources(
             ShipOrientationSource.HeadingTrue, CogSource.TrueSmoothed, CogSource.MagneticRealtime,
             CogTrueMean: null, CogMagneticMean: null, SogMean: null);
-        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, sources).Pos!.Value;
 
         await Assert.That(Deg(pos.IconTrueRad!.Value)).IsEqualTo(202).Within(1e-9);
         await Assert.That(Deg(pos.HeadingTrueRad!.Value)).IsEqualTo(202).Within(1e-9);
         await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(200).Within(1e-9);
-        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "210°M", Cog: "208°M"));
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: Magnetic(210), Cog: Magnetic(208)));
     }
 
     [Test]
     public async Task TruePreference_ReadoutReadsTrue()
     {
         var nav = NavAt(47.4, 8.5, cogRad: Rad(45), headingRad: Rad(47));
-        var pos = new MapFrameBuilder().Build(nav).Pos!.Value;
-        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "47°T", Cog: "45°T"));
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav).Pos!.Value;
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: True(47), Cog: True(45)));
     }
 
     [Test]
@@ -167,15 +171,15 @@ public class MapFrameBuilderTests
         var sources = new FrameSources(
             ShipOrientationSource.HeadingMagnetic, CogSource.MagneticSmoothed, CogSource.MagneticSmoothed,
             CogTrueMean: null, CogMagneticMean: null, SogMean: null);
-        var pos = new MapFrameBuilder().Build(nav, sources).Pos!.Value;
-        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "47°T", Cog: "45°T"));
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, sources).Pos!.Value;
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: True(47), Cog: True(45)));
     }
 
     [Test]
-    public async Task Readout_NoHeadingNoCog_IsDashes()
+    public async Task Readout_NoHeadingNoCog_IsEmpty()
     {
-        var pos = new MapFrameBuilder().Build(NavAt(47.4, 8.5)).Pos!.Value;
-        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: "--°", Cog: "--°"));
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(NavAt(47.4, 8.5)).Pos!.Value;
+        await Assert.That(pos.Readout).IsEqualTo(new FrameReadout(Heading: null, Cog: null));
         await Assert.That(pos.IconTrueRad).IsNull();
         await Assert.That(pos.CogTrueRad).IsNull();
         await Assert.That(pos.HeadingTrueRad).IsNull();
@@ -188,7 +192,7 @@ public class MapFrameBuilderTests
         // seconds, or once at start); the last value keeps correcting
         // every later magnetic heading.
         var (nav, sources) = MagneticBoat(variationDeg: 10);
-        var b = new MapFrameBuilder();
+        var b = new MapFrameBuilder(TimeProvider.System);
         b.Build(nav, sources);
         nav.Apply("navigation.headingMagnetic", Rad(250));
         var pos = b.Build(nav, sources).Pos!.Value;
@@ -202,17 +206,17 @@ public class MapFrameBuilderTests
         // At rest the 30 s means age out (null): the vector and course-up
         // use the raw COG, corrected, and SOG the live value.
         var (nav, sources) = MagneticBoat(variationDeg: 10);
-        var pos = new MapFrameBuilder().Build(nav, sources with { CogMagneticMean = null }).Pos!.Value;
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, sources with { CogMagneticMean = null }).Pos!.Value;
         await Assert.That(Deg(pos.CogTrueRad!.Value)).IsEqualTo(114).Within(1e-9);
         await Assert.That(pos.SogMs).IsEqualTo(3.0);
-        await Assert.That(pos.Readout.Cog).IsEqualTo("104°M");
+        await Assert.That(pos.Readout.Cog).IsEqualTo(Magnetic(104));
     }
 
     [Test]
     public async Task SogMean_WinsOverLiveSog()
     {
         var nav = NavAt(47.4, 8.5, sogMs: 3.0);
-        var pos = new MapFrameBuilder().Build(nav, default(FrameSources) with { SogMean = 2.5 }).Pos!.Value;
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, default(FrameSources) with { SogMean = 2.5 }).Pos!.Value;
         await Assert.That(pos.SogMs).IsEqualTo(2.5);
     }
 
@@ -220,7 +224,7 @@ public class MapFrameBuilderTests
     public async Task VectorPick_SmoothedTrue_UsesTheMean()
     {
         var nav = NavAt(47.4, 8.5, cogRad: 1.0);
-        var pos = new MapFrameBuilder().Build(nav, default(FrameSources) with { CogTrueMean = 0.9 }).Pos!.Value;
+        var pos = new MapFrameBuilder(TimeProvider.System).Build(nav, default(FrameSources) with { CogTrueMean = 0.9 }).Pos!.Value;
         await Assert.That(pos.CogTrueRad).IsEqualTo(0.9);
     }
 
@@ -229,7 +233,7 @@ public class MapFrameBuilderTests
     {
         // Track segments need BOTH endpoints - the first tick after
         // boot has no previous point to draw from, so only Pos fires.
-        var b = new MapFrameBuilder();
+        var b = new MapFrameBuilder(TimeProvider.System);
         var frame = b.Build(NavAt(47.4, 8.5, sogMs: 3.0));
         await Assert.That(frame.Pos).IsNotNull();
         await Assert.That(frame.Track).IsNull();
@@ -241,7 +245,7 @@ public class MapFrameBuilderTests
     [Test]
     public async Task SecondFix_Emits_Track_From_Previous_To_Current()
     {
-        var b = new MapFrameBuilder();
+        var b = new MapFrameBuilder(TimeProvider.System);
         b.Build(NavAt(47.4, 8.5));
         var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0));
         // 4 m/s is bucket 3 (3 <= 4 < 5).
@@ -251,7 +255,7 @@ public class MapFrameBuilderTests
     [Test]
     public async Task CourseLine_Fires_When_NextPoint_Present()
     {
-        var b = new MapFrameBuilder();
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.ApplyCourseNextPointPosition(47.6, 8.7);
         var frame = b.Build(nav);
@@ -265,22 +269,21 @@ public class MapFrameBuilderTests
     {
         // Stop Navigation tapped: the course line is dimmed while the
         // stop is pending, and drawn normally again once it isn't.
-        var b = new MapFrameBuilder();
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.ApplyCourseNextPointPosition(47.6, 8.7);
         await Assert.That(b.Build(nav).Course!.Value.Stopping).IsFalse();
 
-        b.CourseStopping = true;
-        await Assert.That(b.Build(nav).Course!.Value.Stopping).IsTrue();
+        var stopping = default(FrameSources) with { CourseStopping = true };
+        await Assert.That(b.Build(nav, stopping).Course!.Value.Stopping).IsTrue();
 
-        b.CourseStopping = false;
         await Assert.That(b.Build(nav).Course!.Value.Stopping).IsFalse();
     }
 
     [Test]
     public async Task CourseLine_Leaves_The_Frame_With_The_Course()
     {
-        var b = new MapFrameBuilder();
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.ApplyCourseNextPointPosition(47.6, 8.7);
         await Assert.That(b.Build(nav).Course).IsNotNull();
@@ -292,7 +295,7 @@ public class MapFrameBuilderTests
     [Test]
     public async Task Current_Arrow_Suppressed_Below_Drift_Cutoff()
     {
-        var b = new MapFrameBuilder { MinCurrentDriftMs = 0.05 };
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.current.setTrue", 1.0);
         nav.Apply("environment.current.drift", 0.04);           // below cutoff
@@ -303,7 +306,7 @@ public class MapFrameBuilderTests
     [Test]
     public async Task Current_Arrow_Included_When_Drift_Above_Cutoff()
     {
-        var b = new MapFrameBuilder { MinCurrentDriftMs = 0.05 };
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.current.setTrue", 1.57);
         nav.Apply("environment.current.drift", 0.5);
@@ -316,7 +319,7 @@ public class MapFrameBuilderTests
     [Test]
     public async Task Laylines_Suppressed_When_Invisible()
     {
-        var b = new MapFrameBuilder { LaylinesVisible = false };
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);
         await Assert.That(b.Build(nav).Laylines).IsNull();
@@ -325,13 +328,13 @@ public class MapFrameBuilderTests
     [Test]
     public async Task Laylines_Start_At_The_Boat_In_Every_Frame()
     {
-        var b = new MapFrameBuilder { LaylinesVisible = true };
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);
         for (int i = 0; i < 3; i++)
         {
             nav.ApplyPosition(47.4 + 0.001 * i, 8.5);
-            await Assert.That(b.Build(nav).Laylines!.Value.Lat).IsEqualTo(47.4 + 0.001 * i);
+            await Assert.That(b.Build(nav, Laylines).Laylines!.Value.Lat).IsEqualTo(47.4 + 0.001 * i);
         }
     }
 
@@ -341,16 +344,16 @@ public class MapFrameBuilderTests
         // With active course, WP coords pass through so the chart can draw
         // layline intercepts with the destination. Without, WP coords
         // are null and the chart draws bare laylines from own-boat outward.
-        var b = new MapFrameBuilder { LaylinesVisible = true };
+        var b = new MapFrameBuilder(TimeProvider.System);
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);
         nav.Apply("environment.wind.angleTrueWater", 0.8);
 
-        var noCourse = b.Build(nav);
+        var noCourse = b.Build(nav, Laylines);
         await Assert.That(noCourse.Laylines!.Value.WpLat).IsNull();
 
         nav.ApplyCourseNextPointPosition(47.6, 8.7);
-        var withCourse = b.Build(nav);
+        var withCourse = b.Build(nav, Laylines);
         await Assert.That(withCourse.Laylines!.Value.WpLat).IsEqualTo(47.6);
         await Assert.That(withCourse.Laylines!.Value.WpLon).IsEqualTo(8.7);
     }
@@ -361,7 +364,7 @@ public class MapFrameBuilderTests
         // Map.razor seeds PrevLat/Lon from the server-side track on
         // page init so the first tick's movement is captured too.
         // Pin that behaviour.
-        var b = new MapFrameBuilder { PrevLat = 47.4, PrevLon = 8.5 };
+        var b = new MapFrameBuilder(TimeProvider.System) { PrevLat = 47.4, PrevLon = 8.5 };
         var frame = b.Build(NavAt(47.41, 8.51, sogMs: 2.0));
         await Assert.That(frame.Track).IsNotNull();
         await Assert.That(frame.Track!.Value.PrevLat).IsEqualTo(47.4);
@@ -375,13 +378,8 @@ public class MapFrameBuilderTests
         // be the trail-of-record without the local trail overlapping
         // it. Pin that the gate kills the segment even when prev +
         // current are both present and the cadence has elapsed.
-        var b = new MapFrameBuilder
-        {
-            PrevLat = 47.4,
-            PrevLon = 8.5,
-            SuppressLocalTrack = true,
-        };
-        var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0));
+        var b = new MapFrameBuilder(TimeProvider.System) { PrevLat = 47.4, PrevLon = 8.5 };
+        var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0), default(FrameSources) with { SuppressLocalTrack = true });
         await Assert.That(frame.Track).IsNull();
         // Pos still fires - we want the boat icon to keep moving;
         // it's only the trail polyline that's suppressed.
@@ -395,9 +393,9 @@ public class MapFrameBuilderTests
         // trail should resume. PrevLat / PrevLon must be re-seeded by
         // the parent first (Map.razor does this on the deactivation
         // transition); without a seed there's no pair to draw from.
-        var b = new MapFrameBuilder { SuppressLocalTrack = true };
-        b.Build(NavAt(47.4, 8.5));    // first fix; suppression on, no segment yet
-        b.SuppressLocalTrack = false;
+        var b = new MapFrameBuilder(TimeProvider.System);
+        // First fix; suppression on, no segment yet.
+        b.Build(NavAt(47.4, 8.5), default(FrameSources) with { SuppressLocalTrack = true });
         var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0));
         await Assert.That(frame.Track).IsNotNull();
         await Assert.That(frame.Track!.Value.PrevLat).IsEqualTo(47.4);
@@ -408,15 +406,15 @@ public class MapFrameBuilderTests
     {
         // measure tool and MOB labels take their reference from the frame.
         var nav = NavAt(47.4, 8.5);
-        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReference(NorthReference.True, 0));
+        await Assert.That(new MapFrameBuilder(TimeProvider.System).Build(nav).BearingRef).IsEqualTo(new ShownReference(NorthReference.True, 0));
         nav.PreferMagneticCourse = true;
-        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReference(NorthReference.True, 0));
+        await Assert.That(new MapFrameBuilder(TimeProvider.System).Build(nav).BearingRef).IsEqualTo(new ShownReference(NorthReference.True, 0));
         nav.Apply("navigation.magneticVariation", Rad(12));
-        var r = new MapFrameBuilder().Build(nav).BearingRef;
+        var r = new MapFrameBuilder(TimeProvider.System).Build(nav).BearingRef;
         await Assert.That(r.Reference).IsEqualTo(NorthReference.Magnetic);
         await Assert.That(r.OffsetRad).IsEqualTo(Rad(-12)).Within(1e-9);
         // Present without a fix too: a measurement needs no own position.
-        await Assert.That(new MapFrameBuilder().Build(new NavigationData { PreferMagneticCourse = true }).BearingRef.Reference)
+        await Assert.That(new MapFrameBuilder(TimeProvider.System).Build(new NavigationData { PreferMagneticCourse = true }).BearingRef.Reference)
             .IsEqualTo(NorthReference.True);
     }
 }

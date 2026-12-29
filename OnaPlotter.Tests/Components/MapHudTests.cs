@@ -66,6 +66,7 @@ public class MapHudTests
         return ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())
+            .Add(x => x.Live, Live())
             .Add(x => x.Editing, editing));
     }
 
@@ -491,7 +492,7 @@ public class MapHudTests
         var cut = Render(ctx, data, time);
         using var avg = AveragesOf(data, time);
         HudSnapshot.AnchorPart Part() =>
-            HudSnapshot.From(data, avg, new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm, UnitSystem.NauticalMetric), TestClock.FixedUtcNow).Anchor;
+            HudSnapshot.From(data, avg, Live(), TestClock.FixedUtcNow).Anchor;
 
         void Age30(bool gps)
         {
@@ -543,7 +544,7 @@ public class MapHudTests
         var (data, time) = LiveBoat();
         var cut = Render(ctx, data, time);
         int asked = 0;
-        cut.Render(p => p.Add(x => x.PositionFormat, CoordinateFormat.Dd).Add(x => x.OnNextPositionFormat, () => asked++));
+        cut.Render(p => p.Add(x => x.Live, Live(format: CoordinateFormat.Dd)).Add(x => x.OnNextPositionFormat, () => asked++));
         await Assert.That(cut.Find(".hud-position").TextContent)
             .IsEqualTo(CoordinateText.Position(data.Latitude, data.Longitude, CoordinateFormat.Dd));
         cut.Find(".hud-stack-tl .hud-card").Click();
@@ -563,7 +564,7 @@ public class MapHudTests
         var (data, time) = LiveBoat();
         using var avg = AveragesOf(data, time);
         HudSnapshot Shown(CoordinateFormat format) => HudSnapshot.From(data, avg,
-            new HudLiveInputs(null, false, null, 0, false, null, format, UnitSystem.NauticalMetric), TestClock.FixedUtcNow);
+            Live(format: format), TestClock.FixedUtcNow);
         data.ApplyPosition(54.00001, 11);
         var (dd, ddm) = (Shown(CoordinateFormat.Dd), Shown(CoordinateFormat.Ddm));
         data.ApplyPosition(54.00002, 11);
@@ -590,7 +591,7 @@ public class MapHudTests
         // The last fix stays the same number; only the staleness in the
         // snapshot can tell the HUD to strike it through.
         var (data, time) = LiveBoat();
-        var live = new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
+        var live = Live();
         using var avg = AveragesOf(data, time);
         var before = HudSnapshot.From(data, avg, live, TestClock.FixedUtcNow);
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
@@ -983,10 +984,13 @@ public class MapHudTests
 
     // - RefreshAsync (page-independent repaint) -----------------------
 
-    private static HudLiveInputs Live(double? heading = null, UnitSystem? units = null) => new(
+    /// <summary>The page's values on a plain tick: nothing under way, no
+    /// arrival circle, the default format and units.</summary>
+    internal static HudLiveInputs Live(
+        double? heading = null, UnitSystem? units = null, CoordinateFormat format = CoordinateFormat.Ddm) => new(
         LastHeading: heading is double h ? new DirectionReading(h, NorthReference.True) : null, AnchorDragging: false, DepthTrendMetersPerMinute: null,
         WaypointArrivalRadiusMeters: 0, CourseStopping: false, ActiveRouteDistanceTotal: null,
-        PositionFormat: CoordinateFormat.Ddm, Units: units ?? UnitSystem.NauticalMetric);
+        PositionFormat: format, Units: units ?? UnitSystem.NauticalMetric);
 
     [Test]
     public async Task Refresh_SnapshotUnchanged_DoesNotRepaint()
@@ -1377,7 +1381,7 @@ public class MapHudTests
         data.ApplyAnchorPosition(0.0, 0.0);
         data.Apply("navigation.anchor.maxRadius", 30.0);
         var cut = Render(ctx, data, editing: true);
-        cut.Render(p => p.Add(x => x.AnchorDragging, true));
+        cut.Render(p => p.Add(x => x.Live, Live() with { AnchorDragging = true }));
 
         var stack = cut.Find(".hud-stack-bc");
         await Assert.That(stack.Children.Count(c => c.ClassList.Contains("anchor-alarm"))).IsEqualTo(1);
@@ -1594,6 +1598,7 @@ public class MapHudTests
         var cut = ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, ap)
+            .Add(x => x.Live, Live())
             .Add(x => x.ShowAutopilotHud, true));
         return (cut, ap, time);
     }
@@ -1780,6 +1785,7 @@ public class MapHudTests
         var cut = ctx.Render<MapHud>(p => p
             .Add(x => x.Data, new NavigationData())
             .Add(x => x.Autopilot, new FakeAutopilot())
+            .Add(x => x.Live, Live())
             .Add(x => x.ShowWeatherHud, true));
 
         var first = cut.Find(".hud-stack-br > .hud-card");
@@ -1803,6 +1809,7 @@ public class MapHudTests
         var cut = ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())
+            .Add(x => x.Live, Live())
             .Add(x => x.BigType, true));
         await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", false, 1, "Next WP 14:20"));
         await Assert.That(cut.Find(".route-wx-row").TextContent).IsEqualTo("Next WP 14:20");
@@ -1846,7 +1853,7 @@ public class MapHudTests
         data.Apply("environment.tide.stationDistance", 42_000);
         var cut = Render(ctx, data, time);
         cut.Render(p => p.Add(x => x.ExpandAllHud, true).Add(x => x.DepthAlarmThreshold, 3).Add(x => x.TideVisible, true)
-            .Add(x => x.DepthTrendMetersPerMinute, -0.5));
+            .Add(x => x.Live, Live() with { DepthTrendMetersPerMinute = -0.5 }));
         string text = cut.Find(".hud-stack-bl").TextContent;
 
         await Assert.That(text).Contains("9.8ft");

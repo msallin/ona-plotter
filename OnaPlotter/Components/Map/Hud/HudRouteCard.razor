@@ -1,15 +1,7 @@
 @inject TimeProvider Time
 
-@* Active-route HUD card. Extracted from MapHud so the heaviest subtree
-   (~90 lines of conditional rows, 8+ formatted values) only re-renders
-   when a route-related value actually changes - not when the parent
-   HUD re-renders because an unrelated field (wind, depth) ticked.
-
-   Component takes a RouteHudSnapshot record struct. Blazor's parameter-
-   change detection does member-wise equality on the record; if every
-   field matches the previous render, the parameter setter treats it as
-   "no change" and skips re-render. Same optimisation pattern applies
-   to HudAnchorCard. *@
+@* Active-route HUD card: the heaviest subtree of the HUD. It draws only when
+   the route, the units, the HUD size or the minute changed (ShouldRender). *@
 
 @* Layout keeps vertical real estate to a minimum on the landscape
    screens that are actually used at sea:
@@ -22,6 +14,7 @@
      - Stop Navigation lives in MapControls, next to Anchor (same
        safety-toggle grouping; route + anchor are already mutually
        exclusive). Keeping the button out of here saves a full row. *@
+@{ _drawn = Drawing; }
 @if (Snapshot.Visible)
 {
     @* `route-stopping` class drives a dim+pulse style during the
@@ -229,11 +222,20 @@
     /// in both.</summary>
     [Parameter] public bool BigHud { get; set; }
 
+    // What the card last drew, see ShouldRender.
+    private (RouteHudSnapshot, UnitSystem, bool, long)? _drawn;
+
+    // The minute, for the ETAs and the next-day room, which read the clock.
+    private (RouteHudSnapshot, UnitSystem, bool, long) Drawing =>
+        (Snapshot, Units, BigHud, Time.GetUtcNow().Ticks / TimeSpan.TicksPerMinute);
+
+    // Blazor renders a child with such parameters on every render of the
+    // parent, changed or not: the card draws only when what it shows did.
+    protected override bool ShouldRender() => _drawn != Drawing;
+
     /// <summary>
-    /// Immutable snapshot of every field the route card reads. Record-
-    /// struct semantics give member-wise equality for free, so Blazor's
-    /// parameter-change detection treats two equal snapshots as "no
-    /// change" and skips re-render - the point of the split.
+    /// Immutable snapshot of every field the route card reads; its
+    /// member-wise equality tells <see cref="ShouldRender"/> what is news.
     /// </summary>
     public readonly record struct RouteHudSnapshot(
         bool Visible,

@@ -1,5 +1,6 @@
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Map.Hud;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
@@ -9,7 +10,7 @@ namespace OnaPlotter.Tests.Components;
 /// <summary>
 /// Component tests for HudRouteCard. The card is separate from
 /// MapHud so only route-related changes re-render it; these tests
-/// pin the snapshot-equality contract and make sure
+/// pin that it draws again only with news and make sure
 /// the rendered markup still covers the field matrix (visible vs
 /// hidden, WP progress on vs off, route total row appearing only
 /// when the server supplies the fields).
@@ -287,5 +288,35 @@ public class HudRouteCardTests
         await Assert.That(values).Contains("328ftPORT");
         await Assert.That(values).Contains("7.8mph");
         await Assert.That(cut.Find(".route-total-value").TextContent.Trim()).IsEqualTo("6.84 / 12.4mi");
+    }
+
+    // --- What makes the card draw again ---------------------------------
+
+    [Test]
+    public async Task Draws_Again_Only_With_News()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        ctx.Services.AddSingleton<TimeProvider>(time);
+        var cut = ctx.Render<HudRouteCard>(p => p.Add(x => x.Snapshot, Snap()));
+        int drawn = cut.RenderCount;
+
+        cut.Render(p => p.Add(x => x.Snapshot, Snap()));
+        await Assert.That(cut.RenderCount).IsEqualTo(drawn).Because("nothing has changed");
+
+        cut.Render(p => p.Add(x => x.Snapshot, Snap(distance: 1400)));
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("another distance");
+
+        cut.Render(p => p.Add(x => x.BigHud, true));
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("Big HUD");
+
+        units.Set(UnitSystem.ImperialUs);
+        cut.WaitForState(() => cut.RenderCount > drawn);
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("other units");
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        cut.Render(p => p.Add(x => x.Snapshot, Snap(distance: 1400)));
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("the ETAs are a minute on");
     }
 }

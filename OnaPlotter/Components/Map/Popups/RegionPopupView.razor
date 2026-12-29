@@ -1,15 +1,16 @@
 @* A region's popup:
-   title, description, the hazard line, area, place and creation (UTC), and
+   title, description, the hazard line, area, place and creation, and
    Edit (closing first: the polygon-edit panel takes over) / Delete. *@
+@inject TimeProvider Time
 
 @{
     var area = Popup.AreaSqM is double sqm && sqm > 0 ? Units.Area(sqm) : null;
     var coords = PopupText.RegionCoords(Popup.CenterLat, Popup.CenterLon, Popup.RadiusMeters,
         Popup.CentroidLat, Popup.CentroidLon, Popup.VertexCount, Host.PositionFormat, Units.Length);
-    var created = PopupText.CreatedUtc(Popup.CreatedAtIso);
+    var created = PopupText.CreatedLocal(Popup.CreatedAtIso, Time.LocalTimeZone);
 }
 <div class="resource-popup-inner @(Popup.IsHazard ? "region-popup-hazard-bg" : "")">
-    <div class="resource-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled region)" : Popup.Title)</div>
+    <div class="resource-popup-title">@PopupText.Title(Popup.Title)</div>
     @if (!string.IsNullOrEmpty(Popup.Description))
     {
         <div class="resource-popup-body">@PopupLines.Render(Popup.Description)</div>
@@ -26,7 +27,7 @@
     {
         <div class="region-popup-meta"><span class="region-popup-k">Coords:</span> @coords</div>
     }
-    @if (created is not null)
+    @if (created != PopupText.MissingDate)
     {
         <div class="region-popup-meta"><span class="region-popup-k">Created:</span> @created</div>
     }

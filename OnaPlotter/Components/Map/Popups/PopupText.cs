@@ -76,7 +76,7 @@ public static class PopupText
         return Ago((now - new DateTimeOffset(at.Ticks, TimeSpan.Zero)).TotalSeconds) is { } ago ? $"{hhmm} ({ago})" : hhmm;
     }
 
-    /// <summary>A waypoint's or note's creation, the helm's local time: "Sun
+    /// <summary>A resource's creation, the helm's local time: "Sun
     /// 2026-05-17 13:42", or "—".</summary>
     public static string CreatedLocal(string? iso, TimeZoneInfo zone)
     {
@@ -84,11 +84,6 @@ public static class PopupText
         var local = TimeZoneInfo.ConvertTime(at, zone);
         return Days[(int)local.DayOfWeek] + " " + local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
-
-    /// <summary>A region's creation, in UTC: "2026-04-01 14:32 UTC", or
-    /// null.</summary>
-    public static string? CreatedUtc(string? iso) =>
-        ParseInstant(iso) is { } at ? at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC" : null;
 
     /// <summary>A region's place: a circle's "47°24.000'N 008°33.000'E, r 250 m",
     /// else a polygon's centroid and vertex count "47°24.000'N 008°33.000'E, 5
@@ -105,9 +100,18 @@ public static class PopupText
         return null;
     }
 
-    /// <summary>The first <paramref name="length"/> characters of an id
-    /// (<c>id.substring(0, n)</c>), the name of an unnamed resource.</summary>
-    public static string Prefix(string id, int length) => id.Length <= length ? id : id[..length];
+    /// <summary>What to call a note or region: its title, or "(untitled)"
+    /// for a blank one. Not the id, which says less in a list.</summary>
+    public static string Title(string? title) => string.IsNullOrWhiteSpace(title) ? "(untitled)" : title;
+
+    /// <summary>A route popup's title.</summary>
+    public static string RouteTitle(RoutePopup route) =>
+        string.IsNullOrWhiteSpace(route.Name) ? "Route " + ShortId.Of(route.Id) : route.Name;
+
+    /// <summary>A list row's description, cut to <paramref name="length"/>
+    /// characters.</summary>
+    public static string Truncate(string text, int length) =>
+        text.Length <= length ? text : text[..length] + "...";
 
     /// <summary>The OSM tags a marine POI popup shows first, in order, with
     /// their labels (<c>POPUP_TAG_LABELS</c>).</summary>
