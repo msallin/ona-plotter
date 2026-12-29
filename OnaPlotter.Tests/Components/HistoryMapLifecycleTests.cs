@@ -58,7 +58,7 @@ public class HistoryMapLifecycleTests
         settings ??= new FakeSettings();
         var toasts = new FakeToastService();
         var baseUrl = new FakeBaseUrl();
-        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
+        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
             new AisStore(), new HttpClient(), settings, new ServerNotificationStore(), new AtonStore(),
             new RadarStateStore(time, new FakeBaseUrl()), time);
 

@@ -123,6 +123,17 @@ test('htmlModuleRefs reads the scripts and module preloads of a page', () => {
     assert.deepEqual(htmlModuleRefs(html), ['gl/boot.js', 'kv.js']);
 });
 
+test('index.html preloads every module the layout needs at each start', async () => {
+    const appDir = join(ROOT, 'OnaPlotter');
+    const imported = ['Components/Layout/MainLayout.razor', 'Services/AppUpdateService.cs'].flatMap((file) =>
+        [...readFileSync(join(appDir, file), 'utf8').matchAll(/"\.\/js\/([\w./-]+\.js)"/g)].map((m) => m[1]));
+    assert.ok(imported.includes('deadman.js') && imported.includes('platform/swUpdate.js'), `parsed ${imported}`);
+    // With what those import: each would be another round trip.
+    const needed = await importGraph(SRC, imported);
+    const preloaded = htmlModuleRefs(readFileSync(join(appDir, 'wwwroot', 'index.html'), 'utf8'));
+    assert.deepEqual([...needed].filter((m) => !preloaded.includes(m)), []);
+});
+
 test('a module index.html loads stays, and a publish that loses one fails', async (t) => {
     const app = {
         'wwwroot/js/gl/glInterop.js': "import { k } from '../kv.js';\nimport { a } from './a.js';\nexport const draw = () => k + a;\n",

@@ -137,7 +137,7 @@ public class MainLayoutMapTopbarTests
         var alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(notifications, NoopNotificationsApi.Instance,
             NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create())], time, settings);
         var baseUrl = new FakeBaseUrl();
-        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
+        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
             new AisStore(), new HttpClient(), settings, notifications, new AtonStore(), new RadarStateStore(time, new FakeBaseUrl()), time);
         // As in the app, where the alarms hear of a notification first.
         notifications.OnPathChanged += _ => alarms.Evaluate(signalk.Data, []);

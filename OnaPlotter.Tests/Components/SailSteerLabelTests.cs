@@ -85,7 +85,7 @@ public class SailSteerLabelTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: data,
-            track: new TrackBuffer(),
+            track: new TrackBuffer(TimeProvider.System),
             ais: new AisStore(),
             http: new HttpClient(),
             settings: new FakeSettings(),

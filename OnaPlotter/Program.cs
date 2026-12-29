@@ -223,6 +223,7 @@ builder.Services.AddSingleton<IPathApi, PathApi>();
 builder.Services.AddSingleton<IAuthApi, AuthApi>();
 builder.Services.AddSingleton<AuthSession>();
 builder.Services.AddSingleton<ITrackApi, TrackApi>();
+builder.Services.AddSingleton<OnaPlotter.Services.Map.ServerTrackStore>();
 // Signal K Radar API 3.4.0. Optional; empty list when no provider plugin.
 builder.Services.AddSingleton<IRadarApi, RadarApi>();
 // Radar status / range from the stream (radars.*.controls.*), written by

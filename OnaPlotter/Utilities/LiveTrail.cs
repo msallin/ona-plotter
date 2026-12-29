@@ -31,16 +31,16 @@ public static class LiveTrail
     public static TrackPolylineRun[] After(
         ReadOnlySpan<TrackPoint> local, TrackPoint? serverEnd, TimeSpan maxJoin, TimeSpan maxGap)
     {
-        if (serverEnd is null) return TrackPolylineGrouping.BucketRunsSplitAtGaps(local.ToArray(), maxGap);
+        if (serverEnd is null) return TrackPolylineGrouping.BucketRuns(local, maxGap);
 
         int first = 0;
         while (first < local.Length && local[first].Timestamp <= serverEnd.Timestamp) first++;
         var rest = local[first..];
         if (rest.IsEmpty) return [];
         if (rest[0].Timestamp - serverEnd.Timestamp > maxJoin)
-            return TrackPolylineGrouping.BucketRunsSplitAtGaps(rest.ToArray(), maxGap);
+            return TrackPolylineGrouping.BucketRuns(rest, maxGap);
         // Timed as its neighbour, the server's end is no gap to split at.
-        return TrackPolylineGrouping.BucketRunsSplitAtGaps(
+        return TrackPolylineGrouping.BucketRuns(
             [serverEnd with { Timestamp = rest[0].Timestamp }, .. rest], maxGap);
     }
 

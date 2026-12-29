@@ -70,9 +70,19 @@
             }
         })();
     </script>
-    <!-- The app reads its settings with this module before it does
-         anything else, so it loads along with the runtime. -->
+    <!-- What the app imports at every start loads along with the runtime,
+         not one round trip after the other: the settings' store, which it
+         reads before anything else, and the layout's modules. -->
     <link rel="modulepreload" href="js/keyValueStore.js" />
+    <link rel="modulepreload" href="js/platform/viewport.js" />
+    <link rel="modulepreload" href="js/platform/audioAlert.js" />
+    <link rel="modulepreload" href="js/platform/themeApply.js" />
+    <link rel="modulepreload" href="js/themeClasses.js" />
+    <link rel="modulepreload" href="js/deadman.js" />
+    <link rel="modulepreload" href="js/platform/fullscreen.js" />
+    <link rel="modulepreload" href="js/platform/wakeLock.js" />
+    <link rel="modulepreload" href="js/alarmBannerLayout.js" />
+    <link rel="modulepreload" href="js/platform/swUpdate.js" />
     <!-- Bootstrap cut down to the rules the app uses (PurgeCSS, see
          scripts/purge-bootstrap.config.mjs; ~38 KB instead of ~230 KB). -->
     <link rel="stylesheet" href="css/bootstrap/bootstrap.min.css" />
@@ -142,6 +152,8 @@
          SignalK server log. See errorRelayBoot.js header for the
          full rationale. -->
     <script src="js/errorRelayBoot.js"></script>
+    <!-- What C# calls on the page by name. -->
+    <script src="js/pageHelpers.js"></script>
     <!-- Build stamp emitted by the StampBuildInfo MSBuild target.
          No-op gracefully on fresh checkouts where the file hasn't
          been generated yet (browser logs a 404, page works fine). -->
@@ -174,114 +186,6 @@
             document.addEventListener('visibilitychange', () => { if (!document.hidden) dropTiles(); });
             for (const type of ['online', 'pagehide']) window.addEventListener(type, dropTiles);
         }
-
-        // Whether a reload would end on an error page, which never comes
-        // back by itself. The chart notice's Reload (ChartUnavailable) asks
-        // first. The page is asked for the way a reload gets it: the service
-        // worker answers from its build cache, else from the server, else
-        // with a 504; without a worker (plain http) the server answers. A
-        // 5xx or no answer counts as failing, a redirect as an answer.
-        window.onaReloadWouldFail = async function () {
-            const giveUp = new AbortController();
-            const timer = setTimeout(() => giveUp.abort(), 5000);
-            try {
-                const answer = await fetch(document.baseURI,
-                    { cache: 'no-store', redirect: 'manual', signal: giveUp.signal });
-                return answer.status >= 500;
-            } catch (_) { return true; } finally { clearTimeout(timer); }
-        };
-
-        // Settings page filter helper. Settings.razor calls this on every
-        // keystroke in the "Find a setting" input: scrolls the best match
-        // into view and flashes it. Names win over the text below them;
-        // from three letters on, the text behind a "More" counts too
-        // ("mayara", "headingTrue") and is opened, and closed again when
-        // the query moves on to another setting.
-        let settingsOpened = null;
-        window.onaSettingsFilter = function (query) {
-            const page = document.querySelector('.app-page');
-            if (!page) return;
-            page.querySelectorAll('.settings-highlight')
-                .forEach(el => el.classList.remove('settings-highlight'));
-            const q = (query || '').trim().toLowerCase();
-            const has = el => el.textContent.toLowerCase().includes(q);
-            const find = selector => [...page.querySelectorAll(selector)].find(has);
-
-            let hit = null, details = null;
-            if (q) {
-                const names = '.form-label, .form-check-label';
-                hit = [...page.querySelectorAll(names)]
-                    .find(el => el.textContent.trim().toLowerCase().startsWith(q)) ?? find(names);
-                if (!hit && q.length >= 3) {
-                    const text = find('.setting-hint') || (details = find('.setting-details'));
-                    hit = text?.closest('.setting-field').querySelector('.setting-name');
-                }
-            }
-            const wanted = details?.closest('.setting-field').querySelector('.setting-more') ?? null;
-            const isOpen = more => more.getAttribute('aria-expanded') === 'true';
-            if (settingsOpened && settingsOpened !== wanted) {
-                if (settingsOpened.isConnected && isOpen(settingsOpened)) settingsOpened.click();
-                settingsOpened = null;
-            }
-            if (wanted && !isOpen(wanted)) {
-                wanted.click();
-                settingsOpened = wanted;
-            }
-            if (!hit) return;
-            hit.classList.add('settings-highlight');
-            hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        };
-
-        // Up and Down step a field for a value with a unit (UnitInput.razor)
-        // and must not move its cursor as well.
-        document.addEventListener('keydown', e => {
-            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown')
-                && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
-                && e.target.matches?.('input[role="spinbutton"]')) e.preventDefault();
-        });
-
-        // Scrolls as little as shows the `height` px at `top` of what `el` holds,
-        // which a virtual list comes to hold only some frames after it is drawn.
-        window.revealInElement = function (el, top, height, frames = 30) {
-            if (!el) return;
-            if (el.scrollHeight < top + height && frames > 0)
-                requestAnimationFrame(() => window.revealInElement(el, top, height, frames - 1));
-            else if (top < el.scrollTop) el.scrollTop = top;
-            else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight;
-        };
-        // Tiny scroll-to-bottom helper used by the route-edit waypoint
-        // list when the parent appends a new entry, and by the raw stream,
-        // which grows too fast to glide ('instant'). Lives here (inline
-        // global) rather than in a JS module so they
-        // don't pay an import round-trip on every mount. Defensive
-        // against missing element or detached node so a stale call
-        // doesn't throw out of Blazor's render path.
-        window.scrollElementToBottom = function (el, behavior = 'smooth') {
-            try {
-                if (el && typeof el.scrollTo === 'function') {
-                    el.scrollTo({ top: el.scrollHeight, behavior });
-                } else if (el) {
-                    el.scrollTop = el.scrollHeight;
-                }
-            } catch (_) { /* element gone / unmounted; harmless. */ }
-        };
-
-        // What ClientCapabilitiesService.cs decides on whether this is a
-        // slow client; 0 or "" where the browser hides it.
-        window.readNavigator = () => ({
-            hardwareConcurrency: navigator.hardwareConcurrency || 0,
-            userAgent: navigator.userAgent || '',
-        });
-
-        // Layout tier of the map an element sits in, from the --map-tier
-        // token app.css publishes on the map's children: "compact" on a
-        // compact map, "" otherwise. RouteEditPanel reads it once to pick
-        // the waypoint list's default, so no breakpoint is repeated in C#.
-        window.mapLayoutTier = function (el) {
-            try {
-                return el ? getComputedStyle(el).getPropertyValue('--map-tier').trim() : '';
-            } catch (_) { return ''; }
-        };
     </script>
 </body>
 

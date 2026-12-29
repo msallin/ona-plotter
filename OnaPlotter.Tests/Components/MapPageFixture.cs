@@ -171,6 +171,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<ICollisionAlertsApi, CollisionAlertsApi>();
         s.AddSingleton<INotificationsApi, NotificationsApi>();
         s.AddSingleton<ITrackApi>(Track);
+        s.AddSingleton<ServerTrackStore>();
         s.AddSingleton<IRadarApi, RadarApi>();
         s.AddSingleton<IBuddyListApi, BuddyListApi>();
         s.AddSingleton<IWeatherApi, WeatherApi>();

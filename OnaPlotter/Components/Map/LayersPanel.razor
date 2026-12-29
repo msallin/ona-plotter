@@ -290,8 +290,8 @@
     [Parameter] public EventCallback<SignalkRegion> OnDeleteRegion { get; set; }
     [Parameter] public EventCallback<bool> OnToggleRegionsVisible { get; set; }
     [Parameter] public EventCallback<string> OnFocusVessel { get; set; }
-    [Parameter] public string ServerTrackDuration { get; set; } = "1d";
-    [Parameter] public string ServerTrackResolution { get; set; } = "1m";
+    [Parameter, EditorRequired] public string ServerTrackDuration { get; set; } = "";
+    [Parameter, EditorRequired] public string ServerTrackResolution { get; set; } = "";
     [Parameter] public bool ServerTrackWithinBounds { get; set; }
     [Parameter] public EventCallback<bool> OnToggleServerTrack { get; set; }
     [Parameter] public EventCallback<string> OnServerTrackDurationChanged { get; set; }

@@ -1,3 +1,4 @@
+using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Utilities;
@@ -9,10 +10,15 @@ namespace OnaPlotter.Tests.Utilities;
 /// </summary>
 public sealed class TrackPolylineGroupingTests
 {
+    /// <summary>The runs of <c>[lat, lon, sog]</c> points without a gap.</summary>
+    private static TrackPolylineRun[] BucketRuns(double[][] points) => TrackPolylineGrouping.BucketRuns(
+        [.. points.Select((p, i) => new TrackPoint(TestClock.FixedUtcNow.AddSeconds(i), p[0], p[1], p[2], null, null, null, null, null))],
+        maxGap: TimeSpan.FromSeconds(1));
+
     [Test]
     public async Task EmptyInput_ReturnsEmptyArray()
     {
-        var runs = TrackPolylineGrouping.BucketRuns([]);
+        var runs = BucketRuns([]);
         await Assert.That(runs.Length).IsEqualTo(0);
     }
 
@@ -21,7 +27,7 @@ public sealed class TrackPolylineGroupingTests
     {
         // A single point cannot form a polyline; the renderer would
         // discard it anyway, so the grouping short-circuits.
-        var runs = TrackPolylineGrouping.BucketRuns([[54.5, 11.2, 3.0]]);
+        var runs = BucketRuns([[54.5, 11.2, 3.0]]);
         await Assert.That(runs.Length).IsEqualTo(0);
     }
 
@@ -37,7 +43,7 @@ public sealed class TrackPolylineGroupingTests
             [54.7, 11.4, 0.3],
         ];
 
-        var runs = TrackPolylineGrouping.BucketRuns(points);
+        var runs = BucketRuns(points);
 
         await Assert.That(runs.Length).IsEqualTo(1);
         await Assert.That(runs[0].Bucket).IsEqualTo(0);
@@ -61,7 +67,7 @@ public sealed class TrackPolylineGroupingTests
             [54.3, 11.3, 2.5],
         ];
 
-        var runs = TrackPolylineGrouping.BucketRuns(points);
+        var runs = BucketRuns(points);
 
         await Assert.That(runs.Length).IsEqualTo(2);
         await Assert.That(runs[0].Bucket).IsEqualTo(0);
@@ -94,7 +100,7 @@ public sealed class TrackPolylineGroupingTests
             [54.2, 11.2, 2.5],
         ];
 
-        var runs = TrackPolylineGrouping.BucketRuns(points);
+        var runs = BucketRuns(points);
 
         await Assert.That(runs.Length).IsEqualTo(1);
         await Assert.That(runs[0].Bucket).IsEqualTo(0);
@@ -122,7 +128,7 @@ public sealed class TrackPolylineGroupingTests
             [54.4, 11.4, 5.5],   // bucket 4: continues so final run isn't degenerate
         ];
 
-        var runs = TrackPolylineGrouping.BucketRuns(points);
+        var runs = BucketRuns(points);
 
         await Assert.That(runs.Length).IsEqualTo(3);
         await Assert.That(runs[0].Bucket).IsEqualTo(1);

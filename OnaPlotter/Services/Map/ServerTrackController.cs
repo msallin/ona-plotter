@@ -7,19 +7,13 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// Owns the History-page-driven server-track polyline state: the
-/// visibility flag, the helm-picked duration (1h..7d, "all" for the
-/// long-term archive), and the "within current view" client-side
-/// filter. Two ways to the chart:
-/// <list type="bullet">
-/// <item><description>Re-fetch + push coords when the helm enables
-/// the layer or changes the duration.</description></item>
-/// <item><description>Push the clip-to-bounds flag without
-/// re-fetching when the helm toggles the viewport filter; the chart
-/// holds the whole track.</description></item>
-/// </list>
-/// A shown track is fetched again as it ages (<see cref="RefreshIfDueAsync"/>);
-/// the live trail covers the time since its end (<see cref="DrawnEnd"/>,
+/// The server's track on the chart: whether it is shown, over which window
+/// (1h..7d, "all" for the long-term archive), at which resolution and
+/// whether only within the current view.
+/// The whole window is loaded once; the points stay in the
+/// <see cref="ServerTrackStore"/>, and from then on only their new end is
+/// asked for, on a later visit too. A shown track is refreshed as it ages
+/// (<see cref="RefreshIfDueAsync"/>); the live trail covers the time since its end (<see cref="DrawnEnd"/>,
 /// <see cref="LiveTrail"/>).
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c> once the
@@ -29,8 +23,8 @@ namespace OnaPlotter.Services.Map;
 public sealed class ServerTrackController
 {
     /// <summary>Shortest time between two loads of a track that ages as
-    /// usual, and the wait after a failed one. A load costs the server's
-    /// history database a query over the whole window.</summary>
+    /// usual, and the wait after a failed one. A load costs the server a
+    /// query of its history database.</summary>
     internal static readonly TimeSpan MinRefreshInterval = TimeSpan.FromMinutes(5);
 
     /// <summary>Longest time between two loads, whatever the resolution:
@@ -51,7 +45,9 @@ public sealed class ServerTrackController
 
     private readonly IMapLayerSource _map;
     private readonly ITrackApi _trackApi;
+    private readonly ServerTrackStore _store;
     private readonly TimeProvider _time;
+    private readonly Func<DateTime, TimeSpan> _ageOf;
     private readonly Action<string> _emptyResultInfo;
 
     private bool _visible;
@@ -111,17 +107,32 @@ public sealed class ServerTrackController
     /// open.</summary>
     public TimeSpan MaxJoin => Longer(_drawn?.EndStep ?? TimeSpan.Zero, CoarseFrom) + OwnTrackRecorder.MaxTrailGap;
 
+    /// <param name="map">The chart.</param>
+    /// <param name="trackApi">The server's history.</param>
+    /// <param name="store">The points kept between the visits.</param>
+    /// <param name="time">This device's clock.</param>
+    /// <param name="ageOf">The age of a time by the server's clock
+    /// (<see cref="ServerTime.AgeOf"/>).</param>
+    /// <param name="emptyResultInfo">Tells the helm that a window has no
+    /// points.</param>
+    /// <param name="initialDuration">See <see cref="Duration"/>.</param>
+    /// <param name="initialResolution">See <see cref="Resolution"/>.</param>
+    /// <param name="initialWithinBounds">See <see cref="WithinBounds"/>.</param>
     public ServerTrackController(
         IMapLayerSource map,
         ITrackApi trackApi,
+        ServerTrackStore store,
         TimeProvider time,
+        Func<DateTime, TimeSpan> ageOf,
         Action<string> emptyResultInfo,
-        string initialDuration = "1d",
-        string initialResolution = "1m",
-        bool initialWithinBounds = false)
+        string initialDuration,
+        string initialResolution,
+        bool initialWithinBounds)
     {
         _map = map ?? throw new ArgumentNullException(nameof(map));
         _trackApi = trackApi ?? throw new ArgumentNullException(nameof(trackApi));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _ageOf = ageOf ?? throw new ArgumentNullException(nameof(ageOf));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _emptyResultInfo = emptyResultInfo ?? throw new ArgumentNullException(nameof(emptyResultInfo));
         _duration = initialDuration;
@@ -129,41 +140,42 @@ public sealed class ServerTrackController
         _withinBounds = initialWithinBounds;
     }
 
-    /// <summary>Toggle the server-track layer. Enabling fetches and
-    /// pushes the current window, disabling clears it. Returns false when
-    /// enabling brought no points: nothing recorded, or the request
-    /// failed.</summary>
-    public async Task<bool> ToggleAsync(bool enabled)
+    /// <summary>Toggle the server-track layer. Enabling draws the kept
+    /// points at once and fetches what they lack, disabling clears
+    /// it.</summary>
+    public async Task ToggleAsync(bool enabled)
     {
         _visible = enabled;
-        if (enabled) return await ReloadAsync(askedByHelm: true);
+        if (enabled)
+        {
+            var kept = Kept(_store.KeyOf(_duration, _resolution), Window);
+            if (kept.Length > 0) Draw(kept, Step);
+            await ReloadAsync(askedByHelm: true);
+            return;
+        }
 
         _load++;
         Clear();
-        return true;
     }
 
     /// <summary>Helm changed the duration dropdown; re-fetch when the
-    /// layer is currently visible. Returns as
-    /// <see cref="ToggleAsync"/>.</summary>
-    public async Task<bool> SetDurationAsync(string duration)
+    /// layer is currently visible.</summary>
+    public async Task SetDurationAsync(string duration)
     {
-        if (string.Equals(duration, _duration, StringComparison.Ordinal)) return true;
+        if (string.Equals(duration, _duration, StringComparison.Ordinal)) return;
         _duration = duration;
-        if (_visible) return await ReloadAsync(askedByHelm: true);
-        return true;
+        if (_visible) await ReloadAsync(askedByHelm: true);
     }
 
     /// <summary>Helm changed the resolution dropdown; re-fetch when
     /// the layer is currently visible. Same no-op-on-unchanged guard
     /// as <see cref="SetDurationAsync"/>: a re-render on an unrelated
     /// state change shouldn't fire a fresh request.</summary>
-    public async Task<bool> SetResolutionAsync(string resolution)
+    public async Task SetResolutionAsync(string resolution)
     {
-        if (string.Equals(resolution, _resolution, StringComparison.Ordinal)) return true;
+        if (string.Equals(resolution, _resolution, StringComparison.Ordinal)) return;
         _resolution = resolution;
-        if (_visible) return await ReloadAsync(askedByHelm: true);
-        return true;
+        if (_visible) await ReloadAsync(askedByHelm: true);
     }
 
     /// <summary>
@@ -171,9 +183,10 @@ public sealed class ServerTrackController
     /// resolution after the last load (within
     /// <see cref="MinRefreshInterval"/> and <see cref="MaxRefreshInterval"/>);
     /// before that there is no new point to draw. A clock set back doesn't
-    /// hold it up. Cheap to call on every tick. Without points, or without the fine end the drawn track has,
-    /// the drawn track stays and nothing is said: the
-    /// helm didn't ask, and an empty answer doesn't mean the past is gone.
+    /// hold it up. Cheap to call on every tick. Without points, or without
+    /// the fine end the drawn track has, the drawn track stays and nothing
+    /// is said: the helm didn't ask, and an empty answer doesn't mean the
+    /// past is gone.
     /// The boat's recorded track doesn't vanish while it sails, but a
     /// history provider that restarts or lost its database answers empty.
     /// Returns whether a new track was drawn.
@@ -198,38 +211,33 @@ public sealed class ServerTrackController
         _map.Layers.Track.SetServerTrackClipToBounds(within);
     }
 
-    /// <summary>
-    /// Fetches the server track for the current duration and pushes
-    /// it to the chart as <c>[lat, lon, speedBucket]</c> triples so
-    /// the renderer can colour runs from the ramp of SpeedColor (same
-    /// scheme as the local own-track polyline). Null SOG (e.g.
-    /// early-cruise samples before SK derived SOG from the position
-    /// delta) lands in bucket 0, the slowest band, visually consistent
-    /// with "we did not see the boat moving fast" without dropping the
-    /// segment.
-    /// The within-bounds flag rides along so the initial
-    /// render respects the toggle if it was on before the duration
-    /// change.
-    /// </summary>
+    private TimeSpan Window => TrackChoices.SpanOf(_duration, fallback: TrackChoices.Everything);
+    private TimeSpan Step => TrackChoices.SpanOf(_resolution, fallback: TimeSpan.FromMinutes(15));
+
+    /// <summary>Fetches what the track lacks and draws it. Returns whether
+    /// it did.</summary>
     /// <param name="askedByHelm">True when the helm turned the layer on or
-    /// picked another window: without points for it the old track, which
-    /// answers another question, is cleared and the helm is told.</param>
+    /// picked another window: with no points for it at all the old track,
+    /// which answers another question, is cleared and the helm is
+    /// told.</param>
     private async Task<bool> ReloadAsync(bool askedByHelm)
     {
         int load = ++_load;
         _loadedAt = _time.GetUtcNow();
         _refreshAfter = MinRefreshInterval;
         _holeWait = TimeSpan.MaxValue;
-        var step = TrackChoices.SpanOf(_resolution, fallback: TimeSpan.FromMinutes(15));
-        var (points, endStep) = await FetchAsync(step);
+        var step = Step;
+        var key = _store.KeyOf(_duration, _resolution);
+        var kept = Kept(key, Window);
+        var (points, endStep) = await FetchAsync(key, kept, Window, step);
         if (load != _load) return false;
 
-        if (points.Count == 0)
+        if (points.Length == 0)
         {
             // Nothing recorded, or a failed request. _visible stays true,
             // so the helm's checkbox stays checked and the next refresh
             // tries again.
-            if (!askedByHelm) return false;
+            if (!askedByHelm || kept.Length > 0) return false;
             Clear();
             _emptyResultInfo("No history points returned for the selected duration.");
             return false;
@@ -240,17 +248,23 @@ public sealed class ServerTrackController
         bool complete = endStep <= CoarseFrom;
         if (!complete && !askedByHelm && _drawn?.EndStep <= CoarseFrom) return false;
 
-        // [lat, lon, speedBucket] triples for the speed-colour renderer.
-        var triples = new double[points.Count][];
+        if (complete) _refreshAfter = Shorter(Longer(step, MinRefreshInterval), MaxRefreshInterval);
+        Draw(points, endStep);
+        return true;
+    }
+
+    // As [lat, lon, speedBucket] triples, coloured by the ramp of SpeedColor
+    // like the live trail. A point without a speed is in the slowest band.
+    private void Draw(TrackPoint[] points, TimeSpan endStep)
+    {
+        var triples = new double[points.Length][];
         for (int i = 0; i < triples.Length; i++)
         {
             triples[i] = [points[i].Latitude, points[i].Longitude,
                           SpeedBuckets.Bucket(points[i].SpeedOverGround)];
         }
-        if (complete) _refreshAfter = Shorter(Longer(step, MinRefreshInterval), MaxRefreshInterval);
         _drawn = new(points[^1], endStep);
         _map.Layers.Track.SetServerTrack(triples, _withinBounds);
-        return true;
     }
 
     /// <summary>
@@ -262,26 +276,69 @@ public sealed class ServerTrackController
     /// 15 min steps:      |     |     |     |     |        now
     /// drawn:             |     |     |   |.......................|
     /// </code>
-    /// Both requests name a duration, not times: the server counts it back
+    /// All requests name a duration, not times: the server counts it back
     /// on its own clock, which may be off this device's. Without points from
-    /// the second the coarse track stands alone.
+    /// the fine one the coarse track stands alone.
     /// </summary>
-    private async Task<(List<TrackPoint> Points, TimeSpan EndStep)> FetchAsync(TimeSpan step)
+    private async Task<(TrackPoint[] Points, TimeSpan EndStep)> FetchAsync(
+        ServerTrackKey key, TrackPoint[] kept, TimeSpan window, TimeSpan step)
     {
-        var window = TrackChoices.SpanOf(_duration, fallback: TrackChoices.Everything);
-        var whole = GetAsync(window, step);
+        var coarse = FetchStepsAsync(key, kept, window, step);
         var recent = step > CoarseFrom
             ? GetAsync(Shorter(2 * step, window), RecentResolution)
             : NothingAsked;
-        List<TrackPoint> points = [.. (await whole).Value ?? []];
-        if ((await recent).Value is { Length: > 0 } end && points.Count > 0)
+        var points = await coarse;
+        return (await recent).Value is { Length: > 0 } end && points.Length > 0
+            ? (Joined(points, end), RecentResolution)
+            : (points, step);
+    }
+
+    /// <summary>
+    /// The window's points at the chosen resolution, empty when there are
+    /// none or the request failed. After <paramref name="kept"/> points only
+    /// the time since the last one is asked for, and two steps before it: the
+    /// step it stands for was not over when it came.
+    /// <code>
+    /// kept:     |     |     |     |     |
+    /// asked:                |     |     |     |  now
+    /// </code>
+    /// </summary>
+    private async Task<TrackPoint[]> FetchStepsAsync(
+        ServerTrackKey key, TrackPoint[] kept, TimeSpan window, TimeSpan step)
+    {
+        // An end in the future: the server's clock was set back, and the time
+        // it shows twice belongs to both.
+        var asked = kept.Length > 0 && WholeSeconds(_ageOf(kept[^1].Timestamp)) is var age && age >= -step
+            ? Shorter(age + 2 * step, window)
+            : window;
+        var points = (await GetAsync(asked, step)).Value ?? [];
+        if (asked < window && points.Length > 0)
         {
-            int kept = points.FindIndex(p => p.Timestamp >= end[0].Timestamp);
-            if (kept >= 0) points.RemoveRange(kept, points.Count - kept);
-            points.AddRange(end);
-            step = RecentResolution;
+            // It holds the last kept point again, unless the server's clock
+            // was set or its history lost: then nothing tells what is missing
+            // in between.
+            points = points[0].Timestamp <= kept[^1].Timestamp
+                ? Joined(kept, points)
+                : (await GetAsync(window, step)).Value ?? [];
         }
-        return (points, step);
+        if (points.Length > 0) _store.Keep(key, points);
+        return points;
+    }
+
+    /// <summary>The kept points that are still in the window.</summary>
+    private TrackPoint[] Kept(ServerTrackKey key, TimeSpan window)
+    {
+        var points = _store.Open(key);
+        int first = Array.FindIndex(points, p => _ageOf(p.Timestamp) <= window);
+        return first < 0 ? [] : points[first..];
+    }
+
+    /// <summary><paramref name="end"/> in place of all points from its first
+    /// time on.</summary>
+    private static TrackPoint[] Joined(TrackPoint[] points, TrackPoint[] end)
+    {
+        int from = Array.FindIndex(points, p => p.Timestamp >= end[0].Timestamp);
+        return [.. from < 0 ? points : points.AsSpan(0, from), .. end];
     }
 
     private static readonly Task<ApiResult<TrackPoint[]>> NothingAsked = Task.FromResult(ApiResult<TrackPoint[]>.Ok([]));
@@ -298,6 +355,7 @@ public sealed class ServerTrackController
         _map.Layers.Track.ClearServerTrack();
     }
 
+    private static TimeSpan WholeSeconds(TimeSpan span) => TimeSpan.FromSeconds(Math.Ceiling(span.TotalSeconds));
     private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a < b ? a : b;
     private static TimeSpan Longer(TimeSpan a, TimeSpan b) => a > b ? a : b;
 }

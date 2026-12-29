@@ -10,23 +10,27 @@ import vm from 'node:vm';
 
 const SOURCE = readFileSync(new URL('./errorRelayBoot.js', import.meta.url), 'utf8');
 
-function boot({ ok = true } = {}) {
+/** `answers` are the statuses of the posts in turn, 'lost' for a post that
+ *  gets no answer; 200 once they are used up. */
+function boot({ answers = [] } = {}) {
     const posts = [];
     const listeners = {};
     const logged = [];
     const banner = { style: { display: '' }, innerText: 'An unhandled error has occurred.' };
-    const clock = { now: 1e6 };
+    const clock = { now: 0 };
     let mutated = null;
     const context = vm.createContext({
         URL,
-        Date: class extends Date { static now() { return clock.now; } },
+        performance: { now: () => clock.now },
         console: { error: (...args) => logged.push(args) },
         document: { baseURI: 'http://boat/signalk-onaplotter/', getElementById: () => banner },
         navigator: { userAgent: 'test browser' },
         MutationObserver: class { constructor(fn) { mutated = fn; } observe() {} },
         fetch: (url, init) => {
             posts.push({ url, body: JSON.parse(init.body) });
-            return Promise.resolve({ ok });
+            const status = answers.shift() ?? 200;
+            if (status === 'lost') return Promise.reject(new TypeError('Failed to fetch'));
+            return Promise.resolve({ ok: status < 300, status });
         },
     });
     context.window = context;
@@ -39,12 +43,10 @@ function boot({ ok = true } = {}) {
     };
 }
 
-/** The one post, less its time. */
 function onlyPost(app) {
     assert.equal(app.posts.length, 1);
-    const { url, body: { ts, ...body } } = app.posts[0];
+    const { url, body } = app.posts[0];
     assert.equal(url, 'http://boat/signalk-onaplotter/log');
-    assert.ok(!Number.isNaN(Date.parse(ts)));
     return body;
 }
 
@@ -84,12 +86,41 @@ test('a report of the app\'s own is posted', () => {
     assert.deepEqual(onlyPost(app), { message: 'chart', stack: 'at y', ...PAGE });
 });
 
-test('a server that refuses the post is not asked again', async () => {
-    const app = boot({ ok: false });
-    app.context.console.error('one');
+/** Logs an error `afterMs` later and lets its post settle. */
+async function logAfter(app, afterMs) {
+    app.clock.now += afterMs;
+    app.context.console.error('again');
     await new Promise((r) => setTimeout(r, 0));
-    app.clock.now += 1000;
-    app.context.console.error('two');
+}
+
+test('at most five errors a second are posted', async () => {
+    const app = boot();
+    await logAfter(app, 0);
+    await logAfter(app, 199);
     assert.equal(app.posts.length, 1);
-    assert.equal(app.logged.length, 2);
+    await logAfter(app, 1);
+    assert.equal(app.posts.length, 2);
+    assert.equal(app.logged.length, 3);
 });
+
+for (const status of [400, 401, 403, 404, 405]) {
+    test(`a server that refuses the post with ${status} is not asked again`, async () => {
+        const app = boot({ answers: [status] });
+        await logAfter(app, 0);
+        await logAfter(app, 3_600_000);
+        assert.equal(app.posts.length, 1);
+        assert.equal(app.logged.length, 2);
+    });
+}
+
+for (const failure of ['lost', 429, 503]) {
+    test(`after a post that failed with ${failure} nothing is sent for a minute`, async () => {
+        const app = boot({ answers: [failure] });
+        await logAfter(app, 0);
+        await logAfter(app, 59_800);
+        assert.equal(app.posts.length, 1);
+        await logAfter(app, 200);
+        await logAfter(app, 1000);
+        assert.equal(app.posts.length, 3);
+    });
+}

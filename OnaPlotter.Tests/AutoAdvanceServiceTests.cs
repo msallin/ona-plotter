@@ -95,7 +95,7 @@ public class AutoAdvanceServiceTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(time),
-            track: new TrackBuffer(),
+            track: new TrackBuffer(TimeProvider.System),
             ais: new AisStore(),
             http: new HttpClient(),
             settings: settings,

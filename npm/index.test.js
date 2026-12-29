@@ -209,6 +209,74 @@ describe('useBeforeStatic', () => {
     });
 });
 
+describe('error log', () => {
+    /** A running plugin's log route on a clock the test sets. */
+    function errorLog() {
+        const clock = { now: 0 };
+        const lines = [];
+        let post;
+        const app = {
+            get() {},
+            post(_, handler) { post = handler; },
+            use() {},
+            setPluginStatus() {},
+            setPluginError() {},
+            debug() {},
+            error: (line) => lines.push(line),
+        };
+        const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ona-'));
+        fs.mkdirSync(path.join(base, 'public'));
+        fs.writeFileSync(path.join(base, 'public', 'index.html'), '<html></html>');
+        createPlugin(app, base, () => clock.now).start();
+        const send = (body) => {
+            const res = { code: 200, status(c) { this.code = c; return this; }, json() {} };
+            post({ body }, res, () => assert.fail('passed on'));
+            return res.code;
+        };
+        return { clock, lines, send };
+    }
+
+    it('stamps the server\'s time, not the client\'s', () => {
+        const log = errorLog();
+        log.send({ message: 'boom', ts: 'x'.repeat(100_000) });
+        assert.match(log.lines[0], /^\[onaplotter\] client-error \d{4}-\d\d-\d\dT[\d:.]+Z {2}\| boom$/);
+    });
+
+    it('cuts every field', () => {
+        const log = errorLog();
+        log.send({ message: 'm'.repeat(1000), stack: 's'.repeat(10_000), url: 'u'.repeat(500), userAgent: 'a'.repeat(300) });
+        const length = (c) => log.lines[0].match(new RegExp(c + '{100,}'))[0].length;
+        assert.deepEqual(['m', 's', 'u', 'a'].map(length), [800, 8192, 400, 200]);
+    });
+
+    it('lets no field start a line of its own', () => {
+        const log = errorLog();
+        log.send({
+            message: 'a\nforged', url: 'b\r\nforged', userAgent: 'c\u001b\u009bforged',
+            stack: 'first\r\nforged\rforged\nat\u0000x',
+        });
+        const [head, ...rest] = log.lines[0].split('\n');
+        assert.match(head, / c forged \| a forged \| first$/);
+        assert.deepEqual(rest, ['  forged', '  forged', '  at x | at b forged']);
+    });
+
+    it('takes 60 entries a minute and refuses the rest', () => {
+        const log = errorLog();
+        for (let i = 0; i < 60; i++) assert.equal(log.send({ message: 'm' }), 200);
+        log.clock.now = 59_999;
+        assert.equal(log.send({ message: 'm' }), 429);
+        assert.equal(log.lines.length, 60);
+        log.clock.now = 60_000;
+        assert.equal(log.send({ message: 'm' }), 200);
+        assert.equal(log.lines.length, 61);
+    });
+
+    it('answers 400 to a body it cannot read', () => {
+        const log = errorLog();
+        assert.equal(log.send({ message: { toString: null } }), 400);
+    });
+});
+
 describe('plugin lifecycle', () => {
     // Deployed layout: <tmp>/signalk-onaplotter/public/index.html
     function deployDir() {

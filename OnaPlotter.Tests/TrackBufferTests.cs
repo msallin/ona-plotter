@@ -6,34 +6,19 @@ namespace OnaPlotter.Tests;
 public class TrackBufferTests
 {
     private static TrackPoint MakePoint(double lat, double lon, double? sog = null) =>
-        new(DateTime.UtcNow, lat, lon, sog, null, null, null, null, null);
-
-    [Test]
-    public async Task Empty_CountIsZero()
-    {
-        var buf = new TrackBuffer();
-        await Assert.That(buf.Count).IsEqualTo(0);
-    }
+        new(TestClock.FixedUtcNow, lat, lon, sog, null, null, null, null, null);
 
     [Test]
     public async Task Empty_SnapshotIsEmpty()
     {
-        var buf = new TrackBuffer();
+        var buf = new TrackBuffer(TestClock.New());
         await Assert.That(buf.GetSnapshot()).IsEmpty();
-    }
-
-    [Test]
-    public async Task Add_IncrementsCount()
-    {
-        var buf = new TrackBuffer();
-        buf.Add(MakePoint(47, 8));
-        await Assert.That(buf.Count).IsEqualTo(1);
     }
 
     [Test]
     public async Task Add_MultiplePoints_AllRetrievable()
     {
-        var buf = new TrackBuffer(100);
+        var buf = new TrackBuffer(TestClock.New(), 100);
         buf.Add(MakePoint(1, 10));
         buf.Add(MakePoint(2, 20));
         buf.Add(MakePoint(3, 30));
@@ -48,7 +33,7 @@ public class TrackBufferTests
     [Test]
     public async Task RingBuffer_WrapsAround_OldestFirst()
     {
-        var buf = new TrackBuffer(capacity: 3);
+        var buf = new TrackBuffer(TestClock.New(), 3);
         buf.Add(MakePoint(1, 0));
         buf.Add(MakePoint(2, 0));
         buf.Add(MakePoint(3, 0));
@@ -62,19 +47,9 @@ public class TrackBufferTests
     }
 
     [Test]
-    public async Task RingBuffer_CountCapsAtCapacity()
-    {
-        var buf = new TrackBuffer(capacity: 5);
-        for (int i = 0; i < 20; i++)
-            buf.Add(MakePoint(i, 0));
-
-        await Assert.That(buf.Count).IsEqualTo(5);
-    }
-
-    [Test]
     public async Task RingBuffer_DoubleWrap_CorrectOrder()
     {
-        var buf = new TrackBuffer(capacity: 3);
+        var buf = new TrackBuffer(TestClock.New(), 3);
         for (int i = 1; i <= 7; i++)
             buf.Add(MakePoint(i, 0));
 
@@ -88,7 +63,7 @@ public class TrackBufferTests
     [Test]
     public async Task Snapshot_IsIndependentCopy()
     {
-        var buf = new TrackBuffer(10);
+        var buf = new TrackBuffer(TestClock.New(), 10);
         buf.Add(MakePoint(1, 0));
 
         var snap1 = buf.GetSnapshot();
@@ -107,10 +82,10 @@ public class TrackBufferTests
     [Test]
     public async Task DepthTrend_NullWithoutEnoughSamples()
     {
-        var buf = new TrackBuffer(10);
+        var buf = new TrackBuffer(TestClock.New(), 10);
         await Assert.That(buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1))).IsNull();
 
-        buf.Add(DepthSample(DateTime.UtcNow, 5.0));
+        buf.Add(DepthSample(TestClock.FixedUtcNow, 5.0));
         await Assert.That(buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1))).IsNull();
     }
 
@@ -120,18 +95,14 @@ public class TrackBufferTests
         // Track points flow in whenever ANY nav value changes, not just
         // depth. The trend calc must ignore null-depth points so the
         // result reflects actual depth change, not sample frequency.
-        // Use a 5-min window so clock-slip between the test's UtcNow
-        // snapshot and the implementation's doesn't push the oldest
-        // sample just outside the window.
-        var now = DateTime.UtcNow;
-        var buf = new TrackBuffer(10);
+        var now = TestClock.FixedUtcNow;
+        var buf = new TrackBuffer(TestClock.New(), 10);
         buf.Add(DepthSample(now.AddMinutes(-1), 5.0));
         buf.Add(new TrackPoint(now.AddSeconds(-30), 0, 0, null, null, null, null, null, null)); // no depth
         buf.Add(DepthSample(now, 4.0));
 
-        var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(5));
-        await Assert.That(mpm).IsNotNull();
-        await Assert.That(mpm!.Value).IsEqualTo(-1.0).Within(0.05);
+        var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1));
+        await Assert.That(mpm).IsEqualTo(-1.0);
     }
 
     [Test]
@@ -139,22 +110,21 @@ public class TrackBufferTests
     [Arguments(8.0, 5.0, -3.0)]
     public async Task DepthTrend_Is_Positive_When_Getting_Deeper(double before, double after, double expected)
     {
-        var now = DateTime.UtcNow;
-        var buf = new TrackBuffer(10);
+        var now = TestClock.FixedUtcNow;
+        var buf = new TrackBuffer(TestClock.New(), 10);
         buf.Add(DepthSample(now.AddMinutes(-1), before));
         buf.Add(DepthSample(now, after));
 
-        var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(5));
-        await Assert.That(mpm).IsNotNull();
-        await Assert.That(mpm!.Value).IsEqualTo(expected).Within(0.1);
+        var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1));
+        await Assert.That(mpm).IsEqualTo(expected);
     }
 
     [Test]
     public async Task DepthTrend_ZeroSpread_ReturnsNull()
     {
         // Two samples at the same instant shouldn't divide-by-zero.
-        var now = DateTime.UtcNow;
-        var buf = new TrackBuffer(10);
+        var now = TestClock.FixedUtcNow;
+        var buf = new TrackBuffer(TestClock.New(), 10);
         buf.Add(DepthSample(now, 5.0));
         buf.Add(DepthSample(now, 4.0));
 
@@ -166,15 +136,14 @@ public class TrackBufferTests
     {
         // An old sample from before the lookback window shouldn't anchor
         // the trend; the next-oldest IN the window should.
-        var now = DateTime.UtcNow;
-        var buf = new TrackBuffer(10);
+        var now = TestClock.FixedUtcNow;
+        var buf = new TrackBuffer(TestClock.New(), 10);
         buf.Add(DepthSample(now.AddMinutes(-10), 2.0));        // outside window
         buf.Add(DepthSample(now.AddSeconds(-30), 5.0));        // inside window (older)
         buf.Add(DepthSample(now, 5.5));                         // inside window (newest)
 
         var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1));
         // (5.5 - 5.0) / 0.5 min = 1.0 m/min, NOT based on the -10 min sample.
-        await Assert.That(mpm).IsNotNull();
-        await Assert.That(mpm!.Value).IsEqualTo(1.0).Within(0.1);
+        await Assert.That(mpm).IsEqualTo(1.0);
     }
 }

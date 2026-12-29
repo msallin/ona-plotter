@@ -459,25 +459,15 @@ public class TrackSegmenterTests
     }
 
     [Test]
-    public async Task DuplicateTimestamp_NoSog_ClassifiesStationary()
+    [Arguments(47.4001, 47.4, true)]
+    [Arguments(47.5, 47.5, false)]
+    public async Task TwoPointsAtOneTime_NoSog_AreJudgedByTheWayToTheNextTime(double second, double next, bool isStationary)
     {
-        // Aggregator hiccup: two samples at the same timestamp. The
-        // dt <= 0 guard in the classifier returns false (stationary)
-        // rather than dividing by zero. Without the guard the fallback
-        // would divide and produce Infinity, classifying the gap as
-        // moving silently.
-        var pts = new List<TrackPoint>
-        {
-            Pt(T0, TimeSpan.FromMinutes(0), 47.4, 8.5),
-            Pt(T0, TimeSpan.FromMinutes(0), 47.5, 8.5),
-            Pt(T0, TimeSpan.FromMinutes(1), 47.5, 8.5),
-        };
+        // Eleven metres in no time at all are no passage.
+        var segs = TrackSegmenter.Segment(
+            [Pt(T0, TimeSpan.Zero, 47.4, 8.5), Pt(T0, TimeSpan.Zero, second, 8.5), Pt(T0, OneMinute, next, 8.5)], OneMinute);
 
-        // Should not throw on the divide-by-zero path.
-        var segs = TrackSegmenter.Segment(pts, OneMinute);
-
-        // Single segment, classified as stationary.
-        await Assert.That(segs.Length).IsEqualTo(1);
+        await Assert.That(segs.Single().IsStationary).IsEqualTo(isStationary);
     }
 
     [Test]

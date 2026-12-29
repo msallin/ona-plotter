@@ -27,7 +27,7 @@ public class SignalkClientNotificationTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(),
+            track: new TrackBuffer(TimeProvider.System),
             ais: new AisStore(),
             http: new HttpClient(),
             settings: new FakeSettings(),

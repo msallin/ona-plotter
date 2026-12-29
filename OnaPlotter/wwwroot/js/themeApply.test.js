@@ -1,9 +1,13 @@
 // Tests for platform/themeApply.js: the OS colour-scheme listener that
-// MainLayout gates the palette on, and what setTheme writes for "system".
+// MainLayout gates the palette on, what setTheme writes for "system", and
+// that index.html's boot script writes the same before the app runs.
 // Run with: node --test OnaPlotter/wwwroot/js/themeApply.test.js
 
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { THEMES } from './themeClasses.js';
 
 // A prefers-color-scheme the test flips, like the OS at sunset.
 class FakeScheme {
@@ -165,5 +169,49 @@ describe('the palette classes', () => {
         assert.equal(html.classes.has('night-mode-global'), true);
         mod.setNightMode(false);
         assert.equal(html.classes.has('night-mode-global'), false);
+    });
+});
+
+describe('the boot script of index.html', () => {
+    const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const script = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+        .map((m) => m[1]).find((source) => source.includes('data-bs-theme'));
+
+    /** What the boot script writes on <html> for the stored values. */
+    function boot(stored) {
+        const booted = fakeHtml();
+        vm.runInNewContext(script, {
+            window: globalThis.window,
+            document: { documentElement: booted },
+            localStorage: { getItem: (key) => stored[key] ?? null },
+        });
+        return booted;
+    }
+
+    it('paints what the app will set, for every theme, scheme and night mode', () => {
+        for (const theme of [...THEMES, 'sepia', null]) {
+            for (const dark of [false, true]) {
+                for (const night of [false, true]) {
+                    scheme.dark = dark;
+                    const booted = boot({ 'ona.theme.v1': theme, 'ona.nightMode.v1': String(night) });
+                    html.classes.clear();
+                    mod.setNightMode(night);
+                    mod.setTheme(night ? 'dark' : theme);
+
+                    const of = `${theme}, OS ${dark ? 'dark' : 'light'}, night ${night}`;
+                    assert.deepEqual([...booted.classes].sort(), [...html.classes].sort(), of);
+                    assert.equal(booted.attrs.get('data-bs-theme'), html.attrs.get('data-bs-theme'), of);
+                }
+            }
+        }
+    });
+
+    it('paints dark where storage cannot be read', () => {
+        const booted = fakeHtml();
+        vm.runInNewContext(script, {
+            document: { documentElement: booted },
+            localStorage: { getItem: () => { throw new Error('SecurityError'); } },
+        });
+        assert.equal(booted.attrs.get('data-bs-theme'), 'dark');
     });
 });

@@ -1,5 +1,6 @@
 using System.Reflection;
 using Bunit;
+using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -160,5 +161,24 @@ public class MapPageLayersPanelTests
         await page.Cut.Find("select[aria-label='Ship track sampling resolution']").ChangeAsync(new() { Value = "5m" });
 
         await Assert.That((page.Settings.ServerTrackDuration, page.Settings.ServerTrackResolution)).IsEqualTo(("3d", "5m"));
+    }
+
+    [Test]
+    public async Task The_Ship_Track_Shows_The_Stored_Choices_While_The_Chart_Starts()
+    {
+        await using var page = new MapPageFixture();
+        (page.Settings.ServerTrackVisible, page.Settings.ServerTrackWithinBounds) = (true, true);
+        (page.Settings.ServerTrackDuration, page.Settings.ServerTrackResolution) = ("7d", "5m");
+        var engine = new TaskCompletionSource();
+        page.EngineGate = engine.Task;
+
+        await page.OpenAsync();
+        await page.ClickAsync("Layers panel");
+
+        var panel = page.Cut.FindComponent<LayersPanel>().Instance;
+        await Assert.That((panel.ServerTrackVisible, panel.ServerTrackWithinBounds, panel.ServerTrackDuration, panel.ServerTrackResolution))
+            .IsEqualTo((true, true, "7d", "5m"));
+        engine.SetResult();
+        await page.ReadyAsync();
     }
 }

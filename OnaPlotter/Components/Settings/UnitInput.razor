@@ -121,7 +121,7 @@
     // The number of the text, also while it is typed; null for none.
     private string? ValueNow => NumberText.TryParse(_text, out double now) && now >= 0 ? Text(now) : null;
 
-    // The page's key listener (index.html, spinbutton) keeps the cursor where it
+    // The page's key listener (js/pageHelpers.js, spinbutton) keeps the cursor where it
     // is for these same keys: only the page can, as Blazor hears of a key too
     // late to stop it.
     private Task OnKeyAsync(KeyboardEventArgs e) => e.Key switch

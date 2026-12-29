@@ -29,7 +29,7 @@ public class SignalkClientAtonTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(),
+            track: new TrackBuffer(TimeProvider.System),
             ais: ais,
             http: new HttpClient(),
             settings: new FakeSettings(),

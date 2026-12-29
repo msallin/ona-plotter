@@ -353,7 +353,7 @@ public class RouteEditPanelTests
     [Test]
     public async Task List_Starts_Expanded_When_Tier_Read_Fails()
     {
-        // The tier helper missing (index.html not loaded yet) must not
+        // The tier helper missing (pageHelpers.js not loaded) must not
         // reach Blazor's error UI; the list falls back to expanded.
         using var ctx = new BunitContext();
         ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetException(new Microsoft.JSInterop.JSException("not a function"));

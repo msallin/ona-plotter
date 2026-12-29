@@ -711,7 +711,7 @@ const MISS_TIMEOUT_MS = 30000;
 // After a fetch to the host fails or times out, later requests skip the
 // network for this long and answer from the caches at once, so a boot on
 // a dead host does not wait out one timeout after another. A request with
-// cache 'no-store' (index.html's onaReloadWouldFail) asks the host anyway:
+// cache 'no-store' (pageHelpers.js, onaReloadWouldFail) asks the host anyway:
 // it wants to know whether the host is back.
 const HOST_RETRY_MS = 30000;
 let hostUnreachableUntil = 0;
