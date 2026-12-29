@@ -28,7 +28,7 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(RadarInfo))]
 [JsonSerializable(typeof(RadarCapabilities))]
 [JsonSerializable(typeof(ControlValue))]
-[JsonSerializable(typeof(Dictionary<string, ServerNotificationEnvelope>))]
+[JsonSerializable(typeof(ServerNotificationEnvelope))]
 [JsonSerializable(typeof(Dictionary<string, JsonElement>))]
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(JsonObject))]

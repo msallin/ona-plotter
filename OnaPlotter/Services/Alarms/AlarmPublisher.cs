@@ -1,536 +1,451 @@
+using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Json;
+using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
 /// <summary>
-/// Publishes locally-evaluated alarms (CPA / SHALLOW / WIND SHIFT /
-/// ANCHOR drag+tide / DEADMAN) to the SignalK v2 notifications API
-/// so other plotters connected to the same server see them as
-/// <c>notifications.*</c> deltas. Companion to the consume-side
-/// pipeline: there a server-emitted notification
-/// reaches our banner via <see cref="ServerNotificationsAlarmRule"/>;
-/// here a local rule's emission reaches every other plotter the same
-/// way.
-/// <para>
-/// Wired by subscribing to <see cref="IAlarmManager.OnAlarmsChanged"/>.
-/// On each event we reconcile the live <see cref="IAlarmManager.AllActiveEntries"/>
-/// against our own <see cref="_raised"/> map of "we raised this":
-/// </para>
+/// Publishes the alarms this plotter raises itself (CPA, SHALLOW, WIND
+/// SHIFT, anchor, DEADMAN, HAZARD) through the Signal K v2 notifications
+/// API, so every other plotter on the server shows them
+/// (<see cref="ServerNotificationsAlarmRule"/>) and loses them when they end.
 /// <list type="bullet">
-/// <item>Active locally + not yet raised -> POST raise.</item>
-/// <item>Raised at a different severity -> POST again (the server
-/// overlays the same path) so other plotters see the escalation.</item>
-/// <item>Previously raised + no longer active -> DELETE clear.</item>
-/// <item>Raised, then muted by the helm -> POST silence on our id, once
-/// per raise, so other plotters stop sounding too.</item>
-/// <item>Our notification silenced by another plotter (seen in
-/// <see cref="ServerNotificationStore"/>) -> mute the local alarm, so the
-/// plotter that raised it goes quiet as well.</item>
-/// <item>Active and raised at the same severity -> no-op.</item>
+/// <item>Which alarm goes where is the rule's to say
+/// (<see cref="IAlarmRule.GetPublishPath"/>). All that stand are published
+/// (<see cref="IAlarmManager.AllActiveEntries"/>), not only those the banner
+/// has room for, but none that came from the server: it would loop.</item>
+/// <item>Each path has one loop (<see cref="WorkAsync"/>) that sends one
+/// request at a time until the server states what the alarm is now. So a
+/// late clear cannot wipe a newer raise, and the last change wins.</item>
+/// <item>The server makes up a new id for every raise and states
+/// <c>normal</c> at the path when any id there is cleared. Raising an
+/// alarm again (it got worse, the link came back) therefore clears the old
+/// id first and waits for the answer; the other way round the other
+/// plotters would lose the alarm.</item>
+/// <item>Another plotter that ends its alarm at the path takes ours off the
+/// others too, and an alarm of ours is raised again when the path stays
+/// empty (<see cref="PublishedPath.CheckAt"/>).</item>
+/// <item>A mute here silences the notification, once per raise. Another
+/// plotter that silences it mutes the alarm here.</item>
+/// <item>Nothing is sent without a link. The server may have restarted, so
+/// every alarm that stands is raised again when the link is back.</item>
+/// <item>The server keeps an alarm until somebody clears it. What fails is
+/// therefore tried again (<see cref="PublishedPath.RetryAt"/>), and the ids
+/// on the server are kept in the browser's storage: a page that was closed
+/// or reloaded clears them when it opens again.</item>
 /// </list>
-/// <para>
-/// At most one request is in flight per alarm key. A change that arrives
-/// while a raise or clear is pending is picked up by the reconcile that
-/// runs when that request completes. Without this a clear still in flight
-/// could land after a newer raise for the same path and wipe it, and two
-/// overlapping raises could leave the first server id orphaned.
-/// </para>
-/// <para>
-/// The publisher reads <see cref="IAlarmManager.AllActiveAlarms"/>
-/// (uncapped) rather than <see cref="IAlarmManager.ActiveAlarms"/>
-/// (capped at <c>MaxActiveAlarms</c> for the banner). The cap is a
-/// UI affordance to keep the viewport readable; cross-plotter sync
-/// must NOT silently drop the 4th simultaneous alarm just because
-/// the local banner can't show it.
-/// </para>
-/// <para>
-/// Fail-soft: every API call is fire-and-forget, with failure
-/// removing the path from <see cref="PublishedAlarmTracker"/> so a
-/// retry can fire on the next OnAlarmsChanged event. A flaky link
-/// to the server doesn't break the local banner - it just delays
-/// cross-plotter sync until the link recovers. Failures route
-/// through <see cref="ClientErrorRelay"/> so they surface in the
-/// SignalK server log for SSH-from-helm debugging at 3 am.
-/// </para>
-/// <para>
-/// Server-emitted alarms (those carrying a non-null acknowledger
-/// returned by the bridge rule) are skipped here: re-publishing
-/// would create a feedback loop. The bridge rule on every connected
-/// plotter (including this one) remains the source of truth for those.
-/// </para>
+/// Nobody waits for the requests; the alarm sounds here whatever becomes of
+/// them. Failures go to the server's log (<see cref="ClientErrorRelay"/>).
 /// </summary>
 public sealed class AlarmPublisher : IAsyncDisposable
 {
-    /// <summary>Wall-clock budget for DisposeAsync cleanup. Each
-    /// pending Clear gets its own per-call timeout (see
-    /// <see cref="NotificationsApi.CallTimeout"/>); this outer cap
-    /// stops a stuck server from blocking page navigation
-    /// indefinitely. Two seconds is enough for a healthy LAN to
-    /// finish three or four DELETEs in parallel; beyond that the
-    /// server's 60 s GC is the safety net.</summary>
+    /// <summary>How long <see cref="DisposeAsync"/> waits for the clears, so
+    /// a stuck server does not hold up leaving the page.</summary>
     public static readonly TimeSpan DisposeBudget = TimeSpan.FromSeconds(2);
+
+    /// <summary>What this plotter has on the server.</summary>
+    internal const string StorageKey = "alarms.published.v1";
+
+    /// <summary>How long the alarms wait for the storage to say what the
+    /// last session left. It must not hold them back for good.</summary>
+    private static readonly TimeSpan ReadBudget = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long a path may be empty while an alarm of ours stands
+    /// there. Our own clear and raise empty it too, until their echoes have
+    /// come.</summary>
+    private static readonly TimeSpan EmptyPathWait = TimeSpan.FromSeconds(5);
 
     private readonly IAlarmManager _manager;
     private readonly INotificationsApi _api;
     private readonly PublishedAlarmTracker _tracker;
-    private readonly ClientErrorRelay? _relay;
-    private readonly ISignalkClient? _signalk;
-    private readonly ServerNotificationStore? _store;
-    private readonly Dictionary<AlarmKey, RaisedEntry> _raised = [];
+    private readonly ServerNotificationStore _store;
+    private readonly ISignalkClient _signalk;
+    private readonly ClientErrorRelay _relay;
+    private readonly TimeProvider _time;
+    private readonly RecordSaver _saver;
+    private readonly ITimer _timer;
+    private readonly long _startedAt;
 
-    /// <summary>Server ids this plotter held when the socket dropped,
-    /// keyed like <see cref="_raised"/>. On reconnect the ones whose alarm
-    /// ended during the outage are cleared; otherwise other plotters keep
-    /// the banner of an alarm that is long over.</summary>
-    private readonly Dictionary<AlarmKey, string> _orphanedIds = [];
+    /// <summary>The paths with an alarm, or with something left of
+    /// one.</summary>
+    private readonly Dictionary<string, PublishedPath> _paths = new(StringComparer.Ordinal);
+
+    /// <summary>Counts the links lost, so an answer can be told from one to a
+    /// request of an earlier link.</summary>
+    private int _link;
+    private int _round;
+    private bool _isStorageRead;
     private bool _disposed;
 
     public AlarmPublisher(IAlarmManager manager, INotificationsApi api,
-        PublishedAlarmTracker tracker,
-        ClientErrorRelay? relay = null,
-        ISignalkClient? signalk = null,
-        ServerNotificationStore? store = null)
+        PublishedAlarmTracker tracker, ServerNotificationStore store, ISignalkClient signalk,
+        ClientErrorRelay relay, IKeyValueStore storage, TimeProvider time)
     {
         _manager = manager;
         _api = api;
         _tracker = tracker;
-        _relay = relay;
-        _signalk = signalk;
         _store = store;
-        _manager.OnAlarmsChanged += HandleAlarmsChanged;
-        if (_store is not null) _store.OnPathChanged += HandleServerPathChanged;
-        // Reset our owned-paths view on WebSocket disconnect. After a
-        // reconnect, ServerNotificationStore.Reset() has already dropped
-        // the consume side (all but the MOBs, which are never ours); if
-        // we held onto _raised, the bridge rule
-        // would suppress the re-replay of our own paths and a subsequent
-        // local-rule clear could DELETE a stale id while leaving the
-        // live one (sticky banner across plotters). Letting the next
-        // OnAlarmsChanged tick republish anything still locally active
-        // is the cheap correct path.
-        if (_signalk is not null)
-        {
-            _signalk.OnConnectionChanged += HandleConnectionChanged;
-        }
+        _signalk = signalk;
+        _relay = relay;
+        _time = time;
+        _startedAt = time.GetTimestamp();
+        _saver = new RecordSaver(storage, (key, ex) => _ = LogWarnAsync($"alarm.publish could not save {key}: {ex.Message}"));
+        _timer = time.CreateTimer(static s => ((AlarmPublisher)s!).TimerDue(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _manager.OnAlarmsChanged += Reconcile;
+        _store.OnPathChanged += HandleServerPathChanged;
+        _signalk.OnConnectionChanged += HandleConnectionChanged;
+        _ = TakeOverAsync();
     }
 
-    private void HandleAlarmsChanged() => Reconcile(allowRaise: true);
+    private TimeSpan Now => _time.GetElapsedTime(_startedAt);
 
-    /// <summary>Another plotter muted an alarm this plotter raised. The
-    /// bridge rule skips our own paths, so without this the plotter that
-    /// raised the alarm would be the one still sounding. Only the id we
-    /// currently own counts: a silenced notification from before an
-    /// escalation must not mute the worse condition.</summary>
+    /// <summary>Takes over what the last session left on the server. No alarm
+    /// is raised before: the clear of an old id has to come first.</summary>
+    private async Task TakeOverAsync()
+    {
+        try
+        {
+            var json = await _saver.ReadAsync(StorageKey).WaitAsync(ReadBudget, _time);
+            var left = json is null ? null : JsonSerializer.Deserialize(json, OnaJsonContext.Default.PublishedAlarmArray);
+            foreach (var alarm in left ?? [])
+            {
+                if (alarm is { Path.Length: > 0, Id.Length: > 0 }) PathAt(alarm.Path).ToClear.Add(alarm.Id);
+            }
+        }
+        catch (Exception ex) { _ = LogWarnAsync($"alarm.publish could not read {StorageKey}: {ex.Message}"); }
+        _isStorageRead = true;
+        Reconcile();
+    }
+
+    private void Save()
+    {
+        PublishedAlarm[] onServer = [.. _paths.Values.SelectMany(p => p.OnServer, (p, id) => new PublishedAlarm(p.Path, id))];
+        _saver.Save(StorageKey, onServer.Length == 0 ? null
+            : JsonSerializer.Serialize(onServer, OnaJsonContext.Default.PublishedAlarmArray));
+    }
+
+    private PublishedPath PathAt(string path)
+    {
+        if (!_paths.TryGetValue(path, out var p)) _paths[path] = p = new PublishedPath(path);
+        return p;
+    }
+
+    /// <summary>Tells each path what its alarm is now and starts what there
+    /// is to do.</summary>
+    private void Reconcile()
+    {
+        if (_disposed || !_isStorageRead) return;
+        _round++;
+        foreach (var (alarm, rule) in _manager.AllActiveEntries)
+        {
+            // Only an alarm from the server has one.
+            if (alarm.Acknowledger is not null) continue;
+            if (rule.GetPublishPath(alarm) is not { Length: > 0 } path) continue;
+            var p = PathAt(path);
+            // The highest ranked comes first.
+            if (p.Round == _round) continue;
+            p.Round = _round;
+            p.State(alarm);
+        }
+        foreach (var p in _paths.Values)
+        {
+            if (p.Round != _round) p.State(null);
+        }
+        foreach (var p in _paths.Values) Work(p);
+    }
+
+    /// <summary>Another plotter ended or silenced an alarm at a path of this
+    /// one. The bridge rule skips our own paths, so without the mute here the
+    /// plotter that raised the alarm would be the one still sounding. Only the
+    /// id that is there now counts: a silence from before an escalation must
+    /// not mute the worse condition.</summary>
     private void HandleServerPathChanged(string path)
     {
-        if (_disposed || _store is null) return;
-        if (!_store.TryGet(path, out var n) || n.Status is not { Silenced: true } || n.Id is null) return;
-        foreach (var (a, _) in _manager.AllActiveEntries)
+        if (!_paths.TryGetValue(path, out var p) || p.Id is null) return;
+        if (!_store.TryGet(path, out var stated))
         {
-            if (!a.Audible) continue;
-            var key = new AlarmKey(a.RuleId, a.TargetKey);
-            if (!_raised.TryGetValue(key, out var entry) || entry.Id != n.Id) continue;
-            // The server already holds the silence; don't send it back.
-            entry.SilenceSent = true;
-            _ = _manager.MuteAsync(a);
+            p.CheckAt = Now + EmptyPathWait;
+            ArmTimer();
             return;
         }
+        if (stated.Id != p.Id || stated.Status is not { Silenced: true }) return;
+        if (p.Alarm is not { Audible: true } alarm) return;
+        // The server holds the silence already.
+        p.IsSilenceSent = true;
+        _ = _manager.MuteAsync(alarm);
     }
-
-    /// <summary>Diffs active vs raised and starts raise / clear requests
-    /// for keys with nothing in flight. <paramref name="allowRaise"/> is
-    /// false right after a failed raise so a server that rejects every
-    /// POST isn't retried in a tight loop; the next manager change
-    /// retries.</summary>
-    private void Reconcile(bool allowRaise)
-    {
-        if (_disposed) return;
-        // AllActiveEntries is the UNCAPPED (info, rule) view -
-        // ActiveAlarms is the banner stack (capped at MaxActiveAlarms).
-        // Cross-plotter sync must not silently drop pile-up alarms,
-        // and the rule pairing lets each rule declare its own publish
-        // path via IAlarmRule.GetPublishPath.
-        var entries = _manager.AllActiveEntries;
-        var activeKeys = new HashSet<AlarmKey>(entries.Count);
-
-        // Pass 1: raise newcomers and severity changes. Skip alarms that
-        // are already server-emitted (they round-trip through this
-        // plotter via the bridge rule - republishing would loop). The
-        // acknowledger handle is the marker: only bridge-rule output
-        // sets it.
-        foreach (var (a, rule) in entries)
-        {
-            if (a.Acknowledger is not null) continue;
-            // Rules that don't participate in cross-plotter publish
-            // (e.g. SART - AIS feed already publishes) return null.
-            var path = rule.GetPublishPath(a);
-            if (string.IsNullOrEmpty(path)) continue;
-            var key = new AlarmKey(a.RuleId, a.TargetKey);
-            activeKeys.Add(key);
-            if (_raised.TryGetValue(key, out var existing))
-            {
-                if (existing.Busy) continue;
-                if (existing.Id is string raisedId && existing.Severity == a.Severity)
-                {
-                    if (!a.Audible && !existing.SilenceSent)
-                    {
-                        existing.Busy = true;
-                        _ = TrySilenceAsync(key, existing, raisedId);
-                    }
-                    continue;
-                }
-            }
-            if (!allowRaise) continue;
-            var entry = existing ?? new RaisedEntry(path);
-            entry.Busy = true;
-            _raised[key] = entry;
-            // Tag the path as ours before the POST so the bridge rule
-            // suppresses the echo even before the id is known.
-            _tracker.Add(path);
-            _ = TryRaiseAsync(a, key, entry);
-        }
-
-        // Pass 2: clear ones that left the active set. Lazy-allocate
-        // the snapshot list so the steady state doesn't allocate.
-        List<(AlarmKey Key, RaisedEntry Entry)>? toClear = null;
-        foreach (var kv in _raised)
-        {
-            if (activeKeys.Contains(kv.Key) || kv.Value.Busy) continue;
-            (toClear ??= new List<(AlarmKey, RaisedEntry)>(2)).Add((kv.Key, kv.Value));
-        }
-        if (toClear is null) return;
-        foreach (var (key, entry) in toClear)
-        {
-            entry.Busy = true;
-            _ = ClearOwnedAsync(key, entry);
-        }
-    }
-
-    /// <summary>How long server-side notifications survive after the
-    /// originating plotter goes silent (signalk-server's notification
-    /// GC default). The tracker keeps "we owned this path" entries for
-    /// at least this long after disconnect so a server-replay of our
-    /// own pre-disconnect notifications doesn't get treated by the
-    /// bridge rule as fresh remote alarms after we reconnect.</summary>
-    public static readonly TimeSpan DisconnectGracePeriod = TimeSpan.FromSeconds(60);
-
-    /// <summary>Timer that drives the deferred-clear of tracker
-    /// entries after the grace period. Held as a field so a second
-    /// disconnect within the window resets it cleanly.</summary>
-    private System.Threading.Timer? _trackerGraceTimer;
 
     private void HandleConnectionChanged()
     {
-        if (_disposed) return;
-        if (_signalk is null) return;
         if (_signalk.IsConnected)
         {
-            // Reconnect edge: walk the current local-active set and
-            // POST anything that's missing from _raised. A stable
-            // alarm (e.g. SHALLOW that's been on for 30 min) does NOT
-            // change between disconnect and reconnect, so the
-            // OnAlarmsChanged event never fires - without this nudge,
-            // _raised stays empty after the disconnect-reset and the
-            // alarm is invisible to other plotters until something
-            // local mutates. Re-using HandleAlarmsChanged keeps one
-            // diff path and the same idempotency story.
-            HandleAlarmsChanged();
-            ClearOrphansNoLongerActive();
+            Reconcile();
             return;
         }
-
-        // Disconnect path. Snapshot the paths we currently own + drop
-        // the local _raised map (it tracks in-flight raises - their
-        // continuations will see _disposed/!IsConnected and bail).
-        // Keep the TRACKER paths alive for the server-side GC window
-        // (~60s) so the bridge rule continues to filter own-echoes
-        // when the server replays our pre-disconnect notifications
-        // post-reconnect. Otherwise every brief LTE blip would stack
-        // 2-3 banners for the same alarm until the server's GC sweeps
-        // it.
-        if (_raised.Count == 0) return;
-        var ownedPaths = _raised.Values.Select(v => v.Path).ToArray();
-        foreach (var (key, entry) in _raised)
+        _link++;
+        foreach (var p in _paths.Values)
         {
-            if (entry.Id is string id) _orphanedIds[key] = id;
+            p.Retire();
+            p.RetryAtOnce();
+            _tracker.Release(p.Path);
         }
-        _raised.Clear();
-        _ = LogInfoAsync("alarm.publisher reset on WS disconnect (tracker grace " +
-            $"{(int)DisconnectGracePeriod.TotalSeconds}s)");
-
-        // Reset any prior grace timer (multiple disconnects in a short
-        // window restart the clock from the latest one).
-        _trackerGraceTimer?.Dispose();
-        _trackerGraceTimer = new System.Threading.Timer(
-            _ => SweepTrackerGrace(ownedPaths),
-            null, DisconnectGracePeriod, Timeout.InfiniteTimeSpan);
+        ArmTimer();
     }
 
-    /// <summary>
-    /// Reconnect follow-up to <see cref="HandleAlarmsChanged"/>: an alarm
-    /// still active was just re-raised (the server overlays the same
-    /// notification), so its orphan is dropped; one that ended while the
-    /// socket was down gets its notification cleared.
-    /// </summary>
-    private void ClearOrphansNoLongerActive()
+    private void TimerDue()
     {
-        if (_orphanedIds.Count == 0) return;
-        var stillActive = new HashSet<AlarmKey>();
-        foreach (var (a, rule) in _manager.AllActiveEntries)
+        foreach (var p in _paths.Values)
         {
-            if (a.Acknowledger is null && !string.IsNullOrEmpty(rule.GetPublishPath(a)))
-                stillActive.Add(new AlarmKey(a.RuleId, a.TargetKey));
+            if (p.CheckAt <= Now)
+            {
+                p.CheckAt = null;
+                if (!_store.Contains(p.Path)) p.Retire();
+            }
+            Work(p);
         }
-        foreach (var (key, id) in _orphanedIds)
-        {
-            if (!stillActive.Contains(key)) _ = TryClearAsync(id);
-        }
-        _orphanedIds.Clear();
+        ArmTimer();
     }
 
-    private void SweepTrackerGrace(string[] paths)
+    /// <summary>Sets the timer for the retry or check that is due next, if
+    /// there is one.</summary>
+    private void ArmTimer()
     {
         if (_disposed) return;
-        // Drop only the paths still in the tracker AND not re-raised
-        // since disconnect (we re-Add via TryRaiseAsync; if the helm's
-        // alarm fired again post-reconnect the path's still ours and we
-        // keep it). The Remove is a no-op when re-raise already
-        // refreshed the entry.
-        foreach (var path in paths)
+        var next = PublishedPath.Never;
+        if (_signalk.IsConnected)
         {
-            // If we re-raised this path post-reconnect, leave it alone
-            // - the new raise has its own ownership claim.
-            if (_raised.Values.Any(v => v.Path == path)) continue;
-            _tracker.Remove(path);
+            foreach (var p in _paths.Values)
+            {
+                if (!p.IsBusy && p.RetryAt < next) next = p.RetryAt.Value;
+                if (p.CheckAt < next) next = p.CheckAt.Value;
+            }
         }
+        var wait = next - Now;
+        _timer.Change(next == PublishedPath.Never ? Timeout.InfiniteTimeSpan : wait > TimeSpan.Zero ? wait : TimeSpan.Zero,
+            Timeout.InfiniteTimeSpan);
     }
 
-    private async Task TryRaiseAsync(AlarmInfo a, AlarmKey key, RaisedEntry entry)
+    private void Work(PublishedPath p)
     {
-        var path = entry.Path;
+        if (!p.IsBusy && !(p.RetryAt > Now)) p.Work = WorkAsync(p);
+    }
+
+    private async Task WorkAsync(PublishedPath p)
+    {
+        p.IsBusy = true;
+        while (_signalk.IsConnected && await StepAsync(p)) { }
+        p.IsBusy = false;
+        ArmTimer();
+    }
+
+    /// <summary>Sends the next request that brings the server to what the
+    /// alarm is now. False when there is none, or when it failed.</summary>
+    private async Task<bool> StepAsync(PublishedPath p)
+    {
+        var alarm = p.Alarm;
+        if (alarm is not null && p.Id is { } id && p.Severity == alarm.Severity)
+        {
+            if (alarm.Audible || p.IsSilenceSent) return false;
+            await SilenceAsync(p, id);
+            return true;
+        }
+        p.Retire();
+        if (p.ToClear.Count == 0 && alarm is null)
+        {
+            _paths.Remove(p.Path);
+            _tracker.Remove(p.Path);
+            return false;
+        }
+        // Before the raise, so that its echo is known for ours without the id.
+        if (alarm is not null || !p.HasFailed) _tracker.Add(p.Path);
+        return p.ToClear.Count > 0
+            ? await ClearAsync(p, p.ToClear[0])
+            : await RaiseAsync(p, alarm!);
+    }
+
+    private async Task<bool> RaiseAsync(PublishedPath p, AlarmInfo alarm)
+    {
+        bool isDanger = alarm.Severity == AlarmSeverity.Danger;
         var payload = new NotificationPayload(
-            State: a.Severity == AlarmSeverity.Danger ? "alarm" : "warn",
-            // Sound + visual on Danger so other plotters' speakers fire
-            // too; visual-only on Warn matches the local banner UX.
-            Method: a.Severity == AlarmSeverity.Danger
-                ? new[] { "visual", "sound" }
-                : new[] { "visual" },
-            Message: a.Message);
-
+            State: isDanger ? "alarm" : "warn",
+            Method: isDanger ? ["visual", "sound"] : ["visual"],
+            Message: alarm.Message);
+        int link = _link;
         ApiResult<string> r;
-        try
-        {
-            r = await _api.RaiseAsync(path, payload);
-        }
-        catch (Exception ex) when (ex is HttpRequestException
-                                 || ex is System.Text.Json.JsonException
-                                 || ex is OperationCanceledException
-                                 || ex is ObjectDisposedException)
-        {
-            // Socket error, serializer hiccup, per-call timeout, or a
-            // disposed HttpClient on shutdown. None should propagate up
-            // the fire-and-forget continuation; all deserve a log.
-            _ = LogErrorAsync($"alarm.publish raise failed for {path}", ex);
-            CompleteFailedRaise(key, entry);
-            return;
-        }
+        try { r = await _api.RaiseAsync(p.Path, payload); }
+        // Nobody waits for this task: whatever left it would leave the path
+        // busy for the session.
+        catch (Exception ex) { r = ApiResult<string>.Fail(ex.ToString()); }
 
-        if (!r.Success || r.Value is null)
+        if (r is { Success: true, Value: { } id })
         {
-            // Server rejected (404 on a pre-2.21 server, 5xx on a busy
-            // one) or 2xx with no parseable id. The local banner still
-            // works; logged so a sustained failure is visible.
-            _ = LogWarnAsync($"alarm.publish raise non-success for {path}: {r.Error ?? "(no body)"}");
-            CompleteFailedRaise(key, entry);
-            return;
+            p.Id = id;
+            p.Severity = alarm.Severity;
+            p.IsSilenceSent = false;
+            // Raised for the link before: maybe on a server that restarted since.
+            if (link != _link) p.Retire();
+            p.RetryAtOnce();
+            Save();
+            _ = LogInfoAsync($"alarm.publish ok rule={alarm.RuleId} path={p.Path} id={id}");
+            return true;
         }
-
-        string id = r.Value;
-        if (!IsCurrent(key, entry))
-        {
-            // The entry was dropped while we awaited (WS disconnect or
-            // dispose). Clear the notification we just created unless a
-            // newer entry already owns this path: the server derives the
-            // id from (context, path, $source), so that entry's raise
-            // overlays the same notification and a clear would wipe it.
-            if (!_raised.ContainsKey(key))
-            {
-                _ = TryClearAsync(id);
-                if (!_disposed) _tracker.Remove(path);
-            }
-            return;
-        }
-
-        // A different id for the same path means the server minted a new
-        // notification instead of overlaying; retire the previous one.
-        if (entry.Id is string previous && previous != id) _ = TryClearAsync(previous);
-        entry.Id = id;
-        entry.Severity = a.Severity;
-        // Every raise mints a fresh, unsilenced notification.
-        entry.SilenceSent = false;
-        entry.Busy = false;
-        _ = LogInfoAsync($"alarm.publish ok rule={a.RuleId} path={path} id={id}");
-        // Pick up anything that changed while the raise was in flight
-        // (alarm cleared, severity changed again).
-        Reconcile(allowRaise: true);
+        _ = LogWarnAsync($"alarm.publish raise failed for {p.Path}: {r.Error ?? "(no body)"}");
+        if (link != _link || p.Alarm?.Severity != alarm.Severity) return true;
+        _tracker.Remove(p.Path);
+        // The server will say the same again to the same alarm.
+        if (r.StatusCode is 400 or 401 or 403 or 404 or 501) p.RetryAt = PublishedPath.Never;
+        else p.RetryLater(Now);
+        return false;
     }
 
-    private void CompleteFailedRaise(AlarmKey key, RaisedEntry entry)
+    /// <summary>Clears one id. Without an answer it stays to be cleared; any
+    /// other failure means that the server has no such alarm, or will not
+    /// clear it for us.</summary>
+    private async Task<bool> ClearAsync(PublishedPath p, string id)
     {
-        if (!IsCurrent(key, entry)) return;
-        entry.Busy = false;
-        if (entry.Id is null)
+        int link = _link;
+        ApiResult r;
+        try { r = await _api.ClearAsync(id); }
+        catch (Exception ex) { r = ApiResult.Fail(ex.ToString()); }
+
+        if (!r.Success) _ = LogWarnAsync($"alarm.publish clear failed for id={id}: {r.Error ?? "(no body)"}");
+        if (r.IsOutcomeUnknown)
         {
-            // Nothing on the server: release ownership so the next
-            // manager change retries.
-            _raised.Remove(key);
-            _tracker.Remove(entry.Path);
+            if (link != _link) return true;
+            p.RetryLater(Now);
+            // Nothing shows here for the path any more, so another plotter's
+            // alarm there must not be hidden for as long as the clear fails.
+            if (p.Alarm is null) _tracker.Release(p.Path);
+            return false;
         }
-        // Clears only: if the alarm left while the raise was failing,
-        // retire whatever this key still owns on the server.
-        Reconcile(allowRaise: false);
+        p.ToClear.Remove(id);
+        p.RetryAtOnce();
+        Save();
+        return true;
     }
 
-    private async Task ClearOwnedAsync(AlarmKey key, RaisedEntry entry)
+    /// <summary>Silences the notification of a muted alarm. Tried once per
+    /// raise: a server that refuses it would be asked again on every change,
+    /// which for a CPA alarm is every tick. The alarm is muted here either
+    /// way.</summary>
+    private async Task SilenceAsync(PublishedPath p, string id)
     {
-        await TryClearAsync(entry.Id);
-        if (!IsCurrent(key, entry)) return;
-        // Clear failures are not retried: the server's 60 s GC retires
-        // the notification anyway, and holding the key would block a
-        // re-raise of the same alarm.
-        _raised.Remove(key);
-        _tracker.Remove(entry.Path);
-        Reconcile(allowRaise: true);
+        p.IsSilenceSent = true;
+        ApiResult r;
+        try { r = await _api.SilenceAsync(id); }
+        catch (Exception ex) { r = ApiResult.Fail(ex.ToString()); }
+        if (!r.Success) _ = LogWarnAsync($"alarm.publish silence failed for id={id}: {r.Error ?? "(no body)"}");
     }
 
-    /// <summary>Silences the notification this plotter raised for a muted
-    /// alarm. Attempted once per raise whatever the outcome: a server
-    /// that refuses (no write access, management off) would otherwise be
-    /// retried on every manager change, which for a CPA alarm is every
-    /// tick. The local mute holds either way.</summary>
-    private async Task TrySilenceAsync(AlarmKey key, RaisedEntry entry, string id)
-    {
-        try
-        {
-            var r = await _api.SilenceAsync(id);
-            if (!r.Success)
-            {
-                _ = LogWarnAsync($"alarm.publish silence non-success for id={id}: {r.Error ?? "(no body)"}");
-            }
-        }
-        catch (Exception ex) when (ex is HttpRequestException
-                                 || ex is System.Text.Json.JsonException
-                                 || ex is OperationCanceledException
-                                 || ex is ObjectDisposedException)
-        {
-            _ = LogErrorAsync($"alarm.publish silence failed for id={id}", ex);
-        }
-        if (!IsCurrent(key, entry)) return;
-        entry.SilenceSent = true;
-        entry.Busy = false;
-        Reconcile(allowRaise: true);
-    }
-
-    private bool IsCurrent(AlarmKey key, RaisedEntry entry) =>
-        !_disposed && _raised.TryGetValue(key, out var cur) && ReferenceEquals(cur, entry);
-
-    private async Task TryClearAsync(string? id)
-    {
-        if (id is null) return;
-        try
-        {
-            var r = await _api.ClearAsync(id);
-            if (!r.Success)
-            {
-                _ = LogWarnAsync($"alarm.publish clear non-success for id={id}: {r.Error ?? "(no body)"}");
-            }
-        }
-        catch (Exception ex) when (ex is HttpRequestException
-                                 || ex is System.Text.Json.JsonException
-                                 || ex is OperationCanceledException
-                                 || ex is ObjectDisposedException)
-        {
-            _ = LogErrorAsync($"alarm.publish clear failed for id={id}", ex);
-        }
-    }
-
+    /// <summary>Clears what this plotter has on the server. What is not done
+    /// within <see cref="DisposeBudget"/> is left to the next
+    /// session.</summary>
     public async ValueTask DisposeAsync()
     {
         if (_disposed) return;
         _disposed = true;
-        _manager.OnAlarmsChanged -= HandleAlarmsChanged;
-        if (_store is not null) _store.OnPathChanged -= HandleServerPathChanged;
-        if (_signalk is not null)
+        _manager.OnAlarmsChanged -= Reconcile;
+        _store.OnPathChanged -= HandleServerPathChanged;
+        _signalk.OnConnectionChanged -= HandleConnectionChanged;
+        _timer.Dispose();
+
+        var paths = _paths.Values.ToArray();
+        foreach (var p in paths)
         {
-            _signalk.OnConnectionChanged -= HandleConnectionChanged;
+            p.State(null);
+            p.RetryAtOnce();
+            Work(p);
         }
-        _trackerGraceTimer?.Dispose();
-        _trackerGraceTimer = null;
-        // Best-effort cleanup so a soft refresh / nav-away doesn't
-        // leave stale entries on the server. The 60 s GC would catch
-        // them anyway, but ack flows on other plotters work better
-        // when stale notifications don't linger. Run the clears in
-        // PARALLEL with an outer budget so a stuck server doesn't
-        // serialise N awaits and stall page navigation.
-        var snapshot = _raised.Values.ToList();
-        _raised.Clear();
-        foreach (var r in snapshot)
-            _tracker.Remove(r.Path);
-
-        if (snapshot.Count == 0) return;
-        using var cts = new CancellationTokenSource(DisposeBudget);
-        try
-        {
-            await Task.WhenAll(snapshot.Select(r => TryClearAsync(r.Id)))
-                .WaitAsync(cts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Budget elapsed - the server's GC will catch any clears
-            // that didn't finish. We don't surface this through the
-            // relay because dispose-time noise just adds to whatever
-            // shutdown mess the user is already in.
-        }
+        using var budget = new CancellationTokenSource(DisposeBudget, _time);
+        try { await Task.WhenAll(paths.Select(p => p.Work)).WaitAsync(budget.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
     }
 
-    private Task LogInfoAsync(string message)
-    {
-        // Relay is optional so test ctors needn't wire it. In production the relay is always
-        // injected from DI; logs land in the SK server log via the
-        // /log endpoint and are reviewable via SSH at the helm.
-        if (_relay is null) return Task.CompletedTask;
-        return _relay.ReportAsync($"[INFO] {message}");
-    }
+    // The relay takes the log to the server, where it can be read over SSH.
+    private Task LogInfoAsync(string message) => _relay.ReportAsync($"[INFO] {message}");
 
-    private Task LogWarnAsync(string message)
-    {
-        if (_relay is null) return Task.CompletedTask;
-        return _relay.ReportAsync($"[WARN] {message}");
-    }
+    private Task LogWarnAsync(string message) => _relay.ReportAsync($"[WARN] {message}");
 
-    private Task LogErrorAsync(string message, Exception ex)
+    /// <summary>What this plotter wants stated at a path, and what it has
+    /// there.</summary>
+    private sealed class PublishedPath(string path)
     {
-        if (_relay is null) return Task.CompletedTask;
-        return _relay.ReportAsync(message, ex);
-    }
+        /// <summary><see cref="RetryAt"/> when a retry is of no use.</summary>
+        public static readonly TimeSpan Never = TimeSpan.MaxValue;
 
-    private readonly record struct AlarmKey(AlarmRuleId RuleId, string? TargetKey);
+        private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan MaxRetry = TimeSpan.FromSeconds(60);
+        private int _failures;
 
-    /// <summary>Per-key publish state. <c>Id</c> / <c>Severity</c> describe
-    /// what the server last confirmed (Id null until the first raise
-    /// succeeds); <c>SilenceSent</c> is true once a silence went out for
-    /// that id; <c>Busy</c> is true while a raise, silence or clear for
-    /// this key is in flight. Mutable and compared by reference so a completion
-    /// can tell whether its entry was replaced (disconnect, dispose)
-    /// while it awaited.</summary>
-    private sealed class RaisedEntry(string path)
-    {
         public string Path { get; } = path;
+
+        /// <summary>The alarm as it is now; null once it has ended.</summary>
+        public AlarmInfo? Alarm { get; private set; }
+
+        /// <summary>The <see cref="Reconcile"/> that found the alarm
+        /// last.</summary>
+        public int Round { get; set; }
+
+        /// <summary>The notification that states the alarm, null when there
+        /// is none.</summary>
         public string? Id { get; set; }
+
+        /// <summary>At which severity <see cref="Id"/> was raised.</summary>
         public AlarmSeverity Severity { get; set; }
-        public bool SilenceSent { get; set; }
-        public bool Busy { get; set; }
+        public bool IsSilenceSent { get; set; }
+
+        /// <summary>Notifications of ours that are over.</summary>
+        public List<string> ToClear { get; } = [];
+
+        public IEnumerable<string> OnServer => Id is null ? ToClear : ToClear.Append(Id);
+
+        /// <summary>After a failure: when the path goes on, by
+        /// <see cref="AlarmPublisher.Now"/>. An alarm that starts, ends or
+        /// changes its severity does not wait for it, nor does a new
+        /// link.</summary>
+        public TimeSpan? RetryAt { get; set; }
+
+        /// <summary>The last request got no answer, or was refused for
+        /// now.</summary>
+        public bool HasFailed => _failures > 0;
+
+        public bool IsBusy { get; set; }
+        public Task Work { get; set; } = Task.CompletedTask;
+
+        /// <summary>When to see whether another alarm has come to the path that
+        /// was cleared while <see cref="Id"/> stood there.</summary>
+        public TimeSpan? CheckAt { get; set; }
+
+        public void State(AlarmInfo? alarm)
+        {
+            if (alarm?.Severity != Alarm?.Severity) RetryAtOnce();
+            Alarm = alarm;
+        }
+
+        public void RetryLater(TimeSpan now) =>
+            RetryAt = now + TimeSpan.FromMilliseconds(Backoff.Delay(FirstRetry.TotalMilliseconds, ++_failures, MaxRetry.TotalMilliseconds));
+
+        public void RetryAtOnce()
+        {
+            RetryAt = null;
+            _failures = 0;
+        }
+
+        /// <summary><see cref="Id"/> no longer states the alarm.</summary>
+        public void Retire()
+        {
+            CheckAt = null;
+            if (Id is null) return;
+            ToClear.Add(Id);
+            Id = null;
+        }
     }
 }
+
+/// <summary>A notification this plotter raised and has not cleared, as kept
+/// for the next session.</summary>
+internal sealed record PublishedAlarm(string Path, string Id);

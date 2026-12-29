@@ -18,8 +18,9 @@ namespace OnaPlotter.Services.Alarms;
 /// </summary>
 public interface IPublishedAlarmTracker
 {
-    /// <summary>True if this plotter raised the given notification
-    /// path during the current session. Bridge rule skips matching
+    /// <summary>True while an alarm of this plotter is at the given
+    /// notification path, and for a while after a lost link
+    /// (<see cref="PublishedAlarmTracker"/>). Bridge rule skips matching
     /// store entries so the local rule remains the sole source of
     /// truth for the originating banner.</summary>
     bool IsOwnedPath(string path);

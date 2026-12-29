@@ -344,13 +344,18 @@ public sealed class ServerNotificationStore
         string.Equals(state, "emergency", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The server cleared the notification: its state is normal,
-    /// or a delta arrived with a JSON null value. At a MOB path several
-    /// devices share, only the MOB of the one that <paramref name="id"/> and
-    /// <paramref name="source"/> name ends. Returns true when something was
-    /// actually removed.</summary>
+    /// or a delta arrived with a JSON null value. Several plotters may have an
+    /// alarm at one path, so with an <paramref name="id"/> only that alarm
+    /// ends. At a MOB path several devices share, only the MOB of the one that
+    /// <paramref name="id"/> and <paramref name="source"/> name ends. Returns
+    /// true when something was actually removed.</summary>
     public bool Clear(string path, string? id = null, string? source = null)
     {
-        if (!MobPath.Is(path)) return Drop(path);
+        if (!MobPath.Is(path))
+        {
+            bool isOther = id is not null && _byPath.TryGetValue(path, out var held) && held.Id is not null && held.Id != id;
+            return !isOther && Drop(path);
+        }
         var raiser = new MobRaiser(id, source);
         bool removed = DropMobs(path, raiser);
         MobOver?.Invoke(MobPath.KeyOf(path), raiser);

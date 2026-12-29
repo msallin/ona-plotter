@@ -64,6 +64,24 @@ public class ServerNotificationStoreTests
     }
 
     [Test]
+    // An alarm that got worse has a new id, and another plotter's alarm at the
+    // path one of its own: the end of the one is not the end of the other.
+    [Arguments("id-2", "id-1", false)]
+    [Arguments("id-2", "id-2", true)]
+    [Arguments("id-2", null, true)]
+    [Arguments(null, "id-1", true)]
+    public async Task Apply_Normal_EndsOnlyTheAlarmItNames(string? heldId, string? endedId, bool isEnded)
+    {
+        var s = new ServerNotificationStore();
+        s.Apply("notifications.helm.deadman", "alarm", "msg", id: heldId);
+
+        bool changed = s.Apply("notifications.helm.deadman", "normal", "msg", id: endedId);
+
+        await Assert.That(changed).IsEqualTo(isEnded);
+        await Assert.That(s.Contains("notifications.helm.deadman")).IsEqualTo(!isEnded);
+    }
+
+    [Test]
     public async Task Apply_OnAlreadyClearedPath_NoChange()
     {
         // Calling Apply with state=normal on a path that wasn't armed

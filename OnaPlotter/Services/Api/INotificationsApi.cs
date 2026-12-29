@@ -42,16 +42,17 @@ public interface INotificationsApi
     Task<ApiResult> SilenceAsync(string notificationId, CancellationToken ct = default);
 
     /// <summary>Raise a new server-side notification at the given
-    /// path, given without <c>notifications.</c>. The server makes up a
+    /// path, given with or without <c>notifications.</c>. The server makes up a
     /// new id for every call, so raising twice leaves two alarms at the
     /// path, and adds the boat's position beside the one in
     /// <paramref name="body"/>. Returns the id on success, for
     /// a later <see cref="ClearAsync"/>.</summary>
     Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default);
 
-    /// <summary>Clear a server notification by id (state ->
-    /// <c>normal</c>; server GCs after 60 s). Used by the publisher
-    /// when the local rule that raised a notification stops firing.</summary>
+    /// <summary>Clear a server notification by id: the server states
+    /// <c>normal</c> at its path, also when another notification there still
+    /// stands. An alarm nobody clears stands until the server restarts. An id
+    /// the server does not have fails with 400.</summary>
     Task<ApiResult> ClearAsync(string notificationId, CancellationToken ct = default);
 
     /// <summary>Raise a Man Overboard safety alarm via the dedicated
@@ -77,9 +78,9 @@ public interface INotificationsApi
 
     /// <summary>GET <c>/signalk/v2/api/notifications</c>. Returns
     /// the active notification map keyed by id, or null on transport
-    /// failure / 4xx / 5xx. Used at SignalkClient connect-time so
-    /// any MOB raised before the WS subscription was up still lands
-    /// on the local store. The envelope shape mirrors what
+    /// failure / 4xx / 5xx. An entry that cannot be read is left out.
+    /// MobService recovers from it the MOBs raised while this page was
+    /// closed or without a link. The envelope shape mirrors what
     /// signalk-server actually returns from GET /notifications:
     /// each entry is a delta-style wrapper { context, path, value }
     /// where the notification payload sits under value, NOT at the
@@ -112,13 +113,12 @@ public sealed record ServerNotificationDto(
     string? Message,
     NotificationStatusDto? Status,
     NotificationPositionDto? Position,
-    // Lenient: a malformed createdAt reads as null instead of failing
-    // the whole active list, which is the MOB recovery path.
+    // Lenient: a MOB with a malformed createdAt is recovered without it.
     [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     DateTime? CreatedAt,
     // Whatever the publisher put there.
     System.Text.Json.JsonElement? Data = null,
-    // For display only: one of another type costs the text, not the list.
+    // For display only: one of another type costs the text, not the alarm.
     [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.LenientStringJsonConverter))]
     string? Location = null);
 
@@ -128,9 +128,10 @@ public sealed record NotificationStatusDto(
     bool CanSilence,
     bool CanAcknowledge);
 
+/// <summary>Null coordinates: the server had no fix.</summary>
 public sealed record NotificationPositionDto(
-    double Latitude,
-    double Longitude);
+    double? Latitude,
+    double? Longitude);
 
 /// <summary>
 /// What <see cref="INotificationsApi.RaiseAsync"/> raises. It is not

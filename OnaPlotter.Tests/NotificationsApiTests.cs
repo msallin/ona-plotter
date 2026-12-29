@@ -137,6 +137,27 @@ public class NotificationsApiTests
     // The list is the MOB recovery path: other casing reads alike, and a field
     // of the wrong type costs that field, not the list.
     [Test]
+    [Arguments("""{ "path": "notifications.x", "value": { "position": { "latitude": "54° N", "longitude": 10.2 } } }""")]
+    [Arguments("""{ "path": "notifications.x", "value": { "message": 5 } }""")]
+    [Arguments("""{ "path": "notifications.x", "value": { "message": "\ud800" } }""")]
+    [Arguments("null")]
+    [Arguments("\"text\"")]
+    public async Task ListActive_LeavesOutOnlyTheEntryItCannotRead(string bad)
+    {
+        // The MOB in the list is recovered from it after a reload.
+        var http = ApiTestHelpers.JsonClient(_ => $$"""
+            { "bad": {{bad}},
+              "mob": { "path": "notifications.mob.a", "value": { "state": "emergency", "message": "MOB" } } }
+            """);
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        var active = (await api.ListActiveAsync())!;
+
+        await Assert.That(active.Keys).IsEquivalentTo(["mob"]);
+        await Assert.That(active["mob"].Value!.State).IsEqualTo("emergency");
+    }
+
+    [Test]
     public async Task ListActive_ReadsAnyCasing_AndDropsOnlyAFieldOfTheWrongType()
     {
         var http = ApiTestHelpers.JsonClient(_ => """

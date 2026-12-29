@@ -1,6 +1,5 @@
-using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Tests.Services.Mob;
 
@@ -11,6 +10,10 @@ namespace OnaPlotter.Tests.Services.Mob;
 /// can't go missing on a deserialisation gap.</summary>
 public class MobNotificationDeserializationTest
 {
+    private static Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListAsync(string json) =>
+        new NotificationsApi(ApiTestHelpers.JsonClient(_ => json), ApiTestHelpers.FixedBaseUrl(),
+            NullLogger<NotificationsApi>.Instance).ListActiveAsync();
+
     [Test]
     public async Task LiveSignalkResponse_DeserializesMobWithPositionAndCreatedAt()
     {
@@ -58,8 +61,7 @@ public class MobNotificationDeserializationTest
         }
         """;
 
-        var dict = JsonSerializer.Deserialize(
-            json, SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope);
+        var dict = await ListAsync(json);
 
         await Assert.That(dict).IsNotNull();
         await Assert.That(dict!.Count).IsEqualTo(2);
@@ -85,7 +87,7 @@ public class MobNotificationDeserializationTest
     public async Task MalformedCreatedAt_ReadsAsNull_AndKeepsTheMobInTheList()
     {
         // A notification handler that writes its own createdAt in another
-        // shape must not cost the list: this is the reload recovery path,
+        // shape must not cost the MOB: this is the reload recovery path,
         // and losing it drops a live MOB's banner and chart pin.
         const string json = """
         {
@@ -96,8 +98,7 @@ public class MobNotificationDeserializationTest
         }
         """;
 
-        var dict = JsonSerializer.Deserialize(
-            json, SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope);
+        var dict = await ListAsync(json);
 
         await Assert.That(dict!.Count).IsEqualTo(2);
         await Assert.That(dict["a"].Value!.State).IsEqualTo("emergency");
@@ -107,21 +108,34 @@ public class MobNotificationDeserializationTest
     }
 
     [Test]
+    public async Task APositionWithoutCoordinates_DoesNotCostTheMob()
+    {
+        // The server copies the boat's position, whatever its GPS wrote there
+        // when it lost its fix.
+        var dict = await ListAsync("""
+            { "a": { "path": "notifications.mob.a",
+                     "value": { "state": "emergency", "position": { "latitude": null, "longitude": null } } } }
+            """);
+
+        await Assert.That(dict!["a"].Value!.State).IsEqualTo("emergency");
+        await Assert.That(dict["a"].Value!.Position).IsEqualTo(new NotificationPositionDto(null, null));
+    }
+
+    [Test]
     [Arguments("\"Aft deck\"", "Aft deck")]
     [Arguments("7", null)]
     [Arguments("true", null)]
     [Arguments("null", null)]
     [Arguments("""[ "Aft deck" ]""", null)]
     [Arguments("""{ "en": "Aft deck" }""", null)]
-    public async Task Location_That_Is_No_Text_Does_Not_Cost_The_List(string location, string? expected)
+    public async Task Location_That_Is_No_Text_Does_Not_Cost_The_Mob(string location, string? expected)
     {
         var json = $$"""
             { "a": { "path": "notifications.mob.a",
                      "value": { "state": "emergency", "location": {{location}}, "id": "a", "message": "MOB" } } }
             """;
 
-        var dict = JsonSerializer.Deserialize(
-            json, SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope);
+        var dict = await ListAsync(json);
 
         await Assert.That(dict!["a"].Value).IsEqualTo(
             new ServerNotificationDto("a", "emergency", "MOB", null, null, null, Location: expected));
