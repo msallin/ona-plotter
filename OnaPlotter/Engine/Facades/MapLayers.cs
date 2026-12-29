@@ -336,13 +336,32 @@ public interface IFlowLayer
 /// water goes TO, and its drift is written beside the arrow.</summary>
 public interface ICurrentLayer : IFlowLayer, IShowsUnits;
 
+/// <summary>One picture of the rain.</summary>
+/// <param name="TileUrl">The address of its tiles, which is this picture's
+/// alone: its tiles never change.</param>
+/// <param name="TimeUtc">When it rained like this.</param>
+public sealed record WeatherFrame(string TileUrl, DateTime TimeUtc);
+
 /// <summary>The weather radar tiles.</summary>
 public interface IWeatherLayer
 {
-    /// <summary>Enable the precipitation-radar tile layer at the given
-    /// opacity (0..1). Tile URL is the helm-configured RainViewer (or
-    /// future) endpoint.</summary>
-    void SetWeatherOverlay(string tileUrl, double opacity);
+    /// <summary>Shows this picture at the given opacity (0..1). While
+    /// another one is drawn, that one stays until this one has loaded.</summary>
+    void SetWeatherOverlay(WeatherFrame frame, double opacity);
+
+    /// <summary>The picture on the chart; null while there is none. One that
+    /// is still loading behind it does not count.</summary>
+    WeatherFrame? Drawn { get; }
+
+    /// <summary>Whether <see cref="Drawn"/> covers the view as it is. While
+    /// it does not, as during a pan to where no tile is yet, a part without
+    /// rain may be one that is not there.</summary>
+    bool DrawnInFull { get; }
+
+    /// <summary>Another picture took over, or the one drawn is there in full
+    /// (again). Not raised when it no longer is, as most pans load at once,
+    /// nor for a call that shows the first one or clears.</summary>
+    event Action? DrawnChanged;
 
     /// <summary>Live-update opacity of the active weather overlay
     /// without a full layer rebuild. Slider drag tick path.</summary>

@@ -31,6 +31,7 @@ import {
     shareOf, solidPng, startAt, withoutRadar, withoutServerCourse,
 } from './chartPixels.js';
 import { openLayersAt } from './editScene.js';
+import { serveRainRadarIndex } from './rainRadar.js';
 import { LEG_COLOR_NIGHT, ROUTE, expectActiveRoute, mockRoute, openChart } from './routeScene.js';
 
 const ZOOM = 14;
@@ -274,6 +275,7 @@ test.describe('context loss on the chart', () => {
             const serve = (pattern, body) => page.route(pattern, (route) =>
                 route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body }));
             await serve(/tile\.openstreetmap\.org\//, solidPng(CHART_RGB));
+            await serveRainRadarIndex(page);
             await serve(/tilecache\.rainviewer\.com\//, solidPng(RAIN_RGB));
             await serve(/\/signalk\/chart-tiles\/half\//, halfPng(TOP_RGB));
             // The server's chart covers the left half of each tile of the

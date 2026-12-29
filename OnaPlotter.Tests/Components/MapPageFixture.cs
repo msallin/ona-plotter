@@ -146,6 +146,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
         s.AddSingleton<IChartApi>(_ => new ChartList(this));
         s.AddSingleton(_ => ApiTestHelpers.VectorBase(Settings));
+        s.AddSingleton<RainRadarSource>();
         if (_kept.Count == 0)
         {
             s.AddSingleton<IRouteApi>(Routes);

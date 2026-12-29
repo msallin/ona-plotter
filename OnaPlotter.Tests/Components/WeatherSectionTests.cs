@@ -20,6 +20,7 @@ public class WeatherSectionTests
         Bunit.BunitContext ctx,
         bool weatherVisible = false,
         int opacityPercent = 50,
+        string? status = null,
         Action<int>? onPreview = null,
         Action<int>? onCommit = null)
     {
@@ -27,6 +28,7 @@ public class WeatherSectionTests
         {
             p.Add(x => x.WeatherVisible, weatherVisible);
             p.Add(x => x.WeatherOpacityPercent, opacityPercent);
+            p.Add(x => x.WeatherStatus, status);
             if (onPreview is not null)
                 p.Add(x => x.OnWeatherOpacityPreview, onPreview);
             if (onCommit is not null)
@@ -61,6 +63,18 @@ public class WeatherSectionTests
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, weatherVisible: true, opacityPercent: 70);
         await Assert.That(cut.Find(".slider-row-value").TextContent).IsEqualTo("70%");
+    }
+
+    [Test]
+    [Arguments(null, 0)]
+    [Arguments("Rain at 14:20", 1)]
+    public async Task TheRadarRow_SaysOfWhenTheRainIs(string? status, int lines)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, weatherVisible: status is not null, status: status);
+        var said = cut.FindAll(".weather-status");
+        await Assert.That(said.Count).IsEqualTo(lines);
+        if (lines == 1) await Assert.That(said[0].TextContent).IsEqualTo(status);
     }
 
     // === preview vs commit split ===

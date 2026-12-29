@@ -657,7 +657,7 @@ public class MapSessionFuzzTests
                 bool on = _rng.Next(3) > 0;
                 Set("weather", s =>
                 {
-                    if (on) s.Layers.Weather.SetWeatherOverlay(url, opacity); else s.Layers.Weather.ClearWeatherOverlay();
+                    if (on) s.Layers.Weather.SetWeatherOverlay(new(url, TestClock.FixedUtcNow), opacity); else s.Layers.Weather.ClearWeatherOverlay();
                 });
                 Did(S($"weather {(on ? url : "off")} {opacity}"));
                 _world.Settings["weather"](Session);

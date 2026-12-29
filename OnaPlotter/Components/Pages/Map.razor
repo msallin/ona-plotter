@@ -74,6 +74,7 @@
 @inject IPageVisibility PageVisibility
 @inject RouteForecastService RouteForecasts
 @inject WeatherForecastStore WeatherStore
+@inject RainRadarSource RainRadar
 
 <PageTitle>Map</PageTitle>
 
@@ -631,6 +632,7 @@
                      ServerTrackResolution="@(_serverTrack?.Resolution ?? "1m")"
                      ServerTrackWithinBounds="@(_serverTrack?.WithinBounds ?? false)"
                      WeatherOverlayVisible="@(_weather?.Visible ?? false)"
+                     WeatherOverlayStatus="@_weather?.Status"
                      WeatherOverlayOpacityPercent="@((int)Math.Round(Settings.WeatherOverlayOpacity * 100))"
                      AtonsVisible="Settings.AtonsVisible"
                      AisLabelsVisible="Settings.AisLabelsVisible"
@@ -665,7 +667,7 @@
                      OnServerTrackDurationChanged="OnServerTrackDurationChanged"
                      OnServerTrackResolutionChanged="OnServerTrackResolutionChanged"
                      OnServerTrackWithinBoundsChanged="OnServerTrackWithinBoundsChanged"
-                     OnToggleWeatherOverlay="@(v => _weather?.Toggle(v))"
+                     OnToggleWeatherOverlay="@(v => Attempt("Switch the rain radar", () => _weather?.Toggle(v)))"
                      OnWeatherOpacityPreview="@(p => _weather?.PreviewOpacity(p))"
                      OnWeatherOpacityCommit="@(p => _weather?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
                      OnToggleWindForecast="ToggleWindForecast"
@@ -1329,7 +1331,8 @@
         _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);
         _marinePoi = new MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
-        _weather = new WeatherOverlayController(map, Settings);
+        _weather = new WeatherOverlayController(map, Settings, RainRadar, Toasts, Time, Logger);
+        _weather.StatusChanged += Refresh;
         AttachForecasts(map);
         _displaySettings = new MapDisplaySettingsController(Settings, UnitPreferences, map, ReportFailure);
         // Seed from persisted settings so a helm's last picked window /
@@ -1373,6 +1376,7 @@
             Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
         // Only now are the layers the chart's own. They go with it.
         map.Layers.Charts.DepthShadesChanged += Refresh;
+        map.Layers.Weather.DrawnChanged += _weather.UpdateStatus;
         mapInitialized = true;
         // Before the first frame, so the chart never shows in the page's
         // colours first.
@@ -2963,6 +2967,7 @@
         // straggler doesn't push markers to a chart that is gone.
         if (_marinePoi is not null) await _marinePoi.DisposeAsync();
         _forecasts?.Dispose();
+        _weather?.Dispose();
         await _raceTimer.DisposeAsync();
         if (touchCoachmarkTimer is not null) await touchCoachmarkTimer.DisposeAsync();
         // The engine clears the page's overlays (active route, course

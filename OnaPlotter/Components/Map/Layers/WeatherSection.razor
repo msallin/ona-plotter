@@ -13,7 +13,11 @@
                @onchange="(e) => OnToggleWeather.InvokeAsync((bool)(e.Value ?? false))" />
         <div class="chart-item-body">
             <div class="chart-name">Rain radar</div>
-            <div class="chart-desc">RainViewer nowcast (precipitation, not wind)</div>
+            <div class="chart-desc">RainViewer rain radar (past rain, not a forecast; not wind)</div>
+            @if (WeatherStatus is not null)
+            {
+                <div class="chart-desc weather-status">@WeatherStatus</div>
+            }
         </div>
     </label>
     @* Opacity slider only when the radar is on - a slider for an
@@ -76,6 +80,9 @@
 
 @code {
     [Parameter] public bool WeatherVisible { get; set; }
+    /// <summary>Of when the rain shown is, or why there is none; null while
+    /// the radar is off.</summary>
+    [Parameter] public string? WeatherStatus { get; set; }
     [Parameter] public bool WindForecastVisible { get; set; }
     [Parameter] public bool TidalCurrentVisible { get; set; }
     [Parameter] public bool RouteForecastLabels { get; set; } = true;

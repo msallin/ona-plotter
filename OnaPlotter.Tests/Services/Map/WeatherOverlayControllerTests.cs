@@ -1,127 +1,452 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins the on/off + preview/commit split for the weather overlay.
-/// The slider preview path explicitly does NOT persist; the commit
-/// path does. Reversing those would either thrash localStorage or
-/// silently drop the helm's final pick.
+/// The rain radar as the helm meets it: a boat that has internet, loses it and
+/// gets it back, and what the chart, the Layers panel and the notice show of
+/// it. The clock starts at 12:00.
 /// </summary>
 public class WeatherOverlayControllerTests
 {
     private sealed class FakeWeather : IWeatherLayer
     {
-        public List<(string url, double opacity)> WeatherSets { get; } = [];
-        public List<double> OpacityUpdates { get; } = [];
-        public int WeatherClears { get; private set; }
+        private WeatherFrame? _drawn;
+
+        /// <summary>The frames given to the chart, by the minute they are of.</summary>
+        public List<string> Shown { get; } = [];
+        public List<double> Opacities { get; } = [];
+        public int Clears { get; private set; }
         public Exception? Failure { get; set; }
 
-        public void SetWeatherOverlay(string tileUrl, double opacity)
+        /// <summary>Its tiles load at once.</summary>
+        public bool Loads { get; set; } = true;
+
+        public WeatherFrame? Drawn => _drawn;
+        public bool DrawnInFull { get; private set; }
+        public event Action? DrawnChanged;
+
+        public void SetWeatherOverlay(WeatherFrame frame, double opacity)
         {
             if (Failure is not null) throw Failure;
-            WeatherSets.Add((tileUrl, opacity));
+            Shown.Add(frame.TimeUtc.ToString("HH:mm", CultureInfo.InvariantCulture));
+            Opacities.Add(opacity);
+            _drawn ??= frame;
+            if (Loads) Load(frame);
         }
 
-        public void SetWeatherOverlayOpacity(double opacity) => OpacityUpdates.Add(opacity);
+        public void Load(WeatherFrame frame)
+        {
+            _drawn = frame;
+            DrawnInFull = true;
+            DrawnChanged?.Invoke();
+        }
+
+        /// <summary>The chart moved to where its tiles are not in.</summary>
+        public void Pan() => DrawnInFull = false;
+
+        public void SetWeatherOverlayOpacity(double opacity) => Opacities.Add(opacity);
 
         public void ClearWeatherOverlay()
         {
+            Clears++;
+            _drawn = null;
+            DrawnInFull = false;
             if (Failure is not null) throw Failure;
-            WeatherClears++;
         }
     }
 
-    private static WeatherOverlayController New(IWeatherLayer weather, FakeSettings settings) =>
-        new(new FakeMapLayers(MapLayers.Silent with { Weather = weather }), settings);
-
-    [Test]
-    public async Task Toggle_On_Pushes_Tile_Url_With_Persisted_Opacity()
+    private sealed class Rig : IDisposable
     {
-        var layer = new FakeWeather();
-        var settings = new FakeSettings { WeatherOverlayOpacity = 0.6 };
-        var ctrl = New(layer, settings);
+        private int _looks;
 
-        ctrl.Toggle(true);
+        public Rig()
+        {
+            Toasts = new ToastService(Time);
+            Radar = new WeatherOverlayController(new FakeMapLayers(MapLayers.Silent with { Weather = Chart }), Settings,
+                new RainRadarSource(new HttpClient(new Service(this)), new RecordingLogger<RainRadarSource>()), Toasts, Time, Log);
+            Chart.DrawnChanged += Radar.UpdateStatus;
+            Radar.StatusChanged += () => Said.Add(Radar.Status ?? "");
+        }
 
-        await Assert.That(layer.WeatherSets.Count).IsEqualTo(1);
-        await Assert.That(layer.WeatherSets[0].opacity).IsEqualTo(0.6);
-        await Assert.That(layer.WeatherSets[0].url).Contains("rainviewer");
-        await Assert.That(ctrl.Visible).IsTrue();
+        public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
+        public FakeWeather Chart { get; } = new();
+        public FakeSettings Settings { get; } = new() { WeatherOverlayOpacity = 0.6 };
+        public ToastService Toasts { get; }
+        public RecordingLogger<WeatherOverlayController> Log { get; } = new();
+        public WeatherOverlayController Radar { get; }
+        public int Reads { get; private set; }
+
+        /// <summary>Each status the panel was told of, "" for none.</summary>
+        public List<string> Said { get; } = [];
+
+        /// <summary>The minute the newest picture is of; null without internet.</summary>
+        public string? Newest { get; set; } = "11:50";
+
+        /// <summary>Answers come only once this is through.</summary>
+        public Task Gate { get; set; } = Task.CompletedTask;
+
+        public string[] Notices => [.. Toasts.Active.Select(t => t.Message)];
+
+        public static WeatherFrame Frame(string minute) =>
+            new($"https://tiles.example/{minute}/256/{{z}}/{{x}}/{{y}}/2/1_1.png",
+                TestClock.FixedUtcNow.Date + TimeSpan.Parse(minute, CultureInfo.InvariantCulture));
+
+        public async Task SwitchOnAsync()
+        {
+            Radar.Toggle(true);
+            await LookedAsync();
+        }
+
+        /// <summary>The clock goes on, look by look.</summary>
+        public async Task PassAsync(int minutes)
+        {
+            for (int i = 0; i < minutes * 2; i++) await LookAsync();
+        }
+
+        /// <summary>The clock goes on to the next look.</summary>
+        public Task LookAsync()
+        {
+            Time.Advance(WeatherOverlayController.LookInterval);
+            return LookedAsync();
+        }
+
+        public Task LookedAsync() => Time.WaitForTimerAsync(WeatherOverlayController.LookInterval, ++_looks);
+
+        public void Dispose() => Radar.Dispose();
+
+        private sealed class Service(Rig rig) : HttpMessageHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                rig.Reads++;
+                await rig.Gate;
+                if (rig.Newest is not { } minute) throw new HttpRequestException("no internet");
+                long time = new DateTimeOffset(Frame(minute).TimeUtc).ToUnixTimeSeconds();
+                return new HttpResponseMessage
+                {
+                    Content = new StringContent(
+                        $$$"""{"host":"https://tiles.example","radar":{"past":[{"time":{{{time}}},"path":"/{{{minute}}}"}]}}"""),
+                };
+            }
+        }
     }
 
     [Test]
-    public async Task Toggle_Off_Clears_Layer()
+    public async Task Switched_On_It_Shows_The_Newest_Picture_And_Of_When_It_Is()
     {
-        var layer = new FakeWeather();
-        var ctrl = New(layer, new FakeSettings());
-        ctrl.Toggle(true);
+        using var rig = new Rig();
+        await rig.SwitchOnAsync();
 
-        ctrl.Toggle(false);
+        await Assert.That(rig.Radar.Visible).IsTrue();
+        await Assert.That(rig.Chart.Drawn).IsEqualTo(Rig.Frame("11:50"));
+        await Assert.That(rig.Chart.Opacities).IsEquivalentTo([0.6], CollectionOrdering.Matching);
+        await Assert.That(rig.Said).IsEquivalentTo(["Loading the rain radar", "Rain at 11:50"], CollectionOrdering.Matching);
+        await Assert.That(rig.Notices).IsEmpty();
 
-        await Assert.That(layer.WeatherClears).IsEqualTo(1);
-        await Assert.That(ctrl.Visible).IsFalse();
+        // On already: nothing starts twice.
+        rig.Radar.Toggle(true);
+        await Assert.That(rig.Reads).IsEqualTo(1);
     }
 
     [Test]
-    [Arguments(true)]
+    public async Task Every_Five_Minutes_A_New_Picture_Is_Shown_And_The_Same_Is_Not_Shown_Again()
+    {
+        using var rig = new Rig();
+        await rig.SwitchOnAsync();
+
+        await rig.PassAsync(5);
+        await Assert.That(rig.Reads).IsEqualTo(2);
+        await Assert.That(rig.Chart.Shown).IsEquivalentTo(["11:50"], CollectionOrdering.Matching);
+
+        rig.Newest = "12:00";
+        await rig.PassAsync(4);
+        await Assert.That(rig.Reads).IsEqualTo(2);
+        await rig.PassAsync(1);
+        await Assert.That(rig.Chart.Shown).IsEquivalentTo(["11:50", "12:00"], CollectionOrdering.Matching);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 12:00");
+
+        // Another cache of the service is behind.
+        rig.Newest = "11:50";
+        await rig.PassAsync(5);
+        await Assert.That(rig.Reads).IsEqualTo(4);
+        await Assert.That(rig.Chart.Shown.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Without_Internet_It_Is_Unavailable_Stays_On_And_Is_Tried_Ever_More_Rarely()
+    {
+        using var rig = new Rig { Newest = null };
+        await rig.SwitchOnAsync();
+
+        await Assert.That(rig.Radar.Visible).IsTrue();
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar unavailable");
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar unavailable"]);
+
+        // After 0.5, 1, 2, 4, then every 5 minutes.
+        foreach (int seconds in new[] { 30, 60, 120, 240, 300, 300 })
+        {
+            int reads = rig.Reads;
+            for (int s = 30; s < seconds; s += 30) await rig.LookAsync();
+            await Assert.That(rig.Reads).IsEqualTo(reads);
+            await rig.LookAsync();
+            await Assert.That(rig.Reads).IsEqualTo(reads + 1);
+        }
+
+        rig.Newest = "12:10";
+        await rig.PassAsync(5);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 12:10");
+        await Assert.That(rig.Notices).IsEmpty();
+    }
+
+    [Test]
+    public async Task Offshore_The_Last_Picture_Says_Its_Age_And_Goes_After_Two_Hours()
+    {
+        using var rig = new Rig { Newest = "12:00" };
+        await rig.SwitchOnAsync();
+        rig.Newest = null;
+
+        await rig.PassAsync(30);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 12:00");
+        await Assert.That(rig.Notices).IsEmpty();
+
+        await rig.PassAsync(1);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 12:00 (30 min old)");
+        await rig.PassAsync(14);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 12:00 (45 min old)");
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar from 12:00 (45 min old)"]);
+
+        await rig.PassAsync(75);
+        await Assert.That(rig.Chart.Drawn).IsNotNull();
+        await rig.PassAsync(1);
+        await Assert.That(rig.Chart.Drawn).IsNull();
+        await Assert.That(rig.Radar.Visible).IsTrue();
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar unavailable");
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar unavailable"]);
+
+        // A picture that is too old already is not shown again.
+        rig.Newest = "12:00";
+        await rig.PassAsync(5);
+        await Assert.That(rig.Chart.Drawn).IsNull();
+        rig.Newest = "14:00";
+        await rig.PassAsync(5);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 14:00");
+        await Assert.That(rig.Notices).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Device_That_Slept_Reads_Again_At_Its_First_Look()
+    {
+        using var rig = new Rig();
+        await rig.SwitchOnAsync();
+
+        rig.Newest = "17:50";
+        rig.Time.Advance(TimeSpan.FromHours(6));
+        await rig.LookedAsync();
+
+        await Assert.That(rig.Reads).IsEqualTo(2);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 17:50");
+        await Assert.That(rig.Notices).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Newer_Picture_That_Does_Not_Load_Changes_Neither_The_Time_Nor_The_Age_And_Is_Tried_Again()
+    {
+        using var rig = new Rig { Newest = "12:00" };
+        await rig.SwitchOnAsync();
+
+        rig.Chart.Loads = false;
+        rig.Newest = "12:20";
+        await rig.PassAsync(35);
+
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 12:00 (35 min old)");
+        await Assert.That(rig.Chart.Shown.Count(s => s == "12:20")).IsGreaterThan(1);
+
+        // Between two looks.
+        rig.Chart.Load(Rig.Frame("12:20"));
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 12:20");
+        await Assert.That(rig.Notices).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_First_Picture_Whose_Tiles_Do_Not_Come_Is_Said_To_Be_Incomplete()
+    {
+        using var rig = new Rig();
+        rig.Chart.Loads = false;
+        await rig.SwitchOnAsync();
+        await Assert.That(rig.Radar.Status).IsEqualTo("Loading the rain radar");
+
+        await rig.PassAsync(1);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 11:50, not loaded in full");
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar from 11:50, not loaded in full"]);
+
+        rig.Chart.Load(Rig.Frame("11:50"));
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 11:50");
+        await Assert.That(rig.Notices).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Pan_To_Where_No_Tiles_Come_Is_Said_Once_It_Lasts()
+    {
+        using var rig = new Rig();
+        await rig.SwitchOnAsync();
+        rig.Said.Clear();
+
+        // An ordinary pan, caught by a look before its tiles are in.
+        rig.Chart.Pan();
+        await rig.LookAsync();
+        rig.Chart.Load(Rig.Frame("11:50"));
+        await Assert.That(rig.Said).IsEmpty();
+
+        rig.Chart.Pan();
+        await rig.LookAsync();
+        await Assert.That(rig.Said).IsEmpty();
+        await rig.LookAsync();
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 11:50, not loaded in full");
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar from 11:50, not loaded in full"]);
+
+        rig.Chart.Load(Rig.Frame("11:50"));
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 11:50");
+        await Assert.That(rig.Notices).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_Old_Picture_Says_Its_Age_Whatever_Its_Tiles_Do()
+    {
+        using var rig = new Rig { Newest = "12:00" };
+        rig.Chart.Loads = false;
+        await rig.SwitchOnAsync();
+        rig.Newest = null;
+        await rig.PassAsync(1);
+
+        // Another trouble, so what the helm tapped away comes back.
+        rig.Toasts.Dismiss(rig.Toasts.Active.Single().Id);
+        await rig.PassAsync(29);
+        await Assert.That(rig.Notices).IsEmpty();
+        await rig.PassAsync(60);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 12:00 (90 min old), not loaded in full");
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar from 12:00 (90 min old), not loaded in full"]);
+
+        // One trouble less is no news.
+        rig.Toasts.Dismiss(rig.Toasts.Active.Single().Id);
+        rig.Chart.Load(Rig.Frame("12:00"));
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 12:00 (90 min old)");
+        await Assert.That(rig.Notices).IsEmpty();
+
+        // Nor does it wait for its tiles to be said to be old.
+        rig.Radar.Toggle(false);
+        rig.Newest = "12:30";
+        await rig.SwitchOnAsync();
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 12:30 (60 min old)");
+    }
+
+    [Test]
+    public async Task A_Notice_Tapped_Away_Comes_Back_For_Other_News_Only()
+    {
+        using var rig = new Rig { Newest = "12:00" };
+        await rig.SwitchOnAsync();
+        rig.Newest = null;
+        await rig.PassAsync(31);
+
+        rig.Toasts.Dismiss(rig.Toasts.Active.Single().Id);
+        await rig.PassAsync(60);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar from 12:00 (90 min old)");
+        await Assert.That(rig.Notices).IsEmpty();
+
+        await rig.PassAsync(30);
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar unavailable"]);
+    }
+
+    [Test]
     [Arguments(false)]
-    public async Task A_Toggle_That_Fails_Leaves_The_State_As_The_Chart_Has_It(bool enabled)
+    [Arguments(true)]
+    public async Task An_Answer_After_It_Went_Shows_Nothing(bool pageLeft)
     {
-        var layer = new FakeWeather();
-        var ctrl = New(layer, new FakeSettings());
-        ctrl.Toggle(!enabled);
-        layer.Failure = new InvalidOperationException("no chart");
+        using var rig = new Rig();
+        var gate = new TaskCompletionSource();
+        rig.Gate = gate.Task;
+        rig.Radar.Toggle(true);
 
-        await Assert.That(() => ctrl.Toggle(enabled)).Throws<InvalidOperationException>();
-        await Assert.That(ctrl.Visible).IsEqualTo(!enabled);
+        if (pageLeft) rig.Radar.Dispose();
+        else rig.Radar.Toggle(false);
+        gate.SetResult();
+        await rig.Radar.Running;
 
-        layer.Failure = null;
-        ctrl.Toggle(enabled);
-        await Assert.That(ctrl.Visible).IsEqualTo(enabled);
+        await Assert.That(rig.Reads).IsEqualTo(1);
+        await Assert.That(rig.Chart.Shown).IsEmpty();
+        await Assert.That(rig.Radar.Visible).IsFalse();
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(0);
     }
 
     [Test]
-    public async Task Preview_When_Hidden_Is_A_No_Op()
+    public async Task Switched_Off_The_Picture_The_Status_And_The_Notice_Go()
     {
-        // Slider preview should never push when the overlay is off -
-        // there's no layer to update.
-        var layer = new FakeWeather();
-        var ctrl = New(layer, new FakeSettings());
+        using var rig = new Rig { Newest = "11:00" };
+        await rig.SwitchOnAsync();
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar from 11:00 (60 min old)"]);
 
-        ctrl.PreviewOpacity(75);
+        rig.Radar.Toggle(false);
 
-        await Assert.That(layer.OpacityUpdates).IsEmpty();
+        await Assert.That(rig.Radar.Visible).IsFalse();
+        await Assert.That(rig.Chart.Clears).IsEqualTo(1);
+        await Assert.That(rig.Radar.Status).IsNull();
+        await Assert.That(rig.Notices).IsEmpty();
+        // The chart may still tell of a frame.
+        rig.Radar.UpdateStatus();
+        await Assert.That(rig.Radar.Status).IsNull();
     }
 
     [Test]
-    public async Task Preview_When_Visible_Pushes_Without_Persisting()
+    public async Task Leaving_The_Page_Takes_The_Notice_Along()
     {
-        // Slider drag tick: live update only. Persistence happens on
-        // CommitOpacityAsync; the FakeSettings test double records
-        // SetWeatherOverlayOpacityAsync calls via the property setter.
-        var layer = new FakeWeather();
-        var settings = new FakeSettings { WeatherOverlayOpacity = 0.5 };
-        var ctrl = New(layer, settings);
-        ctrl.Toggle(true);
-
-        ctrl.PreviewOpacity(75);
-
-        await Assert.That(layer.OpacityUpdates).IsEquivalentTo([0.75]);
-        // Persisted value still the original 0.5.
-        await Assert.That(settings.WeatherOverlayOpacity).IsEqualTo(0.5);
+        var rig = new Rig { Newest = null };
+        await rig.SwitchOnAsync();
+        rig.Dispose();
+        await Assert.That(rig.Notices).IsEmpty();
     }
 
     [Test]
-    public async Task Commit_Persists_Final_Value()
+    public async Task A_Chart_That_Fails_Is_Said_And_Tried_Again_And_The_Switch_Stays_As_The_Helm_Set_It()
     {
-        var layer = new FakeWeather();
-        var settings = new FakeSettings { WeatherOverlayOpacity = 0.5 };
-        var ctrl = New(layer, settings);
+        using var rig = new Rig();
+        rig.Chart.Failure = new InvalidOperationException("no chart");
+        await rig.SwitchOnAsync();
+        await rig.PassAsync(5);
 
-        await ctrl.CommitOpacityAsync(80);
+        await Assert.That(rig.Radar.Visible).IsTrue();
+        await Assert.That(rig.Notices).IsEquivalentTo(["Rain radar unavailable"]);
+        await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Error)).IsEqualTo(2);
 
-        await Assert.That(settings.WeatherOverlayOpacity).IsEqualTo(0.8);
+        rig.Chart.Failure = null;
+        await rig.PassAsync(5);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 11:50");
+
+        rig.Chart.Failure = new InvalidOperationException("no chart");
+        await Assert.That(() => rig.Radar.Toggle(false)).Throws<InvalidOperationException>();
+        await Assert.That(rig.Radar.Visible).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Slider_Shows_Its_Value_Without_Saving_It_And_A_New_Picture_Keeps_It()
+    {
+        using var rig = new Rig();
+        rig.Radar.PreviewOpacity(75);
+        await Assert.That(rig.Chart.Opacities).IsEmpty();
+
+        await rig.SwitchOnAsync();
+        rig.Radar.PreviewOpacity(75);
+        rig.Newest = "12:00";
+        await rig.PassAsync(5);
+
+        await Assert.That(rig.Chart.Opacities).IsEquivalentTo([0.6, 0.75, 0.75], CollectionOrdering.Matching);
+        await Assert.That(rig.Settings.WeatherOverlayOpacity).IsEqualTo(0.6);
+
+        await rig.Radar.CommitOpacityAsync(80);
+        await Assert.That(rig.Settings.WeatherOverlayOpacity).IsEqualTo(0.8);
     }
 }

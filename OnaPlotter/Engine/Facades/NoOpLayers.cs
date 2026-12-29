@@ -90,7 +90,10 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public event Action? DepthShadesChanged { add { } remove { } }
     public ChartFilterLimits BaseFilterLimits => ChartFilterLimits.None;
     public ChartThemeKind Look => ChartThemeKind.Dark;
-    public void SetWeatherOverlay(string tileUrl, double opacity) { }
+    public void SetWeatherOverlay(WeatherFrame frame, double opacity) { }
+    public WeatherFrame? Drawn => null;
+    public bool DrawnInFull => false;
+    public event Action? DrawnChanged { add { } remove { } }
     public void SetWeatherOverlayOpacity(double opacity) { }
     public void ClearWeatherOverlay() { }
 

@@ -170,6 +170,10 @@ builder.Services.AddSingleton(sp => new OnaPlotter.Services.Map.OpenFreeMapSourc
     sp.GetRequiredService<ILogger<OnaPlotter.Services.Map.OpenFreeMapSource>>(),
     sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<OnaPlotter.Services.Map.VectorBaseMap>();
+// Likewise rainviewer.com.
+builder.Services.AddSingleton(sp => new OnaPlotter.Services.Map.RainRadarSource(
+    new HttpClient { Timeout = TimeSpan.FromSeconds(8) },
+    sp.GetRequiredService<ILogger<OnaPlotter.Services.Map.RainRadarSource>>()));
 builder.Services.AddSingleton<OnaPlotter.Services.Map.PageTheme>();
 builder.Services.AddSingleton<IRouteApi, RouteApi>();
 builder.Services.AddSingleton<IWaypointApi, WaypointApi>();

@@ -8,6 +8,7 @@ import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { MAP_ONLY, halfPng, shareOf, solidPng } from './chartPixels.js';
+import { serveRainRadarIndex } from './rainRadar.js';
 
 // Every layer shows this colour, so by day the chart is one flat colour.
 const DAY = [200, 204, 208];
@@ -30,6 +31,7 @@ test.describe('Night mode over the base chart', () => {
         });
         await serve(/tile\.openstreetmap\.org\//, solidPng(DAY));
         await serve(/tiles\.openseamap\.org\//, halfPng(DAY), 'seamarks');
+        await serveRainRadarIndex(page);
         await serve(/tilecache\.rainviewer\.com\//, solidPng(DAY), 'rain');
         await openChartWithoutServer(page);
         await (await openLayersAt(page, 'Weather', 'Rain radar')).locator('input').check();
