@@ -37,9 +37,9 @@ public interface ITokenStore
     string? Token { get; }
 
     /// <summary>UTC timestamp when <see cref="Token"/> expires.
-    /// Captured from the JWT's <c>exp</c> claim (or from the
-    /// <c>timeToLive</c> response field as fallback). Null when no
-    /// token is set.</summary>
+    /// From the <c>timeToLive</c> of the login's answer;
+    /// <see cref="DateTime.MaxValue"/> for a token that never does. Null when
+    /// no token is set.</summary>
     DateTime? ExpiresAtUtc { get; }
 
     /// <summary>"Token is set AND not expired" - use this in HTTP-call

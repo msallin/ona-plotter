@@ -28,10 +28,6 @@ public sealed class TokenStore : ITokenStore
     /// server with the address of the other.</summary>
     private const string KeyLogin = SettingKeys.Login;
 
-    // The token and its expiry as stored without the server; read once.
-    private const string LegacyKeyToken = "auth.token.v1";
-    private const string LegacyKeyExpiresAt = "auth.expiresAt.v1";
-
     /// <summary>A token, the server that gave it (its
     /// <see cref="ISignalKBaseUrl.BaseUrl"/>) and when it expires.</summary>
     private sealed record Login(string Server, DateTime ExpiresAtUtc, string Token)
@@ -45,10 +41,8 @@ public sealed class TokenStore : ITokenStore
         /// <summary>Reads <see cref="Stored"/>: server, expiry and token, split
         /// at the first two spaces. Null when it is anything else.</summary>
         public static Login? Parse(string? stored) =>
-            stored?.Split(' ', 3) is [{ Length: > 0 } server, var expiry, var token] ? From(server, expiry, token) : null;
-
-        public static Login? From(string server, string? expiry, string? token) =>
-            !string.IsNullOrWhiteSpace(token)
+            stored?.Split(' ', 3) is [{ Length: > 0 } server, var expiry, var token]
+            && !string.IsNullOrWhiteSpace(token)
             && DateTime.TryParse(expiry, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var expiresAtUtc)
                 ? new Login(server, expiresAtUtc, token)
                 : null;
@@ -95,10 +89,10 @@ public sealed class TokenStore : ITokenStore
         try
         {
             if (_loaded) return;
-            string?[] stored;
+            string? stored;
             try
             {
-                stored = await _store.GetManyAsync([KeyLogin, LegacyKeyToken, LegacyKeyExpiresAt], ct);
+                stored = await _store.GetAsync(KeyLogin, ct);
             }
             catch
             {
@@ -112,22 +106,14 @@ public sealed class TokenStore : ITokenStore
             if (_loaded) return;
             _loaded = true;
 
-            // A token stored without its server is taken for the current
-            // one's: the builds that stored it so sent it to whatever server
-            // was set, so that one has it already, and a helm whose server is
-            // still the same stays signed in.
-            bool isLegacy = stored[1] is not null || stored[2] is not null;
-            var login = Login.Parse(stored[0])
-                ?? (isLegacy ? Login.From(_baseUrl.BaseUrl, stored[2], stored[1]) : null);
-
+            var login = Login.Parse(stored);
             // Drop already-expired tokens at load. Otherwise a tab
             // sitting closed past the JWT lifetime would resurrect a
             // token that's guaranteed to 401 on first use.
             if (login is not null && !IsFresh(login)) login = null;
             _login = login;
 
-            if (login is not null && isLegacy) await TryPersistAsync(login, ct);
-            else if (login is null && stored.Any(value => value is not null)) await TryRemoveAsync(ct);
+            if (login is null && stored is not null) await TryRemoveAsync(ct);
             AnnounceIfChanged();
         }
         finally
@@ -168,7 +154,6 @@ public sealed class TokenStore : ITokenStore
         try
         {
             await _store.SetAsync(KeyLogin, login.Stored, ct);
-            await RemoveLegacyAsync(ct);
         }
         catch
         {
@@ -183,18 +168,11 @@ public sealed class TokenStore : ITokenStore
         try
         {
             await _store.RemoveAsync(KeyLogin, ct);
-            await RemoveLegacyAsync(ct);
         }
         catch
         {
             // No-op on storage failure - we're already in the
             // recovery path.
         }
-    }
-
-    private async Task RemoveLegacyAsync(CancellationToken ct)
-    {
-        await _store.RemoveAsync(LegacyKeyToken, ct);
-        await _store.RemoveAsync(LegacyKeyExpiresAt, ct);
     }
 }

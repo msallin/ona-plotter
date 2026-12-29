@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.JSInterop;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Auth;
 
@@ -128,14 +129,14 @@ public class TokenStoreTests
     }
 
     [Test]
-    [Arguments(LoginKey, "http://boat.local:3000 not-a-date jwt-x")]
-    [Arguments(LoginKey, "http://boat.local:3000")]
-    [Arguments(LoginKey, "")]
-    [Arguments("auth.token.v1", "jwt-x")] // its expiry is missing
-    public async Task LoadAsync_Drops_What_It_Cannot_Read(string key, string value)
+    [Arguments("http://boat.local:3000 not-a-date jwt-x")]
+    [Arguments("http://boat.local:3000")]
+    [Arguments("")]
+    [Arguments("http://boat.local:3000 2099-01-01T00:00:00.0000000Z ")]
+    public async Task LoadAsync_Drops_What_It_Cannot_Read(string value)
     {
         var (store, kv, _) = Build();
-        kv.Values[key] = value;
+        kv.Values[LoginKey] = value;
 
         await store.LoadAsync();
 
@@ -223,20 +224,47 @@ public class TokenStoreTests
         await Assert.That(store.Token).IsEqualTo("jwt");
     }
 
-    // Stored by a build that kept no server with it.
+    // Private browsing: the login lasts as long as the page.
     [Test]
-    public async Task A_Saved_Token_Without_Its_Server_Becomes_The_Current_Ones()
+    public async Task Without_A_Storage_The_Login_Is_Kept_In_Memory()
     {
-        var (store, kv, time) = Build();
-        kv.Values["auth.token.v1"] = "jwt-old";
-        kv.Values["auth.expiresAt.v1"] = InHours(time, 6).ToString("O");
+        var time = TestClock.New();
+        var store = new TokenStore(new DeadKv(), new FakeBaseUrl(Server), time);
 
         await store.LoadAsync();
+        await Assert.That(store.Token).IsNull();
+        await store.SetAsync(Server, "jwt", InHours(time, 1), persist: true);
+        await Assert.That(store.IsValid).IsTrue();
+        await store.ClearAsync();
+        await Assert.That(store.Token).IsNull();
+    }
 
-        await Assert.That(store.Token).IsEqualTo("jwt-old");
-        await Assert.That(kv.Values.Keys).IsEquivalentTo(new[] { LoginKey });
-        var elsewhere = new TokenStore(kv, new FakeBaseUrl(OtherServer), time);
-        await elsewhere.LoadAsync();
-        await Assert.That(elsewhere.Token).IsNull();
+    [Test]
+    public async Task A_Login_Made_While_The_Saved_One_Is_Read_Stays()
+    {
+        var kv = new SlowKv();
+        var time = TestClock.New();
+        var store = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        var first = store.LoadAsync();
+        var second = store.LoadAsync();
+
+        await store.SetAsync(Server, "jwt-new", InHours(time, 1), persist: false);
+        kv.Read.SetResult($"{Server} {InHours(time, 6):O} jwt-saved");
+        await Task.WhenAll(first, second);
+
+        await Assert.That(store.Token).IsEqualTo("jwt-new");
+    }
+
+    private sealed class DeadKv : InMemoryKv
+    {
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) => throw new JSException("SecurityError");
+        public override Task SetAsync(string key, string value, CancellationToken ct = default) => throw new JSException("SecurityError");
+        public override Task RemoveAsync(string key, CancellationToken ct = default) => throw new JSException("SecurityError");
+    }
+
+    private sealed class SlowKv : InMemoryKv
+    {
+        public TaskCompletionSource<string?> Read { get; } = new();
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) => Read.Task;
     }
 }

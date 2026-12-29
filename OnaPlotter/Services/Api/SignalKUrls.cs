@@ -10,6 +10,13 @@ public static class SignalKUrls
     public const string StreamPath = "/signalk/v1/stream";
     public const string SelfVesselPath = "/signalk/v1/api/vessels/self";
 
+    public const string LoginPath = "/signalk/v1/auth/login";
+    public const string LogoutPath = "/signalk/v1/auth/logout";
+    /// <summary>Whether the caller is signed in. Not in the Signal K
+    /// specification: signalk-server's own, at the origin and never under
+    /// a webapp's mount.</summary>
+    public const string LoginStatusPath = "/skServer/loginStatus";
+
     /// <summary>One value of this vessel in the data model:
     /// <c>communication.callsignVhf</c> is read at
     /// <c>.../vessels/self/communication/callsignVhf</c>.</summary>
@@ -62,8 +69,7 @@ public static class SignalKUrls
     // Course paths MUST include /vessels/self/ per the SignalK v2
     // Course API spec. Without the prefix the server returns 404 on
     // every call (Set Destination, Set Active Route, Set Point
-    // Index, Clear), so auto-advance never flips legs. Same prefix the Autopilot
-    // paths already use (AutopilotStatePath, etc.).
+    // Index, Clear), so auto-advance never flips legs.
     public const string CoursePath = "/signalk/v2/api/vessels/self/navigation/course";
     public const string CourseDestinationPath = "/signalk/v2/api/vessels/self/navigation/course/destination";
     public const string CourseActiveRoutePath = "/signalk/v2/api/vessels/self/navigation/course/activeRoute";
@@ -108,8 +114,14 @@ public static class SignalKUrls
     /// minutes, <c>{value: 0}</c> resumes; any other value is a 400.</summary>
     public const string CollisionAlertsPausedPath = "/signalk/v1/api/vessels/self/navigation/collisionAlerts/paused";
 
-    public const string AutopilotStatePath = "/signalk/v2/api/vessels/self/steering/autopilot/state";
-    public const string AutopilotAdjustHeadingPath = "/signalk/v2/api/vessels/self/steering/autopilot/actions/adjustHeading";
+    // The pilot the server takes for the default one, whichever plugin has it.
+    private const string DefaultAutopilotPath = "/signalk/v2/api/vessels/self/autopilots/_default";
+    /// <summary>PUT <c>{"value": state}</c>, with a state the pilot's plugin
+    /// names.</summary>
+    public const string AutopilotStatePath = DefaultAutopilotPath + "/state";
+    /// <summary>PUT <c>{"value": angle, "units": "rad"}</c>: turns the target by
+    /// the angle, to starboard when positive.</summary>
+    public const string AutopilotAdjustHeadingPath = DefaultAutopilotPath + "/target/adjust";
 
     /// <summary>Root of the Radar API (3.4.0). Discovery + per-device
     /// state / capabilities / controls live as children. Spoke data is

@@ -161,10 +161,7 @@ public class AuthApiTests
     public async Task TransportFailure_Returns_Null()
     {
         // DNS fail / network drop. Same null-degradation as 404.
-        var http = ApiTestHelpers.MockClient(_ =>
-            throw new HttpRequestException("dns fail"));
-        var sut = new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
-        var s = await sut.GetLoginStatusAsync();
+        var s = await Api(_ => throw new HttpRequestException("dns fail")).GetLoginStatusAsync();
         await Assert.That(s).IsNull();
     }
 
@@ -241,4 +238,31 @@ public class AuthApiTests
 
         await Assert.That(capturedPath).IsEqualTo("/skServer/loginStatus");
     }
+
+    // The server has no POST: the session cookie would stay, and sign the next
+    // request in again.
+    [Test]
+    [Arguments(HttpStatusCode.OK)]
+    [Arguments(HttpStatusCode.InternalServerError)]
+    public async Task Logout_Is_Put_To_The_Server_And_Never_Throws(HttpStatusCode answer)
+    {
+        (HttpMethod Method, string Url, HttpContent? Body) sent = default;
+        await Api(req =>
+        {
+            sent = (req.Method, req.RequestUri!.AbsoluteUri, req.Content);
+            return new HttpResponseMessage(answer) { Content = new StringContent("\"Logout OK\"") };
+        }).LogoutAsync();
+
+        await Assert.That(sent).IsEqualTo((HttpMethod.Put, ApiTestHelpers.TestBase + "/signalk/v1/auth/logout", null));
+    }
+
+    [Test]
+    public async Task Logout_Without_A_Link_Does_Not_Throw()
+    {
+        await Api(_ => throw new HttpRequestException("no link")).LogoutAsync();
+    }
+
+    private static AuthApi Api(Func<HttpRequestMessage, HttpResponseMessage> answer) => new(
+        ApiTestHelpers.MockClient(answer), ApiTestHelpers.FixedBaseUrl(),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
 }
