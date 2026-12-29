@@ -2402,8 +2402,8 @@ public class MobServiceTests
         /// deterministically.</summary>
         public TaskCompletionSource? CreateGate { get; set; }
 
-        public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
-            => Task.FromResult(new List<SignalkWaypoint>());
+        public Task<ResourceList<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
+            => Task.FromResult(new ResourceList<SignalkWaypoint>());
 
         public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default)
             => throw new NotSupportedException();

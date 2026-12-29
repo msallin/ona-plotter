@@ -296,8 +296,8 @@ public interface IGlRendererEvents
     void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs);
 
     /// <summary>A tile did not load: the HTTP status, 0 for a network
-    /// failure, or <see cref="Tiles.TileReply.Unusable"/> for data over
-    /// <see cref="Vector.DecodeLimits.MaxBytes"/>.</summary>
+    /// failure, or <see cref="Tiles.TileReply.Unusable"/> for an image that does not
+    /// decode or data over <see cref="Vector.DecodeLimits.MaxBytes"/>.</summary>
     void OnTileFailed(int id, int httpStatus, double nowMs);
 
     /// <summary>The file of a <see cref="Tiles.TileSourceKind.Bytes"/>

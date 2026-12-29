@@ -37,8 +37,9 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// stale fix keeps the faded boat and draws nothing else from it: no distance
 /// rings, no MOB line, no own CPA projection. The course line, the current
 /// arrow or the laylines a frame does not carry are taken off. A step of the
-/// frame that throws (a non-finite value) is logged once until it succeeds
-/// again and does not stop the others.</para>
+/// frame (a non-finite value) or a listener that throws is logged once until
+/// it succeeds again and stops neither the other steps nor the other
+/// listeners.</para>
 ///
 /// <para><b>Frame.</b> A page frame computes the figures (<see cref="CogVector"/>,
 /// <see cref="CurrentArrow"/>, <see cref="CourseLineGeometry"/>,
@@ -88,9 +89,15 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     private const long VectorKey = 2;
     private const long FirstRingKey = 16;
 
-    // The frame's steps, each logged once until it succeeds again.
-    private const int PosStep = 0, TrackStep = 1, CourseStep = 2, CurrentStep = 3, LaylinesStep = 4;
-    private static readonly string[] StepNames = ["position", "track", "course line", "current arrow", "laylines"];
+    // What a frame draws, in this order: the figures start at the position.
+    private static readonly (string Name, Action<OwnShipLayer, FramePayload> Apply)[] Steps =
+    [
+        ("position", static (layer, frame) => layer.ApplyPosition(frame.Pos)),
+        ("track", static (layer, frame) => layer.ApplyTrack(frame.Track)),
+        ("course line", static (layer, frame) => layer.ApplyCourse(frame.Course)),
+        ("current arrow", static (layer, frame) => layer.ApplyCurrent(frame.Current)),
+        ("laylines", static (layer, frame) => layer.ApplyLaylines(frame.Laylines)),
+    ];
 
     private readonly GlEngineHost _host;
     private readonly OwnTrackLayer _track;
@@ -104,7 +111,9 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     private readonly PlacedLabelBatch _labels;
     private readonly LabelStage _labelStage;
     private readonly CameraOrigin _origin = new();
-    private readonly LogGate[] _stepGates = new LogGate[StepNames.Length];
+    private readonly LogGate[] _stepGates = new LogGate[Steps.Length];
+    private readonly LogGate[] _frameListenerGates;
+    private readonly LogGate[] _listenerGates;
 
     private readonly CogVector _vector = new();
     private readonly CurrentArrow _current = new();
@@ -146,7 +155,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
     /// <param name="track">The own trail, which takes each frame's segment.</param>
-    /// <param name="logger">Where a failing frame step is reported.</param>
+    /// <param name="logger">Where a failing frame step or listener is reported.</param>
     /// <param name="frameListeners">The layers that read the frame, in the
     /// order they get it.</param>
     /// <param name="listeners">The layers that draw from the own fix.</param>
@@ -159,6 +168,8 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _frameListeners = frameListeners is null ? [] : [.. frameListeners];
         _listeners = listeners is null ? [] : [.. listeners];
+        _frameListenerGates = new LogGate[_frameListeners.Length];
+        _listenerGates = new LogGate[_listeners.Length];
         _colors = new OwnShipColors(host, OnColors);
         _markers = new OwnShipMarkers(host.Scene, host.Atlas);
         _marker = new DestinationMarker(host, OwnShipMarkers.DestinationOrder);
@@ -202,12 +213,24 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     public void ApplyFrame(FramePayload frame)
     {
         if (_disposed) return;
-        foreach (var listener in _frameListeners) listener.ApplyFrame(frame);
-        Step(PosStep, frame);
-        Step(TrackStep, frame);
-        Step(CourseStep, frame);
-        Step(CurrentStep, frame);
-        Step(LaylinesStep, frame);
+        for (int i = 0; i < _frameListeners.Length; i++)
+        {
+            try
+            {
+                _frameListeners[i].ApplyFrame(frame);
+                _frameListenerGates[i].Recover();
+            }
+            catch (Exception ex) { OnFailure(ref _frameListenerGates[i], _frameListeners[i].GetType().Name, ex); }
+        }
+        for (int i = 0; i < Steps.Length; i++)
+        {
+            try
+            {
+                Steps[i].Apply(this, frame);
+                _stepGates[i].Recover();
+            }
+            catch (Exception ex) { OnFailure(ref _stepGates[i], Steps[i].Name, ex); }
+        }
         _host.RequestFrame();
     }
 
@@ -306,28 +329,12 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     // --- Frame steps -------------------------------------------------------------------------
 
-    // Runs one step of the frame; one that throws is logged once until it
-    // succeeds again, and the other steps go on.
-    private void Step(int step, in FramePayload frame)
+    // What fails in a frame is logged once until it succeeds again, and the
+    // rest of the frame goes on.
+    private void OnFailure(ref LogGate gate, string name, Exception ex)
     {
-        try
-        {
-            switch (step)
-            {
-                case PosStep: ApplyPosition(frame.Pos); break;
-                case TrackStep: ApplyTrack(frame.Track); break;
-                case CourseStep: ApplyCourse(frame.Course); break;
-                case CurrentStep: ApplyCurrent(frame.Current); break;
-                default: ApplyLaylines(frame.Laylines); break;
-            }
-            _stepGates[step].Recover();
-        }
-        catch (Exception ex)
-        {
-            if (_stepGates[step].ShouldLog())
-                _logger.LogWarning(ex, "[map] own ship: the frame's {Step} failed (repeats are not logged until it succeeds again)",
-                    StepNames[step]);
-        }
+        if (gate.ShouldLog())
+            _logger.LogWarning(ex, "[map] own ship: the frame's {Step} failed (repeats are not logged until it succeeds again)", name);
     }
 
     private void ApplyPosition(FramePos? frame)
@@ -347,11 +354,24 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         }
         // Nothing starts at a stale fix but the faded boat: the MOB line and
         // the own CPA projection go until a fresh one.
-        if (pos.PositionStale) foreach (var listener in _listeners) listener.SetBoatPosition(null, null);
-        else foreach (var listener in _listeners) listener.SetBoatPosition(pos.Lat, pos.Lon);
+        if (pos.PositionStale) TellListeners(null, null);
+        else TellListeners(pos.Lat, pos.Lon);
         if (moved || pos.PositionStale != _ringsStale) _ringsDirty = _candidatesDirty = true;
         _ringsStale = pos.PositionStale;
         UpdateVector();
+    }
+
+    private void TellListeners(double? lat, double? lon)
+    {
+        for (int i = 0; i < _listeners.Length; i++)
+        {
+            try
+            {
+                _listeners[i].SetBoatPosition(lat, lon);
+                _listenerGates[i].Recover();
+            }
+            catch (Exception ex) { OnFailure(ref _listenerGates[i], _listeners[i].GetType().Name, ex); }
+        }
     }
 
     private void ApplyTrack(double[]? track)

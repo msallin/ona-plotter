@@ -139,20 +139,15 @@ public sealed class MapLifetime
             _host = null;
             _released = true;
             // Off the health it listens to (which outlives the engine).
-            _glyphs?.Dispose();
+            ReleaseGlyphs();
             _glyphs = null;
             // The renderer goes with the start: the host unmounts it once
             // its mount was tried, else it is unmounted here.
-            try
+            Release("releasing the renderer", () =>
             {
-                if (host is { IsMountAttempted: true }) host.Dispose();
-                else
-                {
-                    host?.Dispose();
-                    _bridge.Unmount();
-                }
-            }
-            catch (Exception release) { Logged("releasing the renderer", release); }
+                host?.Dispose();
+                if (host is not { IsMountAttempted: true }) _bridge.Unmount();
+            });
             _health.RaiseFailed(MapEngineFailure.Stopped);
             return null;
         }
@@ -169,24 +164,23 @@ public sealed class MapLifetime
         MarkDisposed();
         if (_left) return;
         _left = true;
-        try { _visibilityWatch?.Dispose(); }
-        catch (Exception ex) { Logged("the page visibility watch", ex); }
+        Release("the page visibility watch", () => _visibilityWatch?.Dispose());
         if (_host is { } host)
         {
-            if (detach is not null)
-            {
-                try { detach(host); }
-                catch (Exception ex) { Logged("detaching", ex); }
-            }
-            _glyphs?.Dispose();
-            try { host.Dispose(); }
-            catch (Exception ex) { Logged("dispose", ex); }
+            Release("detaching", () => detach?.Invoke(host));
+            ReleaseGlyphs();
+            Release("dispose", host.Dispose);
         }
-        else if (!_released)
-        {
-            try { _bridge?.Unmount(); }
-            catch (Exception ex) { Logged("dispose", ex); }
-        }
+        else if (!_released) Release("dispose", () => _bridge?.Unmount());
+    }
+
+    private void ReleaseGlyphs() => Release("the label atlas", () => _glyphs?.Dispose());
+
+    // One step of the way out: whatever it throws, the next ones run.
+    private void Release(string what, Action step)
+    {
+        try { step(); }
+        catch (Exception ex) { Logged(what, ex); }
     }
 
     /// <summary>Logs a page call that failed on the map; the call

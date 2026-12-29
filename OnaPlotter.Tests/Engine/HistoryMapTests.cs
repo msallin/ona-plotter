@@ -482,8 +482,8 @@ public class HistoryMapTests
     public async Task Base_Layers_Draw_In_Order_With_Their_Opacity()
     {
         var rig = new Rig();
-        rig.Bridge.LoadAll();
-        rig.Bridge.Frame();
+        // As many frames as decoding takes: a frame stops when its time is up.
+        rig.Bridge.Settle();
 
         // The vector map's triangles and lines below, the seamarks' images above.
         var tiles = rig.Bridge.DrawOrder.Select(h => rig.Bridge.Batches[h]).Where(b => b.Group != SceneBatch.NoCoverage).ToArray();

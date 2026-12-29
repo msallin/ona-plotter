@@ -515,7 +515,7 @@ internal sealed class MobBoat : IDisposable
                     : ApiResult<SignalkWaypoint>.Fail("not found", 404),
                 status => ApiResult<SignalkWaypoint>.Fail("network", status), ct);
 
-        public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ResourceList<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint,
             CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();

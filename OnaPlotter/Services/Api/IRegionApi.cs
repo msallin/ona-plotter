@@ -11,7 +11,7 @@ public interface IRegionApi
 {
     /// <summary>All the server has. Throws <see cref="HttpRequestException"/>
     /// when they cannot be got.</summary>
-    Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default);
+    Task<ResourceList<SignalkRegion>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>One region as the server has it now. Status 404 when it has
     /// none by that id.</summary>

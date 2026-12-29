@@ -92,7 +92,7 @@ public class GlEngineHostBytesTests
     }
 
     [Test]
-    public async Task An_Oversized_Tile_Is_Logged_Once_And_A_Hole()
+    public async Task An_Unusable_Tile_Is_Logged_Once_And_A_Hole()
     {
         var rig = new Rig();
         int id = rig.Bridge.Pending.Keys.First();

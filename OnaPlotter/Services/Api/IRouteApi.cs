@@ -14,7 +14,7 @@ namespace OnaPlotter.Services.Api;
 /// </summary>
 public interface IRouteApi
 {
-    Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default);
+    Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>One route as the server has it now. A failure with status 404
     /// means the server does not have it.</summary>
