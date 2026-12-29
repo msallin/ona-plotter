@@ -20,7 +20,7 @@ public interface IAlarmRule
 
     /// <summary>
     /// Relative priority, used only as the last tie-break when ordering
-    /// the active stack (after severity desc and time-to-event asc).
+    /// the active stack (<see cref="IAlarmManager.ActiveAlarms"/>).
     /// Every rule is evaluated on every tick regardless of priority.
     /// Conventions: 100 = shallow / grounding, 200 = collision,
     /// 300 = wind shift.
@@ -69,8 +69,8 @@ public interface IAlarmRule
 
     /// <summary>
     /// True while the rule stays quiet after a dismiss until its danger has
-    /// cleared for a while (today only SHALLOW), so the settings can say why
-    /// it is silent.
+    /// cleared for a while or grown (today only SHALLOW), so the settings can
+    /// say why it is silent.
     /// <para>
     /// The manager's <see cref="AlarmManager.DismissCooldownSeconds"/> runs
     /// IN ADDITION, as a lower bound: a rule can stay quiet longer but not

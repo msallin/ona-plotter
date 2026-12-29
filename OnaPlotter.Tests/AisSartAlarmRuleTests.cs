@@ -144,33 +144,25 @@ public class AisSartAlarmRuleTests
     }
 
     [Test]
-    public async Task MultipleSarts_PicksNearest()
+    public async Task TwoBeacons_EachHasItsOwnAlarm()
     {
-        // Two SARTs on the air; the alarm should name and locate the
-        // nearest one so the user gets the most-relevant bearing.
+        // A crew member's MOB beacon must not go under because a SART is
+        // nearer.
         var rule = new AisSartAlarmRule();
         var vessels = new[]
         {
-            MakeVessel("vessels.urn:mrn:imo:mmsi:970000001", "970000001", 48.0, 8.5),   // ~36 nm north
-            MakeVessel("vessels.urn:mrn:imo:mmsi:970000002", "970000002", 47.41, 8.5),  // ~0.6 nm north
+            MakeVessel("vessels.urn:mrn:imo:mmsi:970000001", "970000001", 47.41, 8.5),
+            MakeVessel("vessels.urn:mrn:imo:mmsi:211234567", "211234567", 47.42, 8.5),
+            MakeVessel("vessels.urn:mrn:imo:mmsi:972000002", "972000002", 47.5, 8.5),
         };
 
-        var alarm = rule.Check(Ctx(vessels, ownLat: 47.4, ownLon: 8.5));
+        var alarms = rule.CheckMany(Ctx(vessels, ownLat: 47.4, ownLon: 8.5));
 
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.TargetKey).IsEqualTo("vessels.urn:mrn:imo:mmsi:970000002");
-    }
-
-    [Test]
-    public async Task SartMessage_IncludesDistanceWhenPositionKnown()
-    {
-        var rule = new AisSartAlarmRule();
-        var alarm = rule.Check(Ctx(
-            [MakeVessel("vessels.urn:mrn:imo:mmsi:970111222", "970111222", 47.41, 8.5)],
-            ownLat: 47.4, ownLon: 8.5));
-
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Message).Contains("nm");
+        await Assert.That(alarms.Select(a => $"{a.Title} {a.TargetKey}: {a.Message}")).IsEquivalentTo(
+        [
+            "SART vessels.urn:mrn:imo:mmsi:970000001: 970000001 0.60nm",
+            "MOB vessels.urn:mrn:imo:mmsi:972000002: 972000002 6.00nm",
+        ]);
     }
 
     [Test]

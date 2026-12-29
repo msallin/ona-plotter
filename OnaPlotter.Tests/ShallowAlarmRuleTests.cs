@@ -9,7 +9,8 @@ namespace OnaPlotter.Tests;
 /// when depth is below the threshold; auto-clears when depth rises
 /// back above it. After an explicit user dismissal, it must NOT
 /// re-fire until depth has been sustained above threshold for
-/// <see cref="ShallowAlarmRule.RearmClearDuration"/> (5 minutes).
+/// <see cref="ShallowAlarmRule.RearmClearDuration"/> (5 minutes), or
+/// has fallen below half of the depth that was dismissed.
 /// A boat rolling in swell on a shoal would otherwise retrigger the
 /// alarm every few seconds even after the helmsman acked.
 /// </summary>
@@ -200,11 +201,8 @@ public class ShallowAlarmRuleTests
         var nav = new NavigationData(); // no depth field set
         await Assert.That(rule.Check(Ctx(nav, 3.0, t0.AddMinutes(10)))).IsNull();
 
-        // Even after "10 minutes of no data" + a new shallow reading,
-        // the rule should re-arm because the previous null does not
-        // count as a clear tick (rearm requires sustained clear).
-        // Check: shallow again immediately -> still suppressed because
-        // we never had a sustained clear.
+        // Shallow again at once: still suppressed, for the 10 minutes
+        // without data were no sustained clear.
         await Assert.That(rule.Check(Ctx(NavAtDepth(1.2), 3.0, t0.AddMinutes(10)))).IsNull();
     }
 
@@ -225,5 +223,69 @@ public class ShallowAlarmRuleTests
 
         rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddMinutes(7)));
         await Assert.That(rule.IsWaitingToRearm).IsFalse();
+    }
+
+    [Test]
+    [Arguments(2.9, 1.5, false)]
+    [Arguments(2.9, 1.4, true)]
+    [Arguments(0.0, -0.5, false)]  // aground when it was dismissed: nothing worse to tell
+    [Arguments(-0.2, -0.5, false)]
+    public async Task After_Dismiss_Fires_Again_Below_Half_The_Depth(double dismissedAt, double depth, bool fires)
+    {
+        var rule = new ShallowAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        rule.OnDismissed(rule.Check(Ctx(NavAtDepth(dismissedAt), 3.0, t0))!, t0);
+
+        var alarm = rule.Check(Ctx(NavAtDepth(depth), 3.0, t0.AddMinutes(1)));
+
+        await Assert.That(alarm is not null).IsEqualTo(fires);
+        await Assert.That(rule.IsWaitingToRearm).IsEqualTo(!fires);
+    }
+
+    [Test]
+    public async Task Each_Dismiss_Halves_The_Depth_It_Fires_At()
+    {
+        var rule = new ShallowAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        rule.OnDismissed(rule.Check(Ctx(NavAtDepth(2.9), 3.0, t0))!, t0);
+        rule.OnDismissed(rule.Check(Ctx(NavAtDepth(1.4), 3.0, t0.AddMinutes(1)))!, t0.AddMinutes(1));
+
+        await Assert.That(rule.Check(Ctx(NavAtDepth(0.8), 3.0, t0.AddMinutes(2)))).IsNull();
+        await Assert.That(rule.Check(Ctx(NavAtDepth(0.6), 3.0, t0.AddMinutes(3)))).IsNotNull();
+    }
+
+    [Test]
+    public async Task A_Gap_In_The_Depth_Does_Not_Restart_The_Clear_Window()
+    {
+        var rule = new ShallowAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        rule.OnDismissed(rule.Check(Ctx(NavAtDepth(2.0), 3.0, t0))!, t0);
+        rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0));
+        rule.Check(Ctx(new NavigationData(), 3.0, t0.AddMinutes(3)));
+
+        rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddMinutes(5)));
+
+        await Assert.That(rule.Check(Ctx(NavAtDepth(2.0), 3.0, t0.AddMinutes(6)))).IsNotNull();
+    }
+
+    [Test]
+    public async Task A_Clock_Set_Back_Restarts_The_Clear_Window()
+    {
+        var rule = new ShallowAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        rule.OnDismissed(rule.Check(Ctx(NavAtDepth(2.0), 3.0, t0))!, t0);
+        rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0));
+
+        rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddHours(-1)));
+        rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddHours(-1).Add(ShallowAlarmRule.RearmClearDuration)));
+
+        await Assert.That(rule.IsWaitingToRearm).IsFalse();
+    }
+
+    [Test]
+    public async Task Threshold_Zero_Is_Off_Even_For_A_Negative_Depth()
+    {
+        // A keel offset that is set too large reads below 0 in the berth.
+        await Assert.That(new ShallowAlarmRule().Check(Ctx(NavAtDepth(-0.1), 0, TestClock.FixedUtcNow))).IsNull();
     }
 }

@@ -3,18 +3,23 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
-/// <summary>WIND SHIFT: TWD has moved more than the configured threshold
-/// over the lookback window. Transient - latches on the banner until
+/// <summary>WIND SHIFT: the TWD has moved more than the configured threshold
+/// within the lookback window. Transient - latches on the banner until
 /// the user dismisses, since the underlying condition (a large shift
 /// over X minutes) is a point-in-time event, not a steady state.
 ///
+/// The window is cut into tenths, each the mean of its samples, so that a
+/// gust is no shift. Each finished tenth is compared with all before it in
+/// the window: a shift counts wherever in the window it began. Missing wind
+/// adds nothing, and what was there before ages out.
+///
 /// Light-wind gate: when the user has set a minimum TWS and the live
-/// reading is below it, the rule skips evaluation AND drops its anchor.
+/// reading is below it, the rule skips evaluation AND forgets the wind so far.
 /// Reason: TWD is computed from AWS + heading + SOG; in light air the
 /// heading / SOG noise dominates and a 40 deg "shift" between two
-/// near-zero wind samples is not a tactical event. Dropping the anchor
-/// means that when real wind returns, the next lookback window starts
-/// fresh rather than measuring against a stale before-becalmed bearing.
+/// near-zero wind samples is not a tactical event. When real wind returns,
+/// the window starts afresh rather than measuring against a stale
+/// before-becalmed bearing.
 ///
 /// <para>Null TWS handling: signalk-derived-data publishes
 /// <c>environment.wind.speedTrue</c> = null on ticks where it can't
@@ -41,8 +46,36 @@ public sealed class WindShiftAlarmRule : IAlarmRule
     public string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.environment.wind.shift";
 
-    private double? _anchorDeg;
-    private DateTime _anchorAt = DateTime.MinValue;
+    private const int TenthsPerWindow = 10;
+
+    /// <summary>The mean of the directions of one tenth of the window, taken
+    /// on the circle so that north is no seam.</summary>
+    private sealed class Tenth(long number)
+    {
+        private double _sin, _cos;
+
+        /// <summary>Counted from the start of the watch; a gap leaves numbers
+        /// out.</summary>
+        public long Number { get; } = number;
+
+        public void Add(double radians)
+        {
+            _sin += Math.Sin(radians);
+            _cos += Math.Cos(radians);
+        }
+
+        public double MeanDeg => Math.Atan2(_sin, _cos) * 180.0 / Math.PI;
+    }
+
+    /// <summary>Oldest first; the last one is still filling.</summary>
+    private readonly List<Tenth> _tenths = [];
+    private DateTime _start;
+    private double _lookback;
+    /// <summary>The last finished tenth when it was the first over the
+    /// threshold: a shift, or a gust. The one the wind turned in holds both
+    /// directions and can't tell how far it went, so the next one
+    /// decides.</summary>
+    private Tenth? _suspect;
     /// <summary>Sticks to true on first non-null TWS observation.
     /// Distinguishes "server doesn't publish TWS at all" (always-null,
     /// bypass the gate) from "TWS was live but went null this tick"
@@ -51,15 +84,7 @@ public sealed class WindShiftAlarmRule : IAlarmRule
 
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
-        var twdRad = ctx.Data.WindDirectionTrue;
-        if (twdRad is null)
-        {
-            // No live TWD: the reference from before the gap says nothing
-            // about the wind after it, so a shift is measured afresh.
-            _anchorDeg = null;
-            _anchorAt = DateTime.MinValue;
-            return null;
-        }
+        if (ctx.Data.WindDirectionTrue is not { } twd || !double.IsFinite(twd)) return null;
 
         // Light-wind gate. Only enforced when the user opted in (>0 kn).
         // A missing TWS path (never seen in this session) bypasses -
@@ -80,8 +105,7 @@ public sealed class WindShiftAlarmRule : IAlarmRule
                 double twsKn = twsMsLive * Format.MsToKnots;
                 if (twsKn < minTwsKn)
                 {
-                    _anchorDeg = null;
-                    _anchorAt = DateTime.MinValue;
+                    _tenths.Clear();
                     return null;
                 }
             }
@@ -91,49 +115,63 @@ public sealed class WindShiftAlarmRule : IAlarmRule
             // TWS path is publishing nulls AFTER having been live -
             // treat as below-threshold so the helm doesn't get a
             // shift alarm fired on heading-noise TWD while becalmed.
-            _anchorDeg = null;
-            _anchorAt = DateTime.MinValue;
+            _tenths.Clear();
             return null;
         }
 
-        double twdDeg = twdRad.Value * 180.0 / Math.PI;
-
         double lookback = ctx.Settings.WindShiftLookbackMinutes;
+        long number = (long)((ctx.Now - _start).TotalMinutes * TenthsPerWindow / lookback);
+        // Another window, or a clock that was set back: the numbers mean
+        // nothing any more.
+        if (lookback != _lookback || (_tenths.Count > 0 && number < _tenths[^1].Number)) _tenths.Clear();
+        _lookback = lookback;
+        while (_tenths.Count > 0 && number - 1 - _tenths[0].Number > TenthsPerWindow) _tenths.RemoveAt(0);
 
-        // Update anchor on first sample OR when the anchor is older than
-        // the lookback window. When we rotate the anchor, first evaluate
-        // whether the old anchor produced a shift worth reporting.
-        if (_anchorDeg is null || (ctx.Now - _anchorAt).TotalMinutes >= lookback)
+        AlarmInfo? alarm = null;
+        if (_tenths.Count == 0)
         {
-            AlarmInfo? alarm = null;
-            if (_anchorDeg is not null)
-            {
-                double shift = ShortestArcDeg(twdDeg, _anchorDeg.Value);
-                if (shift > ctx.Settings.WindShiftAlarmThreshold)
-                {
-                    alarm = new AlarmInfo(
-                        Id,
-                        Title,
-                        $"TWD shifted {shift:F0}° in {lookback:F0} min",
-                        AlarmSeverity.Warn);
-                }
-            }
-            _anchorDeg = twdDeg;
-            _anchorAt = ctx.Now;
-            return alarm;
+            _start = ctx.Now;
+            _suspect = null;
+            _tenths.Add(new Tenth(0));
         }
-        return null;
+        else if (number > _tenths[^1].Number)
+        {
+            alarm = JudgeFinishedTenth(ctx.Settings.WindShiftAlarmThreshold);
+            _tenths.Add(new Tenth(number));
+        }
+        _tenths[^1].Add(twd);
+        return alarm;
     }
 
-    /// <summary>Shortest unsigned arc between two bearings, in degrees,
-    /// in [0, 180]. Tolerates inputs outside [0, 360) (negative,
-    /// &gt; 360), so the result is independent of how the SignalK server
-    /// publishes the wrap-around; a non-finite one is no shift.
-    /// Worked example: a=350, b=10 -&gt; ShortestArcDeg=20 (the short way
-    /// around, not 340 the long way); a=370, b=-5 -&gt; same 15.</summary>
-    private static double ShortestArcDeg(double a, double b)
+    private AlarmInfo? JudgeFinishedTenth(double thresholdDeg)
     {
-        if (!double.IsFinite(a) || !double.IsFinite(b)) return 0;
-        return Math.Abs(Angle.Delta(b, a));
+        var finished = _tenths[^1];
+        double now = finished.MeanDeg;
+        double shift = 0;
+        foreach (var before in _tenths)
+        {
+            if (before != _suspect) shift = Math.Max(shift, Math.Abs(Angle.Delta(before.MeanDeg, now)));
+        }
+
+        bool isOver = shift > thresholdDeg;
+        if (_suspect is not { } suspect)
+        {
+            if (isOver) _suspect = finished;
+            return null;
+        }
+        _suspect = null;
+        if (!isOver)
+        {
+            // A gust: nothing to measure the wind by.
+            _tenths.Remove(suspect);
+            return null;
+        }
+        // Measured from here on, so that one shift is told once.
+        _tenths.RemoveRange(0, _tenths.Count - 1);
+        return new AlarmInfo(
+            Id,
+            Title,
+            $"TWD shifted {shift:F0}° in {_lookback:F0} min",
+            AlarmSeverity.Warn);
     }
 }

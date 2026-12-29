@@ -24,7 +24,7 @@ public static class AlarmReadiness
     /// nothing to say: the rule is switched off, can sound, or has no
     /// prerequisite worth a line.</summary>
     /// <param name="waitingToRearm">The helm dismissed the alarm and the rule
-    /// stays quiet until the danger has cleared for a while
+    /// stays quiet until the danger has cleared for a while or grown
     /// (<see cref="IAlarmRule.IsWaitingToRearm"/>).</param>
     public static AlarmReadinessLine? For(AlarmRuleId rule, IAppSettings settings, NavigationData data,
         WeatherForecastStore weather, DateTime nowUtc, UnitSystem units, bool waitingToRearm = false)
@@ -54,7 +54,7 @@ public static class AlarmReadiness
         if (settings.DepthAlarmThreshold <= 0) return Blocked("Off: the depth is set to 0.");
         if (data.GroundingDepth is not { } depth) return Blocked("Not working: no depth data.");
         if (waitingToRearm)
-            return Blocked($"Dismissed: stays quiet until the depth has been clear for {ShallowAlarmRule.RearmClearDuration.TotalMinutes:0} min.");
+            return Blocked($"Dismissed: stays quiet until the depth has been clear for {ShallowAlarmRule.RearmClearDuration.TotalMinutes:0} min, or falls below half.");
         string from = depth.From switch
         {
             DepthReference.Keel => "below the keel",

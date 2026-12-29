@@ -98,8 +98,8 @@ and enter your SignalK server's URL. Two requirements on the server side:
   miles, metres and hPa. Alarm limits stay the same when the units change.
 - **Alarms** for depth, CPA, wind shift, anchor drag, anchor not armed,
   hazardous regions, position lost, deadman, waypoint approach and weather
-  warnings, stacked by severity and time-to-event, merged with server-side
-  SignalK notifications, with where aboard they come from ("Highwater ·
+  warnings, stacked by severity (emergencies first) and time-to-event, merged
+  with server-side SignalK notifications, with where aboard they come from ("Highwater ·
   Engine Room") when the server says so.
 - **Auto-advance** to the next waypoint of a route: by the server where it has
   the setting, for every plotter aboard, else by OnaPlotter.

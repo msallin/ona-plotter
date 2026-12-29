@@ -88,7 +88,7 @@ public class AlarmReadinessTests
             Data(("environment.depth.belowKeel", 1.2)), new WeatherForecastStore(), DateTime.UtcNow,
             UnitSystem.NauticalMetric, waitingToRearm: true);
         await Assert.That(line).IsEqualTo(new AlarmReadinessLine(
-            "Dismissed: stays quiet until the depth has been clear for 5 min.", Blocked: true));
+            "Dismissed: stays quiet until the depth has been clear for 5 min, or falls below half.", Blocked: true));
     }
 
     // A sensor that never reported leaves these alarms dead without a banner.

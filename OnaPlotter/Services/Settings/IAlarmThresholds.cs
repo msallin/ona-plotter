@@ -60,7 +60,7 @@ public interface IAlarmThresholds
 
     /// <summary>Minimum true wind speed (knots) required for the
     /// WIND SHIFT alarm to arm. Below this TWS the rule skips
-    /// evaluation and drops its anchor. Reason: TWD is derived from
+    /// evaluation and forgets the wind so far. Reason: TWD is derived from
     /// AWS + heading + SOG; in light air, heading and SOG noise
     /// dominate and small errors blow up to 30-60 deg "shifts" with
     /// no real wind change. Default 3 kn. 0 disables the gate. The

@@ -6,20 +6,24 @@ namespace OnaPlotter.Services.Alarms;
 /// read from <see cref="NavigationData.FreshGroundingDepth"/> (keel, then
 /// transducer, then surface depth; dead feeds ignored).
 ///
-/// Auto-clears when depth rises back above threshold for a brief moment,
-/// BUT once the user has dismissed the alarm we require a sustained
-/// <see cref="RearmClearDuration"/> of non-shallow depth before the alarm
-/// can re-fire. Without that, a boat sitting on a shoal with swell
-/// bobbing it above and below threshold would retrigger the alarm every
-/// few seconds even after the user acked it. 5 min is long enough to
-/// mean "we've genuinely moved" but short enough to still catch the
-/// next real grounding risk.
+/// Auto-clears when the depth rises back above the threshold. Once the
+/// helm has dismissed the alarm it takes a sustained
+/// <see cref="RearmClearDuration"/> of clear depth before it can fire
+/// again. Without that, a boat sitting on a shoal with swell bobbing it
+/// above and below the threshold would retrigger it every few seconds. 5
+/// min is long enough to mean "we've genuinely moved" but short enough to
+/// still catch the next real grounding risk.
+///
+/// The dismiss covers the depth the helm saw, not a worse one: at less than
+/// half of it the alarm fires again. Each further dismiss halves the bar, so
+/// swell can't make it ring for long; dismissed with no water left it has
+/// nothing worse to tell.
 /// </summary>
 public sealed class ShallowAlarmRule : IAlarmRule
 {
     /// <summary>Duration the depth must remain above threshold after a
-    /// user dismissal before the rule is allowed to re-fire. See class
-    /// remarks for why.</summary>
+    /// user dismissal before the rule is allowed to re-fire (class
+    /// summary).</summary>
     public static readonly TimeSpan RearmClearDuration = TimeSpan.FromMinutes(5);
 
     public AlarmRuleId Id => AlarmRuleId.Shallow;
@@ -35,16 +39,18 @@ public sealed class ShallowAlarmRule : IAlarmRule
     public string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.environment.depth.belowSurface";
 
-    // Dismissal state. Null = not in a post-dismiss cooldown; the rule
-    // behaves as before and fires whenever depth < threshold.
-    private DateTime? _dismissedAt;
-    // First tick AFTER _dismissedAt that saw depth >= threshold. Rearm
-    // timer is measured from here. Reset to null on any tick that goes
-    // shallow again, so the 5 min must be CONTINUOUS.
-    private DateTime? _sustainedClearFrom;
+    private double _alarmDepth;
+    /// <summary>The depth of the alarm the helm dismissed; null while the
+    /// alarm is armed.</summary>
+    private double? _dismissedDepth;
+    /// <summary>Since when the depth is clear after a dismiss.</summary>
+    private DateTime? _clearSince;
 
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
+        var threshold = ctx.Settings.DepthAlarmThreshold;
+        // Off. Below the keel a depth can be negative, and so below 0.
+        if (threshold <= 0) return null;
         // Keel depth first (what actually touches bottom, and what the
         // HUD shows), then transducer, then surface. Dead (> 30 s old)
         // sources are skipped: a frozen sounder neither raises nor holds
@@ -52,40 +58,20 @@ public sealed class ShallowAlarmRule : IAlarmRule
         // to a frozen radius. Depth loss itself is surfaced by the HUD
         // staleness badge rather than a separate alarm.
         var d = ctx.Data.FreshGroundingDepth;
-        var threshold = ctx.Settings.DepthAlarmThreshold;
 
-        // Walk the post-dismiss state machine FIRST. The idea: after the
-        // user acks, don't re-arm the audio until we've been safely out
-        // of the shallow band for a sustained window, even if depth
-        // dips briefly during that window.
-        if (_dismissedAt is not null)
+        if (_dismissedDepth is { } dismissed)
         {
-            if (d is null || d < threshold)
-            {
-                // Still / again shallow. Reset the sustained-clear
-                // timer; stay quiet until we're clear long enough.
-                _sustainedClearFrom = null;
-                return null;
-            }
-
-            // Depth is above threshold this tick. Start (or continue)
-            // measuring the sustained-clear window.
-            _sustainedClearFrom ??= ctx.Now;
-            if (ctx.Now - _sustainedClearFrom.Value < RearmClearDuration)
-            {
-                // Clear, but not for long enough yet. Stay quiet.
-                return null;
-            }
-
-            // Sustained-clear duration met. Re-arm the rule by wiping
-            // the dismissal state, then fall through to the usual
-            // "is it shallow right now?" check (which it isn't, since
-            // d >= threshold, but leave that to the one code path).
-            _dismissedAt = null;
-            _sustainedClearFrom = null;
+            // No depth is neither clear nor shallow: a sounder that drops
+            // out now and then must not keep the alarm from arming again.
+            if (d is null) return null;
+            bool isMuchShallower = dismissed > 0 && d < dismissed / 2;
+            if (!isMuchShallower && !HasStayedClear(d >= threshold, ctx.Now)) return null;
+            _dismissedDepth = null;
+            _clearSince = null;
         }
 
         if (d is null || d >= threshold) return null;
+        _alarmDepth = d.Value;
         // SHALLOW is happening now - TTI=0 pins it above any pending
         // danger alarm (a CPA still 5min out).
         var unit = ctx.Units.Depth;
@@ -97,12 +83,24 @@ public sealed class ShallowAlarmRule : IAlarmRule
             TimeToEventMinutes: 0);
     }
 
+    private bool HasStayedClear(bool isClear, DateTime now)
+    {
+        if (!isClear)
+        {
+            _clearSince = null;
+            return false;
+        }
+        // A clock that was set back would prolong the wait by the step.
+        if (_clearSince is not { } since || since > now) _clearSince = since = now;
+        return now - since >= RearmClearDuration;
+    }
+
     public void OnDismissed(AlarmInfo dismissed, DateTime at)
     {
-        _dismissedAt = at;
-        _sustainedClearFrom = null;
+        _dismissedDepth = _alarmDepth;
+        _clearSince = null;
     }
 
     /// <inheritdoc/>
-    public bool IsWaitingToRearm => _dismissedAt is not null;
+    public bool IsWaitingToRearm => _dismissedDepth is not null;
 }

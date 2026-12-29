@@ -261,13 +261,13 @@ public class DistressBeaconPipelineTests
     }
 
     [Test]
-    public async Task ABeaconWithoutAFix_DoesNotHideTheNearestOneThatHasIt()
+    public async Task ABeaconWithoutAFix_AlarmsBesideOneThatHasIt()
     {
         var rig = new Rig();
         rig.HearsWithoutFix(Sar + "972611234");
         rig.Hears(Sar + "970611234", latitude: 47.5);
 
-        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("SART");
+        await Assert.That(rig.Alarms().Select(a => a.Title)).IsEquivalentTo(["MOB", "SART"]);
     }
 
     [Test]

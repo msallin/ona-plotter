@@ -101,8 +101,10 @@ missing on the chart (`ChartLimits`).
 
 ### Alarms
 
-- The head of the stack is `(severity desc, TTI asc, priority asc)`. Set
-  `AlarmInfo.TimeToEventMinutes` when the rule knows when the event comes.
+- The head of the stack is `(severity desc, life-safety first, TTI asc, priority
+  asc)`. Set `AlarmInfo.TimeToEventMinutes` when the rule knows when the event
+  comes. A life-safety alarm (`AlarmInfo.IsLifeSafety`: beacons, server
+  emergencies) can't be snoozed or muted.
 - A new rule needs an `AlarmRuleId`; the checklist is on that type.
 - Where aboard an alarm comes from is `AlarmInfo.Place`, never part of `Message`:
   the message tells some alarms apart (`MobAlarm`, the anchor plugin's), and the

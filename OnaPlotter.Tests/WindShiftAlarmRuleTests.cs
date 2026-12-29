@@ -1,117 +1,218 @@
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the "anchor TWD, rotate after lookback, fire if shift exceeds
-/// threshold" behaviour of WIND SHIFT. The rule is stateful (_anchorDeg,
-/// _anchorAt) so every test builds a fresh instance and drives it with
-/// explicit timestamps through the evaluation context.
+/// WIND SHIFT averages the wind over tenths of its lookback window and tells
+/// a shift once two of them in a row are over the threshold, wherever in the
+/// window it began. A <see cref="Watch"/> plays a wind to one rule.
 /// </summary>
 public class WindShiftAlarmRuleTests
 {
     private const double DegToRad = Math.PI / 180.0;
     private const double KnotsToMs = 1.0 / 1.94384;
 
-    private static NavigationData NavWithTwd(double twdDeg, double? twsKn = null)
+    /// <summary>One rule under a wind that the test sets. The default window
+    /// of 10 min has tenths of a minute, each with six samples.</summary>
+    private sealed class Watch(double threshold = 30, double lookback = 10, double minTws = 0)
+    {
+        private static readonly TimeSpan Step = TimeSpan.FromSeconds(10);
+        private readonly WindShiftAlarmRule _rule = new();
+        private readonly FakeSettings _settings = new()
+        {
+            WindShiftAlarmThreshold = threshold,
+            WindShiftLookbackMinutes = lookback,
+            WindShiftMinTrueWindSpeed = minTws,
+        };
+
+        public DateTime Now { get; set; } = TestClock.FixedUtcNow;
+        public double Lookback { set => _settings.WindShiftLookbackMinutes = value; }
+        public List<string> Alarms { get; } = [];
+
+        public void Blow(double minutes, double twd, double? tws = null) => Blow(minutes, _ => twd, tws);
+
+        /// <param name="twd">The direction by the number of the sample.</param>
+        public void Blow(double minutes, Func<int, double> twd, double? tws = null) =>
+            Watching(minutes, i => Wind(twd(i), tws));
+
+        public void Silence(double minutes) => Watching(minutes, _ => new NavigationData());
+
+        public void Watching(double minutes, Func<int, NavigationData> data)
+        {
+            for (int i = 0; i < minutes * 60 / Step.TotalSeconds; i++, Now += Step)
+            {
+                var alarm = _rule.Check(new(data(i), [], _settings, Now, _ => false));
+                if (alarm is not null) Alarms.Add($"{alarm.Severity} {alarm.Title}: {alarm.Message}");
+            }
+        }
+    }
+
+    private static NavigationData Wind(double twdDeg, double? twsKn = null)
     {
         var nav = new NavigationData();
         nav.Apply("environment.wind.directionTrue", twdDeg * DegToRad);
-        if (twsKn is double kn)
-            nav.Apply("environment.wind.speedTrue", kn * KnotsToMs);
+        if (twsKn is double kn) nav.Apply("environment.wind.speedTrue", kn * KnotsToMs);
         return nav;
     }
 
-    // Default minTws=0 keeps the existing tests gate-free; tests that
-    // exercise the gate set it explicitly.
-    private static AlarmEvaluationContext Ctx(NavigationData nav, DateTime now,
-        double threshold = 15, double lookback = 5, double minTws = 0)
-        => new(nav, [],
-            new FakeSettings
-            {
-                WindShiftAlarmThreshold = threshold,
-                WindShiftLookbackMinutes = lookback,
-                WindShiftMinTrueWindSpeed = minTws,
-            },
-            now, _ => false);
+    private static string Told(int degrees, int minutes = 10) =>
+        $"Warn WIND SHIFT: TWD shifted {degrees}° in {minutes} min";
 
     [Test]
-    public async Task No_TWD_No_Alarm()
+    [Arguments(90, 130, 40)]
+    [Arguments(350, 25, 35)]    // across north, the short way
+    [Arguments(25, 350, 35)]
+    public async Task Shift_IsToldOnce_WithItsSize(double from, double to, int shift)
     {
-        var rule = new WindShiftAlarmRule();
-        var nav = new NavigationData();
-        await Assert.That(rule.Check(Ctx(nav, DateTime.UtcNow))).IsNull();
+        var watch = new Watch();
+        watch.Blow(10, from);
+        watch.Blow(30, to);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(shift)]);
     }
 
     [Test]
-    public async Task First_Sample_Anchors_But_Does_Not_Fire()
+    public async Task SteadyWindWithScatter_IsNoShift()
     {
-        // The rule needs TWO samples spanning the lookback window to
-        // decide whether a shift happened. The first call must always
-        // return null (anchor only) regardless of the wind value.
-        var rule = new WindShiftAlarmRule();
-        var start = DateTime.UtcNow;
-        await Assert.That(rule.Check(Ctx(NavWithTwd(90), start))).IsNull();
+        // Gusts and lulls 20 degrees to either side, from the first sample on.
+        var watch = new Watch();
+        watch.Blow(40, i => 90 + (i % 5 - 2) * 10);
+        await Assert.That(watch.Alarms).IsEmpty();
     }
 
     [Test]
-    [Arguments(140, 2)] // 50 deg, but inside the 5 min lookback
-    [Arguments(100, 5)] // 10 deg after it, under the 15 deg threshold
-    public async Task NoShiftWorthAnAlarm_StaysSilent(int twd, int minutes)
+    public async Task ShiftBelowTheThreshold_StaysSilent()
     {
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90), t0));
-        await Assert.That(rule.Check(Ctx(NavWithTwd(twd), t0.AddMinutes(minutes)))).IsNull();
+        var watch = new Watch();
+        watch.Blow(10, 90);
+        watch.Blow(20, 119);
+        await Assert.That(watch.Alarms).IsEmpty();
     }
 
     [Test]
-    public async Task Shift_Beyond_Threshold_Fires_After_Lookback()
+    public async Task ShiftInTwoSteps_IsFound_WhereverInTheWindowItBegan()
     {
-        // Anchor 90deg, 5 min later 120deg -> 30deg shift, threshold 15.
-        // Should fire, and the message embeds the shift magnitude so a
-        // glance at the banner tells the user HOW MUCH the wind moved.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90), t0));
-        var alarm = rule.Check(Ctx(NavWithTwd(120), t0.AddMinutes(5)));
-
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Title).IsEqualTo("WIND SHIFT");
-        await Assert.That(alarm.Severity).IsEqualTo(AlarmSeverity.Warn);
-        await Assert.That(alarm.Message).Contains("30");
+        var watch = new Watch();
+        watch.Blow(8, 90);
+        watch.Blow(4, 108);
+        watch.Blow(3, 126);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(36)]);
     }
 
     [Test]
-    public async Task Shift_Across_North_Wraps_Correctly()
+    public async Task SlowVeer_ThatNeedsMoreThanTheWindow_StaysSilent()
     {
-        // 350 -> 10 is a 20deg shift, not 340. The rule's modular
-        // arithmetic keeps circular direction correct.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(350), t0));
-        var alarm = rule.Check(Ctx(NavWithTwd(10), t0.AddMinutes(5), threshold: 15));
-
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Message).Contains("20");
+        // 2 degrees a minute, 20 in the window.
+        var watch = new Watch();
+        watch.Blow(60, i => 90 + i / 3.0);
+        await Assert.That(watch.Alarms).IsEmpty();
     }
 
     [Test]
-    public async Task Anchor_Rotates_On_Fire_So_Subsequent_Samples_Re_Arm()
+    public async Task ShiftSoonAfterTheStart_IsToldWithinMinutes()
     {
-        // After a shift fires, the rule re-anchors at the new TWD so the
-        // NEXT lookback window compares against the post-shift direction.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(0), t0));
-        var first = rule.Check(Ctx(NavWithTwd(40), t0.AddMinutes(5)));
-        await Assert.That(first).IsNotNull();
+        var watch = new Watch();
+        watch.Blow(2, 90);
+        watch.Blow(2.5, 130);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40)]);
+    }
 
-        // Next 5 min: TWD stable at 40 - 0deg shift against the new
-        // anchor, no alarm.
-        await Assert.That(rule.Check(Ctx(NavWithTwd(40), t0.AddMinutes(10)))).IsNull();
+    [Test]
+    public async Task ShiftInTheMiddleOfATenth_IsToldOnce_AtItsFullSize()
+    {
+        // The tenth the wind turns in is half way, and over the threshold.
+        var watch = new Watch();
+        watch.Blow(5.5, 90);
+        watch.Blow(15, 170);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(80)]);
+    }
+
+    [Test]
+    public async Task GustFromAnotherSide_IsNoShift()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Blow(1, 170);
+        watch.Blow(10, 90);
+        await Assert.That(watch.Alarms).IsEmpty();
+    }
+
+    [Test]
+    public async Task TheNextShift_IsMeasuredFromTheLast()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Blow(5, 130);
+        watch.Blow(5, 175);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40), Told(45)]);
+    }
+
+    [Test]
+    public async Task ShortGapInTheWind_KeepsTheWindow()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Silence(0.5);
+        watch.Blow(3, 130);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40)]);
+    }
+
+    [Test]
+    public async Task GapLongerThanTheWindow_StartsAfresh()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Silence(12);
+        watch.Blow(20, 150);
+        await Assert.That(watch.Alarms).IsEmpty();
+    }
+
+    [Test]
+    public async Task WindInShortSpells_IsJudgedByWhatTheWindowStillHolds()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Blow(1, 130);
+        watch.Silence(7);
+        watch.Blow(0.5, 130);
+        watch.Silence(4);
+        // All from before the last spell is older than the window.
+        watch.Blow(5, 130);
+        await Assert.That(watch.Alarms).IsEmpty();
+    }
+
+    [Test]
+    public async Task DirectionThatIsNoNumber_CountsAsAGap()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Blow(0.5, double.NaN);
+        watch.Blow(3, 130);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40)]);
+    }
+
+    [Test]
+    public async Task AnotherWindow_StartsAfresh()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Lookback = 5;
+        watch.Blow(5, 150);
+        await Assert.That(watch.Alarms).IsEmpty();
+        watch.Blow(5, 110);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40, minutes: 5)]);
+    }
+
+    [Test]
+    public async Task ClockSetBack_StartsAfresh_AndGoesOnWatching()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90);
+        watch.Now = watch.Now.AddHours(-1);
+        watch.Blow(5, 150);
+        await Assert.That(watch.Alarms).IsEmpty();
+        watch.Blow(5, 110);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40)]);
     }
 
     [Test]
@@ -123,42 +224,19 @@ public class WindShiftAlarmRuleTests
         await Assert.That(new WindShiftAlarmRule().AutoClear).IsFalse();
     }
 
-    [Test]
-    public async Task Custom_Threshold_And_Lookback_Honoured()
-    {
-        // 50deg shift but threshold 60 - no alarm even though lookback
-        // has elapsed.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(0), t0, threshold: 60, lookback: 2));
-        await Assert.That(rule.Check(Ctx(NavWithTwd(50), t0.AddMinutes(2), threshold: 60, lookback: 2))).IsNull();
-    }
+    // --- light wind ----------------------------------------------------
+    // In light air the direction is mostly noise of heading and SOG.
 
     [Test]
-    public async Task Below_Min_Tws_Suppresses_Alarm_Even_With_Big_Shift()
+    [Arguments(2.0, 3, false)]
+    [Arguments(8.0, 3, true)]
+    [Arguments(0.5, 0, true)]   // 0 switches the gate off
+    public async Task Gate_LetsAShiftThrough_FromTheMinimumWind(double tws, double minTws, bool told)
     {
-        // 60 deg shift across 5 min, but TWS is 2 kn against a 3 kn
-        // gate - the rule should never arm. In light air the TWD
-        // computation is dominated by heading / SOG noise and a 60 deg
-        // swing means nothing.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90, twsKn: 2.0), t0, minTws: 3));
-        var alarm = rule.Check(Ctx(NavWithTwd(150, twsKn: 2.0), t0.AddMinutes(5), minTws: 3));
-        await Assert.That(alarm).IsNull();
-    }
-
-    [Test]
-    public async Task Above_Min_Tws_Behaves_Normally()
-    {
-        // Same shift, but TWS 8 kn - well above the 3 kn gate. The
-        // alarm should fire as it would without the gate.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90, twsKn: 8.0), t0, minTws: 3));
-        var alarm = rule.Check(Ctx(NavWithTwd(120, twsKn: 8.0), t0.AddMinutes(5), minTws: 3));
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Message).Contains("30");
+        var watch = new Watch(minTws: minTws);
+        watch.Blow(5, 90, tws);
+        watch.Blow(5, 130, tws);
+        await Assert.That(watch.Alarms.Count).IsEqualTo(told ? 1 : 0);
     }
 
     [Test]
@@ -166,82 +244,33 @@ public class WindShiftAlarmRuleTests
     [Arguments(true)] // or publishes only null: never live, so not "becalmed" either
     public async Task Without_Any_Tws_The_Gate_Is_Bypassed(bool publishesNull)
     {
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90), t0, minTws: 3));
-        var nav = NavWithTwd(120);
-        if (publishesNull) nav.Apply("environment.wind.speedTrue", DeltaValue.Null);
-
-        var alarm = rule.Check(Ctx(nav, t0.AddMinutes(5), minTws: 3));
-
-        await Assert.That(alarm).IsNotNull();
+        var watch = new Watch(minTws: 3);
+        NavigationData At(double twd)
+        {
+            var nav = Wind(twd);
+            if (publishesNull) nav.Apply("environment.wind.speedTrue", DeltaValue.Null);
+            return nav;
+        }
+        watch.Watching(5, _ => At(90));
+        watch.Watching(5, _ => At(130));
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40)]);
     }
 
     [Test]
-    public async Task Null_Tws_After_Live_Suppresses_Like_LightWind()
+    [Arguments(false)] // light air
+    [Arguments(true)]  // a null after TWS was live: the server can't derive it
+    public async Task Becalmed_ForgetsTheWindFromBefore(bool withdrawn)
     {
-        // signalk-derived-data publishes TWS=null on ticks where it
-        // can't derive the value (SOG missing / zero). Once the rule
-        // has seen TWS go live, a subsequent null is functionally
-        // identical to "below threshold": the wind data is unreliable
-        // and the gate is supposed to suppress on unreliable data.
-        // Pin both: the alarm is suppressed AND the anchor resets so
-        // when real wind returns the rule re-anchors fresh.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        // Tick 1: TWS=8 kn live; rule anchors at 90 deg.
-        rule.Check(Ctx(NavWithTwd(90, twsKn: 8.0), t0, minTws: 3));
-        // Tick 2: the plugin publishes TWS=null (can't derive); TWD
-        // jumps 60 deg from heading noise. Without the null-TWS gate this
-        // would fire a "60 deg shift" alarm; the gate suppresses it.
-        var withdrawn = NavWithTwd(150, twsKn: 8.0);
-        withdrawn.Apply("environment.wind.speedTrue", DeltaValue.Null);
-        var alarm = rule.Check(Ctx(withdrawn, t0.AddMinutes(5), minTws: 3));
-        await Assert.That(alarm).IsNull();
-
-        // Tick 3: real wind returns at 8 kn, but the anchor was
-        // dropped on the null tick, so this is a fresh first-armed
-        // sample - no alarm against the pre-null anchor.
-        var rearmed = rule.Check(Ctx(NavWithTwd(140, twsKn: 8.0), t0.AddMinutes(10), minTws: 3));
-        await Assert.That(rearmed).IsNull();
-    }
-
-    [Test]
-    public async Task Min_Tws_Zero_Disables_Gate_Even_With_Tws_Reading()
-    {
-        // minTws = 0 is the explicit "off switch": the rule arms
-        // regardless of how light the wind is. Helm who wants every
-        // shift can set the gate to 0 and get pre-gate behaviour.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90, twsKn: 0.5), t0, minTws: 0));
-        var alarm = rule.Check(Ctx(NavWithTwd(120, twsKn: 0.5), t0.AddMinutes(5), minTws: 0));
-        await Assert.That(alarm).IsNotNull();
-    }
-
-    [Test]
-    public async Task Becalmed_Period_Drops_Anchor_Instead_Of_Reporting_Stale_Shift()
-    {
-        // Anchor at 90 deg in 8 kn, then wind dies (1 kn) for an hour -
-        // boat lies to current and TWD drifts to 270. When real wind
-        // returns at 280 deg, we must NOT report a "190 deg shift in 5
-        // min" against the pre-becalmed anchor. The gate drops the
-        // anchor while wind is below threshold so the next live wind
-        // re-anchors fresh.
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90, twsKn: 8.0), t0, minTws: 3));
-        // 30 minutes of light air: anchor should be cleared.
-        rule.Check(Ctx(NavWithTwd(180, twsKn: 1.0), t0.AddMinutes(10), minTws: 3));
-        rule.Check(Ctx(NavWithTwd(270, twsKn: 1.0), t0.AddMinutes(30), minTws: 3));
-        // Wind comes back: this is the FIRST armed sample post-becalm,
-        // so it just re-anchors - no alarm.
-        var first = rule.Check(Ctx(NavWithTwd(280, twsKn: 8.0), t0.AddMinutes(40), minTws: 3));
-        await Assert.That(first).IsNull();
-        // 5 min later, wind steady at 285 - 5 deg shift against the
-        // post-becalm anchor, well below threshold, no alarm.
-        var second = rule.Check(Ctx(NavWithTwd(285, twsKn: 8.0), t0.AddMinutes(45), minTws: 3));
-        await Assert.That(second).IsNull();
+        var watch = new Watch(minTws: 3);
+        watch.Blow(5, 90, tws: 8);
+        watch.Watching(2, _ =>
+        {
+            var nav = Wind(180, twsKn: withdrawn ? 8 : 1);
+            if (withdrawn) nav.Apply("environment.wind.speedTrue", DeltaValue.Null);
+            return nav;
+        });
+        watch.Blow(15, 150, tws: 8);
+        await Assert.That(watch.Alarms).IsEmpty();
     }
 
     [Test]
@@ -254,29 +283,14 @@ public class WindShiftAlarmRuleTests
         var nav = new NavigationData(clock);
         nav.Apply("environment.wind.directionTrue", 90 * DegToRad);
         nav.Apply("environment.wind.speedTrue", 8.0 * KnotsToMs);
-        var rule = new WindShiftAlarmRule();
-        var t0 = TestClock.FixedUtcNow;
-        rule.Check(Ctx(nav, t0, minTws: 3));
+        var watch = new Watch(minTws: 3);
+        watch.Watching(5, _ => nav);
 
         clock.Advance(InstrumentFreshness.WindStaleAfter);
         nav.Apply("environment.wind.directionTrue", 150 * DegToRad);
         nav.RefreshFreshness();
         await Assert.That(nav.WindSpeedTrue).IsNull();
-        var alarm = rule.Check(Ctx(nav, t0.AddMinutes(5), minTws: 3));
-        await Assert.That(alarm).IsNotNull();
-    }
-
-    [Test]
-    public async Task Stale_Twd_ResetsTheReference()
-    {
-        // TWD went silent for a while: the direction from before the gap
-        // is no reference for the wind after it.
-        var rule = new WindShiftAlarmRule();
-        var t0 = TestClock.FixedUtcNow;
-        rule.Check(Ctx(NavWithTwd(90), t0));
-        await Assert.That(rule.Check(Ctx(new NavigationData(), t0.AddMinutes(2)))).IsNull();
-        // Back 60 deg off: a fresh reference, no alarm against the old one.
-        await Assert.That(rule.Check(Ctx(NavWithTwd(150), t0.AddMinutes(5)))).IsNull();
-        await Assert.That(rule.Check(Ctx(NavWithTwd(151), t0.AddMinutes(10)))).IsNull();
+        watch.Watching(5, _ => nav);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(60)]);
     }
 }

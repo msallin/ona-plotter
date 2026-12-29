@@ -81,7 +81,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             {
                 if (n.HiddenByAcknowledge) continue;
                 var cpa = BuildOtherServerCpa(n, ctx, _api, _monitor);
-                if (ctx.IsSnoozed(cpa.TargetKey!)) continue;
+                if (IsSnoozed(n, cpa.TargetKey!, ctx)) continue;
                 otherCpa ??= new Dictionary<string, (AlarmInfo, string)>(StringComparer.Ordinal);
                 if (!otherCpa.TryGetValue(cpa.TargetKey!, out var held) || Outranks(cpa, n.Path, held.Alarm, held.Key))
                     otherCpa[cpa.TargetKey!] = (cpa, n.Path);
@@ -94,7 +94,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // visible. Without this skip the rule re-asserts the
             // alarm on every Evaluate tick and the snooze is a no-op
             // for server-emitted alarms.
-            if (ctx.IsSnoozed(n.Path)) continue;
+            if (IsSnoozed(n, n.Path, ctx)) continue;
             // Acknowledged on some plotter at this severity: handled.
             if (n.HiddenByAcknowledge) continue;
             // Skip our own publication echoes. AlarmPublisher POSTs
@@ -117,11 +117,11 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     }
 
     /// <summary>Which of two publishers' CPA alarms on one boat shows: the
-    /// more severe, on a tie the lower store key, so the choice does not
-    /// depend on the order the store lists them in.</summary>
+    /// more severe, then an emergency, on a tie the lower store key, so the
+    /// choice does not depend on the order the store lists them in.</summary>
     private static bool Outranks(AlarmInfo a, string aKey, AlarmInfo b, string bKey)
-        => a.Severity != b.Severity
-            ? a.Severity > b.Severity
+        => a.Severity != b.Severity ? a.Severity > b.Severity
+            : a.IsLifeSafety != b.IsLifeSafety ? a.IsLifeSafety
             : string.CompareOrdinal(aKey, bKey) < 0;
 
     /// <summary>
@@ -147,7 +147,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         {
             if (!CollisionAlertsAlarmRule.Owns(n.Path) || n.HiddenByAcknowledge) continue;
             string key = CollisionAlertsAlarmRule.TargetKeyOf(n);
-            if (ctx.IsSnoozed(key)) continue;
+            if (IsSnoozed(n, key, ctx)) continue;
             shadowed ??= new Dictionary<string, AlarmSeverity>(StringComparer.Ordinal);
             string path = CpaAlarmRule.SanitisePerTargetPath(CpaAlarmRule.PublishPathPrefix, key);
             if (!shadowed.TryGetValue(path, out var prior) || n.Severity > prior)
@@ -198,6 +198,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             Severity: n.Severity,
             TargetKey: targetKey,
             TargetLabel: name,
+            Snoozeable: !IsEmergency(n),
             Acknowledger: BuildAcknowledger(n, api, monitor),
             Audible: IsAudible(n),
             Muteable: !IsEmergency(n));
@@ -262,12 +263,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // Only the place tells two like devices apart; without one their
             // labels are the same.
             TargetLabel: place is null ? title : $"{title} · {place}",
-            // Server-decided alarms can be snoozed too - the snooze
-            // suppresses the visible banner but doesn't talk back to
-            // the server (we just stop surfacing). Useful when a noisy
-            // plugin is firing on a path the helm has already
-            // acknowledged via VHF / radio.
-            Snoozeable: true,
+            // The snooze of a noisy plugin's path stays on this plotter:
+            // nothing goes back to the server.
+            Snoozeable: !IsEmergency(n),
             Acknowledger: ack,
             Audible: IsAudible(n),
             Muteable: !IsEmergency(n),
@@ -303,6 +301,12 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         if (n.Status is { Silenced: true }) return false;
         return n.MethodIncludesSound ?? true;
     }
+
+    /// <summary>Whether the helm's snooze of <paramref name="targetKey"/>
+    /// keeps the notification down. Never an emergency: one that was snoozed
+    /// at a lower state shows once it becomes one.</summary>
+    internal static bool IsSnoozed(ServerNotification n, string targetKey, in AlarmEvaluationContext ctx) =>
+        !IsEmergency(n) && ctx.IsSnoozed(targetKey);
 
     internal static bool IsEmergency(ServerNotification n) =>
         string.Equals(n.State, "emergency", StringComparison.OrdinalIgnoreCase);

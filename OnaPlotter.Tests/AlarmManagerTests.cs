@@ -92,6 +92,37 @@ public class AlarmManagerTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ClockSteppedBack_LengthensNoQuietPeriod(bool snooze)
+    {
+        var kv = new InMemoryKv();
+        var clock = new MutableClock();
+        var cpa = new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x");
+        var mgr = NewMgrWithKv(kv, clock, cpa);
+        mgr.Evaluate(Nav(), []);
+        await (snooze ? mgr.SnoozeAsync(mgr.ActiveAlarm!) : mgr.DismissAsync(mgr.ActiveAlarm!));
+        var quiet = snooze ? TimeSpan.FromMinutes(mgr.SnoozeDurationMinutes)
+            : TimeSpan.FromSeconds(AlarmManager.CpaDismissCooldownSeconds);
+        int version = mgr.SnoozeVersion;
+
+        clock.Now = clock.Now.AddHours(-1);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm).IsNull();
+        await Assert.That(mgr.SnoozedUntil("vessels.x")).IsEqualTo(snooze ? clock.Now + quiet : null);
+        // The chart and the vessel list redraw what they say of a snooze.
+        await Assert.That(mgr.SnoozeVersion > version).IsEqualTo(snooze);
+        // A reload finds the moved end too.
+        var reloaded = NewMgrWithKv(kv, clock, cpa);
+        await reloaded.InitializeAsync();
+        await Assert.That(reloaded.SnoozedUntil("vessels.x")).IsEqualTo(mgr.SnoozedUntil("vessels.x"));
+
+        clock.Now += quiet;
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm).IsNotNull();
+    }
+
+    [Test]
     public async Task SecondEvaluationWithinInterval_IsThrottled()
     {
         var (mgr, clock, _, _) = NewMgr();
@@ -324,7 +355,7 @@ public class AlarmManagerTests
         public bool ShouldFire { get; set; } = true;
         public string Message { get; set; } = "msg";
         public AlarmInfo? Check(AlarmEvaluationContext ctx)
-            => ShouldFire
+            => ShouldFire && !(targetKey is not null && ctx.IsSnoozed(targetKey))
                 ? new AlarmInfo(Id, title, Message, sev, targetKey, targetKey)
                 : null;
     }
@@ -935,6 +966,114 @@ public class AlarmManagerTests
                 TimeToEventMinutes: tti);
     }
 
+    // --- life-safety alarms ----------------------------------------
+
+    private static AlarmInfo Mob(string target = "notifications.mob") =>
+        new(AlarmRuleId.ServerNotification, "MOB", "Man overboard", AlarmSeverity.Danger,
+            TargetKey: target, Snoozeable: false, Muteable: false);
+
+    [Test]
+    public async Task LifeSafety_RanksFirstWithinItsSeverity()
+    {
+        AlarmInfo Danger(string target, double? tti) =>
+            new(AlarmRuleId.Cpa, "CPA", "msg", AlarmSeverity.Danger, target, TimeToEventMinutes: tti);
+        var (mgr, _, _) = NewMgrWithMulti(new MultiAlarmRule(() =>
+        [
+            Mob("a warning") with { Severity = AlarmSeverity.Warn },
+            Danger("a", 0), Danger("b", 1), Danger("c", 2), Danger("d", null), Mob(),
+        ]));
+
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.AllActiveAlarms.Select(a => a.TargetKey!)).IsEquivalentTo(
+            ["notifications.mob", "a", "b", "c", "d", "a warning"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Snooze_OfABannerFromBeforeTheEmergency_IsRefused()
+    {
+        var alarm = Mob() with { Snoozeable = true, Muteable = true };
+        var (mgr, clock, _) = NewMgrWithMulti(new MultiAlarmRule(() => [alarm]));
+        mgr.Evaluate(Nav(), []);
+        var tapped = mgr.ActiveAlarm!;
+        alarm = Mob();
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+
+        await mgr.SnoozeAsync(tapped);
+
+        await Assert.That(mgr.ActiveAlarm).IsEqualTo(alarm);
+        await Assert.That(mgr.SnoozedTargets).IsEmpty();
+    }
+
+    [Test]
+    public async Task Snooze_OfABoat_LeavesItsEmergencyUp()
+    {
+        var emergency = new AlarmInfo(AlarmRuleId.CollisionAlerts, "CPA", "msg", AlarmSeverity.Danger,
+            "vessels.x", Snoozeable: false, Muteable: false);
+        var (mgr, _, _) = NewMgrWithMulti(new MultiAlarmRule(() =>
+            [emergency, new(AlarmRuleId.Cpa, "CPA", "msg", AlarmSeverity.Danger, "vessels.x")]));
+        mgr.Evaluate(Nav(), []);
+
+        await mgr.SnoozeAsync(mgr.ActiveAlarms.Single(a => a.Snoozeable));
+
+        await Assert.That(mgr.ActiveAlarms).IsEquivalentTo([emergency]);
+    }
+
+    [Test]
+    public async Task Emergency_BreaksThroughTheCooldownOfAnOrdinaryAlarm_AndTopsTheStack()
+    {
+        // One rule: five dangers with a time to event, and one path that is
+        // dismissed at alarm and then becomes a MOB emergency.
+        var last = Mob() with { Snoozeable = true, Muteable = true };
+        var (mgr, clock, _) = NewMgrWithMulti(new MultiAlarmRule(() =>
+            [.. Enumerable.Range(0, 5).Select(i => Muteable($"danger-{i}") with { TimeToEventMinutes = i }), last]));
+        AlarmInfo? sounding = null;
+        mgr.OnAlarmChanged += a => sounding = a;
+        mgr.Evaluate(Nav(), []);
+        await mgr.DismissAsync(last);
+        void Tick()
+        {
+            clock.Now = clock.Now.AddSeconds(2);
+            mgr.Evaluate(Nav(), []);
+        }
+        Tick();
+        await Assert.That(mgr.AllActiveAlarms.Count).IsEqualTo(5);
+
+        last = Mob();
+        Tick();
+        await Assert.That(mgr.ActiveAlarm).IsEqualTo(last);
+        await Assert.That(sounding).IsEqualTo(last);
+        await mgr.SnoozeAsync(last);
+        await Assert.That(mgr.ActiveAlarm).IsEqualTo(last);
+
+        // The helm has seen the emergency itself: a dismiss holds.
+        await mgr.DismissAsync(last);
+        Tick();
+        await Assert.That(mgr.ActiveAlarm!.TargetKey).IsEqualTo("danger-0");
+        clock.Now = clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm).IsEqualTo(last);
+    }
+
+    [Test]
+    public async Task SecondBeacon_StaysUpAndSounds_WhenTheFirstIsDismissed()
+    {
+        static AisVessel Beacon(string mmsi) => new($"vessels.urn:mrn:imo:mmsi:{mmsi}") { Mmsi = mmsi };
+        AisVessel sart = Beacon("970000001"), mob = Beacon("972000002");
+        var (mgr, clock, _) = NewMgrWith(new AisSartAlarmRule());
+        AlarmInfo? sounding = null;
+        mgr.OnAlarmChanged += a => sounding = a;
+        mgr.Evaluate(Nav(), [sart, mob]);
+
+        await mgr.DismissAsync(mgr.ActiveAlarms.Single(a => a.TargetKey == sart.Context));
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), [sart, mob]);
+
+        await Assert.That(mgr.ActiveAlarms.Single().TargetKey).IsEqualTo(mob.Context);
+        await Assert.That(sounding?.TargetKey).IsEqualTo(mob.Context);
+    }
+
     // --- Snooze persistence ----------------------------------------
 
     private static AlarmManager NewMgrWithKv(IKeyValueStore kv, MutableClock clock, params IAlarmRule[] rules)
@@ -1001,6 +1140,105 @@ public class AlarmManagerTests
         var topAlarm = mgr.ActiveAlarms.First(x => x.Title == "TOP");
         await mgr.DismissAsync(topAlarm);
         await Assert.That(fires).IsEqualTo(1);
+    }
+
+    // --- a rule or a listener that throws ------------------------------
+
+    /// <summary>Yields one alarm, then throws while <see cref="Fails"/>.</summary>
+    private sealed class FailingRule(string target) : IAlarmRule
+    {
+        public bool Fails { get; set; } = true;
+        public bool ShouldFire { get; set; } = true;
+        public AlarmRuleId Id => AlarmRuleId.Weather;
+        public int Priority => 10;
+        public bool AutoClear => true;
+        public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
+        public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
+        {
+            if (ShouldFire) yield return new AlarmInfo(Id, "WEATHER", "gale", AlarmSeverity.Warn, target);
+            if (Fails) throw new InvalidOperationException("bad value");
+        }
+    }
+
+    [Test]
+    public async Task RuleThatThrows_StopsNoOther_AndIsLoggedOnce()
+    {
+        var clock = new MutableClock();
+        var log = new RecordingLogger<AlarmManager>();
+        var failing = new FailingRule("gale-1");
+        var mgr = AlarmManagerFactory.Create([failing, new ShallowAlarmRule()],
+            new DelegateTimeProvider(() => clock.Now), logger: log);
+
+        for (int i = 0; i < 3; i++)
+        {
+            mgr.Evaluate(Nav(depth: 1.0), []);
+            clock.Now = clock.Now.AddSeconds(2);
+        }
+
+        // What the rule told before it failed counts too.
+        await Assert.That(mgr.ActiveAlarms.Select(a => a.Title)).IsEquivalentTo(["SHALLOW", "WEATHER"]);
+        await Assert.That(log.Entries.Count).IsEqualTo(1);
+
+        // It works for a while and fails again: that is news.
+        failing.Fails = false;
+        mgr.Evaluate(Nav(depth: 1.0), []);
+        clock.Now = clock.Now.AddSeconds(2);
+        failing.Fails = true;
+        mgr.Evaluate(Nav(depth: 1.0), []);
+        await Assert.That(log.Entries.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task RuleThatThrows_KeepsItsStandingAlarm_UntilItWorksAgain()
+    {
+        var rule = new FailingRule("gale-1") { Fails = false };
+        var (mgr, clock, settings) = NewMgrWith(rule);
+        mgr.Evaluate(Nav(), []);
+
+        rule.ShouldFire = false;
+        rule.Fails = true;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm?.Title).IsEqualTo("WEATHER");
+
+        rule.Fails = false;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+        await Assert.That(mgr.ActiveAlarm).IsNull();
+    }
+
+    [Test]
+    public async Task RuleThatThrows_SwitchedOff_LosesItsStandingAlarm()
+    {
+        var rule = new FailingRule("gale-1");
+        var (mgr, clock, settings) = NewMgrWith(rule);
+        mgr.Evaluate(Nav(), []);
+
+        settings.DisabledAlarmRulesSet.Add(rule.Id.PersistedKey()!);
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.ActiveAlarm).IsNull();
+    }
+
+    [Test]
+    public async Task ListenerThatThrows_KeepsTheNewsFromNobody()
+    {
+        var log = new RecordingLogger<AlarmManager>();
+        var mgr = AlarmManagerFactory.Create([new ShallowAlarmRule()],
+            new DelegateTimeProvider(() => TestClock.FixedUtcNow), logger: log);
+        int redraws = 0;
+        AlarmInfo? sounding = null;
+        mgr.OnAlarmsChanged += () => throw new InvalidOperationException("layout");
+        mgr.OnAlarmsChanged += () => redraws++;
+        mgr.OnAlarmChanged += _ => throw new InvalidOperationException("audio");
+        mgr.OnAlarmChanged += a => sounding = a;
+
+        mgr.Evaluate(Nav(depth: 1.0), []);
+
+        await Assert.That(redraws).IsEqualTo(1);
+        await Assert.That(sounding?.Title).IsEqualTo("SHALLOW");
+        await Assert.That(log.Entries.Count).IsEqualTo(2);
     }
 
     // --- Multi-output rule (CheckMany) ---------------------------------

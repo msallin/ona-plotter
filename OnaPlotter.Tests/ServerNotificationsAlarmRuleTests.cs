@@ -539,6 +539,18 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
+    public async Task BridgedCollision_PluginEmergencyOnASnoozedBoat_Hidden()
+    {
+        // The plugin's emergency shows through the snooze, so the older
+        // plotter's alarm would be the same boat twice.
+        var store = new ServerNotificationStore();
+        store.Apply(PluginMmsiPath, "emergency", "m");
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        var ctx = CtxWith(snoozed: key => key == "vessels.urn:mrn:imo:mmsi:211234567");
+        await Assert.That(BridgedKeys(store, ctx)).IsEmpty();
+    }
+
+    [Test]
     public async Task BridgedCollision_PluginAlarmsSwitchedOff_StillShows()
     {
         var settings = new FakeSettings();
@@ -558,6 +570,25 @@ public class ServerNotificationsAlarmRuleTests
         store.Apply("notifications.security.collision.radar_nav1_17", "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith())).IsEmpty();
     }
+
+    [Test]
+    [Arguments("notifications.mob")]
+    [Arguments("notifications.fire")]
+    [Arguments(null)] // another plugin's CPA alarm
+    public async Task Emergency_ShowsThroughASnooze_AndCannotBeSnoozed(string? path)
+    {
+        // Snoozed while it was an alarm: becoming an emergency brings it back.
+        path ??= DerivedDataKey;
+        var store = new ServerNotificationStore();
+        var snoozed = CtxWith(snoozed: _ => true);
+        store.Apply(path, "alarm", "m");
+        await Assert.That(NewRule(store).CheckMany(snoozed)).IsEmpty();
+
+        store.Apply(path, "emergency", "m");
+
+        await Assert.That(NewRule(store).CheckMany(snoozed).Single().IsLifeSafety).IsTrue();
+    }
+
     // --- another plugin's CPA alarm (SK Derived Data) ------------------
     // Derived Data raises plain notifications on the plugin's paths; the
     // delta handler stores them under their own key. Shown as CPA, keyed by
@@ -651,18 +682,19 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task TwoOtherPublishersOnOneBoat_TheMoreSevereShows_WhateverTheOrder(bool alarmFirst)
+    [Arguments("warn", "alarm", false)]
+    [Arguments("warn", "alarm", true)]
+    [Arguments("alarm", "emergency", false)]
+    public async Task TwoOtherPublishersOnOneBoat_TheMoreSevereShows_WhateverTheOrder(string lower, string higher, bool higherFirst)
     {
         // The manager keys alarms by rule and boat: two would overwrite
         // each other, last one wins. The rule hands it one per boat.
         var store = new ServerNotificationStore();
-        string warnKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "a-plugin");
-        string alarmKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "z-plugin");
-        if (alarmFirst) store.Apply(alarmKey, "alarm", "z", source: "z-plugin");
-        store.Apply(warnKey, "warn", "a", source: "a-plugin");
-        if (!alarmFirst) store.Apply(alarmKey, "alarm", "z", source: "z-plugin");
+        string lowerKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "a-plugin");
+        string higherKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "z-plugin");
+        if (higherFirst) store.Apply(higherKey, higher, "z", source: "z-plugin");
+        store.Apply(lowerKey, lower, "a", source: "a-plugin");
+        if (!higherFirst) store.Apply(higherKey, higher, "z", source: "z-plugin");
 
         var a = NewRule(store).CheckMany(CtxWith()).Single();
 

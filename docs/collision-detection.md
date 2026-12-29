@@ -226,22 +226,24 @@ after an acknowledge, the local rule judges the boat again.
 - **Click anywhere in the banner** — dismisses the current alarm. If the
   threat is still active on the next tick, the banner comes back. A
   dismissed CPA alarm stays down for 15 minutes for that boat, whichever
-  source raised it (a local alarm that is worse than a dismissed plugin
-  warning still breaks through). Dismissing a plugin alarm also
-  acknowledges it on the server, which clears it on every plotter.
+  source raised it (one that gets worse still breaks through: a warning that
+  becomes an alarm, an alarm the server raises to `emergency`). Dismissing a
+  plugin alarm also acknowledges it on the server, which clears it on every
+  plotter.
 - **Snooze 10 m** — mutes **this specific MMSI** for 10 minutes (Settings
   sets the length), for every CPA source. Another dangerous vessel will
   still trigger the alarm. The snooze survives a page reload (it is kept
   with an expiry in local storage); the chart chip follows it (amber at
   most, popup *Snoozed until hh:mm* / **Unsnooze**). After the expiry the
-  boat alarms again if it still qualifies.
+  boat alarms again if it still qualifies. An alarm the server raises to
+  `emergency` has no Snooze, and shows through one.
 - **Warning rows** — a local CPA warning shows as a banner row without
   sound (unless *Sound the warning* is on) and can be snoozed or dismissed
   like an alarm. A dismissed warning that turns into an alarm breaks
   through the 15-minute cooldown. The banner shows at most three rows,
-  most severe and most imminent first; silent CPA warnings don't take one
-  of those three (an alarm or another rule's warning keeps its row), and
-  show beside them, at most three. A warning that beeps (its sound on)
+  most severe first (among alarms, emergencies before the rest), then most
+  imminent; silent CPA warnings don't take one of those three (an alarm or
+  another rule's warning keeps its row), and show beside them, at most three. A warning that beeps (its sound on)
   counts like any alarm.
 - **Banner text** — `BOAT: CPA 0.34nm T -8′`; once the closest approach
   is behind (the alarm holds up to 30 s past it) it reads

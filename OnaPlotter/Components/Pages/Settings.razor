@@ -111,7 +111,7 @@
                     <More>
                         <p>Uses the depth below the keel; without it, below the depth sensor; without that, from the surface. The last two read more water than you have under the keel.</p>
                         <p><code>environment.depth.belowKeel</code><br /><code>environment.depth.belowTransducer</code><br /><code>environment.depth.belowSurface</code></p>
-                        <p>After you dismiss it, it stays quiet until the depth has been clear for 5 minutes.</p>
+                        <p>After you dismiss it, it stays quiet until the depth has been clear for 5 minutes, or falls below half of what it was.</p>
                     </More>
                 </SettingField>
                 <SettingField Name="Depth less than" For="depth-alarm">
@@ -251,7 +251,7 @@
                         Sounds when the true wind changes direction by more than the set angle.
                     </Hint>
                     <More>
-                        Compares the true wind direction now with the direction one period ago, once per period. A shift that swings back in between is not noticed.
+                        Averages the true wind direction over each tenth of the period, and compares it with all the others of the last period. A shift sounds once it has lasted for two or three tenths; a gust does not.
                     </More>
                 </SettingField>
                 <SettingField Name="Change of more than" For="wind-shift-angle">
@@ -370,7 +370,7 @@
                         Silences one target for this long, even if it gets closer.
                     </Hint>
                     <More>
-                        Short in harbours, longer for a distant ship that stays in range for hours. Emergency beacons can't be snoozed.
+                        Short in harbours, longer for a distant ship that stays in range for hours. Emergencies (distress beacons, a MOB or fire alarm from the server) can't be snoozed.
                     </More>
                 </SettingField>
             </div>
