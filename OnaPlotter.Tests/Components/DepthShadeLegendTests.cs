@@ -78,7 +78,7 @@ public class DepthShadeLegendTests
     {
         using var ctx = new Bunit.BunitContext();
         ctx.ShowIn(UnitSystem.NauticalMetric with { Depth = new[] { Unit.Meters, Unit.Feet, Unit.Fathoms }.First(u => u.Symbol == symbol) });
-        var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.DepthShades, Shades).Add(x => x.OnDismiss, () => { }));
+        var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.DepthShades, Shades).Add(x => x.Limits, CpaZones.Coastal).Add(x => x.OnDismiss, () => { }));
 
         var section = cut.Find(".legend-s57");
         await Assert.That(section.TextContent).Contains(sounding);
@@ -91,7 +91,7 @@ public class DepthShadeLegendTests
     public async Task The_Map_Legend_Says_Nothing_Of_Depths_Without_One()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.OnDismiss, () => { }));
+        var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.Limits, CpaZones.Coastal).Add(x => x.OnDismiss, () => { }));
 
         await Assert.That(cut.FindAll(".legend-s57")).IsEmpty();
     }
@@ -103,7 +103,7 @@ public class DepthShadeLegendTests
     public async Task The_Map_Legends_Swatches_Take_The_Colours_Of_The_Charts_Look(ChartThemeKind look, string name)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.DepthShades, Shades).Add(x => x.Look, look).Add(x => x.OnDismiss, () => { }));
+        var cut = ctx.Render<LegendOverlay>(p => p.Add(x => x.DepthShades, Shades).Add(x => x.Look, look).Add(x => x.Limits, CpaZones.Coastal).Add(x => x.OnDismiss, () => { }));
 
         var lists = cut.FindAll(".legend-list");
         await Assert.That(lists.Count).IsEqualTo(2);

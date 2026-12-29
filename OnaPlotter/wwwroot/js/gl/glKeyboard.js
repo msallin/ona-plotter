@@ -10,8 +10,9 @@
 //     keeps panning), and its default (page scroll) is prevented;
 //   - any other key goes lower-cased, only when C# bound it and never as
 //     an auto-repeat (A and M confirm on a second press).
-//   - Escape inside a popup is the popup's: it closes that alone
-//     (MapPopupHost.razor), not whatever else the page's Escape would.
+//   - Escape inside a popup or a question is its own: it closes that alone
+//     (MapPopupHost.razor, ConfirmationDialog.razor), not whatever else the
+//     page's Escape would.
 //
 // Imported by C# on its own (not part of the glInterop bundle); the
 // document carries data-ona-key-shortcuts="on" while it listens.
@@ -60,7 +61,7 @@ export function keyAction(e, keys) {
         return !e.shiftKey && keys.includes(chord) ? { key: chord, shift: false } : null;
     }
     if (ARROWS.includes(e.key)) return { key: e.key, shift: !!e.shiftKey };
-    if (e.key === 'Escape' && e.target?.closest?.('[data-ona-popup]')) return null;
+    if (e.key === 'Escape' && e.target?.closest?.('[data-ona-popup], [role="alertdialog"]')) return null;
     const key = shortcutKey(e);
     return key && keys.includes(key) ? { key, shift: !!e.shiftKey } : null;
 }

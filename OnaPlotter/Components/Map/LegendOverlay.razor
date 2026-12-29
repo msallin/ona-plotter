@@ -1,3 +1,4 @@
+@using System.Globalization
 @using OnaPlotter.Engine.Facades
 @using OnaPlotter.Engine.Render
 
@@ -89,8 +90,8 @@
                     Red line + X overlay drawn from the AIS target's current
                     position to where it will be at the closest-approach
                     moment (TCPA). The boat crosses ahead inside the alarm
-                    limits of your sailing area (along the coast @Miles(0.25) /
-                    6 min) or passes within the passing distance (@Units.NearOrFar(50)).
+                    limits set in Settings (@Limit(Limits.Alarm)) or passes
+                    within the passing distance (@Units.NearOrFar(Limits.PassingM)).
                     Audible klaxon + always-on label. Tap the X for vessel
                     name, CPA distance, and time-to-encounter.
                 </span>
@@ -100,7 +101,7 @@
                 <span class="legend-name">CPA warning</span>
                 <span class="legend-desc">
                     Like the alarm, with a thinner line and cross, in this colour: inside the warning limits
-                    (along the coast @Miles(0.5) / 12 min). A banner row without
+                    (@Limit(Limits.Warn)). A banner row without
                     sound unless you turn it on in Settings. Label hidden
                     until you tap the X. A snoozed boat shows here too.
                 </span>
@@ -143,7 +144,7 @@
             <li>
                 <span class="legend-swatch legend-current"></span>
                 <span class="legend-name">Current at the boat</span>
-                <span class="legend-desc">Dashed line from own-boat along the set; length grows with drift. The drift is in the bottom-right HUD.</span>
+                <span class="legend-desc">Dashed line from own-boat along the set; length grows with drift. The drift is in the depth card, bottom left.</span>
             </li>
             <li>
                 <svg class="legend-swatch legend-wind" viewBox="-6 -20 24 40" aria-hidden="true">
@@ -257,8 +258,13 @@
         }
     }
 
-    // The limits are set in nautical miles: "0.25 nm".
-    private string Miles(double nm) => $"{Units.Distance.Brief(Unit.NauticalMiles.ToSi(nm))} {Units.Distance.Symbol}";
+    /// <summary>The CPA limits in force, those of the sailing area chosen
+    /// in Settings.</summary>
+    [Parameter, EditorRequired] public CpaZones.ZoneSet Limits { get; set; }
+
+    // "0.25 nm / 6 min"
+    private string Limit(CpaZones.Zone zone) =>
+        string.Create(CultureInfo.InvariantCulture, $"{Units.CpaLimit(zone.CpaM)} / {zone.TcpaS / 60:0.#} min");
 
     [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }
 }

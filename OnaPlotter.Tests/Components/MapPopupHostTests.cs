@@ -280,7 +280,7 @@ public class MapPopupHostTests
         rig.Show(new NotePopup("n1", "Anchorage", null, 47.5, 8.5, null));
 
         rig.Cut.Find(".resource-delete-btn").Click();
-        rig.Time.Advance(PopupConfirmButton.ConfirmWindow);
+        rig.Time.Advance(TwoStepConfirm.Window);
         rig.Cut.WaitForState(() => rig.Text(".resource-delete-btn") == "Delete");
         rig.Cut.Find(".resource-delete-btn").Click();
 

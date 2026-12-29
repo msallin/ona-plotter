@@ -1,6 +1,6 @@
 // Tests for gl/glKeyboard.js: what a keydown hands C# (arrows with Shift and
 // repeats, bound keys lower-cased without repeats, nothing while typing or
-// with Ctrl / Cmd / Alt, nor Escape inside a popup), preventDefault only on a handed-over key, the
+// with Ctrl / Cmd / Alt, nor Escape inside a popup or a question), preventDefault only on a handed-over key, the
 // document marker, and a chart's detach that leaves another chart's listener.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glKeyboard.test.mjs
 
@@ -62,8 +62,10 @@ test('a key bound with Ctrl or Cmd goes by either, not with Shift or Alt, nor fr
     assert.equal(keyAction({ key: 'z', ctrlKey: true, target: { tagName: 'INPUT' } }, ['mod+z']), null);
 });
 
-test('Escape inside a popup is the popup\'s; elsewhere, and any other key there, the page\'s', () => {
-    const inside = { tagName: 'BUTTON', closest: (s) => (s === '[data-ona-popup]' ? {} : null) };
+test('Escape inside a popup or a question is its own; elsewhere, and any other key there, the page\'s', () => {
+    const within = (marker) => ({ tagName: 'BUTTON', closest: (s) => (s.split(', ').includes(marker) ? {} : null) });
+    const inside = within('[data-ona-popup]');
+    assert.equal(keyAction({ key: 'Escape', target: within('[role="alertdialog"]') }, ['escape']), null);
     const outside = { tagName: 'BUTTON', closest: () => null };
     assert.equal(keyAction({ key: 'Escape', target: inside }, ['escape']), null);
     assert.deepEqual(keyAction({ key: 'Escape', target: outside }, ['escape']), { key: 'escape', shift: false });

@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Services.State;
 using OnaPlotter.Utilities;
@@ -18,9 +19,10 @@ public class MapControlsTests
     // MapControls' own parameter defaults cover the happy cruise case; the
     // test helper just forwards the optional configure callback.
     private static IRenderedComponent<MapControls> Render(Bunit.BunitContext ctx,
-        Action<ComponentParameterCollectionBuilder<MapControls>>? configure = null)
+        Action<ComponentParameterCollectionBuilder<MapControls>>? configure = null, TimeProvider? time = null)
     {
         ctx.Services.AddSingleton<ChartHold>();
+        ctx.Services.AddSingleton(time ?? TimeProvider.System);
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         return ctx.Render<MapControls>(p => configure?.Invoke(p));
     }
@@ -46,6 +48,7 @@ public class MapControlsTests
         out MoreMenuController controller,
         Action<ComponentParameterCollectionBuilder<MapControls>>? extra = null)
     {
+        ctx.Services.AddSingleton(TimeProvider.System);
         var c = new MoreMenuController();
         var cut = ctx.Render<MapControls>(p =>
         {
@@ -355,7 +358,7 @@ public class MapControlsTests
     {
         using var ctx = new Bunit.BunitContext();
         int invokes = 0;
-        var cut = ctx.Render<MapControls>(p => p
+        var cut = Render(ctx, p => p
             .Add(x => x.RouteNavigating, true)
             .Add(x => x.OnStopNavigation,
                 EventCallback.Factory.Create(this, () => invokes++)));
@@ -376,7 +379,7 @@ public class MapControlsTests
     {
         using var ctx = new Bunit.BunitContext();
         int invokes = 0;
-        var cut = ctx.Render<MapControls>(p => p
+        var cut = Render(ctx, p => p
             .Add(x => x.RouteNavigating, true)
             .Add(x => x.OnStopNavigation,
                 EventCallback.Factory.Create(this, () => invokes++)));
@@ -389,6 +392,126 @@ public class MapControlsTests
         armed.Click();  // confirm
 
         await Assert.That(invokes).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Mob_Unlit_Tap_Raises_Lit_Tap_Arms_Second_Tap_Clears()
+    {
+        using var ctx = new Bunit.BunitContext();
+        List<string> sent = [];
+        var cut = Render(ctx, p => p
+            .Add(x => x.OnRaiseMob, EventCallback.Factory.Create(this, () => sent.Add("raise")))
+            .Add(x => x.OnClearMob, EventCallback.Factory.Create(this, () => sent.Add("clear"))));
+
+        cut.Find("button.ctrl-btn-mob").Click();
+        await Assert.That(sent).IsEquivalentTo(["raise"]);
+
+        cut.Render(p => p.Add(x => x.MobActive, true));
+        cut.Find("button.ctrl-btn-mob").Click();
+        await Assert.That(sent).Count().IsEqualTo(1);
+        cut.Find("button.ctrl-btn-mob").Click();
+        await Assert.That(sent).IsEquivalentTo(["raise", "clear"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(false, false, false, "Anchor (A)", "Drop anchor (A)", "Drop Anchor", "Drop anchor")]
+    [Arguments(true, false, false, "Anchored (A)", "Raise anchor (A)", "Raise Anchor", "Raise anchor")]
+    [Arguments(false, false, true, "Dropping... (A)", "Anchor dropping, waiting for the server",
+        "Dropping Anchor...", "Anchor dropping, waiting for the server")]
+    [Arguments(true, true, false, "Not armed (A)", "Anchor dropped, alarm radius NOT set",
+        "Raise Anchor (not armed)", "Anchor dropped, alarm radius NOT set")]
+    public async Task The_Bar_And_The_More_Row_Say_What_The_Anchor_Button_Will_Do(
+        bool active, bool incomplete, bool dropping, string label, string title, string row, string rowTitle)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p
+            .Add(x => x.AnchorActive, active).Add(x => x.AnchorIncomplete, incomplete).Add(x => x.AnchorDropping, dropping)
+            .Add(x => x.ShowKeyboardHints, true).Add(x => x.MoreMenuOpen, true));
+
+        var bar = cut.Find(".map-controls > button.ctrl-btn-overflow[title*='nchor']");
+        await Assert.That(bar.TextContent.Trim()).IsEqualTo(label);
+        await Assert.That(bar.GetAttribute("title")).StartsWith(title);
+        var menu = MenuRow(cut, row);
+        await Assert.That(menu.QuerySelectorAll("span")[^1].TextContent).IsEqualTo(row);
+        await Assert.That(menu.GetAttribute("title")).StartsWith(rowTitle);
+    }
+
+    // --- The confirm window ---
+
+    /// <summary>A bar with a route, a MOB and the anchor down; its taps land
+    /// in <paramref name="acted"/>.</summary>
+    private static (IRenderedComponent<MapControls> Cut, FakeTimeProvider Time, Func<AngleSharp.Dom.IElement> Button) Confirming(
+        Bunit.BunitContext ctx, string title, List<string> acted)
+    {
+        var time = new FakeTimeProvider();
+        var cut = Render(ctx, p => p
+            .Add(x => x.RouteNavigating, true).Add(x => x.MobActive, true).Add(x => x.AnchorActive, true)
+            .Add(x => x.OnStopNavigation, EventCallback.Factory.Create(new object(), () => acted.Add("stop")))
+            .Add(x => x.OnClearMob, EventCallback.Factory.Create(new object(), () => acted.Add("mob")))
+            .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(new object(), () => acted.Add("anchor"))), time);
+        var buttons = cut.FindAll(".map-controls > button");
+        int at = buttons.ToList().FindIndex(b => b.GetAttribute("title")!.StartsWith(title, StringComparison.Ordinal));
+        return (cut, time, () => cut.FindAll(".map-controls > button")[at]);
+    }
+
+    [Test]
+    [Arguments("Stop navigation", "stop")]
+    [Arguments("Clear MOB", "mob")]
+    [Arguments("Raise anchor", "anchor")]
+    public async Task A_Second_Tap_Inside_The_Window_Acts(string title, string act)
+    {
+        using var ctx = new Bunit.BunitContext();
+        List<string> acted = [];
+        var (_, time, button) = Confirming(ctx, title, acted);
+
+        button().Click();
+        time.Advance(TwoStepConfirm.Window - TimeSpan.FromMilliseconds(1));
+        button().Click();
+
+        await Assert.That(acted).IsEquivalentTo([act]);
+    }
+
+    [Test]
+    [Arguments("Stop navigation")]
+    [Arguments("Clear MOB")]
+    [Arguments("Raise anchor")]
+    public async Task The_Armed_Look_Goes_By_Itself_And_The_Next_Tap_Arms_Again(string title)
+    {
+        using var ctx = new Bunit.BunitContext();
+        List<string> acted = [];
+        var (cut, time, button) = Confirming(ctx, title, acted);
+        button().Click();
+        await Assert.That(button().TextContent).Contains("Confirm?");
+
+        time.Advance(TwoStepConfirm.Window);
+
+        cut.WaitForAssertion(() =>
+        {
+            if (button().ClassList.Contains("ctrl-btn-confirming")) throw new InvalidOperationException("still armed");
+        });
+        button().Click();
+        await Assert.That(acted).IsEmpty();
+        await Assert.That(button().TextContent).Contains("Confirm?");
+    }
+
+    [Test]
+    [Arguments("Stop navigation")]
+    [Arguments("Clear MOB")]
+    [Arguments("Raise anchor")]
+    public async Task An_Arm_Does_Not_Outlive_What_It_Would_Have_Ended(string title)
+    {
+        using var ctx = new Bunit.BunitContext();
+        List<string> acted = [];
+        var (cut, _, button) = Confirming(ctx, title, acted);
+        button().Click();
+
+        // Ended elsewhere, and there again inside the window.
+        cut.Render(p => p.Add(x => x.RouteNavigating, false).Add(x => x.MobActive, false).Add(x => x.AnchorActive, false));
+        cut.Render(p => p.Add(x => x.RouteNavigating, true).Add(x => x.MobActive, true).Add(x => x.AnchorActive, true));
+        button().Click();
+
+        await Assert.That(acted).IsEmpty();
+        await Assert.That(button().TextContent).Contains("Confirm?");
     }
 
     // --- MOB is never hidden behind More ---

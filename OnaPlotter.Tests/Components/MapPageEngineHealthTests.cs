@@ -3,6 +3,7 @@ using Bunit;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -111,6 +112,21 @@ public class MapPageEngineHealthTests
         page.Bridge.RestoreContext();
         await page.Until(() => Plot() == "hidden" && !IsMarked());
         await Assert.That(Messages(page)).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Relative_Plot_Ages_While_No_Data_Comes()
+    {
+        await using var page = await GlPageAsync();
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnKeyShortcut("m"));
+        await PlotHasOwnShipAtOnceAsync(page, () => page.Bridge.LoseContext());
+        TimeSpan? MobAge() => page.Cut.FindComponent<RelativePlotFallback>().Instance.Model.Mobs[0].Elapsed;
+        var before = await page.Cut.InvokeAsync(MobAge);
+
+        page.Time.Advance(AisPushTimer.Interval);
+
+        await page.Until(() => MobAge() >= before + AisPushTimer.Interval);
     }
 
     [Test]
