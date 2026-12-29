@@ -239,6 +239,6 @@ public sealed class NominatimPlaceSearchService : IPlaceSearchService
             DisplayLabel: label,
             Lat: lat,
             Lon: lon,
-            Source: "nominatim");
+            Source: PlaceSource.Nominatim);
     }
 }

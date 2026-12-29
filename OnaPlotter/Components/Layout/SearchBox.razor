@@ -1,5 +1,5 @@
 @* Topbar place-search: type a name, debounced query against the
-   IPlaceSearchService, pick a result -> parent flies the map and
+   MergedPlaceSearchService, pick a result -> parent flies the map and
    drops a search-pin.
 
    The input is INTENTIONALLY UNCONTROLLED on the Blazor side.
@@ -12,13 +12,14 @@
    Trade-off: programmatic value updates (clear button, fill on
    pick) need a JS hop. That's what searchBoxJs.js provides.
 
-   Stale-search guard: a monotonic request-id counter. Each
-   keystroke bumps it; a returning search drops its result if a
-   newer keystroke has bumped the counter in the meantime. *@
+   Every input, clear and pick cancels the search under way; its
+   token also tells a late answer to be dropped. *@
 
 @using OnaPlotter.Services.Places
-@inject IPlaceSearchService Search
+@inject MergedPlaceSearchService Search
 @inject IJSRuntime JS
+@inject TimeProvider Time
+@inject ILogger<SearchBox> Logger
 @implements IAsyncDisposable
 
 <div class="topbar-search @(_open ? "topbar-search--open" : "") @(_expanded ? "topbar-search--expanded" : "")"
@@ -77,10 +78,11 @@
                 {
                     var idx = i;
                     var r = _results[idx];
+                    var badge = OwnBadge(r.Source);
                     bool isFirstOnlineAfterOwn =
                         idx > 0
-                        && IsOwnSource(_results[idx - 1].Source)
-                        && !IsOwnSource(r.Source);
+                        && badge is null
+                        && OwnBadge(_results[idx - 1].Source) is not null;
                     if (isFirstOnlineAfterOwn)
                     {
                         <li class="topbar-search-separator" role="separator"
@@ -90,15 +92,15 @@
                     <li @key="rowKey"
                         role="option"
                         aria-selected="@(idx == _highlight)"
-                        class="topbar-search-row topbar-search-row--@r.Source @(idx == _highlight ? "topbar-search-row--active" : "")"
+                        class="topbar-search-row @(idx == _highlight ? "topbar-search-row--active" : "")"
                         @onmousedown:preventDefault
                         @onmousedown="() => HandlePick(r)"
                         @onmouseenter="() => _highlight = idx">
                         <div class="topbar-search-name">
                             @r.Name
-                            @if (IsOwnSource(r.Source))
+                            @if (badge is not null)
                             {
-                                <span class="topbar-search-badge">@SourceBadge(r.Source)</span>
+                                <span class="topbar-search-badge">@badge</span>
                             }
                         </div>
                         @if (!string.Equals(r.DisplayLabel, r.Name, StringComparison.Ordinal))
@@ -129,10 +131,9 @@
     /// while the input is open.</summary>
     [Parameter] public EventCallback<bool> OnExpandedChanged { get; set; }
 
-    /// <summary>Optional debounce override (milliseconds). Default
-    /// 200 ms balances "feels live" against "don't hammer the
-    /// geocoder on every keystroke". Tests pass 0 for instant.</summary>
-    [Parameter] public int DebounceMs { get; set; } = 200;
+    /// <summary>The pause in typing after which a search goes out: it still
+    /// feels live, and the geocoder is not asked at every key.</summary>
+    public static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(200);
 
     /// <summary>Hard cap on the helm-typed query length. A pasted
     /// multi-KB string would URL-encode into an oversized GET that
@@ -152,14 +153,13 @@
     /// something to clear. Updated on every keystroke from
     /// <c>e.Value</c>.</summary>
     private bool _hasInput = false;
-    /// <summary>Monotonic counter incremented on every helm keystroke.
-    /// A search Task captures this on entry; on completion it discards
-    /// its result if a newer keystroke has bumped the counter (i.e.
-    /// the helm has typed since this search was kicked off).</summary>
-    private int _requestId;
-    /// <summary>Set by HandlePick so the immediately-following blur
-    /// doesn't close the dropdown after we've already navigated.</summary>
-    private bool _suppressNextFocusOut;
+    /// <summary>Of the search for the text now typed; see
+    /// <see cref="Supersede"/>.</summary>
+    private CancellationTokenSource _search = new();
+    /// <summary>Whether <see cref="_results"/> answer the text now typed.
+    /// Those of the text before stay on screen while the next search runs, and
+    /// Enter must not pick one of them.</summary>
+    private bool _resultsCurrent;
     /// <summary>Phone-width only: the helm tapped the magnifier and
     /// the input is showing. Collapses again when focus leaves an
     /// empty input, after a pick, or on Escape.</summary>
@@ -179,8 +179,8 @@
         var query = raw.Length > MaxQueryLength ? raw[..MaxQueryLength] : raw;
         _hasInput = !string.IsNullOrEmpty(query);
 
-        // Bump the request id: any in-flight search becomes stale.
-        var requestId = ++_requestId;
+        var ct = Supersede();
+        _resultsCurrent = false;
 
         if (string.IsNullOrWhiteSpace(query))
         {
@@ -190,48 +190,50 @@
             return;
         }
 
-        // Debounce. If the helm types again within DebounceMs the
-        // requestId check below catches it and we abandon.
-        if (DebounceMs > 0)
-        {
-            await Task.Delay(DebounceMs);
-            if (requestId != _requestId) return;
-        }
-
+        // Before the pause: the list opens with the key, so a blur or an
+        // Escape that follows has the last word.
         _loading = true;
         _open = true;
-        // Render the spinner + open-dropdown state immediately. Without
-        // an explicit StateHasChanged Blazor only renders when the
-        // outer Task completes, which is AFTER SearchAsync returns -
-        // so the helm never sees a spinner during the in-flight call.
-        StateHasChanged();
 
-        IReadOnlyList<PlaceResult> results;
+        try { await Task.Delay(Debounce, Time, ct); }
+        catch (OperationCanceledException) { return; }
+
+        await ShowResultsAsync(query, ct);
+    }
+
+    private async Task ShowResultsAsync(string query, CancellationToken ct)
+    {
         try
         {
-            results = await Search.SearchAsync(query);
+            await foreach (var found in Search.SearchStepsAsync(query, ct))
+            {
+                // An answer may have been in when the cancel came.
+                if (ct.IsCancellationRequested) return;
+                // A list that grows keeps its rows in place, and so the
+                // highlight stays on its row.
+                if (!_resultsCurrent) _highlight = 0;
+                _results = found;
+                _resultsCurrent = true;
+                // Blazor renders a handler at its first await and at its end
+                // only, so each step of the search is asked for.
+                StateHasChanged();
+            }
         }
-        catch
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // Belt + braces: the IPlaceSearchService contract is
-            // "empty list on transient failure", so no implementation
-            // SHOULD throw, but a regression in any decorator (own /
-            // caching / fallback / photon / nominatim) would surface
-            // as a dropdown that stops updating until the helm resets
-            // the box. Catch everything, treat as empty.
-            results = [];
+            return;
+        }
+        // The services answer a failed request with an empty list: what is
+        // thrown here is a fault. What was found before it stays.
+        catch (Exception ex)
+        {
+            Logger.LogHandledError("[search] the place search failed", ex);
         }
 
-        // Stale check: if a newer keystroke has bumped the counter
-        // while this search was in flight, the newer HandleInput
-        // owns the next state update - bail without touching
-        // _loading / _results so we don't fight it. The newer one
-        // will set _loading=true (idempotent) and eventually commit
-        // its own results.
-        if (requestId != _requestId) return;
+        // Superseded: the newer input owns the list and the spinner.
+        if (ct.IsCancellationRequested) return;
 
-        _results = results;
-        _highlight = 0;
+        if (!_resultsCurrent) _results = [];
         _loading = false;
     }
 
@@ -256,7 +258,7 @@
                 _highlight = Math.Max(_highlight - 1, 0);
                 break;
             case "Enter":
-                if (_highlight >= 0 && _highlight < _results.Count)
+                if (_resultsCurrent && _highlight >= 0 && _highlight < _results.Count)
                 {
                     await HandlePick(_results[_highlight]);
                 }
@@ -269,10 +271,10 @@
 
     private async Task HandlePick(PlaceResult result)
     {
-        _suppressNextFocusOut = true;
         _open = false;
+        _loading = false;
         _hasInput = true;
-        _requestId++;  // stale any in-flight search
+        Supersede();
         // Push the picked name into the (uncontrolled) input via JS
         // so the helm sees the resolved place name. The dropdown is
         // closed and the map is about to fly; updating the input is
@@ -286,7 +288,7 @@
 
     private void HandleFocusIn()
     {
-        if (_results.Count > 0 && _hasInput)
+        if (_hasInput && (_loading || _results.Count > 0))
         {
             _open = true;
         }
@@ -294,11 +296,6 @@
 
     private async Task HandleFocusOut()
     {
-        if (_suppressNextFocusOut)
-        {
-            _suppressNextFocusOut = false;
-            return;
-        }
         _open = false;
         // An empty expanded input has nothing worth keeping on screen;
         // one with text stays open so the helm can refine the query.
@@ -335,7 +332,7 @@
         _open = false;
         _loading = false;
         _hasInput = false;
-        _requestId++;
+        Supersede();
         await SetInputValueAsync("");
         // Keep the caret in the input so the helm can type a new query
         // straight away. On phone this also means the later focusout of
@@ -351,28 +348,35 @@
             var module = await _script.GetAsync();
             await module.InvokeVoidAsync("setValue", _inputRef, value);
         }
-        // Everything is caught: without the module, or while the page leaves,
-        // the input is just not filled or cleared, and the callers have
-        // nowhere to report it.
-        catch { }
+        // Without the module, or while the page leaves, the input is just not
+        // filled or cleared.
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException) { }
     }
 
-    public ValueTask DisposeAsync() => _script.DisposeAsync();
-
-    /// <summary>The own-data source tags. Used by the SearchBox to
-    /// insert a "Online" separator between own-data and geocoded
-    /// blocks.</summary>
-    private static bool IsOwnSource(string source) =>
-        source is "waypoint" or "note" or "region";
-
-    /// <summary>Short label for the source-badge next to the row's
-    /// Name. Distinguishes a saved waypoint from a same-named OSM
-    /// hit at a glance.</summary>
-    private static string SourceBadge(string source) => source switch
+    /// <summary>Cancels the search under way, if any, and hands out the token
+    /// for the next one.</summary>
+    private CancellationToken Supersede()
     {
-        "waypoint" => "WPT",
-        "note"     => "NOTE",
-        "region"   => "RGN",
-        _          => source.ToUpperInvariant(),
+        _search.Cancel();
+        _search.Dispose();
+        _search = new();
+        return _search.Token;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Supersede();
+        return _script.DisposeAsync();
+    }
+
+    /// <summary>The badge beside the name of one of the helm's own places,
+    /// which tells it from a like-named online hit; null for an online
+    /// one.</summary>
+    private static string? OwnBadge(PlaceSource source) => source switch
+    {
+        PlaceSource.Waypoint => "WPT",
+        PlaceSource.Note     => "NOTE",
+        PlaceSource.Region   => "RGN",
+        _                    => null,
     };
 }

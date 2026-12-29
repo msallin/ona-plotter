@@ -23,7 +23,7 @@ public class FallbackPlaceSearchServiceTests
         }
     }
 
-    private static PlaceResult Pl(string name, string source) =>
+    private static PlaceResult Pl(string name, PlaceSource source) =>
         new(name, name, 0, 0, source);
 
     [Test]
@@ -44,18 +44,18 @@ public class FallbackPlaceSearchServiceTests
     {
         var primary = new StubProvider
         {
-            NextResults = new[] { Pl("Berlin", "photon") },
+            NextResults = new[] { Pl("Berlin", PlaceSource.Photon) },
         };
         var secondary = new StubProvider
         {
-            NextResults = new[] { Pl("Wrong", "nominatim") },
+            NextResults = new[] { Pl("Wrong", PlaceSource.Nominatim) },
         };
         var svc = new FallbackPlaceSearchService(primary, secondary);
 
         var r = await svc.SearchAsync("Berlin");
 
         await Assert.That(r.Count).IsEqualTo(1);
-        await Assert.That(r[0].Source).IsEqualTo("photon");
+        await Assert.That(r[0].Source).IsEqualTo(PlaceSource.Photon);
         await Assert.That(primary.CallCount).IsEqualTo(1);
         await Assert.That(secondary.CallCount).IsEqualTo(0);
     }
@@ -66,14 +66,14 @@ public class FallbackPlaceSearchServiceTests
         var primary = new StubProvider();  // empty
         var secondary = new StubProvider
         {
-            NextResults = new[] { Pl("Berlin", "nominatim") },
+            NextResults = new[] { Pl("Berlin", PlaceSource.Nominatim) },
         };
         var svc = new FallbackPlaceSearchService(primary, secondary);
 
         var r = await svc.SearchAsync("Berlin");
 
         await Assert.That(r.Count).IsEqualTo(1);
-        await Assert.That(r[0].Source).IsEqualTo("nominatim");
+        await Assert.That(r[0].Source).IsEqualTo(PlaceSource.Nominatim);
         await Assert.That(primary.CallCount).IsEqualTo(1);
         await Assert.That(secondary.CallCount).IsEqualTo(1);
     }
@@ -103,7 +103,7 @@ public class FallbackPlaceSearchServiceTests
         var primary = new StubProvider();  // empty
         var secondary = new StubProvider
         {
-            NextResults = new[] { Pl("Late", "nominatim") },
+            NextResults = new[] { Pl("Late", PlaceSource.Nominatim) },
         };
         var svc = new FallbackPlaceSearchService(primary, secondary);
 

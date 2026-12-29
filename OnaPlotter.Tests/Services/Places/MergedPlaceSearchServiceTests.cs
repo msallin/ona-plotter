@@ -2,125 +2,86 @@ using OnaPlotter.Services.Places;
 
 namespace OnaPlotter.Tests.Services.Places;
 
-/// <summary>
-/// Pins the merge order (own-data first, online after) and the
-/// concurrency contract (the inner geocoder is awaited in parallel
-/// with the own-data lookup, not after).
-/// </summary>
 public class MergedPlaceSearchServiceTests
 {
-    private sealed class StubInner : IPlaceSearchService
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(5);
+
+    private sealed class StubProvider(params PlaceResult[] hits) : IPlaceSearchService
     {
-        public IReadOnlyList<PlaceResult> NextResults { get; set; } = [];
-        public TaskCompletionSource? Gate { get; set; }
-        /// <summary>Set by SearchAsync the moment it's entered; tests
-        /// can await this to deterministically observe "the inner
-        /// branch has started" without relying on a wall-clock sleep.</summary>
-        public TaskCompletionSource Started { get; } = new();
+        public TaskCompletionSource? Gate { get; init; }
+        public Exception? Fail { get; init; }
+        public int CallCount { get; private set; }
         public async Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)
         {
-            Started.TrySetResult();
+            CallCount++;
             if (Gate is not null) await Gate.Task;
-            return NextResults;
+            if (Fail is not null) throw Fail;
+            return hits;
         }
     }
 
-    private sealed class StubOwn : IPlaceSearchService
-    {
-        public IReadOnlyList<PlaceResult> NextResults { get; set; } = [];
-        public TaskCompletionSource Started { get; } = new();
-        public Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)
-        {
-            Started.TrySetResult();
-            return Task.FromResult(NextResults);
-        }
-    }
+    private static PlaceResult Own(string name) => new(name, name, 52.5, 13.4, PlaceSource.Waypoint);
 
-    private static StubOwn Own(params string[] names) =>
-        new() { NextResults = [.. names.Select(n => new PlaceResult(n, n, 52.5, 13.4, "waypoint"))] };
+    private static PlaceResult Online(string name) => new(name, name, 0, 0, PlaceSource.Photon);
 
-    [Test]
-    public async Task Empty_Query_Returns_Empty_Without_Calling_Either_Branch()
+    private static async Task<List<string>> StepsAsync(MergedPlaceSearchService service)
     {
-        var inner = new StubInner { NextResults = new[] { Online("X") } };
-        var svc = new MergedPlaceSearchService(Own("Wpt"), inner);
-        var r = await svc.SearchAsync("   ");
-        await Assert.That(r.Count).IsEqualTo(0);
+        List<string> steps = [];
+        await foreach (var found in service.SearchStepsAsync("ber"))
+            steps.Add(string.Join(",", found.Select(r => r.Name)));
+        return steps;
     }
 
     [Test]
-    public async Task Own_Data_Comes_First_Then_Online()
+    public async Task A_Blank_Query_Asks_Nobody()
     {
-        var inner = new StubInner
-        {
-            NextResults = new[] { Online("Berlin (Photon)"), Online("Bremen (Photon)") },
-        };
+        var own = new StubProvider(Own("Wpt"));
+        var online = new StubProvider(Online("X"));
 
-        var svc = new MergedPlaceSearchService(Own("Berlin Anchorage"), inner);
-        var r = await svc.SearchAsync("ber");
+        await using var steps = new MergedPlaceSearchService(own, online).SearchStepsAsync("   ").GetAsyncEnumerator();
 
-        await Assert.That(r.Count).IsEqualTo(3);
-        // Own first.
-        await Assert.That(r[0].Source).IsEqualTo("waypoint");
-        await Assert.That(r[0].Name).IsEqualTo("Berlin Anchorage");
-        // Online after.
-        await Assert.That(r[1].Source).IsEqualTo("photon");
-        await Assert.That(r[2].Source).IsEqualTo("photon");
+        await Assert.That(await steps.MoveNextAsync()).IsFalse();
+        await Assert.That(own.CallCount + online.CallCount).IsEqualTo(0);
     }
 
     [Test]
-    public async Task Empty_Own_Data_Falls_Through_To_Online_Only()
+    public async Task Own_Places_Come_While_The_Online_Search_Is_Out_And_Stay_First()
     {
-        var inner = new StubInner { NextResults = new[] { Online("Photon hit") } };
-        var svc = new MergedPlaceSearchService(Own(), inner);
+        var online = new StubProvider(Online("Berlin city"), Online("Bern")) { Gate = new TaskCompletionSource() };
+        var service = new MergedPlaceSearchService(new StubProvider(Own("Berlin Anchorage")), online);
+        await using var steps = service.SearchStepsAsync("ber").GetAsyncEnumerator();
 
-        var r = await svc.SearchAsync("anything");
-        await Assert.That(r.Count).IsEqualTo(1);
-        await Assert.That(r[0].Source).IsEqualTo("photon");
+        await Assert.That(await steps.MoveNextAsync().AsTask().WaitAsync(Bound)).IsTrue();
+        await Assert.That(steps.Current.Select(r => r.Name)).IsEquivalentTo(["Berlin Anchorage"]);
+        await Assert.That(online.CallCount).IsEqualTo(1);
+
+        online.Gate.SetResult();
+        await Assert.That(await steps.MoveNextAsync().AsTask().WaitAsync(Bound)).IsTrue();
+        await Assert.That(string.Join(",", steps.Current.Select(r => r.Name)))
+            .IsEqualTo("Berlin Anchorage,Berlin city,Bern");
+        await Assert.That(await steps.MoveNextAsync()).IsFalse();
     }
 
     [Test]
-    public async Task Branches_Run_Concurrently()
+    public async Task Without_Own_Places_There_Is_One_Step()
     {
-        // Both branches expose a "Started" TCS that fires the moment
-        // SearchAsync is entered. We kick off the merged search, await
-        // BOTH started signals, then verify the merged Task is still
-        // in-flight (proving online didn't block own's start). Finally
-        // release the online gate and assert the merged result lands.
-        //
-        // No Task.Delay sleeps - the test is deterministic regardless
-        // of CI scheduler load.
-        var gate = new TaskCompletionSource();
-        var own = Own("Berlin");
-        var inner = new StubInner
-        {
-            NextResults = new[] { Online("late") },
-            Gate = gate,
-        };
-        var svc = new MergedPlaceSearchService(own, inner);
+        var service = new MergedPlaceSearchService(new StubProvider(), new StubProvider(Online("Bern")));
 
-        var task = svc.SearchAsync("ber");
-
-        // Both branches must have started before the merged Task can
-        // make progress past Task.WhenAll's setup. Awaiting both
-        // Started TCSes proves parallelism: a serial implementation
-        // (await own; await online) would only fire own.Started and
-        // the await on inner.Started.Task would block forever (since
-        // inner.SearchAsync hasn't been called yet at that point).
-        await own.Started.Task;
-        await inner.Started.Task;
-
-        // Inner is still gated; merged Task hasn't completed.
-        await Assert.That(task.IsCompleted).IsFalse();
-
-        // Release; the merged result lands with own first, online after.
-        gate.SetResult();
-        var results = await task;
-        await Assert.That(results.Count).IsEqualTo(2);
-        await Assert.That(results[0].Source).IsEqualTo("waypoint");
-        await Assert.That(results[1].Source).IsEqualTo("photon");
+        await Assert.That(await StepsAsync(service)).IsEquivalentTo(["Bern"]);
     }
 
-    private static PlaceResult Online(string name) =>
-        new(name, name, 0, 0, "photon");
+    [Test]
+    public async Task A_Fault_Online_Comes_After_The_Own_Places()
+    {
+        var fault = new InvalidOperationException("broken");
+        var service = new MergedPlaceSearchService(
+            new StubProvider(Own("Berlin")), new StubProvider { Fail = fault });
+        await using var steps = service.SearchStepsAsync("ber").GetAsyncEnumerator();
+
+        await Assert.That(await steps.MoveNextAsync()).IsTrue();
+        await Assert.That(steps.Current.Single().Name).IsEqualTo("Berlin");
+        var thrown = await Assert.That(async () => await steps.MoveNextAsync())
+            .Throws<InvalidOperationException>();
+        await Assert.That(thrown).IsSameReferenceAs(fault);
+    }
 }

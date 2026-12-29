@@ -41,7 +41,7 @@ public class NominatimPlaceSearchServiceTests
         await Assert.That(r.DisplayLabel).IsEqualTo("Berlin, 10117, Germany");
         await Assert.That(r.Lat).IsEqualTo(52.5170365);
         await Assert.That(r.Lon).IsEqualTo(13.3888599);
-        await Assert.That(r.Source).IsEqualTo("nominatim");
+        await Assert.That(r.Source).IsEqualTo(PlaceSource.Nominatim);
     }
 
     [Test]
@@ -205,7 +205,7 @@ public class NominatimPlaceSearchServiceTests
 
         await Assert.That(results.Count).IsEqualTo(1);
         await Assert.That(results[0].Name).IsEqualTo("Berlin");
-        await Assert.That(results[0].Source).IsEqualTo("nominatim");
+        await Assert.That(results[0].Source).IsEqualTo(PlaceSource.Nominatim);
         await Assert.That(results[0].Lat).IsEqualTo(52.5170365);
     }
 

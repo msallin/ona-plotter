@@ -196,7 +196,7 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
             DisplayLabel: BuildDisplayLabel(name, props),
             Lat: lat,
             Lon: lon,
-            Source: "photon");
+            Source: PlaceSource.Photon);
     }
 
     /// <summary>

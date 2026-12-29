@@ -40,11 +40,11 @@ public sealed class OwnPlacesSearch(ResourceStore store) : IPlaceSearchService
 
     internal static PlaceResult? TryMapWaypoint(SignalkWaypoint w) =>
         w.Latitude is double lat && w.Longitude is double lon
-            ? Place(w.Name, lat, lon, "waypoint")
+            ? Place(w.Name, lat, lon, PlaceSource.Waypoint)
             : null;
 
     internal static PlaceResult? TryMapNote(SignalkNote n) =>
-        n.Position is { } at ? Place(n.Title, at.Latitude, at.Longitude, "note") : null;
+        n.Position is { } at ? Place(n.Title, at.Latitude, at.Longitude, PlaceSource.Note) : null;
 
     /// <summary>A region is found at the centroid of its first ring, where the
     /// chart marks it too.</summary>
@@ -52,12 +52,12 @@ public sealed class OwnPlacesSearch(ResourceStore store) : IPlaceSearchService
     {
         if (r.OuterRings.Count == 0) return null;
         var (lat, lon) = RegionCentroid.Of(r.OuterRings[0]);
-        return Place(r.Name, lat, lon, "region");
+        return Place(r.Name, lat, lon, PlaceSource.Region);
     }
 
     // The source badge carries the type, so the label is the bare name. What
     // is stored past 180 degrees is found where it lies.
-    private static PlaceResult? Place(string? name, double lat, double lon, string source) =>
+    private static PlaceResult? Place(string? name, double lat, double lon, PlaceSource source) =>
         string.IsNullOrWhiteSpace(name) || !ChartPosition.IsValid(lat, lon)
             ? null
             : new PlaceResult(name, name, lat, ChartPosition.WithinHalfTurn(lon), source);

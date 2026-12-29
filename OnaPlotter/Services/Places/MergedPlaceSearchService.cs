@@ -1,55 +1,32 @@
+using System.Runtime.CompilerServices;
+
 namespace OnaPlotter.Services.Places;
 
 /// <summary>
-/// Decorator that prepends own-data hits ahead of online geocoder
-/// results in the search dropdown. Composition is the helm-facing
-/// IPlaceSearchService:
-///
-///   MergedPlaceSearchService(OwnPlacesSearch, CachingPlaceSearchService(Photon))
-///
-/// Own-data first because the helm searching "anchorage cay" is
-/// almost always looking for THEIR saved anchorage, not the OSM
-/// entry of the same name on the other side of the ocean.
-///
-/// <para>Both lookups run in parallel, and the hits come together when
-/// the slower one is through. The SearchBox renders a separator between
-/// source-tiers (own-data Source values: "waypoint" / "note" / "region";
-/// online: "photon" / "nominatim") so the helm reads the two blocks
-/// distinctly.</para>
+/// The search box's search: the helm's own places and the online geocoders,
+/// asked side by side. The own ones come first, as the helm who searches
+/// "anchorage cay" almost always means the saved anchorage, not the place of
+/// that name across the ocean; they also come at once, however long the link
+/// takes for the others.
 /// </summary>
-public sealed class MergedPlaceSearchService : IPlaceSearchService
+/// <param name="own">The helm's stored places.</param>
+/// <param name="online">The geocoders.</param>
+public sealed class MergedPlaceSearchService(IPlaceSearchService own, IPlaceSearchService online)
 {
-    private readonly IPlaceSearchService _own;
-    private readonly IPlaceSearchService _online;
-
-    /// <summary>Production wiring: the helm-facing
-    /// <c>OwnPlacesSearch</c> implements <see cref="IPlaceSearchService"/>
-    /// directly so it can be threaded in here through the same
-    /// abstraction as the online side. That lets test fixtures stub
-    /// both branches with a unified <c>IPlaceSearchService</c> stub
-    /// and prove parallelism via "started" signals on each side
-    /// without relying on a wall-clock sleep.</summary>
-    public MergedPlaceSearchService(IPlaceSearchService own, IPlaceSearchService online)
+    /// <summary>What is found, as it comes in: the own places alone if there are
+    /// any, then the whole list, in which they keep their positions and the
+    /// online hits follow. Nothing is de-duplicated: a saved "Berlin" and the
+    /// city are two places. A fault of the online side is thrown after the own
+    /// places; a blank query finds nothing.</summary>
+    public async IAsyncEnumerable<IReadOnlyList<PlaceResult>> SearchStepsAsync(
+        string query, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        _own = own;
-        _online = online;
-    }
+        if (string.IsNullOrWhiteSpace(query)) yield break;
 
-    public async Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(query)) return [];
-
-        var ownTask = _own.SearchAsync(query, ct);
-        var onlineTask = _online.SearchAsync(query, ct);
-        await Task.WhenAll(ownTask, onlineTask);
-
-        // Own-data first, online second. No de-duplication: a helm's
-        // saved "Berlin" waypoint and the OSM "Berlin" hit are distinct
-        // (different lat/lon, different intent). The Source badge in
-        // the SearchBox UI tells them apart.
-        var combined = new List<PlaceResult>(ownTask.Result.Count + onlineTask.Result.Count);
-        combined.AddRange(ownTask.Result);
-        combined.AddRange(onlineTask.Result);
-        return combined;
+        var ownSearch = own.SearchAsync(query, ct);
+        var onlineSearch = online.SearchAsync(query, ct);
+        var ownHits = await ownSearch;
+        if (ownHits.Count > 0) yield return ownHits;
+        yield return [.. ownHits, .. await onlineSearch];
     }
 }

@@ -18,7 +18,7 @@ public class PlaceSearchCacheTests
     }
 
     private static PlaceResult Pl(string name, double lat = 0, double lon = 0) =>
-        new(name, name, lat, lon, "photon");
+        new(name, name, lat, lon, PlaceSource.Photon);
 
     [Test]
     public async Task Empty_Cache_Returns_Null_On_Miss()
@@ -112,6 +112,21 @@ public class PlaceSearchCacheTests
         var hit = await cache2.TryGetAsync("Marathon");
         await Assert.That(hit).IsNotNull();
         await Assert.That(hit![0].Lat).IsEqualTo(24.7);
+    }
+
+    [Test]
+    [Arguments("photon")]
+    [Arguments("Nominatim")]
+    public async Task A_Stored_Source_Is_Read_By_Name_In_Either_Case(string stored)
+    {
+        var kv = new InMemoryKv();
+        kv.Values[PlaceSearchCache.StorageKey] =
+            $$$"""[{"Query":"hanko","Results":[{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"{{{stored}}}"}]}]""";
+        var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
+
+        var hit = await cache.TryGetAsync("Hanko");
+
+        await Assert.That(hit!.Single().Source).IsEqualTo(Enum.Parse<PlaceSource>(stored, ignoreCase: true));
     }
 
     [Test]

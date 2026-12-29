@@ -30,7 +30,7 @@ public class CachingPlaceSearchServiceTests
         return (svc, inner, cache);
     }
 
-    private static PlaceResult Pl(string name) => new(name, name, 0, 0, "photon");
+    private static PlaceResult Pl(string name) => new(name, name, 0, 0, PlaceSource.Photon);
 
     [Test]
     public async Task Empty_Query_Short_Circuits()
