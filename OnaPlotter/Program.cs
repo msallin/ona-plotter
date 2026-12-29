@@ -323,7 +323,7 @@ builder.Services.AddSingleton<PhotonPlaceSearchService>(sp =>
 builder.Services.AddSingleton<NominatimPlaceSearchService>();
 builder.Services.AddSingleton<PlaceSearchCache>();
 builder.Services.AddSingleton<OwnPlacesSearch>();
-builder.Services.AddSingleton<IPlaceSearchService>(sp =>
+builder.Services.AddSingleton(sp =>
 {
     var fallback = new FallbackPlaceSearchService(
         primary:   sp.GetRequiredService<PhotonPlaceSearchService>(),

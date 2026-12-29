@@ -32,7 +32,7 @@ public class PhotonPlaceSearchServiceTests
         await Assert.That(result!.Name).IsEqualTo("Berlin");
         await Assert.That(result.Lat).IsEqualTo(52.517037);
         await Assert.That(result.Lon).IsEqualTo(13.388860);
-        await Assert.That(result.Source).IsEqualTo("photon");
+        await Assert.That(result.Source).IsEqualTo(PlaceSource.Photon);
     }
 
     [Test]

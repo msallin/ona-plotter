@@ -21,7 +21,7 @@ public class OwnPlacesSearchTests
         };
         var r = OwnPlacesSearch.TryMapWaypoint(w);
         await Assert.That(r).IsNotNull();
-        await Assert.That(r!.Source).IsEqualTo("waypoint");
+        await Assert.That(r!.Source).IsEqualTo(PlaceSource.Waypoint);
         await Assert.That(r.Lat).IsEqualTo(24.7);
         await Assert.That(r.Lon).IsEqualTo(-81.1);
     }
@@ -47,7 +47,7 @@ public class OwnPlacesSearchTests
         };
         var r = OwnPlacesSearch.TryMapNote(n);
         await Assert.That(r).IsNotNull();
-        await Assert.That(r!.Source).IsEqualTo("note");
+        await Assert.That(r!.Source).IsEqualTo(PlaceSource.Note);
         await Assert.That(r.Name).IsEqualTo("Watch the rocks");
     }
 
@@ -82,7 +82,7 @@ public class OwnPlacesSearchTests
         await Assert.That(mapped).IsNotNull();
         await Assert.That(mapped!.Lat).IsEqualTo(5.0);
         await Assert.That(mapped.Lon).IsEqualTo(5.0);
-        await Assert.That(mapped.Source).IsEqualTo("region");
+        await Assert.That(mapped.Source).IsEqualTo(PlaceSource.Region);
     }
 
     [Test]
@@ -162,8 +162,8 @@ public class OwnPlacesSearchTests
         [.. (await _search.SearchAsync(query)).Select(r => $"{r.Source} {r.Name}")];
 
     [Test]
-    [Arguments("bay", new[] { "waypoint Bay of Pigs", "note Shoal in the bay", "region Tampa Bay" })]
-    [Arguments(" MARATHON ", new[] { "waypoint Marathon Marina" })]
+    [Arguments("bay", new[] { "Waypoint Bay of Pigs", "Note Shoal in the bay", "Region Tampa Bay" })]
+    [Arguments(" MARATHON ", new[] { "Waypoint Marathon Marina" })]
     [Arguments("", new string[0])]
     [Arguments("   ", new string[0])]
     public async Task Finds_Every_Kind_By_A_Part_Of_The_Name(string query, string[] found)
@@ -190,14 +190,14 @@ public class OwnPlacesSearchTests
     {
         _regions.Regions.Add(Region("Reef"));
         await _store.RefreshAllAsync();
-        await Assert.That(await FindAsync("reef")).IsEquivalentTo(["region Reef"]);
+        await Assert.That(await FindAsync("reef")).IsEquivalentTo(["Region Reef"]);
 
         PushRegion("""
             {"name":"Shoal","feature":{"type":"Feature","geometry":{"type":"Polygon",
              "coordinates":[[[8.0,47.0],[8.0,47.1],[8.1,47.1],[8.0,47.0]]]}}}
             """);
         await Assert.That(await FindAsync("reef")).IsEmpty();
-        await Assert.That(await FindAsync("shoal")).IsEquivalentTo(["region Shoal"]);
+        await Assert.That(await FindAsync("shoal")).IsEquivalentTo(["Region Shoal"]);
 
         PushRegion("null");
         await Assert.That(await FindAsync("shoal")).IsEmpty();
@@ -217,6 +217,6 @@ public class OwnPlacesSearchTests
         var found = FindAsync("marathon");
         arrived.SetResult();
 
-        await Assert.That(await found).IsEquivalentTo(["waypoint Marathon Marina"]);
+        await Assert.That(await found).IsEquivalentTo(["Waypoint Marathon Marina"]);
     }
 }

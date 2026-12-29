@@ -699,7 +699,7 @@ public class MainLayoutMapTopbarTests
         var search = rig.Cut.FindComponent<Stub<SearchBox>>();
 
         await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnPicked)
-            .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, "photon")));
+            .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, PlaceSource.Photon)));
         await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnCleared).InvokeAsync());
 
         var fly = rig.Map.Calls.Single(c => c.Function == "FlyToSearchResult");
@@ -734,7 +734,7 @@ public class MainLayoutMapTopbarTests
         var search = rig.Cut.FindComponent<Stub<SearchBox>>();
 
         await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnPicked)
-            .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, "photon")));
+            .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, PlaceSource.Photon)));
         await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnCleared).InvokeAsync());
 
         await Assert.That(rig.Map.Calls).IsEmpty();

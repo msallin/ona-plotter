@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace OnaPlotter.Services.Places;
 
 /// <summary>
@@ -13,13 +15,22 @@ namespace OnaPlotter.Services.Places;
 /// the secondary line under <see cref="Name"/>.</param>
 /// <param name="Lat">WGS-84 latitude.</param>
 /// <param name="Lon">WGS-84 longitude.</param>
-/// <param name="Source">Provider tag: <c>"photon"</c>,
-/// <c>"nominatim"</c>, <c>"waypoint"</c>, etc. Lets the dropdown
-/// render a tiny source-badge so the helm can tell at a glance
-/// whether a hit came from their own vault or an online geocoder.</param>
+/// <param name="Source">Where the row comes from.</param>
 public sealed record PlaceResult(
     string Name,
     string DisplayLabel,
     double Lat,
     double Lon,
-    string Source);
+    PlaceSource Source);
+
+/// <summary>Who found a place: an online geocoder, or the helm's own stored
+/// places. Stored by name with the cached searches.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PlaceSource>))]
+public enum PlaceSource
+{
+    Photon,
+    Nominatim,
+    Waypoint,
+    Note,
+    Region,
+}
