@@ -6,9 +6,8 @@
    debugger workflow. *@
 
 @page "/raw"
-@using System.Text.Json
-@implements IAsyncDisposable
-@inject SignalkClient SignalkClient
+@implements IDisposable
+@inject SignalkClient Client
 @inject IJSRuntime JS
 @inject TimeProvider Time
 
@@ -43,9 +42,8 @@
         </div>
     </div>
 
-    @* Path filter panel (collapsed by default). The chips list is long;
-       keeping it hidden until needed removes one of the two scrollbars
-       the user complained about. *@
+    @* Path filter panel. The chips list is long, so it is closed at first,
+       and made only once it is open. *@
     <details class="rawstream-filter" @ontoggle="OnFilterToggle">
         <summary>
             <span>Path filter</span>
@@ -53,22 +51,18 @@
                 @(selectedPaths.Count == 0 ? "(none)" : $"({selectedPaths.Count} selected)")
             </span>
         </summary>
-        <div class="rawstream-filter-body">
-            <div class="rawstream-filter-actions">
-                <button class="btn btn-sm btn-outline-secondary" @onclick="SelectDefaults">Defaults</button>
-                <button class="btn btn-sm btn-outline-secondary" @onclick="SelectAll">All</button>
-                <button class="btn btn-sm btn-outline-secondary" @onclick="SelectNone">None</button>
-                <input type="search" class="form-control form-control-sm rawstream-pathfilter"
-                       placeholder="Filter path list..."
-                       aria-label="Filter path list"
-                       @bind="pathFilterText" @bind:event="oninput" />
-            </div>
-            @if (availablePaths.Count == 0)
-            {
-                <span class="text-muted" style="font-size:0.8rem;">Loading paths...</span>
-            }
-            else
-            {
+        @if (filterPanelOpen)
+        {
+            <div class="rawstream-filter-body">
+                <div class="rawstream-filter-actions">
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="SelectDefaults">Defaults</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="SelectAll">All</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="SelectNone">None</button>
+                    <input type="search" class="form-control form-control-sm rawstream-pathfilter"
+                           placeholder="Filter path list..."
+                           aria-label="Filter path list"
+                           @bind="pathFilterText" @bind:event="oninput" />
+                </div>
                 <div class="rawstream-chips">
                     @foreach (var path in VisiblePaths)
                     {
@@ -79,15 +73,15 @@
                         </span>
                     }
                 </div>
-            }
-        </div>
+            </div>
+        }
     </details>
 
     <div @ref="logBox" class="rawstream-log">
         @* Three-state empty pattern, matching Dashboard. *@
         @if (entries.Count == 0)
         {
-            @if (!SignalkClient.IsConnected)
+            @if (!Client.IsConnected)
             {
                 <EmptyState Compact="true"
                             Title="Offline"
@@ -102,13 +96,13 @@
         {
             @foreach (var entry in visibleEntries)
             {
-                bool expanded = allExpanded || expandedIds.Contains(entry.Id);
-                <div class="rawstream-entry @(expanded ? "expanded" : "")" @key="entry.Id">
-                    <div class="rawstream-row" @onclick="() => ToggleExpanded(entry.Id)">
+                bool expanded = allExpanded || expandedRows.Contains(entry);
+                <div class="rawstream-entry @(expanded ? "expanded" : "")" @key="entry">
+                    <div class="rawstream-row" @onclick="() => ToggleExpanded(entry)">
                         <span class="rawstream-time">@entry.TimeLabel</span>
                         <span class="rawstream-chev">@(expanded ? "\u25BE" : "\u25B8")</span>
-                        <span class="rawstream-context" title="@entry.Context">@entry.ContextShort</span>
-                        <span class="rawstream-source" title="@entry.Source">@entry.SourceShort</span>
+                        <span class="rawstream-context" title="@entry.Context">@entry.ContextLabel</span>
+                        <span class="rawstream-source" title="@entry.Source">@entry.SourceLabel</span>
                         <span class="rawstream-path">@entry.Path</span>
                         <span class="rawstream-value">@entry.ValueSummary</span>
                     </div>
@@ -133,10 +127,9 @@
 @code {
     // --- Buffer ---------------------------------------------------------
     private const int MaxEntries = 500;
-    private readonly LinkedList<LogEntry> entries = new();
-    private readonly HashSet<int> expandedIds = [];
+    private readonly Queue<RawDelta> entries = new();
+    private readonly HashSet<RawDelta> expandedRows = [];
     private bool allExpanded;
-    private int nextId;
 
     // --- UI state -------------------------------------------------------
     private bool paused;
@@ -147,68 +140,14 @@
     private bool needsScroll;
     private ElementReference logBox;
 
-    // --- Path subscription ---------------------------------------------
-    private List<string> availablePaths = [];
-    private readonly HashSet<string> selectedPaths = [];
+    // --- Path filter ---------------------------------------------
+    private static readonly string[] AvailablePaths = [.. SignalkClient.OwnBoatPaths.Order(StringComparer.Ordinal)];
+    private readonly HashSet<string> selectedPaths = [.. SignalkClient.SelfPaths];
 
-    /// <param name="RawJson">The whole delta, which the search looks through.</param>
-    /// <param name="ValueJson">The row's own value as it arrived, or null
-    /// for a row that stands for the whole message.</param>
-    private sealed record LogEntry(
-        int Id,
-        DateTime Timestamp,
-        string Context,
-        string Source,
-        string Path,
-        string ValueSummary,
-        string RawJson,
-        string? ValueJson = null)
-    {
-        /// <summary>The text of the expanded row, formatted when a row is
-        /// first opened: most rows leave the buffer unopened.</summary>
-        public string PrettyJson => _prettyJson ??= ValueJson is null ? RawJson : PrettyPrint(ValueJson);
-        private string? _prettyJson;
-
-        public string TimeLabel => Timestamp.ToLocalTime().ToString("HH:mm:ss.fff");
-        public string ContextShort
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(Context)) return "-";
-                if (Context == "vessels.self") return "self";
-                // urn:mrn:imo:mmsi:123456789 -> 123456789
-                int i = Context.LastIndexOf(':');
-                return i >= 0 && i + 1 < Context.Length ? Context[(i + 1)..] : Context;
-            }
-        }
-        // Trim the source label: "vessel.ny-mxgps-1" -> "mxgps-1".
-        // Sources are usually "<label>.<device-id>" and the label is
-        // noise when the device-id alone is unique. Fallback: last
-        // segment of any dotted source string.
-        public string SourceShort
-        {
-            get
-            {
-                if (string.IsNullOrEmpty(Source)) return "";
-                int dot = Source.LastIndexOf('.');
-                return dot >= 0 && dot + 1 < Source.Length ? Source[(dot + 1)..] : Source;
-            }
-        }
-    }
-
-    protected override Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
         _streamThrottle = new RenderThrottle(StreamRenderInterval, () => _ = InvokeAsync(StateHasChanged), Time);
-        SignalkClient.OnRawMessage += HandleRawMessage;
-        // Only list paths the plotter actually subscribes to - the
-        // server exposes a much larger catalogue via PathApi, but
-        // rows for unsubscribed paths would never fire in this view
-        // (no delta -> no log entry) so showing them was just noise.
-        availablePaths = SignalkClient.SubscribedPaths
-            .OrderBy(p => p, StringComparer.Ordinal)
-            .ToList();
-        foreach (var p in SignalkClient.CoreSelfPaths) selectedPaths.Add(p);
-        return Task.CompletedTask;
+        Client.OnRawMessage += HandleRawMessage;
     }
 
     // --- Incoming message ----------------------------------------------
@@ -221,161 +160,20 @@
 
     private void HandleRawMessage(string json)
     {
-        try
+        if (paused) return;
+
+        // Path filter: quick reject on the raw string before we parse.
+        if (selectedPaths.Count > 0 && !MessageMatchesPathFilter(json)) return;
+
+        foreach (var row in RawDelta.Parse(json, Time.GetUtcNow().UtcDateTime))
         {
-            if (paused) return;
-
-            // Path filter: quick reject on the raw string before we parse.
-            if (selectedPaths.Count > 0 && !MessageMatchesPathFilter(json))
-                return;
-
-            foreach (var parsed in ParseDelta(json))
-            {
-                entries.AddLast(parsed);
-                while (entries.Count > MaxEntries)
-                {
-                    if (entries.First is { } first)
-                    {
-                        expandedIds.Remove(first.Value.Id);
-                        entries.RemoveFirst();
-                    }
-                }
-            }
-            needsScroll = followTail;
-
-            _streamThrottle?.Request();
+            entries.Enqueue(row);
+            if (entries.Count > MaxEntries) expandedRows.Remove(entries.Dequeue());
         }
-        catch (Exception) { /* malformed payload -> skip */ }
+        needsScroll = followTail;
+
+        _streamThrottle?.Request();
     }
-
-    // Splits a SignalK delta into one LogEntry per (update, value) so a
-    // single tick that carries nav + wind + depth shows three rows, each
-    // independently expandable. Unrecognised payloads pass through as a
-    // single entry with path="(raw)". Returns List rather than an
-    // iterator so the parse-failure fallback can yield in a catch block
-    // (C# forbids yield inside catch).
-    private List<LogEntry> ParseDelta(string json)
-    {
-        var result = new List<LogEntry>();
-        JsonDocument? doc;
-        try { doc = JsonDocument.Parse(json); }
-        catch { result.Add(SingleRaw(json)); return result; }
-
-        using (doc)
-        {
-            var root = doc.RootElement;
-            string context = root.TryGetProperty("context", out var ctxEl) && ctxEl.ValueKind == JsonValueKind.String
-                ? ctxEl.GetString() ?? "" : "";
-            if (!root.TryGetProperty("updates", out var ups) || ups.ValueKind != JsonValueKind.Array)
-            {
-                result.Add(SingleRaw(json, context));
-                return result;
-            }
-            foreach (var up in ups.EnumerateArray())
-            {
-                DateTime ts = Time.GetUtcNow().UtcDateTime;
-                if (up.TryGetProperty("timestamp", out var tsEl) && tsEl.ValueKind == JsonValueKind.String
-                    && DateTime.TryParse(tsEl.GetString(), System.Globalization.CultureInfo.InvariantCulture,
-                       System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
-                    ts = parsed;
-
-                // SignalK publishes $source per update object. When two
-                // sensors (e.g. GPS-A + GPS-B) both emit navigation.position,
-                // SK fans them out as separate updates in the same delta,
-                // which looks like "same path at same time 3-4x" in the
-                // raw viewer. Surfacing $source on the row makes it
-                // immediately obvious they're different sources, not a
-                // subscription bug. Fallback to "source" (no $) for
-                // older SK implementations.
-                string source = "";
-                if (up.TryGetProperty("$source", out var srcEl) && srcEl.ValueKind == JsonValueKind.String)
-                    source = srcEl.GetString() ?? "";
-                else if (up.TryGetProperty("source", out var src2El))
-                {
-                    if (src2El.ValueKind == JsonValueKind.String)
-                        source = src2El.GetString() ?? "";
-                    else if (src2El.ValueKind == JsonValueKind.Object
-                        && src2El.TryGetProperty("label", out var lbl)
-                        && lbl.ValueKind == JsonValueKind.String)
-                        source = lbl.GetString() ?? "";
-                }
-
-                if (up.TryGetProperty("values", out var vals) && vals.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var v in vals.EnumerateArray())
-                    {
-                        string path = v.TryGetProperty("path", out var pEl) && pEl.ValueKind == JsonValueKind.String
-                            ? pEl.GetString() ?? "" : "";
-                        string valueSummary = "";
-                        if (v.TryGetProperty("value", out var valEl))
-                            valueSummary = SummariseValue(valEl);
-                        result.Add(new LogEntry(
-                            Id: nextId++,
-                            Timestamp: ts,
-                            Context: context,
-                            Source: source,
-                            Path: string.IsNullOrEmpty(path) ? "(no path)" : path,
-                            ValueSummary: valueSummary,
-                            RawJson: json,
-                            ValueJson: v.GetRawText()));
-                    }
-                }
-                else
-                {
-                    result.Add(SingleRaw(json, context, ts));
-                }
-            }
-        }
-        return result;
-    }
-
-    private LogEntry SingleRaw(string json, string ctx = "", DateTime? ts = null) =>
-        new(nextId++, ts ?? Time.GetUtcNow().UtcDateTime, ctx, "", "(raw)", Truncate(json, 60), json);
-
-    private static string PrettyPrint(string valueJson)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(valueJson);
-            using var ms = new System.IO.MemoryStream();
-            using (var writer = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true }))
-                doc.RootElement.WriteTo(writer);
-            return System.Text.Encoding.UTF8.GetString(ms.ToArray());
-        }
-        // Half an emoji parses but cannot be written again.
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return valueJson; }
-    }
-
-    // One-liner value summary. Numbers / strings / bools inline; objects
-    // collapse to key list; arrays show length. Keeps each row under
-    // ~80 chars so the table reads at a glance.
-    private static string SummariseValue(JsonElement v)
-    {
-        switch (v.ValueKind)
-        {
-            case JsonValueKind.Number:
-                return v.TryGetDouble(out var d) ? d.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : v.GetRawText();
-            case JsonValueKind.String:
-                return $"\"{Truncate(v.GetString() ?? "", 60)}\"";
-            case JsonValueKind.True: return "true";
-            case JsonValueKind.False: return "false";
-            case JsonValueKind.Null: return "null";
-            case JsonValueKind.Array: return $"[{v.GetArrayLength()} items]";
-            case JsonValueKind.Object:
-                var keys = new List<string>();
-                foreach (var p in v.EnumerateObject())
-                {
-                    keys.Add(p.Name);
-                    if (keys.Count >= 4) break;
-                }
-                var suffix = v.EnumerateObject().Count() > 4 ? ", …" : "";
-                return $"{{{string.Join(", ", keys)}{suffix}}}";
-            default: return v.GetRawText();
-        }
-    }
-
-    private static string Truncate(string s, int max) =>
-        s.Length <= max ? s : s[..(max - 1)] + "…";
 
     // --- Scroll control -------------------------------------------------
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -394,61 +192,40 @@
     private bool MessageMatchesPathFilter(string json)
     {
         foreach (var path in selectedPaths)
-            if (json.Contains(path, StringComparison.Ordinal))
+            if (RawDelta.Mentions(json, path))
                 return true;
         return false;
     }
 
     private IEnumerable<string> VisiblePaths =>
         string.IsNullOrWhiteSpace(pathFilterText)
-            ? availablePaths
-            : availablePaths.Where(p => p.Contains(pathFilterText, StringComparison.OrdinalIgnoreCase));
+            ? AvailablePaths
+            : AvailablePaths.Where(p => p.Contains(pathFilterText, StringComparison.OrdinalIgnoreCase));
 
-    private async Task TogglePath(string path)
+    // Only a filter on what arrives anyway: no choice here touches the
+    // subscriptions the plotter runs on.
+    private void TogglePath(string path)
     {
-        if (selectedPaths.Contains(path))
-        {
-            selectedPaths.Remove(path);
-            if (!SignalkClient.CoreSelfPaths.Contains(path))
-                await SignalkClient.UnsubscribeExtraPathAsync(path);
-        }
-        else
-        {
-            selectedPaths.Add(path);
-            if (!SignalkClient.CoreSelfPaths.Contains(path))
-                await SignalkClient.SubscribeExtraPathAsync(path);
-        }
+        if (!selectedPaths.Remove(path)) selectedPaths.Add(path);
     }
 
-    private async Task SelectDefaults()
+    private void SelectDefaults() => Select(SignalkClient.SelfPaths);
+
+    private void SelectAll() => Select(SignalkClient.OwnBoatPaths);
+
+    private void SelectNone() => Select([]);
+
+    private void Select(IEnumerable<string> paths)
     {
-        foreach (var path in selectedPaths.Except(SignalkClient.CoreSelfPaths).ToList())
-            await SignalkClient.UnsubscribeExtraPathAsync(path);
         selectedPaths.Clear();
-        foreach (var p in SignalkClient.CoreSelfPaths) selectedPaths.Add(p);
-    }
-
-    private async Task SelectAll()
-    {
-        foreach (var path in availablePaths)
-        {
-            if (selectedPaths.Add(path) && !SignalkClient.CoreSelfPaths.Contains(path))
-                await SignalkClient.SubscribeExtraPathAsync(path);
-        }
-    }
-
-    private async Task SelectNone()
-    {
-        foreach (var path in selectedPaths.Except(SignalkClient.CoreSelfPaths).ToList())
-            await SignalkClient.UnsubscribeExtraPathAsync(path);
-        selectedPaths.Clear();
+        selectedPaths.UnionWith(paths);
     }
 
     // --- Search + expand -----------------------------------------------
     private void OnSearchInput(ChangeEventArgs e) =>
         searchText = e.Value?.ToString() ?? "";
 
-    private IReadOnlyList<LogEntry> VisibleEntries
+    private IReadOnlyList<RawDelta> VisibleEntries
     {
         get
         {
@@ -458,19 +235,19 @@
                 entry.Path.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || entry.ValueSummary.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || entry.Context.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || entry.RawJson.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                || entry.Json.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
         }
     }
 
-    private void ToggleExpanded(int id)
+    private void ToggleExpanded(RawDelta entry)
     {
-        if (!expandedIds.Remove(id)) expandedIds.Add(id);
+        if (!expandedRows.Remove(entry)) expandedRows.Add(entry);
     }
 
     private void ToggleExpandAll()
     {
         allExpanded = !allExpanded;
-        if (!allExpanded) expandedIds.Clear();
+        if (!allExpanded) expandedRows.Clear();
     }
 
     private void TogglePause() => paused = !paused;
@@ -478,7 +255,7 @@
     private void Clear()
     {
         entries.Clear();
-        expandedIds.Clear();
+        expandedRows.Clear();
     }
 
     private void OnFilterToggle(EventArgs _)
@@ -486,25 +263,9 @@
         filterPanelOpen = !filterPanelOpen;
     }
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
-        SignalkClient.OnRawMessage -= HandleRawMessage;
+        Client.OnRawMessage -= HandleRawMessage;
         _streamThrottle?.Dispose();
-        // Drop any non-core extra paths the helm subscribed to via the
-        // chip-picker. Without this each visit to /raw + tap-on-path
-        // accumulated entries in SignalkClient._extraPaths that
-        // persisted for the rest of the session AND were re-issued on
-        // every reconnect, multiplying server-side bandwidth on a
-        // flaky LAN over a long passage. Snapshot to a list so the
-        // foreach can mutate selectedPaths transitively.
-        var toDrop = selectedPaths
-            .Where(p => !SignalkClient.CoreSelfPaths.Contains(p))
-            .ToList();
-        foreach (var p in toDrop)
-        {
-            try { await SignalkClient.UnsubscribeExtraPathAsync(p); }
-            catch (System.Net.WebSockets.WebSocketException) { /* socket already torn down */ }
-            catch (InvalidOperationException) { /* already unsubscribed */ }
-        }
     }
 }

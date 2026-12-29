@@ -52,7 +52,7 @@ public static class TidePrediction
 
     /// <summary>How long a published low may lie in the past and still
     /// vouch for the forecast. The grace covers the hand-over from a
-    /// passed low to the next one (plus the 10 s subscription period) so
+    /// passed low to the next one so
     /// an alarm about a later low doesn't drop out and re-sound at every
     /// low water; longer means the plugin stopped updating.
     /// <para>Assumes the tide plugin republishes <c>timeLow</c>, moved on

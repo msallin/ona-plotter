@@ -26,7 +26,7 @@ internal sealed class StreamWatchdog : IDisposable
     /// Silence after which the socket is presumed half-open and torn down.
     /// When an access point drops without a FIN, ReceiveAsync otherwise
     /// waits for the browser's TCP timeout (minutes) while the helm sits
-    /// on frozen data. Far above the 1 s self tier so a GPS hiccup doesn't
+    /// on frozen data. Far above the pace of any GPS, so a hiccup doesn't
     /// churn the connection; a server with every source silent reconnects
     /// once a minute, which clears and replays what every reconnect does.
     /// </summary>

@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -185,6 +186,74 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Handshake_Without_An_Answer_Is_Given_Up_When_The_Helm_Wants_Another(bool changesTheAddress)
+    {
+        // The clock stands still: neither the limit of the handshake nor a
+        // backoff can have run out.
+        await using var server = StreamServer.Started();
+        var asked = Channel.CreateUnbounded<string>();
+        await using var rig = await Rig.StartAsync(server, (url, cancel) =>
+        {
+            asked.Writer.TryWrite(url.AbsolutePath);
+            return AbortedWhenCancelled(url, cancel);
+        });
+        int told = 0;
+        rig.Client.OnConnectionChanged += () => told++;
+        await asked.Reader.ReadAsync();
+
+        if (changesTheAddress) server.ChangeBaseUrl("/other");
+        else rig.Client.ReconnectNow();
+
+        string next = await asked.Reader.ReadAsync().AsTask().WaitAsync(StreamServer.Patience);
+        await Assert.That(next).IsEqualTo((changesTheAddress ? "/other" : "") + "/signalk/v1/stream");
+        // No link was lost: nothing sounds or is shown for it.
+        await Assert.That(told).IsEqualTo(0);
+        await Assert.That(rig.Logged("connection lost")).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Handshake_Given_Up_Does_Not_Lengthen_The_Backoff()
+    {
+        await using var server = StreamServer.Started();
+        int connects = 0;
+        var hangs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await Rig.StartAsync(server, (url, cancel) =>
+        {
+            if (++connects != 3) throw new WebSocketException("refused");
+            hangs.SetResult();
+            return AbortedWhenCancelled(url, cancel);
+        });
+        foreach (int seconds in new[] { 1, 2 })
+        {
+            await rig.BacksOffAsync(TimeSpan.FromSeconds(seconds));
+            rig.StaysAwake(TimeSpan.FromSeconds(seconds));
+        }
+        await hangs.Task.WaitAsync(StreamServer.Patience);
+
+        server.ChangeBaseUrl("/other");
+
+        // The freshness watch's own timer, and the wait after the first refusal.
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 3);
+    }
+
+    [Test]
+    public async Task A_New_Address_Is_Connected_To_At_Once_And_The_Helm_Keeps_A_Good_Link()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        rig.Client.ReconnectNow();
+        await rig.HearsAsync(server, connection: 1);
+        server.ChangeBaseUrl("/other");
+
+        // The clock stands still, so no backoff ran out.
+        await rig.HearsAsync(server, connection: 2);
+        await Assert.That(rig.Logged("connection lost")).IsFalse();
+    }
+
+    [Test]
     public async Task Disposing_During_The_Handshake_Ends_It()
     {
         await using var server = StreamServer.Started();
@@ -238,6 +307,50 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    public async Task A_Subscriber_That_Throws_Costs_Neither_The_Link_Nor_The_Others()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        var edges = new List<bool>();
+        int changes = 0;
+        rig.Client.OnConnectionChanged += () => throw new InvalidOperationException("broken page");
+        rig.Client.OnConnectionChanged += () => edges.Add(rig.Client.IsConnected);
+        rig.Client.OnDataChanged += () => throw new InvalidOperationException("broken page");
+        rig.Client.OnDataChanged += () => changes++;
+        await rig.HearsAsync(server, 1, Wind(1, 5));
+        await Assert.That(changes).IsEqualTo(1);
+
+        await server.CloseAsync(connection: 1);
+        await rig.BacksOffAsync(FirstBackoff);
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, connection: 2);
+
+        await Assert.That(edges).IsEquivalentTo([false, true], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rig.Logged("A subscriber to a connection change of SignalK failed")).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Raw_Page_That_Throws_Costs_Neither_The_Link_Nor_The_Data()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        void Broken(string raw) => throw new InvalidOperationException("broken page");
+        rig.Client.OnRawMessage += Broken;
+        var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Client.OnDataChanged += () =>
+        {
+            if (rig.Client.Data.WindSpeedTrue == 6.0) heard.TrySetResult();
+        };
+
+        await server.SendAsync(1, Wind(1, 5));
+        await server.SendAsync(1, Wind(2, 6));
+
+        await heard.Task.WaitAsync(StreamServer.Patience);
+        await Assert.That(server.Count).IsEqualTo(1);
+        await Assert.That(rig.LogCount("A subscriber to the raw messages of SignalK failed")).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Server_That_Stays_Away_Is_Asked_Ever_Less_Often_Up_To_Every_30s()
     {
         await using var server = StreamServer.Started();
@@ -278,11 +391,14 @@ public class SignalkClientResumeTests
     {
         await using var server = StreamServer.Started();
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var rig = await Rig.StartAsync(server, async (url, cancel) =>
+        await using var rig = await Rig.StartAsync(server, async (url, _) =>
         {
+            // The answer is on its way: too late to cancel.
             await answer.Task;
-            return await WebSocketCancellation.ConnectClientAsync(url, cancel);
+            return await WebSocketCancellation.ConnectClientAsync(url, CancellationToken.None);
         });
+        var edges = new List<bool>();
+        rig.Client.OnConnectionChanged += () => edges.Add(rig.Client.IsConnected);
         int before = rig.Client.LinkAttempt;
 
         if (changes) server.ChangeBaseUrl();
@@ -290,6 +406,7 @@ public class SignalkClientResumeTests
         await rig.HearsAsync(server, connection: changes ? 2 : 1);
 
         await Assert.That(rig.Client.LinkAttempt == before).IsEqualTo(!changes);
+        await Assert.That(edges).IsEquivalentTo([true]);
     }
 
     [Test]
@@ -308,8 +425,6 @@ public class SignalkClientResumeTests
         };
 
         server.ChangeBaseUrl(path);
-        await rig.BacksOffAsync(FirstBackoff);
-        rig.Clock.Advance(FirstBackoff);
         await rig.HearsAsync(server, connection: 2);
         await Assert.That(onConnect).IsEqualTo(isOwn);
 
@@ -326,8 +441,6 @@ public class SignalkClientResumeTests
         rig.Client.SetSelfContext(first);
 
         server.ChangeBaseUrl("/other");
-        await rig.BacksOffAsync(FirstBackoff);
-        rig.Clock.Advance(FirstBackoff);
         await rig.HearsAsync(server, 2, $$"""{"name":"b","version":"2.0.0","self":"{{second}}"}""");
         foreach (var vessel in new[] { first, second })
             await rig.HearsAsync(server, 2, Position(vessel));
@@ -343,14 +456,16 @@ public class SignalkClientResumeTests
         await using var server = StreamServer.Started();
         var socket = new LateSocket();
         int connects = 0;
-        await using var rig = await Rig.StartAsync(server, (_, ct) => connects++ == 0
+        await using var rig = await Rig.StartAsync(server, (url, ct) => connects++ == 0
             ? Task.FromResult<WebSocket>(socket)
-            : Task.Delay(Timeout.Infinite, ct).ContinueWith<WebSocket>(_ => throw new OperationCanceledException(ct), TaskScheduler.Default));
+            : AbortedWhenCancelled(url, ct));
+        var offline = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Client.OnConnectionChanged += () => { if (!rig.Client.IsConnected) offline.TrySetResult(); };
         await socket.Reading.WaitAsync(StreamServer.Patience);
 
         if (changes) server.ChangeBaseUrl("/other");
         socket.Deliver("""{"context":"vessels.self","updates":[{"values":[{"path":"radars.nav1.controls.power","value":{"value":2}}]}]}""");
-        await rig.BacksOffAsync(FirstBackoff);
+        await offline.Task.WaitAsync(StreamServer.Patience);
 
         await Assert.That(rig.Radars.Entries.ContainsKey("nav1")).IsEqualTo(taken);
     }
@@ -412,8 +527,6 @@ public class SignalkClientResumeTests
         rig.Client.OnDataChanged += Look;
 
         server.ChangeBaseUrl(path);
-        await rig.BacksOffAsync(FirstBackoff);
-        rig.Clock.Advance(FirstBackoff);
         await rig.HearsAsync(server, 2, """{"name":"b","version":"2.0.0","self":"vessels.urn:mrn:imo:mmsi:244000001"}""");
 
         await Assert.That(rig.Client.Data.DraftFromSignalK).IsEqualTo(draft);
@@ -746,9 +859,11 @@ public class SignalkClientResumeTests
         public AlarmInfo? SartAlarm() => new AisSartAlarmRule().Check(new AlarmEvaluationContext(
             Client.Data, Ais.GetVessels(), new FakeSettings(), Clock.GetUtcNow().UtcDateTime, _ => false));
 
-        public bool Logged(string part)
+        public bool Logged(string part) => LogCount(part) > 0;
+
+        public int LogCount(string part)
         {
-            lock (_log.Lines) return _log.Lines.Any(l => l.Contains(part, StringComparison.Ordinal));
+            lock (_log.Lines) return _log.Lines.Count(l => l.Contains(part, StringComparison.Ordinal));
         }
 
         public async ValueTask DisposeAsync()

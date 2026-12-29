@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
 
@@ -19,10 +20,10 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkClientByteParseTests
 {
-    private static SignalkClient NewClient(AisStore? store = null) =>
+    private static SignalkClient NewClient(AisStore? store = null, ILoggerFactory? log = null) =>
         new(
             baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
+            loggerFactory: log ?? NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
             track: new TrackBuffer(),
             ais: store ?? new AisStore(),
@@ -105,6 +106,35 @@ public class SignalkClientByteParseTests
         c.ProcessMessageBytes(Encoding.UTF8.GetBytes("{not valid json"));
         // No state was created; AisStore stays empty.
         await Assert.That(c.IsSelfContext("vessels.urn:mrn:imo:mmsi:foo")).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Text_Of_The_Server_Changes_Nothing_And_Is_Logged_Once()
+    {
+        const string text = "\"Only 'instant' and 'fixed' policies supported, ignoring policy ideal\"";
+        var log = new RecordingLoggerFactory();
+        var c = NewClient(log: log);
+        int changes = 0;
+        c.OnDataChanged += () => changes++;
+
+        c.ProcessMessage(text);
+        c.ProcessMessage(text);
+        c.ProcessMessage("\"another\"");
+
+        await Assert.That(changes).IsEqualTo(0);
+        await Assert.That(log.Entries.Select(e => (e.Level, e.Message))).IsEquivalentTo(
+            [(LogLevel.Warning, $"SignalK says {text}"), (LogLevel.Warning, "SignalK says \"another\"")]);
+    }
+
+    [Test]
+    public async Task A_Server_That_Numbers_Its_Texts_Does_Not_Fill_The_Log()
+    {
+        var log = new RecordingLoggerFactory();
+        var c = NewClient(log: log);
+
+        for (int i = 0; i < 60; i++) c.ProcessMessage($"\"error {i}\"");
+
+        await Assert.That(log.Entries.Count).IsEqualTo(50);
     }
 
     [Test]

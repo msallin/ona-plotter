@@ -734,7 +734,7 @@
     }
 
     /// <summary>Min ms between full WindRose re-renders. SignalK deltas
-    /// land per-path at policy=ideal, so a well-instrumented vessel
+    /// land per path, so a well-instrumented vessel
     /// publishing position + SOG + COG + heading + wind + depth fires
     /// 5-10 separate <c>OnDataChanged</c> events per second. The
     /// WindRose render walks the active buffer for stats, snapshot,

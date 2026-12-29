@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.WebSockets;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,18 +29,25 @@ public sealed class RawStreamTests
 
         public string[] Values() => [.. Page.FindAll(".rawstream-value").Select(v => v.TextContent)];
 
+        public Task ToggleFilterAsync() => Page.Find(".rawstream-filter").TriggerEventAsync("ontoggle", EventArgs.Empty);
+
+        public Task ClickAsync(string selector, string text) =>
+            Page.FindAll(selector).Single(e => e.TextContent.Trim() == text).ClickAsync(new());
+
         /// <summary>Lets the page draw whatever it has held back.</summary>
         public Task SettleAsync() => Page.InvokeAsync(() => Time.Advance(TimeSpan.FromSeconds(1)));
 
         public ValueTask DisposeAsync() => Context.DisposeAsync();
     }
 
-    private static Rig Render()
+    private static Rig Render(FakeStreamSocket? socket = null)
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var client = new SignalkClient(ApiTestHelpers.FixedBaseUrl(), NullLoggerFactory.Instance,
-            new NavigationData(), new TrackBuffer(), new AisStore(), new HttpClient(), new FakeSettings(),
-            new ServerNotificationStore(), new AtonStore(), new RadarStateStore(time, new FakeBaseUrl()), time);
+            new NavigationData(), new TrackBuffer(), new AisStore(),
+            ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), new FakeSettings(),
+            new ServerNotificationStore(), new AtonStore(), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: null,
+            connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
         client.MarkConnectionOpened();
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -105,6 +114,84 @@ public sealed class RawStreamTests
         await rig.Page.Find(".rawstream-row").ClickAsync(new());
 
         await Assert.That(rig.Page.Find(".rawstream-json").TextContent).Contains("""{"name":"Bad \ud83d"}""");
+    }
+
+    [Test]
+    public async Task Choosing_Paths_And_Leaving_The_Page_Asks_The_Server_For_Nothing()
+    {
+        // signalk-server ends the whole connection for an unsubscribe of a
+        // single path: no alarm gets through until the reconnect.
+        var socket = new FakeStreamSocket();
+        await using var rig = Render(socket);
+        await using var client = rig.Client;
+        var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.OnDataChanged += () => heard.TrySetResult();
+        await client.StartAsync();
+        int subscribed = socket.Sent.Length;
+        await Assert.That(subscribed).IsEqualTo(SignalkClient.Tiers.Length);
+
+        await rig.ToggleFilterAsync();
+        await rig.ClickAsync(".path-chip", "navigation.position");
+        await rig.ClickAsync(".path-chip", "navigation.position");
+        foreach (var choice in new[] { "All", "None", "All", "Defaults", "All" })
+            await rig.ClickAsync(".rawstream-filter-actions button", choice);
+        await rig.Context.DisposeComponentsAsync();
+
+        await Assert.That(socket.Sent.Length).IsEqualTo(subscribed);
+        socket.Deliver("""{"context":"vessels.self","updates":[{"values":[{"path":"environment.depth.belowKeel","value":3}]}]}""");
+        await heard.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Test]
+    public async Task A_Chosen_Path_Shows_And_One_Let_Go_Does_Not()
+    {
+        await using var rig = Render();
+        await rig.ToggleFilterAsync();
+
+        await rig.SendAsync("navigation.speedOverGround", "1");
+        await rig.ClickAsync(".path-chip", "navigation.speedOverGround");
+        await rig.SendAsync("navigation.speedOverGround", "2");
+        await rig.ClickAsync(".path-chip", Depth);
+        await rig.SendAsync(Depth, "3");
+        await rig.SettleAsync();
+
+        await Assert.That(rig.Values()).IsEquivalentTo(["2"]);
+        await Assert.That(rig.Page.Find(".rawstream-filter-count").TextContent.Trim())
+            .IsEqualTo($"({SignalkClient.SelfPaths.Count} selected)");
+    }
+
+    [Test]
+    public async Task A_Notification_Shows_Without_Choosing_Anything()
+    {
+        await using var rig = Render();
+
+        await rig.SendAsync("notifications.mob", "null");
+
+        await Assert.That(rig.Values()).IsEquivalentTo(["null"]);
+    }
+
+    [Test]
+    public async Task A_Message_That_Is_No_Delta_Gets_A_Row_Too()
+    {
+        await using var rig = Render();
+
+        await rig.Page.InvokeAsync(() => rig.Client.ProcessMessage($$"""[{"path":"{{Depth}}"}]"""));
+
+        await Assert.That(rig.Page.Find(".rawstream-path").TextContent).IsEqualTo("(raw)");
+        await Assert.That(rig.Values()).IsEquivalentTo([$$"""[{"path":"{{Depth}}"}]"""]);
+    }
+
+    [Test]
+    public async Task The_List_Of_Paths_Is_There_Only_While_It_Is_Open()
+    {
+        await using var rig = Render();
+        await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(0);
+
+        await rig.ToggleFilterAsync();
+        await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(SignalkClient.OwnBoatPaths.Count);
+
+        await rig.ToggleFilterAsync();
+        await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(0);
     }
 
     [Test]

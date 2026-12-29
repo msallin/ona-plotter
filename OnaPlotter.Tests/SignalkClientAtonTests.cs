@@ -168,18 +168,4 @@ public class SignalkClientAtonTests
         await Assert.That(aton.Virtual).IsTrue();
         await Assert.That(aton.Latitude).IsEqualTo(51.5);
     }
-
-    [Test]
-    public async Task AtonsTier_HasExpected60sPeriod()
-    {
-        // Pin the wire shape: subscription tier is named "Atons", uses
-        // the atons.* context glob, and rides the dedicated 60-second
-        // period constant. The constant's literal value is not
-        // asserted because TUnit's constant-comparison analyzer flags
-        // it (and a comment in the constant's declaration is the
-        // canonical place for "why 60s").
-        var tier = SignalkClient.Tiers.Single(t => t.Name == "Atons");
-        await Assert.That(tier.Context).IsEqualTo("atons.*");
-        await Assert.That(tier.PeriodMs).IsEqualTo(SignalkClient.AtonsSubscriptionPeriodMs);
-    }
 }

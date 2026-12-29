@@ -17,7 +17,7 @@ namespace OnaPlotter.Services.Radar;
 /// <para><b>Where live state comes from.</b> The Signal K stream
 /// (<see cref="RadarStateStore"/>, fed by <c>radars.*.controls.power|range|antenna*</c>)
 /// is primary: a Transmit pressed on another display reaches the
-/// auto-toggle within the subscription period. <c>GET /radars</c> (with
+/// auto-toggle as it happens. <c>GET /radars</c> (with
 /// each radar's <c>/state</c>) seeds the list. Status, range and antenna offset each
 /// carry the instant they were known (a REST value: when its read
 /// started; a stream value: its Signal K timestamp), and the newest

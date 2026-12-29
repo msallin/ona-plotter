@@ -15,7 +15,7 @@ namespace OnaPlotter.Services;
 
 /// <summary>
 /// The SignalK WebSocket transport: connects (token + base URL resolved
-/// per attempt), subscribes per the <see cref="Tiers"/> table, assembles
+/// per attempt), subscribes to the <see cref="Tiers"/>, assembles
 /// frames, tracks liveness and reconnects with exponential backoff.
 /// Each frame goes to <see cref="SignalkDeltaDispatcher"/>, which routes
 /// it into <see cref="NavigationData"/>, <see cref="AisStore"/>,
@@ -37,68 +37,25 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private const int StaleDataThresholdSec = 5;
 
     /// <summary>
-    /// Default SignalK subscription period for our standard paths:
-    /// position / speed / heading / wind / depth / course / autopilot /
-    /// tide, sent with <c>policy: "ideal"</c>. signalk-server applies a
-    /// period only to <c>fixed</c> rows, so these rows carry every change
-    /// at the source's own rate (up to the 10 Hz of a busy N2K bus); the
-    /// pages throttle their own renders (the chart's RenderThrottle) and
-    /// the instrument freshness thresholds count in source rates
-    /// (<see cref="InstrumentFreshness"/>).
+    /// One <c>subscribe</c> message: a context and the paths wanted in it.
+    /// Every row is <c>instant</c>, each change as it comes: the pages
+    /// throttle their own renders (the chart's RenderThrottle), and
+    /// signalk-server knows no other policy but <c>fixed</c>, which would hold
+    /// the own position back. A context more is one entry more in
+    /// <see cref="Tiers"/>.
     /// </summary>
-    public const int StandardSubscriptionPeriodMs = 1_000;
-
-    /// <summary>
-    /// Cap for slow-changing self paths (anchor radii, tide heights,
-    /// solar state, active-route static fields). These don't change on
-    /// a per-second cadence; subscribing at 1 Hz wastes bandwidth and
-    /// (on Raspi Chrome) costs frame time the WASM client could be
-    /// using to stay smooth. 10 s lines up with typical plugin
-    /// publication cadences. User-facing effect: the anchor card still
-    /// updates within a tick of a change; everyday traffic is an order
-    /// of magnitude lower.
-    /// </summary>
-    public const int SlowSubscriptionPeriodMs = 10_000;
-
-    /// <summary>
-    /// Tighter period for Raw-Stream user-added subscriptions. The
-    /// RawStream page is for inspecting live data; a 200 ms cap
-    /// (5 Hz ceiling under <c>policy: "instant"</c>) keeps the display
-    /// feeling real-time without drowning the viewer.
-    /// </summary>
-    public const int RawStreamSubscriptionPeriodMs = 200;
-
-    /// <summary>
-    /// One subscription bucket: a (context, period, policy) tuple plus
-    /// the paths that belong in it. The reconnect loop iterates the
-    /// <see cref="Tiers"/> registry and issues one Signal K
-    /// <c>subscribe</c> message per non-empty tier.
-    ///
-    /// Adding a new context (aircraft.*, say) is a
-    /// new <see cref="SubscriptionTier"/> entry below. Tiers are
-    /// always-on today; per-tier opt-out via Settings is a future
-    /// extension when a real "I don't care about AIS" use case appears.
-    /// </summary>
-    internal sealed record SubscriptionTier(
-        string Name,
-        string Context,
-        IReadOnlyList<string> Paths,
-        int PeriodMs = StandardSubscriptionPeriodMs,
-        string Policy = "ideal"
-    );
+    internal sealed record SubscriptionTier(string Name, string Context, IReadOnlyList<string> Paths);
 
     // --- Path lists by tier ---------------------------------------------
     //
-    // Each list lives next to the tier that subscribes it so the wire-
-    // format intent is local. Adding a new path is one entry in the
-    // matching list - no enum to extend, no set algebra to maintain.
+    // Adding a new path is one entry in the matching list. The order counts:
+    // the server replays its cached values in it when we subscribe.
 
-    /// <summary>vessels.self @ 1 Hz. Self-only fields (wind, depth,
-    /// course-next-point, autopilot, tidal current). The shared nav
-    /// fields (position / SOG / COG / heading) are NOT here - they
-    /// live in the AIS tier and reach self via the vessels.* wildcard,
-    /// avoiding duplicate delivery.</summary>
-    private static readonly string[] SelfFastTierPaths =
+    /// <summary>vessels.self: what only own boat has (wind, depth, course,
+    /// autopilot, anchor, tide, ...). The nav fields every vessel has
+    /// (position / SOG / COG / heading) are not here: <c>vessels.*</c> matches
+    /// own boat too, and a path in both would come twice.</summary>
+    private static readonly string[] SelfTierPaths =
     [
         "environment.depth.belowTransducer",
         // belowKeel is the helm-relevant reading ("metres under the
@@ -138,6 +95,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         Utilities.SkPaths.Navigation.Course.ActiveRouteReverse,
         Utilities.SkPaths.Navigation.Course.NextPoint,
         Utilities.SkPaths.Navigation.Course.NextPointPosition,
+        // signalk-server sends the parent only, some plugins the position.
+        Utilities.SkPaths.Navigation.Course.PreviousPoint,
         Utilities.SkPaths.Navigation.Course.PreviousPointPosition,
         // Server's per-leg arrival-circle radius (metres). Drives the
         // chart ring + APPROACH alarm threshold so they agree with the
@@ -154,9 +113,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         Utilities.SkPaths.Navigation.Course.CalcValues.VelocityMadeGood,
         Utilities.SkPaths.Navigation.Course.CalcValues.RouteDistance,
         Utilities.SkPaths.Navigation.Course.CalcValues.RouteTimeToGo,
-        // Bare-boolean leg-advance fallbacks. The notification-shaped
-        // siblings live in SelfFastNotificationsTierPaths below (separate
-        // tier so they ride policy=instant and don't get coalesced).
+        // Bare-boolean leg-advance fallbacks of the notifications below.
         Utilities.SkPaths.Navigation.Course.CalcValues.PerpendicularPassed,
         Utilities.SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered,
         // Speed through water (paddlewheel / sonic log). Self-only -
@@ -182,33 +139,13 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // Tidal current: drift + set, used for the map arrow overlay.
         Utilities.SkPaths.Environment.Current.SetTrue,
         Utilities.SkPaths.Environment.Current.Drift,
-    ];
-
-    /// <summary>vessels.self @ 100 ms with policy=instant. The standard
-    /// course-provider plugin emits leg-advance flags as NOTIFICATIONS
-    /// (prepended "notifications." in src/lib/alarms.ts). Value is
-    /// {state, method, message} when armed and null when cleared;
-    /// both shapes are normalised into NavigationData's
-    /// PerpendicularPassed / ArrivalCircleEntered booleans, whose
-    /// enter transition drives AutoAdvanceService.
-    ///
-    /// policy=instant matters: these are edge-triggered state
-    /// transitions (normal -> alert -> null) that the default "ideal"
-    /// policy can coalesce away when surrounded by a high-frequency
-    /// delta burst - swallowing the exact transition that drives
-    /// auto-advance.</summary>
-    private static readonly string[] SelfFastNotificationsTierPaths =
-    [
+        // The course provider tells a waypoint passed or reached as a
+        // notification: {state, method, message} while it holds, null once
+        // cleared. NavigationData makes a flag of each, which moves the
+        // route on (AutoAdvanceService). notifications.* brings them again,
+        // which changes nothing; here their replay comes with the course's.
         "notifications.navigation.course.perpendicularPassed",
         "notifications.navigation.course.arrivalCircleEntered",
-    ];
-
-    /// <summary>vessels.self @ 10 s. Plugin-driven slow fields (anchor
-    /// radii, tide, solar state, design draft). Subscribed separately
-    /// so we don't wake the WASM main thread once per second for data
-    /// that changes every few minutes.</summary>
-    private static readonly string[] SelfSlowTierPaths =
-    [
         // Anchor alarm plugin (sbender9/signalk-anchoralarm-plugin).
         Utilities.SkPaths.Navigation.Anchor.Position,
         Utilities.SkPaths.Navigation.Anchor.MaxRadius,
@@ -230,33 +167,27 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // dormant auto toggle.
         "environment.sun",
         // Vessel design draft. Usually static (in vessel.json) but
-        // signalk-load-data updates it per voyage; either way, 10 s
-        // is more than fast enough and the slow tier keeps it off
-        // the per-fix stream. Feeds the anchor-tide alarm and the
-        // Settings draft auto-fill.
+        // signalk-load-data updates it per voyage. Feeds the anchor-tide
+        // alarm and the Settings draft auto-fill.
         "design.draft.current",
         "design.draft.maximum",
-        // Local magnetic variation. Changes by fractions of a degree
-        // per day of sailing, so the slow tier is plenty. Converts a
-        // magnetic-only COG to true for CPA / COLREGS geometry
+        // Local magnetic variation. Converts a magnetic-only COG to true
+        // for CPA / COLREGS geometry
         // (NavigationData.CourseOverGroundTrueResolved); without it a
         // boat whose GPS publishes only magnetic COG runs collision
         // math off by the local variation.
         "navigation.magneticVariation",
         // Signal K Collision Alerts plugin: pause flag (0/1) and status
-        // heartbeat. Both change rarely; their presence also tells
-        // Settings the plugin is installed. Absent without the plugin.
+        // heartbeat. Their presence also tells Settings the plugin is
+        // installed.
         Utilities.SkPaths.Navigation.CollisionAlerts.Paused,
         Utilities.SkPaths.Navigation.CollisionAlerts.Status,
-        // (Route-total progress lives at
-        //  navigation.course.calcValues.route.* on the fast tier.)
     ];
 
     /// <summary>vessels.* (which matches self too) and sar.* (distress
-    /// beacons, <see cref="Utilities.AisSart.TrackedContext"/>) @ 1 Hz. Shared nav
-    /// fields + AIS-only static data (name, MMSI, callsign, ship type,
-    /// buddy). Going via the wildcard means self gets these once AND
-    /// every AIS vessel gets them once - no duplication on self.</summary>
+    /// beacons, <see cref="Utilities.AisSart.TrackedContext"/>): the nav
+    /// fields own boat has too, and AIS-only data (name, MMSI, callsign, ship
+    /// type, ...).</summary>
     private static readonly string[] AisTierPaths =
     [
         Utilities.SkPaths.Navigation.Position,
@@ -278,13 +209,12 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // when null rather than showing "--".
         "design.length",
         "design.beam",
-        // Published by sbender9/signalk-buddylist-plugin when installed.
-        // AisVessel.Apply sets IsBuddy; unknown when the plugin is absent.
+        // sbender9/signalk-buddylist-plugin: a buddy was added or removed.
+        // It never sets the flag (AisVessel.Apply); the plugin's list does.
         "buddy",
-        // AIS navigational status ("moored", "restricted manoeuverability",
-        // "aground", ...). Feeds MooredVesselTracker, which trusts it over
-        // the slow-SOG heuristic and never exempts a restricted or
-        // aground vessel from CPA.
+        // AIS navigational status, as Signal K spells it ("moored",
+        // "restricted manouverability", "aground", ...). Feeds
+        // MooredVesselTracker.
         Utilities.SkPaths.Navigation.State,
         // Signal K Collision Alerts plugin: each target's closest
         // approach, published on the target's own context. Tells the CPA
@@ -292,19 +222,12 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         Utilities.SkPaths.Navigation.ClosestApproach,
     ];
 
-    /// <summary>vessels.self @ 1 Hz. The notifications.* wildcard catches
+    /// <summary>vessels.self. The notifications.* wildcard catches
     /// every server-side notification (signalk-anchoralarm-plugin,
     /// signalk-mob-notifier, depth alarms, custom plugin alerts) so they
     /// can be surfaced in our alarm banner. Self-context only - expand
     /// to AIS-context notifications (server alerts about a specific
-    /// vessel) when a real plugin produces them.
-    /// <para>
-    /// The two course-provider notification flags
-    /// (perpendicularPassed / arrivalCircleEntered) are ALSO handled
-    /// by SelfFastNotificationsTierPaths above at 100 ms / instant
-    /// for auto-advance edge detection - we'll see them via both
-    /// subscriptions; the handlers are idempotent.
-    /// </para></summary>
+    /// vessel) when a real plugin produces them.</summary>
     private static readonly string[] ServerNotificationsTierPaths =
     [
         "notifications.*",
@@ -313,12 +236,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// <summary>vessels.self radar power, range and antenna offset, relayed onto the
     /// stream by the mayara plugin as
     /// <c>radars.&lt;id&gt;.controls.&lt;control&gt;</c> (the number under
-    /// <c>value</c>: power 0..4, the others in metres). <c>instant</c> so a Transmit pressed
-    /// on another display reaches the HUD and the overlay auto-toggle as
-    /// soon as it happens; only these controls, because the plotter
-    /// reads nothing else live and mayara publishes many more. mayara
-    /// publishes a control only when it changes and no policy adds a
-    /// heartbeat, so a steady radar is silent here; the server's replay
+    /// <c>value</c>: power 0..4, the others in metres). Only these controls,
+    /// because the plotter reads nothing else live and mayara publishes many
+    /// more. mayara publishes a control only when it changes,
+    /// so a steady radar is silent here; the server's replay
     /// of cached values on subscribe is what tells the manager the stream
     /// follows a radar (<c>RadarStateStore.Covers</c>). Routed by
     /// <c>RadarControlDeltaHandler</c> into <c>RadarStateStore</c>.</summary>
@@ -330,18 +251,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         "radars.*.controls.antennaStarboard",
     ];
 
-    /// <summary>Period sent with the radar tier's rows. signalk-server
-    /// applies a period only to <c>fixed</c> rows; an <c>instant</c> row
-    /// gets every change.</summary>
-    public const int RadarControlsSubscriptionPeriodMs = 1000;
-
-    /// <summary>atons.* @ 60 s. AIS Type 21 broadcasts AtoN positions
-    /// every ~3 min and the data is mostly static (a buoy doesn't
-    /// move much) - 1 Hz would burn bandwidth + WASM main-thread
-    /// time for nothing. 60 s lands well inside the 3-min refresh
-    /// window. Anything under the path tree (name, position,
-    /// atonType, virtual, communication) lands in
-    /// <see cref="OnaPlotter.Services.AtonStore"/>. So does what comes
+    /// <summary>atons.*: aids to navigation (AIS type 21). Anything under
+    /// the path tree (name, position, atonType, virtual, communication)
+    /// lands in <see cref="OnaPlotter.Services.AtonStore"/>. So does what comes
     /// under shore.basestations.*, AIS base stations. signalk-server
     /// replays no cached values for that context, as its cache lists
     /// contexts of two segments: a station shows with its next report, sent
@@ -350,10 +262,6 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     [
         "*",
     ];
-
-    /// <summary>Period for atons.* and shore.basestations.* tiers.
-    /// Both are static enough that 60 s is plenty.</summary>
-    public const int AtonsSubscriptionPeriodMs = 60_000;
 
     /// <summary>resources.{routes,waypoints,notes,regions}.* with no
     /// vessel context. The signalk-server's resources API broadcasts
@@ -387,76 +295,27 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// </summary>
     internal static readonly SubscriptionTier[] Tiers =
     [
-        new SubscriptionTier(
-            Name: "SelfFast",
-            Context: "vessels.self",
-            Paths: SelfFastTierPaths),
-        new SubscriptionTier(
-            Name: "SelfFastNotifications",
-            Context: "vessels.self",
-            Paths: SelfFastNotificationsTierPaths,
-            PeriodMs: 100,
-            Policy: "instant"),
-        new SubscriptionTier(
-            Name: "SelfSlow",
-            Context: "vessels.self",
-            Paths: SelfSlowTierPaths,
-            PeriodMs: SlowSubscriptionPeriodMs),
-        new SubscriptionTier(
-            Name: "Ais",
-            Context: "vessels.*",
-            Paths: AisTierPaths),
-        new SubscriptionTier(
-            Name: "Sar",
-            Context: "sar.*",
-            Paths: AisTierPaths),
-        new SubscriptionTier(
-            Name: "ServerNotifications",
-            Context: "vessels.self",
-            Paths: ServerNotificationsTierPaths),
-        new SubscriptionTier(
-            Name: "RadarControls",
-            Context: "vessels.self",
-            Paths: RadarControlsTierPaths,
-            PeriodMs: RadarControlsSubscriptionPeriodMs,
-            Policy: "instant"),
-        new SubscriptionTier(
-            Name: "Atons",
-            Context: "atons.*",
-            Paths: AtonsTierPaths,
-            PeriodMs: AtonsSubscriptionPeriodMs),
-        new SubscriptionTier(
-            Name: "BaseStations",
-            Context: "shore.basestations.*",
-            Paths: AtonsTierPaths,
-            PeriodMs: AtonsSubscriptionPeriodMs),
+        new("Self", "vessels.self", SelfTierPaths),
+        new("Ais", "vessels.*", AisTierPaths),
+        new("Sar", "sar.*", AisTierPaths),
+        new("ServerNotifications", "vessels.self", ServerNotificationsTierPaths),
+        new("RadarControls", "vessels.self", RadarControlsTierPaths),
+        new("Atons", "atons.*", AtonsTierPaths),
+        new("BaseStations", "shore.basestations.*", AtonsTierPaths),
         // Resources have no vessel context; the SK server emits
         // delta updates with context = "vessels.self" by default
         // when a resource is PUT/POST/DELETE'd. Subscribing under
         // "*" matches that default and any future server that
         // emits without a context.
-        new SubscriptionTier(
-            Name: "Resources",
-            Context: "*",
-            Paths: ResourcesTierPaths,
-            Policy: "instant"),
+        new("Resources", "*", ResourcesTierPaths),
     ];
 
-    /// <summary>Flattened view: every self-context path across all
-    /// self tiers (fast + notifications + slow). Used by RawStream's
-    /// chip-list defaults and by <c>SubscribedPaths</c>. Cached eagerly
-    /// because callers iterate it in tight UI loops.</summary>
+    /// <summary>Flattened view: every path subscribed for vessels.self.
+    /// The raw stream page shows these at first.</summary>
     internal static IReadOnlyList<string> SelfPaths { get; } =
         Tiers.Where(t => t.Context == "vessels.self")
              .SelectMany(t => t.Paths)
              .Distinct(StringComparer.Ordinal)
-             .ToArray();
-
-    /// <summary>Flattened view: just the slow self tier. Subscription
-    /// tests assert it doesn't leak fast-moving fields.</summary>
-    internal static IReadOnlyList<string> SlowSelfPaths { get; } =
-        Tiers.Where(t => t.Name == "SelfSlow")
-             .SelectMany(t => t.Paths)
              .ToArray();
 
     /// <summary>Flattened view: AIS tier. vessels.* matches self too,
@@ -465,6 +324,13 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         Tiers.Where(t => t.Context == "vessels.*")
              .SelectMany(t => t.Paths)
              .ToArray();
+
+    /// <summary>What the raw stream page can show: every path own boat's
+    /// values come on, <see cref="SelfPaths"/> first. The page filters what
+    /// arrives and asks the server for nothing: there is no taking a single
+    /// path back, as signalk-server ends the whole connection for any
+    /// unsubscribe but that of everything.</summary>
+    internal static IReadOnlyList<string> OwnBoatPaths { get; } = [.. SelfPaths, .. AisPaths];
 
     /// <summary>
     /// Raised when own-boat navigation data changes (live delta, REST
@@ -537,15 +403,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private string? _server;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
-    // Fired when the user pokes "Reconnect now" via <see cref="ReconnectNow"/>.
-    // The reconnect loop breaks its backoff Task.Delay on this token and
-    // resets the backoff so the next connect attempt is immediate.
-    private CancellationTokenSource? _backoffCts;
-
-    // Set by HandleBaseUrlChanged, cleared at the start of each connect
-    // attempt; a set flag after the handshake means the socket was opened
-    // with a URL or token that is already out of date.
-    private bool _reconnectRequested;
+    // Ends the running attempt, handshake or link, or the wait after it: the
+    // next one goes at once, with the address and login of then.
+    private CancellationTokenSource? _retryNow;
 
     // The current attempt's, from its connect to its drop; null in the
     // backoff between two.
@@ -556,8 +416,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private byte[]? _awaitedReply;
     private int _resumes;
 
-    // Extra paths subscribed to by the RawStream page (re-applied on reconnect).
-    private readonly HashSet<string> _extraPaths = [];
+    // The texts logged so far; a server that numbers them would never end.
+    private const int MaxServerTexts = 50;
+    private readonly HashSet<string> _serverTexts = [];
+    private LogGate _rawFailures;
 
     public SignalkClient(ISignalKBaseUrl baseUrl, ILoggerFactory loggerFactory,
         NavigationData data, TrackBuffer track, AisStore ais, HttpClient http, IAppSettings settings,
@@ -597,7 +459,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             onDataChanged: RaiseDataChanged,
             loggerFactory, time);
         _headingPreference = new HeadingPreferenceSync(settings, data, RaiseDataChanged);
-        _freshness = new InstrumentFreshnessWatch(data, time, Resume, RaiseFreshnessChanged);
+        _freshness = new InstrumentFreshnessWatch(data, time, Resume, RaiseDataChanged);
 
         // The WS URL is resolved per connect attempt against
         // _baseUrl.StreamUri() so a runtime origin change (helm flips
@@ -605,7 +467,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // reconnect without restarting the whole client. The URL-
         // changed event aborts the current socket so the loop turns
         // over immediately.
-        _baseUrl.OnBaseUrlChanged += HandleBaseUrlChanged;
+        _baseUrl.OnBaseUrlChanged += RetryNow;
         // The embedded-webapp deploy keeps cookie auth and has no token
         // store. When one is wired, a token change (login / logout /
         // 401 clear) drops the WS so the next reconnect carries the new
@@ -613,11 +475,34 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         _tokens = tokens;
         if (_tokens is not null)
         {
-            _tokens.OnTokenChanged += HandleBaseUrlChanged;
+            _tokens.OnTokenChanged += RetryNow;
         }
     }
 
-    private void RaiseDataChanged() => OnDataChanged?.Invoke();
+    private void RaiseDataChanged() => Tell(OnDataChanged, "a data change");
+
+    /// <summary>Raises <see cref="OnConnectionChanged"/>. The receive loop
+    /// does at each edge of a connection; tests drive reconnect flows with
+    /// it.</summary>
+    internal void RaiseConnectionChanged() => Tell(OnConnectionChanged, "a connection change");
+
+    /// <summary>Tells each subscriber on its own. One that throws would
+    /// otherwise keep the news from those after it, and end the receive loop
+    /// or the timer that brought it.</summary>
+    private void Tell(Action? subscribers, string what)
+    {
+        foreach (var subscriber in Delegate.EnumerateInvocationList(subscribers))
+        {
+            try
+            {
+                subscriber();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "A subscriber to {What} of SignalK failed", what);
+            }
+        }
+    }
 
     /// <summary>The page became visible again: <see cref="Resume"/>, unless
     /// the clocks told of that waking already.</summary>
@@ -656,7 +541,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         {
             ReconnectNow();
         }
-        RaiseFreshnessChanged();
+        RaiseDataChanged();
     }
 
     private async Task QueryLinkAsync()
@@ -685,21 +570,6 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         _data.EndBacklog(linkLives);
     }
 
-    /// <summary>An instrument turned stale: a data change like any delta.
-    /// Runs on the watch's timer, so a throwing subscriber is logged here
-    /// rather than taking the timer down, as on the receive path.</summary>
-    private void RaiseFreshnessChanged()
-    {
-        try
-        {
-            OnDataChanged?.Invoke();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Error notifying an instrument freshness change");
-        }
-    }
-
     /// <summary>
     /// Starts the websocket receive loop. Called from ConnectionBootstrap.
     /// </summary>
@@ -720,7 +590,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             // re-seed when the socket drops, so reconnects don't stack
             // loops or let an old connection's snapshot land late.
             using var connectionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            using var watchdog = new StreamWatchdog(_time, ct);
+            using var retryNow = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            using var watchdog = new StreamWatchdog(_time, retryNow.Token);
             // A link that a resumed page found dead is made again at once.
             double RetryMs() => watchdog.Suspect ? 0 : Backoff.Delay(InitialBackoffMs, backoffLevel, MaxBackoffMs);
             // Resolve the current URL at attempt-time, not at ctor
@@ -729,7 +600,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             // resolved per attempt: if the helm signs in / out between
             // reconnects, we pick up the new auth state without
             // touching this code path.
-            Volatile.Write(ref _reconnectRequested, false);
+            _retryNow = retryNow;
             LinkAttempt++;
             _watchdog = watchdog;
             var wsUri = AppendTokenIfPresent(_baseUrl.StreamUri());
@@ -742,15 +613,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                     RedactTokenForLog(wsUri));
                 using var ws = await _connect(wsUri, watchdog.Token);
                 using var abort = ws.AbortWhenCancelled(watchdog.Token);
-                if (Volatile.Read(ref _reconnectRequested))
-                {
-                    // The URL or token changed while the handshake was in
-                    // flight (auto-login stores the token after the first
-                    // attempt has already built its URL). This socket
-                    // carries the old auth; drop it and connect again now.
-                    _logger.LogInformation("SignalK URL or token changed during connect; reconnecting");
-                    continue;
-                }
+                // The handshake may end well all the same, with the old address
+                // or login.
+                retryNow.Token.ThrowIfCancellationRequested();
                 watchdog.Proved();
                 _ws = ws;
                 // Another server may be another vessel's. Until it says
@@ -760,27 +625,16 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 _server = server;
                 _logger.LogInformation("Connected to SignalK");
                 MarkConnectionOpened();
-                OnConnectionChanged?.Invoke();
+                RaiseConnectionChanged();
                 backoffLevel = 1;
 
-                // One Signal K subscribe message per tier with the
-                // matching (context, period, policy). Tier order is
-                // preserved on the wire so the /raw debug viewer sees a
-                // stable shape across reconnects. RawStream's extra
-                // paths are runtime-discovered, not a shipped set, so
-                // they stay outside the Tiers registry. The server answers
-                // each subscribe with its cached values, so every source's
-                // first reading from here on is provisional.
+                // The server answers each subscribe with its cached values,
+                // so every source's first reading from here on is
+                // provisional.
                 _data.BeginSubscription();
                 foreach (var tier in Tiers)
-                {
-                    if (tier.Paths.Count == 0) continue;
-                    await SendSubscriptionAsync(tier.Context, tier.Paths,
-                        tier.PeriodMs, tier.Policy);
-                }
-                if (_extraPaths.Count > 0)
-                    await SendSubscriptionAsync("vessels.self", _extraPaths,
-                        periodMs: RawStreamSubscriptionPeriodMs, policy: "instant");
+                    await SendRawAsync(JsonSerializer.Serialize(
+                        SignalkSubscribeRequest.For(tier.Context, tier.Paths), OnaJsonContext.Default.SignalkSubscribeRequest));
 
                 _seeding.StartOnConnect(connectionCts.Token);
 
@@ -798,7 +652,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                     var result = await ws.ReceiveAsync(buffer, watchdog.Token);
                     // The address or token changed while this was on its way:
                     // it is the old server's.
-                    if (Volatile.Read(ref _reconnectRequested)) break;
+                    if (retryNow.IsCancellationRequested) break;
                     watchdog.Heard();
 
                     if (result.MessageType == WebSocketMessageType.Close)
@@ -826,8 +680,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                         messageBuffer.ResetWrittenCount();
                     }
                 }
-                // A socket the watchdog aborted while a message was worked on
-                // ends the loop by its state, with no receive to throw.
+                // A socket aborted while a message was worked on ends the loop
+                // by its state, with no receive to throw.
                 watchdog.Token.ThrowIfCancellationRequested();
             }
             // Whatever the exception: a cancelled connect or receive throws
@@ -836,6 +690,17 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             {
                 IsConnected = false;
                 return;
+            }
+            catch (Exception) when (retryNow.IsCancellationRequested)
+            {
+                _logger.LogInformation("Connecting to SignalK again at once, as asked");
+                if (!IsConnected)
+                {
+                    // It never opened, so no link was lost and nobody hears
+                    // of one.
+                    backoffLevel = 1;
+                    continue;
+                }
             }
             catch (Exception ex) when (watchdog.Expired)
             {
@@ -850,10 +715,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             finally
             {
                 // Null _ws AS PART OF THE SAME FRAME that observes the
-                // ReceiveAsync exception so a concurrent SendSubscriptionAsync
-                // / SendRawAsync (RawStream subscribe) can't see a non-null
-                // _ws referencing an aborted socket. The State==Open guard
-                // inside Send* is otherwise a tight race with the throw.
+                // ReceiveAsync exception so a concurrent SendRawAsync (the
+                // query of a resume) can't see a non-null _ws referencing an
+                // aborted socket. Its State==Open guard is otherwise a tight
+                // race with the throw.
                 _ws = null;
                 _watchdog = null;
                 EndBacklog(linkLives: false);
@@ -862,73 +727,45 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             double retryMs = RetryMs();
             IsConnected = false;
             _dispatcher.ResetOnDisconnect();
-            OnConnectionChanged?.Invoke();
+            RaiseConnectionChanged();
 
-            // Linked delay token: cancels either when the whole client
-            // is disposed (ct) OR when the user asks for an immediate
-            // retry via ReconnectNow (_backoffCts). The two dispositions
-            // are distinguished inside the catch so we exit on disposal
-            // but loop on user-retry with a reset backoff.
-            _backoffCts?.Dispose();
-            _backoffCts = new CancellationTokenSource();
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _backoffCts.Token);
             try
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(retryMs), _time, linked.Token);
+                await Task.Delay(TimeSpan.FromMilliseconds(retryMs), _time, retryNow.Token);
                 backoffLevel = retryMs == 0 ? 1 : backoffLevel + 1;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;              // client disposed
             }
             catch (OperationCanceledException)
             {
-                // User tapped Reconnect now - break out of the delay and
-                // retry immediately. Reset the backoff so the next drop
-                // doesn't inherit a fast-retry cadence.
+                // At once, or never when the client is disposed.
                 backoffLevel = 1;
             }
         }
     }
 
-    /// <summary>
-    /// Cancel the current reconnect-backoff delay (if any) and retry
-    /// immediately. No-op when already connected. Safe to call from UI
-    /// threads; the receive loop handles the cancellation inline.
-    /// </summary>
+    /// <summary>Connects again now: ends a handshake without an answer, or
+    /// the wait for the next attempt. A link that is open stays.</summary>
     public void ReconnectNow()
     {
-        if (IsConnected) return;
-        try { _backoffCts?.Cancel(); } catch (ObjectDisposedException) { }
+        if (!IsConnected) RetryNow();
     }
 
-    /// <summary>Origin-changed handler. Called from the settings
-    /// fan-out (so on the UI thread, in WASM's single-threaded
-    /// runtime). Two paths:
-    ///   - Currently connected: abort the open WS so the receive
-    ///     loop's outer try sees the close, drops down to the backoff
-    ///     branch, then we cancel the backoff to retry immediately
-    ///     against the new URL.
-    ///   - Currently in backoff: cancel the backoff so the next
-    ///     attempt picks up the new URL.
-    /// Either way the next loop iteration reads <c>_baseUrl.StreamUri()</c>
-    /// fresh and connects to the new origin.</summary>
-    private void HandleBaseUrlChanged()
+    /// <summary>What the attempt began with, address, login or the server's
+    /// clock, no longer holds: whatever it has come to, the next one goes at
+    /// once.</summary>
+    private void RetryNow()
     {
-        // Covers a change that lands while ConnectAsync is pending: _ws is
-        // still null and there is no backoff to cancel.
-        Volatile.Write(ref _reconnectRequested, true);
-        AbortSocket();
-        try { _backoffCts?.Cancel(); } catch (ObjectDisposedException) { }
-    }
-
-    private void AbortSocket()
-    {
-        try { _ws?.Abort(); }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex)
+        try
         {
-            _logger.LogWarning("Abort of the SignalK socket failed: {Message}", ex.Message);
+            _retryNow?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The client is disposed.
+        }
+        catch (AggregateException ex)
+        {
+            // The token is cancelled all the same.
+            _logger.LogWarning(ex, "Abort of the SignalK socket failed");
         }
     }
 
@@ -938,9 +775,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private void MeasureServerClockAgain()
     {
         _logger.LogInformation("The time SignalK told when connecting no longer holds; reconnecting to compare the clocks again");
-        // A suspect link is made again without a backoff.
-        _watchdog?.Suspected();
-        AbortSocket();
+        RetryNow();
     }
 
     /// <summary>Append <c>&amp;token=&lt;jwt&gt;</c> to the WS URL when
@@ -1007,11 +842,6 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         LinkAttempt++;
     }
 
-    /// <summary>Fire the public <see cref="OnConnectionChanged"/>
-    /// event from a test, as the WS loop does right after each
-    /// connection edge.</summary>
-    internal void RaiseConnectionChanged() => OnConnectionChanged?.Invoke();
-
     /// <summary>
     /// Test-facing string entry point for hand-crafted JSON fixtures;
     /// the receive loop calls <see cref="ProcessMessageBytes"/> with
@@ -1040,20 +870,19 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         if (_awaitedReply is null)
             Interlocked.Exchange(ref _lastMessageTicks, _time.GetUtcNow().UtcTicks);
 
-        // OnRawMessage is the RawStream debug page subscription; only
-        // allocate the UTF-16 string when someone is actually listening.
-        // The captured local also pins the delegate snapshot so a
-        // concurrent unsubscribe can't NRE us.
-        var rawHandler = OnRawMessage;
-        if (rawHandler is not null)
+        // Rarely anyone listens, so the text is only made then.
+        if (OnRawMessage is { } onRaw) TellRaw(onRaw, Encoding.UTF8.GetString(utf8Bytes));
+
+        if (utf8Bytes is [(byte)'"', ..])
         {
-            rawHandler.Invoke(Encoding.UTF8.GetString(utf8Bytes));
+            LogServerText(Encoding.UTF8.GetString(utf8Bytes));
+            return;
         }
 
         try
         {
             if (_dispatcher.Dispatch(utf8Bytes))
-                OnDataChanged?.Invoke();
+                RaiseDataChanged();
         }
         catch (JsonException)
         {
@@ -1061,10 +890,34 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         }
         catch (Exception ex)
         {
-            // Don't let a single bad message (or a throwing subscriber)
-            // crash the receive loop.
+            // Don't let a single bad message crash the receive loop.
             _logger.LogWarning(ex, "Error processing SignalK message");
         }
+    }
+
+    /// <summary>What shows the raw messages is a tool: its failure is logged,
+    /// once until it works again, and never costs the connection.</summary>
+    private void TellRaw(Action<string> subscribers, string json)
+    {
+        try
+        {
+            subscribers(json);
+            _rawFailures.Recover();
+        }
+        catch (Exception ex)
+        {
+            if (_rawFailures.ShouldLog()) _logger.LogError(ex, "A subscriber to the raw messages of SignalK failed");
+        }
+    }
+
+    /// <summary>A frame that is a bare text is the server's word on
+    /// something it did not take from us, sent as often as it meets it:
+    /// <code>"Only 'instant' and 'fixed' policies supported, ignoring policy ideal"</code>
+    /// Each one is logged once.</summary>
+    private void LogServerText(string text)
+    {
+        if (_serverTexts.Count < MaxServerTexts && _serverTexts.Add(text))
+            _logger.LogWarning("SignalK says {Text}", text);
     }
 
     /// <inheritdoc cref="SignalkDeltaDispatcher.SeedOwnIdentity"/>
@@ -1082,72 +935,6 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// <summary>Runs the REST course seed directly; tests drive it with
     /// a mock HttpClient instead of opening a socket.</summary>
     internal Task SeedSelfCourseFromRestAsync(CancellationToken ct) => _seeding.SeedCourseAsync(ct);
-
-    /// <summary>
-    /// Subscribes to additional paths on the active WebSocket (used by RawStream).
-    /// The path is remembered and re-applied on reconnect.
-    /// </summary>
-    public async Task SubscribeExtraPathAsync(string path)
-    {
-        if (_extraPaths.Add(path))
-            await SendSubscriptionAsync("vessels.self", [path],
-                periodMs: RawStreamSubscriptionPeriodMs, policy: "instant");
-    }
-
-    /// <summary>
-    /// Unsubscribes from a previously added extra path.
-    /// </summary>
-    public async Task UnsubscribeExtraPathAsync(string path)
-    {
-        if (_extraPaths.Remove(path))
-            await SendUnsubscribeAsync("vessels.self", [path]);
-    }
-
-    public IReadOnlyCollection<string> CoreSelfPaths => SelfPaths;
-
-    /// <summary>
-    /// Every path the client is currently subscribed to: the core self
-    /// tier, the AIS tier, plus any <see cref="SubscribeExtraPathAsync"/>
-    /// additions. Used by RawStream to populate its chip list.
-    /// <para><b>Cold-path:</b> allocates a fresh set per call; the only
-    /// consumer is the RawStream debug page's chip-list render. Do NOT
-    /// wire this into a per-tick / per-delta path - cache with
-    /// invalidation on <see cref="SubscribeExtraPathAsync"/> instead.</para>
-    /// </summary>
-    public IReadOnlyCollection<string> SubscribedPaths
-    {
-        get
-        {
-            var set = new HashSet<string>(SelfPaths, StringComparer.Ordinal);
-            foreach (var p in AisPaths) set.Add(p);
-            foreach (var p in _extraPaths) set.Add(p);
-            return set;
-        }
-    }
-
-    /// <summary>
-    /// Sends a SignalK subscribe request with a per-path period + policy.
-    /// Defaults are the <see cref="StandardSubscriptionPeriodMs"/> + "ideal"
-    /// profile, which caps updates at 1 Hz and lets the server coalesce
-    /// bursts. RawStream usage overrides with a shorter period and "instant"
-    /// policy so raw deltas keep flowing.
-    /// </summary>
-    private async Task SendSubscriptionAsync(string context, IEnumerable<string> paths,
-        int periodMs = StandardSubscriptionPeriodMs, string policy = "ideal")
-    {
-        if (_ws is null || _ws.State != WebSocketState.Open) return;
-        var request = SignalkSubscribeRequest.For(context, paths, periodMs, policy);
-        var message = JsonSerializer.Serialize(request, OnaJsonContext.Default.SignalkSubscribeRequest);
-        await SendRawAsync(message);
-    }
-
-    private async Task SendUnsubscribeAsync(string context, IEnumerable<string> paths)
-    {
-        if (_ws is null || _ws.State != WebSocketState.Open) return;
-        var request = SignalkUnsubscribeRequest.For(context, paths);
-        var message = JsonSerializer.Serialize(request, OnaJsonContext.Default.SignalkUnsubscribeRequest);
-        await SendRawAsync(message);
-    }
 
     private async Task SendRawAsync(string json)
     {
@@ -1173,10 +960,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // clients in tests doesn't accumulate handlers.
         _headingPreference.Dispose();
         _freshness.Dispose();
-        _baseUrl.OnBaseUrlChanged -= HandleBaseUrlChanged;
+        _baseUrl.OnBaseUrlChanged -= RetryNow;
         if (_tokens is not null)
         {
-            _tokens.OnTokenChanged -= HandleBaseUrlChanged;
+            _tokens.OnTokenChanged -= RetryNow;
         }
 
         if (_cts is not null)
@@ -1191,7 +978,6 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             catch (OperationCanceledException) { }
         }
 
-        _backoffCts?.Dispose();
         _sendLock.Dispose();
     }
 }

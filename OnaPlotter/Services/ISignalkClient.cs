@@ -7,8 +7,7 @@ namespace OnaPlotter.Services;
 /// What services need from the live SignalK connection: own-boat state,
 /// connection status and the change / resource notifications. Lets
 /// services be tested against a fake instead of a real WebSocket
-/// client. The subscription debugging surface (RawStream extra paths)
-/// stays on <see cref="SignalkClient"/>.
+/// client. The raw messages stay on <see cref="SignalkClient"/>.
 /// </summary>
 public interface ISignalkClient
 {

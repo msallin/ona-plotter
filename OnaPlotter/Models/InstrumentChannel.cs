@@ -86,10 +86,8 @@ public enum InstrumentChannel
 
 /// <summary>
 /// How long each <see cref="InstrumentChannel"/> stays fresh after its
-/// last live reading. Ona subscribes these paths with a 1 s period, but
-/// signalk-server applies a period only to <c>fixed</c> rows: these
-/// <c>ideal</c> rows carry every change at the source's own rate. The
-/// thresholds are therefore counted in the sources' typical rates, each
+/// last live reading. The stream carries every change at the source's own
+/// rate, so the thresholds are counted in the sources' typical rates, each
 /// several missed updates, so a Wi-Fi stall of a few seconds doesn't flag
 /// a healthy instrument.
 /// </summary>
