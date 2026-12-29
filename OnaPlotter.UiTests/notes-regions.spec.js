@@ -195,3 +195,41 @@ test.describe('Notes and regions on the chart', () => {
         await expect.poll(() => showing(100), { message: 'the preview gone with the dialog' }).toBe(0);
     });
 });
+
+test.describe('Layers panel on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    test('a long waypoint list renders only the rows in view and scrolls to its last', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
+        const waypoints = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`wp-${i}`, {
+            name: `Mark ${i}`,
+            feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [BOAT.longitude, BOAT.latitude] } },
+        }]));
+        await blockBaseTiles(page);
+        await serveResources(page, { regions: {}, notes: {}, waypoints, routes: {}, charts: {} });
+        await withoutServerCourse(page);
+        await withoutVesselList(page);
+        await withoutRadar(page);
+        await mockWeatherAbsent(page);
+        await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
+        await startAt(page, BOAT, ZOOM);
+        await page.goto('map');
+        await waitForMapReady(page);
+
+        await page.locator('.map-controls .ctrl-btn', { hasText: 'Layers' }).click();
+        const panel = page.locator('.chart-panel');
+        await panel.locator('.section-toggle', { hasText: 'Waypoints' }).click();
+        const rows = panel.locator('.chart-item-virtual');
+        await expect(rows.first()).toBeVisible();
+        expect(await rows.count()).toBeLessThan(100);
+        expect((await rows.first().boundingBox()).height).toBe(56);
+
+        const last = panel.locator('.chart-item-virtual', { hasText: 'Mark 299' });
+        await expect.poll(async () => {
+            await panel.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+            return last.count();
+        }, { message: 'the last waypoint' }).toBe(1);
+        await last.scrollIntoViewIfNeeded();
+        await expect(last).toBeInViewport();
+    });
+});

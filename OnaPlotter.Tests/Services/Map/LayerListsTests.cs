@@ -42,6 +42,25 @@ public class LayerListsTests
 
     private static SignalkChart Chart(string name, params double[]? bounds) => new() { Identifier = name, Name = name, Bounds = bounds };
 
+    // Tablet keyboards add a space after a word.
+    [Test]
+    [Arguments("harbour ")]
+    [Arguments(" harbour")]
+    [Arguments(" ")]
+    public async Task Spaces_Around_The_Filter_Do_Not_Count(string filter)
+    {
+        PutRoute("Harbour", "Harbour", "[[8.1,47.5],[8.2,47.5]]");
+        PutWaypoint("w", "Harbour", 47.5, 8.5);
+        PutNote("n", "Harbour", null, 47.5, 8.5);
+
+        Update(View, filter, charts: Chart("Harbour"));
+
+        await Assert.That(Charts).IsEquivalentTo(["Harbour"]);
+        await Assert.That(Routes).IsEquivalentTo(["Harbour"]);
+        await Assert.That(Waypoints).IsEquivalentTo(["w"]);
+        await Assert.That(Notes).IsEquivalentTo(["n"]);
+    }
+
     [Test]
     public async Task A_Temporary_Route_Is_Listed_Only_While_It_Is_Followed()
     {

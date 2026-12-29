@@ -374,11 +374,9 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         }
     }
 
-    private void ApplyTrack(double[]? track)
+    private void ApplyTrack(FrameTrack? frame)
     {
-        if (track is null) return;
-        if (track.Length < 5) throw new ArgumentException("a track segment is [lat, lon, bucket, prevLat, prevLon]", nameof(track));
-        _track.AppendFix(track[0], track[1], track[2], track[3], track[4]);
+        if (frame is { } track) _track.AppendFix(track.Fix, track.PrevLat, track.PrevLon);
     }
 
     private void ApplyCourse(FrameCourseLine? frame)

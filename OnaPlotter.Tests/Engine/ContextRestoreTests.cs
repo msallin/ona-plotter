@@ -61,8 +61,8 @@ public class ContextRestoreTests
         });
         yield return ("circle preview", c => c.Session.Layers.NotesRegions.SetCirclePreview(Lat, Lon - 0.004, 100 + v));
         yield return ("local track", c => c.Session.Layers.Track.SetColoredTrack(
-            [new TrackPolylineRun { Bucket = 1, Coords = [[Lat - 0.004, Lon + d], [Lat - 0.002, Lon], [Lat, Lon]] }]));
-        yield return ("server track", c => c.Session.Layers.Track.SetServerTrack([[Lat - 0.004, Lon - 0.003 + d, 1], [Lat, Lon - 0.003, 2]], false));
+            [new(Lat - 0.004, Lon + d, 1), new(Lat - 0.002, Lon, 1), new(Lat, Lon, 1)]));
+        yield return ("server track", c => c.Session.Layers.Track.SetServerTrack([new(Lat - 0.004, Lon - 0.003 + d, 1), new(Lat, Lon - 0.003, 2)], false));
         yield return ("saved route", c => c.Session.Layers.Routes.UpdateRoute("saved", "Saved", [[Lat + d, Lon + 0.005], [Lat + 0.003, Lon + 0.006]], 3, null));
         yield return ("active route", c =>
         {

@@ -5,6 +5,7 @@ using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests;
 
@@ -12,7 +13,7 @@ namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 
 /// <summary>
 /// <see cref="OwnTrackLayer"/> on the chart session: the own trail seeded
-/// from the page's runs and grown by each frame's segment in the speed
+/// from the page's fixes and grown by each frame's segment in the speed
 /// palette, capped at 1000 segments with a fix re-uploading at most
 /// two chunks; night mode's palette; the server track over it, clipped to the
 /// padded view and split again only once the view leaves the clip; "zoom to
@@ -56,17 +57,16 @@ public class OwnTrackLayerTests
 
     private static int Segments(Rig rig, ChunkedBatch stream) => Records(rig, stream).Sum(r => r.Length) / LineRecord.Floats;
 
-    private static TrackPolylineRun Run(int bucket, params double[][] coords) => new() { Bucket = bucket, Coords = coords };
+    // A short trail in one speed.
+    private static readonly TrackFix[] Short = [new(Lat, Lon, 1), new(Lat + 0.001, Lon, 1)];
 
     [Test]
     public async Task A_Seeded_Trail_Is_Drawn_In_Its_Speed_Colours_And_A_Fix_Adds_One_Segment()
     {
         var rig = NewRig();
         var track = Track(rig);
-        rig.Session.Layers.Track.SetColoredTrack([
-            Run(1, [Lat, Lon], [Lat + 0.001, Lon], [Lat + 0.002, Lon]),
-            Run(3, [Lat + 0.002, Lon], [Lat + 0.003, Lon + 0.001]),
-        ]);
+        rig.Session.Layers.Track.SetColoredTrack(
+            [new(Lat, Lon, 1), new(Lat + 0.001, Lon, 1), new(Lat + 0.002, Lon, 1), new(Lat + 0.003, Lon + 0.001, 3)]);
         rig.Run();
 
         var records = Records(rig, track.TrailBatch).Single();
@@ -81,10 +81,28 @@ public class OwnTrackLayerTests
 
         // The frame's segment continues the trail.
         rig.Bridge.ClearLog();
-        rig.Apply(Frame(lat: Lat + 0.004, lon: Lon + 0.001, track: [Lat + 0.004, Lon + 0.001, 3, Lat + 0.003, Lon + 0.001]));
+        rig.Apply(Frame(lat: Lat + 0.004, lon: Lon + 0.001, track: new(new(Lat + 0.004, Lon + 0.001, 3), Lat + 0.003, Lon + 0.001)));
         rig.Run();
         await Assert.That(Segments(rig, track.TrailBatch)).IsEqualTo(4);
         await Assert.That(track.Trail.End - track.Trail.First).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task A_Trail_Drawn_Anew_Keeps_The_Colours_It_Grew_With()
+    {
+        var rig = NewRig();
+        var track = Track(rig);
+        TrackPoint[] sailed = [.. new[] { 1.5, 1.5, 3.5, 3.5, 5.5 }.Select((sog, i) =>
+            new TrackPoint(TestClock.FixedUtcNow.AddSeconds(5 * i), Lat + i * 0.001, Lon, sog, null, null, null, null, null))];
+        for (int i = 1; i < sailed.Length; i++)
+            track.AppendFix(new(sailed[i].Latitude, Lon, SpeedBuckets.Bucket(sailed[i].SpeedOverGround)), sailed[i - 1].Latitude, Lon);
+        rig.Run();
+        var grown = Records(rig, track.TrailBatch).Single();
+
+        track.SetColoredTrack(TrackFix.Of(sailed, TimeSpan.FromSeconds(15)));
+        rig.Run();
+
+        await Assert.That(Records(rig, track.TrailBatch).Single()).IsEquivalentTo(grown, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -92,8 +110,8 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        var coords = Enumerable.Range(0, TrackRuns.SegmentCap + 1).Select(i => new[] { Lat + i * 1e-5, Lon }).ToArray();
-        rig.Session.Layers.Track.SetColoredTrack([Run(2, coords)]);
+        TrackFix[] fixes = [.. Enumerable.Range(0, TrackRuns.SegmentCap + 1).Select(i => new TrackFix(Lat + i * 1e-5, Lon, 2))];
+        rig.Session.Layers.Track.SetColoredTrack(fixes);
         rig.Run();
         await Assert.That(Segments(rig, track.TrailBatch)).IsEqualTo(TrackRuns.SegmentCap);
 
@@ -101,7 +119,7 @@ public class OwnTrackLayerTests
         for (int i = 1; i <= 3; i++)
         {
             rig.Bridge.ClearLog();
-            rig.Apply(Frame(lat: lat + i * 1e-5, track: [lat + i * 1e-5, Lon, 2, lat + (i - 1) * 1e-5, Lon]));
+            rig.Apply(Frame(lat: lat + i * 1e-5, track: new(new(lat + i * 1e-5, Lon, 2), lat + (i - 1) * 1e-5, Lon)));
             rig.Run();
             var chunks = rig.Bridge.Batches.Where(b => b.Value.Group == track.TrailBatch.Handle.Value).Select(b => "upload " + b.Key).ToHashSet();
             await Assert.That(rig.Bridge.Log.Count(chunks.Contains)).IsGreaterThan(0).And.IsLessThanOrEqualTo(2);
@@ -114,7 +132,7 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
+        rig.Session.Layers.Track.SetColoredTrack(Short);
         rig.Run();
 
         // Night's stylesheet gives the three tokens other colours.
@@ -134,14 +152,14 @@ public class OwnTrackLayerTests
         var rig = NewRig();
         var track = Track(rig);
         // Due east, 400 points 0.001 degrees apart: far past the view.
-        var coords = Enumerable.Range(0, 400).Select(i => new[] { Lat, Lon + i * 0.001, (double)(i % 3) }).ToArray();
-        rig.Session.Layers.Track.SetServerTrack(coords, false);
+        TrackFix[] fixes = [.. Enumerable.Range(0, 400).Select(i => new TrackFix(Lat, Lon + i * 0.001, i % 3))];
+        rig.Session.Layers.Track.SetServerTrack(fixes, false);
         rig.Run();
         await Assert.That(Segments(rig, track.ServerBatch)).IsEqualTo(399);
         var server = rig.Bridge.Batches.First(b => b.Value.Group == track.ServerBatch.Handle.Value).Value;
         await Assert.That(server.Slot).IsEqualTo(SceneSlot.Tracks);
         int serverAt = Array.IndexOf(rig.Bridge.DrawOrder, rig.Bridge.Batches.First(b => b.Value.Group == track.ServerBatch.Handle.Value).Key);
-        rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
+        rig.Session.Layers.Track.SetColoredTrack(Short);
         rig.Run();
         int trailAt = Array.IndexOf(rig.Bridge.DrawOrder, rig.Bridge.Batches.First(b => b.Value.Group == track.TrailBatch.Handle.Value).Key);
         await Assert.That(trailAt).IsLessThan(Array.IndexOf(rig.Bridge.DrawOrder,
@@ -175,8 +193,8 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        var coords = Enumerable.Range(0, 400).Select(i => new[] { Lat, Lon + i * 0.001, 1.0 }).ToArray();
-        rig.Session.Layers.Track.SetServerTrack(coords, true);
+        TrackFix[] fixes = [.. Enumerable.Range(0, 400).Select(i => new TrackFix(Lat, Lon + i * 0.001, 1))];
+        rig.Session.Layers.Track.SetServerTrack(fixes, true);
         rig.Run();
         int splits = track.SplitCount;
 
@@ -200,10 +218,10 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        rig.Session.Layers.Track.SetColoredTrack([Run(-1, [Lat, Lon], [Lat + 0.001, Lon])]);
-        rig.Session.Layers.Track.SetColoredTrack([Run(-1, [Lat, Lon], [Lat + 0.001, Lon])]);
-        track.AppendFix(Lat, Lon, 1.5, Lat, Lon);
-        track.AppendFix(double.NaN, Lon, 1, Lat, Lon);
+        rig.Session.Layers.Track.SetColoredTrack([new(Lat, Lon, 1), new(double.NaN, Lon, 1)]);
+        rig.Session.Layers.Track.SetColoredTrack([new(Lat, Lon, 1), new(double.NaN, Lon, 1)]);
+        track.AppendFix(new(double.NaN, Lon, 1), Lat, Lon);
+        track.AppendFix(new(Lat, Lon, 1), double.NaN, Lon);
         rig.Run();
 
         await Assert.That(track.Trail.Count).IsEqualTo(0);
@@ -219,8 +237,8 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
-        rig.Session.Layers.Track.SetServerTrack([[Lat, Lon, 1], [Lat, Lon + 0.001, 2]], false);
+        rig.Session.Layers.Track.SetColoredTrack(Short);
+        rig.Session.Layers.Track.SetServerTrack([new(Lat, Lon, 1), new(Lat, Lon + 0.001, 2)], false);
         rig.Run();
         var before = Records(rig, track.TrailBatch).Concat(Records(rig, track.ServerBatch)).SelectMany(r => r).ToArray();
 

@@ -96,7 +96,7 @@ public class MapSessionFuzzTests
         public string? ActiveRouteId;
         public Action<MapSession>? ServerTrack;
         public bool Clip;
-        public readonly List<double[]> Track = [];
+        public readonly List<TrackFix> Track = [];
         public FramePayload? Frame;
         public readonly SortedDictionary<string, Action<MapSession>> Settings = new(StringComparer.Ordinal);
     }
@@ -567,12 +567,12 @@ public class MapSessionFuzzTests
             var (wpLat, wpLon) = At();
             bool stale = _rng.Next(6) == 0;
             double? heading = _rng.Next(4) == 0 ? null : _rng.NextDouble() * 6;
-            var last = _world.Track.Count > 0 ? _world.Track[^1] : null;
-            double[]? track = null;
-            if (last is not null && !stale)
+            FrameTrack? track = null;
+            if (_world.Track.Count > 0 && !stale)
             {
-                track = [lat, lon, _rng.Next(3), last[0], last[1]];
-                _world.Track.Add([lat, lon, track[2]]);
+                var (last, fix) = (_world.Track[^1], new TrackFix(lat, lon, _rng.Next(3)));
+                track = new(fix, last.Lat, last.Lon);
+                _world.Track.Add(fix);
             }
             var frame = new FramePayload(
                 new FramePos(lat, lon, heading, heading, _rng.Next(10), heading, default, stale),
@@ -593,14 +593,14 @@ public class MapSessionFuzzTests
             {
                 case 0:
                     _world.Track.Clear();
-                    foreach (var p in Line(_rng.Next(1, 20))) _world.Track.Add([p[0], p[1], _rng.Next(3)]);
+                    foreach (var p in Line(_rng.Next(1, 20))) _world.Track.Add(new(p[0], p[1], _rng.Next(-1, 3)));
                     Did(S($"track of {_world.Track.Count}"));
                     PushTrack(Session);
                     break;
                 case 1:
-                    double[][] coords = [.. Line(_rng.Next(2, 20)).Select(p => (double[])[p[0], p[1], _rng.Next(3)])];
-                    _world.ServerTrack = s => s.Layers.Track.SetServerTrack(coords, _world.Clip);
-                    Did(S($"server track of {coords.Length} clip {_world.Clip}"));
+                    TrackFix[] fixes = [.. Line(_rng.Next(2, 20)).Select(p => new TrackFix(p[0], p[1], _rng.Next(3)))];
+                    _world.ServerTrack = s => s.Layers.Track.SetServerTrack(fixes, _world.Clip);
+                    Did(S($"server track of {fixes.Length} clip {_world.Clip}"));
                     _world.ServerTrack(Session);
                     break;
                 default:
@@ -611,23 +611,7 @@ public class MapSessionFuzzTests
             }
         }
 
-        // A run per segment: the buckets as the fixes gave them.
-        private void PushTrack(MapSession session)
-        {
-            var track = _world.Track;
-            var runs = new List<TrackPolylineRun>();
-            for (int i = 1; i < track.Count; i++)
-            {
-                int first = i - 1;
-                while (i + 1 < track.Count && track[i + 1][2] == track[i][2]) i++;
-                runs.Add(new TrackPolylineRun
-                {
-                    Bucket = (int)track[i][2],
-                    Coords = [.. track.GetRange(first, i - first + 1).Select(p => new[] { p[0], p[1] })],
-                });
-            }
-            session.Layers.Track.SetColoredTrack([.. runs]);
-        }
+        private void PushTrack(MapSession session) => session.Layers.Track.SetColoredTrack([.. _world.Track]);
 
         private static void AddChart(MapSession session, string id, Chart c) =>
             session.Layers.Charts.AddChartLayer(new ChartSource(id, c.Url, 0, c.MaxZoom, null, 2, "chart " + c.Url, c.Overlay,

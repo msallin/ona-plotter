@@ -164,21 +164,16 @@ public interface IOwnShipLayer : IShowsUnits
 /// <summary>The speed-coloured own track and the server track.</summary>
 public interface ITrackLayer
 {
-    /// <summary>Seed the speed-coloured own-track polyline from pre-bucketed
-    /// runs. Each run is one polyline with a single speed-bucket colour;
-    /// adjacent runs share a bridge coord so the boundary is continuous. <see cref="TrackPolylineGrouping"/>
-    /// makes them. Pass an empty array to
-    /// clear the layer.</summary>
-    void SetColoredTrack(TrackPolylineRun[] runs);
+    /// <summary>Replaces the own trail, coloured by speed, with
+    /// <paramref name="fixes"/>, oldest first (<see cref="LiveTrail"/>); none
+    /// clear it.</summary>
+    void SetColoredTrack(TrackFix[] fixes);
 
-    /// <summary>Render the server-fetched track history as a
-    /// SOG-coloured polyline (same speed-bucket grouping as the
-    /// own-track layer above). Each entry is <c>[lat, lon, bucket]</c>
-    /// where <c>bucket</c> is the speed bucket
-    /// (<see cref="SpeedBuckets.Bucket"/>), 0 for a point without a speed.
-    /// <paramref name="clipToBounds"/> tells the chart to re-clip
-    /// to the map viewport on pan / zoom without a re-fetch.</summary>
-    void SetServerTrack(double[][] coords, bool clipToBounds);
+    /// <summary>Draws the server's track, oldest fix first, coloured as the
+    /// own trail. <paramref name="clipToBounds"/> has the chart draw only the
+    /// part around the view, chosen again after a pan or zoom without a
+    /// re-fetch.</summary>
+    void SetServerTrack(TrackFix[] fixes, bool clipToBounds);
 
     /// <summary>Toggle the clip to the viewport without a re-fetch: the
     /// chart holds the whole track it was given.</summary>

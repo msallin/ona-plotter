@@ -117,15 +117,20 @@ public class CollisionAlertsQuietChipTests
     }
 
     [Test]
-    public async Task StaleHeartbeat_SaysLastReported()
+    [Arguments(CollisionAlertsQuiet.Paused, "button",
+        "Server collision alarms off: paused (last reported); this plotter's CPA alarm is active. Tap to resume the server's alarms.")]
+    [Arguments(CollisionAlertsQuiet.Region, "div",
+        "Server collision alarms off: inside a silent region (last reported); this plotter's CPA alarm is active.")]
+    public async Task StaleHeartbeat_SaysLastReported(CollisionAlertsQuiet quiet, string element, string title)
     {
         using var ctx = new BunitContext();
         ctx.Services.AddSingleton<IConfirmationService>(new FakeConfirmationService());
         var cut = ctx.Render<CollisionAlertsQuietChip>(p => p
-            .Add(x => x.Quiet, CollisionAlertsQuiet.Region)
+            .Add(x => x.Quiet, quiet)
             .Add(x => x.Stale, true));
-        await Assert.That(cut.Find(".collision-quiet-headline").TextContent)
-            .IsEqualTo("Server collision alarms off: inside a silent region (last reported)");
+
+        await Assert.That(cut.Find(".collision-quiet-headline").TextContent).EndsWith("(last reported)");
+        await Assert.That(cut.Find(element + ".collision-quiet-chip").GetAttribute("title")).IsEqualTo(title);
         await Assert.That(CollisionAlertsQuietChip.Headline(CollisionAlertsQuiet.None, stale: true)).IsEmpty();
     }
 

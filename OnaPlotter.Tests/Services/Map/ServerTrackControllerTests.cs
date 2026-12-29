@@ -19,12 +19,12 @@ public class ServerTrackControllerTests
 {
     private sealed class FakeTracks : ITrackLayer
     {
-        public List<(double[][] coords, bool within)> ServerSets { get; } = [];
+        public List<(TrackFix[] fixes, bool within)> ServerSets { get; } = [];
         public int Clears { get; private set; }
         public List<bool> ClipFlags { get; } = [];
 
-        public void SetColoredTrack(TrackPolylineRun[] runs) { }
-        public void SetServerTrack(double[][] coords, bool clipToBounds) => ServerSets.Add((coords, clipToBounds));
+        public void SetColoredTrack(TrackFix[] fixes) { }
+        public void SetServerTrack(TrackFix[] fixes, bool clipToBounds) => ServerSets.Add((fixes, clipToBounds));
         public void SetServerTrackClipToBounds(bool enabled) => ClipFlags.Add(enabled);
         public void ClearServerTrack() => Clears++;
     }
@@ -262,24 +262,15 @@ public class ServerTrackControllerTests
     }
 
     [Test]
-    public async Task Push_Carries_SpeedBucket_Triples_Not_Pairs()
+    public async Task Push_Carries_The_Speed_Bucket_Of_Every_Fix()
     {
-        // Server-track parity with the local trail requires the
-        // chart to receive [lat, lon, speedBucket] triples so it can
-        // colour runs from the C# palette. Pin the shape so a
-        // regression back to [lat, lon] pairs (and the grey single-
-        // line render) breaks this test.
         var (ctrl, layer, _, _) = New();
 
         await ctrl.ToggleAsync(true);
 
         await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
-        var pushed = layer.ServerSets[0].coords;
-        await Assert.That(pushed.Length).IsEqualTo(2);
-        await Assert.That(pushed[0].Length).IsEqualTo(3);
         // 2.1 and 2.4 m/s both land in bucket 2 (2 <= sog < 3).
-        await Assert.That(pushed[0][2]).IsEqualTo(2.0);
-        await Assert.That(pushed[1][2]).IsEqualTo(2.0);
+        await Assert.That(layer.ServerSets[0].fixes.Select(f => f.Bucket)).IsEquivalentTo([2, 2]);
     }
 
     [Test]
@@ -423,7 +414,7 @@ public class ServerTrackControllerTests
         await ctrl.ToggleAsync(true);
 
         await Assert.That(api.RecentCalls).IsEquivalentTo([(TimeSpan.FromHours(8), TimeSpan.FromSeconds(30))]);
-        await Assert.That(layer.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo(
+        await Assert.That(layer.ServerSets.Single().fixes.Select(f => f.Lat)).IsEquivalentTo(
             [1, 2, 2.5, 4, 5], CollectionOrdering.Matching);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
     }
@@ -465,7 +456,7 @@ public class ServerTrackControllerTests
     public async Task A_Load_The_Helm_Asked_For_Draws_The_Coarse_Track_Alone_And_Soon_Tries_Again()
     {
         var (ctrl, layer, api, infos) = await NewCoarseAsync(fineEnd: false);
-        await Assert.That(layer.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo([1.0, 2.0]);
+        await Assert.That(layer.ServerSets.Single().fixes.Select(f => f.Lat)).IsEquivalentTo([1.0, 2.0]);
         await Assert.That(infos).IsEmpty();
         api.Recent = [At(TimeSpan.Zero, 3)];
 
@@ -589,7 +580,7 @@ public class ServerTrackControllerTests
         slow.SetResult([At(TimeSpan.FromMinutes(1), 1), At(TimeSpan.Zero, 2)]);
         await refresh;
 
-        await Assert.That(layer.ServerSets[^1].coords[0][0]).IsEqualTo(7);
+        await Assert.That(layer.ServerSets[^1].fixes[0].Lat).IsEqualTo(7);
     }
 
     [Test]
@@ -609,7 +600,7 @@ public class ServerTrackControllerTests
 
     // --- Only the new end --------------------------------------------------
 
-    private static IEnumerable<double> Latitudes(FakeTracks layer) => layer.ServerSets[^1].coords.Select(c => c[0]);
+    private static IEnumerable<double> Latitudes(FakeTracks layer) => layer.ServerSets[^1].fixes.Select(f => f.Lat);
 
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 

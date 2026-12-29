@@ -18,7 +18,7 @@ public sealed record VesselListEntry(
     double? SogKn,
     bool IsBuddy,
     string? ColregsLabel,
-    string? ColregsRole,
+    OnaPlotter.Utilities.Colregs.Role ColregsRole,
     /// <summary>LOA in metres from <c>design.length.overall</c> (AIS
     /// Type 5 / 24 static). Null when the AIS source hasn't broadcast
     /// static - common for class-B targets. Layers-panel row hides

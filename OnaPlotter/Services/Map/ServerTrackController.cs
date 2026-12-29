@@ -253,18 +253,11 @@ public sealed class ServerTrackController
         return true;
     }
 
-    // As [lat, lon, speedBucket] triples, coloured by the ramp of SpeedColor
-    // like the live trail. A point without a speed is in the slowest band.
+    // With a line to every fix: a gap in the server's history is drawn straight.
     private void Draw(TrackPoint[] points, TimeSpan endStep)
     {
-        var triples = new double[points.Length][];
-        for (int i = 0; i < triples.Length; i++)
-        {
-            triples[i] = [points[i].Latitude, points[i].Longitude,
-                          SpeedBuckets.Bucket(points[i].SpeedOverGround)];
-        }
         _drawn = new(points[^1], endStep);
-        _map.Layers.Track.SetServerTrack(triples, _withinBounds);
+        _map.Layers.Track.SetServerTrack(TrackFix.Of(points, TimeSpan.MaxValue), _withinBounds);
     }
 
     /// <summary>

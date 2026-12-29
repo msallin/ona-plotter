@@ -139,7 +139,7 @@ public class VesselListBuilderTests
         var list = NewBuilder().Build([v], Own(), new FakeSettings { OwnVesselType = Colregs.VesselType.Sail }, now);
 
         await Assert.That(list[0].ColregsLabel).IsEqualTo("Crossing (S)");
-        await Assert.That(list[0].ColregsRole).IsEqualTo("Give way");
+        await Assert.That(list[0].ColregsRole).IsEqualTo(Colregs.Role.GiveWay);
     }
 
     [Test]

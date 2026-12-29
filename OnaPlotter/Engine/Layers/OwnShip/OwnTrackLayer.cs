@@ -11,7 +11,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <see cref="SpeedColor"/>'s ramp in the theme's colours, indexed by the
 /// bucket every segment carries):
 /// <list type="bullet">
-/// <item><b>The own trail</b>: seeded from the page's runs
+/// <item><b>The own trail</b>: seeded from the page's fixes
 /// (<see cref="SetColoredTrack"/>) and grown by one segment per emitted
 /// frame track (<see cref="AppendFix"/>, from the own-ship layer), capped at
 /// <see cref="TrackRuns.SegmentCap"/> by dropping the oldest
@@ -19,7 +19,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// the trail's segments and go to a <see cref="ChunkedBatch"/> as the ring's
 /// two halves, so a fix encodes one record and re-uploads the one or two
 /// chunks it touches.</item>
-/// <item><b>The server track</b>: split into same-bucket strokes
+/// <item><b>The server track</b>: split into segments
 /// (<see cref="TrackSplit"/>), clipped to the view padded by half its size
 /// each way when the helm asks for it, and split again only once the view
 /// leaves that box (checked on a camera change while no gesture runs, so a
@@ -66,10 +66,10 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     private bool _trailReencode = true;
     private bool _trailDirty;
 
-    private double[][]? _serverCoords;
+    private TrackFix[]? _serverFixes;
     private bool _clipToBounds;
     private GeoBounds? _clip;
-    private TrackSegment[] _serverSegments = [];
+    private TrackStroke[] _serverStrokes = [];
     private int _serverCount;
     private float[] _serverRecords = [];
     private bool _serverSplitDirty;
@@ -106,7 +106,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     internal TrackRuns Trail => _runs;
 
     /// <summary>The server track as the page sent it (tests).</summary>
-    internal double[][]? ServerCoords => _serverCoords;
+    internal TrackFix[]? ServerFixes => _serverFixes;
 
     /// <summary>The trail and server-track streams (tests).</summary>
     internal ChunkedBatch TrailBatch => _trail;
@@ -121,14 +121,14 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
 
     // --- ITrackLayer -------------------------------------------------------------------------
 
-    /// <summary>Replaces the trail with the page's runs; an empty seed clears
+    /// <summary>Replaces the trail with the page's fixes; an empty seed clears
     /// it. A malformed seed leaves the trail empty and is logged.</summary>
-    public void SetColoredTrack(TrackPolylineRun[] runs)
+    public void SetColoredTrack(TrackFix[] fixes)
     {
         if (_disposed) return;
         try
         {
-            _runs.Seed(runs ?? []);
+            _runs.Seed(fixes);
             _seedFailed.Recover();
         }
         catch (ArgumentException ex)
@@ -140,18 +140,16 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     }
 
     /// <summary>
-    /// Appends the frame's track segment <c>prev -> (lat, lon)</c> in speed
-    /// bucket <paramref name="bucket"/> (<see cref="FramePayload.Track"/>);
-    /// a malformed one is dropped and logged. Allocation free.
+    /// Appends the frame's track segment, from the previous position to
+    /// <paramref name="fix"/> (<see cref="FramePayload.Track"/>); a malformed
+    /// one is dropped and logged. Allocation free.
     /// </summary>
-    public void AppendFix(double lat, double lon, double bucket, double prevLat, double prevLon)
+    public void AppendFix(TrackFix fix, double prevLat, double prevLon)
     {
         if (_disposed) return;
         try
         {
-            if (!(bucket >= 0 && bucket <= int.MaxValue) || bucket != Math.Floor(bucket))
-                throw new ArgumentOutOfRangeException(nameof(bucket), bucket, "a speed bucket is a whole number from 0");
-            _runs.Append(lat, lon, (int)bucket, prevLat, prevLon);
+            _runs.Append(fix, prevLat, prevLon);
             _appendFailed.Recover();
             TrailChanged();
         }
@@ -161,10 +159,10 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         }
     }
 
-    public void SetServerTrack(double[][] coords, bool clipToBounds)
+    public void SetServerTrack(TrackFix[] fixes, bool clipToBounds)
     {
         if (_disposed) return;
-        _serverCoords = coords is { Length: > 0 } ? coords : null;
+        _serverFixes = fixes is { Length: > 0 } ? fixes : null;
         _clipToBounds = clipToBounds;
         ServerChanged();
     }
@@ -179,7 +177,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     public void ClearServerTrack()
     {
         if (_disposed) return;
-        _serverCoords = null;
+        _serverFixes = null;
         _clipToBounds = false;
         ServerChanged();
     }
@@ -205,7 +203,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             // drag, a fling or an animated move checks once it settles.
             if (_host.Gestures.IsIdle && !_animator.IsActive) rested = true;
         }
-        if (rested && _clipToBounds && _serverCoords is not null && !_serverSplitDirty
+        if (rested && _clipToBounds && _serverFixes is not null && !_serverSplitDirty
             && (_clip is not { } clip || !TrackSplit.Covers(clip, camera.VisibleBounds())))
             _serverSplitDirty = true;
         if (_trailDirty) WriteTrail();
@@ -216,7 +214,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     // The camera came to rest: the frame this asks for checks the clip.
     private void OnBoundsChanged(GeoBounds bounds)
     {
-        if (!_clipToBounds || _serverCoords is null) return;
+        if (!_clipToBounds || _serverFixes is null) return;
         _settled = true;
         _host.RequestFrame();
     }
@@ -271,21 +269,16 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         SplitCount++;
         _clip = null;
         _serverCount = 0;
-        if (_serverCoords is not { } coords)
+        if (_serverFixes is not { } fixes)
         {
             // A day's track is megabytes: not kept for the next one.
-            _serverSegments = [];
+            _serverStrokes = [];
             _serverRecords = [];
             return;
         }
-        if (_serverSegments.Length < coords.Length - 1) _serverSegments = new TrackSegment[coords.Length - 1];
-        if (_clipToBounds)
-        {
-            var clip = TrackSplit.ClipFor(camera.VisibleBounds());
-            _clip = clip;
-            _serverCount = TrackSplit.Split(coords, clip, _serverSegments);
-        }
-        else _serverCount = TrackSplit.Split(coords, _serverSegments);
+        if (_serverStrokes.Length < fixes.Length - 1) _serverStrokes = new TrackStroke[fixes.Length - 1];
+        if (_clipToBounds) _clip = TrackSplit.ClipFor(camera.VisibleBounds());
+        _serverCount = TrackSplit.Split(fixes, _clip, _serverStrokes);
     }
 
     private void WriteServer()
@@ -299,13 +292,13 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         int floats = _serverCount * LineRecord.Floats;
         if (_serverRecords.Length < floats) _serverRecords = new float[floats];
         var origin = _origin.Value;
-        for (int i = 0; i < _serverCount; i++) Encode(_serverSegments[i], _serverRecords.AsSpan(i * LineRecord.Floats), origin);
+        for (int i = 0; i < _serverCount; i++) Encode(_serverStrokes[i], _serverRecords.AsSpan(i * LineRecord.Floats), origin);
         _server.Set(origin, _serverRecords.AsSpan(0, floats), order: ServerOrder);
     }
 
     // One segment relative to the origin, its start next to the origin and
     // its end continuing from the start.
-    private void Encode(in TrackSegment s, Span<float> record, WorldPoint origin)
+    private void Encode(in TrackStroke s, Span<float> record, WorldPoint origin)
     {
         double startX = WorldWrap.Near(s.Start, origin.X).X;
         double endX = s.End.X + (startX - s.Start.X);

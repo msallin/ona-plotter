@@ -120,7 +120,7 @@ public class TargetThreatsTests
         var (chip, row) = LocalAlarmsOff(Cpa.Threat.Alarm, harborMode).Show();
 
         await Assert.That((chip.CpaThreat, row.Threat)).IsEqualTo((Cpa.Threat.None, Cpa.Threat.None));
-        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo((null, null));
+        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo(((string?)null, Colregs.Role.None));
         await Assert.That(chip.Cpa is not null && row.CpaNm is not null).IsTrue();
     }
 
@@ -148,7 +148,7 @@ public class TargetThreatsTests
 
         await Assert.That((chip.CpaThreat, row.Threat)).IsEqualTo((Cpa.Threat.Alarm, Cpa.Threat.Alarm));
         await Assert.That((chip.ColregsLabel, row.ColregsLabel)).IsEqualTo(("Head-on", "Head-on"));
-        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo(("Give way", "Give way"));
+        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo(("Give way", Colregs.Role.GiveWay));
     }
 
     private static async Task ShowsRangeAsync(TargetScene scene, bool shown)
@@ -189,7 +189,7 @@ public class TargetThreatsTests
         scene.Plugin("alarm");
         (chip, row) = scene.Show();
         await Assert.That((chip.CpaThreat, row.Threat)).IsEqualTo((Cpa.Threat.Alarm, Cpa.Threat.Alarm));
-        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo((null, null));
+        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo(((string?)null, Colregs.Role.None));
     }
 
     [Test]
@@ -201,12 +201,12 @@ public class TargetThreatsTests
         scene.Own.Apply("navigation.courseOverGroundMagnetic", 0.0);
         scene.Own.Apply("navigation.speedOverGround", 5.0);
         var (chip, row) = scene.Show();
-        await Assert.That((chip.CpaThreat, chip.ColregsRole, row.ColregsRole)).IsEqualTo((Cpa.Threat.Alarm, null, null));
+        await Assert.That((chip.CpaThreat, chip.ColregsRole, row.ColregsRole)).IsEqualTo((Cpa.Threat.Alarm, (string?)null, Colregs.Role.None));
 
         scene.Own.Apply("navigation.magneticVariation", 0.0);
 
         (chip, row) = scene.Show();
-        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo(("Give way", "Give way"));
+        await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo(("Give way", Colregs.Role.GiveWay));
     }
 
     [Test]

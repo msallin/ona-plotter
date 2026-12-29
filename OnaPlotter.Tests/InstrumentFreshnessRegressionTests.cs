@@ -359,23 +359,6 @@ public class InstrumentFreshnessRegressionTests
         await Assert.That(nav.IsStale(InstrumentChannel.SpeedThroughWater)).IsTrue();
     }
 
-    // --- M5: the trail across an outage ---------------------------------------------
-
-    [Test]
-    public async Task Trail_BreaksAtAnOutage_InTheReseed()
-    {
-        var t0 = TestClock.FixedUtcNow;
-        TrackPoint P(int s, double lat) => new(t0.AddSeconds(s), lat, 11.0, 3.0, null, null, null, null, null, null, null);
-        var points = new[] { P(0, 54.0), P(5, 54.001), P(300, 54.05), P(305, 54.051) };
-        var runs = TrackPolylineGrouping.BucketRuns(points, TimeSpan.FromSeconds(15));
-        await Assert.That(runs.Length).IsEqualTo(2);
-        await Assert.That(runs[0].Coords[^1][0]).IsEqualTo(54.001);
-        await Assert.That(runs[1].Coords[0][0]).IsEqualTo(54.05);
-        // A continuous trail stays one run.
-        var steady = new[] { P(0, 54.0), P(5, 54.001), P(10, 54.002) };
-        await Assert.That(TrackPolylineGrouping.BucketRuns(steady, TimeSpan.FromSeconds(15)).Length).IsEqualTo(1);
-    }
-
     // --- Round 3, M-a: the wake itself raises no lost alarm ---------------------------
 
     [Test]

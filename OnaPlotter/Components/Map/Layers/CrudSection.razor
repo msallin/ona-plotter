@@ -1,46 +1,8 @@
-@* Shared scaffold for the Layers panel sections that show a filterable,
-   expandable list of items with per-row actions. The Routes / Waypoints /
-   Notes / Regions / Buddies / Vessels sections all share the same shape:
+@using Microsoft.AspNetCore.Components.Web.Virtualization
 
-   1. Empty-collection guard ("@if (Items.Count == 0) return;").
-   2. Optional LayerFilter match - the panel-wide search box hides
-      the section entirely when its filtered list goes empty AND a
-      filter is active.
-   3. SectionHeader with title + count + expand/collapse toggle.
-   4. Foreach over filtered items, emitting one .chart-item row per
-      item with the parent-supplied action template.
-
-   Each consumer would otherwise re-implement those four steps in
-   ~15 LOC of identical Razor; this component carries that cost
-   once. Sections with shapes that don't fit (RadarsSection's range
-   dropdown + per-radar power buttons; MiscSection's bundled toggles
-   without a list; OwnShipSection's controls-without-rows) keep
-   their hand-rolled markup.
-
-   The parent supplies:
-   - Title - shown in the SectionHeader.
-   - Items + ItemKey - the list and its @key selector.
-   - MatchesFilter (optional) - the per-section filter predicate
-     (Waypoint matches name + id; Note matches title + description;
-     Charts has its own complex match - so each section keeps its
-     own match function).
-   - RowTemplate - a RenderFragment<TItem> that renders the row's
-     content INSIDE a wrapping .chart-item div. The component owns
-     the wrapper so the styling stays uniform across sections.
-   - HeaderExtras (optional) - ChildContent slot inside the
-     SectionHeader for per-section affordances (the Notes / Regions
-     "Show on map" master toggle, etc).
-
-   Defaults:
-   - expanded = false, controlled internally via the SectionHeader
-     toggle. If a parent ever needs to start expanded or react to
-     the change, expose @bind-Expanded as a follow-up.
-
-   Pass-through behaviour: when LayerFilter is non-empty AND the
-   filter empties the list, the section hides itself entirely. This
-   matches the existing per-section behaviour. Empty AND no filter
-   -> still show the header so the helm sees the count of zero
-   (otherwise the panel "loses" the section silently). *@
+@* A section of the Layers panel that lists items with their actions, filtered
+   by the panel's filter box: hidden without items, and while the filter leaves
+   none. Each row's content is the RowTemplate, inside a .chart-item. *@
 
 @typeparam TItem
 
@@ -54,17 +16,23 @@
 
 <SectionHeader Title="@Title" Count="@filtered.Count"
                Expanded="@expanded"
-               OnToggle="() => expanded = !expanded">
-    @HeaderExtras
-</SectionHeader>
+               OnToggle="() => expanded = !expanded"
+               ChildContent="HeaderExtras" />
 
 @if (expanded)
 {
-    @foreach (var item in filtered)
+    if (RowHeight is { } height)
     {
-        <div @key="ItemKey(item)" class="chart-item" style="display:flex; justify-content:space-between; align-items:center;">
-            @RowTemplate(item)
-        </div>
+        <Virtualize Items="Collection(filtered)" ItemSize="height" Context="item">
+            @Row(item, "chart-item chart-item-virtual")
+        </Virtualize>
+    }
+    else
+    {
+        @foreach (var item in filtered)
+        {
+            @Row(item, "chart-item")
+        }
     }
 }
 
@@ -89,12 +57,25 @@
     [Parameter, EditorRequired] public RenderFragment<TItem> RowTemplate { get; set; } =
         _ => _ => { };
 
-    /// <summary>Slot inside the SectionHeader for per-section
-    /// affordances that shouldn't trigger the collapse toggle (the
-    /// "Show on map" master toggle for Notes / Regions, etc).</summary>
+    /// <summary>Slot in the SectionHeader, beside its button, for a
+    /// section's own control (the Regions "Show").</summary>
     [Parameter] public RenderFragment? HeaderExtras { get; set; }
 
+    /// <summary>The height in px of every row, as app.css sets it
+    /// (.chart-item-virtual): only the rows in view are then rendered. Null for
+    /// rows that differ in height, which are all rendered.</summary>
+    [Parameter] public float? RowHeight { get; set; }
+
     private bool expanded = false;
+
+    private RenderFragment Row(TItem item, string css) =>
+        @<div @key="ItemKey(item)" class="@css" style="display:flex; justify-content:space-between; align-items:center;">
+            @RowTemplate(item)
+        </div>;
+
+    // Virtualize takes a collection; an array or a list already is one.
+    private static ICollection<TItem> Collection(IReadOnlyList<TItem> items) =>
+        items as ICollection<TItem> ?? [.. items];
 
     private IReadOnlyList<TItem> ApplyFilter()
     {

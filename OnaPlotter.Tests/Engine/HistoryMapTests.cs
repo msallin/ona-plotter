@@ -9,6 +9,7 @@ using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
@@ -83,15 +84,22 @@ public class HistoryMapTests
             .Where(b => b.Slot != SceneSlot.BaseCharts && (b.Kind != BatchKind.TexturedQuads || b.Group == SceneBatch.NoCoverage));
     }
 
+    private static TrackPoint[] Track(params (double Lat, double Lon)[] fixes) => [.. fixes.Select(f => At(f.Lat, f.Lon))];
+
+    private static TrackPoint At(double lat, double lon, double? depth = null) =>
+        new(TestClock.FixedUtcNow, lat, lon, null, null, null, null, null, null, depth);
+
     // A moving trip, a dwell and another trip, east of the start.
     private static List<HistorySegmentRender.SegmentPayload> Payload(bool dot = false) =>
     [
-        new(0, [[Lat, Lon], [Lat, Lon + 0.01], [Lat + 0.005, Lon + 0.02]], HistorySegmentRender.StyleMoving,
-            HistorySegmentRender.MovingBaseColor, "<b>Trip 1</b>", [3.0, 4.25, null], Unit.Meters),
-        new(1, [[Lat + 0.005, Lon + 0.02], [Lat + 0.0051, Lon + 0.0201], [Lat + 0.005, Lon + 0.0202]],
-            dot ? HistorySegmentRender.StyleStationaryDot : HistorySegmentRender.StyleStationaryLine,
-            HistorySegmentRender.StationaryColor, "<b>Stationary</b>", null, Unit.Meters),
-        new(3, [[Lat + 0.005, Lon + 0.0202], [Lat, Lon + 0.03]], HistorySegmentRender.StyleMoving, "#a78bfa", "<b>Trip 2</b>", null, Unit.Meters),
+        new(0, new[] { At(Lat, Lon, 3.0), At(Lat, Lon + 0.01, 4.25), At(Lat + 0.005, Lon + 0.02) }, HistorySegmentRender.StyleMoving,
+            HistorySegmentRender.MovingBaseColor, "<b>Trip 1</b>", Unit.Meters),
+        dot
+            ? new(1, new[] { At(Lat + 0.0051, Lon + 0.0201, 2) }, HistorySegmentRender.StyleStationaryDot,
+                HistorySegmentRender.StationaryColor, "<b>Stationary</b>", Unit.Meters)
+            : new(1, Track((Lat + 0.005, Lon + 0.02), (Lat + 0.0051, Lon + 0.0201), (Lat + 0.005, Lon + 0.0202)),
+                HistorySegmentRender.StyleStationaryLine, HistorySegmentRender.StationaryColor, "<b>Stationary</b>", Unit.Meters),
+        new(3, Track((Lat + 0.005, Lon + 0.0202), (Lat, Lon + 0.03)), HistorySegmentRender.StyleMoving, "#a78bfa", "<b>Trip 2</b>", Unit.Meters),
     ];
 
     // --- Init -------------------------------------------------------------------------------
@@ -451,8 +459,9 @@ public class HistoryMapTests
         var rig = new Rig();
         List<HistorySegmentRender.SegmentPayload> dwell =
         [
-            new(0, [[Lat, Lon], [Lat + size, Lon + size]], HistorySegmentRender.StyleStationaryDot,
-                HistorySegmentRender.StationaryColor, "<b>Stationary</b>", null, Unit.Meters),
+            size == 0
+                ? new(0, Track((Lat, Lon)), HistorySegmentRender.StyleStationaryDot, "#fff", "<b>Stationary</b>", Unit.Meters)
+                : new(0, Track((Lat, Lon), (Lat + size, Lon + size)), HistorySegmentRender.StyleMoving, "#fff", "<b>Trip</b>", Unit.Meters),
         ];
 
         rig.Map.RenderSegments(dwell, fitBounds: true);
@@ -804,10 +813,10 @@ public class HistoryMapTests
         var rig = new Rig();
         List<HistorySegmentRender.SegmentPayload> twin =
         [
-            new(0, [[Lat, Lon], [Lat, Lon + 0.02]], HistorySegmentRender.StyleMoving,
-                HistorySegmentRender.MovingBaseColor, "<b>A</b>", null, Unit.Meters),
-            new(1, [[Lat + 0.0002, Lon], [Lat + 0.0002, Lon + 0.02]], HistorySegmentRender.StyleMoving,
-                HistorySegmentRender.MovingBaseColor, "<b>B</b>", null, Unit.Meters),
+            new(0, Track((Lat, Lon), (Lat, Lon + 0.02)), HistorySegmentRender.StyleMoving,
+                HistorySegmentRender.MovingBaseColor, "<b>A</b>", Unit.Meters),
+            new(1, Track((Lat + 0.0002, Lon), (Lat + 0.0002, Lon + 0.02)), HistorySegmentRender.StyleMoving,
+                HistorySegmentRender.MovingBaseColor, "<b>B</b>", Unit.Meters),
         ];
         rig.Map.RenderSegments(twin, fitBounds: true);
         rig.Bridge.Frame();
@@ -920,7 +929,7 @@ public class HistoryMapTests
     {
         var rig = new Rig();
         var payload = Payload(dot: true);
-        payload.Add(new(4, [[Lat + 1, Lon], [Lat + 1, Lon + 0.01]], HistorySegmentRender.StyleMoving, "#a78bfa", "far", null, Unit.Meters));
+        payload.Add(new(4, Track((Lat + 1, Lon), (Lat + 1, Lon + 0.01)), HistorySegmentRender.StyleMoving, "#a78bfa", "far", Unit.Meters));
         rig.Map.RenderSegments(payload, fitBounds: false);
         rig.Bridge.Frame();
         await Assert.That(rig.Tracks.Count()).IsEqualTo(3);
@@ -1205,7 +1214,7 @@ public class HistoryMapTests
         var track = new HistoryTrackLayer();
         var payload = new List<HistorySegmentRender.SegmentPayload>
         {
-            new(0, [[-84, -90], [-84, -89.5], [-84, -89]], HistorySegmentRender.StyleMoving, "#fff", "t", null, Unit.Meters),
+            new(0, Track((-84, -90), (-84, -89.5), (-84, -89)), HistorySegmentRender.StyleMoving, "#fff", "t", Unit.Meters),
         };
 
         track.Render(new SceneBuffers(), new SpriteAtlas(), payload, _ => Rgba.White, cam, 0);

@@ -254,6 +254,6 @@ public class EncounterColregsTests
         await Assert.That(layer.V(0)[0].ColregsLabel).IsEqualTo("Overtaking");
         await Assert.That(layer.V(0)[0].ColregsRole).IsEqualTo("Give way");
         await Assert.That(row.ColregsLabel).IsEqualTo("Overtaking");
-        await Assert.That(row.ColregsRole).IsEqualTo("Give way");
+        await Assert.That(row.ColregsRole).IsEqualTo(Colregs.Role.GiveWay);
     }
 }

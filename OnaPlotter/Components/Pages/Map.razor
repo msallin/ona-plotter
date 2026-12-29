@@ -491,7 +491,8 @@
                      OnEditRegion="EditRegion"
                      OnDeleteRegion="(r) => DeleteRegion(r.Id)"
                      OnToggleRegionsVisible="ToggleRegionsVisible"
-                     Vessels="@BuildVesselList()"
+                     Vessels="BuildVesselList"
+                     VesselCount="AisStore.GetVessels().Length"
                      Buddies="loadedBuddies"
                      EnabledCharts="@(_charts?.EnabledCharts ?? new HashSet<string>())"
                      EnabledRoutes="EnabledRoutes"
@@ -970,9 +971,9 @@
     }
 
     /// <summary>Layers-panel vessel list, cached on quantised inputs
-    /// (see <see cref="VesselListBuilder"/>). The
-    /// markup binding runs on every page render while the panel is open;
-    /// the AIS tick re-renders the page so the list follows the targets.</summary>
+    /// (see <see cref="VesselListBuilder"/>). An open section asks on every
+    /// page render; the AIS tick re-renders the page so the list follows the
+    /// targets.</summary>
     private VesselListBuilder? _vesselListBuilder;
     private VesselListBuilder _vesselList =>
         _vesselListBuilder ??= new(Threats);

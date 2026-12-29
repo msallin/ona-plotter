@@ -1,7 +1,9 @@
 using System.Reflection;
 using Bunit;
+using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -63,6 +65,43 @@ public class MapPageLayersPanelTests
 
     private static FramePayload Frame(MapPageFixture page) =>
         (FramePayload?)page.LastCall("ApplyFrame")?[0] ?? default;
+
+    // The waypoint and note counts are the filtered ones: a filter that leaves
+    // few must not take away the box it is cleared in.
+    [Test]
+    public async Task The_Filter_Box_Stays_While_It_Has_Text()
+    {
+        using var ctx = new BunitContext();
+        ctx.Services.AddSingleton<IConfirmationService>(new FakeConfirmationService());
+        string? typed = null;
+        var cut = ctx.Render<LayersPanel>(p => p
+            .Add(x => x.AvailableCharts, [new SignalkChart(), new SignalkChart(), new SignalkChart()])
+            .Add(x => x.AvailableRoutes, [new SignalkRoute()])
+            .Add(x => x.LayerFilter, "x")
+            .Add(x => x.LayerFilterChanged, text => typed = text));
+
+        var box = cut.Find(".layer-search");
+        await Assert.That(box.GetAttribute("value")).IsEqualTo("x");
+        await box.InputAsync(new() { Value = "" });
+
+        await Assert.That(typed).IsEqualTo("");
+        await Assert.That(cut.FindAll(".layer-search")).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Vessels_Are_Counted_On_Their_Header_And_Listed_Once_It_Is_Opened()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.ReceiveAsync("vessels.urn:mrn:imo:mmsi:211000001",
+            ("navigation.position", """{"latitude":48,"longitude":7.85}"""));
+        await page.ClickAsync("Layers panel");
+        var header = () => page.Cut.FindAll(".section-toggle").Single(h => h.TextContent.Contains("Vessels"));
+        await Assert.That(header().QuerySelector(".section-count")!.TextContent).IsEqualTo("1");
+
+        await page.Cut.InvokeAsync(() => header().ClickAsync(new()));
+
+        await Assert.That(page.Cut.Find(".vessel-row .chart-name").TextContent).Contains("MMSI 211000001");
+    }
 
     [Test]
     public async Task The_Chart_Theme_Reaches_Its_Setting_And_The_Chart()

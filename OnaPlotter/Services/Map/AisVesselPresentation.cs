@@ -38,10 +38,8 @@ public static class AisVesselPresentation
     }
 
     /// <summary>
-    /// Popup identity line, parts joined with " · ". Dimensions render
-    /// as "12.5 × 4.2 m", "L 12.5 m" or "B 4.2 m" depending on what AIS
-    /// static delivered (class B targets often send neither). Null when
-    /// there is nothing to show.
+    /// Popup identity line, parts joined with " · ", the last of them the
+    /// <see cref="Dimensions"/>. Null when there is nothing to show.
     /// <para>Example: ("538071935", "V7A6238", "Sailing", 12.5, 4.2) -&gt;
     /// "MMSI 538071935 · Call V7A6238 · Sailing · 12.5 × 4.2 m"</para>
     /// </summary>
@@ -52,12 +50,20 @@ public static class AisVesselPresentation
         if (!string.IsNullOrEmpty(mmsi)) parts.Add("MMSI " + mmsi);
         if (!string.IsNullOrEmpty(callsign)) parts.Add("Call " + callsign);
         if (!string.IsNullOrEmpty(shipType)) parts.Add(shipType);
+        if (Dimensions(loaM, beamM, length) is { } size) parts.Add(size);
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    /// <summary>"12.5 × 4.2 m", or "L 12.5 m" / "B 4.2 m" when AIS static
+    /// delivered one of the two; null without a finite one (class B targets
+    /// often send neither).</summary>
+    public static string? Dimensions(double? loaM, double? beamM, Unit length)
+    {
         double? loa = loaM is double l && double.IsFinite(l) ? l : null;
         double? beam = beamM is double b && double.IsFinite(b) ? b : null;
-        if (loa is not null && beam is not null) parts.Add($"{length.Text(loa)} × {length.Text(beam)} {length.Symbol}");
-        else if (loa is not null) parts.Add($"L {length.Text(loa)} {length.Symbol}");
-        else if (beam is not null) parts.Add($"B {length.Text(beam)} {length.Symbol}");
-        return parts.Count == 0 ? null : string.Join(" · ", parts);
+        if (loa is not null && beam is not null) return $"{length.Text(loa)} × {length.Text(beam)} {length.Symbol}";
+        if (loa is not null) return $"L {length.Text(loa)} {length.Symbol}";
+        return beam is not null ? $"B {length.Text(beam)} {length.Symbol}" : null;
     }
 
     /// <summary>Marker colour role. Radar targets keep the radar tone

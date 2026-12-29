@@ -13,8 +13,7 @@
              MatchesFilter="MatchesRegion">
     <HeaderExtras>
         <label class="notes-visible-toggle"
-               title="@(Visible ? "Hide all regions on map" : "Show all regions on map")"
-               @onclick:stopPropagation>
+               title="@(Visible ? "Hide all regions on map" : "Show all regions on map")">
             <input type="checkbox" checked="@Visible"
                    @onchange="e => OnToggleVisible.InvokeAsync((bool)(e.Value ?? false))" />
             <span>Show</span>

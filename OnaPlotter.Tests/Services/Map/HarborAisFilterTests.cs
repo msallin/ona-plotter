@@ -1,29 +1,20 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Utilities;
+using OnaPlotter.Services.Map;
 
-namespace OnaPlotter.Tests;
+namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pinning the contract for the Harbor-mode AIS filter that
-/// AisLayerController delegates to. The filter's three
-/// guarantees are: position-required, harbor-on drops moored, and
-/// Cleanup runs once per call. All three are exercised here without
-/// bUnit.
+/// Pins the Harbor-mode AIS filter that AisLayerController delegates to:
+/// Harbor mode drops the moored and forgets the vessels that are gone.
 /// </summary>
 public class HarborAisFilterTests
 {
-    private static AisVessel V(string ctx, double? sogMs = null, string? navState = null,
-        double? lat = 47.0, double? lon = 8.0)
-    {
-        var v = new AisVessel(ctx) { SpeedOverGround = sogMs, NavigationState = navState };
-        if (lat is not null) v.Latitude = lat;
-        if (lon is not null) v.Longitude = lon;
-        return v;
-    }
+    private static AisVessel V(string ctx, double? sogMs = null, string? navState = null) =>
+        new(ctx) { SpeedOverGround = sogMs, NavigationState = navState, Latitude = 47.0, Longitude = 8.0 };
 
     [Test]
-    public async Task HarborOff_ReturnsAllVesselsWithPosition()
+    public async Task HarborOff_ReturnsAllVessels()
     {
         var vessels = new[]
         {
@@ -37,22 +28,6 @@ public class HarborAisFilterTests
 
         await Assert.That(kept.Select(v => v.Context).ToList())
             .IsEquivalentTo(new[] { "a", "b", "c" });
-    }
-
-    [Test]
-    public async Task NullPosition_DroppedRegardlessOfHarbor()
-    {
-        // A vessel with no position can't render on the chart even in
-        // "show everything" mode. This is the bedrock filter
-        // step that runs before harbor classification.
-        var noPos = V("ghost", sogMs: 5.0, lat: null, lon: null);
-        var fine = V("real", sogMs: 5.0);
-        var tracker = new MooredVesselTracker();
-
-        var kept = HarborAisFilter.Apply(new[] { noPos, fine }, tracker, harbor: false, DateTime.UtcNow);
-
-        await Assert.That(kept.Select(v => v.Context).ToList())
-            .IsEquivalentTo(new[] { "real" });
     }
 
     [Test]

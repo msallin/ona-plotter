@@ -102,12 +102,12 @@ public class MapPageShipTrackTests
         /// before now, the server's track first.</summary>
         public async Task<List<(double From, double To)>> DrawnAsync()
         {
-            double[][] server = [];
+            TrackFix[] server = [];
             List<double[]> trail = [];
             await Page.Cut.InvokeAsync(() =>
             {
                 var track = (OwnTrackLayer)Page.Layers.Track;
-                server = track.ServerCoords ?? [];
+                server = track.ServerFixes ?? [];
                 for (long i = track.Trail.First; i < track.Trail.End; i++)
                 {
                     var s = track.Trail[i];
@@ -115,7 +115,7 @@ public class MapPageShipTrackTests
                 }
             });
             double boat = LatitudeAt(ServerNow);
-            return [.. Lines([.. server.Select(c => c[0])]).Concat(trail)
+            return [.. Lines([.. server.Select(f => f.Lat)]).Concat(trail)
                 .Select(l => (Math.Round((boat - l[0]) / DegreesPerSecond), Math.Round((boat - l[1]) / DegreesPerSecond)))];
         }
 

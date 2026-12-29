@@ -244,14 +244,8 @@ public class MapFrameBuilderTests
         var b = new MapFrameBuilder();
         b.Build(NavAt(47.4, 8.5));
         var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0));
-        await Assert.That(frame.Track).IsNotNull();
-        // Shape: [lat, lon, speedBucket, prevLat, prevLon]; 4 m/s is
-        // bucket 3 (3 <= 4 < 5).
-        await Assert.That(frame.Track![0]).IsEqualTo(47.5);
-        await Assert.That(frame.Track![1]).IsEqualTo(8.6);
-        await Assert.That(frame.Track![2]).IsEqualTo(3.0);
-        await Assert.That(frame.Track![3]).IsEqualTo(47.4);
-        await Assert.That(frame.Track![4]).IsEqualTo(8.5);
+        // 4 m/s is bucket 3 (3 <= 4 < 5).
+        await Assert.That(frame.Track).IsEqualTo(new FrameTrack(new TrackFix(47.5, 8.6, 3), 47.4, 8.5));
     }
 
     [Test]
@@ -370,7 +364,7 @@ public class MapFrameBuilderTests
         var b = new MapFrameBuilder { PrevLat = 47.4, PrevLon = 8.5 };
         var frame = b.Build(NavAt(47.41, 8.51, sogMs: 2.0));
         await Assert.That(frame.Track).IsNotNull();
-        await Assert.That(frame.Track![3]).IsEqualTo(47.4);
+        await Assert.That(frame.Track!.Value.PrevLat).IsEqualTo(47.4);
     }
 
     [Test]
@@ -406,7 +400,7 @@ public class MapFrameBuilderTests
         b.SuppressLocalTrack = false;
         var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0));
         await Assert.That(frame.Track).IsNotNull();
-        await Assert.That(frame.Track![3]).IsEqualTo(47.4);
+        await Assert.That(frame.Track!.Value.PrevLat).IsEqualTo(47.4);
     }
 
     [Test]

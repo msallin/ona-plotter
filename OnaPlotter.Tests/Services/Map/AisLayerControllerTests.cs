@@ -77,7 +77,6 @@ public class AisLayerControllerTests
     {
         // AisStore returns vessels with positions only, so a vessel
         // delta that arrives without lat/lon never makes it through.
-        // This mirrors HarborAisFilter's bedrock guarantee.
         var store = new AisStore();
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "name", "Ghost");
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.0, 8.0, name: "Real");

@@ -109,7 +109,7 @@ public class ResourceCreatedAtParsingTests
     public async Task Delta_MalformedTopLevel_FallsBackToProperties()
     {
         // The WebSocket resource delta deserialises with default options
-        // (ResourceStore.ApplyDelta); a malformed top-level value reads as
+        // (ResourceSet.ApplyDelta); a malformed top-level value reads as
         // missing, so the properties value is used rather than the
         // waypoint being dropped.
         var wp = JsonSerializer.Deserialize<SignalkWaypoint>(

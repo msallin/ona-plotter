@@ -28,20 +28,19 @@ public static class LiveTrail
     /// the server track to the first local point.</param>
     /// <param name="maxGap">Longest time between two local points of an
     /// unbroken trail.</param>
-    public static TrackPolylineRun[] After(
+    public static TrackFix[] After(
         ReadOnlySpan<TrackPoint> local, TrackPoint? serverEnd, TimeSpan maxJoin, TimeSpan maxGap)
     {
-        if (serverEnd is null) return TrackPolylineGrouping.BucketRuns(local, maxGap);
+        if (serverEnd is null) return TrackFix.Of(local, maxGap);
 
         int first = 0;
         while (first < local.Length && local[first].Timestamp <= serverEnd.Timestamp) first++;
         var rest = local[first..];
         if (rest.IsEmpty) return [];
         if (rest[0].Timestamp - serverEnd.Timestamp > maxJoin)
-            return TrackPolylineGrouping.BucketRuns(rest, maxGap);
-        // Timed as its neighbour, the server's end is no gap to split at.
-        return TrackPolylineGrouping.BucketRuns(
-            [serverEnd with { Timestamp = rest[0].Timestamp }, .. rest], maxGap);
+            return TrackFix.Of(rest, maxGap);
+        // Timed as its neighbour, the server's end is no gap.
+        return TrackFix.Of([serverEnd with { Timestamp = rest[0].Timestamp }, .. rest], maxGap);
     }
 
     /// <summary>The box around the recorded way since shortly before
