@@ -909,7 +909,7 @@ public class ActiveRouteControllerTests
         // The index sent for "Make WP N next" counts the same way.
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp))
             .IsEqualTo(new PressedWaypoint(sync.DrawnPoints(data)!, 2));
-        await Assert.That(sync.DrawnReverse).IsTrue();
+        await Assert.That(sync.DrawnPoints(data)?.Reverse).IsTrue();
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.03, 7.86, PressMpp)?.Index).IsEqualTo(0);
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)?.IsNext).IsTrue();
     }

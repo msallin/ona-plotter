@@ -11,8 +11,9 @@ namespace OnaPlotter.Services.Map;
 /// <param name="Line">The points its line is drawn through, each
 /// <c>[lat, lon]</c>. Empty when one of them cannot be read.</param>
 /// <param name="Along">Metres from the first of them to each one.</param>
-/// <param name="Bounds">The box round the points that can be read; null
-/// without any.</param>
+/// <param name="Bounds">The box round the points that can be read; it goes on
+/// past 180 degrees for a route across the antimeridian. Null without
+/// any.</param>
 internal sealed record RouteShape(double[][] Line, double[] Along, GeoBounds? Bounds)
 {
     private static readonly ConditionalWeakTable<SignalkRoute, RouteShape> Read = [];
@@ -50,7 +51,12 @@ internal sealed record RouteShape(double[][] Line, double[] Along, GeoBounds? Bo
     public static double[][] ReadablePoints(SignalkRoute route) =>
         route.Feature?.Geometry?.Coordinates.ToLineString() ?? [];
 
-    private static GeoBounds? BoundsOf(double[][] points) => points.Length == 0
-        ? null
-        : new(points.Min(p => p[0]), points.Min(p => p[1]), points.Max(p => p[0]), points.Max(p => p[1]));
+    private static GeoBounds? BoundsOf(double[][] points)
+    {
+        if (points.Length == 0) return null;
+        // A copy: the line keeps the longitudes of the route.
+        double[][] joined = [.. points.Select(p => (double[])[p[0], p[1]])];
+        ChartPosition.JoinAcrossAntimeridian(joined);
+        return new(joined.Min(p => p[0]), joined.Min(p => p[1]), joined.Max(p => p[0]), joined.Max(p => p[1]));
+    }
 }

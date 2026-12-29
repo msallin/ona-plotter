@@ -203,13 +203,18 @@ public partial class Map
     private async Task NavigateRouteAsync(string id, string label, RoutePoints? seen, int pointIndex, SeenLeg replaced)
     {
         RouteStartResult started = default;
-        if (!await Toasts.CommandAsync("Start route",
-                () => SetOwnCourseAsync(async () =>
-                {
-                    started = await RouteRequests.StartAsync(id, seen, pointIndex, replaced);
-                    return started.Course;
-                })))
-            return;
+        bool isTaken = await Toasts.CommandAsync("Start route", async () =>
+        {
+            started = await StopFlow.SupersedeWithStartAsync(() => RouteRequests.StartAsync(id, seen, pointIndex, replaced));
+            return started.Course;
+        });
+        if (isTaken) await AfterRouteStartAsync(started, label, pointIndex);
+    }
+
+    /// <summary>What follows every start of a route that the server
+    /// took.</summary>
+    private async Task AfterRouteStartAsync(RouteStartResult started, string label, int pointIndex)
+    {
         if (started.Warning is { } warning) Toasts.Warning(warning);
         else Toasts.Success($"Navigating route '{label}'{(pointIndex > 0 ? $" from WP {pointIndex + 1}" : "")}");
 

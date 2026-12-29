@@ -124,7 +124,7 @@ public sealed class TemporaryRouteSweeper(
         // Started, or the link lost, while the server was asked.
         var deleted = await requests.DeleteTemporaryAsync(id,
             () => _unfollowed.GetValueOrDefault(id) >= UnfollowedLooks);
-        if (deleted.Success || deleted.Error == RouteRequests.Followed) _unfollowed.Remove(id);
+        if (deleted.Success || deleted.Refusal?.Kind is RefusalKind.Followed) _unfollowed.Remove(id);
         if (deleted.Success) return;
         _isDenied = deleted.StatusCode is 401 or 403;
         logger.LogInformation("[routes] temporary route {Id} not deleted: {Status} {Error}", id, deleted.StatusCode, deleted.Error);

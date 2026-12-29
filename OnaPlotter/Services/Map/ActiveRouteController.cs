@@ -125,7 +125,6 @@ public sealed class ActiveRouteController
     private string _drawnRouteId = string.Empty;
     private string _drawnRouteName = string.Empty;
     private double _drawnTotalNm;
-    private bool _drawnReverse;
     // Id of the route active as of the last route change SyncAsync handled;
     // null while none is.
     private string? _activeRouteId;
@@ -149,10 +148,6 @@ public sealed class ActiveRouteController
     /// is still the former one after a switch whose chart call failed.</summary>
     public bool SuppressesSavedRoute(string id) =>
         _activeRouteRegularSuppressed == id && id == _activeRouteId;
-
-    /// <summary>The drawn route is followed from its end: the direction the
-    /// waypoints on the chart are counted in.</summary>
-    public bool DrawnReverse => _drawnReverse;
 
     /// <summary>Total leg-by-leg distance (metres) of the active route's
     /// geometry, worked out once when the geometry lands. Read by the HUD
@@ -646,7 +641,6 @@ public sealed class ActiveRouteController
         _drawnRouteId = routeId;
         _drawnRouteName = routeName;
         _drawnTotalNm = (ActiveRouteDistanceTotal ?? 0) / Format.MetersPerNm;
-        _drawnReverse = _reverse;
         // The renderer clamps the next index into the route. While a fetch
         // is in flight this geometry is about to be replaced: drawn, but not
         // marked current.

@@ -1098,7 +1098,7 @@
 
     // Every Stop Navigation (the request guard, the course it clears, the
     // watchdog, the warnings, the Undo) belongs to the app's
-    // StopNavigationFlow, the only source of CourseStopPending; the page
+    // StopNavigationFlow, the only source of StopInProgress; the page
     // is a consumer. _stopDim pushes the dim to the chart, also for a stop
     // started on another page before the chart opened.
     private CourseStopDim? _stopDim;
@@ -1114,16 +1114,9 @@
         HandleDataChangedThrottled();
     });
 
-    /// <summary>Runs a course command from this chart (Navigate Here, a
-    /// waypoint / note go-to, a route activation) through the stop owner:
-    /// the course it sets is the helm's own, so it supersedes a pending
-    /// stop, and a failed command puts the stop back.</summary>
-    private Task<ApiResult> SetOwnCourseAsync(Func<Task<ApiResult>> command)
-        => StopFlow.SupersedeWithAsync(command);
-
     /// <summary>Every "Navigate": sets the course and says where to.</summary>
     private Task NavigateCourseAsync(Func<ICourseApi, Task<ApiResult>> destination, string to) =>
-        Toasts.CommandAsync("Navigate", () => SetOwnCourseAsync(() => Course.SetAsync(destination)),
+        Toasts.CommandAsync("Navigate", () => StopFlow.SupersedeWithAsync(() => Course.SetAsync(destination)),
             success: $"Navigating to {to}");
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -2417,15 +2410,16 @@
                         // Brings back the same route, direction and leg
                         // (or point), superseding a pending stop.
                         var r = await StopFlow.UndoAsync();
-                        if (!r.Success)
+                        if (!r.Course.Success)
                         {
                             // Say which state the boat is left in: the
                             // stop may not have landed yet either.
                             string state = Data.HasActiveCourse ? "still navigating" : "navigation stays stopped";
-                            Toasts.Error($"Undo failed: {r.Error ?? "server rejected"} - {state}");
+                            Toasts.Error($"Undo failed: {r.Course.Error ?? "server rejected"} - {state}");
                             return;
                         }
-                        Toasts.Success("Navigation restored");
+                        if (r.Warning is { } warning) Toasts.Warning(warning);
+                        else Toasts.Success("Navigation restored");
                     }
                     catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
                 },

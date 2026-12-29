@@ -86,4 +86,19 @@ public class RouteShapeTests
         await Assert.That(shape.Bounds).IsEqualTo(new GeoBounds(South: 60, West: 24, North: 61, East: 25));
         await Assert.That(RouteShape.Of(RouteWithCoordinates("[]")).Bounds).IsNull();
     }
+
+    [Test]
+    [Arguments(179.6, -179.9, 179.6, 180.1)]
+    [Arguments(-179.9, 179.6, -180.4, -179.9)]
+    public async Task The_Box_Of_A_Route_Across_The_Antimeridian_Goes_On_Past_180(double from, double to, double west, double east)
+    {
+        var shape = RouteShape.Of(RouteWithCoordinates(string.Create(
+            System.Globalization.CultureInfo.InvariantCulture, $"[[{from}, -17], [{to}, -18]]")));
+
+        var box = shape.Bounds!.Value;
+        await Assert.That((box.South, box.North)).IsEqualTo((-18, -17));
+        await Assert.That(box.West).IsEqualTo(west).Within(1e-9);
+        await Assert.That(box.East).IsEqualTo(east).Within(1e-9);
+        await Assert.That(shape.Line[1][1]).IsEqualTo(to);
+    }
 }

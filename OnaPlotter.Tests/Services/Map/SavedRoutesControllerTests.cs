@@ -163,16 +163,27 @@ public class SavedRoutesControllerTests
     }
 
     [Test]
-    public async Task A_Route_That_Left_The_Store_Goes_Off_The_Chart_And_Stays_In_The_Settings()
+    public async Task A_Route_That_Left_The_Store_Goes_Off_The_Chart_Until_It_Is_Back()
     {
         _sut.Draw(Route("kept"));
         _sut.Drop("kept");
-
         await Assert.That(_chart.Lines).IsEmpty();
-        await Assert.That(_sut.Enabled).IsEmpty();
-        await Assert.That(_settings.EnabledRouteIds).IsEquivalentTo(["kept"]);
 
+        // The helm shows another meanwhile, which writes the settings.
+        await _sut.ToggleAsync(Route("a"), true);
+        await Assert.That(_settings.EnabledRouteIds).IsEquivalentTo(["kept", "a"]);
+
+        _sut.Draw(Route("kept"));
+        await Assert.That(_chart.Lines.Keys).IsEquivalentTo(["kept", "a"]);
+    }
+
+    [Test]
+    public async Task A_Route_That_Was_Deleted_For_Good_Is_Forgotten()
+    {
+        _sut.Drop("kept");
         await _sut.ForgetAsync("kept");
+
+        await Assert.That(_sut.Enabled).IsEmpty();
         await Assert.That(_settings.EnabledRouteIds).IsEmpty();
     }
 

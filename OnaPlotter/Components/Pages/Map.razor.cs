@@ -366,10 +366,9 @@ public partial class Map
         string label = _routes.Find(id)?.Name ?? id;
         // Off the server it leaves the chart by itself, but it is not known
         // there whether for good, so only here the switch is forgotten.
-        bool wasEnabled = EnabledRoutes.Contains(id);
         bool isGone = await Toasts.DeleteAsync("route", label, 
             () => isTemporary ? RouteRequests.DeleteTemporaryAsync(id) : RouteRequests.DeleteAsync(id));
-        if (isGone && wasEnabled && _savedRoutes is not null) await _savedRoutes.ForgetAsync(id);
+        if (isGone && _savedRoutes is { } saved && saved.Enabled.Contains(id)) await saved.ForgetAsync(id);
     }
 
     /// <summary>

@@ -1,4 +1,32 @@
+using System.Net;
+
 namespace OnaPlotter.Services.Api;
+
+/// <summary>The reasons for not sending a request that callers tell
+/// apart.</summary>
+public enum RefusalKind
+{
+    /// <summary>One that only the helm is told.</summary>
+    Other,
+
+    /// <summary>A Stop came first.</summary>
+    Stopped,
+
+    /// <summary>The course is not the one the request was meant for.</summary>
+    CourseChanged,
+
+    /// <summary>The route is the active one.</summary>
+    Followed,
+}
+
+/// <summary>Why the app did not send a request.</summary>
+/// <param name="Kind">What callers go by.</param>
+/// <param name="Text">What the helm is told.</param>
+public sealed record Refusal(RefusalKind Kind, string Text)
+{
+    /// <summary>A refusal nobody tells apart from another.</summary>
+    public static Refusal Other(string text) => new(RefusalKind.Other, text);
+}
 
 /// <summary>
 /// Outcome of a SignalK API mutation (Delete, Update, Set*). Wraps
@@ -36,6 +64,9 @@ public sealed record ApiResult(bool Success, string? Error = null, int? StatusCo
     /// is a failure (<see cref="IsNoAnswer"/>).</summary>
     public bool IsOutcomeUnknown => !Success && IsNoAnswer(StatusCode);
 
+    /// <summary>Why the request was not sent; null for one that was.</summary>
+    public Refusal? Refusal { get; private init; }
+
     /// <summary>Singleton success. Allocation-free happy path.</summary>
     public static ApiResult Ok { get; } = new(true);
 
@@ -44,6 +75,11 @@ public sealed record ApiResult(bool Success, string? Error = null, int? StatusCo
     /// <c>?? "default message"</c>).</summary>
     public static ApiResult Fail(string? error = null, int? statusCode = null) =>
         new(false, string.IsNullOrWhiteSpace(error) ? null : error, statusCode);
+
+    /// <summary>The answer to a request that was not sent. It has a status, for
+    /// without one it would count as sent (<see cref="IsNoAnswer"/>).</summary>
+    public static ApiResult NotSent(Refusal why) =>
+        Fail(why.Text, (int)HttpStatusCode.Conflict) with { Refusal = why };
 
     /// <summary>Sends <paramref name="request"/>; an exception, also a
     /// cancellation, is a failure without an answer.</summary>

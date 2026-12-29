@@ -13,7 +13,7 @@ namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
 /// Pins <see cref="CourseStopDim"/>: the chart's route and course line
-/// follow <see cref="StopNavigationFlow.CourseStopPending"/>, including a
+/// follow <see cref="StopNavigationFlow.StopInProgress"/>, including a
 /// stop started on another page before the chart opened.
 /// </summary>
 public class CourseStopDimTests
@@ -65,7 +65,7 @@ public class CourseStopDimTests
         var (dim, chart) = NewDim(flow);
         dim.Sync();
 
-        await Assert.That(flow.CourseStopPending).IsTrue();
+        await Assert.That(flow.StopInProgress).IsTrue();
         await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true }, CollectionOrdering.Matching);
 
         // The server confirms: the chart's dim lifts.
@@ -94,7 +94,7 @@ public class CourseStopDimTests
         await flow.RequestStopAsync();
         dim.Sync();
 
-        await Assert.That(flow.CourseStopPending).IsTrue();
+        await Assert.That(flow.StopInProgress).IsTrue();
         await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true, true }, CollectionOrdering.Matching);
     }
 

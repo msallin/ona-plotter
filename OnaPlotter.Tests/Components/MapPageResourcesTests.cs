@@ -204,6 +204,27 @@ public class MapPageResourcesTests
         await page.Until(() => page.CallsFor(id)[^1] == removal);
     }
 
+    /// <summary>What another client deletes may only be missing for a
+    /// while.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Only_A_Route_The_Helm_Deletes_Is_Switched_Off_For_Good(bool byHelm)
+    {
+        await using var page = await WithOneOfEachAsync();
+
+        await page.Cut.InvokeAsync(() => byHelm ? page.Cut.Instance.DeleteRouteById("r1", isTemporary: false) : DeleteElsewhere());
+        await page.Until(() => page.CallsFor("r1")[^1] == "RemoveRoute");
+
+        await Assert.That(page.Settings.EnabledRouteIds.Contains("r1")).IsEqualTo(!byHelm);
+
+        Task DeleteElsewhere()
+        {
+            Delete(page, "routes", "r1");
+            return Task.CompletedTask;
+        }
+    }
+
     [Test]
     public async Task Focusing_A_Hidden_Region_Shows_The_Regions_Again()
     {

@@ -1,4 +1,3 @@
-using System.Net;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
@@ -73,6 +72,14 @@ public sealed class CourseQueue(ICourseApi course, ISignalkClient client)
     }
 }
 
+/// <summary>The reasons for not sending that any course request may
+/// have.</summary>
+internal static class CourseRefusals
+{
+    public static readonly Refusal Stopped = new(RefusalKind.Stopped, CourseWatch.Stopped);
+    public static readonly Refusal CourseChanged = new(RefusalKind.CourseChanged, RouteLegMoves.CourseChanged);
+}
+
 /// <summary>
 /// One question to the server about its course, and the request that follows from
 /// the answer. The answer can be overtaken on its way: once the stream has told
@@ -85,6 +92,7 @@ public sealed class CourseQueue(ICourseApi course, ISignalkClient client)
 public sealed class CourseWatch
 {
     internal const string Stopped = "navigation is being stopped";
+    private const string NoCourse = "the server did not tell its course";
 
     private readonly CourseQueue _queue;
     private readonly ICourseApi _course;
@@ -111,6 +119,10 @@ public sealed class CourseWatch
         return asked;
     }
 
+    /// <summary>Why nothing can follow from a question that got no
+    /// course.</summary>
+    internal static Refusal NotTold(ApiResult<ServerCourse> asked) => Refusal.Other(asked.Error ?? NoCourse);
+
     /// <summary>Adds something besides the course that must still be so when the
     /// request is sent.</summary>
     /// <param name="whyNot">Why the request is not to be sent; null when it
@@ -122,25 +134,21 @@ public sealed class CourseWatch
     /// <param name="isStillSo">Whether the course told since the question is one
     /// the request can be sent on.</param>
     /// <param name="alsoStopped">It can be sent after a Stop.</param>
-    public string? WhyNot(Func<SeenLeg, bool> isStillSo, bool alsoStopped = false)
+    public Refusal? WhyNot(Func<SeenLeg, bool> isStillSo, bool alsoStopped = false)
     {
-        if (!_isAnswered) return "the server did not tell its course";
-        if (!alsoStopped && _queue.Stops != _stops) return Stopped;
+        if (!_isAnswered) return Refusal.Other(NoCourse);
+        if (!alsoStopped && _queue.Stops != _stops) return CourseRefusals.Stopped;
         foreach (var requirement in _requirements)
-            if (requirement() is { } why) return why;
-        return _data.CourseRevision != _revision && !isStillSo(SeenLeg.Of(_data)) ? RouteLegMoves.CourseChanged : null;
+            if (requirement() is { } why) return Refusal.Other(why);
+        return _data.CourseRevision != _revision && !isStillSo(SeenLeg.Of(_data)) ? CourseRefusals.CourseChanged : null;
     }
 
     /// <summary>Sends the request, unless something has changed
     /// (<see cref="WhyNot"/>). Nothing is awaited between the look and the
     /// request.</summary>
     public Task<ApiResult> SendAsync(Func<SeenLeg, bool> isStillSo, Func<ICourseApi, Task<ApiResult>> request, bool alsoStopped = false) =>
-        WhyNot(isStillSo, alsoStopped) is { } why ? Task.FromResult(NotSent(why)) : request(_course);
+        WhyNot(isStillSo, alsoStopped) is { } why ? Task.FromResult(ApiResult.NotSent(why)) : request(_course);
 
     internal Task<ApiResult> SendUnaskedAsync(Func<ICourseApi, Task<ApiResult>> request) =>
-        _queue.Stops != _stops ? Task.FromResult(NotSent(Stopped)) : request(_course);
-
-    /// <summary>The answer to a request that was not sent. Without a status it
-    /// would count as sent, with no answer.</summary>
-    internal static ApiResult NotSent(string why) => ApiResult.Fail(why, (int)HttpStatusCode.Conflict);
+        _queue.Stops != _stops ? Task.FromResult(ApiResult.NotSent(CourseRefusals.Stopped)) : request(_course);
 }
