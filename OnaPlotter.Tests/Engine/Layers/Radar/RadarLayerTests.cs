@@ -1041,6 +1041,8 @@ public class RadarLayerTests
             new RadarOverlayStartConfig("r2", "https://boat.local/x", Spokes, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
         await Assert.That(async () => await rig.Layer.StartOverlayAsync(
             new RadarOverlayStartConfig("r3", Url, 0, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
+        await Assert.That(async () => await rig.Layer.StartOverlayAsync(
+            new RadarOverlayStartConfig("r4", Url, 16384, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
     }
 
     [Test]
