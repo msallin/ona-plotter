@@ -106,31 +106,21 @@ public static class AlarmReadiness
     private static AlarmReadinessLine? AnchorTide(IAppSettings settings, NavigationData data, DateTime nowUtc)
     {
         var missing = new List<string>(3);
-        if (!HasTide(data, nowUtc)) missing.Add("no tide data");
+        if (AnchorTideAlarmRule.MissingInput(data, nowUtc) is AnchorTideInput.TideHeight or AnchorTideInput.LowWater)
+            missing.Add("no tide data");
         // Depth below the keel is enough by itself; a sensor depth also
         // needs the draft. The rule rides through a sounder's short gap.
         if (data.DepthBelowKeelLastKnown is null)
         {
             if (data.DepthLastKnown is null) missing.Add("no depth");
-            else if (data.DraftFromSignalK is null) missing.Add("no boat draft");
+            else if (data.DraftFromSignalK is not > 0) missing.Add("no boat draft");
         }
         if (missing.Count > 0) return Blocked($"Not working: {string.Join(", ", missing)}.");
-        // The rule takes a draft of 0 at its word and overstates the water
-        // under the keel by the real one.
-        if (data.DepthBelowKeelLastKnown is null && data.DraftFromSignalK <= 0)
-            return Blocked("May not warn: the boat's draft is 0 on the server.");
         return TidePrediction.LowWatersAhead(data.TideHeightLow, data.TideTimeLow, data.TideForecast,
                 nowUtc, settings.AnchorTideHorizonHours).Count == 0
             ? new($"No low tide within the look-ahead of {settings.AnchorTideHorizonHours.ToString("0", CultureInfo.InvariantCulture)} h.", Blocked: false)
             : null;
     }
-
-    /// <summary>The water level now and a low still to come, published or
-    /// from the forecast. A published low that has passed means the plugin
-    /// stopped updating.</summary>
-    private static bool HasTide(NavigationData data, DateTime nowUtc) =>
-        data.TideHeightNow is not null && data.TideHeightLow is not null && data.TideTimeLow is { } low
-        && (low > nowUtc || TidePrediction.ForecastUsable(data.TideHeightLow, low, data.TideForecast, nowUtc));
 
     private static AlarmReadinessLine? Weather(WeatherForecastStore weather) => weather.Availability switch
     {

@@ -63,6 +63,45 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), TestClock.FixedUtcNow))).IsNull();
     }
 
+    // Each case lacks what it names and nothing the rule asks for before it.
+    // The water is thin enough to alarm if the rule went on without it.
+    [Test]
+    [Arguments(null, 0.5, 3.0, 1.7, null, 1.5, AnchorTideInput.TideHeight)]
+    [Arguments(2.0, null, 3.0, 1.7, null, 1.5, AnchorTideInput.LowWater)]
+    [Arguments(2.0, 0.5, null, 1.7, null, 1.5, AnchorTideInput.LowWater)]
+    [Arguments(2.0, 0.5, -1.0, 1.7, null, 1.5, AnchorTideInput.LowWater)] // passed, no forecast
+    [Arguments(2.0, 0.5, 3.0, null, null, 1.5, AnchorTideInput.Depth)]
+    [Arguments(2.0, 0.5, 3.0, 1.7, null, null, AnchorTideInput.Draft)]
+    [Arguments(2.0, 0.5, 3.0, 1.7, null, 0.0, AnchorTideInput.Draft)]
+    [Arguments(2.0, 0.5, 3.0, 1.7, null, 1.5, AnchorTideInput.None)]
+    [Arguments(2.0, 0.5, 3.0, null, 1.0, null, AnchorTideInput.None)] // below-keel needs no draft
+    [Arguments(2.0, 0.5, 30.0, 1.7, null, 1.5, AnchorTideInput.None)] // beyond the look-ahead
+    public async Task MissingInput_NamesWhatTheRuleLacks(
+        double? heightNow, double? heightLow, double? hoursToLow,
+        double? belowTransducer, double? belowKeel, double? draft, AnchorTideInput missing)
+    {
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, belowTransducer, heightNow, heightLow,
+            hoursToLow is double h ? now.AddHours(h) : null, draft, belowKeel);
+
+        await Assert.That(AnchorTideAlarmRule.MissingInput(nav, now)).IsEqualTo(missing);
+        if (missing != AnchorTideInput.None)
+            await Assert.That(new AnchorTideAlarmRule().Check(Ctx(nav, new FakeSettings(), now))).IsNull();
+    }
+
+    [Test]
+    public async Task MissingInput_APassedLowTheForecastVouchesFor_IsNotMissing()
+    {
+        // The minute between a low water and the plugin's next one.
+        var now = TestClock.FixedUtcNow;
+        var passed = now.AddMinutes(-1);
+        var nav = BuildNav(anchored: true, depth: 4.0, heightNow: 2.0, heightLow: 0.5,
+            timeLow: passed, signalkDraft: 1.5);
+        nav.ApplyTideForecast(new TideForecast("MLLW", "Station", [new TideExtreme(passed, 0.5, IsLow: true)]));
+
+        await Assert.That(AnchorTideAlarmRule.MissingInput(nav, now)).IsEqualTo(AnchorTideInput.None);
+    }
+
     [Test]
     public async Task Anchored_ThinClearance_Warns()
     {
