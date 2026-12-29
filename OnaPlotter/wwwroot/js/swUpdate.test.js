@@ -3,7 +3,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { watchForUpdate, poll, applyUpdate, requestPersistentStorage, stopWatching } from './platform/swUpdate.js';
+import { watchForUpdate, poll, applyUpdate, requestPersistentStorage, stopWatching, isControlled, clearTiles } from './platform/swUpdate.js';
 
 /** A worker: state, statechange events and the messages it was sent. */
 class FakeWorker extends EventTarget {
@@ -286,6 +286,22 @@ describe('applyUpdate', () => {
         assert.equal(applyUpdate(container, () => { reloads++; }), false);
         container.dispatchEvent(new Event('controllerchange'));
         assert.equal(reloads, 0, 'another window taking over never reloads this one');
+    });
+});
+
+describe('clearTiles', () => {
+    it('asks the worker that controls the page', () => {
+        const container = new FakeContainer(new FakeRegistration());
+        assert.equal(isControlled(container), true);
+        assert.equal(clearTiles(container), true);
+        assert.deepEqual(container.controller.messages, [{ type: 'CLEAR_TILES' }]);
+    });
+
+    it('does nothing on a page no worker controls', () => {
+        for (const container of [undefined, new FakeContainer(new FakeRegistration(), { controlled: false })]) {
+            assert.equal(isControlled(container), false);
+            assert.equal(clearTiles(container), false);
+        }
     });
 });
 

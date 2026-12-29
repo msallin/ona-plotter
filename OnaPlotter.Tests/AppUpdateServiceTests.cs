@@ -19,6 +19,7 @@ public class AppUpdateServiceTests
     {
         var module = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
         module.Setup<bool>("watchForUpdate", _ => true).SetResult(hasWorker);
+        module.Setup<bool>("isControlled").SetResult(hasWorker);
         module.Setup<string>("requestPersistentStorage").SetResult(persistence);
         return (new AppUpdateService(ctx.JSInterop.JSRuntime, NullLogger<AppUpdateService>.Instance), module);
     }
@@ -32,7 +33,7 @@ public class AppUpdateServiceTests
         await service.StartAsync();
         await service.StartAsync();
 
-        await Assert.That(service.HasServiceWorker).IsTrue();
+        await Assert.That((service.HasServiceWorker, service.KeepsTiles)).IsEqualTo((true, true));
         var watches = module.Invocations["watchForUpdate"];
         await Assert.That(watches.Count).IsEqualTo(1);
         await Assert.That(watches[0].Arguments[1]).IsEqualTo(nameof(AppUpdateService.OnUpdateReady));
@@ -45,7 +46,7 @@ public class AppUpdateServiceTests
         using var ctx = new BunitContext();
         var (service, _) = Create(ctx, hasWorker: false);
         await service.StartAsync();
-        await Assert.That(service.HasServiceWorker).IsFalse();
+        await Assert.That((service.HasServiceWorker, service.KeepsTiles)).IsEqualTo((false, false));
     }
 
     [Test]
@@ -127,6 +128,19 @@ public class AppUpdateServiceTests
     }
 
     [Test]
+    public async Task ClearTilesAsync_WhenTheWorkerCannotBeAsked_SaysSo()
+    {
+        using var ctx = new BunitContext();
+        var (service, module) = Create(ctx);
+        await Assert.That(await service.ClearTilesAsync()).IsFalse();
+
+        module.Setup<bool>("clearTiles").SetException(new JSException("InvalidStateError"));
+        await service.StartAsync();
+
+        await Assert.That(await service.ClearTilesAsync()).IsFalse();
+    }
+
+    [Test]
     [Arguments("abc1234")]
     [Arguments(null)]
     public async Task PollAsync_Passes_The_Hosts_New_Build(string? newBuild)
@@ -149,6 +163,7 @@ public class AppUpdateServiceTests
         using var ctx = new BunitContext();
         var module = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
         module.Setup<bool>("watchForUpdate", _ => true).SetResult(true);
+        module.Setup<bool>("isControlled").SetResult(true);
         module.Setup<string>("requestPersistentStorage").SetException(new JSException("storage refused"));
         module.SetupVoid("poll", _ => true).SetVoidResult();
         var log = new RecordingLogger<AppUpdateService>();
@@ -171,6 +186,7 @@ public class AppUpdateServiceTests
         using var ctx = new BunitContext();
         var module = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
         module.Setup<bool>("watchForUpdate", _ => true).SetResult(true);
+        module.Setup<bool>("isControlled").SetResult(true);
         module.Setup<string>("requestPersistentStorage").SetResult("persistent");
         var failure = new JSException("registration gone");
         module.SetupVoid("poll", _ => true).SetException(failure);
