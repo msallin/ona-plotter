@@ -147,23 +147,9 @@ public static class RouteProgress
         return along;
     }
 
-    /// <summary>
-    /// Total leg-by-leg distance of the route in metres. Used by the
-    /// HUD's "Route total" line to display passed / total NM in one
-    /// chip rather than just the remaining distance the SignalK course
-    /// API publishes. Haversine on a sphere of mean Earth radius.
-    /// </summary>
-    public static double TotalDistanceMeters(double[][] coords)
-    {
-        if (coords is null || coords.Length < 2) return 0;
-        double sum = 0;
-        for (int i = 1; i < coords.Length; i++)
-        {
-            var a = coords[i - 1];
-            var b = coords[i];
-            if (a is null || b is null || a.Length < 2 || b.Length < 2) continue;
-            sum += GeoMath.HaversineMeters(a[0], a[1], b[0], b[1]);
-        }
-        return sum;
-    }
+    /// <summary>The route's length in metres, legs on a sphere of mean Earth
+    /// radius (<see cref="AlongMeters"/>); 0 without a leg.</summary>
+    /// <param name="coords">The route's <c>[lat, lon]</c> points.</param>
+    public static double TotalDistanceMeters(double[][] coords) =>
+        coords.Length == 0 ? 0 : AlongMeters(coords)[^1];
 }

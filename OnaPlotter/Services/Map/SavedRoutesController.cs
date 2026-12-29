@@ -68,7 +68,7 @@ internal sealed class SavedRoutesController(
         }
         _unreadable.Remove(route.Id);
 
-        map.Layers.Routes.UpdateRoute(route.Id, route.Name, shape.Line, shape.Along[^1] / Format.MetersPerNm,
+        map.Layers.Routes.UpdateRoute(route.Id, route.Name, shape.Line, shape.Along[^1],
             RouteShape.LabelsOf(route));
     }
 

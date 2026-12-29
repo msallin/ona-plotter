@@ -44,17 +44,17 @@ internal sealed class SavedRoutes : IDisposable
         public string Id => id;
         public RouteShape Shape { get; } = new();
         public string? Name { get; private set; }
-        public double TotalNm { get; private set; }
+        public double TotalMeters { get; private set; }
         private string?[]? PointLabels { get; set; }
 
         /// <summary>Takes what the popup and the tooltips say of it; true
         /// when that is something else than before.</summary>
-        public bool Describe(string? name, double totalNm, string?[]? pointLabels)
+        public bool Describe(string? name, double totalMeters, string?[]? pointLabels)
         {
-            if (!double.IsFinite(totalNm)) totalNm = 0;
-            if (string.Equals(name, Name, StringComparison.Ordinal) && totalNm == TotalNm
+            if (!double.IsFinite(totalMeters)) totalMeters = 0;
+            if (string.Equals(name, Name, StringComparison.Ordinal) && totalMeters == TotalMeters
                 && pointLabels.AsSpan().SequenceEqual(PointLabels)) return false;
-            (Name, TotalNm, PointLabels) = (name, totalNm, pointLabels);
+            (Name, TotalMeters, PointLabels) = (name, totalMeters, pointLabels);
             return true;
         }
 
@@ -72,7 +72,7 @@ internal sealed class SavedRoutes : IDisposable
     /// <see cref="RouteShapeResult.Invalid"/> takes it off the chart.
     /// <paramref name="described"/> says whether its name, length or point
     /// labels are other ones.</summary>
-    public RouteShapeResult Put(string id, string? name, double[][]? coords, double totalNm, string?[]? pointLabels,
+    public RouteShapeResult Put(string id, string? name, double[][]? coords, double totalMeters, string?[]? pointLabels,
         out bool described)
     {
         described = false;
@@ -90,7 +90,7 @@ internal sealed class SavedRoutes : IDisposable
             _byKey.Add(route.Key, route);
             shape = RouteShapeResult.Changed;
         }
-        described = route.Describe(name, totalNm, pointLabels);
+        described = route.Describe(name, totalMeters, pointLabels);
         return shape;
     }
 

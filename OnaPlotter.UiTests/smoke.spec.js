@@ -80,6 +80,11 @@ test.describe('Pages on a phone', () => {
 
     test('the Dashboard tiles read at the compact size', async ({ page }) => {
         await page.goto('');
+        // Closed on a phone, once the page has measured it, and built only
+        // while open.
+        const wind = page.locator('.dashboard-section', { hasText: 'Wind' }).first();
+        await expect(wind).not.toHaveAttribute('open');
+        await wind.locator('summary').click();
         await expect(page.locator('.card .display-6').first()).toHaveCSS('font-size', '19.2px');
     });
 });

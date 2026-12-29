@@ -257,9 +257,9 @@
         // Combined with RouteDistanceRemaining the card displays
         // "passed / total nm" rather than just remaining; gives the
         // helm a progress-vs-plan reading at a glance. Computed in
-        // C# via RouteProgress.TotalDistanceMeters from the same
-        // coordinate array the active polyline is drawn from. Null
-        // when the route hasn't been fetched (boot race).
+        // C# via RouteProgress.AlongMeters from the same coordinate
+        // array the active polyline is drawn from. Null while the
+        // route's points are not there.
         double? RouteDistanceTotal = null,
         // Route forecast line for the next waypoint ("Next WP 14:20 ·
         // 14 kn 230° g20 · 1.2 m"); null hides the row.

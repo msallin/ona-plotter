@@ -71,8 +71,8 @@ public static class Format
     }
 
     /// <summary>XTE severity class name for CSS colour coding, from the
-    /// bands <see cref="OnaPlotter.Utilities.Xte.Classify"/> owns (the map's
-    /// XTE tick uses the same). "" for null or non-finite.</summary>
+    /// bands <see cref="OnaPlotter.Utilities.Xte.Classify"/> owns. "" for
+    /// null or non-finite.</summary>
     public static string XteClass(double? meters) =>
         meters is double v && double.IsFinite(v)
             ? OnaPlotter.Utilities.Xte.Classify(v) switch

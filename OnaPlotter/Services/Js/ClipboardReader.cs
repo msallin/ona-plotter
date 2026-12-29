@@ -9,7 +9,7 @@ namespace OnaPlotter.Services.Js;
 /// helm can still type.</summary>
 public sealed class ClipboardReader(IJSRuntime js, ILogger<ClipboardReader> logger)
 {
-    private IJSObjectReference? _module;
+    private readonly JsModule _module = new(js, "./js/platform/clipboard.js");
 
     /// <summary>Whether <see cref="ReadAsync"/> can be offered.</summary>
     public Task<bool> CanReadAsync() => CallAsync<bool>("canReadText");
@@ -47,8 +47,7 @@ public sealed class ClipboardReader(IJSRuntime js, ILogger<ClipboardReader> logg
 
     private async Task<IJSObjectReference?> ModuleAsync()
     {
-        if (_module is not null) return _module;
-        try { return _module = await js.ImportModuleAsync("./js/platform/clipboard.js"); }
+        try { return await _module.GetAsync(); }
         catch (JSDisconnectedException) { return null; }
         catch (JSException ex)
         {

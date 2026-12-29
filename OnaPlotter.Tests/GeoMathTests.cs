@@ -90,6 +90,25 @@ public class GeoMathTests
     }
 
     [Test]
+    [Arguments(54.5, 11.2, -33.9, 151.2)]
+    [Arguments(0.0, 179.9, 0.1, -179.9)]
+    [Arguments(80.0, -90.0, -80.0, 90.5)]
+    public async Task HaversineMeters_IsTheSameBothWays(double lat1, double lon1, double lat2, double lon2) =>
+        await Assert.That(GeoMath.HaversineMeters(lat1, lon1, lat2, lon2))
+            .IsEqualTo(GeoMath.HaversineMeters(lat2, lon2, lat1, lon1)).Within(1e-3);
+
+    [Test]
+    [Arguments(10.0, 10.0)]     // Through a point on the way.
+    [Arguments(-25.0, 28.0)]    // Far off to the side.
+    public async Task HaversineMeters_ByWayOfAThirdPointIsNoShorter(double lat, double lon)
+    {
+        double direct = GeoMath.HaversineMeters(0, 0, 20, 20);
+        double around = GeoMath.HaversineMeters(0, 0, lat, lon) + GeoMath.HaversineMeters(lat, lon, 20, 20);
+
+        await Assert.That(direct).IsLessThanOrEqualTo(around);
+    }
+
+    [Test]
     public async Task BearingDeg_AlwaysInZeroToThreeSixtyRange()
     {
         // Property: regardless of where two points are, BearingDeg

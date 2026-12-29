@@ -86,7 +86,7 @@ internal sealed class ActiveRoute : IDisposable
     public string RouteId { get; private set; } = "";
 
     public string? Name { get; private set; }
-    public double TotalNm { get; private set; }
+    public double TotalMeters { get; private set; }
     public bool Stopping { get; private set; }
 
     /// <summary>Where the next waypoint is; meaningful while
@@ -112,7 +112,7 @@ internal sealed class ActiveRoute : IDisposable
         Text = 8,
     }
 
-    public Change Set(double[][]? coords, int next, string? routeId, string? name, double totalNm, bool stopping)
+    public Change Set(double[][]? coords, int next, string? routeId, string? name, double totalMeters, bool stopping)
     {
         bool was = IsDrawn;
         var shape = Shape.Set(coords);
@@ -123,18 +123,18 @@ internal sealed class ActiveRoute : IDisposable
         }
         next = Math.Clamp(next, 0, Shape.Count - 1);
         routeId ??= "";
-        if (!double.IsFinite(totalNm)) totalNm = 0;
+        if (!double.IsFinite(totalMeters)) totalMeters = 0;
         var change = Change.None;
         if (!was || shape == RouteShapeResult.Changed || next != Next || stopping != Stopping) change |= Change.Drawing;
         if (next != _lastNext || Shape.World[next] != _lastAt || !string.Equals(routeId, _lastRoute, StringComparison.Ordinal))
             change |= Change.Next;
-        if (!string.Equals(name, Name, StringComparison.Ordinal) || totalNm != TotalNm
+        if (!string.Equals(name, Name, StringComparison.Ordinal) || totalMeters != TotalMeters
             || !string.Equals(routeId, RouteId, StringComparison.Ordinal)) change |= Change.Text;
         IsDrawn = true;
         Next = next;
         RouteId = routeId;
         Name = name;
-        TotalNm = totalNm;
+        TotalMeters = totalMeters;
         Stopping = stopping;
         if ((change & Change.Next) == 0) return change;
         (_lastRoute, _lastNext, _lastAt) = (routeId, next, Shape.World[next]);

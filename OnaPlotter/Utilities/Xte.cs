@@ -1,11 +1,8 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Cross-track-error severity classifier. Drives the perpendicular XTE
-/// tick colour drawn on the map (green / amber / red) and matches the
-/// thresholds the Settings legend documents to the helm. Pure
-/// classification with no rendering side-effects so the chart can
-/// render the result without re-implementing the bands.
+/// How far off the leg the boat is, as a band: it colours the cross-track
+/// readout (<see cref="Format.XteClass"/>).
 /// </summary>
 public static class Xte
 {
@@ -23,15 +20,13 @@ public static class Xte
     public enum Severity { OnLine, Drifting, OffCourse }
 
     /// <summary>
-    /// Classifies a signed cross-track error (metres) into a severity
-    /// band. Sign is irrelevant - the bands are symmetric. Pass null /
-    /// NaN through as <see cref="Severity.OnLine"/> so the caller can
-    /// always paint a default tick rather than branching for "no XTE".
+    /// Classifies a signed cross-track error into a severity band. The bands
+    /// are the same on both sides of the leg.
     /// </summary>
-    public static Severity Classify(double? xteMeters)
+    /// <param name="xteMeters">The error in metres, finite.</param>
+    public static Severity Classify(double xteMeters)
     {
-        if (xteMeters is null || !double.IsFinite(xteMeters.Value)) return Severity.OnLine;
-        double abs = System.Math.Abs(xteMeters.Value);
+        double abs = System.Math.Abs(xteMeters);
         if (abs < OnLineThresholdMeters) return Severity.OnLine;
         if (abs < OffCourseThresholdMeters) return Severity.Drifting;
         return Severity.OffCourse;

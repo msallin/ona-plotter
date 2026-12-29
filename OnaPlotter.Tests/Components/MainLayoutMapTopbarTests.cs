@@ -110,7 +110,8 @@ public class MainLayoutMapTopbarTests
     }
 
     private static async Task<Rig> MakeAsync(bool withMap, string theme = "dark", bool osDark = false,
-        bool observeThrows = false, bool hidden = false, bool keepAwake = false, Action<BunitJSModuleInterop>? wakeLockSetup = null)
+        bool observeThrows = false, bool hidden = false, bool keepAwake = false, Action<BunitJSModuleInterop>? wakeLockSetup = null,
+        Func<IJSRuntime, IJSRuntime>? runtime = null)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -170,6 +171,8 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton(pageTheme);
         ctx.Services.AddSingleton<IPageVisibility>(page);
 
+        if (runtime is not null) ctx.Services.AddSingleton(runtime(ctx.JSInterop.JSRuntime));
+
         var nav = ctx.Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("map");
 
@@ -192,6 +195,57 @@ public class MainLayoutMapTopbarTests
             Toasts = toasts, Signalk = signalk, Notifications = notifications, Alarms = alarms, Time = time, Course = course, Page = page, Announced = announced,
             Auth = auth,
         };
+    }
+
+    /// <summary>The page's runtime, but for one import that lands when the
+    /// test says.</summary>
+    private sealed class HeldImport(string path)
+    {
+        public TaskCompletionSource Arrive { get; } = new();
+
+        public IJSRuntime Around(IJSRuntime inner) => new Runtime(this, inner);
+
+        private async ValueTask<T> Answer<T>(IJSRuntime inner, string identifier, CancellationToken ct, object?[]? args)
+        {
+            if (identifier == "import" && (string?)args?[0] == path) await Arrive.Task;
+            // The analyser (BL0016) wants every interop call in a try.
+            try { return await inner.InvokeAsync<T>(identifier, ct, args); }
+            catch (JSDisconnectedException) { throw; }
+        }
+
+        private sealed class Runtime(HeldImport held, IJSRuntime inner) : IJSRuntime
+        {
+            public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
+                held.Answer<T>(inner, identifier, default, args);
+
+            public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+                held.Answer<T>(inner, identifier, cancellationToken, args);
+        }
+    }
+
+    [Test]
+    public async Task A_Layout_That_Leaves_While_A_Script_Loads_Wires_Nothing_And_Raises_Nothing()
+    {
+        var held = new HeldImport("./js/platform/viewport.js");
+        await using var rig = await MakeAsync(withMap: false, runtime: held.Around);
+
+        await rig.Cut.InvokeAsync(async () => await rig.Cut.Instance.DisposeAsync());
+        await rig.Cut.InvokeAsync(held.Arrive.SetResult);
+
+        await Assert.That(rig.Ctx.Renderer.UnhandledException.IsCompleted).IsFalse();
+        await Assert.That(rig.Theme.Invocations).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Layout_That_Leaves_While_The_Last_Script_Loads_Logs_No_Error()
+    {
+        var held = new HeldImport("./js/alarmBannerLayout.js");
+        await using var rig = await MakeAsync(withMap: false, runtime: held.Around);
+
+        await rig.Cut.InvokeAsync(async () => await rig.Cut.Instance.DisposeAsync());
+        await rig.Cut.InvokeAsync(held.Arrive.SetResult);
+
+        await Assert.That(rig.Log.Entries.Where(e => e.Level >= LogLevel.Warning)).IsEmpty();
     }
 
     private static Task RaiseSettingsChangedAsync(Rig rig)

@@ -56,6 +56,21 @@ public sealed class ActiveRoutePinTests
         await Assert.That(rig.Button("Stopping...").HasAttribute("disabled")).IsTrue();
     }
 
+    [Test]
+    public async Task TheDistanceReadsAsEverywhere_AndRendersOnlyWhenThatTextChanges()
+    {
+        using var rig = new Rig();
+        rig.Client.Data.ApplyCourseNextPointPosition(50.7, -1.3);
+        rig.Client.Data.Apply(SkPaths.Navigation.Course.CalcValues.Distance, 22_780);
+        rig.Client.RaiseDataChanged();
+        await Assert.That(rig.Cut.Find(".active-route-pin-meta").TextContent).IsEqualTo("12.3 nm to next");
+
+        int renders = rig.Cut.RenderCount;
+        rig.Client.Data.Apply(SkPaths.Navigation.Course.CalcValues.Distance, 22_830);
+        rig.Client.RaiseDataChanged();
+        await Assert.That(rig.Cut.RenderCount).IsEqualTo(renders);
+    }
+
     private sealed class Rig : IDisposable
     {
         private readonly BunitContext _ctx = new();

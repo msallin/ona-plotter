@@ -6,6 +6,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -20,7 +21,7 @@ public class ActiveRouteControllerTests
     /// <summary>The chart's routes: what was drawn, and what fails.</summary>
     private sealed class FakeRoutes : IRouteLayer
     {
-        public List<(double[][] coords, int idx, string id, string name, double totalNm, bool stopping)> ActiveRoutes { get; } = [];
+        public List<(double[][] coords, int idx, string id, string name, double totalMeters, bool stopping)> ActiveRoutes { get; } = [];
         public int ActiveRouteClears { get; private set; }
         public List<string> Removed { get; } = [];
         public List<RouteWaypointLabel?[]> Labels { get; } = [];
@@ -29,7 +30,7 @@ public class ActiveRouteControllerTests
         public string? Failing { get; set; }
 
         // The controller draws no saved routes: the page does.
-        public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels) { }
+        public void UpdateRoute(string id, string? name, double[][] coords, double totalMeters, string?[]? pointLabels) { }
 
         public void RemoveRoute(string id)
         {
@@ -37,10 +38,10 @@ public class ActiveRouteControllerTests
             FailIfAsked(nameof(RemoveRoute));
         }
 
-        public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm,
+        public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalMeters,
             bool stopping)
         {
-            ActiveRoutes.Add((coords, wpIndex, routeId, routeName, totalNm, stopping));
+            ActiveRoutes.Add((coords, wpIndex, routeId, routeName, totalMeters, stopping));
             FailIfAsked(nameof(SetActiveRoute));
         }
 
@@ -165,10 +166,53 @@ public class ActiveRouteControllerTests
         await Assert.That(layer.ActiveRoutes[0].id).IsEqualTo("r1");
         await Assert.That(layer.ActiveRoutes[0].idx).IsEqualTo(1);
         await Assert.That(sync.ActiveRouteDistanceTotal).IsNotNull();
-        // Popup length is the C#-computed total in nautical miles.
-        await Assert.That(layer.ActiveRoutes[0].totalNm)
-            .IsEqualTo(sync.ActiveRouteDistanceTotal!.Value / 1852.0).Within(1e-9);
-        await Assert.That(layer.ActiveRoutes[0].totalNm).IsGreaterThan(13.0).And.IsLessThan(15.0);
+        // The popup is given the length in metres.
+        await Assert.That(layer.ActiveRoutes[0].totalMeters).IsEqualTo(sync.ActiveRouteDistanceTotal!.Value);
+        await Assert.That(layer.ActiveRoutes[0].totalMeters).IsBetween(24_000, 28_000);
+    }
+
+    /// <summary>A route as the store has it, with these <c>[lon, lat]</c>
+    /// coordinates.</summary>
+    private static SignalkRoute Stored(string id, string coordinates) => new()
+    {
+        Id = id,
+        Feature = new GeoJsonFeature
+        {
+            Geometry = new GeoJsonGeometry { Type = "LineString", Coordinates = JsonDocument.Parse(coordinates).RootElement },
+        },
+    };
+
+    [Test]
+    public async Task A_Route_The_Store_Has_Is_Drawn_Without_Asking_The_Server_And_Follows_Its_Changes()
+    {
+        var (sync, layer, api, _, _, _) = NewSync();
+        var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
+
+        await sync.SyncAsync(data, new HashSet<string>(), [Stored("r1", "[[11.2, 54.5], [11.3, 54.6]]")]);
+
+        await Assert.That(api.FetchCount).IsEqualTo(0);
+        await Assert.That(layer.ActiveRoutes[^1].coords[0]).IsEquivalentTo([54.5, 11.2], CollectionOrdering.Matching);
+
+        var edited = Stored("r1", "[[11.25, 54.55], [11.3, 54.6]]");
+        await sync.SyncAsync(data, new HashSet<string>(), [edited], changed: edited);
+
+        await Assert.That(api.FetchCount).IsEqualTo(0);
+        await Assert.That(layer.ActiveRoutes[^1].coords[0]).IsEquivalentTo([54.55, 11.25], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments("[[11.2, 54.5], [11.3, null]]", false)]  // the store's copy cannot be read
+    [Arguments("[[11.2, 54.5], [11.3, 54.6]]", true)]   // the server's word is asked for
+    public async Task A_Route_The_Store_Cannot_Give_Is_Fetched(string stored, bool force)
+    {
+        var (sync, layer, api, _, _, _) = NewSync();
+        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
+
+        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(),
+            [Stored("r1", stored)], force);
+
+        await Assert.That(api.FetchCount).IsEqualTo(1);
+        await Assert.That(layer.ActiveRoutes[^1].coords).IsSameReferenceAs(api.CoordsByHref["/resources/routes/r1"]);
     }
 
     [Test]

@@ -18,21 +18,19 @@ namespace OnaPlotter.Services;
 /// </summary>
 public sealed class ShareService
 {
-    private readonly IJSRuntime _js;
     private readonly IToastService _toasts;
 
-    private Task<IJSObjectReference> _module;
+    private readonly JsModule _module;
     private bool _isSharing;
 
     public ShareService(IJSRuntime js, IToastService toasts)
     {
-        _js = js ?? throw new ArgumentNullException(nameof(js));
+        ArgumentNullException.ThrowIfNull(js);
         _toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
-        _module = ImportAsync();
+        _module = new JsModule(js, "./js/platform/fileTransfer.js");
+        // A failure stays in the module until a share asks for it.
+        _ = _module.GetAsync();
     }
-
-    // A failure stays in the task until a share asks for it.
-    private Task<IJSObjectReference> ImportAsync() => _js.ImportModuleAsync("./js/platform/fileTransfer.js");
 
     /// <summary>Hand <paramref name="text"/> to the platform's
     /// share-sheet (iPad / Android Chrome) or copy it to the
@@ -57,9 +55,8 @@ public sealed class ShareService
         _isSharing = true;
         try
         {
-            if (_module.IsFaulted || _module.IsCanceled) _module = ImportAsync();
             // Loaded already, so the call below is still within the tap.
-            var fileTransfer = await _module;
+            var fileTransfer = await _module.GetAsync();
             string outcome = await fileTransfer.InvokeAsync<string>("shareOrCopy", title, text);
             switch (outcome)
             {

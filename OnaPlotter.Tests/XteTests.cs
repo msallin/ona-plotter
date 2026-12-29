@@ -5,24 +5,9 @@ namespace OnaPlotter.Tests;
 public class XteTests
 {
     [Test]
-    [Arguments(null)]
-    [Arguments(0)]
-    public async Task OnLine_WithoutAnOffset(int? xte)
-    {
-        await Assert.That(Xte.Classify(xte)).IsEqualTo(Xte.Severity.OnLine);
-    }
-
-    [Test]
-    public async Task OnLine_WhenNaNOrInfinity()
-    {
-        await Assert.That(Xte.Classify(double.NaN)).IsEqualTo(Xte.Severity.OnLine);
-        await Assert.That(Xte.Classify(double.PositiveInfinity)).IsEqualTo(Xte.Severity.OnLine);
-        await Assert.That(Xte.Classify(double.NegativeInfinity)).IsEqualTo(Xte.Severity.OnLine);
-    }
-
-    [Test]
     public async Task OnLine_BelowOnLineThreshold()
     {
+        await Assert.That(Xte.Classify(0)).IsEqualTo(Xte.Severity.OnLine);
         await Assert.That(Xte.Classify(49.0)).IsEqualTo(Xte.Severity.OnLine);
         await Assert.That(Xte.Classify(-49.0)).IsEqualTo(Xte.Severity.OnLine);
     }
@@ -48,8 +33,8 @@ public class XteTests
     [Test]
     public async Task SymmetricInSign()
     {
-        // Sign should not change the band - the legend's bands are
-        // symmetric around the leg.
+        // Sign should not change the band: left and right of the leg count
+        // alike.
         await Assert.That(Xte.Classify(75.0)).IsEqualTo(Xte.Classify(-75.0));
         await Assert.That(Xte.Classify(250.0)).IsEqualTo(Xte.Classify(-250.0));
     }

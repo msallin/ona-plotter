@@ -1874,7 +1874,7 @@
         // push from here is needed; the chip classifier picks up
         // the new threshold on the next tick automatically.
 
-        // Sync active route visualization (href-diff -> fetch + draw).
+        // Sync active route visualization (href-diff -> read + draw).
         await _dataTick.RunAsync("active route", this, static page =>
             page._activeRouteSync?.SyncAsync(page.Data, page.EnabledRoutes, page._routes.Items) ?? Task.CompletedTask);
         _dataTick.Run("route points", this, static page => page.RefreshRoutePoints());

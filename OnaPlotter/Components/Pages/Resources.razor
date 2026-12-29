@@ -16,13 +16,13 @@
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore Notifications
-@inject Microsoft.JSInterop.IJSRuntime JS
+@inject OnaPlotter.Services.FileDownload Downloads
 @inject ShareService ShareService
 @inject ISignalkClient Boat
 @inject OnaPlotter.Services.Routes.RouteRequests RouteRequests
 @inject OnaPlotter.Services.IAppSettings Settings
 @inject ILogger<Resources> Logger
-@implements IAsyncDisposable
+@implements IDisposable
 
 <PageTitle>Resources</PageTitle>
 
@@ -329,15 +329,6 @@
     /// season's GPX or GeoJSON dump is under 1 MB, so 8 MB leaves
     /// ample headroom.</summary>
     private const long MaxImportBytes = 8 * 1024 * 1024;
-
-    // Lazy-loaded JS helper for blob-download. Disposed in
-    // DisposeAsync so the IJSObjectReference doesn't outlive the
-    // page. _exportLock
-    // serialises concurrent Export clicks across rapid clicks (the
-    // helm sometimes machine-guns the button on a slow tablet) so
-    // the same JS module isn't imported twice.
-    private Microsoft.JSInterop.IJSObjectReference? _fileTransfer;
-    private readonly System.Threading.SemaphoreSlim _exportLock = new(1, 1);
 
     // Format option labels. Constants because they're matched by
     // string in the dialog return + extension picking; a typo in
@@ -916,12 +907,11 @@
     private Task<string?> AskFormat(string message) =>
         Confirmations.ChooseAsync(message, FormatOptions);
 
-    /// <summary>Wraps the JS interop + filename + toast machinery so
-    /// each per-type export method stays a one-liner. Null content
-    /// = exporter rejected the resource (no geometry, or not on the
-    /// chart); surface
-    /// a toast rather than silently doing nothing so the helm knows
-    /// to look at the row.</summary>
+    /// <summary>Wraps the download and its toasts so each per-type export
+    /// method stays a one-liner. Null content = exporter rejected the
+    /// resource (no geometry, or not on the chart); surface a toast rather
+    /// than silently doing nothing so the helm knows to look at the
+    /// row.</summary>
     private async Task DownloadAsync(string? content, string baseName, string format)
     {
         if (content is null)
@@ -930,40 +920,19 @@
             return;
         }
 
-        await _exportLock.WaitAsync();
         try
         {
-            _fileTransfer ??= await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
             string ext = format == FormatGeoJson ? "geojson" : "gpx";
-            string filename = $"{SanitiseForFilename(baseName)}.{ext}";
-            await _fileTransfer.InvokeVoidAsync("triggerFileDownload", filename, content);
-            Toasts.Success($"Exported '{baseName}' as {format}");
+            if (await Downloads.SaveAsync(baseName, ext, content) is not null)
+                Toasts.Success($"Exported '{baseName}' as {format}");
         }
-        catch (Microsoft.JSInterop.JSDisconnectedException) { /* page teardown */ }
         catch (Exception ex)
         {
             Toasts.LogException(ex, "Export");
         }
-        finally
-        {
-            _exportLock.Release();
-        }
     }
 
-    /// <summary>Strip filesystem-hostile characters from a resource
-    /// name so the download lands as a readable filename. Falls back
-    /// to a non-empty placeholder when stripping leaves nothing
-    /// (e.g. a name made entirely of slashes - rare but possible
-    /// when an old plugin generated an id-style title).</summary>
-    private static string SanitiseForFilename(string name)
-    {
-        var clean = new string(name
-            .Where(c => !Path.GetInvalidFileNameChars().Contains(c))
-            .ToArray()).Trim();
-        return string.IsNullOrEmpty(clean) ? "resource" : clean;
-    }
-
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         ResourceStore.OnReloaded -= HandleStoreReloaded;
         ResourceStore.OnRouteChanged -= HandleStoreItem;
@@ -975,8 +944,6 @@
         ResourceStore.OnRegionChanged -= HandleStoreItem;
         ResourceStore.OnRegionRemoved -= HandleStoreItem;
         _storeThrottle?.Dispose();
-
-        await _fileTransfer.DisposeQuietlyAsync();
     }
 
     // Navigate to the Map page and deep-link to the given resource.

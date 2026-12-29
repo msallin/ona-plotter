@@ -5036,7 +5036,9 @@ html, body {
    query cannot style the container itself; --panel-bottom is
    recomputed there for the same reason (it resolves where defined).
    --map-tier names the tier for components that read it from script
-   (window.mapLayoutTier), so the threshold lives only here.
+   (window.mapLayoutTier). The engine has the two limits of its own,
+   RouteLayer.CompactMaxWidthPx and CompactMaxHeightPx: reading a style
+   costs an interop call.
 
    A container query adds no specificity. A rule in here that a base
    rule LATER in the file also sets (same property, same or higher

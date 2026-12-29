@@ -17,10 +17,13 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
 {
     private const string Prefix = "ona.";
     private readonly IJSRuntime _js;
-    // keyValueStore.js, imported on first use.
-    private IJSObjectReference? _module;
+    private readonly JsModule _module;
 
-    public LocalStorageKeyValueStore(IJSRuntime js) => _js = js;
+    public LocalStorageKeyValueStore(IJSRuntime js)
+    {
+        _js = js;
+        _module = new JsModule(js, "./js/keyValueStore.js");
+    }
 
     public async ValueTask<string?> GetAsync(string key, CancellationToken ct = default)
     {
@@ -48,7 +51,7 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
         string[] prefixed = [.. keys.Select(k => Prefix + k)];
         try
         {
-            var module = await ModuleAsync(ct);
+            var module = await _module.GetAsync(ct);
             return await module.InvokeAsync<string?[]>("getMany", ct, (object)prefixed);
         }
         catch (JSDisconnectedException) { return new string?[prefixed.Length]; }
@@ -68,14 +71,11 @@ public sealed class LocalStorageKeyValueStore : IKeyValueStore
     {
         try
         {
-            var module = await ModuleAsync(ct);
+            var module = await _module.GetAsync(ct);
             return await module.InvokeAsync<bool>("replaceIfEquals", ct, Prefix + key, expected, value);
         }
         catch (JSDisconnectedException) { return true; }
     }
-
-    private async ValueTask<IJSObjectReference> ModuleAsync(CancellationToken ct) =>
-        _module ??= await _js.ImportModuleAsync("./js/keyValueStore.js", ct);
 
     // Adapt ValueTask<string?> to Task<string?> for IKeyValueStore.
     Task<string?> IKeyValueStore.GetAsync(string key, CancellationToken ct) =>

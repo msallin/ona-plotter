@@ -21,9 +21,9 @@
             {
                 <span class="active-route-pin-progress">WP @(index + 1) of @total</span>
             }
-            @if (_banner.NextPoint is double next)
+            @if (_banner.NextPoint is { } next)
             {
-                <span class="active-route-pin-meta">@next.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) @Units.Distance.Symbol to next</span>
+                <span class="active-route-pin-meta">@next @Units.Distance.Symbol to next</span>
             }
         </div>
         <div class="active-route-pin-actions">
@@ -47,13 +47,12 @@
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
-    /// <summary>Everything the pin shows, at its display precision and in the
-    /// helm's unit. Self
+    /// <summary>Everything the pin shows, as it reads in the helm's unit. Self
     /// deltas arrive 25-35 times a second and almost none of them change
     /// it; the pin renders only when this does.</summary>
     internal readonly record struct Banner(
         bool HasActiveCourse, string? Href, string? Name,
-        int? PointIndex, int? PointTotal, double? NextPoint);
+        int? PointIndex, int? PointTotal, string? NextPoint);
 
     private Banner _banner;
 
@@ -62,7 +61,7 @@
         int? pointIndex, int? pointTotal, double? nextPointMetres, Unit distance) =>
         hasActiveCourse
             ? new(true, href, name, pointIndex, pointTotal,
-                nextPointMetres is double m ? Math.Round(distance.FromSi(m), 2) : null)
+                nextPointMetres is double m ? distance.Text(m) : null)
             : default;
 
     private Banner CurrentBanner()

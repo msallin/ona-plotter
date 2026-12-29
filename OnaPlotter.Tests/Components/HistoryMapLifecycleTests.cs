@@ -76,6 +76,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IConfirmationService>(new ConfirmationService());
         ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
+        ctx.Services.AddSingleton(new FileDownload(ctx.JSInterop.JSRuntime));
         ctx.Services.AddSingleton(new HistoryPageState(time));
         ctx.Services.AddSingleton<TimeProvider>(time);
         ctx.Services.AddSingleton<ILogger<History>>(NullLogger<History>.Instance);

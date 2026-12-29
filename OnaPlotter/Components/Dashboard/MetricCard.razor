@@ -1,0 +1,34 @@
+@* One reading of the Dashboard: its column, its label with the chip of a silent
+   sensor, and the value. *@
+
+<div class="@Column">
+    <div class="@(Primary ? "card dash-card-primary" : "card")">
+        <div class="card-body text-center">
+            <h6 class="card-subtitle mb-1 text-muted" title="@LabelTitle">@Label @Badge</h6>
+            @if (ValueClass is null)
+            {
+                @ChildContent
+            }
+            else
+            {
+                <p class="card-text @ValueClass">@ChildContent</p>
+            }
+            @Footer
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public string? LabelTitle { get; set; }
+    [Parameter] public MarkupString? Badge { get; set; }
+    /// <summary>One of the cards of the first rows, which stand out.</summary>
+    [Parameter] public bool Primary { get; set; }
+    [Parameter] public string Column { get; set; } = "col-md-3 col-sm-6";
+    /// <summary>Classes of the paragraph around the value; null when the content
+    /// brings its own paragraphs.</summary>
+    [Parameter] public string? ValueClass { get; set; } = "display-6";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>A line under the value.</summary>
+    [Parameter] public RenderFragment? Footer { get; set; }
+}
