@@ -93,8 +93,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private double _ranAtMs;
     // The legend's shades, and the theme and filter they were made for; null when stale.
     private DepthShade[]? _shades;
-    private long _shadesTheme;
-    private ChartFilter _shadesFilter;
+    // What the shades were made from.
+    private (long Theme, ChartFilter Filter, ChartFilterLimits Limits) _shadesOf;
     private bool _hasDepths, _hasPalettes;
     private bool _swapsPending;
     private bool _disposed;
@@ -228,7 +228,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         {
             if (_disposed || !HasDepths()) return [];
             var theme = _host.Theme;
-            if (_shades is null || _shadesTheme != theme.Version || _shadesFilter != _filters.Filter)
+            var of = (theme.Version, _filters.Filter, _filters.Limits);
+            if (_shades is null || _shadesOf != of)
             {
                 var palette = S57Style.Chart.PaletteOf(theme.Kind);
                 bool night = theme.IsNight;
@@ -246,7 +247,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
                     Shade(DepthShadeKind.Depth, S57Color.Deep, S57Style.DeepFromM),
                     Shade(DepthShadeKind.Unsurveyed, S57Color.Unsurveyed),
                 ];
-                (_shadesTheme, _shadesFilter) = (theme.Version, _filters.Filter);
+                _shadesOf = of;
             }
             return _shades;
         }
