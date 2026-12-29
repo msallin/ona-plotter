@@ -80,6 +80,18 @@ public class WorldWrapTests
         await Assert.That(Math.Min(nearOn, nearOff)).IsGreaterThan(1000);
     }
 
+    [Test]
+    [Arguments(0.01, 0.99, 1.01)]
+    [Arguments(0.99, 0.01, -0.01)]
+    [Arguments(0.99, 1.01, 0.99)]
+    public async Task Continue_Puts_A_Point_Next_To_The_One_Before(double x, double previousX, double expected)
+    {
+        var p = WorldWrap.Continue(new WorldPoint(x, 0.3), previousX);
+
+        await Assert.That(p.X).IsEqualTo(expected).Within(1e-12);
+        await Assert.That(p.Y).IsEqualTo(0.3);
+    }
+
     // X of the copy nearest the viewport, of several on screen the one
     // nearest the centre.
     private static double Nearest(WorldPoint p, MapCamera camera)

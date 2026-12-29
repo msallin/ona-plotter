@@ -84,7 +84,7 @@ internal sealed class AisLines
             var start = drawn[slot];
             if (hasVector[slot])
             {
-                var end = Continue(vectorEnds[slot], start);
+                var end = WorldWrap.Continue(vectorEnds[slot], start.X);
                 var color = colors.Vector(vectorTones[slot], scene.Static(slot).ShipColor, shipScale);
                 Line(ref _vectorRecords, ref vectors, origin, start, end, VectorWidthPx, VectorDashPx, VectorGapPx, color);
                 // The tip: a segment of no length is a round dot of its width.
@@ -93,14 +93,14 @@ internal sealed class AisLines
             var overlay = overlays[slot];
             if (overlay == AisCpaOverlay.None) continue;
             var lineColor = overlay == AisCpaOverlay.Alarm ? colors.AlarmLine : colors.WarnLine;
-            var cpa = Continue(cpaPoints[slot], start);
+            var cpa = WorldWrap.Continue(cpaPoints[slot], start.X);
             Line(ref _overlayRecords, ref lines, origin, start, cpa, ProjectionWidthPx, ProjectionDashPx, ProjectionGapPx,
                 lineColor.WithOpacity(ProjectionOpacity));
             if (!hasOwnCpa[slot]) continue;
-            var own = Continue(ownCpaPoints[slot], start);
+            var own = WorldWrap.Continue(ownCpaPoints[slot], start.X);
             if (boat is { } b)
             {
-                Line(ref _overlayRecords, ref lines, origin, new WorldPoint(WorldWrap.Continue(b.X, own.X), b.Y), own,
+                Line(ref _overlayRecords, ref lines, origin, WorldWrap.Continue(b, own.X), own,
                     ProjectionWidthPx, ProjectionDashPx, ProjectionGapPx, lineColor.WithOpacity(ProjectionOpacity));
                 drewOwn = true;
             }
@@ -129,8 +129,8 @@ internal sealed class AisLines
             if (overlays[slot] == AisCpaOverlay.None || !hasOwnCpa[slot]) continue;
             // The segment in the copy next to the touch, for the box test;
             // the tester places it in the copy the camera shows itself.
-            var own = new WorldPoint(Projection.UnwrapNear(ownCpaPoints[slot].X, touch.X), ownCpaPoints[slot].Y);
-            var cpa = Continue(cpaPoints[slot], own);
+            var own = WorldWrap.Near(ownCpaPoints[slot], touch.X);
+            var cpa = WorldWrap.Continue(cpaPoints[slot], own.X);
             if (touch.X < Math.Min(own.X, cpa.X) - reach || touch.X > Math.Max(own.X, cpa.X) + reach
                 || touch.Y < Math.Min(own.Y, cpa.Y) - reach || touch.Y > Math.Max(own.Y, cpa.Y) + reach) continue;
             segment[0] = own;
@@ -149,8 +149,6 @@ internal sealed class AisLines
 
     private static float SegmentWidth(AisCpaOverlay overlay) =>
         overlay == AisCpaOverlay.Alarm ? AlarmSegmentWidthPx : WarnSegmentWidthPx;
-
-    private static WorldPoint Continue(WorldPoint p, WorldPoint from) => new(WorldWrap.Continue(p.X, from.X), p.Y);
 
     private static void Line(ref float[] records, ref int count, WorldPoint origin, WorldPoint a, WorldPoint b,
         float widthPx, float dashPx, float gapPx, Rgba color)

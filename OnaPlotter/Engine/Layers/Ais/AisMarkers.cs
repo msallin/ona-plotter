@@ -228,8 +228,8 @@ internal sealed class AisMarkers
             if (overlays[slot] == AisCpaOverlay.None) continue;
             var crossRect = _atlas.SpriteRect(overlays[slot] == AisCpaOverlay.Alarm ? _alarmCross : _warnCross);
             if (crossRect.IsEmpty) continue;
-            WriteCross(ref crosses, Near(cpaPoints[slot], drawn), crossRect);
-            if (hasOwnCpa[slot]) WriteCross(ref crosses, Near(ownCpaPoints[slot], drawn), crossRect);
+            WriteCross(ref crosses, WorldWrap.Continue(cpaPoints[slot], drawn.X), crossRect);
+            if (hasOwnCpa[slot]) WriteCross(ref crosses, WorldWrap.Continue(ownCpaPoints[slot], drawn.X), crossRect);
         }
 
         // Beacons first, then rings, so a ring draws over its bullseye.
@@ -355,9 +355,6 @@ internal sealed class AisMarkers
         Buffers.EnsureCapacityKeeping(ref records, (index + 1) * QuadRecord.Floats);
         return records.AsSpan(index * QuadRecord.Floats, QuadRecord.Floats);
     }
-
-    // A point of a target next to its marker's copy.
-    private static WorldPoint Near(WorldPoint p, WorldPoint marker) => new(WorldWrap.Continue(p.X, marker.X), p.Y);
 
     private static AtlasRect Scaled(in AtlasRect rect, double scale) =>
         rect with { WidthPx = (float)(rect.WidthPx * scale), HeightPx = (float)(rect.HeightPx * scale) };

@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Utilities;
 
@@ -221,9 +222,8 @@ public sealed class AisLabelCandidates : ILabelSource
             else
             {
                 var own = ownCpaPoints[slot];
-                var target = cpaPoints[slot];
-                double targetX = Projection.UnwrapNear(target.X, own.X);
-                double dx = (targetX - own.X) * scale;
+                var target = WorldWrap.Continue(cpaPoints[slot], own.X);
+                double dx = (target.X - own.X) * scale;
                 double dy = (target.Y - own.Y) * scale;
                 bool? was = _compact[slot] == PlacementUnknown ? null : _compact[slot] == 1;
                 bool compact = ChipCompact(Math.Sqrt(dx * dx + dy * dy), was);
@@ -232,8 +232,8 @@ public sealed class AisLabelCandidates : ILabelSource
                 if (alarm || slot == openChip)
                 {
                     chip = true;
-                    var middle = new WorldPoint((own.X + targetX) / 2, (own.Y + target.Y) / 2);
-                    Add(ref n, new LabelCandidate(KeyOf(slot, generation, AisLabelKind.CpaChip), middle,
+                    var middle = new WorldPoint((own.X + target.X) / 2, (own.Y + target.Y) / 2);
+                    Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.CpaChip), middle,
                         0, compact ? -ChipCompactLiftPx : 0, compact ? LabelAlign.Above : LabelAlign.Center,
                         alarm ? LabelPriority.Danger : LabelPriority.Warn, alarm ? LabelLook.CpaDanger : LabelLook.CpaWarn,
                         ChipText(slot, identity, payload), 0),
@@ -253,7 +253,7 @@ public sealed class AisLabelCandidates : ILabelSource
                     LabelPriority.Warn => TierWarnName,
                     _ => TierName,
                 };
-                Add(ref n, new LabelCandidate(KeyOf(slot, generation, AisLabelKind.Name), positions[slot],
+                Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.Name), positions[slot],
                     AisSymbols.IconPx(identity) / 2 + NameGapPx, 0, LabelAlign.Right, priority, LabelLook.Name, text, symbol),
                     new OrderKey(tier, range, slot, AisLabelKind.Name));
             }
@@ -261,7 +261,7 @@ public sealed class AisLabelCandidates : ILabelSource
             // the test so a beacon can never end up with neither.
             else if (beacon || alarmBand)
             {
-                Add(ref n, new LabelCandidate(KeyOf(slot, generation, AisLabelKind.Symbol), positions[slot],
+                Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.Symbol), positions[slot],
                     0, 0, LabelAlign.Center, beacon ? LabelPriority.Distress : LabelPriority.Danger, LabelLook.Name, "", symbol),
                     new OrderKey(TierAlarmSymbol, range, slot, AisLabelKind.Symbol));
             }
@@ -295,9 +295,9 @@ public sealed class AisLabelCandidates : ILabelSource
     /// when that vessel has left (its slot may hold another).</summary>
     public bool TryResolve(long key, out int slot, out AisLabelKind kind)
     {
-        slot = (int)((uint)key >> KindBits);
-        kind = (AisLabelKind)(key & KindMask);
-        return kind <= AisLabelKind.Symbol && _scene.IsLive(slot) && _scene.Generation(slot) == (int)(key >> 32);
+        bool live = AisSlotKey.TryResolve(_scene, key, out slot, out int part);
+        kind = (AisLabelKind)part;
+        return live && kind <= AisLabelKind.Symbol;
     }
 
     /// <summary>
@@ -368,14 +368,6 @@ public sealed class AisLabelCandidates : ILabelSource
             Cpa.Threat.None => LabelPriority.NamedVessel,
             _ => throw new ArgumentOutOfRangeException(nameof(band), band, null),
         };
-
-    // Key: the slot's generation in the high 32 bits, then the slot and the
-    // kind, so a key never names the next vessel to take the slot.
-    private const int KindBits = 2;
-    private const long KindMask = (1 << KindBits) - 1;
-
-    private static long KeyOf(int slot, int generation, AisLabelKind kind) =>
-        ((long)generation << 32) | (uint)((slot << KindBits) | (int)kind);
 
     private void ResetSlot(int slot, int generation)
     {

@@ -82,7 +82,7 @@ internal sealed class HistoryTrackLayer : IHitSource
                 // The first fix in the world copy on screen (zoomed out and
                 // turned, not always the one nearest the centre on X), every
                 // next one continuing from the one before.
-                world[i] = i == 0 ? WorldWrap.NearView(p, camera) : new WorldPoint(WorldWrap.Continue(p.X, world[i - 1].X), p.Y);
+                world[i] = i == 0 ? WorldWrap.NearView(p, camera) : WorldWrap.Continue(p, world[i - 1].X);
             }
             var (min, max) = Polylines.Bounds(world);
             bool dot = s.Style == HistorySegmentRender.StyleStationaryDot;
@@ -276,7 +276,7 @@ internal sealed class HistoryTrackLayer : IHitSource
     // Squared world distance, the point's X taken next to the touch.
     private static double Distance2(WorldPoint touch, WorldPoint p)
     {
-        double dx = Projection.UnwrapNear(p.X, touch.X) - touch.X, dy = p.Y - touch.Y;
+        double dx = WorldWrap.Near(p, touch.X).X - touch.X, dy = p.Y - touch.Y;
         return dx * dx + dy * dy;
     }
 

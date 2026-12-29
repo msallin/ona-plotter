@@ -29,7 +29,9 @@ namespace OnaPlotter.Engine.Vector;
 public static class MvtReader
 {
     private const int DefaultVersion = 1;
-    private const int DefaultExtent = 4096;
+
+    /// <summary>The units of a tile's side where the tile says none.</summary>
+    internal const int DefaultExtent = 4096;
 
     /// <summary>The most bytes read of a number written as text; a longer one
     /// does not read.</summary>

@@ -179,6 +179,11 @@ public static class LineRecord
     public const int Gap = 7;
     public const int Color = 8;
 
+    /// <summary>Path length (world units, about 2.5 km) past which a line's
+    /// lengths restart from 0: at zoom 24 its float32 then errs by under a
+    /// hundredth of a pixel.</summary>
+    public const float LengthRestartWorld = 6e-5f;
+
     public static void Write(Span<float> record, float x0, float y0, float x1, float y1, float length,
         float widthPx, float dashPx, float gapPx, Rgba color)
     {

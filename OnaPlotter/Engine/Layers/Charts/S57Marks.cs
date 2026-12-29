@@ -55,7 +55,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     private readonly CameraOrigin _origin = new();
     private readonly Dictionary<S57Symbol, AtlasSprite> _looks = [];
     // By shape and whether the figure is wide; only those with a ring.
-    private readonly AtlasSprite?[] _rings = new AtlasSprite?[2 * ((int)S57Shape.AreaDepth + 1)];
+    private readonly AtlasSprite?[] _rings = new AtlasSprite?[2 * S57Shapes.Count];
     private readonly DepthDigits _digits;
     private readonly S57FigureList _figures = new();
     private readonly S57Soundings _soundings;
@@ -213,8 +213,13 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     // so that none of them waits for the atlas.
     private void AskLooks()
     {
-        for (var shape = S57Shape.WreckDeep; shape <= S57Shape.ObstructionDanger; shape++)
-            if (!_looks.ContainsKey(S57Symbol.Of(shape))) _looks.Add(S57Symbol.Of(shape), new AtlasSprite(_host.Atlas));
+        for (int i = 0; i < S57Shapes.Count; i++)
+        {
+            var symbol = S57Symbol.Of((S57Shape)i);
+            // The depth of an area is drawn as a ring or not at all.
+            if (symbol.IsHazard && symbol.Shape != S57Shape.AreaDepth && !_looks.ContainsKey(symbol))
+                _looks.Add(symbol, new AtlasSprite(_host.Atlas));
+        }
         foreach (var (symbol, sprite) in _looks) Ask(sprite, symbol);
         _digits.Ask();
         for (int i = 0; i < _rings.Length; i++)
@@ -306,12 +311,12 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         return boxed;
     }
 
-    private static S57Shape Dangerous(S57Shape shape) => shape switch
+    // The dangerous one of a deep hazard's family.
+    private static S57Shape Dangerous(S57Shape shape) => shape.State() != S57HazardState.Deep ? shape : shape.Family() switch
     {
-        S57Shape.WreckDeep => S57Shape.WreckDanger,
-        S57Shape.RockDeep => S57Shape.RockDanger,
-        S57Shape.ObstructionDeep => S57Shape.ObstructionDanger,
-        _ => shape,
+        S57Family.Wreck => S57Shape.WreckDanger,
+        S57Family.Rock => S57Shape.RockDanger,
+        _ => S57Shape.ObstructionDanger,
     };
 
     private bool IsWide(DepthFigure figure) => S57MarkLooks.IsWide(DepthDigits.Width(figure, _depth.LowersTenths));

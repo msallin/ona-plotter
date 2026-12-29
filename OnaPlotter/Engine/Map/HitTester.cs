@@ -191,7 +191,7 @@ public sealed class HitTester
                 joined = false;
                 continue;
             }
-            var drawn = started ? new WorldPoint(WorldWrap.Continue(p.X, previous.X), p.Y) : WorldWrap.NearView(p, _camera!);
+            var drawn = started ? WorldWrap.Continue(p, previous.X) : WorldWrap.NearView(p, _camera!);
             if (joined)
             {
                 double d2 = SegmentMath.DistanceSquaredToSegment(_touchWorld, previous, drawn);
@@ -286,7 +286,7 @@ public sealed class HitTester
     private bool IsWithin(WorldPoint at, double reachPx)
     {
         double reach = reachPx / _scale;
-        return !(Math.Abs(WorldWrap.Near(at.X, _touchWorld.X) - _touchWorld.X) > reach
+        return !(Math.Abs(WorldWrap.Near(at, _touchWorld.X).X - _touchWorld.X) > reach
             || Math.Abs(at.Y - _touchWorld.Y) > reach);
     }
 

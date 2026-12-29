@@ -7,7 +7,13 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <summary>One mark to draw, at its world point (unwrapped: in the world copy
 /// of its tile), and where it is from: mark <see cref="Mark"/> of tile
 /// <see cref="Tile"/> (<see cref="S57MarkList.TileOf"/>).</summary>
-internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol, float DepthM, int Tile, int Mark);
+internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol, float DepthM, int Tile, int Mark)
+{
+    /// <summary>How far apart, along each axis, two marks of tiles of these zooms
+    /// may be and still be of one place: a unit of the coarser tile, in world
+    /// units.</summary>
+    public static double NearOf(int zoomA, int zoomB) => 1 / ((double)MvtReader.DefaultExtent * (1L << Math.Min(zoomA, zoomB)));
+}
 
 /// <summary>
 /// Chooses the marks of the electronic charts that are drawn, from the tiles in
@@ -25,8 +31,9 @@ internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol, floa
 /// a finer tile may not have again, are never left out for this.</para>
 ///
 /// <para><b>Once.</b> The same mark in two tiles, of one zoom or two, is drawn
-/// once: of the same symbol, the same depth and the same place (to a unit of the
-/// coarser tile's). No mark is left out for want of room.</para>
+/// once: of the same symbol, the same depth and the same place
+/// (<see cref="ChosenMark.NearOf"/>). No mark is left out for want of
+/// room.</para>
 ///
 /// <para><b>Under another chart.</b> Where an opaque chart above has areas, the
 /// buoys, beacons and lights of a chart below it are hidden. Hazards and islets
@@ -38,13 +45,8 @@ internal readonly record struct ChosenMark(WorldPoint At, S57Symbol Symbol, floa
 /// </summary>
 internal sealed class S57MarkList
 {
-    // Units of a tile: how near two marks of two zooms are one.
-    private const double Units = 4096;
     // The cells of the grid, in units of the coarsest zoom drawn.
     private const double CellUnits = 4;
-    // Of S57Symbols' priorities: the deep hazards, the lowest of them, and the
-    // first of the aids above all hazards.
-    private const int DeepHazards = 1, FirstAid = 4;
 
     private readonly List<TileLayer> _layers = [];
     // The tiles the chosen marks are from.
@@ -112,7 +114,7 @@ internal sealed class S57MarkList
         Buffers.EnsureCapacityDiscarding(ref _zooms, most);
         Buffers.EnsureCapacityDiscarding(ref _marks, most);
         Buffers.EnsureCapacityDiscarding(ref _order, most);
-        _tolerance = 1 / (Units * (1L << coarsest));
+        _tolerance = ChosenMark.NearOf(coarsest, coarsest);
         _grid.Prepare(most, CellUnits * _tolerance);
     }
 
@@ -160,7 +162,7 @@ internal sealed class S57MarkList
                     var other = _found[i];
                     if (other.Symbol != mark.Symbol || _depths[i] != depth) continue;
                     // Of one zoom they are the same or two marks.
-                    double near = _zooms[i] == zoom ? 0 : 1 / (Units * (1L << Math.Min(zoom, _zooms[i])));
+                    double near = _zooms[i] == zoom ? 0 : ChosenMark.NearOf(zoom, _zooms[i]);
                     if (Math.Abs(other.At.X - at.X) <= near && Math.Abs(other.At.Y - at.Y) <= near) return;
                 }
             }
@@ -180,7 +182,7 @@ internal sealed class S57MarkList
         starts.Clear();
         for (int i = 0; i < _count; i++) starts[S57Symbols.PriorityOf(_found[i].Symbol.Shape)]++;
         for (int priority = 0, at = 0; priority < starts.Length; priority++) (starts[priority], at) = (at, at + starts[priority]);
-        int from = starts[DeepHazards], to = starts[FirstAid];
+        int from = starts[S57Symbols.DeepHazard], to = starts[S57Symbols.FirstAid];
         for (int i = _count - 1; i >= 0; i--) _marks[starts[S57Symbols.PriorityOf(_found[i].Symbol.Shape)]++] = _found[i];
         SortByDepth(from, to - from);
     }
@@ -196,7 +198,7 @@ internal sealed class S57MarkList
             int priority = S57Symbols.PriorityOf(marks[i].Symbol.Shape);
             float depth = marks[i].DepthM;
             // Deepest first; without one over all, but what looks deep under all.
-            uint key = float.IsNaN(depth) ? priority == DeepHazards ? 0 : uint.MaxValue : ~DepthOrder.Of(depth);
+            uint key = float.IsNaN(depth) ? priority == S57Symbols.DeepHazard ? 0 : uint.MaxValue : ~DepthOrder.Of(depth);
             keys[i] = (ulong)key << 32 | (uint)priority << 24 | (uint)i;
         }
         keys.Sort(marks);

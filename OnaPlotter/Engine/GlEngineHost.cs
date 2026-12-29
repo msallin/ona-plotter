@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Map;
+using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
@@ -1042,7 +1043,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             || !double.IsFinite(zoom) || !double.IsFinite(bearingDeg)) return;
         TakeCamera(bearing: true);
         var p = Projection.ToWorld(lat, lon);
-        Camera.JumpTo(new WorldPoint(Projection.UnwrapNear(p.X, Camera.Center.X), p.Y), zoom, bearingDeg);
+        Camera.JumpTo(WorldWrap.Near(p, Camera.Center.X), zoom, bearingDeg);
         RequestFrame();
     }
 
@@ -1067,7 +1068,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         if (!_mounted || _disposed || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(zoom)) return;
         var p = Projection.ToWorld(lat, lon);
-        MoveCamera(static (c, v) => c.JumpTo(new WorldPoint(Projection.UnwrapNear(v.P.X, c.Center.X), v.P.Y), v.Zoom),
+        MoveCamera(static (c, v) => c.JumpTo(WorldWrap.Near(v.P, c.Center.X), v.Zoom),
             (P: p, Zoom: zoom));
     }
 

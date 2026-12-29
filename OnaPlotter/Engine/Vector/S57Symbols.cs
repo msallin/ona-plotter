@@ -55,22 +55,25 @@ internal static class S57Symbols
     /// the small symbol of an aid, while it shows round one.</summary>
     internal const int Priorities = 8;
 
-    // By S57Shape.
-    private static readonly byte[] PriorityByShape =
-    [
-        0,
-        4, 4,
-        5, 5, 5, 5, 5, 5, 5, 5,
-        6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
-        7, 7, 7, 7,
-        1, 1, 1,
-        2, 2, 2, 2, 2, 2,
-        3, 3, 3,
-        3,
-    ];
+    /// <summary>The lowest priority of the hazards, and the lowest of the aids,
+    /// above all hazards.</summary>
+    internal const int DeepHazard = 1, FirstAid = 4;
 
     /// <summary>Which marks lie over which: the higher on top.</summary>
-    internal static int PriorityOf(S57Shape shape) => PriorityByShape[(int)shape];
+    internal static int PriorityOf(S57Shape shape) => shape.Family() switch
+    {
+        S57Family.Islet => 0,
+        S57Family.Beacon => FirstAid,
+        S57Family.Buoy => 5,
+        S57Family.Topmark => 6,
+        S57Family.Flare => 7,
+        _ => shape.State() switch
+        {
+            S57HazardState.Deep => DeepHazard,
+            S57HazardState.Dangerous => 3,
+            _ => 2,
+        },
+    };
 
     // S-57 codes of the attributes used here.
     private const int Cone = 1, Can = 2, Sphere = 3, Pillar = 4, Spar = 5, Barrel = 6, SuperBuoy = 7;
@@ -91,10 +94,8 @@ internal static class S57Symbols
     /// <summary>Whether a mark is drawn with its depth on it: a hazard of known
     /// depth that does not show above the water, and the depth of a hazard's
     /// area.</summary>
-    internal static bool ShowsDepth(S57Symbol symbol) => symbol.Shape == S57Shape.AreaDepth
-        || (symbol.HasDepth && symbol.Shape is S57Shape.WreckDeep or S57Shape.RockDeep or S57Shape.ObstructionDeep
-            or S57Shape.WreckDanger or S57Shape.RockDanger or S57Shape.ObstructionDanger
-            or S57Shape.RockAwash or S57Shape.RockCovers or S57Shape.ObstructionCovers);
+    internal static bool ShowsDepth(S57Symbol symbol) => symbol.Shape.Family() == S57Family.Area
+        || (symbol.HasDepth && symbol.Shape.State() is not (S57HazardState.None or S57HazardState.Showing));
 
     private static S57Symbol? SymbolOf(S57Layer layer, in S57Attributes a) => layer switch
     {
