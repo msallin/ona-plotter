@@ -711,7 +711,7 @@
             var seeded = await Avg.SeedWindAsync(
                 TrackApi,
                 window: TimeSpan.FromMinutes(windowMin),
-                resolution: "5s",
+                resolution: TimeSpan.FromSeconds(5),
                 ct: ct);
             if (seeded is null || ct.IsCancellationRequested) return;
 

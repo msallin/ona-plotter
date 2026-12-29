@@ -1,6 +1,6 @@
 @* Stats: voyage-aggregate page. Helm picks a from/to window (or a
-   relative shorthand), the page fetches the same rich
-   TrackPoint stream the History page uses, runs it through the
+   relative shorthand), the page fetches the
+   TrackPoint stream of that window, runs it through the
    shared TrackSegmenter, and feeds the segments to StatsAggregator
    for the totals grid. No map, no playback - just the numbers the
    helm wants for "how was the season / week / day?".
@@ -19,6 +19,7 @@
 @inject ITrackApi TrackApi
 @inject OnaPlotter.Services.ShareService ShareService
 @inject IToastService Toasts
+@inject TimeProvider Time
 @inject OnaPlotter.Services.State.StatsPageState State
 @implements IDisposable
 
@@ -121,11 +122,6 @@
             </small>
         </div>
     </div>
-
-    @if (errorMessage is not null)
-    {
-        <div class="alert alert-warning" role="alert">@errorMessage</div>
-    }
 
     @if (totals is { } t)
     {
@@ -452,9 +448,7 @@
     }
     else if (computeAttempted)
     {
-        <EmptyState Compact="true"
-                    Title="No track data for this window"
-                    Message="The SignalK History API returned no points. If you expected data, check that the History provider plugin (signalk-parquet, signalk-to-influxdb2) is active and storing the navigation.position path." />
+        <NoTrackData Failure="failure" />
     }
     else
     {
@@ -482,7 +476,7 @@
 
     private bool loading;
     private bool computeAttempted;
-    private string? errorMessage;
+    private ApiResult? failure;
     private StatsTotals? totals;
     private IReadOnlyList<DailyStats> daily = [];
     private bool showDaily;
@@ -499,6 +493,7 @@
         resolution = State.Resolution;
         showDaily = State.ShowDaily;
         computeAttempted = State.ComputeAttempted;
+        failure = State.Failure;
         totals = State.Totals;
         daily = State.Daily;
     }
@@ -516,6 +511,7 @@
         State.Resolution = resolution;
         State.ShowDaily = showDaily;
         State.ComputeAttempted = computeAttempted;
+        State.Failure = failure;
         State.Totals = totals;
         State.Daily = daily;
     }
@@ -595,7 +591,7 @@
     private async Task Compute()
     {
         computeAttempted = true;
-        errorMessage = null;
+        failure = null;
         totals = null;
         daily = [];
         loading = true;
@@ -604,14 +600,14 @@
         // (year-scale) windows at 30 s resolution; the helm is asked
         // to dial the resolution coarser via the dropdown when this
         // fires. Matches the History page's timeout for consistency.
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30), Time);
         try
         {
             // Resolve window. Custom mode swaps inverted ranges
             // silently - helms occasionally edit the inputs in
             // the wrong order; a swap is friendlier than an error.
             DateTimeOffset? fromUtc = null, toUtc = null;
-            string? span = selectedTimespan;
+            TimeSpan? window = null;
             DateTime windowFrom, windowTo;
             if (rangeMode == "custom")
             {
@@ -622,28 +618,26 @@
                 toUtc = new DateTimeOffset(hi.ToUniversalTime(), TimeSpan.Zero);
                 windowFrom = lo.ToUniversalTime();
                 windowTo = hi.ToUniversalTime();
-                span = null;
             }
             else
             {
                 // Preset: derive the absolute window from "now" so
                 // the totals page can echo back a concrete from/to
-                // even though the API call uses the relative shorthand.
-                windowTo = DateTime.UtcNow;
-                windowFrom = ResolveSpanStart(windowTo, selectedTimespan);
+                // even though the API call names its length only.
+                var length = TrackChoices.SpanOf(selectedTimespan, fallback: TimeSpan.FromDays(7));
+                window = length;
+                windowTo = Time.GetUtcNow().UtcDateTime;
+                windowFrom = windowTo - length;
             }
 
             // Every fix in the window, wherever it was sailed: a segment
             // left out would silently under-count the nautical miles.
-            var points = await TrackApi.GetServerTrackPointsAsync(
-                from: fromUtc, to: toUtc, timespan: span,
-                resolution: resolution, ct: cts.Token);
+            var answer = await TrackApi.GetServerTrackPointsAsync(
+                from: fromUtc, to: toUtc, window: window,
+                resolution: TrackChoices.SpanOf(resolution, fallback: TimeSpan.FromMinutes(5)), pathSet: TrackFetchPathSet.Stats, ct: cts.Token);
 
-            if (points is null || points.Length < 2)
-            {
-                totals = null;
-                return;
-            }
+            if (!answer.Success) failure = ApiResult.Fail(answer.Error, answer.StatusCode);
+            if (answer.Value is not { Length: >= 2 } points) return;
 
             var segments = TrackSegmenter.Segment(points);
             totals = StatsAggregator.Aggregate(windowFrom, windowTo, segments);
@@ -655,11 +649,7 @@
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            errorMessage = "Stats fetch timed out after 30 s. Try a coarser resolution or shorter window.";
-        }
-        catch (HttpRequestException ex)
-        {
-            errorMessage = $"Failed to fetch track from server: {ex.Message}";
+            failure = ApiResult.Fail("no answer within 30 s, try a coarser resolution or a shorter window");
         }
         finally
         {
@@ -721,21 +711,4 @@
         // range then jumped to /map) - the new range survives.
         SaveToState();
     }
-
-    /// <summary>Map a relative shorthand back to an absolute start time
-    /// anchored at <paramref name="now"/>. Mirrors the History page's
-    /// dropdown values so a helm switching between the two pages sees
-    /// identical windows for identical labels.</summary>
-    private static DateTime ResolveSpanStart(DateTime now, string span) => span switch
-    {
-        "1h"   => now.AddHours(-1),
-        "6h"   => now.AddHours(-6),
-        "1d"   => now.AddDays(-1),
-        "3d"   => now.AddDays(-3),
-        "7d"   => now.AddDays(-7),
-        "30d"  => now.AddDays(-30),
-        "90d"  => now.AddDays(-90),
-        "365d" => now.AddDays(-365),
-        _      => now.AddDays(-7),
-    };
 }

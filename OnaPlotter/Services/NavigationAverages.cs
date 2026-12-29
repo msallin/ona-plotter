@@ -226,7 +226,7 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     public Task<TrackPoint[]?> SeedWindAsync(
         ITrackApi trackApi,
         TimeSpan? window = null,
-        string resolution = "5s",
+        TimeSpan? resolution = null,
         CancellationToken ct = default)
     {
         if (_disposed) return Task.FromResult<TrackPoint[]?>(null);
@@ -234,7 +234,7 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
             Aws, Tws, Twd, Awa,
             trackApi,
             window ?? TimeSpan.FromHours(1),
-            resolution,
+            resolution ?? TimeSpan.FromSeconds(5),
             ct);
     }
 
@@ -252,29 +252,24 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
         RollingDirectionSeries awa,
         ITrackApi trackApi,
         TimeSpan window,
-        string resolution,
+        TimeSpan resolution,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(trackApi);
 
-        // History API expects relative shorthand (3h / 30m / 5s); the
-        // request side hands this off to TrackApi.ToIsoDuration which
-        // produces PT3H etc.
-        string timespan = ToShorthand(window);
-
-        TrackPoint[]? points;
+        ApiResult<TrackPoint[]> answer;
         try
         {
-            points = await trackApi.GetServerTrackPointsAsync(
+            answer = await trackApi.GetServerTrackPointsAsync(
                 from: null, to: null,
-                timespan: timespan,
+                window: window,
                 resolution: resolution,
                 pathSet: TrackFetchPathSet.WindSeed,
                 ct: ct);
         }
         catch (OperationCanceledException) { return null; }
 
-        if (points is null || points.Length == 0) return null;
+        if (answer.Value is not { Length: > 0 } points) return null;
 
         // Each buffer gets only the samples it can use. The rolling
         // buffers themselves drop out-of-order / future / past-retention
@@ -285,20 +280,6 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
         awa.Seed(SelectAngle(points, p => p.WindAngleApparent));
 
         return points;
-    }
-
-    /// <summary>Convert a TimeSpan to the History API's relative
-    /// shorthand (Ns / Nm / Nh / Nd). Picks the coarsest exact unit
-    /// so a 3-hour window goes out as "3h", not "180m" or "10800s".</summary>
-    private static string ToShorthand(TimeSpan span)
-    {
-        if (span.TotalDays >= 1 && span.TotalDays == Math.Floor(span.TotalDays))
-            return $"{(int)span.TotalDays}d";
-        if (span.TotalHours >= 1 && span.TotalHours == Math.Floor(span.TotalHours))
-            return $"{(int)span.TotalHours}h";
-        if (span.TotalMinutes >= 1 && span.TotalMinutes == Math.Floor(span.TotalMinutes))
-            return $"{(int)span.TotalMinutes}m";
-        return $"{Math.Max(1, (int)span.TotalSeconds)}s";
     }
 
     private static IEnumerable<(DateTime Ts, double Value)> SelectScalar(

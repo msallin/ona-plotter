@@ -283,12 +283,12 @@ public partial class ResourceHttpTests
     }
 
     [Test]
-    public async Task TrackApi_TransportTimeoutOrMalformed_ReturnsNull()
+    public async Task TrackApi_TransportTimeoutOrMalformed_IsAFailure()
     {
         foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
         {
             var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
-            await Assert.That(await api.GetServerTrackPointsAsync(null, null, "1h")).IsNull();
+            await Assert.That((await api.GetServerTrackPointsAsync(null, null, TimeSpan.FromHours(1), TimeSpan.FromSeconds(30))).Success).IsFalse();
         }
     }
 

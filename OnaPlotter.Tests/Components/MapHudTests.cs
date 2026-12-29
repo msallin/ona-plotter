@@ -47,7 +47,7 @@ public class MapHudTests
         public Task<OnaPlotter.Models.TrackPoint[]?> SeedWindAsync(
             OnaPlotter.Services.Api.ITrackApi trackApi,
             TimeSpan? window = null,
-            string resolution = "5s",
+            TimeSpan? resolution = null,
             CancellationToken ct = default)
             => Task.FromResult<OnaPlotter.Models.TrackPoint[]?>(null);
     }

@@ -40,13 +40,13 @@ public class ShipTrackTests
         public Task Gate { get; set; } = Task.CompletedTask;
         public int Fetches { get; private set; }
 
-        public async Task<TrackPoint[]?> GetServerTrackPointsAsync(
-            DateTimeOffset? from, DateTimeOffset? to, string? timespan, string resolution = "30s",
+        public async Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(
+            DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window, TimeSpan resolution,
             TrackFetchPathSet pathSet = TrackFetchPathSet.Rich, CancellationToken ct = default)
         {
             Fetches++;
             await Gate;
-            return [At(End().AddMinutes(-1)), At(End())];
+            return ApiResult<TrackPoint[]>.Ok([At(End().AddMinutes(-1)), At(End())]);
         }
     }
 

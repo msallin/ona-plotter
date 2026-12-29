@@ -16,7 +16,7 @@ public class TrackSegmenterTests
     /// when SOG isn't supplied.</summary>
     private static TrackPoint Pt(DateTime t0, TimeSpan offset, double lat, double lon,
         double? sog = null, double? tws = null,
-        double? aws = null, double? twdRad = null)
+        double? aws = null, double? twdRad = null, double? depth = null, TrackExtremes? extremes = null)
     {
         return new TrackPoint(
             Timestamp: t0 + offset,
@@ -28,8 +28,9 @@ public class TrackSegmenterTests
             WindAngleApparent: null,
             WindSpeedApparent: aws,
             WindSpeedTrue: tws,
-            Depth: null,
-            WindDirectionTrue: twdRad);
+            Depth: depth,
+            WindDirectionTrue: twdRad,
+            Extremes: extremes);
     }
 
     private static readonly DateTime T0 =
@@ -216,8 +217,38 @@ public class TrackSegmenterTests
         var s = segs[0];
         // Average of 3, 5, 4, 2 = 3.5
         await Assert.That(s.SogAvgMs!.Value).IsEqualTo(3.5).Within(0.001);
-        await Assert.That(s.SogMaxMs!.Value).IsEqualTo(5.0).Within(0.001);
-        await Assert.That(s.SogMinMs!.Value).IsEqualTo(2.0).Within(0.001);
+    }
+
+    /// <summary>A bar crossed at 1.5 m within five minutes in 10 m of water
+    /// has a mean of 9.2 m.</summary>
+    [Test]
+    public async Task Highest_And_Lowest_Come_From_The_Extremes_And_Averages_From_The_Means()
+    {
+        var segs = TrackSegmenter.Segment([
+            Pt(T0, TimeSpan.FromMinutes(0), 47.40, 8.5, sog: 3, tws: 5, aws: 6, depth: 10, extremes: new(2, 4, 9, 8, 7, 12)),
+            Pt(T0, TimeSpan.FromMinutes(5), 47.41, 8.5, sog: 4, tws: 6, aws: 7, depth: 9.2, extremes: new(1, 7, 14, 12, 1.5, 11)),
+            Pt(T0, TimeSpan.FromMinutes(10), 47.42, 8.5, sog: 5, tws: 7, aws: 8, depth: 10.8, extremes: new()),
+            Pt(T0, TimeSpan.FromMinutes(15), 47.43, 8.5, sog: 4, tws: 6, aws: 7, depth: 10, extremes: new(3, 5, 10, 9, 8, 13)),
+        ]);
+
+        var s = segs.Single();
+        await Assert.That((s.SogMinMs, s.SogMaxMs, s.WindSpeedApparentMaxMs, s.WindSpeedTrueMaxMs, s.DepthMinM, s.DepthMaxM))
+            .IsEqualTo((1, 7, 14, 12, 1.5, 13));
+        await Assert.That((s.SogAvgMs, s.WindSpeedApparentAvgMs, s.WindSpeedAvgMs, s.DepthAvgM)).IsEqualTo((4, 7, 6, 10));
+    }
+
+    [Test]
+    public async Task Without_Extremes_There_Is_No_Highest_And_Lowest_Only_The_Average()
+    {
+        var segs = TrackSegmenter.Segment([
+            Pt(T0, TimeSpan.FromMinutes(0), 47.40, 8.5, sog: 3, tws: 5, aws: 6, depth: 10),
+            Pt(T0, TimeSpan.FromMinutes(5), 47.41, 8.5, sog: 5, tws: 7, aws: 8, depth: 12),
+        ]);
+
+        var s = segs.Single();
+        await Assert.That((s.SogMinMs, s.SogMaxMs, s.WindSpeedApparentMaxMs, s.WindSpeedTrueMaxMs, s.DepthMinM, s.DepthMaxM))
+            .IsEqualTo((null, null, null, null, null, null));
+        await Assert.That((s.SogAvgMs, s.WindSpeedApparentAvgMs, s.WindSpeedAvgMs, s.DepthAvgM)).IsEqualTo((4, 7, 6, 11));
     }
 
     [Test]
@@ -424,12 +455,11 @@ public class TrackSegmenterTests
     }
 
     [Test]
-    public async Task Aggregates_WindMaxAvg_And_CircularTwd_FromHistorySamples()
+    public async Task Aggregates_WindAvg_And_CircularTwd_FromHistorySamples()
     {
         // A 5-minute moving leg with TWS rising from 8 -> 12 m/s,
         // AWS rising from 9 -> 14, and TWD wrapping across north
         // (350° -> 10°). The aggregator must:
-        //   - capture peak TWS = 12 and peak AWS = 14
         //   - compute avg TWS / AWS as the arithmetic mean over
         //     samples (10 m/s / 11.5 m/s respectively)
         //   - compute TWD circular mean ≈ 0° (i.e. ~0 rad), NOT the
@@ -465,14 +495,12 @@ public class TrackSegmenterTests
         var s = segs[0];
         await Assert.That(s.IsStationary).IsFalse();
 
-        // True wind aggregates: 5 samples 8/9/10/11/12 -> avg 10, max 12.
+        // True wind: 5 samples 8/9/10/11/12 -> avg 10.
         await Assert.That(s.WindSpeedAvgMs).IsEqualTo(10.0);
-        await Assert.That(s.WindSpeedTrueMaxMs).IsEqualTo(12.0);
 
-        // Apparent wind: 9/10.5/11.5/13/14 -> avg 11.6, max 14.
+        // Apparent wind: 9/10.5/11.5/13/14 -> avg 11.6.
         await Assert.That(s.WindSpeedApparentAvgMs).IsNotNull();
         await Assert.That(Math.Abs(s.WindSpeedApparentAvgMs!.Value - 11.6)).IsLessThan(0.001);
-        await Assert.That(s.WindSpeedApparentMaxMs).IsEqualTo(14.0);
 
         // TWD: linear mean of {350, 355, 0, 5, 10} is 144° (broken);
         // circular mean is ~0°. atan2 returns radians in [-π, π], so

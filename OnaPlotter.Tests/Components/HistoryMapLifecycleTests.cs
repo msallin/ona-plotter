@@ -1,5 +1,6 @@
 using System.Reflection;
 using Bunit;
+using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -74,6 +75,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton<IConfirmationService>(new ConfirmationService());
         ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
         ctx.Services.AddSingleton(new HistoryPageState(time));
+        ctx.Services.AddSingleton<TimeProvider>(time);
         ctx.Services.AddSingleton<ILogger<History>>(NullLogger<History>.Instance);
         ctx.Services.AddSingleton(sp => new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance,
             sp.GetRequiredService<NavigationManager>(), new RadarOverlayHost(), new MapSessionHolder(),
@@ -88,36 +90,93 @@ public class HistoryMapLifecycleTests
     {
         public double StartLatitude { get; set; } = 47;
 
-        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+        public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
+            TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
-            => Task.FromResult<TrackPoint[]?>([.. Enumerable.Range(0, 60).Select(i =>
-                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), StartLatitude + i * 0.002, 8, 4, null, null, null, null, null))]);
+            => Task.FromResult(ApiResult<TrackPoint[]>.Ok([.. Enumerable.Range(0, 60).Select(i =>
+                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), StartLatitude + i * 0.002, 8, 4, null, null, null, null, null))]));
     }
 
     /// <summary>A server without track history.</summary>
     private sealed class NoTrackApi : ITrackApi
     {
-        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+        public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
+            TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
-            => Task.FromResult<TrackPoint[]?>(null);
+            => Task.FromResult(ApiResult<TrackPoint[]>.Fail());
     }
 
     /// <summary>A server whose answer the test gives.</summary>
     private sealed class PendingTrackApi : ITrackApi
     {
-        public TaskCompletionSource<TrackPoint[]?> Answer { get; } = new();
+        public TaskCompletionSource<ApiResult<TrackPoint[]>> Answer { get; } = new();
         public CancellationToken Token { get; private set; }
+        public (DateTimeOffset? From, TimeSpan? Window, TimeSpan Resolution) Asked { get; private set; }
 
-        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+        public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
+            TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
+            Asked = (from, window, resolution);
             Token = ct;
-            return Answer.Task;
+            return Answer.Task.WaitAsync(ct);
         }
     }
+
+    [Test]
+    [Arguments(501, "The server has no history provider")]
+    [Arguments(500, "Couldn't load the track")]
+    [Arguments(null, "No track data for this window")]
+    public async Task Without_A_Track_The_Page_Says_Why(int? failedWith, string title)
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Token.CanBeCanceled);
+
+        await cut.InvokeAsync(() => api.Answer.SetResult(failedWith is { } status
+            ? ApiResult<TrackPoint[]>.Fail("no luck", status) : ApiResult<TrackPoint[]>.Ok([])));
+
+        await Eventually.Is(() => EmptyTitle(cut) == title);
+    }
+
+    [Test]
+    [Arguments("history", false)]
+    [Arguments("history?from=2025-01-01T06:00:00Z&to=2025-01-01T08:00:00Z", true)]
+    public async Task The_First_Load_Asks_For_The_Last_Day_Or_The_Range_Of_The_Link(string link, bool range)
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo(link);
+
+        ctx.Render<History>();
+        await Eventually.Is(() => api.Token.CanBeCanceled);
+
+        await Assert.That(api.Asked).IsEqualTo(range
+            ? (new DateTimeOffset(2025, 1, 1, 6, 0, 0, TimeSpan.Zero), null, TimeSpan.FromMinutes(5))
+            : (null, TimeSpan.FromDays(1), TimeSpan.FromMinutes(5)));
+    }
+
+    [Test]
+    public async Task A_Load_That_Timed_Out_Is_Not_A_Window_Without_Data()
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Token.CanBeCanceled);
+
+        ((FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>()).Advance(TimeSpan.FromSeconds(30));
+
+        await Eventually.Is(() => EmptyTitle(cut) == "Couldn't load the track");
+        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
+        await Assert.That(toasts.Shown.Single().Message).Contains("timed out");
+    }
+
+    // On the renderer: a render between finding the component and reading it
+    // would take it away.
+    private static string? EmptyTitle(IRenderedComponent<History> cut) => cut.InvokeAsync(() =>
+        cut.FindComponents<Stub<EmptyState>>() is [var empty] ? empty.Instance.Parameters.Get(e => e.Title) : null)
+        .GetAwaiter().GetResult();
 
     [Test]
     public async Task A_Start_That_Fails_Tells_The_Helm()

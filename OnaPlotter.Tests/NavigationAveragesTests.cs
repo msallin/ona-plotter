@@ -194,27 +194,29 @@ public class NavigationAveragesTests
     // - SeedWindAsync ------------------------------------------------
 
     /// <summary>Stub ITrackApi for seed-pipeline tests: returns a
-    /// canned TrackPoint[] (or null) and remembers which call shape
+    /// canned TrackPoint[] (or a failure for null) and remembers which call shape
     /// was used so tests can assert the request side.</summary>
     private sealed class StubTrackApi : OnaPlotter.Services.Api.ITrackApi
     {
         private readonly OnaPlotter.Models.TrackPoint[]? _points;
         public OnaPlotter.Services.Api.TrackFetchPathSet? LastPathSet { get; private set; }
-        public string? LastTimespan { get; private set; }
-        public string? LastResolution { get; private set; }
+        public TimeSpan? LastWindow { get; private set; }
+        public TimeSpan? LastResolution { get; private set; }
 
         public StubTrackApi(OnaPlotter.Models.TrackPoint[]? points) { _points = points; }
 
-        public Task<OnaPlotter.Models.TrackPoint[]?> GetServerTrackPointsAsync(
-            DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s",
+        public Task<OnaPlotter.Services.Api.ApiResult<OnaPlotter.Models.TrackPoint[]>> GetServerTrackPointsAsync(
+            DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
+            TimeSpan resolution,
             OnaPlotter.Services.Api.TrackFetchPathSet pathSet = OnaPlotter.Services.Api.TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
             LastPathSet = pathSet;
-            LastTimespan = timespan;
+            LastWindow = window;
             LastResolution = resolution;
-            return Task.FromResult(_points);
+            return Task.FromResult(_points is null
+                ? OnaPlotter.Services.Api.ApiResult<OnaPlotter.Models.TrackPoint[]>.Fail()
+                : OnaPlotter.Services.Api.ApiResult<OnaPlotter.Models.TrackPoint[]>.Ok(_points));
         }
     }
 
@@ -266,22 +268,24 @@ public class NavigationAveragesTests
         var h = new SampleHarness();
         var api = new StubTrackApi(System.Array.Empty<OnaPlotter.Models.TrackPoint>());
 
-        await h.Avg.SeedWindAsync(api, TimeSpan.FromMinutes(30), resolution: "10s");
+        await h.Avg.SeedWindAsync(api, TimeSpan.FromMinutes(30), resolution: TimeSpan.FromSeconds(10));
 
         await Assert.That(api.LastPathSet)
             .IsEqualTo(OnaPlotter.Services.Api.TrackFetchPathSet.WindSeed);
-        await Assert.That(api.LastTimespan).IsEqualTo("30m");
-        await Assert.That(api.LastResolution).IsEqualTo("10s");
+        await Assert.That(api.LastWindow).IsEqualTo(TimeSpan.FromMinutes(30));
+        await Assert.That(api.LastResolution).IsEqualTo(TimeSpan.FromSeconds(10));
     }
 
     [Test]
-    public async Task SeedWindAsync_NullResponse_ReturnsNull()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SeedWindAsync_WithoutHistory_ReturnsNull(bool failed)
     {
-        // Server has no history (provider missing / empty window):
+        // Server has no history (provider missing, or an empty window):
         // the seed quietly returns null. The page can still render
         // live data; the seed was a best-effort warmup.
         var h = new SampleHarness();
-        var api = new StubTrackApi(null);
+        var api = new StubTrackApi(failed ? null : []);
 
         var seeded = await h.Avg.SeedWindAsync(api);
 

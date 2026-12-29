@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
@@ -37,6 +38,11 @@ public class TrackApiTests
         return new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
     }
 
+    private static Task<ApiResult<TrackPoint[]>> LastHourAsync(TrackApi api) =>
+        api.GetServerTrackPointsAsync(from: null, to: null, window: TimeSpan.FromHours(1), resolution: HalfMinute);
+
+    private static readonly TimeSpan HalfMinute = TimeSpan.FromSeconds(30);
+
     [Test]
     public async Task History_Object_Value_Shape_Parses()
     {
@@ -53,7 +59,7 @@ public class TrackApiTests
             ]
         }
         """;
-        var pts = await HistoryApi(body).GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var pts = (await LastHourAsync(HistoryApi(body))).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(2);
@@ -61,78 +67,190 @@ public class TrackApiTests
         await Assert.That(pts[0].Longitude).IsEqualTo(8.50);
     }
 
-    [Test]
-    public async Task ToIsoDuration_Matrix()
-    {
-        await Assert.That(TrackApi.ToIsoDuration("1h")).IsEqualTo("PT1H");
-        await Assert.That(TrackApi.ToIsoDuration("6h")).IsEqualTo("PT6H");
-        await Assert.That(TrackApi.ToIsoDuration("1d")).IsEqualTo("P1D");
-        await Assert.That(TrackApi.ToIsoDuration("7d")).IsEqualTo("P7D");
-        // Already-ISO passes through.
-        await Assert.That(TrackApi.ToIsoDuration("PT15M")).IsEqualTo("PT15M");
-        // Garbage falls back to 1 day so an unknown dropdown value
-        // doesn't return zero-window (no matches) silently.
-        await Assert.That(TrackApi.ToIsoDuration("")).IsEqualTo("P1D");
-        await Assert.That(TrackApi.ToIsoDuration("garbage")).IsEqualTo("P1D");
-    }
-
     // -----------------------------------------------------------------
     // GetServerTrackPointsAsync: rich multi-path fetch with timestamps.
     // Powers the History-page segmenter and the future stats page.
     // -----------------------------------------------------------------
 
+    private const string OnePoint =
+        """{"values":[{"path":"navigation.position","method":"first"}],"data":[["2026-04-23T14:00:00Z",[-76,24]]]}""";
+
+    /// <summary>The whole lists: a column too few is a figure that is never
+    /// there, one too many is read by the server and parsed for nothing.</summary>
     [Test]
-    public async Task RichFetch_Default_Request_Includes_All_Rich_Paths()
+    [Arguments(TrackFetchPathSet.Rich, new[]
     {
-        // Pin the wire shape of the default (Rich) fetch. Stats /
-        // History / TripDetailPanel rely on every column the rich
-        // set asks for; a regression that drops one would silently
-        // null the corresponding TrackPoint field and the segmenter
-        // / trip-detail bucket would have no data to bucket.
-        string? capturedQuery = null;
-        string body = """{"values":[{"path":"navigation.position","method":"first"}],"data":[["2026-04-23T14:00:00Z",[-76,24]]]}""";
-        var api = HistoryApi(body, req => { capturedQuery = req.RequestUri?.Query; });
+        "navigation.position",
+        "navigation.speedOverGround", "navigation.speedOverGround:min", "navigation.speedOverGround:max",
+        "navigation.courseOverGroundTrue", "navigation.headingTrue",
+        "environment.wind.speedTrue", "environment.wind.speedTrue:max",
+        "environment.wind.speedApparent", "environment.wind.speedApparent:max", "environment.wind.directionTrue",
+        "environment.depth.belowTransducer", "environment.depth.belowTransducer:min", "environment.depth.belowTransducer:max",
+    })]
+    [Arguments(TrackFetchPathSet.Stats, new[]
+    {
+        "navigation.position",
+        "navigation.speedOverGround", "navigation.speedOverGround:max",
+        "environment.wind.speedTrue", "environment.wind.speedTrue:max",
+        "environment.wind.speedApparent", "environment.wind.speedApparent:max",
+    })]
+    [Arguments(TrackFetchPathSet.MapTrack, new[] { "navigation.position", "navigation.speedOverGround" })]
+    [Arguments(TrackFetchPathSet.WindSeed, new[]
+    {
+        "navigation.position",
+        "environment.wind.angleApparent", "environment.wind.speedApparent",
+        "environment.wind.directionTrue", "environment.wind.speedTrue",
+    })]
+    public async Task A_Request_Asks_For_The_Columns_Of_Its_Path_Set(TrackFetchPathSet pathSet, string[] expected)
+    {
+        string? paths = null;
+        var api = HistoryApi(OnePoint, req => paths = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query)["paths"]);
 
-        await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        await api.GetServerTrackPointsAsync(from: null, to: null, window: TimeSpan.FromHours(1), resolution: HalfMinute, pathSet: pathSet);
 
-        await Assert.That(capturedQuery).IsNotNull();
-        // URL-decode for readability - paths come back comma-joined
-        // and Uri.EscapeDataString turns commas into %2C.
-        string decoded = System.Uri.UnescapeDataString(capturedQuery!);
-        await Assert.That(decoded).Contains("navigation.position");
-        await Assert.That(decoded).Contains("navigation.speedOverGround");
-        await Assert.That(decoded).Contains("navigation.courseOverGroundTrue");
-        await Assert.That(decoded).Contains("navigation.headingTrue");
-        await Assert.That(decoded).Contains("environment.wind.speedTrue");
-        await Assert.That(decoded).Contains("environment.depth.belowTransducer");
+        await Assert.That(paths!.Split(',')).IsEquivalentTo(expected);
     }
 
     [Test]
-    public async Task MapTrack_PathSet_Trims_Request_To_Position_And_Sog()
+    [Arguments("""{"path":"environment.depth.belowTransducer","method":"average"},{"path":"environment.depth.belowTransducer","method":"min"}""", "9.2, 1.5")]
+    [Arguments("""{"path":"environment.depth.belowTransducer","method":"min"},{"path":"environment.depth.belowTransducer","method":"average"}""", "1.5, 9.2")]
+    [Arguments("""{"path":"environment.depth.belowTransducer"},{"path":"environment.depth.belowTransducer","method":"min"}""", "9.2, 1.5")]
+    public async Task A_Mean_And_A_Minimum_Of_One_Path_Are_Told_Apart_By_Their_Method(string columns, string cells)
     {
-        // Pin the map-overlay path-set: only position + SOG go on
-        // the wire; the map only needs position and speed. A
-        // regression that quietly widens this shape would add ~5
-        // columns of server-side join + JSON-round-trip waste on
-        // every reload.
-        string? capturedQuery = null;
-        string body = """{"values":[{"path":"navigation.position","method":"first"},{"path":"navigation.speedOverGround","method":"average"}],"data":[["2026-04-23T14:00:00Z",[-76,24],2.5]]}""";
-        var api = HistoryApi(body, req => { capturedQuery = req.RequestUri?.Query; });
+        string body = $$"""
+        {"values": [{"path":"navigation.position","method":"first"}, {{columns}}],
+         "data": [["2026-04-23T14:00:00Z", [-76.82, 24.60], {{cells}}]]}
+        """;
 
-        await api.GetServerTrackPointsAsync(
-            from: null, to: null, timespan: "1h",
-            pathSet: TrackFetchPathSet.MapTrack);
+        var point = (await LastHourAsync(HistoryApi(body))).Value!.Single();
 
-        await Assert.That(capturedQuery).IsNotNull();
-        string decoded = System.Uri.UnescapeDataString(capturedQuery!);
-        // The slim shape MUST include position + SOG.
-        await Assert.That(decoded).Contains("navigation.position");
-        await Assert.That(decoded).Contains("navigation.speedOverGround");
-        // And MUST NOT carry any of the rich-only paths.
-        await Assert.That(decoded).DoesNotContain("courseOverGroundTrue");
-        await Assert.That(decoded).DoesNotContain("headingTrue");
-        await Assert.That(decoded).DoesNotContain("wind.speedTrue");
-        await Assert.That(decoded).DoesNotContain("depth.belowTransducer");
+        await Assert.That(point.Depth).IsEqualTo(9.2);
+        await Assert.That(point.Extremes).IsEqualTo(new TrackExtremes(DepthMin: 1.5));
+    }
+
+    [Test]
+    public async Task Each_Extreme_Reaches_Its_Own_Field_And_No_Mean()
+    {
+        string body = """
+        {
+            "values": [
+                {"path":"navigation.position","method":"first"},
+                {"path":"navigation.speedOverGround","method":"min"},
+                {"path":"navigation.speedOverGround","method":"max"},
+                {"path":"environment.wind.speedApparent","method":"max"},
+                {"path":"environment.wind.speedTrue","method":"max"},
+                {"path":"environment.depth.belowTransducer","method":"min"},
+                {"path":"environment.depth.belowTransducer","method":"max"},
+                {"path":"navigation.headingTrue","method":"max"}
+            ],
+            "data": [
+                ["2026-04-23T14:00:00Z", [-76.82, 24.60], 1, 2, 3, 4, 5, 6, 7],
+                ["2026-04-23T14:05:00Z", [-76.82, 24.60], 1, null, 3, 4, null, 6, 7]
+            ]
+        }
+        """;
+
+        var points = (await LastHourAsync(HistoryApi(body))).Value;
+
+        await Assert.That(points!.Select(p => p.Extremes!)).IsEquivalentTo(
+            [new TrackExtremes(1, 2, 3, 4, 5, 6), new TrackExtremes(1, null, 3, 4, null, 6)]);
+        await Assert.That(points![0] with { Extremes = null }).IsEqualTo(
+            new TrackPoint(new DateTime(2026, 4, 23, 14, 0, 0, DateTimeKind.Utc), 24.60, -76.82, null, null, null, null, null, null));
+    }
+
+    [Test]
+    public async Task An_Average_Missing_In_A_Row_Is_Not_Filled_From_The_Extreme()
+    {
+        string body = """
+        {
+            "values": [
+                {"path":"navigation.position","method":"first"},
+                {"path":"environment.depth.belowTransducer","method":"average"},
+                {"path":"environment.depth.belowTransducer","method":"min"}
+            ],
+            "data": [["2026-04-23T14:00:00Z", [-76.82, 24.60], null, 1.5]]
+        }
+        """;
+
+        var point = (await LastHourAsync(HistoryApi(body))).Value!.Single();
+
+        await Assert.That(point.Depth).IsNull();
+        await Assert.That(point.Extremes!.DepthMin).IsEqualTo(1.5);
+    }
+
+    /// <summary>From the request to the trip: the server answers the paths
+    /// it is asked for, and no others.</summary>
+    [Test]
+    public async Task A_Trip_Has_The_Wind_The_History_Page_Shows()
+    {
+        var stored = new Dictionary<string, string>
+        {
+            ["navigation.position"] = "[8.5, 47.4]",
+            ["navigation.speedOverGround"] = "3",
+            ["environment.wind.speedApparent"] = "7",
+            ["environment.wind.speedApparent:max"] = "11",
+            ["environment.wind.directionTrue"] = "1.5",
+        };
+        var api = new TrackApi(ApiTestHelpers.JsonClient(req =>
+        {
+            var asked = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query)["paths"]!.Split(',');
+            var columns = asked.Select(p => p.Split(':')).Select(p => $$"""{"path":"{{p[0]}}","method":"{{p.ElementAtOrDefault(1) ?? "average"}}"}""");
+            string cells = string.Join(",", asked.Select(p => stored.GetValueOrDefault(p, "null")));
+            return $$"""
+            {"values":[{{string.Join(",", columns)}}],
+             "data":[["2026-04-23T14:00:00Z",{{cells}}],["2026-04-23T14:05:00Z",{{cells}}]]}
+            """;
+        }), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
+
+        var trip = TrackSegmenter.Segment((await LastHourAsync(api)).Value!).Single();
+
+        await Assert.That((trip.WindSpeedApparentAvgMs, trip.WindSpeedApparentMaxMs)).IsEqualTo((7, 11));
+        await Assert.That(trip.WindDirectionTrueAvgRad!.Value).IsEqualTo(1.5).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments("2026-04-23T14:00:00", 14)] // no zone: UTC
+    [Arguments("2026-04-23T14:00:00.000Z", 14)]
+    [Arguments("2026-04-23T16:00:00+02:00", 14)]
+    [Arguments("2026-04-23 14:00:00Z", 14)] // not strict ISO 8601
+    public async Task A_Time_Is_Read_As_Utc(string time, int hour)
+    {
+        string body = $$"""
+        {"values":[{"path":"navigation.position","method":"first"}], "data":[["{{time}}",[-76,24]]]}
+        """;
+
+        var point = (await LastHourAsync(HistoryApi(body))).Value!.Single();
+
+        await Assert.That(point.Timestamp).IsEqualTo(new DateTime(2026, 4, 23, hour, 0, 0, DateTimeKind.Utc));
+        await Assert.That(point.Timestamp.Kind).IsEqualTo(DateTimeKind.Utc);
+    }
+
+    /// <summary>A short row keeps what it has; one without a usable time or
+    /// without a fix is left out.</summary>
+    [Test]
+    public async Task Rows_That_Do_Not_Match_The_Header_Take_No_Others_With_Them()
+    {
+        string body = """
+        {
+            "values": [
+                null,
+                {"path":"navigation.speedOverGround"},
+                {"path":"navigation.position","method":"first"},
+                {"path":5},
+                {"path":"environment.depth.belowTransducer"}
+            ],
+            "data": [
+                5, [], [null, 0, 2.5, [-76, 24]], ["soon", 0, 2.5, [-76, 24]], ["2026-04-23T14:00:00Z", 0, 2.5],
+                ["2026-04-23T14:01:00Z", 0, "fast", [-76, 24]],
+                ["2026-04-23T14:02:00Z", 0, 2.5, [-76, 24], 0, 10, 99]
+            ]
+        }
+        """;
+
+        var points = (await LastHourAsync(HistoryApi(body))).Value;
+
+        await Assert.That(points!.Select(p => (p.Timestamp.Minute, p.SpeedOverGround, p.Depth))).IsEquivalentTo(
+            [(1, (double?)null, (double?)null), (2, 2.5, 10)]);
     }
 
     [Test]
@@ -154,10 +272,10 @@ public class TrackApiTests
             ]
         }
         """;
-        var pts = await HistoryApi(body)
+        var pts = (await HistoryApi(body)
             .GetServerTrackPointsAsync(
-                from: null, to: null, timespan: "1h",
-                pathSet: TrackFetchPathSet.MapTrack);
+                from: null, to: null, window: TimeSpan.FromHours(1), resolution: HalfMinute,
+                pathSet: TrackFetchPathSet.MapTrack)).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(1);
@@ -195,8 +313,7 @@ public class TrackApiTests
             ]
         }
         """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var pts = (await LastHourAsync(HistoryApi(body))).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(2);
@@ -230,8 +347,7 @@ public class TrackApiTests
             ]
         }
         """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var pts = (await LastHourAsync(HistoryApi(body))).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(1);
@@ -259,8 +375,7 @@ public class TrackApiTests
             ]
         }
         """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var pts = (await LastHourAsync(HistoryApi(body))).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(1);
@@ -268,25 +383,6 @@ public class TrackApiTests
         await Assert.That(pts[0].SpeedOverGround).IsEqualTo(2.5);
         await Assert.That(pts[0].WindSpeedTrue).IsEqualTo(5.0);
         await Assert.That(pts[0].Latitude).IsEqualTo(24.60);
-    }
-
-    [Test]
-    public async Task RichFetch_PositionMissing_ReturnsNull()
-    {
-        // No position path = no track. Without a fix there's nothing
-        // to plot regardless of how much SOG / wind data the server has.
-        string body = """
-        {
-            "values": [
-                {"path":"navigation.speedOverGround","method":"average"}
-            ],
-            "data": [["2026-04-23T14:00:00Z", 2.5]]
-        }
-        """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
-
-        await Assert.That(pts).IsNull();
     }
 
     [Test]
@@ -313,8 +409,7 @@ public class TrackApiTests
             ]
         }
         """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var pts = (await LastHourAsync(HistoryApi(body))).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(2);
@@ -336,7 +431,7 @@ public class TrackApiTests
         await api.GetServerTrackPointsAsync(
             from: new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero),
             to: new DateTimeOffset(2026, 4, 1, 1, 0, 0, TimeSpan.Zero),
-            timespan: null);
+            window: null, resolution: HalfMinute);
 
         await Assert.That(capturedQuery).IsNotNull();
         await Assert.That(capturedQuery!).Contains("from=");
@@ -350,107 +445,64 @@ public class TrackApiTests
         await Assert.That(capturedQuery).Contains("2026-04-01T00%3A00%3A00");
     }
 
+    /// <summary>The server reads the window as an ISO 8601 duration and the
+    /// resolution as seconds.</summary>
     [Test]
-    public async Task RichFetch_BuildsRelativeWindowQuery_When_From_Null()
+    [Arguments("7", "0:05:00", "P7D", "300")]
+    [Arguments("0:01:00", "0:00:01", "PT1M", "1")]
+    [Arguments("36500", "4:00:00", "P36500D", "14400")]
+    [Arguments(null, "0:00:30", "P1D", "30")]
+    public async Task A_Window_That_Ends_Now_Is_Asked_For_By_Its_Length(string? window, string resolution, string duration, string seconds)
     {
-        // No absolute window supplied -> falls back to duration. This
-        // is the History-page default-load path (timespan dropdown).
-        // 1 h at 30 s = 120 rows, comfortably under the 500-row cap,
-        // so the single-request path with `duration=` is preserved
-        // (paginated windows convert to absolute from / to chunks).
-        string? capturedQuery = null;
-        string body = """{"values":[{"path":"navigation.position","method":"first"}],"data":[["2026-04-23T14:00:00Z",[-76,24]]]}""";
-        var api = HistoryApi(body, req => { capturedQuery = req.RequestUri?.Query; });
+        System.Collections.Specialized.NameValueCollection? asked = null;
+        var api = HistoryApi(OnePoint, req => asked = System.Web.HttpUtility.ParseQueryString(req.RequestUri!.Query));
 
-        await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h", resolution: "1m");
+        await api.GetServerTrackPointsAsync(from: null, to: null,
+            window is null ? null : TimeSpan.Parse(window, System.Globalization.CultureInfo.InvariantCulture),
+            TimeSpan.Parse(resolution, System.Globalization.CultureInfo.InvariantCulture));
 
-        await Assert.That(capturedQuery).IsNotNull();
-        await Assert.That(capturedQuery!).Contains("duration=PT1H");
-        await Assert.That(capturedQuery).Contains("resolution=1m");
-        await Assert.That(capturedQuery!.Contains("from=")).IsFalse();
-    }
-
-    [Test]
-    public async Task RichFetch_MultiPathsParameter_Includes_Sog_And_Wind()
-    {
-        // The query must ask the server for the rich path set, not
-        // just position. A regression that drops sog from `paths`
-        // would yield a fast/silent fallback to position-only and
-        // the segmenter would have to rely on inter-sample distance
-        // for every classification (loss of fidelity). Depth pinned
-        // here because the trip-detail panel + on-map hover both
-        // surface recorded depth; if the path silently disappears
-        // from the GET the panel goes null without any compile error.
-        string? capturedQuery = null;
-        string body = """{"values":[{"path":"navigation.position","method":"first"}],"data":[["2026-04-23T14:00:00Z",[-76,24]]]}""";
-        var api = HistoryApi(body, req => { capturedQuery = req.RequestUri?.Query; });
-
-        await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
-
-        await Assert.That(capturedQuery).IsNotNull();
-        await Assert.That(capturedQuery!).Contains("navigation.position");
-        await Assert.That(capturedQuery).Contains("navigation.speedOverGround");
-        await Assert.That(capturedQuery).Contains("environment.wind.speedTrue");
-        await Assert.That(capturedQuery).Contains("environment.depth.belowTransducer");
-    }
-
-    [Test]
-    public async Task RichFetch_Timestamp_PinsUtcKind_AndOffsetConvertedToUtc()
-    {
-        // Pin: TrackPoint.Timestamp is UTC (Kind=Utc), AND a server
-        // emitting the ISO timestamp with an explicit non-zero offset
-        // (e.g. "+02:00") parses to the corresponding UTC instant
-        // rather than being kept as local. AdjustToUniversal is what
-        // makes this work; a substring-based assertion would not
-        // catch a regression that drops that flag.
-        string body = """
-        {
-            "values":[{"path":"navigation.position","method":"first"}],
-            "data":[["2026-04-23T16:00:00+02:00",[-76,24]]]
-        }
-        """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
-
-        await Assert.That(pts).IsNotNull();
-        await Assert.That(pts!.Length).IsEqualTo(1);
-        await Assert.That(pts[0].Timestamp.Kind).IsEqualTo(DateTimeKind.Utc);
-        // 16:00+02:00 = 14:00 UTC.
-        await Assert.That(pts[0].Timestamp).IsEqualTo(
-            new DateTime(2026, 4, 23, 14, 0, 0, DateTimeKind.Utc));
+        await Assert.That((asked!["duration"], asked["resolution"], asked["from"])).IsEqualTo((duration, seconds, null));
     }
 
     [Test]
     [Arguments(null)] // no connection
     [Arguments(HttpStatusCode.InternalServerError)]
-    [Arguments(HttpStatusCode.NotFound)] // no history provider
-    [Arguments(HttpStatusCode.BadRequest)] // the server's answer without a provider, or to parameters it refuses
-    public async Task RichFetch_AFailedRequest_ReturnsNull(HttpStatusCode? status)
+    [Arguments(HttpStatusCode.NotImplemented)] // no history provider
+    public async Task A_Failed_Request_Is_A_Failure_With_Its_Status(HttpStatusCode? status)
     {
-        // The History page then shows its empty state.
         var http = ApiTestHelpers.MockClient(_ => status is { } refused
-            ? new HttpResponseMessage(refused)
-            : throw new HttpRequestException("dns fail"));
+            ? new HttpResponseMessage(refused) { Content = new StringContent("""{"error":"no luck"}""") }
+            : throw new HttpRequestException("no luck"));
         var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
 
-        var pts = await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var answer = await LastHourAsync(api);
 
-        await Assert.That(pts).IsNull();
+        await Assert.That(answer).IsEqualTo(ApiResult<TrackPoint[]>.Fail("no luck", (int?)status));
     }
 
     [Test]
-    public async Task RichFetch_EmptyData_ReturnsNull()
+    [Arguments("5")]
+    [Arguments("""{"data":[]}""")]
+    [Arguments("""{"values":[]}""")]
+    [Arguments("""{"values":5,"data":[]}""")]
+    [Arguments("""{"values":[],"data":5}""")]
+    [Arguments("""{"values":[{"path":"navigation.speedOverGround"}],"data":[["2026-04-23T14:00:00Z",2.5]]}""")] // no positions
+    public async Task A_Malformed_Answer_Is_A_Failure(string body)
     {
-        // Provider installed but no data in the window.
-        string body = """
-        {
-            "values":[{"path":"navigation.position","method":"first"}],
-            "data":[]
-        }
-        """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
-        await Assert.That(pts).IsNull();
+        var answer = await LastHourAsync(HistoryApi(body));
+
+        await Assert.That(answer).IsEqualTo(ApiResult<TrackPoint[]>.Fail("malformed response"));
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments("""["2026-04-23T14:00:00Z",null]""")]
+    public async Task A_Window_Without_A_Fix_Is_A_Success_Without_Points(string rows)
+    {
+        var answer = await LastHourAsync(HistoryApi($$"""{"values":[{"path":"navigation.position","method":"first"}],"data":[{{rows}}]}"""));
+
+        await Assert.That(answer.Success).IsTrue();
+        await Assert.That(answer.Value!).IsEmpty();
     }
 
     // -----------------------------------------------------------------
@@ -478,14 +530,14 @@ public class TrackApiTests
         await api1.GetServerTrackPointsAsync(
             from: new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero),
             to: new DateTimeOffset(2026, 4, 1, 1, 0, 0, TimeSpan.Zero),
-            timespan: null);
-        await api2.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+            window: null, resolution: HalfMinute);
+        await LastHourAsync(api2);
         await api3.GetServerTrackPointsAsync(
             from: new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero),
             to: new DateTimeOffset(2026, 4, 8, 0, 0, 0, TimeSpan.Zero),
-            timespan: null,
-            resolution: "30s");
-        await api4.GetServerTrackPointsAsync(from: null, to: null, timespan: "7d", resolution: "30s");
+            window: null,
+            resolution: HalfMinute);
+        await api4.GetServerTrackPointsAsync(from: null, to: null, window: TimeSpan.FromDays(7), resolution: HalfMinute);
 
         await Assert.That(absoluteSmall).IsEqualTo(1);
         await Assert.That(relativeSmall).IsEqualTo(1);
@@ -509,8 +561,7 @@ public class TrackApiTests
             "data": [["2026-04-23T14:00:00Z", [-76.82, 24.60], 0.45, 7.3]]
         }
         """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var pts = (await LastHourAsync(HistoryApi(body))).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(1);
@@ -532,38 +583,11 @@ public class TrackApiTests
             "data": [["2026-04-23T14:00:00Z", [-76.82, 24.60], 4.71]]
         }
         """;
-        var pts = await HistoryApi(body)
-            .GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        var pts = (await LastHourAsync(HistoryApi(body))).Value;
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(1);
         await Assert.That(pts[0].WindDirectionTrue).IsEqualTo(4.71);
     }
 
-    [Test]
-    public async Task WindSeed_PathSet_RequestsApparentAnd_TrueDirectionAndSpeed()
-    {
-        // The WindRose page's seed call asks for the four wind paths
-        // it actually consumes. A regression that drops one would seed
-        // the wrong subset (e.g. AWS chips light up but Direction view
-        // stays empty) - hence pinning all four.
-        string? capturedQuery = null;
-        string body = """{"values":[{"path":"navigation.position","method":"first"}],"data":[["2026-04-23T14:00:00Z",[-76,24]]]}""";
-        var api = HistoryApi(body, req => { capturedQuery = req.RequestUri?.Query; });
-
-        await api.GetServerTrackPointsAsync(
-            from: null, to: null, timespan: "3h",
-            pathSet: TrackFetchPathSet.WindSeed);
-
-        await Assert.That(capturedQuery).IsNotNull();
-        await Assert.That(capturedQuery!).Contains("environment.wind.angleApparent");
-        await Assert.That(capturedQuery).Contains("environment.wind.speedApparent");
-        await Assert.That(capturedQuery).Contains("environment.wind.directionTrue");
-        await Assert.That(capturedQuery).Contains("environment.wind.speedTrue");
-        // Position is along for the ride because the parser requires it,
-        // but the "rich" channels (heading, COG, depth) stay off the wire.
-        await Assert.That(capturedQuery!).Contains("navigation.position");
-        await Assert.That(capturedQuery!.Contains("environment.depth.belowTransducer")).IsFalse();
-        await Assert.That(capturedQuery!.Contains("navigation.headingTrue")).IsFalse();
-    }
 }

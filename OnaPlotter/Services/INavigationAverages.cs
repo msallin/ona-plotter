@@ -86,7 +86,7 @@ public interface INavigationAverages
     /// <param name="window">How far back to fetch. Default 1 h matches
     /// the Wind page's default unified window; callers re-seed with a
     /// larger window when the helm picks a longer history.</param>
-    /// <param name="resolution">Server sampling cadence. 5 s gives
+    /// <param name="resolution">Server sampling cadence, 5 s when null: that gives
     /// enough resolution for the gust / variance chips; coarser
     /// resolutions smooth the variance estimate low.</param>
     /// <param name="ct">Cancellation token (page unmount).</param>
@@ -97,6 +97,6 @@ public interface INavigationAverages
     Task<TrackPoint[]?> SeedWindAsync(
         ITrackApi trackApi,
         TimeSpan? window = null,
-        string resolution = "5s",
+        TimeSpan? resolution = null,
         CancellationToken ct = default);
 }

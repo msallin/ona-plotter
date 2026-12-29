@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests.Services.Map;
 /// <summary>
 /// Pins the server-track contract: fetch + push on enable
 /// or duration change, no re-fetch on within-bounds toggle, "all"
-/// maps to a 100-year ISO duration, empty / null result clears the
+/// asks for a hundred years, empty / null result clears the
 /// drawn track + surfaces the "no history" hint but keeps the
 /// helm's toggle ON.
 /// </summary>
@@ -29,7 +29,8 @@ public class ServerTrackControllerTests
 
     private sealed class FakeTrackApi : ITrackApi
     {
-        public List<(string span, string resolution, TrackFetchPathSet pathSet)> Calls { get; } = [];
+        public List<(TimeSpan span, TimeSpan resolution, TrackFetchPathSet pathSet)> Calls { get; } = [];
+        /// <summary>The answer; null for a request that fails.</summary>
         public TrackPoint[]? Result { get; set; } =
         [
             new TrackPoint(
@@ -44,24 +45,27 @@ public class ServerTrackControllerTests
                 WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null),
         ];
 
-        public Task<TrackPoint[]?> GetServerTrackPointsAsync(
-            DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s",
+        public async Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(
+            DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
+            TimeSpan resolution,
             TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
-            if (timespan!.StartsWith("PT"))
+            if (resolution == TimeSpan.FromSeconds(30))
             {
-                RecentCalls.Add((timespan, resolution));
-                return Task.FromResult(Recent);
+                RecentCalls.Add((window!.Value, resolution));
+                return Answer(Recent);
             }
-            Calls.Add((timespan, resolution, pathSet));
-            return Pending?.Task ?? Task.FromResult(Result);
+            Calls.Add((window!.Value, resolution, pathSet));
+            return Answer(Pending is { } held ? await held.Task : Result);
         }
+
+        private static ApiResult<TrackPoint[]> Answer(TrackPoint[]? points) =>
+            points is null ? ApiResult<TrackPoint[]>.Fail() : ApiResult<TrackPoint[]>.Ok(points);
 
         /// <summary>The requests for the recent end of a coarse track, and
         /// their answer.</summary>
-        public List<(string span, string resolution)> RecentCalls { get; } = [];
+        public List<(TimeSpan span, TimeSpan resolution)> RecentCalls { get; } = [];
         public TrackPoint[]? Recent { get; set; } =
             [new(DateTime.UtcNow, 54.7, 11.4, 2, null, null, null, null, null)];
 
@@ -99,7 +103,7 @@ public class ServerTrackControllerTests
         await Assert.That(await ctrl.ToggleAsync(true)).IsTrue();
 
         await Assert.That(api.Calls.Count).IsEqualTo(1);
-        await Assert.That(api.Calls[0].span).IsEqualTo("1d");
+        await Assert.That(api.Calls[0].span).IsEqualTo(TimeSpan.FromDays(1));
         await Assert.That(api.Calls[0].pathSet).IsEqualTo(TrackFetchPathSet.MapTrack)
             .Because("the chart draws the speed only, a richer set makes the answer bigger for nothing");
         await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
@@ -127,7 +131,7 @@ public class ServerTrackControllerTests
         await ctrl.SetDurationAsync("3d");
 
         await Assert.That(api.Calls.Count).IsEqualTo(2);
-        await Assert.That(api.Calls[1].span).IsEqualTo("3d");
+        await Assert.That(api.Calls[1].span).IsEqualTo(TimeSpan.FromDays(3));
         await Assert.That(ctrl.Duration).IsEqualTo("3d");
     }
 
@@ -156,7 +160,7 @@ public class ServerTrackControllerTests
     }
 
     [Test]
-    public async Task All_Duration_Maps_To_100_Year_Iso_Span()
+    public async Task All_Asks_For_A_Hundred_Years()
     {
         // SignalK History API has no "everything" shape; controller
         // substitutes a span larger than any plausible cruise.
@@ -165,7 +169,7 @@ public class ServerTrackControllerTests
         await ctrl.SetDurationAsync("all");
         await ctrl.ToggleAsync(true);
 
-        await Assert.That(api.Calls[0].span).IsEqualTo("P36500D");
+        await Assert.That(api.Calls[0].span).IsEqualTo(TimeSpan.FromDays(36500));
     }
 
     /// <summary>The checkbox does not flip back behind the helm's back.</summary>
@@ -309,7 +313,7 @@ public class ServerTrackControllerTests
         await ctrl.SetResolutionAsync("5m");
 
         await Assert.That(api.Calls.Count).IsEqualTo(2);
-        await Assert.That(api.Calls[1].resolution).IsEqualTo("5m");
+        await Assert.That(api.Calls[1].resolution).IsEqualTo(TimeSpan.FromMinutes(5));
         await Assert.That(ctrl.Resolution).IsEqualTo("5m");
     }
 
@@ -440,7 +444,7 @@ public class ServerTrackControllerTests
 
         await ctrl.ToggleAsync(true);
 
-        await Assert.That(api.RecentCalls).IsEquivalentTo([("PT8H", "30s")]);
+        await Assert.That(api.RecentCalls).IsEquivalentTo([(TimeSpan.FromHours(8), TimeSpan.FromSeconds(30))]);
         await Assert.That(layer.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo(
             [1, 2, 2.5, 4, 5], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
@@ -572,7 +576,7 @@ public class ServerTrackControllerTests
 
         await ctrl.ToggleAsync(true);
 
-        await Assert.That(api.RecentCalls).IsEquivalentTo([("PT1H", "30s")]);
+        await Assert.That(api.RecentCalls).IsEquivalentTo([(TimeSpan.FromHours(1), TimeSpan.FromSeconds(30))]);
     }
 
     [Test]

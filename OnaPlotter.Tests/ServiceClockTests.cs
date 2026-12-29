@@ -102,7 +102,7 @@ public class ServiceClockTests
         });
         var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance);
 
-        await api.GetServerTrackPointsAsync(new DateTimeOffset(TestClock.FixedUtcNow.AddHours(-1)), null, null);
+        await api.GetServerTrackPointsAsync(new DateTimeOffset(TestClock.FixedUtcNow.AddHours(-1)), null, null, TimeSpan.FromSeconds(30));
 
         await Assert.That(url).Contains("&to=" + Uri.EscapeDataString("2025-01-01T12:00:00.0000000Z"));
     }
