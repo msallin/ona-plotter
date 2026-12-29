@@ -158,11 +158,11 @@ public static class ChartMarkText
         return null;
     }
 
-    private static bool IsHazard(ChartMarkFacts mark) => mark.Symbol >= S57Shape.WreckDeep;
+    private static bool IsHazard(ChartMarkFacts mark) => mark.Symbol.IsHazard();
 
-    private static bool IsLight(ChartMarkFacts mark) => mark.Symbol is >= S57Shape.FlareWhite and <= S57Shape.FlareOther;
+    private static bool IsLight(ChartMarkFacts mark) => mark.Symbol.Family() == S57Family.Flare;
 
-    private static bool IsTop(ChartMarkFacts mark) => mark.Symbol is >= S57Shape.TopTriangleUp and <= S57Shape.TopBoard;
+    private static bool IsTop(ChartMarkFacts mark) => mark.Symbol.Family() == S57Family.Topmark;
 
     private static string KindOf(ChartMarkFacts mark) => mark.Class switch
     {
@@ -187,16 +187,15 @@ public static class ChartMarkText
         S57Class.Obstrn => "Obstruction",
         S57Class.UwtRoc => "Rock",
         // A mark the tile kept no facts of.
-        _ => mark.Symbol switch
+        _ => mark.Symbol.Family() switch
         {
-            S57Shape.WreckDeep or S57Shape.WreckDanger or S57Shape.WreckShowing => "Wreck",
-            S57Shape.RockDeep or S57Shape.RockDanger or S57Shape.RockAwash or S57Shape.RockCovers or S57Shape.RockDry => "Rock",
-            S57Shape.ObstructionDeep or S57Shape.ObstructionDanger or S57Shape.ObstructionCovers or S57Shape.ObstructionDry
-                => "Obstruction",
-            S57Shape.AreaDepth => "Wreck or obstruction",
-            _ when IsLight(mark) => "Light",
-            _ when IsTop(mark) => "Topmark",
-            S57Shape.Stake or S57Shape.Tower => "Beacon",
+            S57Family.Wreck => "Wreck",
+            S57Family.Rock => "Rock",
+            S57Family.Obstruction => "Obstruction",
+            S57Family.Area => "Wreck or obstruction",
+            S57Family.Flare => "Light",
+            S57Family.Topmark => "Topmark",
+            S57Family.Beacon => "Beacon",
             _ => "Buoy",
         },
     };

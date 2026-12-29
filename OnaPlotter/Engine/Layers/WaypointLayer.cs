@@ -533,7 +533,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             _candidates[n++] = new LabelCandidate(pin.Key * KeyKinds + PinLabel, pin.World, PinOffsetPx, 0, LabelAlign.Right,
                 LabelPriority.Distress, LabelLook.CpaDanger, pin.PinText, MobDiameterPx);
             if (pin.LineText.Length == 0 || _boatWorld is not { } boatWorld) continue;
-            var boat = MobOverlay.BoatNear(boatWorld, pin.World);
+            var boat = WorldWrap.Continue(boatWorld, pin.World.X);
             var middle = new WorldPoint((boat.X + pin.World.X) / 2, (boat.Y + pin.World.Y) / 2);
             _candidates[n++] = new LabelCandidate(pin.Key * KeyKinds + LineLabel, middle, 0, 0, LabelAlign.Center,
                 LabelPriority.Distress, LabelLook.CpaDanger, pin.LineText, 0);

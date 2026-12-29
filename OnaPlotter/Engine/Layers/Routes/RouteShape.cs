@@ -79,7 +79,7 @@ internal sealed class RouteShape
             double lat = vertices[i].Lat, lon = vertices[i].Lon;
             if (i >= held || lat != _geo[2 * i] || lon != _geo[2 * i + 1]) Project(i, lat, lon, asGiven);
             // The point before may have crossed the date line.
-            else if (i > 0 && !asGiven) _world[i] = new WorldPoint(WorldWrap.Continue(_world[i].X, _world[i - 1].X), _world[i].Y);
+            else if (i > 0 && !asGiven) _world[i] = WorldWrap.Continue(_world[i], _world[i - 1].X);
         }
         if (n > 0) (_min, _max) = Polylines.Bounds(World);
     }
@@ -109,8 +109,8 @@ internal sealed class RouteShape
         var p = Projection.ToWorld(lat, lon);
         if (!asGiven)
         {
-            double x = Projection.WrapX(p.X);
-            p = new WorldPoint(i == 0 ? x : WorldWrap.Continue(x, _world[i - 1].X), p.Y);
+            p = p with { X = Projection.WrapX(p.X) };
+            if (i > 0) p = WorldWrap.Continue(p, _world[i - 1].X);
         }
         _world[i] = p;
     }

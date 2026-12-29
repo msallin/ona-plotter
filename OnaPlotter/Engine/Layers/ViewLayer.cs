@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -503,7 +504,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _host.RequestFrame();
     }
 
-    private WorldPoint Near(WorldPoint p) => new(Projection.UnwrapNear(p.X, _camera.Center.X), p.Y);
+    private WorldPoint Near(WorldPoint p) => WorldWrap.Near(p, _camera.Center.X);
 
     private void OnFollowDisengaged()
     {

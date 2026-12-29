@@ -164,7 +164,7 @@ public class RadarOverlayManagerTests
 
     /// <summary>A HALO-like radar's capabilities: real geometry and a
     /// range list.</summary>
-    private static RadarCapabilities FullCaps() => new()
+    internal static RadarCapabilities FullCaps() => new()
     {
         SpokesPerRevolution = 2048,
         MaxSpokeLength = 1024,
@@ -1293,36 +1293,7 @@ public class RadarOverlayManagerTests
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
 
         await Assert.That(r.Api.CapabilityFetches).IsEqualTo(2);
-        await Assert.That(RadarOverlayManager.IsProvisional(r.Mgr.Capabilities["nav1"]!)).IsFalse();
-    }
-
-    [Test]
-    public async Task IsProvisional_Rules()
-    {
-        await Assert.That(RadarOverlayManager.IsProvisional(FullCaps())).IsFalse();
-        await Assert.That(RadarOverlayManager.IsProvisional(new RadarCapabilities())).IsTrue();
-
-        var noGeometry = FullCaps();
-        noGeometry.SpokesPerRevolution = 0;
-        await Assert.That(RadarOverlayManager.IsProvisional(noGeometry)).IsTrue();
-
-        var noLength = FullCaps();
-        noLength.MaxSpokeLength = 0;
-        await Assert.That(RadarOverlayManager.IsProvisional(noLength)).IsTrue();
-
-        var noMaxRange = FullCaps();
-        noMaxRange.MaxRange = 0;
-        await Assert.That(RadarOverlayManager.IsProvisional(noMaxRange)).IsTrue();
-
-        var noRanges = FullCaps();
-        noRanges.SupportedRanges = [];
-        await Assert.That(RadarOverlayManager.IsProvisional(noRanges)).IsTrue();
-
-        // A range control's validValues stand in for supportedRanges.
-        var rangesFromControl = FullCaps();
-        rangesFromControl.SupportedRanges = [];
-        rangesFromControl.Controls["range"] = new ControlDefinition { ValidValues = [1852, 3704] };
-        await Assert.That(RadarOverlayManager.IsProvisional(rangesFromControl)).IsFalse();
+        await Assert.That(RadarCapabilitiesCache.IsProvisional(r.Mgr.Capabilities["nav1"]!)).IsFalse();
     }
 
     [Test]

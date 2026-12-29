@@ -193,7 +193,7 @@ public sealed class TrackRuns
     private static WorldPoint Place(double lat, double lon, WorldPoint? near)
     {
         var p = Projection.ToWorld(lat, lon);
-        return near is { } n ? new WorldPoint(Projection.UnwrapNear(p.X, n.X), p.Y) : p;
+        return near is { } n ? WorldWrap.Continue(p, n.X) : p;
     }
 }
 
@@ -289,7 +289,7 @@ public static class TrackSplit
                 continue;
             }
             var p = Projection.ToWorld(lat, lon);
-            if (anchor is { } a) p = new WorldPoint(Projection.UnwrapNear(p.X, a.X), p.Y);
+            if (anchor is { } a) p = WorldWrap.Continue(p, a.X);
             if (previous is { } start)
             {
                 destination[count++] = new TrackSegment(start, p, bucket, JoinsPrevious: runOpen && runBucket == bucket);

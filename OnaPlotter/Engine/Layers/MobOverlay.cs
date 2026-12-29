@@ -110,16 +110,12 @@ internal sealed class MobOverlay : IDisposable
         for (int i = 0; i < n; i++)
         {
             var pin = mobs[i];
-            var b = BoatNear(boat!.Value, pin.Drawn);
+            var b = WorldWrap.Continue(boat!.Value, pin.Drawn.X);
             LineRecord.Write(_lineRecords.AsSpan(i * LineRecord.Floats), (float)(b.X - origin.X), (float)(b.Y - origin.Y),
                 (float)(pin.Drawn.X - origin.X), (float)(pin.Drawn.Y - origin.Y), 0, LineWidthPx, DashPx, DashPx, Color);
         }
         _scene.SetOrRemove(Lines, origin, _lineRecords.AsSpan(0, n * LineRecord.Floats), _order);
     }
-
-    /// <summary>The boat in the world copy next to a MOB's (WorldWrap: the
-    /// MOB's point is the line's first).</summary>
-    public static WorldPoint BoatNear(WorldPoint boat, WorldPoint mob) => new(WorldWrap.Continue(boat.X, mob.X), boat.Y);
 
     /// <summary>
     /// The pings at frame time <paramref name="t"/> for the MOBs whose ping

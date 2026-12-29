@@ -23,7 +23,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// (<see cref="Update"/> with the new origin).</para>
 /// <para><b>Dash length.</b> The path length a record carries grows while
 /// the vessel stays; once the oldest record's passes
-/// <see cref="LengthRestartWorld"/>, the trail is rewritten from length 0,
+/// <see cref="LineRecord.LengthRestartWorld"/>, the trail is rewritten from length 0,
 /// so the float the shader scales by the zoom never loses the dash
 /// pattern's precision.</para>
 /// <para><b>Out of view.</b> A trail whose box the viewport does not touch
@@ -45,11 +45,6 @@ internal sealed class AisTrails
 
     // Half the line, and the pixel its edge is smoothed over.
     private const double ReachPx = WidthPx / 2 + 1;
-
-    /// <summary>Path length (world units, about 2.5 km) past which a trail's
-    /// lengths restart from 0: at zoom 24 its float32 then errs by under a
-    /// hundredth of a pixel.</summary>
-    public const float LengthRestartWorld = 6e-5f;
 
     private sealed class Stream(ChunkedBatch batch)
     {
@@ -98,7 +93,7 @@ internal sealed class AisTrails
         // A new stream, a replaced trail, one trimmed past all it held, a new
         // origin or a long path length starts again from its first point.
         if (!stream.Live || changedFrom <= first || first >= stream.End || origin != stream.Origin
-            || LengthAt(stream, first) > LengthRestartWorld)
+            || LengthAt(stream, first) > LineRecord.LengthRestartWorld)
         {
             stream.Origin = origin;
             stream.Live = true;
@@ -107,8 +102,8 @@ internal sealed class AisTrails
         Reserve(stream, first, end);
         for (long k = from; k < end; k++)
         {
-            var a = Place(trail[(int)(k - first)], stream.Origin);
-            var b = Place(trail[(int)(k - first + 1)], stream.Origin);
+            var a = WorldWrap.Continue(trail[(int)(k - first)], stream.Origin.X);
+            var b = WorldWrap.Continue(trail[(int)(k - first + 1)], stream.Origin.X);
             float length = k == first ? 0 : NextLength(stream, k - 1);
             LineRecord.Write(stream.Ring.AsSpan((int)(k & stream.Mask) * LineRecord.Floats, LineRecord.Floats),
                 (float)(a.X - stream.Origin.X), (float)(a.Y - stream.Origin.Y),
@@ -166,9 +161,6 @@ internal sealed class AisTrails
     // The length a held record starts at, 0 for one not held.
     private static float LengthAt(Stream stream, long k) =>
         k >= stream.First && k < stream.End ? stream.Ring[(int)(k & stream.Mask) * LineRecord.Floats + LineRecord.Length] : 0;
-
-    // A point next to the origin.
-    private static WorldPoint Place(WorldPoint p, WorldPoint origin) => new(WorldWrap.Continue(p.X, origin.X), p.Y);
 
     // The path length at the start of the segment after `k`: its own start
     // plus its length.

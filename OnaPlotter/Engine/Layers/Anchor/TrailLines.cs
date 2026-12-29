@@ -1,4 +1,3 @@
-using OnaPlotter.Engine.Layers.Ais;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
 
@@ -17,7 +16,7 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// point is the copy next to the anchor as drawn, each next one continues
 /// from it (<see cref="WorldWrap.Continue"/>). The dashes run on from the
 /// first point encoded; once the oldest point's path length passes
-/// <see cref="AisTrails.LengthRestartWorld"/>, or the colour or the copy
+/// <see cref="LineRecord.LengthRestartWorld"/>, or the colour or the copy
 /// changes, everything is encoded again from length 0. Allocation free.</para>
 /// </summary>
 internal sealed class TrailLines : IDisposable
@@ -60,7 +59,7 @@ internal sealed class TrailLines : IDisposable
         double shift = WorldWrap.Continue(trail[first].X, anchorX) - trail[first].X;
         // The oldest point already encoded, if it can be reused.
         bool whole = _encodedEnd < 0 || first >= _encodedEnd || shift != _shift || color != _color
-            || _length[Slot(first)] > AisTrails.LengthRestartWorld;
+            || _length[Slot(first)] > LineRecord.LengthRestartWorld;
         long from = whole ? first : Math.Min(trail.DirtyFrom, _encodedEnd);
         if (whole)
         {
@@ -77,7 +76,7 @@ internal sealed class TrailLines : IDisposable
         {
             var prev = _drawn[Slot(k - 1)];
             var p = trail[k];
-            var d = new WorldPoint(WorldWrap.Continue(p.X, prev.X), p.Y);
+            var d = WorldWrap.Continue(p, prev.X);
             _drawn[Slot(k)] = d;
             double dx = d.X - prev.X, dy = d.Y - prev.Y;
             _length[Slot(k)] = _length[Slot(k - 1)] + Math.Sqrt(dx * dx + dy * dy);

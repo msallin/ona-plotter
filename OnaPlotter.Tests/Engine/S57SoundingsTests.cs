@@ -155,6 +155,21 @@ public class S57SoundingsTests
     }
 
     [Test]
+    [Arguments("WRECKS", S57Shape.WreckDanger)]
+    [Arguments("UWTROC", S57Shape.RockDanger)]
+    [Arguments("OBSTRN", S57Shape.ObstructionDanger)]
+    public async Task A_Shallower_Sounding_Under_A_Deep_Hazard_Is_Read_In_The_Ring_Of_A_Dangerous_One(string layer, S57Shape shape)
+    {
+        var rig = Rig([At(5, 0, 1)], more: (t, z, x, y) => Point(t, z, x, y, layer, Px(0, 0), ("VALSOU", 30.0), ("WATLEV", 3)));
+
+        var ring = S57MarkLooks.Ring(shape, wide: false, rig.Host.Theme.Kind);
+        var drawn = rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, 0));
+        (int Shape, int Fill) seen = ((int)drawn[0], (int)drawn[3]);
+        await Assert.That(seen).IsEqualTo(((int)ring.Shape, ring.Fill.Packed));
+        await Assert.That(Figures(rig)).IsEquivalentTo([1f]);
+    }
+
+    [Test]
     public async Task Of_Hazards_Close_Together_The_Shallowest_Has_The_Ring_Until_Zoomed_In()
     {
         var rig = Rig([], more: Wrecks((Px(0, 0), 3), (Px(10, 0), 5)));

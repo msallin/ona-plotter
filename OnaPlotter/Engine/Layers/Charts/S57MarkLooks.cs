@@ -70,15 +70,15 @@ internal static class S57MarkLooks
     {
         var theme = ThemeOf(kind);
         var shape = symbol.Shape;
-        var fill = shape switch
+        bool isLand = (shape.Family(), shape.State()) is (S57Family.Islet, _) or (S57Family.Rock, S57HazardState.Showing);
+        var fill = shape.State() switch
         {
-            S57Shape.AreaDepth => theme.Hazard,
-            S57Shape.WreckDanger or S57Shape.RockDanger or S57Shape.RockAwash or S57Shape.ObstructionDanger => theme.Hazard,
-            S57Shape.RockCovers or S57Shape.ObstructionCovers => theme.Drying,
-            S57Shape.WreckShowing or S57Shape.ObstructionDry => theme.Structure,
-            S57Shape.RockDry or S57Shape.Islet => theme.Land,
-            S57Shape.WreckDeep or S57Shape.RockDeep or S57Shape.ObstructionDeep => Rgba.Transparent,
-            _ => theme.Colors[symbol.Color(0)],
+            _ when isLand => theme.Land,
+            S57HazardState.None => theme.Colors[symbol.Color(0)],
+            S57HazardState.Deep => Rgba.Transparent,
+            S57HazardState.Covers => theme.Drying,
+            S57HazardState.Showing => theme.Structure,
+            _ => theme.Hazard,
         };
         Rgba second = default, third = default;
         if (!symbol.IsHazard)
@@ -86,9 +86,9 @@ internal static class S57MarkLooks
             if (symbol.Color(1) != 0) second = theme.Colors[symbol.Color(1)];
             if (symbol.Color(2) != 0) third = theme.Colors[symbol.Color(2)];
         }
-        var edge = shape is S57Shape.Islet or S57Shape.RockDry ? theme.Coast : theme.Edge;
+        var edge = isLand ? theme.Coast : theme.Edge;
         var sprite = shape == S57Shape.AreaDepth ? SpriteShape.ChartAreaDepth : (SpriteShape)(FirstShape + (int)shape);
-        return new SpriteSpec(sprite, SizePx(shape), StrokePx, fill, edge,
+        return new SpriteSpec(sprite, Drawing(shape).SizePx, StrokePx, fill, edge,
             Fill2: second, Fill3: third, Pattern: (SpritePattern)symbol.Pattern);
     }
 
@@ -109,40 +109,46 @@ internal static class S57MarkLooks
     {
         // The oval with its edge, the strokes of a wreck or a rock, or neither.
         float x = (wide ? 15 : 12) + 0.5f, y = 8.5f;
-        switch (shape)
+        switch (shape.Family())
         {
-            case S57Shape.WreckDeep or S57Shape.WreckDanger: x += 3; break;
-            case S57Shape.RockDeep or S57Shape.RockDanger or S57Shape.RockAwash or S57Shape.RockCovers: y += 3; break;
+            case S57Family.Wreck: x += 3; break;
+            case S57Family.Rock: y += 3; break;
         }
         return new PxBox(-x, -y, x, y);
     }
 
     /// <summary>What a mark's symbol covers, as glChartSprites.js draws it: far
     /// less than the sprite's box. An area's depth has no symbol.</summary>
-    public static PxBox HitBox(S57Shape shape) => shape switch
+    public static PxBox HitBox(S57Shape shape) => Drawing(shape).Covers;
+
+    // The side of the sprite's box, CSS px, and what the symbol covers of it.
+    private static (double SizePx, PxBox Covers) Drawing(S57Shape shape) => shape switch
     {
-        S57Shape.Islet => Square(4.5f),
-        S57Shape.Stake => new(-4.75f, -14.5f, 4.75f, 1),
-        S57Shape.Tower => new(-5, -14.5f, 5, 0.5f),
-        S57Shape.BuoyCan => new(-5.5f, -12.5f, 5.5f, 2.1f),
-        S57Shape.BuoyCone or S57Shape.BuoySphere => new(-6, -13.5f, 6, 2.1f),
-        S57Shape.BuoyPillar => new(-6, -16.5f, 6, 2.1f),
-        S57Shape.BuoySpar => new(-2.25f, -17.5f, 2.25f, 2.1f),
-        S57Shape.BuoyBarrel => new(-7.5f, -9.5f, 7.5f, 2.1f),
-        S57Shape.BuoySuper => new(-8.5f, -13.5f, 8.5f, 2.1f),
-        S57Shape.Buoy => new(-5.5f, -11.5f, 5.5f, 2.1f),
-        >= S57Shape.TopTriangleUp and <= S57Shape.TopBoard => new(-7, -29, 7, 0.5f),
-        S57Shape.FlareWhite => new(-2, -2, 13.5f, 13.5f),
-        S57Shape.FlareRed => new(-2, -2, 17, 9),
-        S57Shape.FlareGreen => new(-2, -2, 8.5f, 17),
-        S57Shape.FlareOther => new(-4.5f, -2, 2.5f, 17),
-        S57Shape.WreckDeep => new(-7.25f, -4.25f, 7.25f, 4.25f),
-        S57Shape.WreckDanger => new(-8, -5.5f, 8, 5.5f),
-        S57Shape.WreckShowing => new(-11.75f, -12.75f, 11.75f, 2.1f),
-        S57Shape.RockDry => new(-5.75f, -5.75f, 5.75f, 4.75f),
-        S57Shape.ObstructionDry => Square(4.75f),
-        S57Shape.AreaDepth => default,
-        _ => Square(5.5f),
+        S57Shape.Islet => (10, Square(4.5f)),
+        S57Shape.Stake => (32, new(-4.75f, -14.5f, 4.75f, 1)),
+        S57Shape.Tower => (32, new(-5, -14.5f, 5, 0.5f)),
+        S57Shape.BuoyCan => (30, new(-5.5f, -12.5f, 5.5f, 2.1f)),
+        S57Shape.BuoyCone or S57Shape.BuoySphere => (30, new(-6, -13.5f, 6, 2.1f)),
+        S57Shape.BuoyPillar => (36, new(-6, -16.5f, 6, 2.1f)),
+        S57Shape.BuoySpar => (38, new(-2.25f, -17.5f, 2.25f, 2.1f)),
+        S57Shape.BuoyBarrel => (24, new(-7.5f, -9.5f, 7.5f, 2.1f)),
+        S57Shape.BuoySuper => (32, new(-8.5f, -13.5f, 8.5f, 2.1f)),
+        S57Shape.Buoy => (28, new(-5.5f, -11.5f, 5.5f, 2.1f)),
+        S57Shape.FlareWhite => (36, new(-2, -2, 13.5f, 13.5f)),
+        S57Shape.FlareRed => (36, new(-2, -2, 17, 9)),
+        S57Shape.FlareGreen => (36, new(-2, -2, 8.5f, 17)),
+        S57Shape.FlareOther => (36, new(-4.5f, -2, 2.5f, 17)),
+        S57Shape.WreckDeep => (26, new(-7.25f, -4.25f, 7.25f, 4.25f)),
+        S57Shape.WreckDanger => (26, new(-8, -5.5f, 8, 5.5f)),
+        S57Shape.WreckShowing => (28, new(-11.75f, -12.75f, 11.75f, 2.1f)),
+        S57Shape.RockDry => (14, new(-5.75f, -5.75f, 5.75f, 4.75f)),
+        S57Shape.ObstructionDry => (14, Square(4.75f)),
+        S57Shape.RockDeep or S57Shape.RockAwash or S57Shape.RockCovers or S57Shape.RockDanger
+            or S57Shape.ObstructionDeep or S57Shape.ObstructionCovers or S57Shape.ObstructionDanger => (20, Square(5.5f)),
+        S57Shape.AreaDepth => (24, default),
+        // All topmarks stand in one place over their mark.
+        _ when shape.Family() == S57Family.Topmark => (58, new(-7, -29, 7, 0.5f)),
+        _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, "a shape without a size"),
     };
 
     private static PxBox Square(float half) => new(-half, -half, half, half);
@@ -152,17 +158,17 @@ internal static class S57MarkLooks
     public static SpriteSpec Ring(S57Shape shape, bool wide, ChartThemeKind kind)
     {
         var theme = ThemeOf(kind);
-        var sprite = shape switch
+        var sprite = shape.Family() switch
         {
-            S57Shape.WreckDeep or S57Shape.WreckDanger => SpriteShape.ChartWreckDepth,
-            S57Shape.RockDeep or S57Shape.RockDanger or S57Shape.RockAwash or S57Shape.RockCovers => SpriteShape.ChartRockDepth,
-            S57Shape.AreaDepth => SpriteShape.ChartAreaDepth,
+            S57Family.Wreck => SpriteShape.ChartWreckDepth,
+            S57Family.Rock => SpriteShape.ChartRockDepth,
+            S57Family.Area => SpriteShape.ChartAreaDepth,
             _ => SpriteShape.ChartObstructionDepth,
         };
-        var fill = shape switch
+        var fill = shape.State() switch
         {
-            S57Shape.WreckDeep or S57Shape.RockDeep or S57Shape.ObstructionDeep => theme.DeepRing,
-            S57Shape.RockCovers or S57Shape.ObstructionCovers => theme.Drying,
+            S57HazardState.Deep => theme.DeepRing,
+            S57HazardState.Covers => theme.Drying,
             _ => theme.Hazard,
         };
         return new SpriteSpec(sprite, wide ? WideRingPx : RingPx, StrokePx, fill, theme.Edge);
@@ -172,33 +178,12 @@ internal static class S57MarkLooks
     public static Rgba RingInk(S57Shape shape, ChartThemeKind kind)
     {
         var theme = ThemeOf(kind);
-        return shape is S57Shape.WreckDanger or S57Shape.RockDanger or S57Shape.ObstructionDanger or S57Shape.RockAwash or S57Shape.AreaDepth
-            ? theme.OnHazard : theme.OnOther;
+        return shape.State() is S57HazardState.Deep or S57HazardState.Covers ? theme.OnOther : theme.OnHazard;
     }
 
     /// <summary>The ink of a sounding, one for all depths: a sounding may stand
     /// on any shade, a deep one on a shallow one.</summary>
     public static Rgba SoundingInk(ChartThemeKind kind) => ThemeOf(kind).Sounding;
-
-    /// <summary>The side of the sprite's box, CSS px.</summary>
-    public static double SizePx(S57Shape shape) => shape switch
-    {
-        S57Shape.Islet => 10,
-        S57Shape.Stake or S57Shape.Tower => 32,
-        S57Shape.BuoyCan or S57Shape.BuoyCone or S57Shape.BuoySphere => 30,
-        S57Shape.BuoyPillar => 36,
-        S57Shape.BuoySpar => 38,
-        S57Shape.BuoyBarrel => 24,
-        S57Shape.BuoySuper => 32,
-        S57Shape.Buoy => 28,
-        >= S57Shape.TopTriangleUp and <= S57Shape.TopBoard => 58,
-        >= S57Shape.FlareWhite and <= S57Shape.FlareOther => 36,
-        S57Shape.WreckDanger or S57Shape.WreckDeep => 26,
-        S57Shape.WreckShowing => 28,
-        S57Shape.RockDry or S57Shape.ObstructionDry => 14,
-        S57Shape.AreaDepth => 24,
-        _ => 20,
-    };
 
     private static Theme OfPalette(StylePalette palette, Rgba edge, Rgba hazard, Rgba drying, Rgba[] colors,
         Rgba onHazard, Rgba onOther, Rgba sounding) => new(colors, edge,

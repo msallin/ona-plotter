@@ -12,8 +12,7 @@ namespace OnaPlotter.Engine.Facades;
 /// <summary>
 /// The popup of a mark of an electronic chart, one per place: a lit buoy is a
 /// buoy, a topmark and a light on one point, and a tap on any of them tells all.
-/// Marks are of one place within a unit of the coarser of their tiles, as
-/// <see cref="S57MarkList"/> takes them.
+/// Marks are of one place within <see cref="ChosenMark.NearOf"/>.
 ///
 /// <para>Shown as an AtoN's popup is. It stays while the place has the same
 /// symbol, in a finer or a coarser tile, and follows what is told there; it is
@@ -21,9 +20,6 @@ namespace OnaPlotter.Engine.Facades;
 /// </summary>
 public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
 {
-    // Units of a tile.
-    private const double Units = 4096;
-
     public IPopupFeature? Popup(in HitResult hit, WorldPoint at) =>
         marks.TryResolveHit(hit, out int mark) ? new Feature(marks, mark) : null;
 
@@ -90,7 +86,9 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
 
         private bool IsNear(WorldPoint at, int zoom)
         {
-            double near = 1 / (Units * (1L << Math.Min(zoom, _zoom)));
+            // Also within one zoom, where the list keeps two marks a unit apart:
+            // all that is told of one place belongs in one popup.
+            double near = ChosenMark.NearOf(zoom, _zoom);
             return Math.Abs(at.X - _at.X) <= near && Math.Abs(at.Y - _at.Y) <= near;
         }
 
@@ -121,12 +119,12 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
         }
 
         // Buoys and beacons, lights, topmarks and daymarks, hazards.
-        private static int RankOf(ChartMarkFacts mark) => mark.Symbol switch
+        private static int RankOf(ChartMarkFacts mark) => mark.Symbol.Family() switch
         {
-            >= S57Shape.WreckDeep => 3,
-            >= S57Shape.FlareWhite => 1,
-            >= S57Shape.TopTriangleUp => 2,
-            _ => 0,
+            S57Family.Beacon or S57Family.Buoy => 0,
+            S57Family.Flare => 1,
+            S57Family.Topmark => 2,
+            _ => 3,
         };
 
         // Chosen mark i, and those of its tile that are drawn as that one

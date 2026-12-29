@@ -1023,8 +1023,9 @@ the same for the data and the link, once per waking.
   `ChartLimits`): buoys, beacons, lights, wrecks, rocks, obstructions and
   islets, each a sprite upright over every tile slot (`SceneSlot.ChartMarks`),
   and the soundings, figures under them.
-  `S57Symbols` says what a feature looks like, `S57MarkLooks` in which colours of
-  the theme, and `S57MarkList` which are drawn:
+  `S57Symbols` says what a feature looks like, `S57Shapes` which kind of mark
+  that is and how dangerous, `S57MarkLooks` its colours in the theme, and
+  `S57MarkList` which are drawn:
   - A buoy, beacon or light of a coarser tile is left out where a finer tile of
     the chart that is drawn has an area (`TileFeatures.HasAreaAt`), unless that
     tile lacks marks. A hazard or an islet is never left out for that: a finer

@@ -211,6 +211,51 @@ public class S57SymbolsTests
     }
 
     [Test]
+    public async Task Each_Shape_Stands_For_What_Its_Name_Says()
+    {
+        (S57Shape Shape, S57HazardState State)[] hazards =
+        [
+            (S57Shape.WreckDeep, S57HazardState.Deep), (S57Shape.RockDeep, S57HazardState.Deep),
+            (S57Shape.ObstructionDeep, S57HazardState.Deep),
+            (S57Shape.RockCovers, S57HazardState.Covers), (S57Shape.ObstructionCovers, S57HazardState.Covers),
+            (S57Shape.RockAwash, S57HazardState.Awash),
+            (S57Shape.WreckShowing, S57HazardState.Showing), (S57Shape.RockDry, S57HazardState.Showing),
+            (S57Shape.ObstructionDry, S57HazardState.Showing),
+            (S57Shape.WreckDanger, S57HazardState.Dangerous), (S57Shape.RockDanger, S57HazardState.Dangerous),
+            (S57Shape.ObstructionDanger, S57HazardState.Dangerous), (S57Shape.AreaDepth, S57HazardState.Dangerous),
+        ];
+        var states = hazards.ToDictionary(h => h.Shape, h => h.State);
+        // The start of the names of a family.
+        (string Name, S57Family Family)[] families =
+        [
+            ("Islet", S57Family.Islet), ("Stake", S57Family.Beacon), ("Tower", S57Family.Beacon), ("Buoy", S57Family.Buoy),
+            ("Top", S57Family.Topmark), ("Flare", S57Family.Flare), ("Wreck", S57Family.Wreck), ("Rock", S57Family.Rock),
+            ("Obstruction", S57Family.Obstruction), ("Area", S57Family.Area),
+        ];
+
+        foreach (var shape in Enum.GetValues<S57Shape>())
+        {
+            var family = families.Single(f => $"{shape}".StartsWith(f.Name, StringComparison.Ordinal)).Family;
+            await Assert.That(shape.Family()).IsEqualTo(family).Because($"{shape}");
+            await Assert.That(shape.State()).IsEqualTo(states.GetValueOrDefault(shape)).Because($"{shape}");
+        }
+    }
+
+    [Test]
+    public async Task A_Hazard_Of_Known_Depth_Shows_It_Unless_It_Is_Above_The_Water()
+    {
+        S57Shape[] without = [S57Shape.WreckShowing, S57Shape.RockDry, S57Shape.ObstructionDry];
+        foreach (var shape in Enum.GetValues<S57Shape>())
+        {
+            var symbol = S57Symbol.Of(shape);
+            bool isArea = shape == S57Shape.AreaDepth;
+            await Assert.That(S57Symbols.ShowsDepth(symbol)).IsEqualTo(isArea).Because($"{shape}");
+            await Assert.That(S57Symbols.ShowsDepth(symbol.WithDepth())).IsEqualTo(symbol.IsHazard && !without.Contains(shape))
+                .Because($"{shape}");
+        }
+    }
+
+    [Test]
     public async Task Each_Shape_Has_A_Priority_Of_Its_Group()
     {
         // The islet lowest, then the hazards, the dangerous last, then the aids.

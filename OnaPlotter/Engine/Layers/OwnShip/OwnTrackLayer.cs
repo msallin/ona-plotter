@@ -306,7 +306,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     // its end continuing from the start.
     private void Encode(in TrackSegment s, Span<float> record, WorldPoint origin)
     {
-        double startX = WorldWrap.Near(s.Start.X, origin.X);
+        double startX = WorldWrap.Near(s.Start, origin.X).X;
         double endX = s.End.X + (startX - s.Start.X);
         var palette = _palette;
         var color = palette[Math.Min(s.Bucket, palette.Length - 1)];

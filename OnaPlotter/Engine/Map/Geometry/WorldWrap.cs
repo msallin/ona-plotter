@@ -17,13 +17,10 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// </summary>
 public static class WorldWrap
 {
-    /// <summary>Moves <paramref name="x"/> by whole worlds to within half
+    /// <summary>Moves <paramref name="p"/> by whole worlds to within half
     /// a world of <paramref name="referenceX"/>: a feature's first point
     /// next to the camera centre.
-    /// Example: x 0.01 near reference 0.99 gives 1.01.</summary>
-    public static double Near(double x, double referenceX) => Projection.UnwrapNear(x, referenceX);
-
-    /// <summary><see cref="Near"/> for a point.</summary>
+    /// Example: X 0.01 near reference 0.99 gives 1.01.</summary>
     public static WorldPoint Near(WorldPoint p, double referenceX) => new(Projection.UnwrapNear(p.X, referenceX), p.Y);
 
     /// <summary>
@@ -90,4 +87,7 @@ public static class WorldWrap
     /// world. Example: x 0.99 after a previous 1.01 stays 0.99; x 0.01
     /// after 0.99 gives 1.01.</summary>
     public static double Continue(double x, double previousX) => Projection.UnwrapNear(x, previousX);
+
+    /// <summary><see cref="Continue(double, double)"/> for a point.</summary>
+    public static WorldPoint Continue(WorldPoint p, double previousX) => new(Continue(p.X, previousX), p.Y);
 }
