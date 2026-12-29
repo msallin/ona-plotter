@@ -40,7 +40,7 @@ public enum SpriteShape
     /// a dark shadow, in a <see cref="SpriteSpec.SizePx"/> square.</summary>
     Cross = 8,
 
-    // The aids to navigation, each in its fixed IALA Region A colours in its
+    // The aids to navigation, each in its fixed IALA colours in its
     // 28 px box (SpriteSpec.SizePx 28); Fill and Stroke are not used.
     // SpriteVariant.Virtual dashes the outline.
 
@@ -56,39 +56,43 @@ public enum SpriteShape
     AtonPort = 13,
     /// <summary>Starboard lateral (Region A): a green cone.</summary>
     AtonStarboard = 14,
+    /// <summary>Port lateral (Region B): a green can.</summary>
+    AtonPortB = 15,
+    /// <summary>Starboard lateral (Region B): a red cone.</summary>
+    AtonStarboardB = 16,
     /// <summary>Isolated danger: a black disc with a red band and "!".</summary>
-    AtonIsolatedDanger = 15,
+    AtonIsolatedDanger = 17,
     /// <summary>Safe water: a white disc with a red vertical stripe.</summary>
-    AtonSafeWater = 16,
+    AtonSafeWater = 18,
     /// <summary>Special mark: a yellow disc with a black "X".</summary>
-    AtonSpecial = 17,
+    AtonSpecial = 19,
     /// <summary>An AIS base station: a blue box with its antenna.</summary>
-    AtonBaseStation = 18,
+    AtonBaseStation = 20,
     /// <summary>An AtoN whose type is not known: a grey diamond.</summary>
-    AtonUnknown = 19,
+    AtonUnknown = 21,
 
     // The marine points of interest, in their category colours with a white
     // edge; SpriteSpec.SizePx is the symbol's own box (28, 26 or 22 px). Fill
     // and Stroke are not used.
 
     /// <summary>Marine fuel: a blue disc reading "F" (28 px).</summary>
-    PoiFuel = 20,
+    PoiFuel = 22,
     /// <summary>Marina: a purple disc reading "M" (28 px).</summary>
-    PoiMarina = 21,
+    PoiMarina = 23,
     /// <summary>Harbour: a dark blue disc reading "H" (28 px).</summary>
-    PoiHarbour = 22,
+    PoiHarbour = 24,
     /// <summary>Mooring: a green ball with its riser (22 px).</summary>
-    PoiMooring = 23,
+    PoiMooring = 25,
     /// <summary>Slipway: a brown triangle reading "S" (26 px).</summary>
-    PoiSlipway = 24,
+    PoiSlipway = 26,
     /// <summary>Pier: a grey bar reading "P" (26 px).</summary>
-    PoiPier = 25,
+    PoiPier = 27,
     /// <summary>Chandlery: a pink disc reading "C" (26 px).</summary>
-    PoiChandlery = 26,
+    PoiChandlery = 28,
     /// <summary>Drinking water: a cyan disc reading "W" (22 px).</summary>
-    PoiDrinkingWater = 27,
+    PoiDrinkingWater = 29,
     /// <summary>Pump-out: a grey disc reading "PO" (22 px).</summary>
-    PoiPumpOut = 28,
+    PoiPumpOut = 30,
 
     /// <summary>The own boat without a true direction: a ring of radius
     /// <c>size / 2 - 6</c> over a dark halo, stroked white then in
@@ -96,7 +100,7 @@ public enum SpriteShape
     /// white, in a <see cref="SpriteSpec.SizePx"/> square. It has no bow, so
     /// it is never turned. <see cref="SpriteSpec.StrokePx"/> and
     /// <see cref="SpriteSpec.Stroke"/> are not used.</summary>
-    OwnRing = 29,
+    OwnRing = 31,
 
     // The annotations' symbols (glAnnotationSprites.js).
 
@@ -105,13 +109,13 @@ public enum SpriteShape
     /// <see cref="SpriteSpec.Stroke"/>, centred in a 28 px box
     /// (<see cref="SpriteSpec.SizePx"/> 28) with its tip at the
     /// bottom.</summary>
-    NotePin = 30,
+    NotePin = 32,
     /// <summary>A hazard region's warning glyph: a red disc with a triangle,
     /// 24 px, in its own colours.</summary>
-    RegionHazard = 31,
+    RegionHazard = 33,
     /// <summary>The place-search pin: a 14 px dot edged in
     /// <see cref="SpriteSpec.Stroke"/> in a light blue halo.</summary>
-    SearchPin = 32,
+    SearchPin = 34,
 
     // The wind barbs (glFlowSprites.js), one per 5 kn from WindBarb0 to
     // WindBarb100; those between have no name (WindBarb0 + knots / 5).
@@ -119,18 +123,18 @@ public enum SpriteShape
     /// <summary>A calm: a ring, 40 px square as every barb
     /// (<see cref="SpriteSpec.SizePx"/>), in <see cref="SpriteSpec.Fill"/>
     /// edged in <see cref="SpriteSpec.Stroke"/>.</summary>
-    WindBarb0 = 33,
+    WindBarb0 = 35,
     /// <summary>100 kn: a staff that stands on the middle of the box's foot
     /// with two pennants on its right.</summary>
-    WindBarb100 = 53,
+    WindBarb100 = 55,
 
     /// <summary>A current: an arrow up the whole <see cref="SpriteSpec.SizePx"/>
     /// square, in <see cref="SpriteSpec.Fill"/> edged in
     /// <see cref="SpriteSpec.Stroke"/>.</summary>
-    CurrentArrow = 54,
+    CurrentArrow = 56,
     /// <summary>Water that stands: a dot in the middle of the same
     /// square.</summary>
-    CurrentSlack = 55,
+    CurrentSlack = 57,
 
     // The symbols of an electronic chart (glChartSprites.js), one for each
     // S57Shape in the same order. Fill, Fill2 and Fill3 are the colours of a
@@ -138,131 +142,131 @@ public enum SpriteShape
     // edge. SizePx is the box, centred on the position of the mark.
 
     /// <summary>The symbol of an islet.</summary>
-    ChartIslet = 56,
+    ChartIslet = 58,
     /// <summary>The symbol of a beacon on a stake.</summary>
-    ChartStake = 57,
+    ChartStake = 59,
     /// <summary>The symbol of a beacon tower.</summary>
-    ChartTower = 58,
+    ChartTower = 60,
     /// <summary>The symbol of a can buoy.</summary>
-    ChartBuoyCan = 59,
+    ChartBuoyCan = 61,
     /// <summary>The symbol of a conical buoy.</summary>
-    ChartBuoyCone = 60,
+    ChartBuoyCone = 62,
     /// <summary>The symbol of a spherical buoy.</summary>
-    ChartBuoySphere = 61,
+    ChartBuoySphere = 63,
     /// <summary>The symbol of a pillar buoy.</summary>
-    ChartBuoyPillar = 62,
+    ChartBuoyPillar = 64,
     /// <summary>The symbol of a spar buoy.</summary>
-    ChartBuoySpar = 63,
+    ChartBuoySpar = 65,
     /// <summary>The symbol of a barrel buoy.</summary>
-    ChartBuoyBarrel = 64,
+    ChartBuoyBarrel = 66,
     /// <summary>The symbol of a super-buoy.</summary>
-    ChartBuoySuper = 65,
+    ChartBuoySuper = 67,
     /// <summary>The symbol of a buoy of another shape.</summary>
-    ChartBuoy = 66,
+    ChartBuoy = 68,
     /// <summary>The symbol of a triangle pointing up.</summary>
-    ChartTopTriangleUp = 67,
+    ChartTopTriangleUp = 69,
     /// <summary>The symbol of a triangle pointing down.</summary>
-    ChartTopTriangleDown = 68,
+    ChartTopTriangleDown = 70,
     /// <summary>The symbol of a sphere.</summary>
-    ChartTopSphere = 69,
+    ChartTopSphere = 71,
     /// <summary>The symbol of two spheres.</summary>
-    ChartTopTwoSpheres = 70,
+    ChartTopTwoSpheres = 72,
     /// <summary>The symbol of a can.</summary>
-    ChartTopCan = 71,
+    ChartTopCan = 73,
     /// <summary>The symbol of an X.</summary>
-    ChartTopX = 72,
+    ChartTopX = 74,
     /// <summary>The symbol of an upright cross.</summary>
-    ChartTopCross = 73,
+    ChartTopCross = 75,
     /// <summary>The symbol of two cones point to point.</summary>
-    ChartTopConesPoint = 74,
+    ChartTopConesPoint = 76,
     /// <summary>The symbol of two cones base to base.</summary>
-    ChartTopConesBase = 75,
+    ChartTopConesBase = 77,
     /// <summary>The symbol of a diamond.</summary>
-    ChartTopDiamond = 76,
+    ChartTopDiamond = 78,
     /// <summary>The symbol of a square.</summary>
-    ChartTopSquare = 77,
+    ChartTopSquare = 79,
     /// <summary>The symbol of two cones pointing up.</summary>
-    ChartTopConesUp = 78,
+    ChartTopConesUp = 80,
     /// <summary>The symbol of two cones pointing down.</summary>
-    ChartTopConesDown = 79,
+    ChartTopConesDown = 81,
     /// <summary>The symbol of a board.</summary>
-    ChartTopBoard = 80,
+    ChartTopBoard = 82,
     /// <summary>The symbol of the flare of a white or yellow light.</summary>
-    ChartFlareWhite = 81,
+    ChartFlareWhite = 83,
     /// <summary>The symbol of the flare of a red light.</summary>
-    ChartFlareRed = 82,
+    ChartFlareRed = 84,
     /// <summary>The symbol of the flare of a green light.</summary>
-    ChartFlareGreen = 83,
+    ChartFlareGreen = 85,
     /// <summary>The symbol of the flare of a light of another colour.</summary>
-    ChartFlareOther = 84,
+    ChartFlareOther = 86,
     /// <summary>The symbol of a wreck that is deep or called not dangerous.</summary>
-    ChartWreckDeep = 85,
+    ChartWreckDeep = 87,
     /// <summary>The symbol of a deep rock.</summary>
-    ChartRockDeep = 86,
+    ChartRockDeep = 88,
     /// <summary>The symbol of a deep obstruction.</summary>
-    ChartObstructionDeep = 87,
+    ChartObstructionDeep = 89,
     /// <summary>The symbol of a wreck that shows.</summary>
-    ChartWreckShowing = 88,
+    ChartWreckShowing = 90,
     /// <summary>The symbol of a rock awash.</summary>
-    ChartRockAwash = 89,
+    ChartRockAwash = 91,
     /// <summary>The symbol of a rock that covers and uncovers.</summary>
-    ChartRockCovers = 90,
+    ChartRockCovers = 92,
     /// <summary>The symbol of a rock that is dry.</summary>
-    ChartRockDry = 91,
+    ChartRockDry = 93,
     /// <summary>The symbol of an obstruction that covers and uncovers.</summary>
-    ChartObstructionCovers = 92,
+    ChartObstructionCovers = 94,
     /// <summary>The symbol of an obstruction that is dry.</summary>
-    ChartObstructionDry = 93,
+    ChartObstructionDry = 95,
     /// <summary>The symbol of a dangerous wreck.</summary>
-    ChartWreckDanger = 94,
+    ChartWreckDanger = 96,
     /// <summary>The symbol of a dangerous rock.</summary>
-    ChartRockDanger = 95,
+    ChartRockDanger = 97,
     /// <summary>The symbol of a dangerous obstruction.</summary>
-    ChartObstructionDanger = 96,
+    ChartObstructionDanger = 98,
 
     // The figures of depths, in Fill, which is white and tinted by the quad. A
     // digit is a square of its font size and 4 px.
 
     /// <summary>The digit 0 of a depth.</summary>
-    ChartDigit0 = 97,
+    ChartDigit0 = 99,
     /// <summary>The digit 1 of a depth.</summary>
-    ChartDigit1 = 98,
+    ChartDigit1 = 100,
     /// <summary>The digit 2 of a depth.</summary>
-    ChartDigit2 = 99,
+    ChartDigit2 = 101,
     /// <summary>The digit 3 of a depth.</summary>
-    ChartDigit3 = 100,
+    ChartDigit3 = 102,
     /// <summary>The digit 4 of a depth.</summary>
-    ChartDigit4 = 101,
+    ChartDigit4 = 103,
     /// <summary>The digit 5 of a depth.</summary>
-    ChartDigit5 = 102,
+    ChartDigit5 = 104,
     /// <summary>The digit 6 of a depth.</summary>
-    ChartDigit6 = 103,
+    ChartDigit6 = 105,
     /// <summary>The digit 7 of a depth.</summary>
-    ChartDigit7 = 104,
+    ChartDigit7 = 106,
     /// <summary>The digit 8 of a depth.</summary>
-    ChartDigit8 = 105,
+    ChartDigit8 = 107,
     /// <summary>The digit 9 of a depth.</summary>
-    ChartDigit9 = 106,
+    ChartDigit9 = 108,
     /// <summary>The decimal point of a depth, at the foot of the
     /// digits.</summary>
-    ChartPoint = 107,
+    ChartPoint = 109,
     /// <summary>The line under a drying height, the width of the box, which the
     /// quad stretches.</summary>
-    ChartDryLine = 108,
+    ChartDryLine = 110,
 
     // The rings round the depth over a hazard: an oval of the box less 6 px,
     // 16 px high, filled with Fill and dotted in Stroke, a wreck's with a
     // stroke left and right, a rock's above and below.
 
     /// <summary>The ring of a wreck.</summary>
-    ChartWreckDepth = 109,
+    ChartWreckDepth = 111,
     /// <summary>The ring of a rock.</summary>
-    ChartRockDepth = 110,
+    ChartRockDepth = 112,
     /// <summary>The ring of an obstruction.</summary>
-    ChartObstructionDepth = 111,
+    ChartObstructionDepth = 113,
     /// <summary>The oval under the depth of a hazard's area, which has an edge
     /// of its own.</summary>
-    ChartAreaDepth = 112,
+    ChartAreaDepth = 114,
 }
 
 /// <summary>The looks a shape comes in: <see cref="SpriteShape.Chevron"/>'s

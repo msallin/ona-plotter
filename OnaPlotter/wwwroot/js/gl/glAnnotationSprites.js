@@ -9,9 +9,9 @@
 
 import { circle, paint } from './glMarkSprites.js';
 
-export const SHAPE_NOTE_PIN = 30;
-export const SHAPE_REGION_HAZARD = 31;
-export const SHAPE_SEARCH_PIN = 32;
+export const SHAPE_NOTE_PIN = 32;
+export const SHAPE_REGION_HAZARD = 33;
+export const SHAPE_SEARCH_PIN = 34;
 
 // A map pin, and on its head a sheet of paper with a folded corner.
 const NOTE_PIN = 'M11,27 C8,22 1.5,17.5 1.5,11 A9.5,9.5 0 0 1 20.5,11 C20.5,17.5 14,22 11,27 Z';

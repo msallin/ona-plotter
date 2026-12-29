@@ -14,25 +14,28 @@ export const SHAPE_ATON_SOUTH = 11;
 export const SHAPE_ATON_WEST = 12;
 export const SHAPE_ATON_PORT = 13;
 export const SHAPE_ATON_STARBOARD = 14;
-export const SHAPE_ATON_ISOLATED_DANGER = 15;
-export const SHAPE_ATON_SAFE_WATER = 16;
-export const SHAPE_ATON_SPECIAL = 17;
-export const SHAPE_ATON_BASE_STATION = 18;
-export const SHAPE_ATON_UNKNOWN = 19;
-export const SHAPE_POI_FUEL = 20;
-export const SHAPE_POI_MARINA = 21;
-export const SHAPE_POI_HARBOUR = 22;
-export const SHAPE_POI_MOORING = 23;
-export const SHAPE_POI_SLIPWAY = 24;
-export const SHAPE_POI_PIER = 25;
-export const SHAPE_POI_CHANDLERY = 26;
-export const SHAPE_POI_DRINKING_WATER = 27;
-export const SHAPE_POI_PUMP_OUT = 28;
+export const SHAPE_ATON_PORT_B = 15;
+export const SHAPE_ATON_STARBOARD_B = 16;
+export const SHAPE_ATON_ISOLATED_DANGER = 17;
+export const SHAPE_ATON_SAFE_WATER = 18;
+export const SHAPE_ATON_SPECIAL = 19;
+export const SHAPE_ATON_BASE_STATION = 20;
+export const SHAPE_ATON_UNKNOWN = 21;
+export const SHAPE_POI_FUEL = 22;
+export const SHAPE_POI_MARINA = 23;
+export const SHAPE_POI_HARBOUR = 24;
+export const SHAPE_POI_MOORING = 25;
+export const SHAPE_POI_SLIPWAY = 26;
+export const SHAPE_POI_PIER = 27;
+export const SHAPE_POI_CHANDLERY = 28;
+export const SHAPE_POI_DRINKING_WATER = 29;
+export const SHAPE_POI_PUMP_OUT = 30;
 export const VARIANT_VIRTUAL = 2;
 
-// The IALA Region A palette.
-const ATON_PORT = '#d62828';
-const ATON_STBD = '#06a13a';
+// The IALA palette. A port hand mark is red in Region A and green in Region B, a
+// starboard hand one the other way round.
+const ATON_LATERAL_RED = '#d62828';
+const ATON_LATERAL_GREEN = '#06a13a';
 const ATON_CARDINAL_Y = '#f4c430';
 const ATON_CARDINAL_K = '#1b1b1b';
 const ATON_DANGER = '#1b1b1b';
@@ -110,10 +113,14 @@ function drawAton(ctx, shape, dash) {
     }
     switch (shape) {
         case SHAPE_ATON_PORT:
-            paint(ctx, rect(6, 6, 16, 16), ATON_PORT, '#000', ATON_OUTLINE, dash);
+        case SHAPE_ATON_PORT_B:
+            paint(ctx, rect(6, 6, 16, 16), shape === SHAPE_ATON_PORT ? ATON_LATERAL_RED : ATON_LATERAL_GREEN,
+                '#000', ATON_OUTLINE, dash);
             return;
         case SHAPE_ATON_STARBOARD:
-            paint(ctx, 'M14,4 L22,22 L6,22 Z', ATON_STBD, '#000', ATON_OUTLINE, dash);
+        case SHAPE_ATON_STARBOARD_B:
+            paint(ctx, 'M14,4 L22,22 L6,22 Z', shape === SHAPE_ATON_STARBOARD ? ATON_LATERAL_GREEN : ATON_LATERAL_RED,
+                '#000', ATON_OUTLINE, dash);
             return;
         case SHAPE_ATON_ISOLATED_DANGER:
             paint(ctx, circle(14, 14, 9), ATON_DANGER, '#000', ATON_OUTLINE, dash);

@@ -10,6 +10,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -488,7 +489,7 @@ public class MapPopupHostTests
     public async Task The_Aton_Popup_Shows_The_Controllers_Text()
     {
         using var rig = new Rig();
-        var box = rig.Show(new AtonPopup(new AtonPayload("atons.a", 54, 10, "Cardinal", "North", false, "Kiel N",
+        var box = rig.Show(new AtonPopup(new AtonPayload("atons.a", 54, 10, AtonSymbol.Cardinal, AtonSide.North, false, "Kiel N",
             "North cardinal", "MMSI 992111111")));
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("aton");
@@ -531,7 +532,7 @@ public class MapPopupHostTests
     public async Task The_Waypoint_Tooltip_Shows_Name_And_Position_Beside_A_Popup()
     {
         using var rig = new Rig();
-        rig.Show(new AtonPopup(new AtonPayload("atons.a", 54, 10, "Cardinal", "North", false, "Kiel N", null, null)), 1);
+        rig.Show(new AtonPopup(new AtonPayload("atons.a", 54, 10, AtonSymbol.Cardinal, AtonSide.North, false, "Kiel N", null, null)), 1);
         var tip = rig.Show(new WaypointTooltip("wp123456789", "", 47.5, 8.5), 2);
 
         await Assert.That(tip.ClassList).Contains("ona-tooltip");
@@ -679,7 +680,7 @@ public class MapPopupHostTests
             (new NotePopup("n", null, null, 0, 0, null), new("note", "resource-popup", 320, true, "Note")),
             (new RegionPopup("g", null, null, false, null, null, null, null, null, null, 0, null),
                 new("region", "resource-popup region-popup", 280, true, "Region")),
-            (new AtonPopup(new AtonPayload("a", 0, 0, "", "", false, "A", null, null)), new("aton", "", 300, true, "A")),
+            (new AtonPopup(new AtonPayload("a", 0, 0, AtonSymbol.Unknown, AtonSide.None, false, "A", null, null)), new("aton", "", 300, true, "A")),
             (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, null, new Dictionary<string, string>())),
                 new("marine-poi", "", 300, true, "Fuel")),
             (new ChartMarkPopup([new(S57Shape.BuoyCan, S57Class.BoyLat) { Name = "R2" }]), new("chart-mark", "", 300, true, "R2")),

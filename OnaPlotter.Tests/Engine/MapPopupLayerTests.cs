@@ -15,6 +15,7 @@ using OnaPlotter.Tests.Engine.Layers.OwnShip;
 using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -141,7 +142,7 @@ public class MapPopupLayerTests
     };
 
     private static AtonPayload Aton(double lat = Lat - 0.002, double lon = Lon + 0.002, string? subtitle = "North cardinal") =>
-        new("atons.urn:mrn:imo:mmsi:992111111", lat, lon, "Cardinal", "North", false, "Kiel N", subtitle, "MMSI 992111111", "Kiel N");
+        new("atons.urn:mrn:imo:mmsi:992111111", lat, lon, AtonSymbol.Cardinal, AtonSide.North, false, "Kiel N", subtitle, "MMSI 992111111", "Kiel N");
 
     // --- Taps ----------------------------------------------------------------------------------
 

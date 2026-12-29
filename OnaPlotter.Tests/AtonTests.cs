@@ -93,54 +93,37 @@ public class AtonTests
         await Assert.That(a.TypeName).IsNull();
     }
 
+    // Whether there is a mark in the water, and whether it is where it belongs:
+    // a flag that was cleared must not stay, a malformed one must not change
+    // the mark's look.
     [Test]
-    public async Task ApplyVirtual_BoolValue_Sets()
+    [Arguments("virtual")]
+    [Arguments("offPosition")]
+    public async Task AFlag_IsSetAndCleared_AndAMalformedOneLeavesIt(string path)
     {
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        Apply(a, "virtual", Parse("true"));
-        await Assert.That(a.Virtual).IsTrue();
-        Apply(a, "virtual", Parse("false"));
-        await Assert.That(a.Virtual).IsFalse();
-    }
+        bool? Flag() => path == "virtual" ? a.Virtual : a.OffPosition;
+        await Assert.That(Flag()).IsNull();
 
-    [Test]
-    public async Task ApplyVirtual_JsonNull_ClearsToNull()
-    {
-        // Some plugins clear the virtual flag by publishing an
-        // explicit JSON null (separately from omitting the path).
-        // The handler must distinguish "null" (clear) from
-        // "unsupported value type" (no-op) so the dashed outline
-        // goes away when the server says it should.
-        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        Apply(a, "virtual", Parse("true"));
-        bool changed = Apply(a, "virtual", Parse("null"));
-        await Assert.That(changed).IsTrue();
-        await Assert.That(a.Virtual).IsNull();
-    }
-
-    [Test]
-    public async Task ApplyVirtual_UnknownValueType_NoChange()
-    {
-        // A malformed delta with a number where bool is expected:
-        // don't flap the dashed outline. The current state stands.
-        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        Apply(a, "virtual", Parse("true"));
-        bool changed = Apply(a, "virtual", Parse("42"));
-        await Assert.That(changed).IsFalse();
-        await Assert.That(a.Virtual).IsTrue();
+        await Assert.That(Apply(a, path, Parse("true"))).IsTrue();
+        await Assert.That(Flag()).IsTrue();
+        await Assert.That(Apply(a, path, Parse("true"))).IsFalse();
+        await Assert.That(Apply(a, path, Parse("42"))).IsFalse();
+        await Assert.That(Flag()).IsTrue();
+        await Assert.That(Apply(a, path, Parse("false"))).IsTrue();
+        await Assert.That(Flag()).IsFalse();
+        await Assert.That(Apply(a, path, Parse("null"))).IsTrue();
+        await Assert.That(Flag()).IsNull();
     }
 
     [Test]
     public async Task ApplyEmptyPath_NonObjectValue_IgnoredQuietly()
     {
-        // Nothing is stored under Properties[""]: the SignalK spec
-        // only emits empty-path deltas as identity bundles, so a
-        // bare null / number / string on the empty path is a plugin
-        // bug we'd rather just drop.
+        // Signal K has only identity bundles on the empty path, so a
+        // bare null / number / string there is a plugin's bug.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
         bool changed = Apply(a, "", Parse("null"));
         await Assert.That(changed).IsFalse();
-        await Assert.That(a.Properties.ContainsKey("")).IsFalse();
     }
 
     [Test]
@@ -155,6 +138,7 @@ public class AtonTests
             ""mmsi"": ""992111234"",
             ""atonType"": { ""id"": 28, ""name"": ""Isolated Danger"" },
             ""virtual"": true,
+            ""offPosition"": true,
             ""navigation"": { ""position"": { ""latitude"": 51.5, ""longitude"": 1.0 } }
         }");
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
@@ -165,28 +149,21 @@ public class AtonTests
         await Assert.That(a.TypeId).IsEqualTo(28);
         await Assert.That(a.TypeName).IsEqualTo("Isolated Danger");
         await Assert.That(a.Virtual).IsTrue();
+        await Assert.That(a.OffPosition).IsTrue();
         await Assert.That(a.Latitude).IsEqualTo(51.5);
         await Assert.That(a.Longitude).IsEqualTo(1.0);
     }
 
+    // The server repeats every path each minute: one the chart has no use for
+    // must not draw the marks again, but the mark was heard.
     [Test]
-    public async Task UnknownPath_StoredInPropertiesBag()
+    public async Task UnknownPath_ChangesNothing_ButTheMarkWasHeard()
     {
-        // A plugin publishes some custom path we don't model. It should
-        // land in Properties so the popover can still show it without
-        // a code change.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        Apply(a, "plugin.custom.field", Parse("\"hello\""));
-        await Assert.That(a.Properties.ContainsKey("plugin.custom.field")).IsTrue();
-    }
 
-    [Test]
-    public async Task UnknownPath_SameValueAgain_IsNotAChange()
-    {
-        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        await Assert.That(Apply(a, "plugin.custom.field", Parse("\"hello\""))).IsTrue();
         await Assert.That(Apply(a, "plugin.custom.field", Parse("\"hello\""))).IsFalse();
-        await Assert.That(Apply(a, "plugin.custom.field", Parse("\"bye\""))).IsTrue();
+
+        await Assert.That(a.LastSeen).IsEqualTo(TestClock.FixedUtcNow);
     }
 
     [Test]

@@ -4,6 +4,8 @@ using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
+using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -84,19 +86,88 @@ public class AtonLayerControllerTests
         var info = AtonTypeCatalog.Lookup(1);
         await Assert.That(entry.Context).IsEqualTo("atons.urn:mrn:imo:mmsi:111");
         await Assert.That(entry.Lat).IsEqualTo(47.0);
-        await Assert.That(entry.Symbol).IsEqualTo(info.Symbol.ToString());
-        await Assert.That(entry.Side).IsEqualTo(info.Side.ToString());
+        await Assert.That(entry.Symbol).IsEqualTo(info.Symbol);
+        await Assert.That(entry.Side).IsEqualTo(info.Side);
         await Assert.That(entry.Subtitle).IsEqualTo("Reference");
     }
 
     [Test]
-    [Arguments("Buoy 4", "992111111", false, "Buoy 4")]
-    [Arguments(null, "992111111", false, "992111111")]
-    [Arguments("", null, false, "AtoN")]
-    [Arguments("Wreck", null, true, "Wreck (virtual)")]
-    public async Task Title_NameThenMmsiThenAtoN(string? name, string? mmsi, bool isVirtual, string expected)
+    [Arguments("Buoy 4", "992111111", false, false, "Buoy 4")]
+    [Arguments(null, "992111111", false, false, "992111111")]
+    [Arguments("", null, false, false, "AtoN")]
+    [Arguments("Wreck", null, true, false, "Wreck (virtual)")]
+    [Arguments("", null, false, true, "AtoN (OFF POSITION)")]
+    [Arguments("Wreck", null, true, true, "Wreck (virtual) (OFF POSITION)")]
+    public async Task Title_NameThenMmsiThenAtoN(string? name, string? mmsi, bool isVirtual, bool offPosition, string expected)
     {
-        await Assert.That(AtonLayerController.Title(name, mmsi, isVirtual)).IsEqualTo(expected);
+        await Assert.That(AtonLayerController.Title(name, mmsi, isVirtual, offPosition)).IsEqualTo(expected);
+    }
+
+    // A type code from 20 on is a mark afloat, which is no word on whether
+    // there is one.
+    [Test]
+    [Arguments("ATON", null, false, "AtoN 1")]
+    [Arguments("ATON", "false", false, "AtoN 1")]
+    [Arguments("ATON", "true", true, "AtoN 1 (virtual)")]
+    [Arguments("BASE", "true", false, "AtoN 1")]
+    public async Task AMarkIsVirtual_OnlyWhenItSaysSo(string aisClass, string? flag, bool isVirtual, string title)
+    {
+        var store = new AtonStore();
+        const string mark = "atons.urn:mrn:imo:mmsi:1";
+        SeedAton(store, mark, 47.0, 8.0);
+        store.Apply(mark, "name", Parse("\"AtoN 1\""));
+        store.Apply(mark, "atonType", Parse("20"));
+        store.Apply(mark, "sensors.ais.class", Parse($"\"{aisClass}\""));
+        if (flag is not null) store.Apply(mark, "virtual", Parse(flag));
+
+        var payload = AtonLayerController.BuildSnapshot(store.GetAtons()).Single();
+
+        await Assert.That(payload.Virtual).IsEqualTo(isVirtual);
+        await Assert.That(payload.Title).IsEqualTo(title);
+    }
+
+    // ITU-R M.1371 table 73: the flag counts for floating marks only. A mark
+    // that has not told its type may be one.
+    [Test]
+    [Arguments("24", "true", "Red 3 (OFF POSITION)")]
+    [Arguments("24", "false", "Red 3")]
+    [Arguments("24", "null", "Red 3")]
+    [Arguments("null", "true", "Red 3 (OFF POSITION)")]
+    [Arguments("4", "true", "Red 3 (OFF POSITION)")]
+    [Arguments("20", "true", "Red 3 (OFF POSITION)")]
+    [Arguments("3", "true", "Red 3")]
+    [Arguments("5", "true", "Red 3")]
+    [Arguments("19", "true", "Red 3")]
+    [Arguments("-1", "true", "Red 3")]
+    public async Task AFloatingMarkOffItsPosition_SaysSo_InThePopupAndOnTheChart(string type, string flag, string expected)
+    {
+        var store = new AtonStore();
+        const string mark = "atons.urn:mrn:imo:mmsi:1";
+        SeedAton(store, mark, 47.0, 8.0);
+        store.Apply(mark, "name", Parse("\"Red 3\""));
+        store.Apply(mark, "atonType", Parse(type));
+        store.Apply(mark, "offPosition", Parse(flag));
+
+        var payload = AtonLayerController.BuildSnapshot(store.GetAtons()).Single();
+
+        await Assert.That(payload.Title).IsEqualTo(expected);
+        await Assert.That(payload.Name).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task AMarkThatDriftsOff_IsPushed_AndLabelledWithoutAName()
+    {
+        var store = new AtonStore();
+        const string mark = "atons.urn:mrn:imo:mmsi:1";
+        SeedAton(store, mark, 47.0, 8.0);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        svc.Push();
+
+        store.Apply(mark, "offPosition", Parse("true"));
+        svc.Push();
+
+        await Assert.That(chart.AtonPushes.Select(p => p.Single().Name)).IsEquivalentTo([null, "OFF POSITION"], CollectionOrdering.Matching);
     }
 
     [Test]

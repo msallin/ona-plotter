@@ -1139,7 +1139,13 @@ the same for the data and the link, once per waking.
   set by the AIS layer). They never take a Danger prefix: a buoy is not an
   alarm, so its symbol never moves a CPA, MOB, warning or own-ship label.
   An AtoN's name is `AtonPayload.Name`, never the popup title's MMSI
-  fallback.
+  fallback. A floating mark that reports itself off position says so in it, and
+  without a name of its own that is its label.
+- **Buoyage regions.** `AtonPayload.RegionB` swaps the red and green of the
+  lateral marks, nothing else. `IalaRegion` tells it from the position by coarse
+  boxes after the map in IALA Recommendation R1001: close to a border between
+  the regions a mark may have the other region's colours. Its shape, a can to
+  port and a cone to starboard, is right everywhere.
 - **Order.** POIs under AtoNs under the AIS layer, in `Icons` and in
   `Labels` alike.
 - **Hits** go to the popup host (§10.6): `TryResolveHit` gives the

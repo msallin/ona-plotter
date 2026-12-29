@@ -141,7 +141,7 @@ public class SignalkClientAtonTests
         if (withClass) c.ProcessMessage(AtonDelta(context, "sensors.ais.class", "\"BASE\""));
 
         var drawn = AtonLayerController.BuildSnapshot(atons.GetAtons()).Single();
-        await Assert.That(AtonLayer.ShapeOf(drawn.Symbol, drawn.Side)).IsEqualTo(SpriteShape.AtonBaseStation);
+        await Assert.That(AtonLayer.ShapeOf(drawn.Symbol, drawn.Side, drawn.RegionB)).IsEqualTo(SpriteShape.AtonBaseStation);
         await Assert.That(drawn.Title).IsEqualTo("002442103");
         await Assert.That(drawn.Subtitle).IsEqualTo("AIS base station");
         await Assert.That(ais.Count).IsEqualTo(0);
@@ -158,7 +158,7 @@ public class SignalkClientAtonTests
                 "{\"latitude\":51.9, \"longitude\":4.5}"));
         }
 
-        await Assert.That(AtonLayerController.BuildSnapshot(atons.GetAtons()).Single().Symbol).IsEqualTo("BaseStation");
+        await Assert.That(AtonLayerController.BuildSnapshot(atons.GetAtons()).Single().Symbol).IsEqualTo(AtonTypeCatalog.AtonSymbol.BaseStation);
     }
 
     [Test]
@@ -184,7 +184,7 @@ public class SignalkClientAtonTests
         c.ProcessMessage(AtonDelta(context, "atonType", "{\"id\":9,\"name\":\"Cardinal Mark N\"}"));
         c.ProcessMessage(AtonDelta(context, "sensors.ais.class", "\"ATON\""));
 
-        await Assert.That(AtonLayerController.BuildSnapshot(atons.GetAtons()).Single().Symbol).IsEqualTo("Cardinal");
+        await Assert.That(AtonLayerController.BuildSnapshot(atons.GetAtons()).Single().Symbol).IsEqualTo(AtonTypeCatalog.AtonSymbol.Cardinal);
     }
 
     [Test]
