@@ -12,6 +12,16 @@ namespace OnaPlotter.Services.Weather;
 /// </summary>
 public sealed class PointForecastSource
 {
+    /// <summary>Hourly records the reader of a place's forecast asks for:
+    /// 36 h covers tonight and tomorrow's daylight from any start time. The
+    /// boat, a waypoint and "Forecast here" ask for the same, or for more,
+    /// so that they answer for each other.</summary>
+    internal const int MinCount = 36;
+
+    /// <summary>How old such a forecast may get before it is fetched
+    /// again; the same for all of them, for the same reason.</summary>
+    internal static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(30);
+
     private readonly IWeatherApi _api;
     private readonly PointForecastCache _cache;
     private readonly TimeProvider _time;
@@ -46,16 +56,16 @@ public sealed class PointForecastSource
     public async Task<ApiResult<WeatherPointForecast>> GetAsync(
         double lat, double lon, int count, TimeSpan maxAge, CancellationToken ct = default)
     {
-        if (_cache.TryGet(lat, lon, count, maxAge, out var cached, out var cachedAt))
-            return ApiResult<WeatherPointForecast>.Ok(new WeatherPointForecast(lat, lon, cachedAt, cached));
+        if (_cache.TryGet(lat, lon, count, maxAge, out var held))
+            return ApiResult<WeatherPointForecast>.Ok(new WeatherPointForecast(lat, lon, held.FetchedUtc, held.Points));
 
-        if (_cache.TryGet(lat, lon, count, TimeSpan.MaxValue, out var held)) count = held.Count;
+        if (_cache.TryGet(lat, lon, count, TimeSpan.MaxValue, out held)) count = held.Count;
         int generation = _cache.Generation;
         var result = await _api.GetPointForecastAsync(lat, lon, count, ct);
         if (!result.Success) return ApiResult<WeatherPointForecast>.Fail(result.Error, result.StatusCode);
         var points = result.Value ?? [];
         var now = _time.GetUtcNow().UtcDateTime;
-        _cache.Put(lat, lon, count, points, now, generation);
+        _cache.Put(lat, lon, new HeldForecast(points, now, count), generation);
         return ApiResult<WeatherPointForecast>.Ok(new WeatherPointForecast(lat, lon, now, points));
     }
 }

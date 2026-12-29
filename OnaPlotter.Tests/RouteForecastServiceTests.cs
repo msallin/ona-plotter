@@ -11,7 +11,7 @@ namespace OnaPlotter.Tests;
 /// Pins when the route forecast fetches and re-plans: the route once per
 /// activation, a re-plan every minute without new requests inside the
 /// cache window, at once on a leg advance, cleared without a route, and
-/// a failed fetch keeping the previous result.
+/// going on with the forecasts held while none can be fetched.
 /// </summary>
 public class RouteForecastServiceTests
 {
@@ -46,7 +46,7 @@ public class RouteForecastServiceTests
         FakeSignalkClient Client, FakeTimeProvider Time)
     {
         public int Raised { get; set; }
-        public Task Tick() => Service.TickAsync(CancellationToken.None);
+        public Task Tick(bool mayFetch = true) => Service.TickAsync(mayFetch, CancellationToken.None);
     }
 
     private static Rig Create(double? speedMs = 3.0, FakeUnitPreferences? units = null)
@@ -103,9 +103,9 @@ public class RouteForecastServiceTests
         await Assert.That(rig.Service.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 1, 2, 3 });
         // Waypoints 0.1 deg apart fall in different cache cells.
         await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(3);
-        await Assert.That(rig.Weather.ForecastCalls.All(c => c.Count == RouteForecastService.MinCount)).IsTrue();
+        await Assert.That(rig.Weather.ForecastCalls.All(c => c.Count == PointForecastSource.MinCount)).IsTrue();
         await Assert.That(rig.Service.Legs.All(l => l.Point is not null && l.EtaUtc is not null)).IsTrue();
-        await Assert.That(rig.Raised).IsEqualTo(1);
+        await Assert.That(rig.Raised).IsEqualTo(2).Because("the legs, then their forecasts");
     }
 
     [Test]
@@ -124,7 +124,7 @@ public class RouteForecastServiceTests
         await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(3);
 
         // Past the cache window the re-plan fetches again.
-        rig.Time.Advance(RouteForecastService.ForecastMaxAge);
+        rig.Time.Advance(PointForecastSource.MaxAge);
         await rig.Tick();
         await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(6);
     }
@@ -190,7 +190,7 @@ public class RouteForecastServiceTests
 
         await Assert.That(rig.Service.Legs.Count).IsEqualTo(0);
         await Assert.That(rig.Service.Href).IsNull();
-        await Assert.That(rig.Raised).IsEqualTo(2);
+        await Assert.That(rig.Raised).IsEqualTo(3);
     }
 
     [Test]
@@ -228,7 +228,9 @@ public class RouteForecastServiceTests
     }
 
     [Test]
-    public async Task ForecastFetchFails_KeepsThePreviousLegs()
+    [Arguments(true)]  // the provider fails
+    [Arguments(false)] // known to fail: not asked
+    public async Task NoFetchPossible_ThePlanGoesOn_WithTheForecastsHeld(bool mayFetch)
     {
         var rig = Create();
         Activate(rig.Client, 1);
@@ -236,22 +238,91 @@ public class RouteForecastServiceTests
         var before = rig.Service.Legs;
 
         rig.Weather.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(503);
-        rig.Time.Advance(RouteForecastService.ForecastMaxAge);
-        await rig.Tick();
-        await Assert.That(rig.Service.Legs).IsSameReferenceAs(before);
+        rig.Time.Advance(PointForecastSource.MaxAge);
+        rig.Client.Data.ApplyPosition(54.12, 11.0);
+        Activate(rig.Client, 2);
+        await rig.Tick(mayFetch);
+
+        var legs = rig.Service.Legs;
+        await Assert.That(legs.Select(l => l.Index)).IsEquivalentTo(new[] { 2, 3 });
+        // 8.9 km at 3 m/s from now, not 27.8 km from then.
+        await Assert.That((legs[0].EtaUtc!.Value - rig.Time.GetUtcNow().UtcDateTime).TotalMinutes).IsEqualTo(49.4).Within(0.5);
+        await Assert.That(legs[0].EtaUtc).IsNotEqualTo(before[1].EtaUtc);
+        await Assert.That(legs.All(l => l.Point is not null)).IsTrue();
+        await Assert.That(rig.Service.OfflineSinceFetchUtc).IsEqualTo(TestClock.FixedUtcNow);
         // The round stopped at the first failure...
-        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(4);
+        int asked = mayFetch ? 4 : 3;
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(asked);
 
         // ...and the next try waits for the next re-plan.
         for (int i = 0; i < 5; i++)
         {
             rig.Time.Advance(TimeSpan.FromSeconds(10));
-            await rig.Tick();
+            await rig.Tick(mayFetch);
         }
-        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(4);
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(asked);
         rig.Time.Advance(TimeSpan.FromSeconds(10));
+        await rig.Tick(mayFetch);
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(mayFetch ? 5 : 3);
+        await Assert.That(rig.Service.Legs[0].EtaUtc).IsEqualTo(legs[0].EtaUtc!.Value.AddMinutes(1));
+    }
+
+    [Test]
+    public async Task TheRoundFailsHalfway_TheNoteGoesByTheOldestForecast_UntilAllAreIn()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
         await rig.Tick();
-        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(5);
+        var forecast = rig.Weather.Forecast;
+        rig.Weather.Forecast = (lat, lon, count) => lat < 54.15
+            ? forecast(lat, lon, count)
+            : FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(503);
+        rig.Time.Advance(PointForecastSource.MaxAge);
+
+        await rig.Tick();
+        await Assert.That(rig.Service.OfflineSinceFetchUtc).IsEqualTo(TestClock.FixedUtcNow);
+
+        rig.Weather.Forecast = forecast;
+        rig.Time.Advance(RouteForecastService.ReplanInterval);
+        await rig.Tick();
+        await Assert.That(rig.Service.OfflineSinceFetchUtc).IsNull();
+    }
+
+    [Test]
+    public async Task TheLegsAreThereBeforeTheFirstAnswer()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        var pending = rig.Weather.Pending = new TaskCompletionSource();
+
+        var tick = rig.Tick();
+
+        await Assert.That(rig.Service.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 1, 2, 3 });
+        await Assert.That(rig.Service.Legs.All(l => l.EtaUtc is not null && l.Label.EndsWith("no forecast"))).IsTrue();
+        await Assert.That(rig.Service.OfflineSinceFetchUtc).IsNull();
+
+        pending.SetResult();
+        await tick;
+        await Assert.That(rig.Service.Legs.All(l => l.Point is not null)).IsTrue();
+    }
+
+    [Test]
+    public async Task CancelledWhileFetching_TheLateAnswerIsNotShown()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        using var cts = new CancellationTokenSource();
+        var forecast = rig.Weather.Forecast;
+        rig.Weather.Forecast = (lat, lon, count) =>
+        {
+            cts.Cancel();
+            return forecast(lat, lon, count);
+        };
+
+        await rig.Service.TickAsync(mayFetch: true, cts.Token);
+
+        await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(1);
+        await Assert.That(rig.Service.Legs.All(l => l.Point is null)).IsTrue();
     }
 
     [Test]
@@ -356,7 +427,7 @@ public class RouteForecastServiceTests
 
         await Assert.That(rig.Service.Legs.All(l => l.ShortLabel == "16 mph")).IsTrue();
         await Assert.That(rig.Service.Legs[0].Label).Contains("16\u00A0mph");
-        await Assert.That(rig.Raised).IsEqualTo(2);
+        await Assert.That(rig.Raised).IsEqualTo(3);
         await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(asked);
     }
 }

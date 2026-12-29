@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Components;
 /// <summary>
 /// Pins the Dashboard's route forecast table: one row per upcoming
 /// waypoint with its ETA, wind, gust band and waves, the slow-boat and
-/// beyond-forecast forms, and the SOG footnote.
+/// beyond-forecast forms, and the footnote.
 /// </summary>
 public class RouteForecastTableTests
 {
@@ -79,6 +79,18 @@ public class RouteForecastTableTests
 
         await Assert.That(cut.Find(".wx-message").TextContent).Contains("Waiting for the route forecast");
         await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Offline_TheFooterSaysFromWhenTheForecastIs()
+    {
+        using var ctx = new BunitContext();
+        var cut = Render(ctx, new RouteLegForecast(1, 54, 11, Now, new WeatherPoint(Now), false, ""));
+
+        cut.Render(p => p.Add(x => x.OfflineSinceFetchUtc, Now.AddMinutes(-90)));
+
+        await Assert.That(cut.Find(".wx-footer").TextContent)
+            .IsEqualTo("ETA at current SOG · Offline, forecast from 10:30");
     }
 
     [Test]

@@ -85,7 +85,7 @@ public sealed class HitTester
 
     /// <summary>How far from its centre, in CSS px, the current pointer
     /// hits a feature of half size <paramref name="halfPx"/>: the drawn
-    /// size plus the mouse's edge, or the touch floor. For a source's own
+    /// size plus the mouse's edge, or the touch floor. For a line source's own
     /// bounds rejection, so it rejects by the reach the tester applies.</summary>
     public double ReachPx(double halfPx) => Reach(halfPx);
 
@@ -130,6 +130,31 @@ public sealed class HitTester
         double distance = double.Hypot(Math.Max(0, dx - halfWidth), Math.Max(0, dy - halfHeight));
         Offer(new HitResult(HitKind.Icon, target, distance, -1));
         return true;
+    }
+
+    /// <summary>
+    /// Tests a round mark <paramref name="diameterPx"/> across at
+    /// <paramref name="at"/>, as <see cref="TestPolyline"/> does a single
+    /// point, after a cheap rejection by its reach around it.
+    /// </summary>
+    public bool TestDot(in HitTarget target, WorldPoint at, float diameterPx)
+    {
+        _ = Camera;
+        return IsWithin(at, Reach(diameterPx / 2.0))
+            && TestPolyline(target, new ReadOnlySpan<WorldPoint>(in at), diameterPx);
+    }
+
+    /// <summary>
+    /// Whether a sprite reaching <paramref name="halfPx"/> from
+    /// <paramref name="at"/> may be under the touch: the rejection to make
+    /// before <see cref="TestIcon"/>. The box is wider than the reach by the
+    /// square root of 2, since a sprite stands upright on the screen and a
+    /// turned chart turns its corners, the touch floor's included.
+    /// </summary>
+    public bool MayReachIcon(WorldPoint at, double halfPx)
+    {
+        _ = Camera;
+        return IsWithin(at, Reach(halfPx) * Math.Sqrt(2));
     }
 
     /// <summary>
@@ -255,6 +280,15 @@ public sealed class HitTester
     }
 
     private double Reach(double half) => Math.Max(half + _slack, _minHalf);
+
+    // Whether the copy of `at` nearest the touch is within reachPx of it on
+    // both world axes. A NaN is left to the test that follows.
+    private bool IsWithin(WorldPoint at, double reachPx)
+    {
+        double reach = reachPx / _scale;
+        return !(Math.Abs(WorldWrap.Near(at.X, _touchWorld.X) - _touchWorld.X) > reach
+            || Math.Abs(at.Y - _touchWorld.Y) > reach);
+    }
 
     private void Offer(in HitResult hit)
     {

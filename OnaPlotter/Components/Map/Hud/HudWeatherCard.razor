@@ -2,18 +2,20 @@
 @using OnaPlotter.Components.Weather
 @using OnaPlotter.Services.Weather
 @inject WeatherForecastStore Store
+@inject ISignalkClient Client
 @inject TimeProvider Time
 @implements IDisposable
 
 @* Bottom-right weather card: the provider's forecast for the boat's
-   position. Collapsed it is one 44 px title row ("Wx" and the current
-   wind and pressure trend); a tap opens the next 12 hours, 3-hourly
+   position. Collapsed it is one 44 px title row ("Wx", "offline" while the
+   forecast can't be renewed, and the current wind and pressure trend); a tap opens the next 12 hours, 3-hourly
    (three rows on a compact map, see app.css). Expand-all-HUDs opens it
    like the corner cards. Renders nothing until the server has a weather
    provider, so a boat without the plugin never sees an empty card.
    Re-renders on its own when the store changes, independent of the
    per-delta HUD refresh, and once a minute so rows that have passed drop
-   off even while the store is quiet (an outage). *@
+   off, and the distance to the forecast's place grows, even while the store
+   is quiet (an outage). *@
 @if (Store.Availability != WeatherAvailability.Available) return;
 
 @{
@@ -28,6 +30,10 @@
      @onkeydown="OnKeyDown">
     <div class="hud-card-title hud-wx-title">
         <span class="hud-card-name">Wx</span>
+        @if (view.IsOffline)
+        {
+            <span class="hud-stale-badge hud-wx-offline">offline</span>
+        }
         <span class="hud-wx-summary">@(view.Summary ?? StateLabel(view.State))</span>
     </div>
     @if (expanded)
@@ -63,6 +69,7 @@
 
     private WeatherForecastView BuildView() => WeatherForecastView.Build(
         "Weather forecast", Store.Availability, Store.ProviderName, Store.OwnForecast,
+        Client.Data is { Latitude: double lat, Longitude: double lon } ? (lat, lon) : null,
         Store.LastFailure, Store.LastFailureMessage,
         Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Units, Rows, Step);
 

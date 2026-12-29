@@ -144,6 +144,10 @@ public sealed class RouteEditSession : IEditSession
     /// <summary>Ends the edit and forgets everything in it.</summary>
     public void Stop() => Reset();
 
+    /// <summary>A tap: on the route's line it inserts a vertex there, else
+    /// it appends one.</summary>
+    public bool Tap(double lat, double lon, bool onLine) => onLine ? InsertOnSegment(lat, lon) : Add(lat, lon);
+
     /// <summary>Appends a vertex (a tap on open chart).</summary>
     public bool Add(double lat, double lon)
     {

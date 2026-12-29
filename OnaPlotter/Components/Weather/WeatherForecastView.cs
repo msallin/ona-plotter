@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services.Weather;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Weather;
@@ -56,31 +57,25 @@ public sealed record WeatherForecastView(
     string? Footer,
     UnitSystem Units)
 {
-    // Value equality over the rows too, so an unchanged view skips a render.
-    public bool Equals(WeatherForecastView? other) =>
-        other is not null
-        && Title == other.Title && State == other.State
-        && ShowWaves == other.ShowWaves && ShowPrecip == other.ShowPrecip
-        && Summary == other.Summary && Message == other.Message && Footer == other.Footer
-        && Units == other.Units
-        && Rows.SequenceEqual(other.Rows);
-
-    public override int GetHashCode() => HashCode.Combine(Title, State, Summary, Message, Footer, Rows.Count);
-
-    /// <summary>Records older than this before now still count as "now":
-    /// the hourly record that started at 13:00 is the 13:20 forecast.</summary>
-    internal static readonly TimeSpan CurrentSlack = TimeSpan.FromMinutes(30);
+    /// <summary>Whether the rows are of a held forecast that can't be
+    /// renewed, for a card too small to show <see cref="Message"/>.</summary>
+    public bool IsOffline { get; private init; }
 
     /// <summary>
     /// Builds the view for a forecast (or the lack of one).
     /// <paramref name="step"/> spaces the rows ("3-hourly"),
     /// <paramref name="maxRows"/> caps them.
     /// </summary>
+    /// <param name="boat">Where the boat is, for a forecast that is meant to
+    /// be for there: offline it stays that of the place where it was fetched,
+    /// and the view says how far away that is. Null for a forecast of a
+    /// chosen place.</param>
     public static WeatherForecastView Build(
         string title,
         WeatherAvailability availability,
         string? providerName,
         WeatherPointForecast? forecast,
+        (double Lat, double Lon)? boat,
         WeatherFailure? failure,
         string? failureMessage,
         DateTime nowUtc,
@@ -115,7 +110,6 @@ public sealed record WeatherForecastView(
             return new(title, WeatherCardState.Empty, [], false, false, null, "No forecast for the coming hours.", footer, units);
 
         var rows = picked.Select(p => Row(p, nowUtc, zone, units)).ToList();
-        string? message = failure is null ? null : $"Offline, forecast from {WeatherFormat.Clock(forecast.FetchedUtc, nowUtc, zone)}";
         return new(
             title,
             WeatherCardState.Ok,
@@ -123,31 +117,39 @@ public sealed record WeatherForecastView(
             ShowWaves: rows.Any(r => r.Waves.Length > 0),
             ShowPrecip: picked.Any(p => p.PrecipitationM is not null),
             Summary: SummaryLine(picked[0], forecast.Points, units),
-            Message: message,
+            Message: failure is null ? null : OfflineMessage(forecast, boat, nowUtc, zone, units),
             Footer: footer,
-            Units: units);
+            Units: units) { IsOffline = failure is not null };
+    }
+
+    private static string OfflineMessage(WeatherPointForecast forecast, (double Lat, double Lon)? boat,
+        DateTime nowUtc, TimeZoneInfo zone, UnitSystem units)
+    {
+        string note = WeatherFormat.OfflineNote(forecast.FetchedUtc, nowUtc, zone);
+        if (boat is not var (lat, lon)) return note;
+        double away = GeoMath.HaversineMeters(forecast.Latitude, forecast.Longitude, lat, lon);
+        return away >= WeatherPoller.MoveRefetchMeters ? $"{note} for a place {units.NearOrFar(away)} away" : note;
     }
 
     /// <summary>
-    /// The records to show: the current one (started up to
-    /// <see cref="CurrentSlack"/> ago), then the first record at least
-    /// <paramref name="step"/> after the previous pick, up to
-    /// <paramref name="maxRows"/>.
+    /// The records to show: the one nearest now
+    /// (<see cref="RouteForecast.NearestPoint"/>), then the first record at
+    /// least <paramref name="step"/> after the previous pick, up to
+    /// <paramref name="maxRows"/>. None once the forecast has run out.
     /// <code>
     /// hourly 12:00..23:00, now 12:20, step 3 h, max 3 -> 12:00, 15:00, 18:00
+    /// 3-hourly from 12:00, now 13:40                  -> 15:00, 18:00, 21:00
     /// </code>
     /// </summary>
     internal static IReadOnlyList<WeatherPoint> PickRows(
         IReadOnlyList<WeatherPoint> points, DateTime nowUtc, TimeSpan step, int maxRows)
     {
-        var picked = new List<WeatherPoint>(maxRows);
-        DateTime earliest = nowUtc - CurrentSlack;
+        if (RouteForecast.NearestPoint(points, nowUtc) is not { } current) return [];
+        var picked = new List<WeatherPoint>(maxRows) { current };
         foreach (var p in points)
         {
             if (picked.Count >= maxRows) break;
-            if (p.TimeUtc < earliest) continue;
-            if (picked.Count > 0 && p.TimeUtc - picked[^1].TimeUtc < step) continue;
-            picked.Add(p);
+            if (p.TimeUtc - picked[^1].TimeUtc >= step) picked.Add(p);
         }
         return picked;
     }

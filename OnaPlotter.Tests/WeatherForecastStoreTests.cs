@@ -10,15 +10,15 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class WeatherForecastStoreTests
 {
-    private static WeatherPointForecast Forecast(double wind = 5) =>
-        new(47, 8, TestClock.FixedUtcNow, [new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: wind)]);
+    private static WeatherPointForecast Forecast(double wind = 5, int minutesLater = 0) =>
+        new(47, 8, TestClock.FixedUtcNow.AddMinutes(minutesLater), [new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: wind)]);
 
-    private static (WeatherForecastStore Store, List<int> Raised) Create()
+    private static (WeatherForecastStore Store, Func<int> Raised) Create()
     {
         var store = new WeatherForecastStore();
-        var raised = new List<int>();
-        store.Changed += () => raised.Add(store.Version);
-        return (store, raised);
+        int raised = 0;
+        store.Changed += () => raised++;
+        return (store, () => raised);
     }
 
     [Test]
@@ -39,12 +39,12 @@ public class WeatherForecastStoreTests
         await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo")).IsFalse();
         await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenWeather")).IsTrue();
 
-        await Assert.That(raised).IsEquivalentTo(new[] { 1, 2 });
+        await Assert.That(raised()).IsEqualTo(2);
         await Assert.That(store.ProviderName).IsEqualTo("OpenWeather");
     }
 
     [Test]
-    public async Task ApplyForecast_EqualRefetch_IsNoChange()
+    public async Task ApplyForecast_TheSameAnswer_IsNoChange_ANewFetchIs()
     {
         var (store, raised) = Create();
 
@@ -52,8 +52,9 @@ public class WeatherForecastStoreTests
         // A different instance with the same content.
         await Assert.That(store.ApplyForecast(Forecast())).IsFalse();
         await Assert.That(store.ApplyForecast(Forecast(wind: 6))).IsTrue();
+        await Assert.That(store.ApplyForecast(Forecast(wind: 6, minutesLater: 30))).IsTrue();
 
-        await Assert.That(raised.Count).IsEqualTo(2);
+        await Assert.That(raised()).IsEqualTo(3);
     }
 
     [Test]
@@ -90,13 +91,37 @@ public class WeatherForecastStoreTests
     }
 
     [Test]
-    public async Task ApplyAvailability_ClearsAFailure()
+    [Arguments(WeatherFailure.Transient)]
+    [Arguments(WeatherFailure.ProviderError)]
+    public async Task TheSameProviderAgain_KeepsTheForecastsFailure(WeatherFailure failure)
     {
         var (store, _) = Create();
-        store.ApplyFailure(WeatherFailure.Auth, null);
+        store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
+        store.ApplyFailure(failure, "no internet");
 
-        await Assert.That(store.ApplyAvailability(WeatherAvailability.Unknown, null)).IsTrue();
+        await Assert.That(store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo")).IsFalse();
+
+        await Assert.That(store.LastFailure).IsEqualTo(failure);
+        await Assert.That(store.LastFailureMessage).IsEqualTo("no internet");
+    }
+
+    [Test]
+    [Arguments(WeatherAvailability.Available, "OpenMeteo", WeatherFailure.Auth, WeatherAvailability.Available, "OpenMeteo")]
+    [Arguments(WeatherAvailability.Available, "OpenMeteo", WeatherFailure.Transient, WeatherAvailability.Available, "OpenWeather")]
+    [Arguments(WeatherAvailability.Available, "OpenMeteo", WeatherFailure.Transient, WeatherAvailability.NoProvider, null)]
+    [Arguments(WeatherAvailability.Unknown, null, WeatherFailure.Transient, WeatherAvailability.Available, "OpenMeteo")]
+    [Arguments(WeatherAvailability.NoProvider, null, WeatherFailure.Transient, WeatherAvailability.NoProvider, null)]
+    public async Task ALoginOrAnotherAnswer_ClearsTheFailure(WeatherAvailability before, string? providerBefore,
+        WeatherFailure failure, WeatherAvailability after, string? providerAfter)
+    {
+        var (store, _) = Create();
+        store.ApplyAvailability(before, providerBefore);
+        store.ApplyFailure(failure, "why");
+
+        await Assert.That(store.ApplyAvailability(after, providerAfter)).IsTrue();
+
         await Assert.That(store.LastFailure).IsNull();
+        await Assert.That(store.LastFailureMessage).IsNull();
     }
 
     [Test]
@@ -110,7 +135,7 @@ public class WeatherForecastStoreTests
         await Assert.That(store.ApplyWarnings(list, TestClock.FixedUtcNow.AddMinutes(15))).IsTrue();
 
         await Assert.That(store.WarningsSupported).IsTrue();
-        await Assert.That(raised.Count).IsEqualTo(2);
+        await Assert.That(raised()).IsEqualTo(2);
     }
 
     [Test]

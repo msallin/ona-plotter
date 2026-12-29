@@ -45,6 +45,8 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     private readonly PolygonEditSession _polygon = new();
     private readonly MeasureSession _measure = new();
     private readonly MeasureTool _ruler;
+    private readonly RouteEditTool _routeTool;
+    private readonly PolygonEditTool _polygonTool;
     // By who gets a tap.
     private readonly EditTool[] _tools;
     private readonly HitTester _lineTester = new();
@@ -72,7 +74,9 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _crosshair = crosshair;
         _ruler = new MeasureTool(host, glyphs, _measure, 0);
-        _tools = [_ruler, new RouteEditTool(host, glyphs, _route, 1), new PolygonEditTool(host, glyphs, _polygon, 0)];
+        _routeTool = new RouteEditTool(host, glyphs, _route, 1);
+        _polygonTool = new PolygonEditTool(host, glyphs, _polygon, 0);
+        _tools = [_ruler, _routeTool, _polygonTool];
         _labelStage = new LabelStage(this);
         host.AddStage(FramePhase.Layers, this);
         host.AddStage(FramePhase.Labels, _labelStage);
@@ -92,9 +96,9 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     internal RouteEditSession Route => _route;
     internal PolygonEditSession Polygon => _polygon;
     internal MeasureSession Measure => _measure;
-    internal EditTool RulerTool => _tools[0];
-    internal EditTool RouteTool => _tools[1];
-    internal EditTool PolygonTool => _tools[2];
+    internal EditTool RulerTool => _ruler;
+    internal EditTool RouteTool => _routeTool;
+    internal EditTool PolygonTool => _polygonTool;
 
     // The tool taps go to, null when none is on.
     private EditTool? Current
@@ -286,10 +290,7 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
         else
         {
             _lineTester.Begin(_host.Camera, e.Position, e.Pointer);
-            bool insert = tool.IsOnLine(_lineTester);
-            if (tool == _ruler) _ = insert ? _measure.InsertOnSegment(lat, lon) : _measure.Add(lat, lon);
-            else if (tool == PolygonTool) _polygon.Add(lat, lon);
-            else _ = insert ? _route.InsertOnSegment(lat, lon) : _route.Add(lat, lon);
+            tool.Session.Tap(lat, lon, tool.IsOnLine(_lineTester));
         }
         Refresh();
     }

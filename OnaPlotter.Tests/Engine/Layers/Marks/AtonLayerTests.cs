@@ -451,6 +451,32 @@ public class AtonLayerTests
     }
 
     [Test]
+    public async Task Of_Overlapping_Atons_A_Tap_Opens_The_One_Drawn_On_Top()
+    {
+        var rig = new MarkRig();
+        // The mouse inside both boxes: the last of the snapshot is on top.
+        AtonPayload Under(double x) => rig.Atons.TryResolveHit(rig.Host.HitTest(new ScreenPoint(x, 300), PointerKind.Mouse), out var on)
+            ? on : throw new InvalidOperationException($"nothing at {x}");
+        var a = Aton(rig, "atons.a", 396, 300);
+        var b = Aton(rig, "atons.b", 404, 300);
+        rig.Atons.SetAtons([a, b]);
+        rig.Bridge.Settle();
+        await Assert.That(Under(400)).IsSameReferenceAs(b);
+
+        // Two added together over each other, then one over an old one.
+        var c = Aton(rig, "atons.c", 596, 300);
+        var d = Aton(rig, "atons.d", 604, 300);
+        rig.Atons.SetAtons([a, b, c, d]);
+        rig.Bridge.Settle();
+        await Assert.That(Under(600)).IsSameReferenceAs(d);
+
+        var e = Aton(rig, "atons.e", 400, 300);
+        rig.Atons.SetAtons([e, a, b, c, d]);
+        rig.Bridge.Settle();
+        await Assert.That(Under(400)).IsSameReferenceAs(e);
+    }
+
+    [Test]
     public async Task A_Snapshot_Names_A_Mark_Only_By_Its_Own_Name()
     {
         // The popup's title falls back to the MMSI or "AtoN"; the chart's

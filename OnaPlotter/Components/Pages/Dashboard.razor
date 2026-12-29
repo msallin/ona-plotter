@@ -454,6 +454,7 @@
         <div class="mb-4 mt-2 dash-weather">
             <OnaPlotter.Components.Weather.RouteForecastTable
                 Legs="@(RouteForecasts.Href == Data.ActiveRouteHref && RouteForecasts.Reverse == (Data.ActiveRouteReverse ?? false) ? RouteForecasts.Legs : [])"
+                OfflineSinceFetchUtc="@RouteForecasts.OfflineSinceFetchUtc"
                 NowUtc="@Time.GetUtcNow().UtcDateTime"
                 Zone="@Time.LocalTimeZone" />
         </div>
@@ -550,6 +551,7 @@
     private OnaPlotter.Components.Weather.WeatherForecastView WeatherView() =>
         OnaPlotter.Components.Weather.WeatherForecastView.Build(
             "Forecast at the boat", Weather.Availability, Weather.ProviderName, Weather.OwnForecast,
+            Data is { Latitude: double lat, Longitude: double lon } ? (lat, lon) : null,
             Weather.LastFailure, Weather.LastFailureMessage,
             Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Units, maxRows: 8, step: TimeSpan.FromHours(3));
 

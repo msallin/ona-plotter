@@ -176,6 +176,48 @@ test('provider: HUD card, Forecast here and Dashboard show the forecast, no WEAT
     });
 });
 
+// "offline" is one more thing in the smallest card: it and the summary keep
+// every word whole on the smallest maps.
+for (const [name, size] of [
+    ['a desktop', { width: 1280, height: 800 }],
+    ['a 320 px phone', { width: 320, height: 568 }],
+    ['a phone in landscape', { width: 568, height: 320 }],
+]) {
+    test(`the provider unreachable: the collapsed card says offline on ${name}`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await openChartWithForecast(page);
+        const card = page.locator('.hud-wx-card');
+        await expect(card.locator('.hud-wx-offline')).toHaveCount(0);
+
+        await page.route(/\/weather\/forecasts\/point/, route => route.fulfill({
+            status: 400, contentType: 'application/json', headers: CORS_HEADERS,
+            body: JSON.stringify({ statusCode: 400, state: 'FAILED', message: 'fetching / parsing weather data!' }),
+        }));
+        await page.clock.fastForward('31:00');
+        // The jump ages the fix too, and that alarm covers the card on a phone.
+        await page.locator('.alarm-banner', { hasText: 'POSITION LOST' }).locator('.alarm-dismiss').click();
+
+        await expect(card.locator('.hud-wx-offline')).toBeVisible();
+        const { outer, map, parts } = await card.evaluate(el => {
+            const box = e => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; };
+            const text = e => { const range = document.createRange(); range.selectNodeContents(e); return box(range); };
+            return {
+                outer: box(el),
+                map: box(el.closest('.map-container')),
+                parts: [...el.querySelectorAll('.hud-wx-title > *')].map(text),
+            };
+        });
+        const inside = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+        const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        expect(inside(outer, map), 'card inside the map').toBe(true);
+        expect(parts.every(part => inside(part, outer)), 'every part inside the card').toBe(true);
+        expect(parts.every((a, i) => parts.slice(i + 1).every(b => apart(a, b))), 'no part over another').toBe(true);
+
+        await card.click();
+        await expect(card.locator('.wx-message')).toContainText('Offline, forecast from');
+    });
+}
+
 test.describe('on a phone', () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 

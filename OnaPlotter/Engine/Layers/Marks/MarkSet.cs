@@ -67,10 +67,6 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     /// names' gap.</summary>
     public const float NameGapPx = AisLabelCandidates.NameGapPx;
 
-    // The reach box's side over its half width: its diagonal covers the
-    // upright sprite on a turned chart.
-    private static readonly double Diagonal = Math.Sqrt(2);
-
     private readonly GlEngineHost _host;
     private readonly IMarkReader<T> _reader;
     private readonly int _order;
@@ -161,6 +157,10 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
         if (_disposed) return;
         int stamp = ++_stamp;
         int before = _marks.Count;
+        // A new mark's key is its place in the snapshot, so of those that
+        // arrive together the later one, drawn on top, also wins a tie.
+        long firstKey = _lastKey + 1;
+        _lastKey += items.Length;
         // From the end, so the entry that wins a duplicate id is read first
         // and the earlier ones are skipped: an equal re-push changes nothing.
         for (int i = items.Length - 1; i >= 0; i--)
@@ -169,7 +169,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
             if (item is null || !_reader.TryRead(item, out string id, out double lat, out double lon, out var look)) continue;
             if (!_byId.TryGetValue(id, out var mark))
             {
-                mark = new Mark(id, ++_lastKey);
+                mark = new Mark(id, firstKey + i);
                 _marks.Add(mark);
                 _byId.Add(id, mark);
                 _byKey.Add(mark.Key, mark);
@@ -383,21 +383,17 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
         return n;
     }
 
-    // Each drawn mark near the query, rejected by a box of the tester's
-    // reach first; the diagonal covers the upright sprite on a turned chart.
+    // Each drawn mark near the query.
     void IHitSource.Test(HitTester tester)
     {
         if (!_visible || _marks.Count == 0) return;
-        var touch = tester.World;
-        double scale = tester.Camera.Scale;
         for (int i = 0; i < _marks.Count; i++)
         {
             var mark = _marks[i];
             if (!mark.IsDrawn) continue;
             float size = mark.Look.SizePx, lift = mark.Look.LiftPx;
-            double reach = tester.ReachPx(size / 2.0 + Math.Abs(lift)) * Diagonal / scale;
             var at = mark.Drawn;
-            if (Math.Abs(Projection.UnwrapNear(at.X, touch.X) - touch.X) > reach || Math.Abs(at.Y - touch.Y) > reach) continue;
+            if (!tester.MayReachIcon(at, size / 2.0 + Math.Abs(lift))) continue;
             tester.TestIcon(new HitTarget(SceneSlot.Icons, _order, _batch, mark.Key), at, new IconRect(0, -lift, size, size));
         }
     }

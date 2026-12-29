@@ -39,6 +39,11 @@ public static class WeatherFormat
             : local.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Says that a held forecast could not be renewed, and from
+    /// when it is: "Offline, forecast from 14:20".</summary>
+    public static string OfflineNote(DateTime fetchedUtc, DateTime nowUtc, TimeZoneInfo zone) =>
+        $"Offline, forecast from {Clock(fetchedUtc, nowUtc, zone)}";
+
     /// <summary>A wind speed in whole units: 7.2 m/s -> "14" (kn); null -> "--".</summary>
     public static string Wind(double? ms, UnitSystem units) =>
         ms is double v && double.IsFinite(v)
@@ -95,18 +100,19 @@ public static class WeatherFormat
     /// </summary>
     public static string Waves(WeatherPoint p, UnitSystem units)
     {
-        var (height, period) = p.WaveHeightM is not null
-            ? (p.WaveHeightM, p.WavePeriodS)
-            : (p.SwellHeightM, p.SwellPeriodS);
-        if (height is not double h || !double.IsFinite(h)) return "";
-        string s = WaveHeight(h, units);
-        return period is double t && double.IsFinite(t)
-            ? s + " " + Math.Round(t).ToString("0", CultureInfo.InvariantCulture) + " s"
-            : s;
+        string height = WaveHeight(p, units);
+        double? period = p.WaveHeightM is not null ? p.WavePeriodS : p.SwellPeriodS;
+        return height.Length > 0 && period is double t && double.IsFinite(t)
+            ? height + " " + Math.Round(t).ToString("0", CultureInfo.InvariantCulture) + " s"
+            : height;
     }
 
-    /// <summary>A wave height: 1.24 m -> "1.2 m".</summary>
-    public static string WaveHeight(double meters, UnitSystem units) => $"{units.Height.Text(meters)} {units.Height.Symbol}";
+    /// <summary>The height of <see cref="Waves"/> without its period:
+    /// 1.24 m -> "1.2 m".</summary>
+    public static string WaveHeight(WeatherPoint p, UnitSystem units) =>
+        (p.WaveHeightM ?? p.SwellHeightM) is double h && double.IsFinite(h)
+            ? $"{units.Height.Text(h)} {units.Height.Symbol}"
+            : "";
 
     /// <summary>Precipitation in millimetres: 0.0004 m -> "0.4 mm"; dry
     /// (rounds to 0.0) or unknown -> "".</summary>

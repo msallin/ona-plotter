@@ -363,13 +363,11 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     void IHitSource.Test(HitTester tester)
     {
         if (_batch == BatchHandle.None) return;
-        var touch = tester.World;
-        double reach = tester.ReachPx(ReachPx) / tester.Camera.Scale;
         var marks = _list.Marks;
         for (int i = 0; i < marks.Length; i++)
         {
             var at = marks[i].At;
-            if (Math.Abs(Projection.UnwrapNear(at.X, touch.X) - touch.X) > reach || Math.Abs(at.Y - touch.Y) > reach) continue;
+            if (!tester.MayReachIcon(at, ReachPx)) continue;
             if (marks[i].Symbol.Shape == S57Shape.Islet) continue;
             var box = _boxes[i];
             if (box.IsEmpty) continue;

@@ -170,6 +170,7 @@ public class RouteForecastTests
 
         await Assert.That(RouteForecast.LabelFor(Now.AddHours(2.5), p, false, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("14:30 · 14\u00A0kn\u00A0180°T\u00A0g20 · 1.2 m");
         await Assert.That(RouteForecast.LabelFor(null, p with { WaveHeightM = null }, false, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("ETA -- · 14\u00A0kn\u00A0180°T\u00A0g20");
+        await Assert.That(RouteForecast.LabelFor(Now, new WeatherPoint(Now, WindSpeedMs: 7.2, SwellHeightM: 2, SwellPeriodS: 9), false, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("12:00 · 14\u00A0kn · 2.0 m");
         await Assert.That(RouteForecast.LabelFor(Now.AddHours(40), null, true, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("15.12 04:00 · beyond forecast");
         await Assert.That(RouteForecast.LabelFor(Now.AddHours(1), null, false, Now, utc, UnitSystem.NauticalMetric)).IsEqualTo("13:00 · no forecast");
     }

@@ -1,7 +1,7 @@
 // A chart that follows a boat under way: the boat sits so that more chart lies
 // ahead, clear of the HUD at every size, and after a pan the chart comes back
 // to it by itself when the helm asked for that. The rules are in
-// LookAheadTests, FollowResumeTests and ViewLayerTests.
+// LookAheadTests, FollowResumeTests and ViewFollowTests.
 //
 // No SignalK server: the stream is mocked, and the boat stands still while its
 // speed and course say it moves.

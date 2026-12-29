@@ -577,12 +577,8 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     public void Test(HitTester tester)
     {
         if (!_hasBoat) return;
-        var touch = tester.World;
-        double reach = tester.ReachPx(OwnShipMarkers.BoatSizePx / 2.0) / tester.Camera.Scale;
-        var at = _boat.World;
-        if (Math.Abs(WorldWrap.Near(at.X, touch.X) - touch.X) > reach || Math.Abs(at.Y - touch.Y) > reach) return;
-        tester.TestPolyline(new HitTarget(SceneSlot.Icons, OwnShipMarkers.BoatOrder, _markers.Boat, BoatKey),
-            new ReadOnlySpan<WorldPoint>(in at), OwnShipMarkers.BoatSizePx);
+        tester.TestDot(new HitTarget(SceneSlot.Icons, OwnShipMarkers.BoatOrder, _markers.Boat, BoatKey),
+            _boat.World, OwnShipMarkers.BoatSizePx);
     }
 
     /// <summary>Takes the layer off the engine: its stages, hit and label

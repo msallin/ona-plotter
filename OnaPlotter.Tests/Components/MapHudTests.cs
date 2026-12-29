@@ -1773,6 +1773,7 @@ public class MapHudTests
         var store = new OnaPlotter.Services.Weather.WeatherForecastStore();
         store.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
         ctx.Services.AddSingleton(store);
+        ctx.Services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
         ctx.Services.AddSingleton<IToastService, ToastService>();
         ctx.Services.AddSingleton(TimeProvider.System);
         ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();

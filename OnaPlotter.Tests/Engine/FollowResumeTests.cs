@@ -5,7 +5,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary><see cref="FollowResume"/>: when the wait runs, stands still,
 /// starts anew and ends. What arms, touches and ends it on the chart is in
-/// <see cref="ViewLayerTests"/>.</summary>
+/// <see cref="ViewFollowTests"/>.</summary>
 public class FollowResumeTests
 {
     private sealed class Rig : IDisposable

@@ -45,8 +45,8 @@
     {
         try
         {
-            var result = await Forecasts.GetAsync(Latitude, Longitude, WeatherPoller.ForecastCount,
-                WeatherPoller.ForecastRefresh, _cts.Token);
+            var result = await Forecasts.GetAsync(Latitude, Longitude, PointForecastSource.MinCount,
+                PointForecastSource.MaxAge, _cts.Token);
             _answer = result.Success
                 ? (result.Value, null, null)
                 : (null, OnaPlotter.Services.Api.WeatherApi.ClassifyFailure(result.StatusCode, result.Error), result.Error);
@@ -61,7 +61,7 @@
     private WeatherForecastView Build() =>
         WeatherForecastView.Build(
             OnaPlotter.Utilities.CoordinateText.Position(Latitude, Longitude, PositionFormat),
-            WeatherAvailability.Available, Store.ProviderName, _answer.Forecast, _answer.Failure, _answer.Message,
+            WeatherAvailability.Available, Store.ProviderName, _answer.Forecast, boat: null, _answer.Failure, _answer.Message,
             Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Units, Rows, Step);
 
     public void Dispose()
