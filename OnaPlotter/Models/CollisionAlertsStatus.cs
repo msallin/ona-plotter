@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -81,30 +82,23 @@ public sealed record CollisionAlertsStatus(
             || evalEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             return NotEvaluating(receivedUtc);
 
-        CollisionAlertsPreset? preset = null;
-        if (value.TryGetProperty("preset", out var presetEl) && presetEl.ValueKind == JsonValueKind.String)
+        CollisionAlertsPreset? preset = value.TextOf("preset") switch
         {
-            preset = presetEl.GetString() switch
-            {
-                "harbour" => CollisionAlertsPreset.Harbour,
-                "coastal" => CollisionAlertsPreset.Coastal,
-                "offshore" => CollisionAlertsPreset.Offshore,
-                _ => null,
-            };
-        }
+            "harbour" => CollisionAlertsPreset.Harbour,
+            "coastal" => CollisionAlertsPreset.Coastal,
+            "offshore" => CollisionAlertsPreset.Offshore,
+            _ => null,
+        };
 
-        var quiet = CollisionAlertsQuiet.None;
-        if (value.TryGetProperty("quiet", out var quietEl) && quietEl.ValueKind == JsonValueKind.String)
+        var quiet = value.TextOf("quiet") switch
         {
-            quiet = quietEl.GetString() switch
-            {
-                "paused" => CollisionAlertsQuiet.Paused,
-                "region" => CollisionAlertsQuiet.Region,
-                "moored" => CollisionAlertsQuiet.Moored,
-                "anchored" => CollisionAlertsQuiet.Anchored,
-                _ => CollisionAlertsQuiet.Other,
-            };
-        }
+            null => CollisionAlertsQuiet.None,
+            "paused" => CollisionAlertsQuiet.Paused,
+            "region" => CollisionAlertsQuiet.Region,
+            "moored" => CollisionAlertsQuiet.Moored,
+            "anchored" => CollisionAlertsQuiet.Anchored,
+            _ => CollisionAlertsQuiet.Other,
+        };
 
         return new CollisionAlertsStatus(evalEl.GetBoolean(), preset, quiet, receivedUtc);
     }

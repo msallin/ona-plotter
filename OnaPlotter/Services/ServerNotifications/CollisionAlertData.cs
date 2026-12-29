@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.ServerNotifications;
 
@@ -59,28 +60,14 @@ public sealed record CollisionAlertData(
     {
         result = null;
         if (data.ValueKind != JsonValueKind.Object) return false;
-        if (!data.TryGetProperty("targetRef", out var refEl)
-            || refEl.ValueKind != JsonValueKind.String
-            || refEl.GetString() is not { Length: > 0 } targetRef)
+        if (data.TextOf("targetRef") is not { Length: > 0 } targetRef
+            || data.NumberOf("cpa") is not { } cpa || data.NumberOf("tcpa") is not { } tcpa)
             return false;
-        if (ReadFinite(data, "cpa") is not { } cpa || ReadFinite(data, "tcpa") is not { } tcpa)
-            return false;
-        string? source = data.TryGetProperty("source", out var srcEl) && srcEl.ValueKind == JsonValueKind.String
-            ? srcEl.GetString()
-            : null;
         result = new CollisionAlertData(
-            targetRef, source, cpa, tcpa,
-            ReadFinite(data, "range"),
-            ReadFinite(data, "targetCog"),
-            ReadFinite(data, "targetSog"));
+            targetRef, data.TextOf("source"), cpa, tcpa,
+            data.NumberOf("range"),
+            data.NumberOf("targetCog"),
+            data.NumberOf("targetSog"));
         return true;
     }
-
-    private static double? ReadFinite(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var el)
-        && el.ValueKind == JsonValueKind.Number
-        && el.TryGetDouble(out var d)
-        && double.IsFinite(d)
-            ? d
-            : null;
 }

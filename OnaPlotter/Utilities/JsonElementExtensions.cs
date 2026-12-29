@@ -17,6 +17,34 @@ public static class JsonElementExtensions
         catch (InvalidOperationException) { return null; }
     }
 
+    /// <summary>The <see cref="TextOrNull"/> of a property; null as well for
+    /// what is no object or has none.</summary>
+    public static string? TextOf(this JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
+            ? value.TextOrNull()
+            : null;
+
+    /// <summary>The finite number of a property; null for what is no object
+    /// or has none. <c>1e999</c> is a number to JSON and infinite here.</summary>
+    public static double? NumberOf(this JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+            && double.IsFinite(number)
+                ? number
+                : null;
+
+    /// <summary>The <c>x</c> of a <c>{ "value": x }</c> leaf; the element
+    /// itself when it has no such property.</summary>
+    public static JsonElement UnwrapValue(this JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty("value", out var inner)
+            ? inner
+            : element;
+
+    /// <summary>The <c>timestamp</c> of a <c>{ value, timestamp }</c> leaf;
+    /// null for a bare value or an unreadable stamp.</summary>
+    public static DateTime? LeafTimestamp(this JsonElement leaf) =>
+        SignalkTimestamp.TryParseUtc(leaf.TextOf("timestamp"), out var utc) ? utc : null;
+
     /// <summary>
     /// Recursively walks an object tree and returns dotted paths to every
     /// leaf that has a 'value' property (SignalK convention for data paths).
@@ -109,9 +137,11 @@ public static class JsonElementExtensions
     /// </code>
     /// The bare form wins when an object carries both. Only one level of
     /// <c>position</c> nesting is followed. Both coordinates must be
-    /// finite JSON numbers; anything else (missing field, string, null,
-    /// a lone latitude) returns false and zeros, so callers never see a
-    /// half-parsed fix.
+    /// finite JSON numbers of a place on the chart
+    /// (<see cref="ChartPosition"/>); anything else (missing field, string,
+    /// null, a lone latitude, the "not available" 214.7 a gateway forwards)
+    /// returns false and zeros, so callers never see a half-parsed or
+    /// impossible fix.
     /// </summary>
     public static bool TryGetLatLon(this JsonElement element, out double latitude, out double longitude)
     {
@@ -129,20 +159,15 @@ public static class JsonElementExtensions
 
     private static bool TryReadBareLatLon(JsonElement element, out double latitude, out double longitude)
     {
+        if (element.NumberOf("latitude") is { } lat && element.NumberOf("longitude") is { } lon
+            && ChartPosition.IsValid(lat, lon))
+        {
+            (latitude, longitude) = (lat, lon);
+            return true;
+        }
         latitude = 0;
         longitude = 0;
-        return element.ValueKind == JsonValueKind.Object
-            && TryReadFinite(element, "latitude", out latitude)
-            && TryReadFinite(element, "longitude", out longitude);
-
-        static bool TryReadFinite(JsonElement obj, string name, out double value)
-        {
-            value = 0;
-            return obj.TryGetProperty(name, out var el)
-                && el.ValueKind == JsonValueKind.Number
-                && el.TryGetDouble(out value)
-                && double.IsFinite(value);
-        }
+        return false;
     }
 
     /// <summary>Reads a GeoJSON position. One that is no place on the chart

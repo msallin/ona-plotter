@@ -132,21 +132,21 @@ public sealed class SignalkVesselNamesSeeder
             && design.ValueKind == JsonValueKind.Object
             && design.TryGetProperty("aisShipType", out var typeWrap))
         {
-            var typeVal = SignalkDraftSeeder.UnwrapValue(typeWrap);
+            var typeVal = typeWrap.UnwrapValue();
             if (typeVal.ValueKind != JsonValueKind.Undefined && typeVal.ValueKind != JsonValueKind.Null)
-                leaves.Add(("design.aisShipType", typeVal, LeafTimestamp(typeWrap)));
+                leaves.Add(("design.aisShipType", typeVal, typeWrap.LeafTimestamp()));
         }
         bool hasNavigation = vessel.TryGetProperty("navigation", out var nav) && nav.ValueKind == JsonValueKind.Object;
         // The server keeps the MMSI without a time, so of a beacon without
         // a position this alone tells that it was just heard.
-        if (hasNavigation && nav.TryGetProperty("state", out var stateWrap) && LeafTimestamp(stateWrap) is not null)
+        if (hasNavigation && nav.TryGetProperty("state", out var stateWrap) && stateWrap.LeafTimestamp() is not null)
             CollectString(leaves, SkPaths.Navigation.State, nav, "state");
         if (hasNavigation && nav.TryGetProperty("position", out var posWrap))
         {
-            var posVal = SignalkDraftSeeder.UnwrapValue(posWrap);
+            var posVal = posWrap.UnwrapValue();
             // A position without a timestamp has no knowable age; live
             // deltas deliver it if the target is still transmitting.
-            if (posVal.ValueKind == JsonValueKind.Object && LeafTimestamp(posWrap) is { } posTs)
+            if (posVal.ValueKind == JsonValueKind.Object && posWrap.LeafTimestamp() is { } posTs)
                 leaves.Add((OnaPlotter.Utilities.SkPaths.Navigation.Position, posVal, posTs));
         }
         if (leaves.Count == 0) return false;
@@ -171,18 +171,8 @@ public sealed class SignalkVesselNamesSeeder
         string path, JsonElement parent, string key)
     {
         if (!parent.TryGetProperty(key, out var wrap)) return;
-        var val = SignalkDraftSeeder.UnwrapValue(wrap);
+        var val = wrap.UnwrapValue();
         if (val.ValueKind != JsonValueKind.String) return;
-        leaves.Add((path, val, LeafTimestamp(wrap)));
+        leaves.Add((path, val, wrap.LeafTimestamp()));
     }
-
-    /// <summary>The <c>timestamp</c> of a <c>{value, timestamp}</c> leaf
-    /// envelope; null for a bare scalar or an unparsable stamp.</summary>
-    private static DateTime? LeafTimestamp(JsonElement wrap) =>
-        wrap.ValueKind == JsonValueKind.Object
-        && wrap.TryGetProperty("timestamp", out var tsEl)
-        && tsEl.ValueKind == JsonValueKind.String
-        && OnaPlotter.Utilities.SignalkTimestamp.TryParseUtc(tsEl.GetString(), out var ts)
-            ? ts
-            : null;
 }

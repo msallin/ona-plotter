@@ -40,7 +40,7 @@ public sealed class UnitPreferencesApi(HttpClient http, ISignalKBaseUrl baseUrl,
 {
     public async Task<ApiResult<ServerUnits>> GetAsync(CancellationToken ct = default)
     {
-        var user = await Get(SignalKUrls.UserUnitPreferencesPath, root => Text(root, "activePreset"), ct);
+        var user = await Get(SignalKUrls.UserUnitPreferencesPath, root => root.TextOf("activePreset"), ct);
         // A server without security, or without a login, has no user's file. A
         // link that broke must not pass for that: the units would change.
         if (!user.Success && !IsRefusal(user.StatusCode)) return Failed(user.Error, user.StatusCode);
@@ -68,11 +68,7 @@ public sealed class UnitPreferencesApi(HttpClient http, ISignalKBaseUrl baseUrl,
             throw new JsonException("a unit preset has categories");
         var unknown = new List<string>();
         var units = ServerUnitNames.Read(
-            category => categories.TryGetProperty(category, out var c) ? Text(c, "targetUnit") : null, unknown);
-        return new ServerUnits(units, Text(root, "name") ?? "unnamed", forUser, string.Join(", ", unknown));
+            category => categories.TryGetProperty(category, out var c) ? c.TextOf("targetUnit") : null, unknown);
+        return new ServerUnits(units, root.TextOf("name") ?? "unnamed", forUser, string.Join(", ", unknown));
     }
-
-    private static string? Text(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value)
-            && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

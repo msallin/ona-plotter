@@ -72,6 +72,23 @@ public class SignalkClientNotificationTests
     }
 
     [Test]
+    public async Task AnAlarmWhoseMessageIsNoText_StillArrivesWithItsState()
+    {
+        var (c, store) = NewClientWithStore();
+
+        // Half a surrogate pair: a message cut in the middle of an emoji.
+        c.ProcessMessage("""
+            {"context":"vessels.urn:mrn:imo:mmsi:261006533","updates":[{"values":[
+              {"path":"notifications.bilge","value":{"state":"alarm","message":"\ud800","location":"\ud800","method":["\ud800","sound"]}}
+            ]}]}
+            """);
+
+        await Assert.That(store.TryGet("notifications.bilge", out var alarm)).IsTrue();
+        await Assert.That((alarm.State, alarm.Message, alarm.Location, alarm.MethodIncludesSound))
+            .IsEqualTo(("alarm", null, null, (bool?)true));
+    }
+
+    [Test]
     public async Task Perpendicular_StateNormal_Keeps_Flag_False()
     {
         // Initial state published on subscribe is {state:"normal"};

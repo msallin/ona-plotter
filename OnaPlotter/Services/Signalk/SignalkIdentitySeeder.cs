@@ -62,5 +62,5 @@ public sealed class SignalkIdentitySeeder
 
     // Plain, or as { "value": ... }.
     private static string? Text(JsonElement value) =>
-        SignalkDraftSeeder.UnwrapValue(value).TextOrNull() is { } text && !string.IsNullOrWhiteSpace(text) ? text : null;
+        value.UnwrapValue().TextOrNull() is { } text && !string.IsNullOrWhiteSpace(text) ? text : null;
 }

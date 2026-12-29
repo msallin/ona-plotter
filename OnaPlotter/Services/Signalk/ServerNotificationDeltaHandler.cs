@@ -78,7 +78,7 @@ internal sealed class ServerNotificationDeltaHandler
                 ? ClosestApproachPublishers.OtherPublisherKey(path, source)
                 : sourceKey;
             return rawValue.TryGetBool(out var armed) && armed
-                ? _store.Apply(key, "alarm", null, source: source)
+                ? _store.Apply(key, new NotificationValue { State = "alarm", Source = source })
                 : _store.Clear(key, source: source);
         }
 
@@ -89,116 +89,102 @@ internal sealed class ServerNotificationDeltaHandler
             el = rawValue.ToJsonElement();
         }
 
-        // Object form: pull state + message. Missing state on a
-        // present object treats as "alarm" (most plugins emit only
-        // object-when-armed, omit-state-when-they-mean-it; safer to
-        // surface than to drop).
-        //
-        // SignalK v2 (>= 2.21) enriches every notification value with
-        // `id` (stable UUID) and `status` (silenced / acknowledged /
-        // canSilence / canAcknowledge). Both are optional;
-        // we read them when present and store them on the
-        // ServerNotification so the alarm pipeline can drive
-        // server-side ack and the banner can hide the Acknowledge
-        // button when the server's PGN-derived flags say "no".
-        string? state = ReadString(el, "state");
-        string? message = ReadString(el, "message");
-        string? id = ReadString(el, "id");
-        NotificationStatus? status = null;
-        if (el.TryGetProperty("status", out var statusEl)
-            && statusEl.ValueKind == JsonValueKind.Object)
+        var value = Parse(el, MobPath.Is(path)) with { Source = source };
+        return closestApproach
+            ? ApplyClosestApproach(path, el, value)
+            : _store.Apply(sourceKey, value);
+    }
+
+    /// <summary>Reads the object form. Every part is optional; SignalK 2.21
+    /// added <c>id</c> and <c>status</c>.</summary>
+    private static NotificationValue Parse(JsonElement el, bool isMob)
+    {
+        var (latitude, longitude) = ReadPosition(el, isMob);
+        return new NotificationValue
         {
-            status = ParseNotificationStatus(statusEl);
-        }
-        // Optional position block on safety alarms (MOB / fire /
-        // collision). Server may emit `null` if it had no fix at
-        // trigger time; any shape without both coordinates means "no
-        // position" so the chart marker layer simply doesn't draw one.
-        // On a MOB that is where the boat was when the server heard of it;
-        // the plotter that raised it says where the person is in `data`.
-        double? lat = null, lon = null;
-        if (MobPath.Is(path)
-            && el.TryGetProperty("data", out var mobData)
-            && mobData.TryGetLatLon(out var mobLat, out var mobLon))
+            // An object without a state is armed: most plugins send one only
+            // while armed, and it is safer to surface than to drop.
+            State = el.TextOf("state") ?? "alarm",
+            Message = el.TextOf("message"),
+            Id = el.TextOf("id"),
+            Status = ReadStatus(el),
+            Latitude = latitude,
+            Longitude = longitude,
+            CreatedAt = SignalkTimestamp.TryParseUtc(el.TextOf("createdAt"), out var createdAt) ? createdAt : null,
+            MethodIncludesSound = ReadMethodIncludesSound(el),
+            Location = el.TextOf("location"),
+        };
+    }
+
+    /// <summary>Where a safety alarm (MOB, fire, collision) is, when the
+    /// server had a fix. On a MOB <c>position</c> is where the boat was when
+    /// the server heard of it; the plotter that raised it says where the
+    /// person is in <c>data</c>.</summary>
+    private static (double? Latitude, double? Longitude) ReadPosition(JsonElement el, bool isMob)
+    {
+        if (isMob && el.TryGetProperty("data", out var data) && data.TryGetLatLon(out var lat, out var lon))
+            return (lat, lon);
+        if (el.TryGetProperty("position", out var position) && position.TryGetLatLon(out lat, out lon))
+            return (lat, lon);
+        return (null, null);
+    }
+
+    /// <summary>The <c>status</c> object. A flag that is missing or not
+    /// <c>true</c> is false: if in doubt, the action is not
+    /// supported.</summary>
+    private static NotificationStatus? ReadStatus(JsonElement el)
+    {
+        if (!el.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.Object) return null;
+        return new NotificationStatus(
+            Silenced: Flag(status, "silenced"),
+            Acknowledged: Flag(status, "acknowledged"),
+            CanSilence: Flag(status, "canSilence"),
+            CanAcknowledge: Flag(status, "canAcknowledge"));
+
+        static bool Flag(JsonElement obj, string name) =>
+            obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+    }
+
+    /// <summary><c>["visual", "sound"]</c> on a fresh alarm, <c>["visual"]</c>
+    /// once silenced, <c>[]</c> once acknowledged; null without such an
+    /// array.</summary>
+    private static bool? ReadMethodIncludesSound(JsonElement el)
+    {
+        if (!el.TryGetProperty("method", out var method) || method.ValueKind != JsonValueKind.Array) return null;
+        foreach (var entry in method.EnumerateArray())
         {
-            lat = mobLat;
-            lon = mobLon;
+            if (string.Equals(entry.TextOrNull(), "sound", StringComparison.OrdinalIgnoreCase)) return true;
         }
-        else if (el.TryGetProperty("position", out var posEl)
-            && posEl.TryGetLatLon(out var pLat, out var pLon))
-        {
-            lat = pLat;
-            lon = pLon;
-        }
-        // Optional createdAt: SignalK v2 stamps the value's raise time
-        // as an ISO-8601 string. Use it instead of each plotter's local
-        // clock at render time so a MOB shows the same "MOB HH:MM:SS"
-        // on every connected helm. Servers without it fall back to the
-        // local clock at the display layer.
-        DateTime? createdAt = null;
-        if (el.TryGetProperty("createdAt", out var createdEl)
-            && createdEl.ValueKind == JsonValueKind.String
-            && SignalkTimestamp.TryParseUtc(createdEl.GetString(), out var parsed))
-        {
-            createdAt = parsed;
-        }
-        // Optional method array: ["visual", "sound"] on a fresh alarm,
-        // ["visual"] once silenced, [] once acknowledged. A missing or
-        // non-array method stays null (treated as audible downstream).
-        bool? methodIncludesSound = null;
-        if (el.TryGetProperty("method", out var methodEl)
-            && methodEl.ValueKind == JsonValueKind.Array)
-        {
-            methodIncludesSound = false;
-            foreach (var m in methodEl.EnumerateArray())
-            {
-                if (m.ValueKind == JsonValueKind.String
-                    && string.Equals(m.GetString(), "sound", StringComparison.OrdinalIgnoreCase))
-                {
-                    methodIncludesSound = true;
-                    break;
-                }
-            }
-        }
-        // Collision Alerts plugin: the data block carries the numbers the
-        // banner shows in OnaPlotter's own CPA format. Other publishers'
-        // data blocks are not read.
-        // Servers without notification management get the target's path
-        // in `other` as well; it names the target when the data block is
-        // missing or malformed.
+        return false;
+    }
+
+    /// <summary>A value on the Collision Alerts plugin's prefix: the plugin's
+    /// own keeps its path and carries the numbers the banner shows in
+    /// OnaPlotter's CPA format. Another publisher's data block is not
+    /// read.</summary>
+    private bool ApplyClosestApproach(string path, JsonElement el, NotificationValue value)
+    {
+        el.TryGetProperty("data", out var data);
+        // The plugin's data block names its target even when its numbers are
+        // unusable: {"data":{"targetRef":"vessels.urn:...", ...}}.
+        bool hasPluginData = data.TextOf("targetRef") is { Length: > 0 };
+        bool matchesPluginEntry = value.Id is not null
+            && _store.TryGet(path, out var held)
+            && string.Equals(held.Id, value.Id, StringComparison.Ordinal);
+        string key = path;
         CollisionAlertData? collision = null;
-        string? targetRef = null;
-        string storeKey = sourceKey;
-        if (closestApproach)
+        if (ClosestApproachPublishers.IsCollisionAlertsNotification(value.Source, hasPluginData, matchesPluginEntry))
+            CollisionAlertData.TryParse(data, out collision);
+        else
+            key = ClosestApproachPublishers.OtherPublisherKey(path, value.Source);
+        // Servers without notification management get the target's path in
+        // `other` as well; it names the target when the data block is missing
+        // or malformed.
+        return _store.Apply(key, value with
         {
-            bool hasData = el.TryGetProperty("data", out var dataEl);
-            if (hasData && CollisionAlertData.TryParse(dataEl, out var parsedCollision))
-            {
-                collision = parsedCollision;
-            }
-            // The plugin's data block names its target even when its
-            // numbers are unusable: {"data":{"targetRef":"vessels.urn:...", ...}}.
-            bool hasPluginData = hasData
-                && dataEl.ValueKind == JsonValueKind.Object
-                && ReadString(dataEl, "targetRef") is { Length: > 0 };
-            bool matchesPluginEntry = id is not null
-                && _store.TryGet(path, out var held)
-                && string.Equals(held.Id, id, StringComparison.Ordinal);
-            if (!ClosestApproachPublishers.IsCollisionAlertsNotification(source, hasPluginData, matchesPluginEntry))
-            {
-                // Another publisher's: no plugin data block, which the
-                // plugin's alarm rule would show as the plugin's numbers.
-                storeKey = ClosestApproachPublishers.OtherPublisherKey(path, source);
-                collision = null;
-            }
-            targetRef = collision?.TargetRef ?? ReadTargetRef(el, "other");
-        }
-        // Missing-state-on-an-object: assume armed at "alarm" severity.
-        // Clears require an explicit normal/cleared string OR a JSON
-        // null payload.
-        state ??= "alarm";
-        return _store.Apply(storeKey, state, message, id, status, lat, lon, createdAt, methodIncludesSound,
-            collision, targetRef, source, ReadString(el, "location"));
+            Collision = collision,
+            TargetRef = collision?.TargetRef ?? ReadTargetRef(el, "other"),
+        });
     }
 
     /// <summary>Whether the value states that there is no alarm: null, a
@@ -207,7 +193,7 @@ internal sealed class ServerNotificationDeltaHandler
     {
         if (!value.IsObject) return !(value.TryGetBool(out var armed) && armed);
         return value.TryGetElement(out var el)
-            && ReadString(el, "state") is { } state
+            && el.TextOf("state") is { } state
             && ServerNotificationStore.MapSeverity(state) is null;
     }
 
@@ -236,7 +222,7 @@ internal sealed class ServerNotificationDeltaHandler
     /// <c>"vessels.urn:mrn:imo:mmsi:211234567"</c> or
     /// <c>"targets.radar:r1-7"</c>; anything else (free text) is null.</summary>
     private static string? ReadTargetRef(JsonElement obj, string name) =>
-        ReadString(obj, name) is { Length: > 8 } s
+        obj.TextOf(name) is { Length: > 8 } s
         && (s.StartsWith("vessels.", StringComparison.Ordinal) || s.StartsWith("targets.", StringComparison.Ordinal))
         && s.IndexOf(' ') < 0
             ? s
@@ -250,26 +236,5 @@ internal sealed class ServerNotificationDeltaHandler
     {
         _store.Reset();
         _nmeaRepeats.Reset();
-    }
-
-    private static string? ReadString(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString()
-            : null;
-
-    /// <summary>Parses a SignalK v2 notification <c>status</c> object.
-    /// Every field defaults to false on a missing / non-bool entry -
-    /// fail-safe semantics ("if I can't tell, assume the action is
-    /// unsupported").</summary>
-    private static NotificationStatus ParseNotificationStatus(JsonElement el)
-    {
-        return new NotificationStatus(
-            Silenced: ReadBool(el, "silenced"),
-            Acknowledged: ReadBool(el, "acknowledged"),
-            CanSilence: ReadBool(el, "canSilence"),
-            CanAcknowledge: ReadBool(el, "canAcknowledge"));
-
-        static bool ReadBool(JsonElement obj, string name) =>
-            obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
     }
 }

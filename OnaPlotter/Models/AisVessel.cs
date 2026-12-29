@@ -365,8 +365,8 @@ public sealed class AisVessel
                 }
                 if (rawValue.TryGetElement(out var caEl)
                     && caEl.ValueKind == JsonValueKind.Object
-                    && TryGetFinite(caEl, "distance") is { } caDistance
-                    && TryGetFinite(caEl, "timeTo") is { } caTime)
+                    && caEl.NumberOf("distance") is { } caDistance
+                    && caEl.NumberOf("timeTo") is { } caTime)
                 {
                     if (!IsInOrder(ref _serverCpa, seen)) return false;
                     // No gap from one of unknown age.
@@ -419,12 +419,9 @@ public sealed class AisVessel
                 //                                    value).
                 //   "Sailing"                     -> plain string
                 //   number (enum id only)         -> no human label; skip
-                if (rawValue.TryGetElement(out var typeEl)
-                    && typeEl.ValueKind == JsonValueKind.Object
-                    && typeEl.TryGetProperty("name", out var n)
-                    && n.ValueKind == JsonValueKind.String)
+                if (rawValue.TryGetElement(out var typeEl) && typeEl.TextOf("name") is { } typeName)
                 {
-                    ShipType = n.GetString();
+                    ShipType = typeName;
                     return true;
                 }
                 if (rawValue.TryGetString(out var s))
@@ -437,12 +434,9 @@ public sealed class AisVessel
             case "design.length":
                 // An object with `overall` (the schema), or a bare number from
                 // some servers.
-                if (rawValue.TryGetElement(out var lenEl)
-                    && lenEl.ValueKind == JsonValueKind.Object
-                    && lenEl.TryGetProperty("overall", out var overallEl)
-                    && overallEl.ValueKind == JsonValueKind.Number)
+                if (rawValue.TryGetElement(out var lenEl) && lenEl.NumberOf("overall") is { } overall)
                 {
-                    LengthOverallMeters = overallEl.GetDouble();
+                    LengthOverallMeters = overall;
                     return true;
                 }
                 if (rawValue.TryGetNumber(out var flatLength))
@@ -607,14 +601,6 @@ public sealed class AisVessel
 
     private static double? ToDouble(DeltaValue raw) =>
         raw.TryGetNumber(out var d) ? d : null;
-
-    private static double? TryGetFinite(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var el)
-        && el.ValueKind == JsonValueKind.Number
-        && el.TryGetDouble(out var d)
-        && double.IsFinite(d)
-            ? d
-            : null;
 
     // Returns the string value if rawValue is genuinely a string; null
     // for null / undefined / non-string shapes. Used by identity fields

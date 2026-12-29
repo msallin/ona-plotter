@@ -129,6 +129,21 @@ public class DeltaValueTests
     }
 
     [Test]
+    public async Task APositionOffTheWorld_CannotBeRead()
+    {
+        const string json = """{"latitude":214.7,"longitude":10.75}""";
+        foreach (var v in new[] { Wire(json), FromParsed(json) })
+        {
+            await Assert.That(v.TryGetLatLon(out var lat, out var lon)).IsFalse();
+            await Assert.That((lat, lon)).IsEqualTo((0.0, 0.0));
+            // Still an object, so no handler reads it as a withdrawal, and
+            // handed on as it was sent.
+            await Assert.That(v.IsObject).IsTrue();
+            await Assert.That(v.ToJsonElement().GetRawText()).IsEqualTo(json);
+        }
+    }
+
+    [Test]
     public async Task Element_NestedPosition_StillReadableAsLatLon()
     {
         // navigation.course.nextPoint parent object.
@@ -166,6 +181,24 @@ public class DeltaValueTests
         await Assert.That(values[1].Path).IsEqualTo("x");
         await Assert.That(values[1].Value.Kind).IsEqualTo(DeltaValueKind.Element);
         await Assert.That(delta.Updates[0].Timestamp).IsEqualTo("t");
+    }
+
+    [Test]
+    public async Task AStringThatIsNoText_IsNeitherStringNorNull_AndCostsNoNeighbour()
+    {
+        var values = JsonSerializer.Deserialize(
+            """{"updates":[{"values":[{"path":"name","value":"\ud800"},{"path":"x","value":2}]}]}""",
+            OnaJsonContext.Default.SignalkDelta)!.Updates![0].Values!;
+
+        // Null would read as a withdrawal.
+        foreach (var v in new[] { values[0].Value, FromParsed("""
+            "\ud800"
+            """) })
+        {
+            await Assert.That(v.TryGetString(out _)).IsFalse();
+            await Assert.That(v.IsNull).IsFalse();
+        }
+        await Assert.That(values[1].Value).IsEqualTo(DeltaValue.FromNumber(2));
     }
 
     [Test]

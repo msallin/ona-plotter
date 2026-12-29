@@ -123,6 +123,56 @@ public class JsonElementExtensionsTests
         await Assert.That(result.HasValue).IsFalse();
     }
 
+    // --- TextOf, NumberOf --------------------------------------------
+
+    [Test]
+    [Arguments("""{"a":"x"}""", "x")]
+    [Arguments("""{"a":""}""", "")]
+    [Arguments("""{"a":"\ud800"}""", null)]
+    [Arguments("""{"a":1}""", null)]
+    [Arguments("""{"b":"x"}""", null)]
+    [Arguments("""["a"]""", null)]
+    public async Task TextOf_ReadsAReadableStringOfAnObject(string json, string? expected)
+    {
+        using var doc = JsonDocument.Parse(json);
+        await Assert.That(doc.RootElement.TextOf("a")).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("""{"a":1.5}""", 1.5)]
+    [Arguments("""{"a":1e999}""", null)]
+    [Arguments("""{"a":"1"}""", null)]
+    [Arguments("""{"b":1}""", null)]
+    [Arguments("""[1]""", null)]
+    public async Task NumberOf_ReadsAFiniteNumberOfAnObject(string json, double? expected)
+    {
+        using var doc = JsonDocument.Parse(json);
+        await Assert.That(doc.RootElement.NumberOf("a")).IsEqualTo(expected);
+    }
+
+    // --- UnwrapValue, LeafTimestamp ----------------------------------
+
+    [Test]
+    [Arguments("""{"value":1.5,"timestamp":"x"}""", 1.5)]
+    [Arguments("3.14", 3.14)]
+    public async Task UnwrapValue_ReadsAnEnvelopeOrABareScalar(string json, double expected)
+    {
+        using var doc = JsonDocument.Parse(json);
+        await Assert.That(doc.RootElement.UnwrapValue().GetDouble()).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("""{"timestamp":"2025-01-01T11:58:00Z"}""", true)]
+    [Arguments("""{"timestamp":"x"}""", false)]
+    [Arguments("""{"value":1}""", false)]
+    [Arguments("1", false)]
+    public async Task LeafTimestamp_ReadsTheStampOfALeaf(string json, bool stamped)
+    {
+        using var doc = JsonDocument.Parse(json);
+        DateTime? expected = stamped ? new DateTime(2025, 1, 1, 11, 58, 0, DateTimeKind.Utc) : null;
+        await Assert.That(doc.RootElement.LeafTimestamp()).IsEqualTo(expected);
+    }
+
     // --- TryGetLatLon ------------------------------------------------
 
     private static (bool Ok, double Lat, double Lon) LatLon(string json)
@@ -164,6 +214,9 @@ public class JsonElementExtensionsTests
     [Arguments("""{"latitude": "47.0", "longitude": 8.0}""")]
     [Arguments("""{"latitude": 47.0, "longitude": null}""")]
     [Arguments("""{"latitude": 1e400, "longitude": 8.0}""")]
+    [Arguments("""{"latitude": 90.1, "longitude": 8.0}""")]
+    [Arguments("""{"latitude": -214.7, "longitude": 8.0}""")]
+    [Arguments("""{"position": {"latitude": 214.7, "longitude": 8.0}}""")]
     [Arguments("""{}""")]
     [Arguments("""{"position": null}""")]
     [Arguments("""{"position": {"latitude": 47.0}}""")]

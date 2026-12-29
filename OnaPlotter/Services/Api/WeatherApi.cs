@@ -77,7 +77,7 @@ public sealed class WeatherApi : IWeatherApi
         foreach (var prop in root.EnumerateObject())
         {
             if (prop.Value.ValueKind != JsonValueKind.Object) continue;
-            string name = String(prop.Value, "name") is { Length: > 0 } n ? n : prop.Name;
+            string name = prop.Value.TextOf("name") is { Length: > 0 } n ? n : prop.Name;
             bool isDefault = prop.Value.TryGetProperty("isDefault", out var d) && d.ValueKind == JsonValueKind.True;
             list.Add(new WeatherProvider(name, isDefault));
         }
@@ -104,22 +104,22 @@ public sealed class WeatherApi : IWeatherApi
         foreach (var e in root.EnumerateArray())
         {
             if (e.ValueKind != JsonValueKind.Object) continue;
-            if (!SignalkTimestamp.TryParseUtc(String(e, "date"), out var time)) continue;
+            if (!SignalkTimestamp.TryParseUtc(e.TextOf("date"), out var time)) continue;
             var outside = Group(e, "outside");
             var wind = Group(e, "wind");
             var water = Group(e, "water");
             list.Add(new WeatherPoint(
                 TimeUtc: time,
-                WindSpeedMs: Number(wind, "speedTrue"),
-                WindDirectionRad: Number(wind, "directionTrue"),
-                GustMs: Number(wind, "gust"),
-                PressurePa: Number(outside, "pressure"),
-                PressureTendency: Tendency(String(outside, "pressureTendency")),
-                PrecipitationM: Number(outside, "precipitationVolume"),
-                WaveHeightM: Number(water, "waveSignificantHeight"),
-                WavePeriodS: Number(water, "wavePeriod"),
-                SwellHeightM: Number(water, "swellHeight"),
-                SwellPeriodS: Number(water, "swellPeriod")));
+                WindSpeedMs: wind?.NumberOf("speedTrue"),
+                WindDirectionRad: wind?.NumberOf("directionTrue"),
+                GustMs: wind?.NumberOf("gust"),
+                PressurePa: outside?.NumberOf("pressure"),
+                PressureTendency: Tendency(outside?.TextOf("pressureTendency")),
+                PrecipitationM: outside?.NumberOf("precipitationVolume"),
+                WaveHeightM: water?.NumberOf("waveSignificantHeight"),
+                WavePeriodS: water?.NumberOf("wavePeriod"),
+                SwellHeightM: water?.NumberOf("swellHeight"),
+                SwellPeriodS: water?.NumberOf("swellPeriod")));
         }
         list.Sort(static (a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
         return list;
@@ -144,16 +144,16 @@ public sealed class WeatherApi : IWeatherApi
         foreach (var e in root.EnumerateArray())
         {
             if (e.ValueKind != JsonValueKind.Object) continue;
-            string? type = Trimmed(String(e, "type"));
-            string? details = Trimmed(String(e, "details"));
+            string? type = Trimmed(e.TextOf("type"));
+            string? details = Trimmed(e.TextOf("details"));
             if (type is null && details is null) continue;
-            string startText = String(e, "startTime")?.Trim() ?? "";
-            string endText = String(e, "endTime")?.Trim() ?? "";
+            string startText = e.TextOf("startTime")?.Trim() ?? "";
+            string endText = e.TextOf("endTime")?.Trim() ?? "";
             DateTime? start = SignalkTimestamp.TryParseUtc(startText, out var s) ? s : null;
             DateTime? end = SignalkTimestamp.TryParseUtc(endText, out var en) ? en : null;
             string key = WarningKey(type, startText, endText, details);
             if (!seen.Add(key)) continue;
-            list.Add(new WeatherWarning(start, end, type, details, Trimmed(String(e, "source")), key));
+            list.Add(new WeatherWarning(start, end, type, details, Trimmed(e.TextOf("source")), key));
         }
         return list;
     }
@@ -215,20 +215,6 @@ public sealed class WeatherApi : IWeatherApi
 
     private static JsonElement? Group(JsonElement e, string name) =>
         e.TryGetProperty(name, out var g) && g.ValueKind == JsonValueKind.Object ? g : null;
-
-    private static double? Number(JsonElement? group, string name) =>
-        group is { } g
-        && g.TryGetProperty(name, out var v)
-        && v.ValueKind == JsonValueKind.Number
-        && v.TryGetDouble(out var d)
-        && double.IsFinite(d)
-            ? d
-            : null;
-
-    private static string? String(JsonElement? e, string name) =>
-        e is { } el && el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString()
-            : null;
 
     private static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

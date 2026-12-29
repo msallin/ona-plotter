@@ -87,7 +87,9 @@ public readonly struct DeltaValue : IEquatable<DeltaValue>
             case JsonValueKind.False:
                 return FromBool(false);
             case JsonValueKind.String:
-                return FromString(element.GetString());
+                return element.TextOrNull() is { } text
+                    ? FromString(text)
+                    : new(DeltaValueKind.Element, element: element);
             case JsonValueKind.Object:
                 return IsFlatNumericObject(element) && element.TryGetLatLon(out var lat, out var lon)
                     ? FromPosition(lat, lon)
@@ -152,8 +154,8 @@ public readonly struct DeltaValue : IEquatable<DeltaValue>
     }
 
     /// <summary>The structured payload of an
-    /// <see cref="DeltaValueKind.Element"/> value (object, array, or a
-    /// number outside double range).</summary>
+    /// <see cref="DeltaValueKind.Element"/> value (object, array, a number
+    /// outside double range, or a string that is no text).</summary>
     public bool TryGetElement(out JsonElement element)
     {
         element = Kind == DeltaValueKind.Element ? _element : default;
@@ -234,8 +236,9 @@ public readonly struct DeltaValue : IEquatable<DeltaValue>
 /// [1,2]                                       -> Element
 /// </code>
 /// A position candidate is scanned on a copy of the reader; anything
-/// other than a flat object of numbers / nulls with finite latitude and
-/// longitude rewinds and is parsed as an element.
+/// other than a flat object of numbers / nulls with a place on the chart
+/// (<see cref="ChartPosition"/>) rewinds and is parsed as an element: one off
+/// the world is no fix, but still an object and so no withdrawal.
 /// </summary>
 public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
 {
@@ -256,7 +259,10 @@ public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
             case JsonTokenType.False:
                 return DeltaValue.FromBool(false);
             case JsonTokenType.String:
-                return DeltaValue.FromString(reader.GetString());
+                // Half a surrogate pair is no text; thrown on, it would take
+                // every other value of the delta with it.
+                try { return DeltaValue.FromString(reader.GetString()); }
+                catch (InvalidOperationException) { return DeltaValue.FromElement(JsonElement.ParseValue(ref reader)); }
             case JsonTokenType.StartObject:
                 {
                     var probe = reader;
@@ -274,7 +280,7 @@ public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
 
     /// <summary>Scans an object from its StartObject token to its
     /// EndObject. Succeeds only for a flat object whose values are all
-    /// numbers or nulls and which carries finite latitude and longitude.
+    /// numbers or nulls and which carries a place on the chart.
     /// On success the reader sits on the EndObject token.</summary>
     private static bool TryReadFlatPosition(ref Utf8JsonReader reader, out double latitude, out double longitude)
     {
@@ -284,7 +290,7 @@ public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
         while (reader.Read())
         {
             if (reader.TokenType == JsonTokenType.EndObject)
-                return hasLat && hasLon;
+                return hasLat && hasLon && ChartPosition.IsValid(latitude, longitude);
             if (reader.TokenType != JsonTokenType.PropertyName)
                 return false;
             bool isLat = reader.ValueTextEquals("latitude"u8);
@@ -297,7 +303,7 @@ public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
             }
             if (reader.TokenType != JsonTokenType.Number) return false;
             if (!isLat && !isLon) continue;
-            if (!reader.TryGetDouble(out var v) || !double.IsFinite(v)) return false;
+            if (!reader.TryGetDouble(out var v)) return false;
             if (isLat) { latitude = v; hasLat = true; }
             else { longitude = v; hasLon = true; }
         }
