@@ -47,9 +47,7 @@ public sealed record ChartTileSource
         ArgumentOutOfRangeException.ThrowIfGreaterThan(zoomOffset, 0);
         ArgumentOutOfRangeException.ThrowIfLessThan(zoomOffset, -1);
         ZoomOffset = zoomOffset;
-        MaxNativeZoom = double.IsFinite(maxNativeZoom) && maxNativeZoom > 0
-            ? (int)Math.Min(maxNativeZoom, TilePyramid.MaxTileZoom)
-            : FallbackMaxNativeZoom;
+        MaxNativeZoom = NativeZoomOf(maxNativeZoom);
         int min = double.IsFinite(minZoom) && minZoom > 0 ? (int)Math.Min(minZoom, TilePyramid.MaxTileZoom) : FallbackMinZoom + zoomOffset;
         MinZoom = Math.Min(min, MaxNativeZoom);
         UpscaleLevels = Math.Max(0, upscaleLevels);
@@ -58,6 +56,12 @@ public sealed record ChartTileSource
         TileSizePx = tileSizePx == RetinaTileSizePx ? RetinaTileSizePx : StandardTileSizePx;
         RingTileBytes = TileBytes;
     }
+
+    /// <summary>The native zoom a source takes for the metadata's
+    /// <paramref name="maxNativeZoom"/>.</summary>
+    internal static int NativeZoomOf(double maxNativeZoom) => double.IsFinite(maxNativeZoom) && maxNativeZoom > 0
+        ? (int)Math.Min(maxNativeZoom, TilePyramid.MaxTileZoom)
+        : FallbackMaxNativeZoom;
 
     /// <summary>Tile zoom less camera zoom, 0 or -1. The other zooms here are
     /// tile zooms.</summary>

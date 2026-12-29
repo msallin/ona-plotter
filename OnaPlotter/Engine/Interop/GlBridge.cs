@@ -407,10 +407,10 @@ public static partial class GlExports
     }
 
     [JSExport]
-    public static void Pointer(double type, double pointerId, double x, double y, double dx, double dy,
+    public static void Pointer(double type, double pointerId, double x, double y, double wheelDelta,
         double timeMs, double buttons, double kind)
     {
-        try { Target?.OnPointer(type, pointerId, x, y, dx, dy, timeMs, buttons, kind); }
+        try { Target?.OnPointer(type, pointerId, x, y, wheelDelta, timeMs, buttons, kind); }
         catch (Exception ex) { Fail(nameof(Pointer), ex); }
     }
 

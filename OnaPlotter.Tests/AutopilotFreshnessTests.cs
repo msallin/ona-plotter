@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Time.Testing;
-using OnaPlotter.Components.Pages;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
@@ -87,13 +86,11 @@ public class AutopilotFreshnessTests
         boat.Wait(2);
         boat.Say("auto");
         await Assert.That(boat.Nav.AutopilotState).IsEqualTo("auto");
-        await Assert.That(Paths.LiveOrLastReportedPilotState(boat.Nav)).IsEqualTo("auto");
 
         boat.Wait(1200);
         await Assert.That(boat.Nav.AutopilotState).IsNull();
         await Assert.That(boat.Nav.AutopilotStateReported).IsEqualTo("auto");
         await Assert.That(StaleBadges.Autopilot(boat.Nav)!.Value.Value).Contains("Last reported");
-        await Assert.That(Paths.LiveOrLastReportedPilotState(boat.Nav)).IsEqualTo("auto (last reported)");
     }
 
     [Test]

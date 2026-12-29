@@ -118,7 +118,7 @@ public sealed class RadarPalette
         for (int i = 19; i < Size; i++)
         {
             double t = Math.Min(1, (i - 19) / (double)(Size - 19));
-            byte v = (byte)RadarSpokeMath.RoundHalfUp(255 * (1 - 0.7 * t));
+            byte v = (byte)Rounding.HalfUp(255 * (1 - 0.7 * t));
             words[i] = Word(new RadarColor(v, v, v, 0xff));
         }
         return words;

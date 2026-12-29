@@ -24,6 +24,11 @@ public static class GeoMath
     /// <summary>Degrees-to-radians conversion factor.</summary>
     public const double DegToRad = Math.PI / 180.0;
 
+    /// <summary>Length of a degree of latitude, and of longitude at the
+    /// equator, on that sphere: what is drawn a number of metres away lies
+    /// where <see cref="HaversineMeters"/> measures it.</summary>
+    public const double MetersPerDegree = EarthRadiusMeters * DegToRad;
+
     /// <summary>Radians-to-degrees conversion factor.</summary>
     public const double RadToDeg = 180.0 / Math.PI;
 

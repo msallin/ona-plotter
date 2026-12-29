@@ -16,25 +16,17 @@ public class InteropModuleParityTests
 {
     private static string Module(string name) => RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", name);
 
-    // A file may hold several classes: one class's part of it.
-    private static string ClassPart(string cs, string name)
-    {
-        int start = cs.IndexOf($"partial class {name}", StringComparison.Ordinal);
-        int next = cs.IndexOf("partial class ", start + 1, StringComparison.Ordinal);
-        return next < 0 ? cs[start..] : cs[start..next];
-    }
-
     [Test]
-    [Arguments("GlKeyboard.cs", "GlKeyboard", "glKeyboard.js", new[] { "attach", "detach" })]
-    [Arguments("GlKeyboard.cs", "GlPageOverlay", "glPageOverlay.js", new[] { "coveredAt", "vibrate" })]
-    [Arguments("GlKeyboard.cs", "GlPageVisibility", "glVisibility.js", new[] { "watch", "unwatch" })]
-    [Arguments("GlRangeScale.cs", "GlRangeScale", "glRangeScale.js", new[] { "mount", "update", "show", "linger", "setHidden", "unmount" })]
-    [Arguments("GlPopupFrame.cs", "GlPopupFrame", "glPopup.js", new[] { "watch", "place", "readHud", "unwatch" })]
-    [Arguments("GlEditCursor.cs", "GlEditCursor", "glEditCursor.js", new[] { "setCrosshair" })]
+    [Arguments("GlKeyboard", "glKeyboard.js", new[] { "attach", "detach" })]
+    [Arguments("GlPageOverlay", "glPageOverlay.js", new[] { "coveredAt", "vibrate" })]
+    [Arguments("GlPageVisibility", "glVisibility.js", new[] { "watch", "unwatch" })]
+    [Arguments("GlRangeScale", "glRangeScale.js", new[] { "mount", "update", "show", "linger", "setHidden", "unmount" })]
+    [Arguments("GlPopupFrame", "glPopup.js", new[] { "watch", "place", "readHud", "unwatch" })]
+    [Arguments("GlEditCursor", "glEditCursor.js", new[] { "setCrosshair" })]
     public async Task Every_JSImport_Is_A_Module_Export_And_Back(
-        string file, string cls, string module, string[] expected)
+        string type, string module, string[] expected)
     {
-        var cs = ClassPart(RepoFiles.Read("OnaPlotter", "Engine", "Interop", file), cls);
+        var cs = RepoFiles.Read("OnaPlotter", "Engine", "Interop", $"{type}.cs");
 
         var imports = Regex.Matches(cs, @"\[JSImport\(""(\w+)"", ModuleName\)\]").Select(m => m.Groups[1].Value).ToHashSet();
         // keyAction is the pure part the node test reads, not C#'s.

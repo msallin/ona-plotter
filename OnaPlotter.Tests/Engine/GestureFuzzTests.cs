@@ -253,7 +253,7 @@ public class GestureFuzzTests
             var at = Anywhere();
             double t = Stamp();
             _actions.Add($"wheel {dy} @{t:0.#}");
-            _host.OnPointer((double)PointerEventType.Wheel, 0, at.X, at.Y, 0, dy, t, 0, (double)PointerKind.Mouse);
+            _host.OnPointer((double)PointerEventType.Wheel, 0, at.X, at.Y, dy, t, 0, (double)PointerKind.Mouse);
             _sent.Enqueue(new Record(PointerEventType.Wheel, 0, at, t, 0, PointerKind.Mouse));
         }
 
@@ -272,7 +272,7 @@ public class GestureFuzzTests
         {
             double t = Stamp();
             _actions.Add($"{type}{(buttons == 0 && type == PointerEventType.Move ? "-lift" : "")} {id} {at.X:0},{at.Y:0} @{t:0.#}");
-            _host.OnPointer((double)type, id, at.X, at.Y, 0, 0, t, buttons, (double)kind);
+            _host.OnPointer((double)type, id, at.X, at.Y, 0, t, buttons, (double)kind);
             _sent.Enqueue(new Record(type, id, at, t, buttons, kind));
         }
 
@@ -280,10 +280,10 @@ public class GestureFuzzTests
         {
             _actions.Add("malformed");
             Count("malformed");
-            double[] r = [_rng.Next(5), 1, 10, 10, 0, 0, _bridge.Clock, 1, 1];
-            int field = _rng.Next(7) switch { 0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 6, 5 => 7, _ => 8 };
-            r[field] = _rng.Next(3) switch { 0 => double.NaN, 1 => double.PositiveInfinity, _ => field is 2 or 3 or 6 ? double.NegativeInfinity : 7.5 };
-            _host.OnPointer(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]);
+            double[] r = [_rng.Next(5), 1, 10, 10, 0, _bridge.Clock, 1, 1];
+            int field = _rng.Next(7) switch { 0 => 0, 1 => 1, 2 => 2, 3 => 3, 4 => 5, 5 => 6, _ => 7 };
+            r[field] = _rng.Next(3) switch { 0 => double.NaN, 1 => double.PositiveInfinity, _ => field is 2 or 3 or 5 ? double.NegativeInfinity : 7.5 };
+            _host.OnPointer(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
             _malformedSent++;
         }
 

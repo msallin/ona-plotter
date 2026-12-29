@@ -227,7 +227,7 @@ public class FrameStagesTests
             if (e.Kind != GestureKind.Tap) return;
             host.HitTest(e.Position, e.Pointer);
             // A press raised from inside the tap.
-            host.Gestures.Process([(double)PointerEventType.Down, 2, 100, 100, 0, 0, bridge.Clock, 1, (double)PointerKind.Touch]);
+            host.Gestures.Process([(double)PointerEventType.Down, 2, 100, 100, 0, bridge.Clock, 1, (double)PointerKind.Touch]);
         };
         void Ask(GestureEvent e)
         {

@@ -165,38 +165,81 @@ public class ChartApiTests
     }
 
     [Test]
-    public async Task GetAllAsync_Resolves_Relative_Tile_Url_Against_BaseUrl()
+    // The server's own, by its origin and not by the webapp's mount path.
+    [Arguments("/signalk/chart-tiles/noaa/{z}/{x}/{y}", ApiTestHelpers.TestBase + "/signalk/chart-tiles/noaa/{z}/{x}/{y}")]
+    [Arguments("charts/noaa/{z}/{x}/{y}.png", ApiTestHelpers.TestBase + "/charts/noaa/{z}/{x}/{y}.png")]
+    // Another server's.
+    [Arguments("https://tile.openstreetmap.org/{z}/{x}/{y}.png", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")]
+    [Arguments("HTTP://tiles.local/{z}/{x}/{y}.png", "HTTP://tiles.local/{z}/{x}/{y}.png")]
+    public async Task GetAllAsync_Hands_Out_Absolute_Tile_Urls(string sent, string expected)
     {
-        // A relative tilemapUrl like "/signalk/chart-tiles/noaa/{z}/{x}/{y}"
-        // must be absolutised or the chart can't fetch. The absolute form
-        // uses the SignalK server's origin, not the webapp's mount path.
-        var body = """
-        { "noaa": { "name":"NOAA","tilemapUrl":"/signalk/chart-tiles/noaa/{z}/{x}/{y}" } }
-        """;
+        var body = $$"""{ "v1": { "tilemapUrl": "{{sent}}" }, "v2": { "url": "{{sent}}" } }""";
         var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var skCharts = SkOnly(await api.GetAllAsync());
 
-        await Assert.That(skCharts.Count).IsEqualTo(1);
-        await Assert.That(skCharts[0].GetTileUrl())
-            .IsEqualTo($"{ApiTestHelpers.TestBase}/signalk/chart-tiles/noaa/{{z}}/{{x}}/{{y}}");
+        await Assert.That(skCharts.Select(c => c.GetTileUrl()!)).IsEquivalentTo([expected, expected]);
     }
 
     [Test]
-    public async Task GetAllAsync_Keeps_Absolute_Tile_Url_Untouched()
+    [Arguments("null")]
+    [Arguments("7")]
+    [Arguments("""{ "tilemapUrl": "https://bad/{z}/{x}/{y}", "minzoom": 3.5 }""")]
+    [Arguments("""{ "tilemapUrl": "https://bad/{z}/{x}/{y}", "name": 7 }""")]
+    public async Task GetAllAsync_Leaves_Out_Only_The_Chart_It_Cannot_Read(string malformed)
     {
-        // External tile CDNs (OpenSeaMap, MapBox) return full https URLs.
-        // Those must NOT be rewritten.
-        var body = """
-        { "external-osm": { "tilemapUrl":"https://tile.openstreetmap.org/{z}/{x}/{y}.png" } }
-        """;
-        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ =>
+            $$"""{ "bad": {{malformed}}, "good": { "tilemapUrl": "https://good/{z}/{x}/{y}" } }"""));
 
-        var skCharts = SkOnly(await api.GetAllAsync());
+        var charts = await api.GetAllAsync();
 
-        await Assert.That(skCharts.Count).IsEqualTo(1);
-        await Assert.That(skCharts[0].GetTileUrl())
-            .IsEqualTo("https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+        await Assert.That(charts.Select(c => c.Identifier))
+            .IsEquivalentTo([.. api.BuiltIns.Select(c => c.Identifier), "good"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments("""[8.5, 47, 9, "48"]""", true)]
+    [Arguments("[null, null, null, null]", false)] // the charts plugin, from a bad metadata.json
+    [Arguments("[8.5, 47, 9]", false)]
+    [Arguments("[8.5, 47, 9, 48, 0]", false)]
+    [Arguments("[8.5, 47, 9, 1e999]", false)]
+    [Arguments("""[8.5, 47, 9, "north"]""", false)]
+    [Arguments("[8.5, 47, 9, [48]]", false)]
+    [Arguments("\"8.5,47,9,48\"", false)]
+    [Arguments("""{ "west": [8.5] }""", false)]
+    [Arguments("null", false)]
+    public async Task GetAllAsync_Lists_A_Chart_Without_Its_Malformed_Bounds(string bounds, bool readable)
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ =>
+            $$"""{ "c": { "bounds": {{bounds}}, "tilemapUrl": "https://c/{z}/{x}/{y}", "name": "C" } }"""));
+
+        var chart = SkOnly(await api.GetAllAsync()).Single();
+
+        await Assert.That(chart.Name).IsEqualTo("C");
+        if (readable) await Assert.That(chart.Bounds!).IsEquivalentTo([8.5, 47, 9, 48], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        else await Assert.That(chart.Bounds).IsNull();
+    }
+
+    [Test]
+    public async Task GetAllAsync_Gives_A_Chart_Whose_Name_Is_Null_An_Empty_One()
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ =>
+            """{ "c": { "name": null, "tilemapUrl": "https://c/{z}/{x}/{y}" } }"""));
+
+        await Assert.That(SkOnly(await api.GetAllAsync()).Single().Name).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task GetAllAsync_Lists_An_Id_Once()
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => """
+            {
+                "a": { "identifier": "noaa", "name": "First", "tilemapUrl": "https://a/{z}/{x}/{y}" },
+                "b": { "identifier": "noaa", "name": "Second", "tilemapUrl": "https://b/{z}/{x}/{y}" }
+            }
+            """));
+
+        await Assert.That(SkOnly(await api.GetAllAsync()).Select(c => c.Name)).IsEquivalentTo(["First"]);
     }
 
     [Test]
@@ -207,6 +250,7 @@ public class ChartApiTests
         var body = """
         {
             "broken":   { "name":"No URL"   },
+            "empty":    { "name":"Empty URL","tilemapUrl":"" },
             "working":  { "name":"X","tilemapUrl":"https://x/{z}/{x}/{y}" }
         }
         """;

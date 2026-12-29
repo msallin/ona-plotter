@@ -16,7 +16,7 @@ namespace OnaPlotter.Tests.Components;
 /// - rendering-dot glyph only on enabled rows
 /// - both arrows disabled when the chart isn't rendering
 /// - boundary disabled state when rendering (top / bottom of stack)
-/// - up / down click direction values
+/// - what the up / down arrows hand over
 /// Section defaults to collapsed; tests expand it by clicking the
 /// SectionHeader first.
 /// </summary>
@@ -29,7 +29,7 @@ public class ChartsSectionTests
         Bunit.BunitContext ctx,
         SignalkChart[] charts,
         HashSet<string> enabled,
-        EventCallback<(SignalkChart, int)> onReorder = default)
+        EventCallback<(SignalkChart, SignalkChart, bool)> onReorder = default)
     {
         var cut = ctx.Render<ChartsSection>(p => p
             .Add(x => x.Charts, charts)
@@ -78,13 +78,6 @@ public class ChartsSectionTests
     [Test]
     public async Task Reorder_Buttons_Boundary_Disabled_State()
     {
-        // Enablement is based on visible LIST position, not z-stack.
-        // The panel iterates Charts in order (A, B, C), so:
-        //   - A at row 0 (top of list)    -> up disabled, down enabled
-        //   - B in the middle             -> both enabled
-        //   - C at row 2 (bottom of list) -> up enabled, down disabled
-        // Stack-indexed arrows would report the opposite of the
-        // direction the user sees the chip move.
         using var ctx = new Bunit.BunitContext();
         var charts = new[] { Chart("a", "A"), Chart("b", "B"), Chart("c", "C") };
         var enabled = new HashSet<string> { "a", "b", "c" };
@@ -95,35 +88,61 @@ public class ChartsSectionTests
         var bBtns = rows[1].QuerySelectorAll(".chart-reorder-btn");
         var cBtns = rows[2].QuerySelectorAll(".chart-reorder-btn");
 
-        // A = top of list (listIdx 0): up disabled, down OK.
+        // A = top of list: up disabled, down OK.
         await Assert.That(aBtns[0].HasAttribute("disabled")).IsTrue();
         await Assert.That(aBtns[1].HasAttribute("disabled")).IsFalse();
-        // B = middle (listIdx 1): both enabled.
+        // B = middle: both enabled.
         await Assert.That(bBtns[0].HasAttribute("disabled")).IsFalse();
         await Assert.That(bBtns[1].HasAttribute("disabled")).IsFalse();
-        // C = bottom of list (listIdx 2): up OK, down disabled.
+        // C = bottom of list: up OK, down disabled.
         await Assert.That(cBtns[0].HasAttribute("disabled")).IsFalse();
         await Assert.That(cBtns[1].HasAttribute("disabled")).IsTrue();
     }
 
     [Test]
-    [Arguments(0, -1)] // up
-    [Arguments(1, 1)] // down
-    public async Task Reorder_Click_Fires_With_Its_Direction(int button, int direction)
+    [Arguments(0, "a", true)] // up
+    [Arguments(1, "d", false)] // down
+    public async Task An_Arrow_Hands_Over_The_Next_Drawn_Chart_The_List_Shows(int button, string neighbour, bool inFront)
     {
         using var ctx = new Bunit.BunitContext();
-        (SignalkChart chart, int direction)? captured = null;
-        var charts = new[] { Chart("a", "A"), Chart("b", "B"), Chart("c", "C") };
-        var enabled = new HashSet<string> { "a", "b", "c" };
-        var cb = EventCallback.Factory.Create<(SignalkChart, int)>(this, t => captured = t);
-        var cut = RenderExpanded(ctx, charts, enabled, cb);
+        (SignalkChart Chart, SignalkChart Neighbour, bool InFront)? captured = null;
+        var charts = new[] { Chart("a", "A"), Chart("off", "Off"), Chart("b", "B"), Chart("off 2", "Off 2"), Chart("d", "D") };
+        var cb = EventCallback.Factory.Create<(SignalkChart, SignalkChart, bool)>(this, t => captured = t);
+        var cut = RenderExpanded(ctx, charts, ["a", "b", "d"], cb);
 
-        var rowB = cut.FindAll(".chart-item")[1];
-        rowB.QuerySelectorAll(".chart-reorder-btn")[button].Click();
+        cut.FindAll(".chart-item")[2].QuerySelectorAll(".chart-reorder-btn")[button].Click();
 
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Value.chart.Identifier).IsEqualTo("b");
-        await Assert.That(captured.Value.direction).IsEqualTo(direction);
+        await Assert.That((captured?.Chart.Identifier, captured?.Neighbour.Identifier, captured?.InFront))
+            .IsEqualTo(("b", neighbour, inFront));
+    }
+
+    [Test]
+    public async Task No_Arrow_Leads_From_An_Overlay_To_A_Base_Chart()
+    {
+        // Overlays are drawn above the base charts whatever the order.
+        using var ctx = new Bunit.BunitContext();
+        var charts = new[] { Chart("one-overlay", "1"), Chart("two-overlay", "2"), Chart("a", "A"), Chart("b", "B") };
+        var cut = RenderExpanded(ctx, charts, [.. charts.Select(c => c.Identifier)]);
+
+        var enabled = cut.FindAll(".chart-reorder-btn").Select(b => !b.HasAttribute("disabled"));
+
+        await Assert.That(enabled).IsEquivalentTo(
+            [false, true, true, false, false, true, true, false], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(null, 12, "z1-12")]
+    [Arguments(3, null, "z3-18")]
+    [Arguments(null, null, null)]
+    public async Task A_Row_Tells_The_Zooms_The_Chart_Is_Drawn_At(int? min, int? max, string? text)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var chart = Chart("a", "A");
+        (chart.MinZoom, chart.MaxZoom) = (min, max);
+
+        var cut = RenderExpanded(ctx, [chart], []);
+
+        await Assert.That(cut.FindAll(".chart-item .chart-desc").SingleOrDefault()?.TextContent).IsEqualTo(text);
     }
 
     [Test]

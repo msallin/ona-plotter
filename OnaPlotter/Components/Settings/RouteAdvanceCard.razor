@@ -100,8 +100,8 @@ else
     private static bool LacksCircle(NavigationData data) =>
         data.HasActiveCourse && data.CourseArrivalCircleMeters is not > 0;
 
-    /// <summary>Own-ship data arrives about once a second; re-render only
-    /// when what is shown changes.</summary>
+    /// <summary>Own-ship data comes per value, many times a second; re-render
+    /// only when what is shown changes.</summary>
     private void HandleChange()
     {
         if (_shown == Current) return;

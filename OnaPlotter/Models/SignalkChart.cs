@@ -87,6 +87,7 @@ public sealed class SignalkChart
     /// Bounds as [west, south, east, north].
     /// </summary>
     [JsonPropertyName("bounds")]
+    [JsonConverter(typeof(LenientBoundsJsonConverter))]
     public double[]? Bounds { get; set; }
 
     /// <summary>

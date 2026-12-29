@@ -93,7 +93,7 @@ public sealed class VectorTiles
     /// chart whose coarser tiles stand in for missing ones, wherever that chart
     /// ends.</summary>
     public static ChartTileSource SourceOf(VectorChartStyle style, int minZoom, int maxZoom, GeoBounds? bounds) =>
-        new(minZoom, maxZoom, ChartUpscale.MapMaxZoom + style.ZoomOffset - maxZoom, bounds, style.DisplayTilePx, style.ZoomOffset)
+        new(minZoom, maxZoom, ChartUpscale.MapMaxZoom + style.ZoomOffset - ChartTileSource.NativeZoomOf(maxZoom), bounds, style.DisplayTilePx, style.ZoomOffset)
         {
             RingTileBytes = HeaviestTileBytes,
             Missing = style.Missing,

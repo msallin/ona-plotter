@@ -473,6 +473,10 @@ public class TilePyramidTests
     }
 
     [Test]
+    public async Task ChartTileSource_MinZoom_Of_Tiles_Shown_At_Twice_The_Size_May_Be_0() =>
+        await Assert.That(new ChartTileSource(0, 14, 0, zoomOffset: -1).MinZoom).IsEqualTo(0);
+
+    [Test]
     public async Task ChartTileSource_TileSize_256Or512AndDrivesBytes()
     {
         await Assert.That(new ChartTileSource(1, 18, 0).TileBytes).IsEqualTo(TileBudget.StandardTileBytes);

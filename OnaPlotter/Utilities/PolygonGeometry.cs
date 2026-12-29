@@ -56,9 +56,9 @@ public static class PolygonGeometry
         // Anchor scale at the first vertex's latitude; sailing-scale
         // regions span well under a degree of latitude, so the cosine
         // is effectively constant across the polygon.
-        double lat0Rad = coords[0][0] * Math.PI / 180.0;
+        double lat0Rad = coords[0][0] * GeoMath.DegToRad;
         double cosLat = Math.Cos(lat0Rad);
-        double metersPerDegLon = CircleGeometry.MetersPerDegLatitude * cosLat;
+        double metersPerDegLon = GeoMath.MetersPerDegree * cosLat;
 
         var reading = RegionRing.Of(coords);
         // Whole turns of b's longitude.
@@ -75,9 +75,9 @@ public static class PolygonGeometry
             // Closed at the first vertex as it was, not a turn further on.
             turnB = i + 1 == n ? 0 : turnA + reading.Turn(b[1], a[1]);
             double x1 = (a[1] + turnA) * metersPerDegLon;
-            double y1 = a[0] * CircleGeometry.MetersPerDegLatitude;
+            double y1 = a[0] * GeoMath.MetersPerDegree;
             double x2 = (b[1] + turnB) * metersPerDegLon;
-            double y2 = b[0] * CircleGeometry.MetersPerDegLatitude;
+            double y2 = b[0] * GeoMath.MetersPerDegree;
             signedDoubleArea += (x1 * y2) - (x2 * y1);
         }
 

@@ -269,10 +269,10 @@ public interface IGlRendererEvents
     /// settles.</summary>
     void OnCameraJump(double lat, double lon, double zoom);
 
-    /// <summary>One DOM pointer or wheel event, the nine
+    /// <summary>One DOM pointer or wheel event, the eight
     /// <see cref="PointerBatch"/> fields. The engine batches them and feeds
     /// the batch to the gestures at the next frame, before the tick.</summary>
-    void OnPointer(double type, double pointerId, double x, double y, double dx, double dy,
+    void OnPointer(double type, double pointerId, double x, double y, double wheelDelta,
         double timeMs, double buttons, double kind);
 
     /// <summary>The mouse left the canvas (hover ends).</summary>

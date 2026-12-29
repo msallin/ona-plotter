@@ -290,6 +290,16 @@ public class VectorTilesTests
             await Assert.That(TilePyramid.TileZoomFor(ChartUpscale.MapMaxZoom, VectorTiles.SourceOf(style, 9, lastData, null))).IsEqualTo(lastData);
     }
 
+    [Test]
+    public async Task A_Chart_That_Does_Not_Tell_Its_Last_Zoom_Is_Drawn_As_One_With_The_Fallback()
+    {
+        var untold = VectorTiles.SourceOf(Nautical, 9, 0, null);
+        var told = VectorTiles.SourceOf(Nautical, 9, ChartTileSource.FallbackMaxNativeZoom, null);
+
+        await Assert.That(untold).IsEqualTo(told);
+        await Assert.That(untold.MaxZoom).IsEqualTo(ChartUpscale.MapMaxZoom);
+    }
+
     private static byte[] Depths() => new MvtWriter()
         .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 2.5)))
         .Layer("COALNE", l => l.Line([[0, 2000, 4096, 2000]]))

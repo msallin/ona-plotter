@@ -610,13 +610,6 @@ public sealed class ChartLayerController
         int upscale = chart.AllowUpscale
             ? ChartUpscale.Effective(_display.ChartUpscaleEnabled, _display.ChartUpscaleLevels)
             : 0;
-        // Sanity-clamp MinZoom / MaxZoom: a hostile or buggy SK
-        // chart provider sending negative or zero values would
-        // render nothing and make the calibrator's floor misfire.
-        // Force a positive int with a sane default.
-        // The vector base map's descriptor is Ona's own and starts at 0.
-        int safeMin = chart.MinZoom is int mn && (mn > 0 || chart.IsVectorBase) ? mn : 1;
-        int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
         // Attribution lands in the chart's credit line which uses innerHTML -
         // a SK chart provider is an in-scope trust boundary, so untrusted
         // values are HTML-escaped here. Only the built-in OSM + OpenSeaMap
@@ -624,8 +617,8 @@ public sealed class ChartLayerController
         // IsTrustedAttribution=true and pass through with their clickable
         // ODbL / CC-BY-SA links intact.
         string safeAttribution = AttributionSanitizer.Sanitize(chart.Attribution, chart.IsTrustedAttribution);
-        _map.Layers.Charts.AddChartLayer(new ChartSource(chart.Identifier, tileUrl, safeMin, safeMax,
-            chart.Bounds, upscale, safeAttribution, chart.IsOverlay,
+        _map.Layers.Charts.AddChartLayer(new ChartSource(chart.Identifier, tileUrl,
+            chart.MinZoom ?? 0, chart.MaxZoom ?? 0, chart.Bounds, upscale, safeAttribution, chart.IsOverlay,
             chart.VectorStyleId));
     }
 
@@ -636,36 +629,21 @@ public sealed class ChartLayerController
         OnChartOrderChanged?.Invoke();
     }
 
-    /// <summary>
-    /// Moves a chart up (-1) or down (+1) in the draw stack. "Up" in
-    /// the UI means earlier in the displayed Charts list, drawn
-    /// further up.
-    /// </summary>
-    public async Task ReorderAsync(SignalkChart chart, int direction)
+    /// <summary>Moves chart <paramref name="id"/> directly in front of, or
+    /// behind, <paramref name="neighbourId"/>; the first row of the panel is in
+    /// front, the saved order runs from the lowest chart up. The neighbour is
+    /// the one the helm sees, as the saved order also holds charts that are
+    /// off, out of view or no longer on the server.</summary>
+    public async Task MoveAsync(string id, string neighbourId, bool inFront)
     {
+        if (id == neighbourId) return;
         var order = _settings.ChartOrder.ToList();
-
-        // Defensive: ensure EVERY currently-enabled chart is
-        // represented in the order list before we reorder. Without
-        // this, a stale stored ChartOrder that lists only some of the
-        // enabled charts can leave a neighbour missing, so the
-        // bounds check `swapWith >= order.Count` returns and the
-        // user sees nothing happen.
-        foreach (var drawnId in DrawnInCatalogOrder())
-        {
-            if (!order.Contains(drawnId)) order.Add(drawnId);
-        }
-        if (!order.Contains(chart.Identifier)) order.Add(chart.Identifier);
-
-        int idx = order.IndexOf(chart.Identifier);
-        // UI convention: up = visually up in the panel list, which is
-        // earlier in the displayed Charts order. Since Charts is
-        // iterated in ChartOrder (the same list we're editing),
-        // "earlier" = lower index. direction is -1 for up / +1 for
-        // down, so swapWith is simply idx + direction - no flip.
-        int swapWith = idx + direction;
-        if (swapWith < 0 || swapWith >= order.Count) return;
-        (order[idx], order[swapWith]) = (order[swapWith], order[idx]);
+        // A drawn chart may have no slot yet.
+        order.AddRange(DrawnInCatalogOrder().Except(order).ToList());
+        if (!order.Remove(id)) return;
+        int neighbour = order.IndexOf(neighbourId);
+        if (neighbour < 0) return;
+        order.Insert(inFront ? neighbour + 1 : neighbour, id);
 
         await SaveOrderAsync(order);
         PushOrder();
@@ -675,22 +653,19 @@ public sealed class ChartLayerController
         _listedOrder.Where(_drawn.Contains)
             .Concat(_drawn.Where(id => !_listed.ContainsKey(id)).Order(StringComparer.Ordinal));
 
-    /// <summary>
-    /// Sorts the supplied chart list by
-    /// <see cref="Settings.IChartSettings.ChartOrder"/>. Charts listed in the
-    /// order come first (by index); unseen charts append in the
-    /// supplied order. Pure - the page assigns the result back to
-    /// its own field. Called from <see cref="OnChartOrderChanged"/>
-    /// hook.
-    /// </summary>
+    /// <summary>The charts from front to back, as the panel lists them: the
+    /// first row is in front, the saved order runs from the lowest chart up.
+    /// Overlays come first, since they are drawn above every base chart
+    /// whatever their place in that order. Within each group the charts
+    /// without a place come last, as supplied.</summary>
     public List<SignalkChart> ApplyOrder(IEnumerable<SignalkChart> charts)
     {
         var order = _settings.ChartOrder;
-        if (order.Count == 0) return charts.ToList();
-        var index = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (int i = 0; i < order.Count; i++) index[order[i]] = i;
+        var place = new Dictionary<string, int>(order.Count, StringComparer.Ordinal);
+        for (int i = 0; i < order.Count; i++) place[order[i]] = i;
         return charts
-            .OrderBy(c => index.TryGetValue(c.Identifier, out var i) ? i : int.MaxValue)
+            .OrderByDescending(c => c.IsOverlay)
+            .ThenByDescending(c => place.GetValueOrDefault(c.Identifier, -1))
             .ToList();
     }
 }

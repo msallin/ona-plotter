@@ -1,5 +1,4 @@
 using System.Globalization;
-using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Utilities;
 
@@ -33,9 +32,6 @@ internal sealed class DistanceRings
     public const float DashPx = 2;
     public const float GapPx = 4;
     public const double Opacity = 0.5;
-
-    // Metres per degree of latitude, for the label's north offset.
-    private const double MetersPerLatDegree = 111320;
 
     private static readonly double[] UnitCos = Around(Math.Cos);
     private static readonly double[] UnitSin = Around(Math.Sin);
@@ -92,9 +88,13 @@ internal sealed class DistanceRings
     }
 
     /// <summary>Where ring <paramref name="ring"/>'s label sits: its north
-    /// edge above the boat at (<paramref name="lat"/>, <paramref name="lon"/>).</summary>
-    public WorldPoint LabelAnchor(int ring, double lat, double lon) =>
-        Projection.ToWorld(Math.Min(lat + RadiusMeters(ring) / MetersPerLatDegree, Projection.MaxLatitude), lon);
+    /// edge above the boat at (<paramref name="lat"/>, <paramref name="lon"/>),
+    /// not beyond the top of the chart.</summary>
+    public WorldPoint LabelAnchor(int ring, double lat, double lon)
+    {
+        var boat = Projection.ToWorld(lat, lon);
+        return boat with { Y = Math.Max(0, boat.Y - RadiusMeters(ring) / Projection.MetersPerWorldUnit(lat)) };
+    }
 
     /// <summary>
     /// Writes the drawn rings about <paramref name="centre"/> (the boat in
@@ -138,16 +138,16 @@ internal sealed class DistanceRings
         string digits;
         if (radius < 1)
         {
-            digits = CogVector.ToFixedValue(radius, 200).ToString("F2", CultureInfo.InvariantCulture).TrimEnd('0').TrimEnd('.');
+            digits = Rounding.ToFixed(radius, 2).ToString("F2", CultureInfo.InvariantCulture).TrimEnd('0').TrimEnd('.');
         }
         else if (radius < 10)
         {
-            digits = CogVector.ToFixedValue(radius, 20).ToString("F1", CultureInfo.InvariantCulture);
+            digits = Rounding.ToFixed(radius, 1).ToString("F1", CultureInfo.InvariantCulture);
             if (digits.EndsWith(".0", StringComparison.Ordinal)) digits = digits[..^2];
         }
         else
         {
-            digits = Math.Floor(radius + 0.5).ToString(CultureInfo.InvariantCulture);
+            digits = Rounding.HalfUp(radius).ToString(CultureInfo.InvariantCulture);
         }
         return digits + " " + unit.Symbol;
     }

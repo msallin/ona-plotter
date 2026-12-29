@@ -1,3 +1,4 @@
+using OnaPlotter.Engine;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Utilities;
@@ -28,5 +29,24 @@ public class ChartPositionTests
     {
         await Assert.That(ChartPosition.LongitudesOverlap(west, east, otherWest, otherEast)).IsEqualTo(expected);
         await Assert.That(ChartPosition.LongitudesOverlap(otherWest, otherEast, west, east)).IsEqualTo(expected);
+    }
+
+    [Test]
+    // A chart of Fiji, 25 to 10 degrees south and across the antimeridian.
+    [Arguments(-19, 176, -17, 179, true)]
+    [Arguments(-19, -179, -17, -176, true)]
+    [Arguments(-19, 179, -17, 181, true)]
+    [Arguments(-19, 0, -17, 5, false)]
+    [Arguments(-9, 176, -5, 179, false)]
+    [Arguments(-40, 176, -26, 179, false)]
+    [Arguments(-10, 176, -5, 179, true)] // on its edge
+    [Arguments(-40, 176, -25, 179, true)]
+    public async Task BoxesOverlap_In_Both_Directions(double south, double west, double north, double east, bool expected)
+    {
+        var chart = new GeoBounds(South: -25, West: 170, North: -10, East: -170);
+        var view = new GeoBounds(south, west, north, east);
+
+        await Assert.That(ChartPosition.BoxesOverlap(chart, view)).IsEqualTo(expected);
+        await Assert.That(ChartPosition.BoxesOverlap(view, chart)).IsEqualTo(expected);
     }
 }

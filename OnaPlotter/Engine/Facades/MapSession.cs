@@ -176,21 +176,21 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         var track = context.Own(new OwnTrackLayer(context.Host, context.Logger));
         var attribution = new MapAttribution(context.Host.Bridge);
         var view = context.Own(new ViewLayer(context.Host, context.Page, context.Logger,
-            context.Edits, Interop.BrowserPage.Keyboard(), Interop.BrowserPage.Overlay(context.ElementId, context.Logger),
-            visibility: Interop.BrowserPage.Visibility(context.Logger)));
+            context.Edits, BrowserPage.Keyboard(), BrowserPage.Overlay(context.ElementId, context.Logger),
+            visibility: BrowserPage.Visibility(context.Logger)));
         track.Animator = view.Animator;
-        context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
+        context.Own(new RangeScaleLayer(context.Host, view, BrowserPage.RangeScale(context.ElementId, context.Logger)));
         var names = context.Own(new MapNames(context.Host, context.Logger, pois));
         var marks = context.Own(new S57Marks(context.Host, context.Logger));
         context.Own(new ChartLimits(context.Host, context.Page, marks, context.Logger));
         var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs));
         var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger,
-            visibility: Interop.BrowserPage.Visibility(context.Logger)));
+            visibility: BrowserPage.Visibility(context.Logger)));
         var notes = context.Own(new NotesRegionsLayer(context.Host, context.Glyphs, view, context.Logger, context.Notify));
         var anchor = context.Own(new AnchorLayer(context.Host, context.Glyphs));
         var edit = context.Own(new EditLayer(context.Host, context.Glyphs, context.Notify,
-            Interop.BrowserPage.Crosshair(context.ElementId, context.Logger)));
+            BrowserPage.Crosshair(context.ElementId, context.Logger)));
         var ownShip = context.Own(new OwnShipLayer(context.Host, context.Glyphs, track, context.Logger,
             frameListeners: [edit, view, radar], listeners: [waypoints, ais, anchor, edit]));
         edit.IsOwnBoat = hit => ownShip.IsOwnBoat(hit);
@@ -198,7 +198,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             context.Notify));
         edit.SnapTo = routes.WaypointPosition;
         context.Own(new MapPopupLayer(context.Host, context.Popups,
-            Interop.BrowserPage.PopupFrame(context.ElementId, context.Logger), context.Logger, view, context.Edits,
+            BrowserPage.PopupFrame(context.ElementId, context.Logger), context.Logger, view, context.Edits,
             new OwnBoatPopups(ownShip, ais), new AisPopups(ais), new WaypointPopups(waypoints, ownShip),
             MarkPopups.Atons(atons), MarkPopups.MarinePois(pois), new ChartMarkPopups(marks),
             new NotePopups(notes), new RegionPopups(notes), new RoutePopups(routes)));

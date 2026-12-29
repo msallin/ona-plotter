@@ -1,6 +1,6 @@
 // The chart's input capture (contract §3.1): every pointer and
-// wheel event on the canvas goes to C# as one 9-field record
-// [type, pointerId, x, y, dx, dy, t, buttons, pointerKind] (C#'s
+// wheel event on the canvas goes to C# as one 8-field record
+// [type, pointerId, x, y, wheelDelta, t, buttons, pointerKind] (C#'s
 // PointerBatch) the moment it happens; C# batches them and feeds the
 // gestures before its tick, so the order Process-then-Tick holds whatever
 // the event timing. JS recognises nothing.
@@ -12,15 +12,15 @@
 //   - lostpointercapture sends Cancel for its pointer; window blur, the
 //     page turning hidden and a press on an alarm banner cancel every
 //     pointer (CancelAll);
-//   - the wheel's dy is -wheelDelta(e), the scroll in notch pixels.
+//   - the record's wheelDelta is -wheelDelta(e), the scroll in notch pixels
+//     with the DOM sign; 0 for every other event.
 //
 // Positions are canvas CSS px: clientX/Y minus the canvas's page box,
 // which is read on a press, when the pointer enters, and after a resize
 // or a scroll marked it stale, never per move (offsetX/Y would be relative
 // to whichever element the event targets and may force a layout).
 //
-// Per event nothing is allocated: listeners are created once, the last
-// positions live in a fixed table.
+// Per event nothing is allocated: the listeners are created once.
 
 export const TYPE_DOWN = 0;
 export const TYPE_MOVE = 1;
@@ -62,19 +62,13 @@ export function wheelDelta(e, pxFactor) {
     return 0;
 }
 
-// Last position per pointer, for dx / dy.
-const SLOTS = 8;
-
 /**
  * Attaches capture to `canvas`. `sink` is
- * { pointer(type, id, x, y, dx, dy, t, buttons, kind), leave(t), cancelAll(t), startFrame() }.
+ * { pointer(type, id, x, y, wheelDelta, t, buttons, kind), leave(t), cancelAll(t), startFrame() }.
  * `env` gives { window, document, now(), userAgent, platform, devicePixelRatio() }.
  * Returns { detach(), updateRatio(), invalidateRect() }.
  */
 export function attachInput(canvas, sink, env) {
-    const ids = new Float64Array(SLOTS).fill(NaN);
-    const xs = new Float64Array(SLOTS);
-    const ys = new Float64Array(SLOTS);
     let pxFactor = wheelPxFactor(env.platform, env.userAgent, env.devicePixelRatio());
     let left = 0;
     let top = 0;
@@ -87,29 +81,9 @@ export function attachInput(canvas, sink, env) {
         rectStale = false;
     }
 
-    function slot(id) {
-        let free = -1;
-        for (let i = 0; i < SLOTS; i++) {
-            if (ids[i] === id) return i;
-            if (free < 0 && Number.isNaN(ids[i])) free = i;
-        }
-        if (free < 0) free = 0;
-        ids[free] = id;
-        xs[free] = NaN;
-        return free;
-    }
-
     function send(type, e, buttons = e.buttons) {
         if (rectStale) readRect();
-        const x = e.clientX - left;
-        const y = e.clientY - top;
-        const i = slot(e.pointerId);
-        const dx = Number.isNaN(xs[i]) ? 0 : x - xs[i];
-        const dy = Number.isNaN(xs[i]) ? 0 : y - ys[i];
-        xs[i] = x;
-        ys[i] = y;
-        if (type === TYPE_UP || type === TYPE_CANCEL) ids[i] = NaN;
-        sink.pointer(type, e.pointerId, x, y, dx, dy, e.timeStamp, buttons, pointerKind(e.pointerType));
+        sink.pointer(type, e.pointerId, e.clientX - left, e.clientY - top, 0, e.timeStamp, buttons, pointerKind(e.pointerType));
     }
 
     // macOS's Ctrl+click is its right-click (a trackpad without one):
@@ -148,7 +122,7 @@ export function attachInput(canvas, sink, env) {
     const onWheel = (e) => {
         e.preventDefault();
         if (rectStale) readRect();
-        sink.pointer(TYPE_WHEEL, 0, e.clientX - left, e.clientY - top, 0, -wheelDelta(e, pxFactor), e.timeStamp, 0, KIND_MOUSE);
+        sink.pointer(TYPE_WHEEL, 0, e.clientX - left, e.clientY - top, -wheelDelta(e, pxFactor), e.timeStamp, 0, KIND_MOUSE);
     };
     const onTouchMove = (e) => e.preventDefault();
     const onContextMenu = (e) => e.preventDefault();
@@ -164,21 +138,24 @@ export function attachInput(canvas, sink, env) {
         if (e.target?.closest?.('.alarm-banner-stack')) sink.cancelAll(e.timeStamp);
     };
 
+    const listeners = [
+        [canvas, 'pointerdown', onDown],
+        [canvas, 'pointermove', onMove],
+        [canvas, 'pointerup', onUp],
+        [canvas, 'pointercancel', onCancel],
+        [canvas, 'lostpointercapture', onLostCapture],
+        [canvas, 'pointerenter', onEnter],
+        [canvas, 'pointerleave', onLeave],
+        [canvas, 'wheel', onWheel, { passive: false }],
+        [canvas, 'touchmove', onTouchMove, { passive: false }],
+        [canvas, 'contextmenu', onContextMenu],
+        [env.window, 'blur', onBlur],
+        [env.window, 'scroll', onScroll, { capture: true, passive: true }],
+        [env.document, 'visibilitychange', onVisibility],
+        [env.document, 'pointerdown', onDocumentPointerDown, { capture: true, passive: true }],
+    ];
     canvas.style.touchAction = 'none';
-    canvas.addEventListener('pointerdown', onDown);
-    canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerup', onUp);
-    canvas.addEventListener('pointercancel', onCancel);
-    canvas.addEventListener('lostpointercapture', onLostCapture);
-    canvas.addEventListener('pointerenter', onEnter);
-    canvas.addEventListener('pointerleave', onLeave);
-    canvas.addEventListener('wheel', onWheel, { passive: false });
-    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
-    canvas.addEventListener('contextmenu', onContextMenu);
-    env.window.addEventListener('blur', onBlur);
-    env.window.addEventListener('scroll', onScroll, { capture: true, passive: true });
-    env.document.addEventListener('visibilitychange', onVisibility);
-    env.document.addEventListener('pointerdown', onDocumentPointerDown, { capture: true, passive: true });
+    for (const [target, type, listener, options] of listeners) target.addEventListener(type, listener, options);
 
     return {
         /** The device ratio changed (the px factor follows it). */
@@ -187,20 +164,7 @@ export function attachInput(canvas, sink, env) {
          *  box on the next event. */
         invalidateRect() { rectStale = true; },
         detach() {
-            canvas.removeEventListener('pointerdown', onDown);
-            canvas.removeEventListener('pointermove', onMove);
-            canvas.removeEventListener('pointerup', onUp);
-            canvas.removeEventListener('pointercancel', onCancel);
-            canvas.removeEventListener('lostpointercapture', onLostCapture);
-            canvas.removeEventListener('pointerenter', onEnter);
-            canvas.removeEventListener('pointerleave', onLeave);
-            canvas.removeEventListener('wheel', onWheel, { passive: false });
-            canvas.removeEventListener('touchmove', onTouchMove, { passive: false });
-            canvas.removeEventListener('contextmenu', onContextMenu);
-            env.window.removeEventListener('blur', onBlur);
-            env.window.removeEventListener('scroll', onScroll, { capture: true, passive: true });
-            env.document.removeEventListener('visibilitychange', onVisibility);
-            env.document.removeEventListener('pointerdown', onDocumentPointerDown, { capture: true, passive: true });
+            for (const [target, type, listener, options] of listeners) target.removeEventListener(type, listener, options);
         },
     };
 }

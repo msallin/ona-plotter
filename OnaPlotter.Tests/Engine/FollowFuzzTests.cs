@@ -231,7 +231,7 @@ public class FollowFuzzTests
             _actions.Add("tap and wheel");
             _bridge.Pointer(PointerEventType.Down, 1, 160, 160);
             _bridge.Pointer(PointerEventType.Up, 1, 160, 160, buttons: 0);
-            _host.OnPointer((double)PointerEventType.Wheel, 0, 160, 160, 0, _rng.Next(2) == 0 ? 60 : -60, _bridge.Clock + 1, 0, (double)PointerKind.Mouse);
+            _host.OnPointer((double)PointerEventType.Wheel, 0, 160, 160, _rng.Next(2) == 0 ? 60 : -60, _bridge.Clock + 1, 0, (double)PointerKind.Mouse);
         }
 
         private void OtherMove()

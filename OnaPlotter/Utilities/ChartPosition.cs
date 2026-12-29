@@ -30,6 +30,12 @@ internal static class ChartPosition
         static double Span(double west, double east) => east < west ? east - west + 360 : east - west;
     }
 
+    /// <summary>Whether two boxes have a place in common, an edge included.
+    /// Either may lie across the antimeridian, as
+    /// <see cref="LongitudesOverlap"/> reads it.</summary>
+    public static bool BoxesOverlap(GeoBounds a, GeoBounds b) =>
+        a.North >= b.South && a.South <= b.North && LongitudesOverlap(a.West, a.East, b.West, b.East);
+
     /// <summary>Makes a line go on past 180 degrees where it is written with a
     /// jump to the other side of the antimeridian, so that no leg goes the long
     /// way round the world: longitudes <c>179, -179 -> 179, 181</c>.</summary>

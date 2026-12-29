@@ -1,5 +1,5 @@
 // Tests for gl/glInput.js: pointer capture (and a refused capture) and the
-// 9-field records (contract §3.1), positions from clientX/Y and the cached
+// 8-field records (contract §3.1), positions from clientX/Y and the cached
 // canvas box, the rAF start on pointerdown, wheel scaling
 // (wheelDelta, wheelPxFactor), preventDefault on wheel /
 // touchmove / contextmenu, Cancel on lostpointercapture, CancelAll on blur
@@ -16,7 +16,10 @@ import {
 class Target {
     constructor() { this.listeners = new Map(); this.options = new Map(); }
     addEventListener(type, fn, opts) { this.listeners.set(type, fn); this.options.set(type, opts); }
-    removeEventListener(type, fn) { if (this.listeners.get(type) === fn) this.listeners.delete(type); }
+    // As the DOM: a listener added for the capture phase goes only when named so.
+    removeEventListener(type, fn, opts) {
+        if (this.listeners.get(type) === fn && !this.options.get(type)?.capture === !opts?.capture) this.listeners.delete(type);
+    }
     fire(type, e = {}) {
         let prevented = false;
         this.listeners.get(type)?.({ preventDefault() { prevented = true; }, ...e });
@@ -66,7 +69,7 @@ test('touch-action is off and a press captures, records and starts the loop', ()
     r.canvas.fire('pointerdown', ev());
 
     assert.deepEqual(r.canvas.captured, [3]);
-    assert.deepEqual(r.sent, [[TYPE_DOWN, 3, 10, 20, 0, 0, 1500, 1, KIND_TOUCH], ['frame']]);
+    assert.deepEqual(r.sent, [[TYPE_DOWN, 3, 10, 20, 0, 1500, 1, KIND_TOUCH], ['frame']]);
 });
 
 test('a refused capture (a pointer the browser does not know) still records the press and its moves', () => {
@@ -87,7 +90,7 @@ test('positions are client coordinates minus the canvas box, read on a press, no
     r.canvas.fire('pointermove', ev({ clientX: 125, clientY: 80 }));
 
     assert.deepEqual(r.sent[0].slice(2, 4), [10, 20]);
-    assert.deepEqual(r.sent.at(-1).slice(2, 6), [25, 30, 5, 5]);
+    assert.deepEqual(r.sent.at(-1).slice(2, 4), [25, 30]);
     assert.equal(r.canvas.rectReads, reads, 'moves reuse the cached box');
 });
 
@@ -106,19 +109,19 @@ test('a scroll or a resize marks the box stale; the next event re-reads it', () 
     assert.deepEqual(r.sent.at(-1).slice(2, 4), [5, 20]);
 });
 
-test('moves carry the delta since the pointer\'s previous event; up and cancel end it', () => {
+test('down, move, up and cancel carry position, time and buttons, and no wheel delta', () => {
     const r = rig();
     r.canvas.fire('pointerdown', ev());
     r.canvas.fire('pointermove', ev({ clientX: 14, clientY: 23, timeStamp: 1516 }));
     r.canvas.fire('pointerup', ev({ clientX: 14, clientY: 23, timeStamp: 1530, buttons: 0 }));
-    r.canvas.fire('pointerdown', ev({ clientX: 50, timeStamp: 1600 }));
-    r.canvas.fire('pointercancel', ev({ clientX: 51, timeStamp: 1610 }));
+    r.canvas.fire('pointercancel', ev({ clientX: 15, clientY: 23, timeStamp: 1610, buttons: 0 }));
 
-    assert.deepEqual(r.sent[2], [TYPE_MOVE, 3, 14, 23, 4, 3, 1516, 1, KIND_TOUCH]);
-    assert.equal(r.sent[3][0], TYPE_UP);
-    // A new press after the lift starts its deltas afresh.
-    assert.deepEqual(r.sent[4].slice(4, 6), [0, 0]);
-    assert.deepEqual(r.sent[6].slice(0, 4), [TYPE_CANCEL, 3, 51, 20]);
+    assert.deepEqual(r.sent.filter((s) => s[0] !== 'frame'), [
+        [TYPE_DOWN, 3, 10, 20, 0, 1500, 1, KIND_TOUCH],
+        [TYPE_MOVE, 3, 14, 23, 0, 1516, 1, KIND_TOUCH],
+        [TYPE_UP, 3, 14, 23, 0, 1530, 0, KIND_TOUCH],
+        [TYPE_CANCEL, 3, 15, 23, 0, 1610, 0, KIND_TOUCH],
+    ]);
 });
 
 test('a lost capture sends Cancel for that pointer', () => {
@@ -147,7 +150,7 @@ test('a Ctrl+click on macOS goes as the secondary button; elsewhere, or without 
     const linux = rig({ platform: 'Linux x86_64', userAgent: CHROME });
     linux.canvas.fire('pointerdown', ev({ pointerType: 'mouse', ctrlKey: true, buttons: 1 }));
 
-    const downs = (r) => r.sent.filter(s => s[0] === TYPE_DOWN).map(s => s[7]);
+    const downs = (r) => r.sent.filter(s => s[0] === TYPE_DOWN).map(s => s[6]);
     assert.deepEqual(downs(mac), [2, 1, 1]);
     assert.deepEqual(downs(linux), [1]);
 });
@@ -166,7 +169,7 @@ test('a press on an alarm banner cancels every pointer; one elsewhere does not',
     assert.equal(r.doc.listeners.has('pointerdown'), false);
 });
 
-test('wheel: prevented, non-passive, dy is minus the wheel delta', () => {
+test('wheel: prevented, non-passive, its delta has the DOM sign', () => {
     // Linux Chrome at ratio 2: the factor is 2.
     const r = rig({ userAgent: CHROME, platform: 'Linux x86_64' });
     assert.equal(r.canvas.options.get('wheel').passive, false);
@@ -175,7 +178,7 @@ test('wheel: prevented, non-passive, dy is minus the wheel delta', () => {
     const prevented = r.canvas.fire('wheel', { deltaY: 100, deltaMode: 0, clientX: 5, clientY: 6, timeStamp: 2000 });
 
     assert.ok(prevented);
-    assert.deepEqual(r.sent[0], [TYPE_WHEEL, 0, 5, 6, 0, 50, 2000, 0, KIND_MOUSE]);
+    assert.deepEqual(r.sent[0], [TYPE_WHEEL, 0, 5, 6, 50, 2000, 0, KIND_MOUSE]);
 });
 
 test('wheel scaling: pixels / factor, lines x 20, pages x 60, horizontal 0', () => {
@@ -209,7 +212,7 @@ test('the wheel factor follows a ratio change', () => {
     dpr = 2;
     input.updateRatio();
     canvas.fire('wheel', { deltaY: 60, deltaMode: 0, clientX: 0, clientY: 0, timeStamp: 0 });
-    assert.equal(sent[0][5], 10);
+    assert.equal(sent[0][4], 10);
 });
 
 test('touchmove and the context menu are prevented; a mouse leave ends hover', () => {
@@ -241,10 +244,4 @@ test('pointer kinds and detach', () => {
     assert.equal(r.canvas.listeners.size, 0);
     assert.equal(r.win.listeners.size, 0);
     assert.equal(r.doc.listeners.size, 0);
-});
-
-test('more pointers than slots reuse the first slot rather than grow', () => {
-    const r = rig();
-    for (let id = 1; id <= 12; id++) r.canvas.fire('pointerdown', ev({ pointerId: id }));
-    assert.equal(r.sent.filter((s) => s[0] === TYPE_DOWN).length, 12);
 });

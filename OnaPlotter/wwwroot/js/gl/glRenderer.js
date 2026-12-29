@@ -482,7 +482,7 @@ export function createGlRenderer(env, net) {
             watchBackground();
             chrome = createChrome(host, env.document, (dir) => net.ZoomButton(dir));
             input = attachInput(canvas, {
-                pointer: (type, id, x, y, dx, dy, t, buttons, kind) => net.Pointer(type, id, x, y, dx, dy, t, buttons, kind),
+                pointer: (type, id, x, y, wheel, t, buttons, kind) => net.Pointer(type, id, x, y, wheel, t, buttons, kind),
                 leave: (t) => net.PointerLeave(t),
                 cancelAll: (t) => net.CancelInput(t),
                 startFrame: requestFrame,

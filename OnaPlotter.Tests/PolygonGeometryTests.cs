@@ -36,16 +36,16 @@ public class PolygonGeometryTests
     [Test]
     public async Task Area_TriangleAtEquator_MatchesAnalyticArea()
     {
-        // 1 deg lon at the equator = 111_320 m; right-triangle with legs
-        // of 1 deg lat (111_320 m) and 1 deg lon should be half base * height
-        // = 1/2 * 111_320 * 111_320 ~= 6.196e9 m^2.
+        // 1 deg lon at the equator = 111_195 m on the sphere of 6 371 km;
+        // right-triangle with legs of 1 deg lat and 1 deg lon should be half
+        // base * height = 1/2 * 111_195 * 111_195 ~= 6.182e9 m^2.
         var tri = new double[][]
         {
             new[] { 0.0, 0.0 },
             new[] { 0.0, 1.0 },
             new[] { 1.0, 0.0 }
         };
-        double expected = 0.5 * 111_320.0 * 111_320.0;
+        double expected = 0.5 * 111_194.93 * 111_194.93;
         double actual = PolygonGeometry.AreaSquareMeters(tri);
         // 0.1% tolerance; equirectangular has zero error along the
         // equator anchor so this is exact bar floating-point noise.
@@ -57,13 +57,13 @@ public class PolygonGeometryTests
     {
         // Realistic anchorage scale: a 100 m x 100 m square = 10_000 m^2 = 1 ha.
         // At 47 deg lat (Lake Constance latitude), one degree of longitude
-        // is ~75_900 m. 100 m east = 100 / 75_900 = ~0.001317 deg lon.
-        // 100 m north = 100 / 111_320 = ~0.000898 deg lat.
+        // is ~75_840 m. 100 m east = 100 / 75_840 = ~0.001319 deg lon.
+        // 100 m north = 100 / 111_195 = ~0.000899 deg lat.
         const double lat0 = 47.0;
         const double lon0 = 8.0;
         double cosLat = Math.Cos(lat0 * Math.PI / 180.0);
-        double dLon = 100.0 / (111_320.0 * cosLat);
-        double dLat = 100.0 / 111_320.0;
+        double dLon = 100.0 / (111_194.93 * cosLat);
+        double dLat = 100.0 / 111_194.93;
         var square = new double[][]
         {
             new[] { lat0, lon0 },

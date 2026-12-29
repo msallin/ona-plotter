@@ -43,15 +43,12 @@ public static class Projection
     /// are clamped to this edge.</summary>
     public static readonly double MaxLatitude = Math.Atan(Math.Sinh(Math.PI)) * GeoMath.RadToDeg;
 
-    /// <summary>WGS84 equatorial radius in metres, the radius EPSG:3857
-    /// tile pyramids are defined on (not the mean radius
-    /// <see cref="GeoMath.EarthRadiusMeters"/> uses for great-circle
-    /// distances).</summary>
-    public const double EquatorialRadiusMeters = 6_378_137.0;
-
     /// <summary>Length of the equator in metres, i.e. metres per world unit
-    /// at latitude 0.</summary>
-    public const double EquatorMeters = 2.0 * Math.PI * EquatorialRadiusMeters;
+    /// at latitude 0. On the radius the app measures its distances with
+    /// (<see cref="GeoMath.EarthRadiusMeters"/>), not the equatorial one of
+    /// EPSG:3857, so that what is drawn at a distance lies where the ruler
+    /// measures it. World units, and so the tiles, depend on neither.</summary>
+    public const double EquatorMeters = 2.0 * Math.PI * GeoMath.EarthRadiusMeters;
 
     /// <summary>
     /// Projects a position to world units. Longitude is not wrapped

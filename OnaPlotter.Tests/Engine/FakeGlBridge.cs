@@ -769,7 +769,7 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>One pointer record at the current time plus <paramref name="atMs"/>.</summary>
     public void Pointer(PointerEventType type, int id, double x, double y, PointerKind kind = PointerKind.Touch,
         int buttons = 1, double atMs = 0) =>
-        Events!.OnPointer((int)type, id, x, y, 0, 0, Clock + atMs, buttons, (int)kind);
+        Events!.OnPointer((int)type, id, x, y, 0, Clock + atMs, buttons, (int)kind);
 
 
     /// <summary>What the server has of a tile of data; an empty file by

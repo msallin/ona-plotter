@@ -25,7 +25,7 @@ public class RadarOverlayManagerTests
 {
     // --- fakes --------------------------------------------------------
 
-    private sealed class FakeHost : IRadarOverlayHost
+    internal sealed class FakeHost : IRadarOverlayHost
     {
         public List<RadarOverlayStartConfig> Started { get; } = [];
         public List<string> Stopped { get; } = [];
@@ -96,7 +96,7 @@ public class RadarOverlayManagerTests
         }
     }
 
-    private sealed class FakeRadarApi : IRadarApi
+    internal sealed class FakeRadarApi : IRadarApi
     {
         /// <summary>Per-radar capabilities; a radar without an entry
         /// gets <see cref="FullCaps"/>, an entry of null is a failed
@@ -142,7 +142,7 @@ public class RadarOverlayManagerTests
             Task.FromResult(ApiResult.Ok);
     }
 
-    private sealed class FakeTokens(string? token) : ITokenStore
+    internal sealed class FakeTokens(string? token) : ITokenStore
     {
         public string? Token { get; private set; } = token;
         public DateTime? ExpiresAtUtc => Token is null ? null : DateTime.MaxValue;

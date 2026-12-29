@@ -456,6 +456,52 @@ public class OwnShipLayerTests
     }
 
     [Test]
+    [Arguments(0.0)]
+    [Arguments(54.0)]
+    [Arguments(70.0)]
+    public async Task A_Ring_Of_One_Mile_Lies_One_Mile_From_The_Boat_As_The_Ruler_Measures_It(double lat)
+    {
+        var rig = new Rig(zoom: 13);
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, 1, 1);
+        rig.Apply(Frame(lat: lat));
+        rig.Run();
+
+        // The first record starts at the ring's north edge.
+        var batch = rig.Bridge.Batches[rig.Layer.Lines.Rings.Value];
+        var start = batch.Origin + new WorldPoint(batch.Records[LineRecord.X0], batch.Records[LineRecord.Y0]);
+        var north = Projection.ToLatLon(start);
+        await Assert.That(GeoMath.HaversineMeters(lat, Lon, north.Lat, north.Lon)).IsEqualTo(1852).Within(1852 * 0.0005);
+    }
+
+    // At 60 degrees north, rings far out: a figure drawn with one scale.
+    [Test]
+    public async Task A_Ring_Label_Sits_On_Its_Rings_North_Edge()
+    {
+        var rings = new DistanceRings();
+        rings.Set(true, 6, DistanceRings.MaxCount);
+        var records = new float[rings.Drawn * DistanceRings.Segments * LineRecord.Floats];
+        var centre = Projection.ToWorld(60, 10);
+        rings.Write(records, centre, 60, centre, default);
+
+        for (int ring = 0; ring < rings.Drawn; ring++)
+        {
+            double edge = centre.Y + records[ring * DistanceRings.Segments * LineRecord.Floats + LineRecord.Y0];
+            var label = rings.LabelAnchor(ring, 60, 10);
+            await Assert.That(label.X).IsEqualTo(centre.X);
+            await Assert.That(label.Y).IsEqualTo(edge).Within(1e-9);
+        }
+    }
+
+    // A ring past the top of the chart keeps its label on it.
+    [Test]
+    public async Task A_Ring_Label_Stays_On_The_Chart()
+    {
+        var rings = new DistanceRings();
+        rings.Set(true, 100, 1);
+        await Assert.That(rings.LabelAnchor(0, 85, 10).Y).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Zooming_In_On_A_Boat_That_Sent_No_Fix_Since_Redraws_The_Rings_At_Their_Size()
     {
         var rig = new Rig(zoom: 9);
@@ -484,6 +530,8 @@ public class OwnShipLayerTests
     [Arguments(2.25, "2.3 nm")]
     [Arguments(12.4, "12 nm")]
     [Arguments(12.5, "13 nm")]
+    [Arguments(9.96, "10 nm")]
+    [Arguments(0.999, "1 nm")]
     public async Task A_Ring_Label_Reads_As_RangeRingLabel_Prints_It(double nm, string expected)
     {
         await Assert.That(DistanceRings.LabelText(nm * 1852, Unit.NauticalMiles)).IsEqualTo(expected);

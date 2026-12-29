@@ -260,7 +260,7 @@
     [Parameter] public EventCallback<string> LayerFilterChanged { get; set; }
 
     [Parameter] public EventCallback<(SignalkChart chart, bool inQuickBar)> OnToggleChartQuickBar { get; set; }
-    [Parameter] public EventCallback<(SignalkChart chart, int direction)> OnReorderChart { get; set; }
+    [Parameter] public EventCallback<(SignalkChart chart, SignalkChart neighbour, bool inFront)> OnReorderChart { get; set; }
     /// <summary>Saved chart choices that can't be drawn now, for the
     /// Charts section's "saved, not drawn" rows.</summary>
     [Parameter] public IReadOnlyList<OnaPlotter.Services.Map.ChartLayerController.SavedChart> SavedCharts { get; set; } = [];
