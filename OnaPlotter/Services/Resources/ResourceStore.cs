@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Resources;
 
@@ -561,8 +562,8 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
     private static bool IsField<T>(string id, JsonElement value, ResourceTypeCache<T> cache) where T : class =>
         id.Contains('.') && cache.Get(id) is null
         && (id.Contains(".feature.", StringComparison.OrdinalIgnoreCase)
-            || (ResourceNormalizer.Field(value, "feature").ValueKind == JsonValueKind.Undefined
-                && ResourceNormalizer.Field(value, "position").ValueKind == JsonValueKind.Undefined));
+            || (value.Field("feature").ValueKind == JsonValueKind.Undefined
+                && value.Field("position").ValueKind == JsonValueKind.Undefined));
 
     // The cached resource that a path to a field is in.
     // "g1.feature.geometry" -> "g1"

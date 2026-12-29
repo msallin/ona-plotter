@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
@@ -87,7 +88,7 @@ internal static class ResourceNormalizer
         region.IsHazard |= region.Feature?.Properties?.IsHazard == true;
         if (region.Feature?.Geometry is { Coordinates: { } coords } geometry)
         {
-            region.OuterRings = RegionApi.ExtractOuterRings(coords, geometry.Type, out var unread);
+            region.OuterRings = RegionRing.ExtractOuterRings(coords, geometry.Type, out var unread);
             region.UnreadOutlines = unread;
         }
         return region;
@@ -108,44 +109,19 @@ internal static class ResourceNormalizer
         if (value.ValueKind != JsonValueKind.Object) return region;
         try
         {
-            var feature = Field(value, "feature");
-            var geometry = Field(feature, "geometry");
-            if (Field(geometry, "type") is { ValueKind: JsonValueKind.String } type)
+            var feature = value.Field("feature");
+            var geometry = feature.Field("geometry");
+            if (geometry.Field("type") is { ValueKind: JsonValueKind.String } type)
             {
                 region.Feature = new GeoJsonFeature
                 {
-                    Geometry = new GeoJsonGeometry { Type = type.GetString()!, Coordinates = Field(geometry, "coordinates") },
+                    Geometry = new GeoJsonGeometry { Type = type.GetString()!, Coordinates = geometry.Field("coordinates") },
                 };
             }
-            region.IsHazard = IsMarkedHazard(value) || IsMarkedHazard(Field(feature, "properties"));
-            if (Field(value, "name") is { ValueKind: JsonValueKind.String } name) region.Name = name.GetString();
+            region.IsHazard = value.IsMarkedHazard() || feature.Field("properties").IsMarkedHazard();
+            if (value.Field("name") is { ValueKind: JsonValueKind.String } name) region.Name = name.GetString();
         }
         catch (InvalidOperationException) { } // Text that is no valid Unicode.
         return region;
-    }
-
-    /// <summary>Whether a region's JSON, or its feature's properties, carry the
-    /// hazard mark: anything but a no.</summary>
-    public static bool IsMarkedHazard(JsonElement holder) => Field(holder, "isHazard").ValueKind
-        is not (JsonValueKind.Undefined or JsonValueKind.False or JsonValueKind.Null);
-
-    /// <summary>A field by its name in any case, as the models are read;
-    /// undefined when there is none.</summary>
-    public static JsonElement Field(JsonElement parent, string name)
-    {
-        JsonElement found = default;
-        if (parent.ValueKind != JsonValueKind.Object) return found;
-        foreach (var field in parent.EnumerateObject())
-        {
-            if (IsNamed(field, name)) found = field.Value;
-        }
-        return found;
-    }
-
-    /// <summary>Whether a field has this name, in any case.</summary>
-    public static bool IsNamed(JsonProperty field, string name)
-    {
-        try { return field.Name.Equals(name, StringComparison.OrdinalIgnoreCase); }
-        catch (InvalidOperationException) { return false; } // A name that is no valid Unicode is another's.
     }
 }

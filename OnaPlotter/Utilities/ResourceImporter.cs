@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Utilities;
 
@@ -13,8 +13,9 @@ namespace OnaPlotter.Utilities;
 /// <para>
 /// Mirrors <see cref="ResourceExporter"/>'s shape conventions on
 /// the read side: GeoJSON Point + a <c>title</c> property reads as
-/// a Note (round-trips with the exporter's NoteGeoJson); Point
-/// without title reads as a Waypoint; LineString reads as a Route;
+/// a Note (round-trips with the exporter's NoteGeoJson, an untitled
+/// note's blank title included, unless the point has a name); any
+/// other Point reads as a Waypoint; LineString reads as a Route;
 /// Polygon / MultiPolygon reads as a Region. GPX <c>rte</c> reads
 /// as a Route; GPX <c>trk</c> reads as a simplified Route when the
 /// file has no usable <c>rte</c>; GPX <c>wpt</c> reads as a Waypoint (no native
@@ -300,8 +301,7 @@ public static class ResourceImporter
         //   [ ... ]                      <- bare array of features
         if (root.ValueKind == JsonValueKind.Object
             && ReadString(root, "type") == "FeatureCollection"
-            && root.TryGetProperty("features", out var feats)
-            && feats.ValueKind == JsonValueKind.Array)
+            && root.Field("features") is { ValueKind: JsonValueKind.Array } feats)
         {
             foreach (var f in feats.EnumerateArray())
                 Dispatch(f, routes, waypoints, notes, regions, unusable);
@@ -332,9 +332,9 @@ public static class ResourceImporter
         List<ImportedRegion> regions,
         List<UnusableItem> unusable)
     {
-        var geom = ResourceNormalizer.Field(feature, "geometry");
-        var props = ResourceNormalizer.Field(feature, "properties");
-        var coords = ResourceNormalizer.Field(geom, "coordinates");
+        var geom = feature.Field("geometry");
+        var props = feature.Field("properties");
+        var coords = geom.Field("coordinates");
         var name = ReadString(props, "name");
         var title = ReadString(props, "title");
         var description = ReadString(props, "description");
@@ -358,9 +358,12 @@ public static class ResourceImporter
                 }
             case "Point":
                 {
-                    // Title-only -> Note (matches ResourceExporter.NoteGeoJson).
-                    // Name-only -> Waypoint. Both -> prefer Note (the more
+                    // A title -> Note, also a blank one without a name, as
+                    // ResourceExporter.NoteGeoJson writes an untitled note.
+                    // Name -> Waypoint. Both -> prefer Note (the more
                     // specific shape; SignalK Notes carry both fields).
+                    if (title is null && name is null && props.Field("title").TextOrNull() is not null)
+                        title = "Imported note";
                     name ??= "Imported waypoint";
                     if (coords.ToLatLonPoint() is not { } at)
                         unusable.Add(new(title is null ? $"waypoint '{name}'" : $"note '{title}'", OffChart));
@@ -375,11 +378,14 @@ public static class ResourceImporter
                     // The outer rings; holes are left out (matches
                     // ResourceExporter, which also drops holes).
                     name ??= "Imported region";
-                    var rings = RegionApi.ExtractOuterRings(coords, type, out var unread);
+                    var rings = RegionRing.ExtractOuterRings(coords, type, out var unread);
                     int flawed = rings.Count == 0 ? Math.Max(unread.Count, 1) : unread.Count;
-                    for (int i = 0; i < flawed; i++)
-                        unusable.Add(new($"region '{name}'", "its outline is not one the chart can show"));
-                    bool isHazard = ResourceNormalizer.IsMarkedHazard(props);
+                    // Listed once, the toast counts and names items.
+                    if (flawed > 0)
+                        unusable.Add(new($"region '{name}'", flawed == 1
+                            ? "its outline is not one the chart can show"
+                            : $"{flawed} of its outlines are not ones the chart can show"));
+                    bool isHazard = props.IsMarkedHazard();
                     for (int i = 0; i < rings.Count; i++)
                     {
                         // Suffix multi-polygon shards "<name> 2", "<name> 3"
@@ -417,9 +423,7 @@ public static class ResourceImporter
     /// </summary>
     private static RoutePointMeta?[]? GeoJsonPointMeta(JsonElement props, int points)
     {
-        if (props.ValueKind != JsonValueKind.Object
-            || !props.TryGetProperty("coordinatesMeta", out var raw)) return null;
-        var meta = RoutePointMeta.ReadArray(raw);
+        var meta = RoutePointMeta.ReadArray(props.Field("coordinatesMeta"));
         if (meta is null || meta.Length != points) return null;
         var result = new RoutePointMeta?[points];
         bool any = false;
@@ -436,7 +440,7 @@ public static class ResourceImporter
 
     private static string? ReadString(JsonElement props, string key)
     {
-        var s = props.TextOf(key);
+        var s = props.Field(key).TextOrNull();
         return string.IsNullOrWhiteSpace(s) ? null : s;
     }
 }

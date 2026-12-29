@@ -248,16 +248,17 @@ public static class ResourceExporter
         if (speed is null && course is null && depth is null) return;
 
         gpx.StartExtension();
-        // m/s, two decimals. The gpxtpx convention is m/s -
-        // consumers (OpenCPN etc.) re-format to knots / kph at
-        // render time.
-        gpx.ExtensionField("speed", speed, "F2");
-        gpx.ExtensionField("course", DegreesTrue(course), "F1");
+        // The TrackPointExtension schema is a sequence: depth, speed, course.
         // Metres, two decimals. Depth is depth-below-transducer
         // as recorded by SignalK; consumers don't get to know the
         // transducer offset, but for "is the bottom getting close"
         // this is the data the helm cares about.
         gpx.ExtensionField("depth", depth, "F2");
+        // m/s, two decimals. The gpxtpx convention is m/s -
+        // consumers (OpenCPN etc.) re-format to knots / kph at
+        // render time.
+        gpx.ExtensionField("speed", speed, "F2");
+        gpx.ExtensionField("course", DegreesTrue(course), "F1");
         gpx.End();
         gpx.End();
     }

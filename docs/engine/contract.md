@@ -1520,7 +1520,8 @@ the same for the data and the link, once per waking.
   instead of making a second one.
 - **A MOB waypoint is never edited**: its dialog does not open, and
   `ResourceStore.UpdateWaypointAsync` refuses it by the server's copy. Only
-  the Resources page deletes one.
+  the Resources page deletes one, and not an active one while a MOB alarm
+  shows.
 - **A position** is a `ChartPosition`: a waypoint, note or route with any
   other is not created, and an import or export leaves it out and says so.
 - **`ResourceStore` is the truth after a write.** A region, route, waypoint

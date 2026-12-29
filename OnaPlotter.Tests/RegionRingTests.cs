@@ -23,7 +23,7 @@ public class RegionRingTests
     ];
 
     // Same square but explicitly closed (last point == first), as
-    // SignalK regions arrive after RegionApi.ParseRing.
+    // SignalK regions arrive after RegionRing.ParseRing.
     private static readonly double[][] ClosedSquare =
     [
         [0.0, 0.0],

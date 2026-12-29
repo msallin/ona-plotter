@@ -720,6 +720,47 @@ public class ResourceImporterTests
     }
 
     [Test]
+    [Arguments("""{ "title": "", "description": "" }""", "Imported note")]
+    [Arguments("""{ "title": " ", "name": "" }""", "Imported note")]
+    [Arguments("""{ "Title": "Fuel" }""", "Fuel")]
+    public async Task ParseGeoJson_PointWithATitle_AlsoABlankOne_IsANote(string properties, string title)
+    {
+        var parsed = ResourceImporter.ParseGeoJson($$"""
+            { "type": "Feature", "properties": {{properties}}, "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } }
+            """);
+
+        await Assert.That(parsed.Notes.Single().Title).IsEqualTo(title);
+        await Assert.That(parsed.Waypoints).IsEmpty();
+    }
+
+    [Test]
+    public async Task ParseGeoJson_ABlankTitleBesideAName_IsAWaypoint()
+    {
+        var parsed = ResourceImporter.ParseGeoJson("""
+            { "type": "Feature", "properties": { "title": "", "name": "Buoy" },
+              "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } }
+            """);
+
+        await Assert.That(parsed.Waypoints.Single().Name).IsEqualTo("Buoy");
+        await Assert.That(parsed.Notes).IsEmpty();
+    }
+
+    [Test]
+    public async Task ParseGeoJson_NamesInAnyCase_AreRead()
+    {
+        var parsed = ResourceImporter.ParseGeoJson("""
+            { "Type": "FeatureCollection", "Features": [ { "Type": "Feature",
+              "Properties": { "Name": "Leg", "Description": "out", "CoordinatesMeta": [ { "Name": "Buoy A" }, { "Description": "red" } ] },
+              "Geometry": { "Type": "LineString", "Coordinates": [[8.5, 47.4], [8.6, 47.5]] } } ] }
+            """);
+
+        var route = parsed.Routes.Single();
+        await Assert.That((route.Name, route.Description)).IsEqualTo(("Leg", "out"));
+        await Assert.That(route.PointMeta!.Select(m => (m?.Name, m?.Description))).IsEquivalentTo(
+            new (string?, string?)[] { ("Buoy A", null), (null, "red") });
+    }
+
+    [Test]
     public async Task ParseGeoJson_PointWithName_ImportsAsWaypoint()
     {
         var json = """
@@ -798,6 +839,21 @@ public class ResourceImporterTests
         await Assert.That(r.Regions.Count).IsEqualTo(2);
         await Assert.That(r.Regions[0].Name).IsEqualTo("Group");
         await Assert.That(r.Regions[1].Name).IsEqualTo("Group 2");
+    }
+
+    [Test]
+    public async Task ParseGeoJson_ARegionWithSeveralFlawedRings_IsListedOnce()
+    {
+        var parsed = ResourceImporter.ParseGeoJson("""
+            { "type": "Feature", "properties": { "name": "Shoals" }, "geometry": { "type": "MultiPolygon", "coordinates": [
+              [[[8.5, 47.4], [8.6, 47.4]]],
+              [[[8.5, 47.4], [8.6, 47.4], [8.6, 47.5]]],
+              [[[9.5, 47.4], [9.6, 47.4]]] ] } }
+            """);
+
+        await Assert.That(parsed.Regions.Single().Name).IsEqualTo("Shoals");
+        await Assert.That(parsed.Unusable.Single()).IsEqualTo(
+            new UnusableItem("region 'Shoals'", "2 of its outlines are not ones the chart can show"));
     }
 
     // ---------------- Auto-detect Parse ---------------------------

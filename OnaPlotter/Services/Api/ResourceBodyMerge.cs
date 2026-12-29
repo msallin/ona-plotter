@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
@@ -107,7 +108,7 @@ internal static class ResourceBodyMerge
             {
                 foreach (var field in was.EnumerateObject())
                 {
-                    if (ResourceNormalizer.IsNamed(field, names[0]))
+                    if (field.IsNamed(names[0]))
                     {
                         inner = field.Value;
                         continue;

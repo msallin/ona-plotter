@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Models;
@@ -164,54 +163,4 @@ public sealed class RegionApi : IRegionApi
 
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Region(id)), ct);
-
-    /// <summary>
-    /// Extracts every outer ring from a GeoJSON Polygon or MultiPolygon
-    /// <c>coordinates</c> element. Output rings are in
-    /// <c>[lat, lon]</c> order and do NOT include holes. Returns an
-    /// empty list for geometry types we don't understand.
-    /// A ring that is no outline (<see cref="RegionRing.IsOutline"/>) is left
-    /// out whole, and its polygon's JSON put in <paramref name="unread"/>:
-    /// leaving out only its bad vertex would distort the polygon (a hazard
-    /// would lose a corner).
-    /// </summary>
-    internal static List<double[][]> ExtractOuterRings(JsonElement coords, string? geometryType,
-        out IReadOnlyList<string> unread)
-    {
-        var result = new List<double[][]>();
-        List<string>? bad = null;
-        if (coords.ValueKind == JsonValueKind.Array)
-        {
-            if (geometryType == "Polygon") Add(coords);
-            else if (geometryType == "MultiPolygon")
-            {
-                foreach (var polygon in coords.EnumerateArray()) Add(polygon);
-            }
-        }
-        unread = bad ?? (IReadOnlyList<string>)[];
-        return result;
-
-        void Add(JsonElement polygon)
-        {
-            var ring = polygon.ValueKind == JsonValueKind.Array && polygon.GetArrayLength() > 0
-                ? ParseRing(polygon[0])
-                : null;
-            if (RegionRing.IsOutline(ring)) result.Add(ring);
-            else (bad ??= []).Add(polygon.GetRawText());
-        }
-    }
-
-    // Null when a coordinate is not a [lon, lat] number pair.
-    private static double[][]? ParseRing(JsonElement ring)
-    {
-        if (ring.ValueKind != JsonValueKind.Array) return null;
-        var corners = new double[ring.GetArrayLength()][];
-        int n = 0;
-        foreach (var coord in ring.EnumerateArray())
-        {
-            if (coord.ToLatLonPoint() is not { } p) return null;
-            corners[n++] = [p.Latitude, p.Longitude]; // swap to [lat, lon]
-        }
-        return corners;
-    }
 }

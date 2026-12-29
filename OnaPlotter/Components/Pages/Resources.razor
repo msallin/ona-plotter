@@ -15,6 +15,7 @@
 @inject NavigationManager Nav
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
+@inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore Notifications
 @inject Microsoft.JSInterop.IJSRuntime JS
 @inject ShareService ShareService
 @inject ISignalkClient Boat
@@ -34,7 +35,7 @@
     Truncated descriptions carry a title attribute so the helm can
     hover to see the full text without an extra click.
 *@
-<div class="app-page resources-page">
+<div class="app-page">
     <header class="app-page-header d-flex align-items-start justify-content-between gap-2 flex-wrap">
         <div>
             <h1>Resources</h1>
@@ -125,13 +126,10 @@
         }
     </ul>
 
-    @* Filter input. Surfaces above the table only when the active tab
-       has more than 6 rows - below that, scanning the list is faster
-       than typing. Same threshold as the Layers panel filter on the
-       Map page. Filter matches the name (case-insensitive substring)
-       so "260" finds every "260322" / "260407" / "260409" route in
-       one keystroke. *@
-    @if (!loading && ShouldShowFilter())
+    @* Above a long list, and while its text filters: rows that go must not
+       take the box along. Matches the name, so "260" finds every "260322" /
+       "260407" route. *@
+    @if (!loading && (filter.Length > 0 || RowCount > ListFilter.ShownAbove))
     {
         <input type="text" class="resources-filter"
                placeholder="@($"Filter {activeTab}...")"
@@ -307,8 +305,8 @@
     private bool importing;
 
     /// <summary>Per-feature progress for the import spinner ("Importing
-    /// 5/42..."). Reset to 0/0 between imports. Updated synchronously
-    /// inside <see cref="HandleImport"/> after each per-feature await
+    /// 5/42..."). Reset to 0/0 between imports. Updated by
+    /// <see cref="HandleImport"/> after each per-feature await
     /// so the helm sees forward motion on a long import without
     /// guessing whether the network is hung.</summary>
     private int _importProgressDone;
@@ -348,20 +346,9 @@
     private const string FormatGeoJson = "GeoJSON";
     private static readonly IReadOnlyList<string> FormatOptions = [FormatGpx, FormatGeoJson];
 
-    // Filter input shown above the table once the active tab has more
-    // rows than scan-by-eye works for. Case-insensitive substring match
-    // on the user-visible name; matches against r.Name (or n.Title for
-    // notes), not r.Id, since the helm names routes in human terms.
+    // Case-insensitive substring match on the user-visible name (r.Name, or
+    // n.Title for notes), not the id: the helm names routes in human terms.
     private string filter = "";
-    private const int FilterShowThreshold = 6;
-    private bool ShouldShowFilter() => activeTab switch
-    {
-        "routes"    => routes.Count    > FilterShowThreshold,
-        "waypoints" => waypoints.Count > FilterShowThreshold,
-        "notes"     => notes.Count     > FilterShowThreshold,
-        "regions"   => regions.Count   > FilterShowThreshold,
-        _           => false,
-    };
     private void OnFilterInput(ChangeEventArgs e) => filter = e.Value?.ToString() ?? "";
     private bool MatchesFilter(string? hay)
     {
@@ -486,7 +473,8 @@
 
     /// <summary>A load after a reconnect, or an import, raises one store
     /// event per item, and each render walks the whole table. The first
-    /// event shows at once, those that follow together.</summary>
+    /// event shows at once, those that follow together, as does the
+    /// progress of an import.</summary>
     private static readonly TimeSpan StoreRenderInterval = TimeSpan.FromMilliseconds(250);
     private RenderThrottle? _storeThrottle;
 
@@ -533,14 +521,31 @@
     private Task DeleteRoute(string id, string? name) =>
         DeleteAsync("route", id, name, RouteRequests.DeleteAsync);
 
-    // Delete IS allowed on MOB waypoints from the Resources page: it is
-    // the "manage history" surface, so an explicit table-row Delete is the
-    // right place to prune obsolete MOB entries (test raises, false
-    // alarms). The chart-side popup + LayersPanel refuse delete to keep
-    // the persistent-history affordance intact during the active rescue
-    // window.
-    private Task DeleteWaypoint(string id, string? name) =>
-        DeleteAsync("waypoint", id, name, ResourceStore.DeleteWaypointAsync);
+    // This page is where the helm prunes MOB pins (test raises, false alarms),
+    // and the only place to get rid of an active one whose alarm is gone. Which
+    // pin an alarm belongs to is not matched: the link can be missing while the
+    // raise is being sent.
+    private async Task DeleteWaypoint(string id, string? name)
+    {
+        if (RefusesMobDelete(id)) return;
+        string label = NameOrId(name, id);
+        string question = IsActiveMobPin(id)
+            ? $"This MOB is still marked active. Delete '{label}' and its position?"
+            : $"Delete waypoint '{label}'?";
+        // The alarm may come while the question is open.
+        if (!await Confirm(question) || RefusesMobDelete(id)) return;
+        await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
+    }
+
+    // Of the store, not the row, which can be behind.
+    private bool IsActiveMobPin(string id) => ResourceStore.GetWaypoint(id) is { IsMob: true, IsMobActive: true };
+
+    private bool RefusesMobDelete(string id)
+    {
+        if (!IsActiveMobPin(id) || !Notifications.IsMobShowing) return false;
+        Toasts.Warning("This MOB is still active. Clear it on the chart first.");
+        return true;
+    }
 
     private Task DeleteNote(string id, string? title) =>
         DeleteAsync("note", id, title, ResourceStore.DeleteNoteAsync);
@@ -646,9 +651,9 @@
                     $"Route name (from file: '{route.Name}')",
                     initialValue: route.Name,
                     confirmLabel: "Import");
-                if (chosen is null) { skipped++; _importProgressDone++; StateHasChanged(); continue; }
+                if (chosen is null) { skipped++; _importProgressDone++; _storeThrottle?.Request(); continue; }
                 var name = chosen.Trim();
-                if (string.IsNullOrEmpty(name)) { skipped++; _importProgressDone++; StateHasChanged(); continue; }
+                if (string.IsNullOrEmpty(name)) { skipped++; _importProgressDone++; _storeThrottle?.Request(); continue; }
                 await TryCreate("route", index, name, async id =>
                 {
                     var r = await ResourceStore.CreateRouteAsync(
@@ -768,7 +773,8 @@
                     refused.Add(new($"{kind} '{name}'", ex.Message));
                 }
                 _importProgressDone++;
-                StateHasChanged();
+                // Throttled like the store's events: the tables are long.
+                _storeThrottle?.Request();
             }
 
             // "not logged in (route 'Home', note 'Fuel'); HTTP 500 (region 'Kelp')"

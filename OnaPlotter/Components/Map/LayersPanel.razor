@@ -18,10 +18,6 @@
                     Message="Not connected to the SignalK server. Sections below show the last cached data; reconnect to refresh." />
     }
     @{
-        // Filter input threshold sums every list the filter targets
-        // (charts + routes + waypoints + notes + regions). Cutoff at
-        // 6 is enough to want a search box; below that, scrolling
-        // the list is faster than typing.
         // Counts the lists the filter actually targets: charts,
         // routes, waypoints (bbox-filtered), notes (bbox-filtered),
         // regions. The waypoints / notes counts use the filtered
@@ -32,7 +28,7 @@
         int filterableTotal = AvailableCharts.Count + AvailableRoutes.Count
             + FilteredWaypoints.Count + FilteredNotes.Count + LoadedRegions.Count;
     }
-    @if (filterableTotal > 6)
+    @if (filterableTotal > ListFilter.ShownAbove)
     {
         <input type="text" class="layer-search"
                placeholder="Filter charts, routes, waypoints, notes, regions"
