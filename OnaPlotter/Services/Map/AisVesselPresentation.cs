@@ -24,16 +24,26 @@ public static class AisVesselPresentation
     }
 
     /// <summary>
-    /// Popup title and CPA chip name. Precedence: name, callsign,
-    /// "MMSI &lt;id&gt;" (the prefix keeps a bare 9-digit number from
-    /// reading as a distance), "Unknown". Buddy-starred.
+    /// What a vessel is called wherever the helm reads about it, so that one in
+    /// an alarm is found in the list: name, else call sign, else "MMSI &lt;id&gt;"
+    /// (the prefix keeps a bare 9-digit number from reading as a distance).
+    /// Null when nothing is known, for the caller's own words. The on-chart
+    /// label is shorter (<see cref="DisplayName"/>).
     /// </summary>
+    public static string? NameOf(string? name, string? callsign, string? mmsi) =>
+        !string.IsNullOrWhiteSpace(name) ? name
+        : !string.IsNullOrWhiteSpace(callsign) ? callsign
+        : !string.IsNullOrWhiteSpace(mmsi) ? "MMSI " + mmsi
+        : null;
+
+    /// <summary><see cref="NameOf(string?, string?, string?)"/> of a tracked
+    /// target; null also when there is none.</summary>
+    public static string? NameOf(AisVessel? v) => v is null ? null : NameOf(v.Name, v.Callsign, v.Mmsi);
+
+    /// <summary>Popup title and CPA chip name, buddy-starred.</summary>
     public static string Title(string? name, string? callsign, string? mmsi, bool buddy)
     {
-        string title = !string.IsNullOrEmpty(name) ? name
-            : !string.IsNullOrEmpty(callsign) ? callsign
-            : !string.IsNullOrEmpty(mmsi) ? "MMSI " + mmsi
-            : "Unknown";
+        string title = NameOf(name, callsign, mmsi) ?? "Unknown";
         return buddy ? BuddyStar + title : title;
     }
 

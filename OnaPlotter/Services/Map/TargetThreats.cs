@@ -124,7 +124,7 @@ public sealed class TargetThreats
             _serverAlarms.TryGetValue(key, out var other);
             _serverAlarms[key] = new ServerAlarm(
                 n.Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Higher(other.Band, Cpa.Threat.Warn),
-                other.Emergency || ServerNotificationsAlarmRule.IsEmergency(n));
+                other.Emergency || n.IsEmergency);
         }
     }
 

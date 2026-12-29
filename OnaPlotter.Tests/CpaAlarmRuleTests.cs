@@ -75,6 +75,19 @@ public class CpaAlarmRuleTests
     }
 
     [Test]
+    public async Task ANamelessBoat_IsCalledByItsCallSign()
+    {
+        var threat = ThreatNorthOf(200);
+        threat.Name = null;
+        threat.Callsign = "PD1234";
+
+        var alarm = TestCpaRule.Create().Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings()));
+
+        await Assert.That(alarm!.TargetLabel).IsEqualTo("PD1234");
+        await Assert.That(alarm.Message).StartsWith("PD1234: ");
+    }
+
+    [Test]
     public async Task Fires_WhenVesselInsideCpaAndTcpaLimits()
     {
         // Head-on closer at 200 m with closing speed 10 m/s -> TCPA ~0.33 min,

@@ -49,6 +49,18 @@ public class CollisionAlertsAlarmRuleTests
         Silenced: false, Acknowledged: false, CanSilence: true, CanAcknowledge: true);
 
     [Test]
+    public async Task ATrackedBoatWithoutAName_IsCalledByItsCallSign()
+    {
+        var r = new Rig();
+        r.Store.Apply(PluginPath, "alarm", "Collision risk: MMSI 211234567, CPA 0.42 NM in 6 min",
+            collision: Data());
+
+        var a = r.Check(null, new AisVessel(Context) { Callsign = "PD1234" }).Single();
+
+        await Assert.That(a.TargetLabel).IsEqualTo("PD1234");
+    }
+
+    [Test]
     public async Task Identity_MatchesTheCpaAlarm()
     {
         var rule = new Rig().Rule;
@@ -187,7 +199,7 @@ public class CollisionAlertsAlarmRuleTests
         var r = new Rig();
         r.Store.Apply(PluginPath, "warn", "Collision risk: X, CPA 1 NM in 1 min", collision: Data());
         await Assert.That(r.Check(null, new AisVessel(Context) { Mmsi = "211234567" }).Single().TargetLabel)
-            .IsEqualTo("211234567");
+            .IsEqualTo("MMSI 211234567");
     }
 
     [Test]

@@ -135,7 +135,7 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
         // of an earlier arrival and shows nothing new.
         foreach (var n in notifications.ActiveView)
         {
-            if (ServerNotificationsAlarmRule.DeriveRuleId(n.Path) == AlarmRuleId.Approach
+            if (NotificationText.DeriveRuleId(n.Path) == AlarmRuleId.Approach
                 && notifications.ShownSinceUtc(n.Path) >= arrival.AtUtc - PassedHold) return null;
         }
         // By the index of the arrival where it is known: the server's move to

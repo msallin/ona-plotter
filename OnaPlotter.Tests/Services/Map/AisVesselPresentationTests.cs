@@ -29,19 +29,26 @@ public class AisVesselPresentationTests
         await Assert.That(AisVesselPresentation.DisplayName(null, "", true)).IsNull();
     }
 
-    // - Title (popup + CPA chip) ----------------------------------
+    // - Name and title -------------------------------------------
 
     [Test]
-    [Arguments("Aurora", "ZZZ1", "244123456", false, "Aurora")]
-    [Arguments("Aurora", "ZZZ1", "244123456", true, "★ Aurora")]
-    [Arguments(null, "ZZZ1", "244123456", false, "ZZZ1")]
-    [Arguments("", "", "244123456", false, "MMSI 244123456")]
-    [Arguments("", "", "244123456", true, "★ MMSI 244123456")]
-    [Arguments(null, null, null, false, "Unknown")]
-    [Arguments(null, null, null, true, "★ Unknown")]
-    public async Task Title_NameCallsignMmsiUnknown(string? name, string? callsign, string? mmsi, bool buddy, string expected)
+    [Arguments("Aurora", "ZZZ1", "244123456", "Aurora")]
+    [Arguments(null, "ZZZ1", "244123456", "ZZZ1")]
+    [Arguments(" ", "", "244123456", "MMSI 244123456")]
+    [Arguments(null, null, " ", null)]
+    public async Task NameOf_NameCallsignMmsi(string? name, string? callsign, string? mmsi, string? expected)
     {
-        await Assert.That(AisVesselPresentation.Title(name, callsign, mmsi, buddy)).IsEqualTo(expected);
+        await Assert.That(AisVesselPresentation.NameOf(name, callsign, mmsi)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("Aurora", false, "Aurora")]
+    [Arguments("Aurora", true, "★ Aurora")]
+    [Arguments(null, false, "Unknown")]
+    [Arguments(null, true, "★ Unknown")]
+    public async Task Title_IsTheNameOrUnknown_BuddyStarred(string? name, bool buddy, string expected)
+    {
+        await Assert.That(AisVesselPresentation.Title(name, null, null, buddy)).IsEqualTo(expected);
     }
 
     // - Subtitle -------------------------------------------------

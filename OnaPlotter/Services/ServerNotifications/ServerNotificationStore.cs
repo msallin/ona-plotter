@@ -281,7 +281,7 @@ public sealed class ServerNotificationStore
         // one crew member tapped Dismiss would hide a person in the water
         // from the helm.
         AlarmSeverity? acknowledgedAt = null;
-        if (value.Status is { Acknowledged: true } && !IsEmergencyState(value.State))
+        if (value.Status is { Acknowledged: true } && !ServerNotification.IsEmergencyState(value.State))
         {
             // Acknowledged before and still acknowledged: keep the lower
             // of the two, so an escalation the server left acknowledged
@@ -355,9 +355,6 @@ public sealed class ServerNotificationStore
             catch (Exception ex) { _logger.LogError(ex, "[notifications] a subscriber failed on {Path}", path); }
         }
     }
-
-    private static bool IsEmergencyState(string? state) =>
-        string.Equals(state, "emergency", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The server cleared the notification: its state is normal,
     /// or a delta arrived with a JSON null value. Several plotters may have an

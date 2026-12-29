@@ -289,7 +289,7 @@
                        instead of the hold-to-dismiss gesture, per field
                        report. *@
                     <div class="alarm-banner @(a.Severity == AlarmSeverity.Danger ? "alarm-banner-danger" : "alarm-banner-warn")"
-                         @key="(a.RuleId, a.TargetKey)"
+                         @key="a.Key"
                          @oncontextmenu:preventDefault @oncontextmenu:stopPropagation
                          @oncontextmenu="NoOpContextMenu">
                         @if (a.Severity == AlarmSeverity.Danger)
@@ -303,7 +303,7 @@
                                autopilot engage pattern. No aria-label:
                                it would stand in for the alarm's text, for
                                a screen reader and the live region. *@
-                            <div class="alarm-body alarm-body-hold @(HoldingAlarmKey == AlarmKeyOf(a) ? "alarm-holding" : "")"
+                            <div class="alarm-body alarm-body-hold @(HoldingAlarmKey == a.Key ? "alarm-holding" : "")"
                                  style="@OnaPlotter.Utilities.HoldToConfirm.Style"
                                  role="button" tabindex="0"
                                  @onpointerdown="() => StartAlarmHold(a)"
@@ -447,7 +447,7 @@
                             @foreach (var a in activeForOverlay)
                             {
                                 <li class="alarm-log-item alarm-log-active-item @(a.Severity == AlarmSeverity.Danger ? "alarm-log-active-danger" : "alarm-log-active-warn")"
-                                    @key="(a.RuleId, a.TargetKey)">
+                                    @key="a.Key">
                                     <span class="alarm-log-title">@a.Title</span>
                                     <span class="alarm-log-msg"><AlarmText Alarm="a" /></span>
                                     @if (!a.Audible) { <span class="alarm-muted">muted</span> }
@@ -483,7 +483,7 @@
                                                drives the visual fill on the banner side
                                                via the .alarm-holding class; we reuse it
                                                here so the gesture is identical. *@
-                                            <button class="alarm-action alarm-action-danger @(HoldingAlarmKey == AlarmKeyOf(a) ? "alarm-holding" : "")"
+                                            <button class="alarm-action alarm-action-danger @(HoldingAlarmKey == a.Key ? "alarm-holding" : "")"
                                                     style="@OnaPlotter.Utilities.HoldToConfirm.Style"
                                                     @onpointerdown="() => StartAlarmHold(a)"
                                                     @onpointerup="EndAlarmHold"
@@ -535,7 +535,7 @@
                             @foreach (var g in CoalesceDismissedHistory(Alarms.DismissedHistory))
                             {
                                 <li class="alarm-log-item alarm-log-@g.Latest.Reason.ToString().ToLowerInvariant()"
-                                    @key="(g.Latest.Alarm.RuleId, g.Latest.Alarm.TargetKey, g.Latest.Reason, g.Latest.At)">
+                                    @key="(g.Latest.Alarm.Key, g.Latest.Reason, g.Latest.At)">
                                     <span class="alarm-log-time">@g.Latest.At.ToLocalTime().ToString("HH:mm:ss")</span>
                                     <span class="alarm-log-title">@g.Latest.Alarm.Title</span>
                                     @if (g.Count > 1)
@@ -1330,10 +1330,8 @@
 
     // --- Hold-to-dismiss for Danger alarms ---
     // The .alarm-holding class draws the bar during the wait.
-    private string? HoldingAlarmKey;
+    private AlarmKey? HoldingAlarmKey;
     private CancellationTokenSource? _alarmHoldCts;
-
-    private static string AlarmKeyOf(AlarmInfo a) => $"{a.RuleId}|{a.TargetKey}";
 
     // Empty handler just so the @oncontextmenu:preventDefault directive
     // has something to attach to. Blazor registers the preventDefault
@@ -1350,7 +1348,7 @@
             prev.Dispose();
         }
         _alarmHoldCts = new CancellationTokenSource();
-        HoldingAlarmKey = AlarmKeyOf(a);
+        HoldingAlarmKey = a.Key;
         // Explicit render so the .alarm-holding class is applied on THIS
         // frame. Blazor auto-renders after event handlers, but on some
         // touch devices the subsequent pointerup fires before the render
@@ -1458,9 +1456,8 @@
         {
             var next = history[i];
             bool sameKey =
-                next.Alarm.RuleId == current.Alarm.RuleId
+                next.Alarm.Key == current.Alarm.Key
                 && next.Reason == current.Reason
-                && string.Equals(next.Alarm.TargetKey, current.Alarm.TargetKey, StringComparison.Ordinal)
                 && string.Equals(next.Alarm.Place, current.Alarm.Place, StringComparison.Ordinal);
             if (sameKey)
             {

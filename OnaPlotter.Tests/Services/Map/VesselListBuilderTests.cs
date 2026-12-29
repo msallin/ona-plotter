@@ -129,6 +129,17 @@ public class VesselListBuilderTests
     }
 
     [Test]
+    public async Task Build_ATargetNothingIsKnownOf_IsUnknown()
+    {
+        var now = TestClock.FixedUtcNow;
+        var v = new AisVessel("vessels.urn:mrn:signalk:uuid:5ee0e0aa") { Latitude = OwnLat, Longitude = OwnLon };
+
+        var list = NewBuilder().Build([v], new NavigationData(), new FakeSettings(), now);
+
+        await Assert.That(list.Single().DisplayName).IsEqualTo("Unknown");
+    }
+
+    [Test]
     public async Task Build_AFishingVesselCrossing_IsGivenWayUnderSail()
     {
         var now = TestClock.FixedUtcNow;

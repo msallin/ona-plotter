@@ -93,10 +93,9 @@ public sealed class AlarmManager : IAlarmManager
     private readonly IUnitPreferences _units;
     private bool _initialized;
 
-    // Active alarms keyed by (RuleId, TargetKey) so the same rule firing on
-    // a different target counts as a different alarm (two CPA threats, or
-    // SHALLOW plus CPA coexisting). Value remembers the originating rule
-    // so auto-clear / latch behaviour survives severity/message updates.
+    // Keyed by target too, so two CPA threats coexist. Value remembers the
+    // originating rule so auto-clear / latch behaviour survives
+    // severity/message updates.
     private readonly Dictionary<AlarmKey, ActiveEntry> _active = [];
 
     // Per-tick scratch dictionary reused across Evaluate calls. Cleared
@@ -507,7 +506,7 @@ public sealed class AlarmManager : IAlarmManager
                 // a course-provider arrival is APPROACH), and the
                 // helm's APPROACH toggle must silence both sources.
                 if (alarm.RuleId.IsDisabledIn(disabledRules)) continue;
-                _thisTick[new AlarmKey(alarm.RuleId, alarm.TargetKey)] = (alarm, rule);
+                _thisTick[alarm.Key] = (alarm, rule);
             }
             _failingRules.Remove(rule);
         }
@@ -522,7 +521,7 @@ public sealed class AlarmManager : IAlarmManager
     /// <inheritdoc/>
     public void Clear(AlarmInfo alarm)
     {
-        var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);
+        var key = alarm.Key;
         if (!_active.Remove(key, out var removed)) return;
         _muted.Remove(MuteKey(key));
         InvalidateActiveCache();
@@ -532,7 +531,7 @@ public sealed class AlarmManager : IAlarmManager
 
     public Task DismissAsync(AlarmInfo alarm)
     {
-        var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);
+        var key = alarm.Key;
         if (!_active.Remove(key, out var removed)) return Task.CompletedTask;
         _muted.Remove(MuteKey(key));
         InvalidateActiveCache();
@@ -553,7 +552,7 @@ public sealed class AlarmManager : IAlarmManager
 
     public Task MuteAsync(AlarmInfo alarm)
     {
-        var key = new AlarmKey(alarm.RuleId, alarm.TargetKey);
+        var key = alarm.Key;
         // Re-check against the live entry rather than the caller's
         // snapshot: a banner rendered a tick ago may show Mute on an
         // alarm that has since escalated to an emergency or cleared.
@@ -599,7 +598,7 @@ public sealed class AlarmManager : IAlarmManager
         // Life-safety alarms refuse snooze even if asked. The live entry
         // decides: the banner the helm tapped may be from before the alarm
         // became an emergency.
-        if (_active.TryGetValue(new AlarmKey(alarm.RuleId, alarm.TargetKey), out var live)) alarm = live.Info;
+        if (_active.TryGetValue(alarm.Key, out var live)) alarm = live.Info;
         if (!alarm.Snoozeable) return Task.CompletedTask;
         if (alarm.TargetKey is null) return Task.CompletedTask;
         var now = UtcNow();
@@ -908,7 +907,6 @@ public sealed class AlarmManager : IAlarmManager
         foreach (var k in expired) _dismissCooldown.Remove(k);
     }
 
-    private readonly record struct AlarmKey(AlarmRuleId RuleId, string? TargetKey);
     private readonly record struct ActiveEntry(AlarmInfo Info, IAlarmRule Rule);
     private readonly record struct DismissCooldown(DateTime Until, AlarmSeverity Severity, bool IsLifeSafety);
 }

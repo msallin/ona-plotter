@@ -1,12 +1,12 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Services.Alarms;
 
 /// <summary>
 /// SignalK v2 implementation of <see cref="IAlarmAcknowledger"/>.
-/// Built by <see cref="ServerNotificationsAlarmRule.BuildAlarmInfo"/>
-/// from a server notification's id and its <c>status.canAcknowledge</c>
+/// Built by <see cref="For"/> from a server notification's id and its <c>status.canAcknowledge</c>
 /// / <c>status.canSilence</c> flags. Encapsulates the v2 REST calls so
 /// neither <see cref="AlarmInfo"/> nor <see cref="AlarmManager"/> need
 /// to know about notification ids or HTTP.
@@ -39,6 +39,20 @@ public sealed record SignalKNotificationAcknowledger : IAlarmAcknowledger
         _id = id;
         CanAcknowledge = canAcknowledge;
         CanSilence = canSilence;
+    }
+
+    /// <summary>The handle for a server notification: only when the server
+    /// gave an id to address and manages notifications. The flags mirror the
+    /// server's status block, and a missing block means "can't tell", so both
+    /// actions stay local. Emergencies are never silenceable.</summary>
+    public static SignalKNotificationAcknowledger? For(ServerNotification n, INotificationsApi api,
+        NotificationActionMonitor monitor)
+    {
+        if (n.Id is not string id || !monitor.ServerManagesNotifications) return null;
+        return new SignalKNotificationAcknowledger(
+            api, monitor, id,
+            canAcknowledge: n.Status?.CanAcknowledge ?? false,
+            canSilence: (n.Status?.CanSilence ?? false) && !n.IsEmergency);
     }
 
     public bool CanAcknowledge { get; }

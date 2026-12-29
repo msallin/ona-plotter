@@ -348,7 +348,7 @@ public class WeatherWarningAlarmRuleTests
     [Test]
     public async Task WeatherNotificationPaths_ShowAsWeather()
     {
-        await Assert.That(ServerNotificationsAlarmRule.DeriveTitle("notifications.environment.weather.gale"))
+        await Assert.That(NotificationText.DeriveTitle("notifications.environment.weather.gale"))
             .IsEqualTo("WEATHER");
     }
 }
