@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Utilities;
@@ -127,17 +126,17 @@ public sealed record SharedPin(string? Name, string? Description, double Lat, do
     }
 
     private static bool IsPointFeature(JsonElement feature) =>
-        Read(feature, "type") == "Feature" && Read(ResourceNormalizer.Field(feature, "geometry"), "type") == "Point";
+        Read(feature, "type") == "Feature" && Read(feature.Field("geometry"), "type") == "Point";
 
     // Null without a position on the chart, or with a key that cannot be read.
     private static SharedPin? Pin(JsonElement feature)
     {
         try
         {
-            var geometry = ResourceNormalizer.Field(feature, "geometry");
-            if (ResourceNormalizer.Field(geometry, "coordinates").ToLatLonPoint() is not { } at
+            var geometry = feature.Field("geometry");
+            if (geometry.Field("coordinates").ToLatLonPoint() is not { } at
                 || !ChartPosition.IsValid(at.Latitude, at.Longitude) || Math.Abs(at.Longitude) > 360) return null;
-            var properties = ResourceNormalizer.Field(feature, "properties");
+            var properties = feature.Field("properties");
             return new SharedPin(OneLine(Read(properties, "name") ?? Read(properties, "title"), MaxName),
                 Read(properties, "description"), at.Latitude, ChartPosition.WithinHalfTurn(at.Longitude),
                 Sender(properties));
@@ -153,7 +152,7 @@ public sealed record SharedPin(string? Name, string? Description, double Lat, do
     // of which every part may be missing.
     private static string? Sender(JsonElement properties)
     {
-        var by = ResourceNormalizer.Field(properties, "sharedBy");
+        var by = properties.Field("sharedBy");
         string? name = OneLine(Read(by, "name"), MaxVesselName);
         string? mmsi = Read(by, "mmsi") is { Length: <= MaxMmsi } digits && digits.All(char.IsAsciiDigit) ? digits : null;
         string? callSign = OneLine(Read(by, "callSign"), MaxCallSign);
@@ -196,5 +195,5 @@ public sealed record SharedPin(string? Name, string? Description, double Lat, do
     }
 
     private static string? Read(JsonElement of, string key) =>
-        ResourceNormalizer.Field(of, key).TextOrNull()?.Trim() is { Length: > 0 } text ? text : null;
+        of.Field(key).TextOrNull()?.Trim() is { Length: > 0 } text ? text : null;
 }

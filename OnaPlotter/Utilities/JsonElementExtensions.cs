@@ -17,6 +17,31 @@ public static class JsonElementExtensions
         catch (InvalidOperationException) { return null; }
     }
 
+    /// <summary>A field by its name in any case, as the models are read;
+    /// undefined when there is none, or for what is no object.</summary>
+    public static JsonElement Field(this JsonElement parent, string name)
+    {
+        JsonElement found = default;
+        if (parent.ValueKind != JsonValueKind.Object) return found;
+        foreach (var field in parent.EnumerateObject())
+        {
+            if (field.IsNamed(name)) found = field.Value;
+        }
+        return found;
+    }
+
+    /// <summary>Whether a field has this name, in any case.</summary>
+    public static bool IsNamed(this JsonProperty field, string name)
+    {
+        try { return field.Name.Equals(name, StringComparison.OrdinalIgnoreCase); }
+        catch (InvalidOperationException) { return false; } // A name that is no valid Unicode is another's.
+    }
+
+    /// <summary>Whether a region's JSON, or its feature's properties, carry the
+    /// hazard mark: anything but a no.</summary>
+    public static bool IsMarkedHazard(this JsonElement holder) => holder.Field("isHazard").ValueKind
+        is not (JsonValueKind.Undefined or JsonValueKind.False or JsonValueKind.Null);
+
     /// <summary>The <see cref="TextOrNull"/> of a property; null as well for
     /// what is no object or has none.</summary>
     public static string? TextOf(this JsonElement element, string name) =>

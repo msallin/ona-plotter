@@ -13,6 +13,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
+using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Tests.Services.Resources;
 
 namespace OnaPlotter.Tests.Components;
@@ -27,6 +28,15 @@ public class ResourcesPageTests
     private const string Anchorage = """
         { "name": "WPT 14:02", "description": "Sand, 6 m, good holding", "feature": { "type": "Feature",
           "geometry": { "type": "Point", "coordinates": [8.5, 47.4] }, "properties": {} } }
+        """;
+
+    private const string ActiveMob = """
+        { "name": "MOB: 14:02", "feature": { "type": "Feature", "properties": { "isMob": true, "isActive": true },
+          "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } } }
+        """;
+    private const string ClearedMob = """
+        { "name": "MOB: 14:02", "feature": { "type": "Feature", "properties": { "isMob": true },
+          "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } } }
         """;
 
     [Test]
@@ -153,6 +163,25 @@ public class ResourcesPageTests
     }
 
     [Test]
+    public async Task TheFilterBox_StaysWhileItFilters_ThoughFewRowsAreLeft()
+    {
+        var waypoints = new FakeWaypointApi();
+        for (int i = 1; i <= 7; i++) waypoints.Waypoints.Add(new SignalkWaypoint { Id = $"w{i}", Name = $"Mark {i}" });
+        using var f = new Fixture(waypoints, new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+        cut.Find(".resources-filter").Input("mark 1");
+
+        await cut.InvokeAsync(() => f.Store.DeleteWaypointAsync("w7"));
+        f.Time.Advance(TimeSpan.FromSeconds(1));
+        cut.WaitForState(() => cut.FindAll(".resources-tabs button")[1].TextContent.Contains('6'));
+
+        cut.Find(".resources-filter").Input("");
+        await Assert.That(cut.FindAll("tbody tr").Count).IsEqualTo(6);
+        await Assert.That(cut.FindAll(".resources-filter")).IsEmpty();
+    }
+
+    [Test]
     [Arguments(HttpStatusCode.GatewayTimeout, "No answer to the delete of waypoint 'WPT 14:02'. It may have been deleted")]
     [Arguments(HttpStatusCode.InternalServerError, "Delete waypoint 'WPT 14:02' failed: HTTP 500")]
     public async Task ADeleteThatDidNotGoThrough_KeepsTheRow_AndTellsALostAnswerFromARefusal(HttpStatusCode answer, string told)
@@ -193,25 +222,50 @@ public class ResourcesPageTests
     }
 
     [Test]
+    public async Task AnActiveMob_IsNotDeleted_WhileAMobAlarmStands_NotEvenOneThatCameWithTheQuestion()
+    {
+        var server = new FakeResourceServer("waypoints") { Server = { ["m1"] = JsonNode.Parse(ActiveMob)! } };
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+
+        f.Confirmations.WhileAsked = () => f.Notifications.Apply("notifications.mob.x", "emergency", "MOB");
+        Click(cut, "Delete");
+        Click(cut, "Delete");
+
+        await Assert.That(server.Server.Count).IsEqualTo(1);
+        await Assert.That(f.Confirmations.CallCount).IsEqualTo(1);
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("This MOB is still active. Clear it on the chart first.");
+    }
+
+    [Test]
+    public async Task AnActiveMob_WithoutAnAlarm_IsDeletedAfterAStrongerQuestion()
+    {
+        var server = new FakeResourceServer("waypoints") { Server = { ["m1"] = JsonNode.Parse(ActiveMob)! } };
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+
+        Click(cut, "Delete");
+
+        await Assert.That(f.Confirmations.LastMessage).IsEqualTo("This MOB is still marked active. Delete 'MOB: 14:02' and its position?");
+        await Assert.That(server.Server.Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task AMobWaypoint_OffersDelete_ButNoEdit()
     {
-        var server = new FakeResourceServer("waypoints")
-        {
-            Server =
-            {
-                ["m1"] = JsonNode.Parse("""
-                    { "name": "MOB: 14:02", "feature": { "type": "Feature", "properties": { "isMob": true },
-                      "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } } }
-                    """)!,
-            },
-        };
+        var server = new FakeResourceServer("waypoints") { Server = { ["m1"] = JsonNode.Parse(ClearedMob)! } };
         using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "Buoy");
+        // Another MOB's alarm stands: the cleared pin is history all the same.
+        f.Notifications.Apply("notifications.mob.x", "emergency", "MOB");
         var cut = await f.RenderAsync();
         OpenTab(cut, "Waypoints");
 
         await Assert.That(cut.FindAll("button").Any(b => b.TextContent == "Edit")).IsFalse();
         Click(cut, "Delete");
 
+        await Assert.That(f.Confirmations.LastMessage).IsEqualTo("Delete waypoint 'MOB: 14:02'?");
         await Assert.That(server.Server.Count).IsEqualTo(0);
     }
 
@@ -249,6 +303,21 @@ public class ResourcesPageTests
 
         await Assert.That(cut.Find(".resources-body [role=alert]").TextContent).Contains("may be out of date");
         await Assert.That(cut.Find(".resources-body").TextContent).Contains("Home");
+    }
+
+    [Test]
+    public async Task ALongImport_RendersThePageAtItsOwnPace_NotOncePerItem()
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+        var marks = string.Concat(Enumerable.Range(1, 100).Select(i => $"<wpt lat='47' lon='8'><name>Mark {i}</name></wpt>"));
+        int renders = cut.RenderCount;
+
+        await ImportAsync(cut, ($"<gpx xmlns='http://www.topografix.com/GPX/1/1'>{marks}</gpx>", "marks.gpx"));
+
+        await Assert.That(cut.RenderCount - renders).IsLessThan(20);
+        await Assert.That(f.Toasts.Active.Single().Message).StartsWith("Imported 0 routes, 100 waypoints");
     }
 
     [Test]
@@ -418,6 +487,7 @@ public class ResourcesPageTests
         public FakeConfirmationService Confirmations { get; } = new();
         public FakeSignalkClient Client { get; } = new();
         public ResourceStore Store => _store;
+        public ServerNotificationStore Notifications { get; } = new();
         public IEnumerable<string> StoredWaypoints => _store.Waypoints.Select(w => w.Name ?? "");
 
         public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, IRouteApi? routes = null,
@@ -436,6 +506,7 @@ public class ResourcesPageTests
             _ctx.Services.AddSingleton<ISignalkClient>(client);
             _ctx.Services.AddSingleton<TimeProvider>(Time);
             _ctx.Services.AddSingleton(_store);
+            _ctx.Services.AddSingleton(Notifications);
             _ctx.Services.AddSingleton<IAppSettings>(settings);
             _ctx.Services.AddSingleton<IConfirmationService>(Confirmations);
             Confirmations.AutoPromptValue = promptAnswer;

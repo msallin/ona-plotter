@@ -29,7 +29,7 @@ public class GpxContractTests
         var gpx = ResourceExporter.TripGpx("Trip", points, new(Speed: true, Course: true, Depth: true));
 
         await Assert.That(gpx).IsEqualTo("""
-            <gpx version="1.1" creator="OnaPlotter" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" xmlns="http://www.topografix.com/GPX/1/1">
+            <gpx version="1.1" creator="OnaPlotter" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" xmlns="http://www.topografix.com/GPX/1/1">
               <trk>
                 <name>Trip</name>
                 <trkseg>
@@ -37,9 +37,9 @@ public class GpxContractTests
                     <time>2026-04-30T12:00:00.0000000Z</time>
                     <extensions>
                       <gpxtpx:TrackPointExtension>
+                        <gpxtpx:depth>12.00</gpxtpx:depth>
                         <gpxtpx:speed>5.00</gpxtpx:speed>
                         <gpxtpx:course>180.0</gpxtpx:course>
-                        <gpxtpx:depth>12.00</gpxtpx:depth>
                       </gpxtpx:TrackPointExtension>
                     </extensions>
                   </trkpt>
@@ -61,7 +61,7 @@ public class GpxContractTests
         };
 
         await Assert.That(ResourceExporter.WaypointGpx(pin)).IsEqualTo("""
-            <gpx version="1.1" creator="OnaPlotter" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.topografix.com/GPX/1/1">
+            <gpx version="1.1" creator="OnaPlotter" xmlns="http://www.topografix.com/GPX/1/1">
               <wpt lat="1.000000" lon="2.000000">
                 <name>A &amp; &lt;B&gt; "C" 'D' ]]&gt; é 😀</name>
                 <desc>one

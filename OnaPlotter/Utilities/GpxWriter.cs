@@ -46,7 +46,6 @@ internal sealed class GpxWriter : IDisposable
         Start("gpx");
         _xml.WriteAttributeString("version", "1.1");
         _xml.WriteAttributeString("creator", creator);
-        _xml.WriteAttributeString("xmlns", "xsi", null, "http://www.w3.org/2001/XMLSchema-instance");
         if (withTrackPointExtension) _xml.WriteAttributeString("xmlns", "gpxtpx", null, TrackPointExtension);
     }
 

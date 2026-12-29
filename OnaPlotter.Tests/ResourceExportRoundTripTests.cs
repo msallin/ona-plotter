@@ -172,7 +172,7 @@ public class ResourceExportRoundTripTests
 
         await Assert.That(stored.Feature!.Properties!.PointMeta!.Length).IsEqualTo(2);
         await Assert.That(gpx).IsEqualTo("""
-            <gpx version="1.1" creator="OnaPlotter" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://www.topografix.com/GPX/1/1">
+            <gpx version="1.1" creator="OnaPlotter" xmlns="http://www.topografix.com/GPX/1/1">
               <rte>
                 <name>Plain</name>
                 <desc>Two legs</desc>
@@ -222,6 +222,17 @@ public class ResourceExportRoundTripTests
 
         await Assert.That(Text(viaGpx.PointMeta)).IsEqualTo("∅/padded | -");
         await Assert.That(Text(viaGeoJson.PointMeta)).IsEqualTo("∅/padded | -");
+    }
+
+    [Test]
+    public async Task GeoJson_NoteWithoutATitle_ComesBackAsANote()
+    {
+        var note = new SignalkNote { Id = "n1", Position = new NotePosition { Latitude = 47.4, Longitude = 8.5 } };
+
+        var back = ResourceImporter.ParseGeoJson(ResourceExporter.NoteGeoJson(note)!);
+
+        await Assert.That(back.Notes.Single().Title).IsEqualTo("Imported note");
+        await Assert.That(back.Waypoints).IsEmpty();
     }
 
     [Test]

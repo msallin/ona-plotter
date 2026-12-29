@@ -88,7 +88,7 @@ public sealed class HazardousRegionAlarmRule : IAlarmRule
     /// <summary>True when the (lat, lon) sits inside any of the
     /// region's outer rings. Region rings come pre-extracted as
     /// <c>[lat, lon]</c> arrays from
-    /// <see cref="OnaPlotter.Services.Api.RegionApi.ExtractOuterRings"/>;
+    /// <see cref="RegionRing.ExtractOuterRings"/>;
     /// a multi-polygon region returns true if any of its outer rings
     /// contains the point, each read as the chart draws it, over the
     /// antimeridian too (<see cref="RegionRing"/>). Holes are not modelled

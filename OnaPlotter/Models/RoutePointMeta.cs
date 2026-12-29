@@ -36,7 +36,7 @@ public sealed record RoutePointMeta(
         foreach (var entry in array.EnumerateArray())
         {
             result[i++] = entry.ValueKind == JsonValueKind.Object
-                ? new RoutePointMeta(entry.TextOf("name"), entry.TextOf("description"))
+                ? new RoutePointMeta(entry.Field("name").TextOrNull(), entry.Field("description").TextOrNull())
                 : null;
         }
         return result;

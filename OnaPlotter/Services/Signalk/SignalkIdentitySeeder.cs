@@ -57,8 +57,8 @@ public sealed class SignalkIdentitySeeder
     /// <summary>The identity in the root delta value; a part that is missing,
     /// blank or no text is null.</summary>
     internal static VesselIdentity Read(JsonElement vessel) => new(
-        Text(ResourceNormalizer.Field(vessel, "name")), Text(ResourceNormalizer.Field(vessel, "mmsi")),
-        Text(ResourceNormalizer.Field(ResourceNormalizer.Field(vessel, "communication"), "callsignVhf")));
+        Text(vessel.Field("name")), Text(vessel.Field("mmsi")),
+        Text(vessel.Field("communication").Field("callsignVhf")));
 
     // Plain, or as { "value": ... }.
     private static string? Text(JsonElement value) =>
