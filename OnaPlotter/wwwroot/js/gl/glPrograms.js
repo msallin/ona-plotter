@@ -11,7 +11,7 @@
 //         joins), solid or dashed along the path, anti-aliased;
 //   tri   flat triangles, 3 floats per vertex, as a plain list or with 16-bit
 //         indices (IndexedTriangles);
-//   radar one radar picture per batch (a 16-float record): a world square
+//   radar one radar picture per batch (a 17-float record): a world square
 //         sampled in polar form, each spoke about the place it was sent
 //         from (its origins texture), the cell byte of (spoke, range cell)
 //         read from its R8 cell textures (split into up to four parts on a
@@ -64,7 +64,7 @@ export const INDEXED_INDEX_COUNT = 1;
 export const INDEXED_HEADER_FLOATS = 2;
 
 // RadarRecord: the square's corners, then the textures and the sampling.
-export const RADAR_FLOATS = 16;
+export const RADAR_FLOATS = 17;
 export const RADAR_LUT = 4;
 export const RADAR_PART0 = 5;
 export const RADAR_SPOKES = 9;
@@ -74,6 +74,7 @@ export const RADAR_TRIM = 12;
 export const RADAR_OPACITY = 13;
 export const RADAR_ORIGINS = 14;
 export const RADAR_EXTENT = 15;
+export const RADAR_CENTRE_Y = 16;
 export const RADAR_MAX_PARTS = 4;
 
 // Texture units: the sprite atlas stays bound on 0 and the label atlas on
@@ -296,7 +297,8 @@ void main() {
 }`;
 
 // v_uv is (0, 0) at the north-west corner, (1, 1) at the south-east; p is the
-// position from the boat in cells (y down). Spoke i covers i - 0.5 .. i + 0.5
+// position from the antenna in cells (y down) over the ground, without the
+// stretch of Mercator. Spoke i covers i - 0.5 .. i + 0.5
 // spokes clockwise from north; cell c covers distances c .. c + 1.
 // RadarRecord's remarks are the reference for this sampling, and
 // RadarPolarSampler (tests) its CPU twin.
@@ -313,6 +315,7 @@ uniform sampler2D u_part3;
 uniform vec4 u_radar;
 uniform float u_radarOpacity;
 uniform float u_radarExtent;
+uniform float u_radarCentreY;
 uniform vec4 u_batch;
 out vec4 o_color;
 ${COLOR_MATRIX_GLSL}
@@ -334,7 +337,8 @@ vec2 originOf(int row) {
 }
 void main() {
     float cells = u_radar.y;
-    vec2 p = v_uv * (2.0 * u_radarExtent) - u_radarExtent;
+    vec2 v = v_uv * (2.0 * u_radarExtent) - u_radarExtent - vec2(0.0, u_radarCentreY);
+    vec2 p = v + u_radarCentreY / (cells * cells) * vec2(2.0 * v.x * v.y, v.y * v.y - v.x * v.x);
     // The row over p, seen from that row's own origin. The first guess is the
     // boat; each round looks from the last row's origin, until it stays. Two
     // rows sent from within a cell of each other may take turns for ever:
@@ -396,7 +400,7 @@ const TRI_ATTRIBS = [
 
 const UNIFORMS = [
     'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_rim', 'u_casing', 'u_atlas', 'u_glyphs', 'u_names', 'u_tiles', 'u_texture', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
-    'u_radar', 'u_radarOpacity', 'u_radarExtent', 'u_lut', 'u_origins', 'u_part0', 'u_part1', 'u_part2', 'u_part3',
+    'u_radar', 'u_radarOpacity', 'u_radarExtent', 'u_radarCentreY', 'u_lut', 'u_origins', 'u_part0', 'u_part1', 'u_part2', 'u_part3',
 ];
 
 function compile(gl, type, source) {

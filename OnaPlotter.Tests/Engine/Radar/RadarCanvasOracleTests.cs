@@ -193,7 +193,8 @@ public class RadarCanvasOracleTests
 /// <summary>
 /// The GL radar shader's sampling (<c>RADAR_FS</c> in <c>glPrograms.js</c>,
 /// <c>RadarRecord</c>'s remarks) on the CPU, at each pixel centre of the
-/// reference canvas (side twice the cells): line for line the shader's steps,
+/// reference canvas (side twice the cells; the canvas knows no projection, so
+/// <see cref="FromAntenna"/> has no part in it): line for line the shader's steps,
 /// in double rather than float (<c>glPrograms.test.mjs</c> pins the shader's
 /// lines these mirror).
 /// </summary>
@@ -217,8 +218,16 @@ internal sealed class RadarPolarSampler
         }
     }
 
+    /// <summary>A place's cells east and south of the antenna over the
+    /// ground, from those off the middle of the picture's projected square.</summary>
+    public static (double X, double Y) FromAntenna(double u, double v, double centreY, int cells)
+    {
+        double y = v - centreY, k = centreY / ((double)cells * cells);
+        return (u + k * 2 * u * y, y + k * (y * y - u * u));
+    }
+
     /// <summary>The picture's cell (row-major) under a place so many cells
-    /// east and south of the boat, -1 for none.</summary>
+    /// east and south of the antenna, -1 for none.</summary>
     public static int CellAt(ReadOnlySpan<byte> origins, int spokes, int cells, int trimSpokes, double px, double py)
     {
         int row = 0;

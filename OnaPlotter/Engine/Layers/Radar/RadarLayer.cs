@@ -140,7 +140,7 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
         // the restored one's: the picture then finds out when it makes its
         // textures and reports NoGpu.
         int max = _host.IsContextLost ? 0 : _host.Bridge.MaxTextureSize();
-        if (max >= 1 && !RadarPicture.Fits(image, max, out _))
+        if (max >= 1 && !RadarPictureTextures.Fits(image, max, out _))
             throw new RadarOverlayException($"{cfg.SpokesPerRevolution} spokes of {image.CellsPerSpoke} cells do not fit this device's {max} px GPU textures");
         var picture = new RadarPicture(this, _host, cfg, _nextKeyBase, url, image, _paused, _transport, _time, _logger);
         _nextKeyBase += RadarRings.MaxCount;

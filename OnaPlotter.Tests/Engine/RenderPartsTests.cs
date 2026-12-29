@@ -122,6 +122,7 @@ public class RenderPartsTests
         await Assert.That(Const("RADAR_OPACITY")).IsEqualTo(RadarRecord.Opacity);
         await Assert.That(Const("RADAR_ORIGINS")).IsEqualTo(RadarRecord.Origins);
         await Assert.That(Const("RADAR_EXTENT")).IsEqualTo(RadarRecord.Extent);
+        await Assert.That(Const("RADAR_CENTRE_Y")).IsEqualTo(RadarRecord.CentreY);
         await Assert.That(Const("RADAR_MAX_PARTS")).IsEqualTo(RadarRecord.MaxParts);
         await Assert.That(Offset("a_rect")).IsEqualTo(RadarRecord.X0);
         await Assert.That(Offset("a_geo")).IsEqualTo(QuadRecord.X);

@@ -323,7 +323,7 @@ function radarRecord(lut, origins, parts, opacity = 0.75) {
     f.set([-1, -1, 1, 1], 0);
     i[4] = lut;
     parts.forEach((p, k) => { i[5 + k] = p; });
-    f[9] = 512; f[10] = 64; f[11] = 256; f[12] = 3; f[13] = opacity; i[14] = origins; f[15] = 70;
+    f[9] = 512; f[10] = 64; f[11] = 256; f[12] = 3; f[13] = opacity; i[14] = origins; f[15] = 70; f[16] = 1.5;
     return byteView(f);
 }
 
@@ -349,6 +349,7 @@ test('a radar picture binds its table on unit 3, its origins on 4 and its parts 
     assert.deepEqual([...d.uniforms.get('u_radar')], [512, 64, 256, 3]);
     assert.equal(d.uniforms.get('u_radarOpacity'), 0.75);
     assert.equal(d.uniforms.get('u_radarExtent'), 70);
+    assert.equal(d.uniforms.get('u_radarCentreY'), 1.5);
     assert.equal(d.depthTest, false, 'one picture: no coverage group');
     assert.equal(r.gl.state.unit, 1);
 });

@@ -290,9 +290,13 @@ public static class IndexedTriangles
 /// picture is the square from (<see cref="X0"/>, <see cref="Y0"/>), its
 /// north-west corner, to (<see cref="X1"/>, <see cref="Y1"/>), its
 /// south-east corner, in world units relative to the batch origin. Each fragment
-/// is sampled in polar form, with coordinates <c>p</c> from the
-/// centre in cells (the square is <see cref="Extent"/> x 2 cells a side):
+/// is sampled in polar form, with <c>(u, v)</c> its place from the square's
+/// middle in cells, <c>v</c> south (the square is <see cref="Extent"/> x 2
+/// cells a side), and <c>p</c> that from the antenna over the ground:
 /// <code>
+/// V     = v - CentreY
+/// k     = CentreY / Cells^2
+/// p     = (u + 2 k u V, V + k (V^2 - u^2))
 /// origin = Origins texel of row                 where the row's spoke was sent from
 /// q     = p - origin
 /// dist  = |q|                                   discarded at Cells and beyond
@@ -302,7 +306,12 @@ public static class IndexedTriangles
 /// byte  = part[row / RowsPerPart] texel (cell, row mod RowsPerPart)
 /// colour = Lut texel (byte, 0) x Opacity        premultiplied; alpha 0 discarded
 /// </code>
-/// The row and its origin name each other, so the shader finds them by
+/// Mercator stretches towards the pole: the antenna lies nearer the equator
+/// than the square's middle, and places poleward of it lie further apart.
+/// The second-order term is on both axes, as the projection keeps angles; it
+/// leaves under 0.1 cells at 24 nm and 0.2 at 48 nm up to 70 degrees, and
+/// the picture's rim on the square's edges.
+/// <para>The row and its origin name each other, so the shader finds them by
 /// repeating: it starts at the antenna, takes the row there, that row's
 /// origin, the row from that one, and so on until the origin stays (six
 /// rounds at most; a boat at rest, or a spoke just painted, takes one). A
@@ -315,14 +324,14 @@ public static class IndexedTriangles
 /// textures are the layer's own (<see cref="GpuTexture"/>, R8 cells, the
 /// RGBA8 origins and colour table), named by id; a picture whose textures the
 /// renderer does not hold (not made yet, or not again after a context
-/// restore) is not drawn.
+/// restore) is not drawn.</para>
 /// <para>Texture ids are written through an int view, as
 /// <see cref="QuadRecord.Texture"/>. New cells or a new table change no
 /// record: the layer has them drawn with <see cref="GlEngineHost.Redraw"/>.</para>
 /// </summary>
 public static class RadarRecord
 {
-    public const int Floats = 16;
+    public const int Floats = 17;
 
     /// <summary>The north-west corner.</summary>
     public const int X0 = 0;
@@ -345,6 +354,9 @@ public static class RadarRecord
     public const int Origins = 14;
     /// <summary>Half the square's side in cells: <see cref="Cells"/> or more.</summary>
     public const int Extent = 15;
+    /// <summary>How far south of the square's middle the antenna lies, in
+    /// cells: 0 at the equator, negative in the southern hemisphere.</summary>
+    public const int CentreY = 16;
 
     /// <summary>Cell textures a picture may span: 8192 spokes on the
     /// smallest <c>MAX_TEXTURE_SIZE</c> WebGL2 allows (2048).</summary>
@@ -353,8 +365,9 @@ public static class RadarRecord
     /// <summary>Writes the one record of a radar picture.</summary>
     /// <param name="parts">The cell textures' ids, in row order, 1 to
     /// <see cref="MaxParts"/>.</param>
+    /// <param name="centreY"><see cref="CentreY"/>.</param>
     public static void Write(Span<float> record, float x0, float y0, float x1, float y1, int lut,
-        int origins, ReadOnlySpan<int> parts, int spokes, int cells, int extent, int rowsPerPart, int trimSpokes, float opacity)
+        int origins, ReadOnlySpan<int> parts, int spokes, int cells, int extent, float centreY, int rowsPerPart, int trimSpokes, float opacity)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(parts.Length, 1, nameof(parts));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(parts.Length, MaxParts, nameof(parts));
@@ -373,5 +386,6 @@ public static class RadarRecord
         r[Opacity] = opacity;
         ints[Origins] = origins;
         r[Extent] = extent;
+        r[CentreY] = centreY;
     }
 }
