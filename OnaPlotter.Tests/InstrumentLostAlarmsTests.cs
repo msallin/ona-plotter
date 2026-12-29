@@ -1,10 +1,8 @@
-using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
-using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
@@ -13,8 +11,7 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// What the alarms and their neighbours do once an instrument is lost:
-/// CPA hands over to POSITION LOST when own motion is lost (in the rule,
-/// the chart chip and the vessel list alike), DEPTH LOST takes over from
+/// CPA hands over to POSITION LOST when own motion is lost, DEPTH LOST takes over from
 /// SHALLOW, the radar says NO FIX, and a MOB on a stale fix says how old
 /// it is.
 /// </summary>
@@ -72,40 +69,6 @@ public class InstrumentLostAlarmsTests
         var lost = MotionSilentFor(TestClock.New(), 30);
         await Assert.That(lost.IsMotionLost).IsTrue();
         await Assert.That(CpaOwnState.From(lost, zones)).IsNull();
-    }
-
-    [Test]
-    public async Task LocalCpaOff_WhenOwnMotionIsLost()
-    {
-        // The chart chip shows no local band while the rule raises nothing.
-        var settings = new FakeSettings();
-        await Assert.That(AisLayerController.LocalCpaOff(MotionSilentFor(TestClock.New(), 29), settings)).IsFalse();
-        await Assert.That(AisLayerController.LocalCpaOff(MotionSilentFor(TestClock.New(), 30), settings)).IsTrue();
-    }
-
-    [Test]
-    public async Task VesselList_ShowsNoBand_WhenOwnMotionIsLost()
-    {
-        // A head-on closer 0.3 nm ahead is an alarm band while own motion
-        // is known; once it is lost the list (like the chip) shows none.
-        var builder = new VesselListBuilder(new CpaThreatEvaluator(new MooredVesselTracker()),
-            FakeSnoozeLedger.None, FakeCollisionAlertSource.None);
-        var store = new AisStore();
-        const string ctx = "vessels.urn:mrn:imo:mmsi:111";
-        store.Apply(ctx, "navigation.position",
-            JsonSerializer.SerializeToElement(new { latitude = OwnLat + 555.6 / 111_320.0, longitude = OwnLon }));
-        store.Apply(ctx, "navigation.speedOverGround", 5.0);
-        store.Apply(ctx, "navigation.courseOverGroundTrue", Math.PI);
-        var vessels = store.GetVessels();
-        foreach (var v in vessels) v.PositionUpdatedUtc = TestClock.FixedUtcNow.AddSeconds(30);
-
-        var known = builder.Build(vessels, MotionSilentFor(TestClock.New(), 29), new FakeSettings(), TestClock.FixedUtcNow.AddSeconds(30));
-        await Assert.That(known[0].Threat).IsNotEqualTo(Cpa.Threat.None);
-
-        var fresh = new VesselListBuilder(new CpaThreatEvaluator(new MooredVesselTracker()),
-            FakeSnoozeLedger.None, FakeCollisionAlertSource.None);
-        var lost = fresh.Build(vessels, MotionSilentFor(TestClock.New(), 30), new FakeSettings(), TestClock.FixedUtcNow.AddSeconds(30));
-        await Assert.That(lost[0].Threat).IsEqualTo(Cpa.Threat.None);
     }
 
     // --- DEPTH LOST ----------------------------------------------------------

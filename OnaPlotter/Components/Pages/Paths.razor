@@ -295,9 +295,11 @@
 
     /// <summary>How many plugin notifications are armed, acknowledged ones
     /// included; null when none is.</summary>
-    internal static string? PluginAlarmsValue(IEnumerable<OnaPlotter.Services.ServerNotifications.ServerNotification> active)
+    internal static string? PluginAlarmsValue(OnaPlotter.Services.ServerNotifications.ServerNotificationStore.ActiveEntries active)
     {
-        int n = active.Count(x => OnaPlotter.Services.Alarms.CollisionAlertsAlarmRule.Owns(x.Path));
+        int n = 0;
+        foreach (var notification in active)
+            if (OnaPlotter.Services.Alarms.CollisionAlertsAlarmRule.Owns(notification.Path)) n++;
         return n > 0 ? $"{n} active" : null;
     }
 
@@ -519,7 +521,7 @@
                 new("notifications.navigation.closestApproach.*",
                     "The plugin's CPA warnings and alarms, shown as CPA in the banner",
                     CollisionAlertsPlugin,
-                    GetValue: _ => PluginAlarmsValue(NotificationStore.Active)),
+                    GetValue: _ => PluginAlarmsValue(NotificationStore.ActiveView)),
             ]),
             new PathGroup("AIS + resources (bulk / REST, no per-path value)",
             [

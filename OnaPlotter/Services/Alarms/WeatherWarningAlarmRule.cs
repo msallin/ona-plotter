@@ -161,7 +161,7 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
     private bool RaisedByNotification(WeatherWarning w)
     {
         string? detailsHead = w.Details is { } d ? d[..Math.Min(32, d.Length)] : null;
-        foreach (var n in _notifications.Active)
+        foreach (var n in _notifications.ActiveView)
         {
             if (!n.Path.StartsWith(NotificationPrefix, StringComparison.Ordinal)) continue;
             if (n.HiddenByAcknowledge || n.Message is not { } message) continue;

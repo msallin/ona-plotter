@@ -1,9 +1,8 @@
 namespace OnaPlotter.Models;
 
 /// <summary>
-/// Snapshot of an AIS vessel plus ownship-relative figures, built once per
-/// Layers-panel render. Sorted by TCPA so the most pressing threat is at the
-/// top; vessels without a valid CPA fall to the bottom.
+/// Snapshot of an AIS vessel plus ownship-relative figures: a row of the
+/// Layers panel's list (<see cref="OnaPlotter.Services.Map.VesselListBuilder"/>).
 /// </summary>
 public sealed record VesselListEntry(
     string Context,
@@ -13,7 +12,8 @@ public sealed record VesselListEntry(
     double? TcpaMin,
     double? DistanceNm,
     /// <summary>Bearing from own ship in the helm's course reference
-    /// (<see cref="NavigationData.ShowTrue"/>); null without an own fix.</summary>
+    /// (<see cref="NavigationData.ShowTrue"/>); null without a live
+    /// own fix.</summary>
     DirectionReading? Bearing,
     double? SogKn,
     bool IsBuddy,

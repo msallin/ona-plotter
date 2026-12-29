@@ -220,10 +220,10 @@ public class EncounterColregsTests
         var rule = TestCpaRule.Create(tracker: tracker, evaluator: evaluator);
         var pluginRule = new CollisionAlertsAlarmRule(notifications, NoopNotificationsApi.Instance,
             TestNotificationMonitor.Create(), evaluator);
-        var chart = new AisLayerController(layer.Chart, store, tracker, evaluator, settings, new FakeUnitPreferences(),
-            FakeCollisionAlertSource.None, notifications, FakeSnoozeLedger.None, time,
+        var threats = TestTargetThreats.Create(evaluator, notifications: notifications);
+        var chart = new AisLayerController(layer.Chart, store, tracker, threats, settings, new FakeUnitPreferences(), time,
             NullLogger<AisLayerController>.Instance);
-        var list = new VesselListBuilder(evaluator, FakeSnoozeLedger.None, FakeCollisionAlertSource.None);
+        var list = new VesselListBuilder(threats);
         AlarmInfo? banner = null;
         AlarmEvaluationContext ctx = default;
         for (int s = -300; s <= -100; s += 10)

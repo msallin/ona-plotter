@@ -68,7 +68,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
 
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {
-        var active = _store.Active;
+        var active = _store.ActiveView;
         var shadowed = CollisionPathsShadowedByPlugin(active, ctx);
         // Other plugins' CPA alarms, one per boat (the manager keys alarms
         // by rule and boat, so a second would overwrite the first).
@@ -140,7 +140,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// </code>
     /// </summary>
     internal static Dictionary<string, AlarmSeverity>? CollisionPathsShadowedByPlugin(
-        IReadOnlyCollection<ServerNotification> active, AlarmEvaluationContext ctx)
+        ServerNotificationStore.ActiveEntries active, AlarmEvaluationContext ctx)
     {
         Dictionary<string, AlarmSeverity>? shadowed = null;
         foreach (var n in active)

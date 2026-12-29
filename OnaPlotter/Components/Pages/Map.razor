@@ -734,18 +734,7 @@
     /// <summary>Whether a MOB is up, read from the store at each use. Other
     /// devices raise and clear MOBs, so a change at a MOB path renders the
     /// page (<see cref="OnNotificationChanged"/>).</summary>
-    private bool mobActive => AnyMobShowing(NotificationStore.Active);
-
-    /// <summary>True when a MOB notification is showing;
-    /// one hidden by an acknowledge (non-emergency MOB states only) does
-    /// not count.</summary>
-    internal static bool AnyMobShowing(IEnumerable<ServerNotification> active)
-    {
-        foreach (var n in active)
-            if (MobPath.Is(n.Path)
-                && !n.HiddenByAcknowledge) return true;
-        return false;
-    }
+    private bool mobActive => NotificationStore.IsMobShowing;
 
     /// <summary>Quick-bar chips in name order, rebuilt only when the
     /// chart list or the quick-bar set changed rather than on every page
@@ -1107,7 +1096,12 @@
     /// the AIS tick re-renders the page so the list follows the targets.</summary>
     private VesselListBuilder? _vesselListBuilder;
     private VesselListBuilder _vesselList =>
-        _vesselListBuilder ??= new(CpaEvaluator, Alarms, CollisionSource);
+        _vesselListBuilder ??= new(Threats);
+
+    /// <summary>Rates the targets for the chart and the vessel list.</summary>
+    private TargetThreats? _threats;
+    private TargetThreats Threats =>
+        _threats ??= new(CpaEvaluator, CollisionSource, NotificationStore, Alarms);
 
     private IReadOnlyList<VesselListEntry> BuildVesselList() =>
         _vesselList.Get(AisStore, Data, Settings, Time.GetUtcNow().UtcDateTime);
@@ -1341,7 +1335,7 @@
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
         };
         _aisController = new AisLayerController(
-            map, AisStore, MooredVessels, CpaEvaluator, Settings, UnitPreferences, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
+            map, AisStore, MooredVessels, Threats, Settings, UnitPreferences, Time, AisLayerLogger);
         _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);
         _marinePoi = new MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
@@ -2462,6 +2456,12 @@
             // AlarmManager by a tick. Toast a friendly no-op rather than
             // silently do nothing.
             Toasts.Show($"No active alarm on {name ?? "vessel"}");
+            return;
+        }
+        // The manager refuses it.
+        if (active.IsLifeSafety)
+        {
+            Toasts.Warning($"{name ?? "Vessel"}: an emergency can't be snoozed");
             return;
         }
         await Alarms.SnoozeAsync(active);

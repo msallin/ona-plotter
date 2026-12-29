@@ -33,9 +33,9 @@ public class AisLayerControllerTests
         AisStore store, FakeAisLayer layer, IAppSettings? settings, IMooredVesselTracker tracker,
         TimeProvider? time, ICollisionAlertSource? source, ServerNotificationStore? notifications,
         ISnoozeLedger? snoozes, ICpaThreatEvaluator? evaluator = null, IUnitPreferences? units = null) =>
-        new(layer.Chart, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(), units ?? new FakeUnitPreferences(),
-            source ?? FakeCollisionAlertSource.None, notifications ?? new ServerNotificationStore(),
-            snoozes ?? FakeSnoozeLedger.None,
+        new(layer.Chart, store, tracker,
+            TestTargetThreats.Create(evaluator ?? new CpaThreatEvaluator(tracker), source, notifications, snoozes),
+            settings ?? new FakeSettings(), units ?? new FakeUnitPreferences(),
             time ?? new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)),
             NullLogger<AisLayerController>.Instance);
 
@@ -142,21 +142,6 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    [Arguments("vessels.urn:mrn:imo:mmsi:970123456", AisLabel.Always)]   // SART
-    [Arguments("vessels.urn:mrn:imo:mmsi:972123456", AisLabel.Always)]   // AIS-MOB
-    [Arguments("vessels.urn:mrn:imo:mmsi:974123456", AisLabel.Always)]   // EPIRB
-    [Arguments("vessels.urn:mrn:imo:mmsi:211234567", AisLabel.Declutter)]
-    public async Task Label_BeaconAlways_OrdinaryVesselDeclutters(string context, AisLabel expected)
-    {
-        var store = new AisStore();
-        SeedVessel(store, context, 47.0, 8.0);
-        var layer = new FakeAisLayer();
-        NewService(store, layer, new FakeSettings()).Push(new NavigationData());
-
-        await Assert.That(layer.V(0)[0].Label).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task DisplayName_Transitions_From_Mmsi_To_Name_When_Name_Arrives()
     {
         // Helm-feedback: an AIS marker that initially shows the MMSI in
@@ -241,25 +226,6 @@ public class AisLayerControllerTests
         await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:222"]).IsEqualTo(Cpa.Threat.None);
     }
 
-    [Test]
-    public async Task Buddy_Vessels_Get_Star_Prefix()
-    {
-        // displayName = "★ NAME" when the vessel is on the buddy list.
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Friend");
-        store.UpdateBuddies(new[] { "vessels.urn:mrn:imo:mmsi:111" });
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer);
-
-        svc.Push(new NavigationData());
-
-        var entry = layer.V(0)[0];
-        await Assert.That(entry.Static!.DisplayName).IsEqualTo("★ Friend");
-        await Assert.That(entry.Static.Title).IsEqualTo("★ Friend");
-        await Assert.That(entry.MarkerTone).IsEqualTo(AisTone.Buddy);
-        await Assert.That(entry.VectorTone).IsEqualTo(AisTone.Buddy);
-    }
-
     // --- BuildSnapshot resilience pins --------------------------------
     //
     // Hardening against these failure modes:
@@ -297,28 +263,6 @@ public class AisLayerControllerTests
         // Only the good vessel survives.
         await Assert.That(layer.V(0).Length).IsEqualTo(1);
         await Assert.That(layer.V(0)[0].Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
-    }
-
-    [Test]
-    public async Task A_Point_Or_Angle_That_Is_Not_A_Number_Is_Left_Out_And_The_Target_Drawn()
-    {
-        // A finite but absurd speed projects the COG vector to no point, and
-        // a heading that is not a number turns nothing: the payload holds
-        // finite numbers only, so the chart takes it as it comes.
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, sog: 1e308);
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, sog: null, cog: null);
-        store.GetVessels().First(v => v.Context.EndsWith("222")).Heading = double.NaN;
-
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer);
-        svc.Push(new NavigationData());
-
-        var sent = layer.V(0).OrderBy(v => v.Context).ToArray();
-        await Assert.That(sent.Length).IsEqualTo(2);
-        await Assert.That(sent[0].RotationRad).IsEqualTo(1.5);
-        await Assert.That(sent[0].VectorEndLat is null && sent[0].VectorEndLon is null).IsTrue();
-        await Assert.That(sent[1].RotationRad).IsNull();
     }
 
     [Test]
@@ -427,30 +371,6 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task BuildSnapshot_BuddyVessel_ProducesNoneWireString_EvenInAlarmTier()
-    {
-        // Alarm-tier geometry, but the
-        // vessel is on the buddy list: the evaluator returns None for a
-        // buddy, regardless of distance.
-        const double ownLat = 47.0, ownLon = 8.0;
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI);
-        store.UpdateBuddies(new[] { "vessels.urn:mrn:imo:mmsi:111" });
-
-        var nav = new NavigationData();
-        nav.ApplyPosition(ownLat, ownLon);
-        nav.Apply("navigation.courseOverGroundTrue", 0.0);
-        nav.Apply("navigation.speedOverGround", 5.0);
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer);
-
-        svc.Push(nav);
-
-        await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
-    }
-
-    [Test]
     public async Task BuildSnapshot_NonThreatVessel_HasNullColregsLabels()
     {
         // COLREGS is lazy: only computed when threat is
@@ -480,10 +400,9 @@ public class AisLayerControllerTests
         await Assert.That(layer.V(0)[0].ColregsRole).IsNull();
     }
 
-    // --- chips follow the Collision Alerts plugin ----------------------
-    // The chip turns red exactly when a CPA alarm can be raised for the
-    // boat: by the plugin, or by the local rule for a boat the plugin
-    // doesn't cover. Banner and chart never disagree.
+    // --- chips follow the server's alarms and the snoozes --------------
+    // How a target is rated is in TargetThreatsTests; here, that a change of
+    // it reaches the chart.
 
     private const string PluginTarget = "vessels.urn:mrn:imo:mmsi:111";
     private const string PluginPath = CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:111";
@@ -509,57 +428,6 @@ public class AisLayerControllerTests
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
         return (store, nav);
-    }
-
-    private static async Task<Cpa.Threat> PushPluginScene(bool headOn, string? pluginState,
-        bool covered = false, bool acknowledged = false, FakeSettings? settings = null)
-    {
-        var (store, nav) = PluginScene(headOn);
-        var notifications = new ServerNotificationStore();
-        if (pluginState is not null)
-            notifications.Apply(PluginPath, pluginState, "Collision risk",
-                status: new NotificationStatus(false, acknowledged, true, true));
-        var source = new FakeCollisionAlertSource();
-        if (covered) source.Covered.Add(PluginTarget);
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, settings: settings, source: source, notifications: notifications);
-        svc.Push(nav);
-        return layer.V(0)[0].CpaThreat;
-    }
-
-    [Test]
-    public async Task PluginAlarm_PaintsRed_EvenWithoutLocalThreat()
-    {
-        await Assert.That(await PushPluginScene(headOn: false, "alarm", covered: true)).IsEqualTo(Cpa.Threat.Alarm);
-    }
-
-    [Test]
-    public async Task PluginWarning_PaintsAwareness()
-    {
-        await Assert.That(await PushPluginScene(headOn: false, "warn", covered: true)).IsEqualTo(Cpa.Threat.Warn);
-    }
-
-    [Test]
-    public async Task PluginWarning_Covered_CapsLocalAlarmAtAwareness()
-    {
-        // The plugin judges this boat and only warns; the local rule
-        // stays silent, so the chip must not show red.
-        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: true)).IsEqualTo(Cpa.Threat.Warn);
-    }
-
-    [Test]
-    public async Task Covered_NoNotification_CapsLocalAlarmAtAwareness()
-    {
-        await Assert.That(await PushPluginScene(headOn: true, null, covered: true)).IsEqualTo(Cpa.Threat.Warn);
-    }
-
-    [Test]
-    public async Task NotCovered_LocalAlarmStands_WhateverThePluginSays()
-    {
-        // Paused or quiet plugin, or a warning from a plugin this plotter
-        // isn't sure about: the local rule raises its own alarm, red chip.
-        await Assert.That(await PushPluginScene(headOn: true, null, covered: false)).IsEqualTo(Cpa.Threat.Alarm);
-        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: false)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     // --- chip and banner read one evaluator -------------------------------
@@ -602,10 +470,6 @@ public class AisLayerControllerTests
             .Because("held through 0.27 / 0.29 nm, released past 0.30 nm");
     }
 
-    // --- chips follow the helm's snooze and Harbor mode ---------------
-    // A snoozed boat raises no banner from any CPA source, and Harbor mode
-    // silences the local rule: the chip must not show red for either.
-
     [Test]
     public async Task SnoozedBoat_LocalAlarm_CappedAtWarning_OffersUnsnooze()
     {
@@ -623,33 +487,6 @@ public class AisLayerControllerTests
         await Assert.That(v.Snoozable).IsFalse()
             .Because("the popup offers Unsnooze instead");
         await Assert.That(v.SnoozedUntil).IsEqualTo(new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
-    }
-
-    [Test]
-    public async Task SnoozedBoat_PluginAlarm_CappedAtWarning()
-    {
-        var (store, nav) = PluginScene(headOn: false);
-        var notifications = new ServerNotificationStore();
-        notifications.Apply(PluginPath, "alarm", "Collision risk");
-        var snoozes = new FakeSnoozeLedger();
-        snoozes.Snooze(PluginTarget, new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
-        var layer = new FakeAisLayer();
-        NewService(store, layer, notifications: notifications, snoozes: snoozes).Push(nav);
-
-        await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Warn);
-    }
-
-    [Test]
-    public async Task LastAisSeen_IsTheReportsInstant_InWholeSeconds()
-    {
-        var (store, nav) = PluginScene(headOn: true);
-        store.GetVessels()[0].LastAisSeen = new DateTime(2026, 1, 1, 11, 59, 30, 900, DateTimeKind.Utc);
-        var layer = new FakeAisLayer();
-
-        NewService(store, layer).Push(nav);
-
-        await Assert.That(layer.V(0)[0].LastAisSeen)
-            .IsEqualTo(new DateTime(2026, 1, 1, 11, 59, 30, DateTimeKind.Utc));
     }
 
     [Test]
@@ -683,115 +520,6 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task HarborMode_LocalThreatPaintsNothing()
-    {
-        await Assert.That(await PushPluginScene(headOn: true, null,
-            settings: new FakeSettings { HarborMode = true })).IsEqualTo(Cpa.Threat.None);
-    }
-
-    [Test]
-    public async Task HarborMode_PluginAlarmStillPaints()
-    {
-        await Assert.That(await PushPluginScene(headOn: false, "alarm", covered: true,
-            settings: new FakeSettings { HarborMode = true })).IsEqualTo(Cpa.Threat.Alarm);
-    }
-
-    [Test]
-    public async Task CapForSnooze_OnlyLowersTheAlarmBand()
-    {
-        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.Alarm, snoozed: true)).IsEqualTo(Cpa.Threat.Warn);
-        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.Warn, snoozed: true)).IsEqualTo(Cpa.Threat.Warn);
-        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.None, snoozed: true)).IsEqualTo(Cpa.Threat.None);
-        await Assert.That(AisLayerController.CapForSnooze(Cpa.Threat.Alarm, snoozed: false)).IsEqualTo(Cpa.Threat.Alarm);
-    }
-
-    [Test]
-    public async Task AcknowledgedPluginAlarm_DoesNotPaint()
-    {
-        // Hidden by an acknowledge: the banner shows nothing for it.
-        await Assert.That(await PushPluginScene(headOn: false, "alarm", acknowledged: true)).IsEqualTo(Cpa.Threat.None);
-    }
-
-    private static async Task<Cpa.Threat> PushDerivedDataScene(string state, FakeSettings? settings = null, bool acknowledged = false)
-    {
-        var (store, nav) = PluginScene(headOn: false);
-        var notifications = new ServerNotificationStore();
-        notifications.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data"), state,
-            "Crossing vessel", status: new NotificationStatus(false, acknowledged, true, true),
-            targetRef: PluginTarget, source: "derived-data");
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, settings: settings, source: new FakeCollisionAlertSource(), notifications: notifications);
-        svc.Push(nav);
-        return layer.V(0)[0].CpaThreat;
-    }
-
-    [Test]
-    [Arguments("alarm", Cpa.Threat.Alarm)]
-    [Arguments("warn", Cpa.Threat.Warn)]
-    public async Task DerivedDataAlarm_PaintsLikeTheBanner(string state, Cpa.Threat chip)
-    {
-        // SK Derived Data's alarm shows in the banner as CPA; the chip
-        // follows it, as for the plugin's.
-        await Assert.That(await PushDerivedDataScene(state)).IsEqualTo(chip);
-    }
-
-    [Test]
-    public async Task DerivedDataAlarm_PaintsEvenWithThePluginsAlarmsSwitchedOff()
-    {
-        // The CPA switch hides the plugin's alarms, not Derived Data's.
-        var settings = new FakeSettings();
-        settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
-        await Assert.That(await PushDerivedDataScene("alarm", settings)).IsEqualTo(Cpa.Threat.Alarm);
-        await Assert.That(await PushDerivedDataScene("alarm", acknowledged: true)).IsEqualTo(Cpa.Threat.None);
-    }
-
-    [Test]
-    public async Task PluginAlarmsSwitchedOff_DoNotPaint()
-    {
-        var settings = new FakeSettings();
-        settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
-        await Assert.That(await PushPluginScene(headOn: false, "alarm", settings: settings)).IsEqualTo(Cpa.Threat.None);
-    }
-
-    [Test]
-    public async Task PluginAlarm_OnRadarTarget_MapsToItsContext()
-    {
-        // The plugin keys a Mayara ARPA target as targets.radar:<rid>-<n>;
-        // this plotter's context is radar.<rid>.<n>.
-        const double ownLat = 47.0, ownLon = 8.0;
-        var store = new AisStore();
-        SeedVessel(store, "radar.nav1.17", ownLat + 0.01, ownLon, sog: 0.0, cog: 0.0);
-        var nav = new NavigationData();
-        nav.ApplyPosition(ownLat, ownLon);
-        var notifications = new ServerNotificationStore();
-        notifications.Apply(CollisionAlertData.NotificationPathPrefix + "radar:nav1-17", "alarm", "m");
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, notifications: notifications);
-
-        svc.Push(nav);
-
-        await Assert.That(layer.V(0).Single(v => v.Context == "radar.nav1.17").CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
-    }
-
-    [Test]
-    public async Task PluginAlarmArriving_RepaintsWithoutWaitingForAis()
-    {
-        // No AIS delta, own ship unchanged: the skip optimisation must
-        // still notice a plugin alarm arming.
-        var (store, nav) = PluginScene(headOn: false);
-        var notifications = new ServerNotificationStore();
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, notifications: notifications);
-        svc.Push(nav);
-
-        notifications.Apply(PluginPath, "alarm", "m");
-        svc.Push(nav);
-
-        await Assert.That(layer.Updates.Count).IsEqualTo(2);
-        await Assert.That(layer.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
-    }
-
-    [Test]
     public async Task HarborMode_KeepsAMooredBoatThePluginAlarmsOn()
     {
         // The banner sounds for the plugin's alarm whatever Harbor mode
@@ -815,108 +543,6 @@ public class AisLayerControllerTests
         notifications.Clear(PluginPath);              // risk over: hidden again
         svc.Push(new NavigationData());
         await Assert.That(layer.Updates[2].Removed).IsEquivalentTo(new[] { PluginTarget });
-    }
-
-    [Test]
-    public async Task QuietFlipAlone_Repaints()
-    {
-        // The plugin goes quiet (paused): it no longer covers the boat, so
-        // the local alarm band shows red again, without any AIS delta.
-        var (store, nav) = PluginScene(headOn: true);
-        var source = new FakeCollisionAlertSource();
-        source.Covered.Add(PluginTarget);
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, source: source);
-        svc.Push(nav);
-        await Assert.That(layer.V(0).Single().CpaThreat).IsEqualTo(Cpa.Threat.Warn);
-
-        source.Covered.Clear();
-        source.Quiet = CollisionAlertsQuiet.Paused;
-        svc.Push(nav);
-
-        await Assert.That(layer.Updates.Count).IsEqualTo(2);
-        await Assert.That(layer.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
-    }
-
-    [Test]
-    [Arguments(Cpa.Threat.None, null, false, Cpa.Threat.None)]
-    [Arguments(Cpa.Threat.Warn, null, true, Cpa.Threat.Warn)]
-    [Arguments(Cpa.Threat.Alarm, null, false, Cpa.Threat.Alarm)]
-    [Arguments(Cpa.Threat.Alarm, null, true, Cpa.Threat.Warn)]
-    [Arguments(Cpa.Threat.None, AlarmSeverity.Warn, true, Cpa.Threat.Warn)]
-    [Arguments(Cpa.Threat.Alarm, AlarmSeverity.Warn, true, Cpa.Threat.Warn)]
-    [Arguments(Cpa.Threat.Alarm, AlarmSeverity.Warn, false, Cpa.Threat.Alarm)]
-    [Arguments(Cpa.Threat.None, AlarmSeverity.Danger, true, Cpa.Threat.Alarm)]
-    [Arguments(Cpa.Threat.Warn, AlarmSeverity.Danger, false, Cpa.Threat.Alarm)]
-    public async Task CombineWithPlugin_Table(Cpa.Threat local, AlarmSeverity? plugin, bool covered, Cpa.Threat expected)
-    {
-        await Assert.That(AisLayerController.CombineWithPlugin(local, plugin, covered)).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task Payload_Forwards_AisVessel_Loa_And_Beam_Values()
-    {
-        // Two vessels: one with both dimensions set via the canonical
-        // SK shapes, one with neither. Pin (a) values flow through to
-        // the payload verbatim, and (b) absence stays null (the
-        // popup's "no dimensions" path branches on null/non-null -
-        // a defaulted-to-0 leak here would render "0m / 0m").
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
-        store.Apply("vessels.urn:mrn:imo:mmsi:111", "design.length",
-            JsonSerializer.SerializeToElement(new { overall = 32.5 }));
-        store.Apply("vessels.urn:mrn:imo:mmsi:111", "design.beam",
-            JsonSerializer.SerializeToElement(6.2));
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.1, 8.1);
-
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer);
-        svc.Push(new NavigationData());
-
-        // Payload order is store-determined; locate by context.
-        var entries = layer.V(0);
-        var dims = entries.First(e => e.Context == "vessels.urn:mrn:imo:mmsi:111");
-        var bare = entries.First(e => e.Context == "vessels.urn:mrn:imo:mmsi:222");
-
-        await Assert.That(dims.Static!.Subtitle).IsEqualTo("MMSI 111 · 32.5 × 6.2 m");
-        await Assert.That(bare.Static!.Subtitle).IsEqualTo("MMSI 222");
-    }
-
-    [Test]
-    public async Task Opacity_FollowsStalenessRamp_AgainstInactiveSetting()
-    {
-        // 120 s since the last AIS evidence. Default 5 min inactive
-        // threshold puts it on the ramp; a 1 min threshold pins it at
-        // the floor.
-        // AisStore prunes against the wall clock, so stay near it.
-        var now = DateTime.UtcNow;
-        var store = new AisStore();
-        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
-        store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddSeconds(-120));
-
-        var settings = new FakeSettings { AisInactiveMinutes = 5 };
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, settings, time: new FakeTimeProvider(new DateTimeOffset(now)));
-        svc.Push(new NavigationData());
-        await Assert.That(layer.V(0)[0].Opacity).IsEqualTo(0.8);
-
-        settings.AisInactiveMinutes = 1;
-        var js2 = new FakeAisLayer();
-        NewService(store, js2, settings, time: new FakeTimeProvider(new DateTimeOffset(now))).Push(new NavigationData());
-        await Assert.That(js2.V(0)[0].Opacity).IsEqualTo(0.25);
-    }
-
-    [Test]
-    public async Task Fresh_Targets_Are_Opaque()
-    {
-        // AisStore prunes against the wall clock, so stay near it.
-        var now = DateTime.UtcNow;
-        var store = new AisStore();
-        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
-        store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddSeconds(-5));
-        var layer = new FakeAisLayer();
-        NewService(store, layer, time: new FakeTimeProvider(new DateTimeOffset(now))).Push(new NavigationData());
-        await Assert.That(layer.V(0)[0].Opacity).IsEqualTo(1);
     }
 
     // --- Wire protocol: full snapshot, then versioned deltas ----------
@@ -963,6 +589,54 @@ public class AisLayerControllerTests
         svc.Push(new NavigationData());
 
         await Assert.That(layer.Updates.Count).IsEqualTo(1);
+    }
+
+    /// <summary>What a push reads that a rating does not depend on.</summary>
+    public static IEnumerable<Func<(string, Action<TargetScene>)>> OtherChanges()
+    {
+        yield return () => ("target", s => s.Ais.Apply(s.Target, "name", "ALPHA"));
+        yield return () => ("own position", s => s.Own.ApplyPosition(47.00001, 8.0));
+        yield return () => ("own fix withdrawn", s => s.Own.Withdraw("navigation.position"));
+        yield return () => ("own course", s => s.Own.Apply("navigation.courseOverGroundTrue", 0.01));
+        yield return () => ("own speed", s => s.Own.Apply("navigation.speedOverGround", 5.1));
+        yield return () => ("inactive after", s => s.Settings.AisInactiveMinutes++);
+        yield return () => ("length of the COG vector", s => s.Settings.AisCogVectorMinutes++);
+        yield return () => ("units", s => s.Units.Set(UnitSystem.ImperialUs));
+        yield return () => ("course reference", s =>
+        {
+            s.Own.PreferMagneticCourse = true;
+            s.Own.Apply("navigation.magneticVariation", 0.2);
+        });
+    }
+
+    [Test]
+    [MethodDataSource<TargetScene>(nameof(TargetScene.RatingChanges))]
+    [MethodDataSource(nameof(OtherChanges))]
+    public async Task AChangedInput_IsBuiltAtOnce(string what, Action<TargetScene> change)
+    {
+        var scene = new TargetScene(Cpa.Threat.Alarm);
+        scene.Chart.Push(scene.Own);
+        var first = scene.Now;
+        scene.Time.Advance(TimeSpan.FromSeconds(1));
+        scene.Chart.Push(scene.Own);
+        await Assert.That(scene.Chart.LatestTargets.BuiltAtUtc).IsEqualTo(first).Because("nothing changed yet");
+
+        change(scene);
+        scene.Chart.Push(scene.Own);
+
+        await Assert.That(scene.Chart.LatestTargets.BuiltAtUtc).IsEqualTo(scene.Now).Because(what);
+    }
+
+    [Test]
+    public async Task AClockSetBack_DoesNotStopTheBuilds()
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Chart.Push(scene.Own);
+        scene.Time.AdjustTime(scene.Time.GetUtcNow().AddHours(-1));
+
+        scene.Chart.Push(scene.Own);
+
+        await Assert.That(scene.Chart.LatestTargets.BuiltAtUtc).IsEqualTo(scene.Now);
     }
 
     [Test]
@@ -1124,45 +798,6 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task PopupDirections_HelmOnMagneticWithVariation_ReadMagnetic()
-    {
-        // AIS COG and the bearing are true; a helm on magnetic COG reads
-        // them in magnetic like the HUD beside them (10° east: 180°T is
-        // 170°M, 0°T is 350°M).
-        const double ownLat = 47.0, ownLon = 8.0;
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var layer = new FakeAisLayer();
-        var own = OwnAt(ownLat, ownLon);
-        own.PreferMagneticCourse = true;
-        own.Apply("navigation.magneticVariation", 10 * Math.PI / 180);
-        NewService(store, layer).Push(own);
-
-        var v = layer.V(0)[0];
-        await Assert.That(v.CogText).IsEqualTo("170°M");
-        await Assert.That(v.BearingText).IsEqualTo("350°M");
-        await Assert.That(v.HeadingText).IsEqualTo("--°");
-    }
-
-    [Test]
-    public async Task PopupDirections_HelmOnMagneticWithoutVariation_ReadTrue()
-    {
-        const double ownLat = 47.0, ownLon = 8.0;
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var layer = new FakeAisLayer();
-        var own = OwnAt(ownLat, ownLon);
-        own.PreferMagneticCourse = true;
-        NewService(store, layer).Push(own);
-
-        var v = layer.V(0)[0];
-        await Assert.That(v.CogText).IsEqualTo("180°T");
-        await Assert.That(v.BearingText).IsEqualTo("0°T");
-    }
-
-    [Test]
     public async Task PopupDirections_VariationArrives_RepushesWithoutAnAisChange()
     {
         // Nothing about the targets or the own fix changes; the first
@@ -1217,48 +852,6 @@ public class AisLayerControllerTests
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.None);
         await Assert.That(v.Cpa).IsNull();
         await Assert.That(v.Snoozable).IsFalse();
-    }
-
-    [Test]
-    public async Task StaleTarget_HidesLabel_ButBuddyKeepsIt()
-    {
-        var now = DateTime.UtcNow;
-        var store = new AisStore();
-        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
-        store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddMinutes(-3));
-        store.Apply("vessels.urn:mrn:imo:mmsi:222", "navigation.position", pos, now.AddMinutes(-3));
-        store.UpdateBuddies(new[] { "vessels.urn:mrn:imo:mmsi:222" });
-        var settings = new FakeSettings { AisInactiveMinutes = 2 };
-        var layer = new FakeAisLayer();
-        NewService(store, layer, settings, time: new FakeTimeProvider(new DateTimeOffset(now))).Push(new NavigationData());
-
-        var ghost = layer.V(0).First(v => v.Context.EndsWith("111"));
-        var buddy = layer.V(0).First(v => v.Context.EndsWith("222"));
-        await Assert.That(ghost.Label).IsEqualTo(AisLabel.Hidden);
-        await Assert.That(ghost.Opacity).IsEqualTo(0.25);
-        await Assert.That(buddy.Label).IsEqualTo(AisLabel.Declutter);
-        await Assert.That(buddy.Opacity).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task InactiveSettingChange_PushesWithinSkipWindow()
-    {
-        // The skip gate keys on the AIS-inactive setting so a Settings
-        // change reaches the chart on the next tick.
-        var now = DateTime.UtcNow;
-        var store = new AisStore();
-        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
-        store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddMinutes(-3));
-        var settings = new FakeSettings { AisInactiveMinutes = 10 };
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, settings, time: new FakeTimeProvider(new DateTimeOffset(now)));
-        svc.Push(new NavigationData());
-
-        settings.AisInactiveMinutes = 2;
-        svc.Push(new NavigationData());
-
-        await Assert.That(layer.Updates.Count).IsEqualTo(2);
-        await Assert.That(layer.V(1)[0].Label).IsEqualTo(AisLabel.Hidden);
     }
 
     [Test]

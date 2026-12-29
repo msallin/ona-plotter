@@ -45,12 +45,13 @@ turn red, pulse rings spread from the marker (they hold still under the
 system's reduced motion) and the CPA chip always shows; vessels in the
 warning band get amber lines, and their chip shows while you hover or
 after you tap the lines or crosses, until you tap elsewhere. A snoozed
-boat never shows red: its alarm is capped at amber, and its popup says
-*Snoozed until hh:mm* with **Unsnooze**.
+boat's alarm is capped at amber, unless the server raises it to
+`emergency`, and its popup says *Snoozed until hh:mm* with **Unsnooze**.
 While OnaPlotter's own CPA alarm raises nothing (Harbor mode, the CPA
 switch off, own position lost for 30 s) its own judgement paints nothing
 on the chip or in the vessel list either (a server plugin's alarm still
-does).
+does). The CPA figures stay, except while own position or motion is lost.
+Range and bearing go as soon as own position is no longer live.
 
 **Crossing-situation lines** — drawn for every target in either band:
 
@@ -89,8 +90,9 @@ own vessel type in Settings and the target's reported state, Rule 18: you
 give way to a vessel not under command, restricted or fishing, and are never
 told to stand on for one constrained by her draught. An overtaking stays one
 until past and clear, except while OnaPlotter's own CPA alarm raises nothing:
-then the plugin's banner goes by the bearing of the moment. There is no hint while either boat is stopped or
-moored, or where no rule fits; Rules 9, 10, 12 and 19 are not covered.
+then the plugin's banner goes by the bearing of the moment. There is no hint
+while either boat is stopped or moored, while own position or motion is lost,
+or where no rule fits; Rules 9, 10, 12 and 19 are not covered.
 
 ### Two sources: the server plugin first, this plotter for the rest
 
@@ -241,7 +243,7 @@ after an acknowledge, the local rule judges the boat again.
   sets the length), for every CPA source. Another dangerous vessel will
   still trigger the alarm. The snooze survives a page reload (it is kept
   with an expiry in local storage); the chart chip follows it (amber at
-  most, popup *Snoozed until hh:mm* / **Unsnooze**). After the expiry the
+  most but for an emergency, popup *Snoozed until hh:mm* / **Unsnooze**). After the expiry the
   boat alarms again if it still qualifies. An alarm the server raises to
   `emergency` has no Snooze, and shows through one.
 - **Warning rows** — a local CPA warning shows as a banner row without
@@ -435,7 +437,8 @@ table is where to start.
 | Which boats the plugin covers  | `OnaPlotter/Services/Alarms/CollisionAlertSource.cs`      |
 | COLREGS duty shown everywhere  | `OnaPlotter/Services/Alarms/EncounterColregs.cs` (rules in `OnaPlotter/Utilities/Colregs.cs`) |
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
-| Chart chip                     | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `CapForSnooze`) |
+| Band shown on chart and list   | `OnaPlotter/Services/Map/TargetThreats.cs`                |
+| Chart chip                     | `OnaPlotter/Services/Map/AisPayloadBuilder.cs` (sent by `AisLayerController.cs`) |
 | Vessel list                    | `OnaPlotter/Services/Map/VesselListBuilder.cs`            |
 | Harbor mode switch, ends off when the chart refuses it | `OnaPlotter/Services/Map/HarborModeFlow.cs` |
 | Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |

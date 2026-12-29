@@ -1,9 +1,8 @@
 @using OnaPlotter.Models
 
-@* All tracked AIS vessels sorted by TCPA (threat first). Buddies get a
-   star, and the row is tinted red/amber when the CPA is inside the
-   danger/warning bands. A third descriptive line shows the COLREGS
-   classification + give-way role. *@
+@* All tracked AIS vessels, in the order of VesselListBuilder. Buddies get a
+   star, and the row is tinted red/amber in the alarm/warning band. A third
+   descriptive line shows the COLREGS classification + give-way role. *@
 
 @if (Vessels.Count == 0) return;
 
