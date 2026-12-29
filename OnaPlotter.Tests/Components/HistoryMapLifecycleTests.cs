@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using Bunit;
 using Bunit.TestDoubles;
@@ -10,6 +11,7 @@ using OnaPlotter.Components.Pages;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
@@ -29,8 +31,9 @@ namespace OnaPlotter.Tests.Components;
 /// Pins the History page's ownership of its map: a page left while the
 /// renderer still loads lets it go when it arrives and starts nothing on
 /// it, and an engine that cannot draw says so in the map area while the
-/// trips stay usable. Also pins the points an open trip panel is given and
-/// what becomes of a trip saved as a route.
+/// trips stay usable. Also pins the load: what is asked for, what the page and
+/// the chart show of its outcome, the boat marker, the points an open trip
+/// panel is given and what becomes of a trip saved as a route.
 /// </summary>
 public class HistoryMapLifecycleTests
 {
@@ -58,7 +61,7 @@ public class HistoryMapLifecycleTests
         settings ??= new FakeSettings();
         var toasts = new FakeToastService();
         var baseUrl = new FakeBaseUrl();
-        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
+        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(time), new TrackBuffer(time),
             new AisStore(), new HttpClient(), settings, new ServerNotificationStore(), new AtonStore(),
             new RadarStateStore(time, new FakeBaseUrl()), time);
 
@@ -94,9 +97,13 @@ public class HistoryMapLifecycleTests
         public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
             TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
-            => Task.FromResult(ApiResult<TrackPoint[]>.Ok([.. Enumerable.Range(0, 60).Select(i =>
-                new TrackPoint(TestClock.FixedUtcNow + (i - 60) * Step, StartLatitude + i * 0.002, 8, 4, null, null, null, null, null))]));
+            => Task.FromResult(ApiResult<TrackPoint[]>.Ok(Trip(StartLatitude, Step)));
     }
+
+    private static TrackPoint[] Trip(double startLatitude, TimeSpan? step = null) =>
+        [.. Enumerable.Range(0, 60).Select(i => new TrackPoint(
+            TestClock.FixedUtcNow + (i - 60) * (step ?? TimeSpan.FromMinutes(1)), startLatitude + i * 0.002, 8, 4,
+            null, null, null, null, null))];
 
     /// <summary>A server without track history.</summary>
     private sealed class NoTrackApi : ITrackApi
@@ -107,10 +114,14 @@ public class HistoryMapLifecycleTests
             => Task.FromResult(ApiResult<TrackPoint[]>.Fail());
     }
 
-    /// <summary>A server whose answer the test gives.</summary>
+    /// <summary>A server whose answers the test gives, one request after the
+    /// other.</summary>
     private sealed class PendingTrackApi : ITrackApi
     {
-        public TaskCompletionSource<ApiResult<TrackPoint[]>> Answer { get; } = new();
+        public TaskCompletionSource<ApiResult<TrackPoint[]>> Answer { get; private set; } = new();
+        public int Requests { get; private set; }
+        /// <summary>Answers a cancelled request all the same.</summary>
+        public bool Deaf { get; init; }
         public CancellationToken Token { get; private set; }
         public (DateTimeOffset? From, TimeSpan? Window, TimeSpan Resolution) Asked { get; private set; }
 
@@ -120,7 +131,9 @@ public class HistoryMapLifecycleTests
         {
             Asked = (from, window, resolution);
             Token = ct;
-            return Answer.Task.WaitAsync(ct);
+            Requests++;
+            if (Answer.Task.IsCompleted) Answer = new();
+            return Deaf ? Answer.Task : Answer.Task.WaitAsync(ct);
         }
     }
 
@@ -199,7 +212,7 @@ public class HistoryMapLifecycleTests
     [Arguments(false)]
     public async Task A_Page_That_Has_Left_Says_Nothing_About_Its_Start(bool cancelled)
     {
-        var api = new PendingTrackApi();
+        var api = new PendingTrackApi { Deaf = !cancelled };
         await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
         var cut = ctx.Render<History>();
         await Eventually.Is(() => api.Token.CanBeCanceled);
@@ -215,6 +228,26 @@ public class HistoryMapLifecycleTests
         });
 
         await Assert.That(toasts.Shown).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Late_Answer_Of_A_Cancelled_Load_Changes_Nothing()
+    {
+        var gl = new FakeGlBridge();
+        var api = new PendingTrackApi { Deaf = true };
+        await using var ctx = NewContext(Loaded(gl), api, new FakeChartApi());
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Requests == 1);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(Trip(47)));
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
+
+        var load = LoadAsync(cut);
+        await LoadAsync(cut);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok([]));
+        await load;
+
+        await Assert.That(Lines(gl)).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".history-scrub").Count).IsEqualTo(1);
     }
 
     [Test]
@@ -490,14 +523,17 @@ public class HistoryMapLifecycleTests
     }
 
     [Test]
-    public async Task The_Open_Trip_Keeps_Its_Points_Through_A_Render_And_Follows_A_New_Load()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task The_Open_Trip_Keeps_Its_Points_Through_A_Render_And_Closes_On_A_New_Result(bool empty)
     {
         var gl = new FakeGlBridge();
-        var api = new OneTripApi();
+        var api = new PendingTrackApi();
         await using var ctx = NewContext(Loaded(gl), api, new FakeChartApi());
         ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
         var cut = ctx.Render<History>();
-        await Eventually.Is(() => gl.Events is not null && cut.FindAll(".history-trip-row").Count == 1);
+        await Eventually.Is(() => api.Requests == 1);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(Trip(47)));
         await cut.InvokeAsync(() => cut.Find(".history-trip-row").ClickAsync(new()));
         ArraySegment<TrackPoint> Shown() =>
             cut.FindComponent<Bunit.TestDoubles.Stub<TripDetailPanel>>().Instance.Parameters.Get(p => p.Points);
@@ -507,10 +543,239 @@ public class HistoryMapLifecycleTests
         cut.Render();
         await Assert.That(Shown() == opened).IsTrue();
 
-        api.StartLatitude = 50;
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
-        await Eventually.Is(() => Shown()[0].Latitude == 50);
-        await Assert.That(Shown().Count).IsEqualTo(60);
+        var load = LoadAsync(cut);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(empty ? [] : Trip(50)));
+        await load;
+        await Assert.That(cut.FindComponents<Bunit.TestDoubles.Stub<TripDetailPanel>>()).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Tap_On_Load_While_The_Chart_List_Is_Out_Is_The_Only_Request()
+    {
+        var api = new PendingTrackApi();
+        var charts = new HeldChartApi();
+        var load = new TaskCompletionSource<IGlBridge>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var ctx = NewContext(() => load.Task, api, charts);
+        var cut = ctx.Render<History>();
+
+        // Asked for while the map's module is still on its way.
+        var tap = LoadAsync(cut);
+        var gl = new FakeGlBridge();
+        load.SetResult(gl);
+        await Eventually.Is(() => charts.Asked);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(Trip(47)));
+        await tap;
+        await cut.InvokeAsync(() => charts.Answer.SetResult([]));
+
+        await Assert.That(api.Requests).IsEqualTo(1);
+        await Assert.That(api.Token.IsCancellationRequested).IsFalse();
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
+    }
+
+    [Test]
+    public async Task The_First_Load_Does_Not_Wait_For_The_Chart_List()
+    {
+        var api = new PendingTrackApi();
+        var charts = new HeldChartApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, charts);
+
+        ctx.Render<History>();
+
+        await Eventually.Is(() => api.Requests == 1);
+        await Assert.That(charts.Answer.Task.IsCompleted).IsFalse();
+    }
+
+    private sealed class HeldChartApi : IChartApi
+    {
+        public TaskCompletionSource<List<SignalkChart>> Answer { get; } = new();
+        public bool Asked { get; private set; }
+        public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
+        {
+            Asked = true;
+            return Answer.Task;
+        }
+        public IReadOnlyList<SignalkChart> BuiltIns => [];
+        public event Action? BuiltInsChanged { add { } remove { } }
+    }
+
+    private static Task LoadAsync(IRenderedComponent<History> cut) => cut.InvokeAsync(() =>
+        cut.FindAll("button").Single(b => b.TextContent.Trim() is "Load" or "Cancel").ClickAsync(new()));
+
+    private static Task AnswerAsync(IRenderedComponent<History> cut, PendingTrackApi api, ApiResult<TrackPoint[]> answer) =>
+        cut.InvokeAsync(() => api.Answer.SetResult(answer));
+
+    private static int Lines(FakeGlBridge gl)
+    {
+        gl.Settle();
+        return gl.DrawOrder.Count(h => gl.Batches[h].Kind == BatchKind.Lines);
+    }
+
+    private static int Markers(FakeGlBridge gl)
+    {
+        gl.Settle();
+        return gl.DrawOrder.Count(h => gl.Batches[h] is { Slot: SceneSlot.Icons, Kind: BatchKind.TexturedQuads });
+    }
+
+    [Test]
+    public async Task A_Window_Without_Points_Clears_The_Chart_And_A_Failed_Load_Does_Not()
+    {
+        var gl = new FakeGlBridge();
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(gl), api, new FakeChartApi());
+        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Requests == 1);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(Trip(47)));
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
+        await Assert.That(Markers(gl)).IsEqualTo(1);
+
+        var load = LoadAsync(cut);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Fail("no luck", 500));
+        await load;
+        await Assert.That((Lines(gl), Markers(gl))).IsEqualTo((1, 1));
+        await Assert.That(toasts.Shown.Single().Message).Contains("former one stays: no luck");
+        await Assert.That(cut.FindAll(".history-scrub").Count).IsEqualTo(1);
+
+        load = LoadAsync(cut);
+        ((FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>()).Advance(TimeSpan.FromSeconds(30));
+        await load;
+        await Assert.That((Lines(gl), Markers(gl))).IsEqualTo((1, 1));
+
+        load = LoadAsync(cut);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok([]));
+        await load;
+        await Assert.That((Lines(gl), Markers(gl))).IsEqualTo((0, 0));
+        await Assert.That(EmptyTitle(cut)).IsEqualTo("No track data for this window");
+    }
+
+    [Test]
+    [Arguments("history")]
+    [Arguments("history?view=table")]
+    public async Task While_Loading_The_Page_Says_So_And_Claims_No_Empty_Window(string link)
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo(link);
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Requests == 1);
+
+        await Assert.That(cut.Find(".history-status .loading-state-label").TextContent).IsEqualTo("Loading track...");
+        await Assert.That(cut.FindComponents<Stub<EmptyState>>()).IsEmpty();
+
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok([]));
+        await Eventually.Is(() => EmptyTitle(cut) == "No track data for this window");
+        await Assert.That(cut.FindAll(".loading-state")).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Cancelled_First_Load_Claims_Nothing_About_The_Window()
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Requests == 1);
+
+        await LoadAsync(cut);
+
+        await Eventually.Is(() => EmptyTitle(cut) == "Pick a timespan and tap Load");
+        await Assert.That(api.Token.IsCancellationRequested).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Table_Of_Points_That_Make_No_Trip_Says_So()
+    {
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), new OneTripApi { Step = TimeSpan.FromHours(4) }, new FakeChartApi());
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
+
+        var cut = ctx.Render<History>();
+
+        await Eventually.Is(() => EmptyTitle(cut) == "No trips in this window");
+    }
+
+    [Test]
+    [Arguments("1h", 60)]
+    [Arguments("2m", 5)]
+    public async Task A_Link_Gives_The_Resolution_If_It_Is_One_Of_The_Choices(string wanted, int minutes)
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo($"history?resolution={wanted}");
+
+        ctx.Render<History>();
+
+        await Eventually.Is(() => api.Requests == 1);
+        await Assert.That(api.Asked.Resolution).IsEqualTo(TimeSpan.FromMinutes(minutes));
+    }
+
+    [Test]
+    public async Task The_Boat_Marker_Follows_The_Boat_And_Says_When_The_Fix_Is_Old()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new NoTrackApi(), new FakeChartApi());
+        var time = (FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>();
+        var signalk = ctx.Services.GetRequiredService<SignalkClient>();
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null);
+        await Assert.That(Markers(gl)).IsEqualTo(0).Because("there is no fix yet");
+
+        Task FixAsync(double latitude) => cut.InvokeAsync(() => signalk.ProcessMessage(Fix(latitude)));
+        // Centred on the boat, where the pointer then is.
+        string? Hovered()
+        {
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Boat").Click();
+            gl.Settle();
+            gl.Pointer(PointerEventType.Move, 1, gl.Width / 2, gl.Height / 2, PointerKind.Mouse, buttons: 0);
+            gl.Settle();
+            return gl.Tooltip;
+        }
+        WorldPoint Boat()
+        {
+            gl.Settle();
+            return gl.DrawOrder.Select(h => gl.Batches[h]).Single(b => b is { Slot: SceneSlot.Icons, Kind: BatchKind.TexturedQuads }).Origin;
+        }
+
+        await FixAsync(47);
+        await Assert.That(Boat().Y).IsEqualTo(OnaPlotter.Engine.Projection.ToWorld(47, 8).Y).Within(1e-6);
+        await cut.InvokeAsync(async () => await Assert.That(Hovered()).IsEqualTo(HistoryMap.BoatTooltip));
+
+        // Not on every delta, but again a few seconds later.
+        await FixAsync(47.01);
+        await Assert.That(Boat().Y).IsEqualTo(OnaPlotter.Engine.Projection.ToWorld(47, 8).Y).Within(1e-6);
+        time.Advance(TimeSpan.FromSeconds(3));
+        await FixAsync(47.02);
+        await Assert.That(Boat().Y).IsEqualTo(OnaPlotter.Engine.Projection.ToWorld(47.02, 8).Y).Within(1e-6);
+
+        // No delta tells of a fix that goes stale.
+        await cut.InvokeAsync(async () => await Assert.That(Hovered()).IsEqualTo(HistoryMap.BoatTooltip));
+        time.Advance(TimeSpan.FromMinutes(5));
+        await Eventually.Is(() => gl.Tooltip == HistoryMap.LastBoatTooltip);
+
+        await ctx.DisposeComponentsAsync();
+        var left = gl.Log.Count;
+        await ctx.Renderer.Dispatcher.InvokeAsync(() => signalk.ProcessMessage(Fix(48)));
+        await Assert.That(gl.Log.Count).IsEqualTo(left);
+    }
+
+    private static string Fix(double latitude) =>
+        """{"context":"vessels.self","updates":[{"values":[{"path":"navigation.position","value":{"latitude":"""
+        + latitude.ToString(CultureInfo.InvariantCulture) + ""","longitude":8}}]}]}""";
+
+    [Test]
+    [Arguments(1, false)]
+    [Arguments(60, true)]
+    public async Task The_Ends_Of_A_Long_Window_Carry_Their_Date(int stepMinutes, bool dated)
+    {
+        var api = new OneTripApi { Step = TimeSpan.FromMinutes(stepMinutes) };
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        ctx.Services.GetRequiredService<HistoryPageState>().Resolution = "1h";
+
+        var cut = ctx.Render<History>();
+
+        await Eventually.Is(() => cut.FindAll(".history-scrub").Count == 1);
+        var end = TestClock.FixedUtcNow - api.Step;
+        var ends = cut.Find(".history-scrub + div");
+        await Assert.That(ends.LastElementChild!.TextContent)
+            .IsEqualTo(end.ToLocalTime().ToString(dated ? "yyyy-MM-dd HH:mm" : "HH:mm"));
     }
 
     [Test]
@@ -520,17 +785,12 @@ public class HistoryMapLifecycleTests
         await using var ctx = NewContext(Loaded(gl), new OneTripApi { Step = TimeSpan.FromHours(4) }, new FakeChartApi());
         ctx.Services.GetRequiredService<HistoryPageState>().Resolution = "4h";
         var cut = ctx.Render<History>();
-        int Lines()
-        {
-            gl.Settle();
-            return gl.DrawOrder.Count(h => gl.Batches[h].Kind == BatchKind.Lines);
-        }
-        await Eventually.Is(() => gl.Events is not null && Lines() == 1);
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
 
         await cut.InvokeAsync(() => cut.Find("[aria-label='Sampling resolution']").ChangeAsync(new() { Value = "5m" }));
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
 
-        await Eventually.Is(() => Lines() == 0);
+        await Eventually.Is(() => Lines(gl) == 0);
     }
 
     [Test]

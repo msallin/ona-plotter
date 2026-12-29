@@ -11,8 +11,10 @@
    per-stat formatters. *@
 @using OnaPlotter.Models
 @using System.Globalization
+@inject ILogger<TripDetailPanel> Logger
 
-<div class="history-trip-detail" role="dialog" aria-label="Trip detail">
+<div class="history-trip-detail" role="dialog" aria-label="Trip detail"
+     tabindex="-1" @ref="_panel" @onkeydown="OnKeyDown">
     <div class="history-trip-detail-header">
         <div>
             <h3 class="mb-0" style="font-size:1.1rem;">@Title</h3>
@@ -215,6 +217,23 @@
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnExport { get; set; }
     [Parameter] public EventCallback OnShare { get; set; }
+
+    private ElementReference _panel;
+    // The trip the panel took the focus for.
+    private TrackSegment? _focused;
+
+    // Esc reaches the panel only while the focus is in it: taken on opening,
+    // and again when a tap on the map brings another trip.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (ReferenceEquals(_focused, Segment)) return;
+        _focused = Segment;
+        try { await _panel.FocusAsync(); }
+        catch (JSDisconnectedException) { }
+        catch (JSException ex) { Logger.LogWarning(ex, "[history] focusing the trip panel failed"); }
+    }
+
+    private Task OnKeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
 
     private string Title => Segment.IsStationary
         ? $"Stationary · {Format.TimeToGo(Segment.Duration.TotalSeconds)}"

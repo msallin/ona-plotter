@@ -8059,6 +8059,23 @@ button.hud-card-progress {
     min-height: 0;
 }
 
+/* The state of the load: a card at the head of the map or the table,
+   beside the map's zoom buttons. */
+.history-status {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 96px);
+    z-index: calc(var(--z-popup) + 10);   /* load state: above the table view */
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    box-shadow: var(--panel-shadow);
+}
+
 /* ===== History Playback Controls ===== */
 
 .history-controls {

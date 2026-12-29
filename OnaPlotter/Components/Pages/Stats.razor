@@ -123,6 +123,11 @@
         </div>
     </div>
 
+    @if (loading)
+    {
+        <LoadingState Label="Computing totals..." />
+    }
+
     @if (totals is { } t)
     {
         @* Drill-down: take this window into History's table view.
@@ -446,11 +451,11 @@
             }
         }
     }
-    else if (computeAttempted)
+    else if (!loading && (answered || failure is not null))
     {
         <NoTrackData Failure="failure" />
     }
-    else
+    else if (!loading)
     {
         <EmptyState Compact="true"
                     Title="Pick a window and tap Compute"
@@ -475,9 +480,12 @@
     private string resolution = "5m";
 
     private bool loading;
-    private bool computeAttempted;
+    // The server has answered a compute: without totals, the window is empty.
+    private bool answered;
     private ApiResult? failure;
     private StatsTotals? totals;
+    // The resolution the totals were computed at.
+    private string totalsResolution = "";
     private IReadOnlyList<DailyStats> daily = [];
     private bool showDaily;
 
@@ -492,16 +500,15 @@
         customToLocal = State.CustomToLocal;
         resolution = State.Resolution;
         showDaily = State.ShowDaily;
-        computeAttempted = State.ComputeAttempted;
+        answered = State.Answered;
         failure = State.Failure;
         totals = State.Totals;
+        totalsResolution = State.TotalsResolution;
         daily = State.Daily;
     }
 
     /// <summary>Snapshot the current UI state into the singleton
-    /// cache so the next visit sees the same values. Called from
-    /// Dispose (page teardown) and after Compute (so a forced
-    /// reload mid-compute doesn't lose freshly-loaded results).</summary>
+    /// cache so the next visit sees the same values.</summary>
     private void SaveToState()
     {
         State.RangeMode = rangeMode;
@@ -510,9 +517,10 @@
         State.CustomToLocal = customToLocal;
         State.Resolution = resolution;
         State.ShowDaily = showDaily;
-        State.ComputeAttempted = computeAttempted;
+        State.Answered = answered;
         State.Failure = failure;
         State.Totals = totals;
+        State.TotalsResolution = totalsResolution;
         State.Daily = daily;
     }
 
@@ -560,7 +568,8 @@
         Math.Max(0, t.TotalDurationSeconds - t.MovingDurationSeconds - t.StationaryDurationSeconds);
 
     /// <summary>Build a deep link into <c>/history</c> with the same
-    /// from/to window and table view pre-selected. UTC ISO-8601 in
+    /// from/to window, the resolution the trips were cut at, and table view
+    /// pre-selected. UTC ISO-8601 in
     /// the URL (DateTimeKind.Utc with "o" format) so the History
     /// page parses unambiguously regardless of helm timezone. View
     /// = table because the helm clicked "view trips" - they want
@@ -569,7 +578,7 @@
     {
         string from = DateTime.SpecifyKind(t.From, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
         string to = DateTime.SpecifyKind(t.To, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);
-        return $"history?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&view=table";
+        return $"history?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}&resolution={totalsResolution}&view=table";
     }
 
     /// <summary>Format seconds as "Nh" for the headline number. Helm
@@ -588,19 +597,22 @@
         return $"{h.ToString("F1", CultureInfo.InvariantCulture)} h";
     }
 
+    // The compute in flight, for Dispose to cancel.
+    private CancellationTokenSource? _computeCts;
+    private bool _disposed;
+
     private async Task Compute()
     {
-        computeAttempted = true;
-        failure = null;
-        totals = null;
-        daily = [];
+        // The former totals stay until there are new ones.
         loading = true;
+        var asked = resolution;
         // 30 s timeout backstops a wedged or under-provisioned history
         // server. Aggregate computes can hit that cap on long
         // (year-scale) windows at 30 s resolution; the helm is asked
         // to dial the resolution coarser via the dropdown when this
         // fires. Matches the History page's timeout for consistency.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30), Time);
+        _computeCts = cts;
         try
         {
             // Resolve window. Custom mode swaps inverted ranges
@@ -632,29 +644,48 @@
 
             // Every fix in the window, wherever it was sailed: a segment
             // left out would silently under-count the nautical miles.
-            var samplingStep = TrackChoices.SpanOf(resolution, fallback: TimeSpan.FromMinutes(5));
+            var samplingStep = TrackChoices.SpanOf(asked, fallback: TimeSpan.FromMinutes(5));
             var answer = await TrackApi.GetServerTrackPointsAsync(
                 from: fromUtc, to: toUtc, window: window,
                 resolution: samplingStep, pathSet: TrackFetchPathSet.Stats, ct: cts.Token);
 
-            if (!answer.Success) failure = ApiResult.Fail(answer.Error, answer.StatusCode);
-            if (answer.Value is not { Length: >= 2 } points) return;
+            if (_disposed) return;
+            if (!answer.Success)
+            {
+                Failed(ApiResult.Fail(answer.Error, answer.StatusCode));
+                return;
+            }
+            failure = null;
+            answered = true;
+            if (answer.Value is not { Length: >= 2 } points)
+            {
+                totals = null;
+                daily = [];
+                return;
+            }
 
             var segments = TrackSegmenter.Segment(points, samplingStep);
             (totals, daily) = StatsAggregator.Aggregate(windowFrom, windowTo, points, segments, Time.LocalTimeZone);
-            // Snapshot eagerly: a forced reload (UpdateChecker chip)
-            // mid-Compute would otherwise drop the freshly computed
-            // result. Dispose's save catches the slow path.
-            SaveToState();
+            totalsResolution = asked;
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            failure = ApiResult.Fail("no answer within 30 s, try a coarser resolution or a shorter window");
+            if (!_disposed) Failed(ApiResult.Fail("no answer within 30 s, try a coarser resolution or a shorter window"));
         }
         finally
         {
+            _computeCts = null;
             loading = false;
         }
+    }
+
+    // Where former totals stay, only a toast can tell that they are not those
+    // of the window asked for.
+    private void Failed(ApiResult why)
+    {
+        failure = why;
+        if (totals is not null)
+            Toasts.Error($"Couldn't compute the totals, the former ones stay: {why.Error ?? "no reason given"}");
     }
 
     /// <summary>Compose a plain-text summary and hand it to
@@ -705,6 +736,9 @@
 
     public void Dispose()
     {
+        _disposed = true;
+        _computeCts?.Cancel();
+
         // Persist the helm's last-seen state so the next visit
         // restores the same view. Catches the case where they
         // navigated away without tapping Compute (eg. tweaked the

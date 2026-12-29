@@ -138,7 +138,7 @@ public static class HistorySegmentRender
             DateTime.SpecifyKind(s.StartUtc, DateTimeKind.Utc), tz);
         var endLocal = TimeZoneInfo.ConvertTimeFromUtc(
             DateTime.SpecifyKind(s.EndUtc, DateTimeKind.Utc), tz);
-        string when = $"{startLocal:yyyy-MM-dd HH:mm} → {endLocal:HH:mm}";
+        string when = $"{startLocal:yyyy-MM-dd HH:mm} → {Format.EndTime(startLocal, endLocal)}";
         string duration = Format.TimeToGo(s.Duration.TotalSeconds);
         if (s.IsStationary)
         {

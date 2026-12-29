@@ -135,6 +135,11 @@ public static class Format
         return minutes == 0 ? $"{prefix}{hours}h" : $"{prefix}{hours}h{minutes:D2}";
     }
 
+    /// <summary>The end of a time span whose start is written with its date:
+    /// the time alone on the same day, with the date on another.</summary>
+    public static string EndTime(DateTime startLocal, DateTime endLocal) =>
+        endLocal.ToString(endLocal.Date == startLocal.Date ? "HH:mm" : "yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture);
+
     /// <summary>Value for an HTML <c>datetime-local</c> input:
     /// <c>yyyy-MM-ddTHH:mm</c>. Any other shape (seconds, offset) renders
     /// the input blank, and the invariant culture keeps a de-CH locale
