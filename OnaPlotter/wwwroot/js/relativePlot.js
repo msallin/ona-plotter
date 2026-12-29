@@ -10,12 +10,9 @@
  * arrive as metres from own boat in screen axes (x right, y up), already
  * turned to the plot's orientation; this module only scales them.
  *
- * A draw allocates nothing: the record is copied into a reused
- * Float64Array on update, coordinates travel through a typed scratch
- * (never as arguments, which V8 would box), the palette strings are read
- * from the CSS tokens on attach and on a theme change, and the dash
- * patterns are module constants. Draws happen on update, resize, a
- * device-pixel-ratio change and a canvas context restore, never on a timer.
+ * The palette is read from the CSS tokens on attach and on a theme change.
+ * Draws happen on update, resize, a device-pixel-ratio change and a canvas
+ * context restore, never on a timer.
  *
  * Layout: the plot circle keeps clear of the alarm banner's band (top on a
  * wide screen, bottom on a phone), the HUD stacks, the quick bar and the
@@ -30,6 +27,8 @@
  * lands on it and stops it there, so no chart gesture (pan, long-press
  * menu) runs on the chart hidden underneath.
  */
+
+import { readHudBox } from './hudBoxes.js';
 
 /** Slots of the packed record. See RelativePlotLayout.cs. */
 export const LAYOUT = Object.freeze({
@@ -142,7 +141,7 @@ export const MIN_USEFUL_RIM_PX = 80;
 /**
  * Where the plot circle and the legend go on a w x h canvas (CSS px) with
  * a legendW x legendH legend, inside the `insets` (INSET slots). Writes
- * [cx, cy, rim, legendX, legendY, side] into `out`; allocates nothing.
+ * [cx, cy, rim, legendX, legendY, side] into `out`.
  * Beside the circle when the free area is wide enough for the legend at
  * its widest (SIDE_LEGEND_FRACTION) without shrinking the circle, else
  * above it; the circle never reaches the insets or the legend:
@@ -205,15 +204,16 @@ export function measureInsets(root, doc, all, banner) {
         banner[edge] = reach > BANNER_RESERVE_PX ? reach : BANNER_RESERVE_PX;
     }
     for (let i = 0; i < INSET.length; i++) all[i] = banner[i];
+    const box = [0, 0, 0, 0];
     for (const el of doc.querySelectorAll(HUD_OBSTACLES)) {
-        const e = el.getBoundingClientRect();
-        if (!(e.width > 0) || !(e.height > 0)) continue;
-        if (e.right <= r.left || e.left >= r.right || e.bottom <= r.top || e.top >= r.bottom) continue;
+        if (!readHudBox(el, box)) continue;
+        const [x0, y0, x1, y1] = box;
+        if (x1 <= r.left || x0 >= r.right || y1 <= r.top || y0 >= r.bottom) continue;
         // The depth each edge would need, as a share of the side it eats.
-        const top = e.bottom - r.top + GAP_PX;
-        const bottom = r.bottom - e.top + GAP_PX;
-        const left = e.right - r.left + GAP_PX;
-        const right = r.right - e.left + GAP_PX;
+        const top = y1 - r.top + GAP_PX;
+        const bottom = r.bottom - y0 + GAP_PX;
+        const left = x1 - r.left + GAP_PX;
+        const right = r.right - x0 + GAP_PX;
         let edge = INSET.top, cost = top / r.height;
         if (bottom / r.height < cost) { edge = INSET.bottom; cost = bottom / r.height; }
         if (left / r.width < cost) { edge = INSET.left; cost = left / r.width; }
@@ -272,25 +272,9 @@ export function readPalette(state, style) {
     }
 }
 
-// Per-frame geometry shared by the draw helpers. Doubles travel through
-// this scratch instead of as arguments: V8 boxes a non-integer number
-// passed to a function it doesn't inline, so a coordinate argument would
-// cost a heap allocation per target per frame. Helpers take only the
-// context, the palette, the record and integer slots.
-const F = new Float64Array(8);
-const F_CX = 0;      // plot centre, CSS px
-const F_CY = 1;
-const F_SCALE = 2;   // CSS px per metre
-const F_RIM = 3;     // plot radius, CSS px
-const F_X = 4;       // the mark being drawn, CSS px
-const F_Y = 5;
-const F_ROT = 6;     // its rotation, radians clockwise from screen up
-const F_R = 7;       // its radius, CSS px
-
 /**
  * Draws the record held in `state` on a 2D context whose transform maps
  * CSS pixels (state.cssWidth x state.cssHeight), in the state's frame.
- * Allocates nothing.
  */
 export function drawPlot(ctx, state) {
     const w = state.cssWidth;
@@ -304,61 +288,57 @@ export function drawPlot(ctx, state) {
     if (state.length < LAYOUT.headerLength) return;
 
     const d = state.data;
-    const frame = state.frame;
-    F[F_CX] = frame[FRAME.cx];
-    F[F_CY] = frame[FRAME.cy];
-    F[F_RIM] = frame[FRAME.rim];
+    const rim = state.frame[FRAME.rim];
     const rangeM = d[LAYOUT.rangeM];
-    F[F_SCALE] = rangeM > 0 ? F[F_RIM] / rangeM : 0;
-    const flags = d[LAYOUT.flags];
+    // Centre and radius in CSS px, and CSS px per metre.
+    const plot = { cx: state.frame[FRAME.cx], cy: state.frame[FRAME.cy], rim, scale: rangeM > 0 ? rim / rangeM : 0 };
 
-    drawRings(ctx, p, d);
-    if ((flags & FLAG.ownPosition) === 0) return;
+    drawRings(ctx, p, d, plot);
+    if ((d[LAYOUT.flags] & FLAG.ownPosition) === 0) return;
 
-    drawAnchor(ctx, p, d);
-    drawLeg(ctx, p, d);
+    drawAnchor(ctx, p, d, plot);
+    drawLeg(ctx, p, d, plot);
 
     const targets = d[LAYOUT.targetCount];
     const beacons = d[LAYOUT.beaconCount];
     const mobs = d[LAYOUT.mobCount];
     const targetStart = LAYOUT.headerLength;
-    for (let i = targets - 1; i >= 0; i--) drawTarget(ctx, p, d, targetStart + i * LAYOUT.targetStride);
+    for (let i = targets - 1; i >= 0; i--) drawTarget(ctx, p, d, plot, targetStart + i * LAYOUT.targetStride);
     ctx.globalAlpha = 1;
 
-    drawOwnBoat(ctx, p, d);
+    drawOwnBoat(ctx, p, d, plot);
 
     const beaconStart = targetStart + targets * LAYOUT.targetStride;
-    for (let i = 0; i < beacons; i++) drawBeacon(ctx, p, d, beaconStart + i * LAYOUT.beaconStride);
+    for (let i = 0; i < beacons; i++) drawBeacon(ctx, p, d, plot, beaconStart + i * LAYOUT.beaconStride);
     const mobStart = beaconStart + beacons * LAYOUT.beaconStride;
-    for (let i = 0; i < mobs; i++) drawMob(ctx, p, d, mobStart + i * LAYOUT.mobStride);
+    for (let i = 0; i < mobs; i++) drawMob(ctx, p, d, plot, mobStart + i * LAYOUT.mobStride);
 }
 
-/** Puts the record's screen metres at slots `at`, `at + 1` into F_X /
- * F_Y as CSS px. */
-function place(d, at) {
-    F[F_X] = F[F_CX] + d[at] * F[F_SCALE];
-    F[F_Y] = F[F_CY] - d[at + 1] * F[F_SCALE];
+/** Where the screen metres at the record's slots `at`, `at + 1` fall, in
+ * CSS px. */
+function toCanvas(plot, d, at) {
+    return { x: plot.cx + d[at] * plot.scale, y: plot.cy - d[at + 1] * plot.scale };
 }
 
-function drawRings(ctx, p, d) {
-    const cx = F[F_CX];
-    const cy = F[F_CY];
-    const step = d[LAYOUT.ringStepM] * F[F_SCALE];
+function circle(ctx, x, y, r, filled) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    if (filled) ctx.fill();
+    else ctx.stroke();
+}
+
+function drawRings(ctx, p, d, { cx, cy, rim, scale }) {
+    const step = d[LAYOUT.ringStepM] * scale;
     const count = d[LAYOUT.ringCount];
     ctx.strokeStyle = p.ring;
     ctx.lineWidth = 1;
     ctx.globalAlpha = 0.7;
-    for (let i = 1; i <= count; i++) {
-        ctx.beginPath();
-        ctx.arc(cx, cy, i * step, 0, Math.PI * 2);
-        ctx.stroke();
-    }
+    for (let i = 1; i <= count; i++) circle(ctx, cx, cy, i * step, false);
     ctx.globalAlpha = 1;
     // North mark on the rim: a small filled triangle pointing outwards.
     const a = -d[LAYOUT.upRad];
     const sx = Math.sin(a);
     const sy = Math.cos(a);
-    const rim = F[F_RIM];
     const baseX = cx + sx * rim;
     const baseY = cy - sy * rim;
     const half = NORTH_MARK_PX * 0.55;
@@ -371,14 +351,10 @@ function drawRings(ctx, p, d) {
     ctx.fill();
 }
 
-function drawAnchor(ctx, p, d) {
+function drawAnchor(ctx, p, d, plot) {
     const flags = d[LAYOUT.anchorFlags];
     if ((flags & FLAG.anchorPresent) === 0) return;
-    place(d, LAYOUT.anchorX);
-    // A comparison, not Math.max: mixing a double and the integer 2 there
-    // boxes the result.
-    const r = d[LAYOUT.anchorRadiusM] * F[F_SCALE];
-    F[F_R] = r > 2 ? r : 2;
+    const { x, y } = toCanvas(plot, d, LAYOUT.anchorX);
     const incomplete = (flags & FLAG.anchorIncomplete) !== 0;
     const color = incomplete ? p.warn : p.anchor;
     ctx.globalAlpha = (flags & FLAG.anchorRaising) !== 0 ? 0.45 : 1;
@@ -386,52 +362,32 @@ function drawAnchor(ctx, p, d) {
     ctx.fillStyle = color;
     ctx.lineWidth = 2;
     ctx.setLineDash(incomplete ? DASHED : SOLID);
-    strokeCircle(ctx);
+    circle(ctx, x, y, Math.max(2, d[LAYOUT.anchorRadiusM] * plot.scale), false);
     ctx.setLineDash(SOLID);
-    F[F_R] = 3;
-    fillCircle(ctx);
+    circle(ctx, x, y, 3, true);
     ctx.globalAlpha = 1;
 }
 
-// A circle of radius F_R round (F_X, F_Y), stroked / filled.
-function strokeCircle(ctx) {
-    ctx.beginPath();
-    ctx.arc(F[F_X], F[F_Y], F[F_R], 0, Math.PI * 2);
-    ctx.stroke();
-}
-
-function fillCircle(ctx) {
-    ctx.beginPath();
-    ctx.arc(F[F_X], F[F_Y], F[F_R], 0, Math.PI * 2);
-    ctx.fill();
-}
-
-function drawLeg(ctx, p, d) {
+function drawLeg(ctx, p, d, plot) {
     const flags = d[LAYOUT.legFlags];
     if ((flags & FLAG.legPresent) === 0) return;
-    place(d, LAYOUT.legX);
-    const x = F[F_X];
-    const y = F[F_Y];
+    const { x, y } = toCanvas(plot, d, LAYOUT.legX);
     ctx.strokeStyle = p.leg;
     ctx.lineWidth = 2;
     ctx.setLineDash(DASHED);
     ctx.beginPath();
-    ctx.moveTo(F[F_CX], F[F_CY]);
+    ctx.moveTo(plot.cx, plot.cy);
     ctx.lineTo(x, y);
     ctx.stroke();
     ctx.setLineDash(SOLID);
     if ((flags & FLAG.legClipped) !== 0) return;
     ctx.fillStyle = p.leg;
-    ctx.beginPath();
-    ctx.arc(x, y, WAYPOINT_RADIUS_PX, 0, Math.PI * 2);
-    ctx.fill();
-    const arrival = d[LAYOUT.legArrivalM] * F[F_SCALE];
+    circle(ctx, x, y, WAYPOINT_RADIUS_PX, true);
+    const arrival = d[LAYOUT.legArrivalM] * plot.scale;
     if (arrival > WAYPOINT_RADIUS_PX) {
         ctx.lineWidth = 1;
         ctx.setLineDash(DOTTED);
-        ctx.beginPath();
-        ctx.arc(x, y, arrival, 0, Math.PI * 2);
-        ctx.stroke();
+        circle(ctx, x, y, arrival, false);
         ctx.setLineDash(SOLID);
     }
 }
@@ -445,10 +401,9 @@ function toneColor(p, code) {
     }
 }
 
-function drawTarget(ctx, p, d, at) {
-    place(d, at);
+function drawTarget(ctx, p, d, plot, at) {
+    const { x, y } = toCanvas(plot, d, at);
     const code = d[at + 3];
-    const band = (code & CODE.bandMask) >> CODE.bandShift;
     // The chart marker's staleness fade: a target not heard from for a
     // while dims as it does on the chart.
     ctx.globalAlpha = d[at + 4];
@@ -457,44 +412,35 @@ function drawTarget(ctx, p, d, at) {
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     if ((code & CODE.hasRotation) !== 0) {
-        F[F_ROT] = d[at + 2];
-        boatPath(ctx, TARGET_SIZE_PX);
+        boatPath(ctx, x, y, d[at + 2], TARGET_SIZE_PX);
     } else {
         ctx.beginPath();
-        ctx.arc(F[F_X], F[F_Y], TARGET_DOT_PX, 0, Math.PI * 2);
+        ctx.arc(x, y, TARGET_DOT_PX, 0, Math.PI * 2);
     }
     // A target beyond the range sits on the rim, hollow.
     if ((code & CODE.pinned) !== 0) ctx.stroke();
     else ctx.fill();
-    if (band !== CODE.bandNone) drawBandRing(ctx, p, band === CODE.bandAlarm);
-}
-
-// The CPA band's ring round the mark at (F_X, F_Y): alarm in the danger
-// colour and heavier, warning in the warn colour. Kept out of drawTarget
-// so every draw helper stays small enough for V8 to inline its context
-// calls; a call it doesn't inline boxes each number argument.
-function drawBandRing(ctx, p, alarm) {
+    // The CPA band's ring round the mark: alarm in the danger colour and
+    // heavier, warning in the warn colour.
+    const band = (code & CODE.bandMask) >> CODE.bandShift;
+    if (band === CODE.bandNone) return;
+    const alarm = band === CODE.bandAlarm;
     ctx.strokeStyle = alarm ? p.danger : p.warn;
     ctx.lineWidth = alarm ? 3 : 2;
-    ctx.beginPath();
-    ctx.arc(F[F_X], F[F_Y], BAND_RING_PX, 0, Math.PI * 2);
-    ctx.stroke();
+    circle(ctx, x, y, BAND_RING_PX, false);
 }
 
-function drawOwnBoat(ctx, p, d) {
+function drawOwnBoat(ctx, p, d, { cx, cy }) {
     const flags = d[LAYOUT.flags];
     const fixLost = (flags & FLAG.fixLost) !== 0;
     ctx.fillStyle = p.own;
     ctx.strokeStyle = fixLost ? p.warn : p.own;
     ctx.lineWidth = 2;
-    F[F_X] = F[F_CX];
-    F[F_Y] = F[F_CY];
     if ((flags & FLAG.ownRotation) !== 0) {
-        F[F_ROT] = d[LAYOUT.ownRotRad];
-        boatPath(ctx, OWN_SIZE_PX);
+        boatPath(ctx, cx, cy, d[LAYOUT.ownRotRad], OWN_SIZE_PX);
     } else {
         ctx.beginPath();
-        ctx.arc(F[F_X], F[F_Y], OWN_SIZE_PX * 0.5, 0, Math.PI * 2);
+        ctx.arc(cx, cy, OWN_SIZE_PX * 0.5, 0, Math.PI * 2);
     }
     // A stale fix shows the boat hollow, outlined in the warning colour.
     if (fixLost) {
@@ -509,41 +455,34 @@ function drawOwnBoat(ctx, p, d) {
 // An AIS distress beacon (SART, AIS-MOB, EPIRB) at its slot: a circle in
 // the MOB colour with a cross, filled in range, hollow when pinned to the
 // rim beyond it.
-function drawBeacon(ctx, p, d, at) {
-    place(d, at);
+function drawBeacon(ctx, p, d, plot, at) {
+    const { x, y } = toCanvas(plot, d, at);
     ctx.strokeStyle = p.mob;
     ctx.fillStyle = p.mob;
     ctx.lineWidth = 2;
-    F[F_R] = BEACON_RADIUS_PX;
-    if ((d[at + 2] & FLAG.markPinned) !== 0) strokeCircle(ctx);
-    else fillCircle(ctx);
-    drawCross(ctx, p, BEACON_RADIUS_PX);
+    circle(ctx, x, y, BEACON_RADIUS_PX, (d[at + 2] & FLAG.markPinned) === 0);
+    drawCross(ctx, p, x, y, BEACON_RADIUS_PX);
 }
 
-function drawMob(ctx, p, d, at) {
-    place(d, at);
+function drawMob(ctx, p, d, plot, at) {
+    const { x, y } = toCanvas(plot, d, at);
     ctx.strokeStyle = p.mob;
     ctx.fillStyle = p.mob;
     ctx.lineWidth = 2;
     ctx.setLineDash(DASHED);
     ctx.beginPath();
-    ctx.moveTo(F[F_CX], F[F_CY]);
-    ctx.lineTo(F[F_X], F[F_Y]);
+    ctx.moveTo(plot.cx, plot.cy);
+    ctx.lineTo(x, y);
     ctx.stroke();
     ctx.setLineDash(SOLID);
-    F[F_R] = MOB_RADIUS_PX;
     // Filled in range, hollow when pinned to the rim beyond it.
-    if ((d[at + 2] & FLAG.markPinned) !== 0) strokeCircle(ctx);
-    else fillCircle(ctx);
-    drawCross(ctx, p, MOB_RADIUS_PX);
+    circle(ctx, x, y, MOB_RADIUS_PX, (d[at + 2] & FLAG.markPinned) === 0);
+    drawCross(ctx, p, x, y, MOB_RADIUS_PX);
 }
 
-// An ink cross on the mark of integer radius `radius` at (F_X, F_Y). The
-// radius goes in whole: a fractional argument would be boxed.
-function drawCross(ctx, p, radius) {
+// An ink cross on a mark of radius `radius`.
+function drawCross(ctx, p, x, y, radius) {
     const k = radius * CROSS_FRACTION;
-    const x = F[F_X];
-    const y = F[F_Y];
     ctx.strokeStyle = p.ink;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -554,14 +493,13 @@ function drawCross(ctx, p, radius) {
     ctx.stroke();
 }
 
-// A boat-shaped triangle at (F_X, F_Y) pointing along F_ROT, as a path
-// ready to fill or stroke: tip (0, -size), corners (+-0.6 size, 0.7 size)
-// in the boat frame (canvas y grows downwards).
-function boatPath(ctx, size) {
-    const x = F[F_X];
-    const y = F[F_Y];
-    const s = Math.sin(F[F_ROT]);
-    const c = Math.cos(F[F_ROT]);
+// A boat-shaped triangle at (x, y) pointing `rotation` radians clockwise
+// from screen up, as a path ready to fill or stroke: tip (0, -size),
+// corners (+-0.6 size, 0.7 size) in the boat frame (canvas y grows
+// downwards).
+function boatPath(ctx, x, y, rotation, size) {
+    const s = Math.sin(rotation);
+    const c = Math.cos(rotation);
     const bx = size * 0.6;
     const by = size * 0.7;
     ctx.beginPath();
@@ -609,8 +547,7 @@ function relayout() {
     state.legendWidth = lr.width;
     state.legendHeight = lr.height;
     measureInsets(root, document, state.insets, state.bannerInsets);
-    // HUD cards grow and shrink with their content: follow each one.
-    for (const el of document.querySelectorAll(HUD_OBSTACLES)) resize.observe(el);
+    followHud(attached);
     layoutPlot(state);
     const frame = state.frame;
     legend.dataset.layout = frame[FRAME.side] === 1 ? 'side' : 'top';
@@ -622,6 +559,22 @@ function relayout() {
     if (canvas.height !== ph) canvas.height = ph;
     attached.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawPlot(attached.ctx, state);
+}
+
+/** Observes what the plot keeps clear of, and each card of the HUD stacks:
+ * a wider card does not resize its stack. Only what changed is touched:
+ * by the specification, observing an element again reports its size again,
+ * which here would relay out for ever. */
+function followHud(a) {
+    const present = new Set();
+    for (const el of document.querySelectorAll(HUD_OBSTACLES)) {
+        present.add(el);
+        if (!el.classList.contains('hud-stack')) continue;
+        for (const card of el.children) present.add(card);
+    }
+    for (const el of a.observed) if (!present.has(el)) a.resize.unobserve(el);
+    for (const el of present) if (!a.observed.has(el)) a.resize.observe(el);
+    a.observed = present;
 }
 
 /** The resize observer's callback: the relayout runs in the next animation
@@ -676,7 +629,7 @@ export function attach(canvas, root, legend) {
     readPalette(state, getComputedStyle(canvas));
     const resize = new ResizeObserver(onResize);
     const theme = new MutationObserver(onThemeOrBanner);
-    attached = { canvas, root, legend, ctx, state, resize, theme, dprQuery: null, relayoutQueued: false };
+    attached = { canvas, root, legend, ctx, state, resize, theme, observed: new Set(), dprQuery: null, relayoutQueued: false };
     resize.observe(canvas);
     resize.observe(legend);
     // Theme and night mode are classes on <html>; the banner height is an

@@ -1,14 +1,7 @@
 // Lets the helm save or open a file from in-app code (GPX import and
 // export).
 
-/**
- * Triggers a browser download of the text `content` under the
- * given filename. Uses a Blob + temporary anchor + click pattern that
- * works in every modern browser without prompting for permission and
- * without leaving the URL alive longer than the click handler. The
- * 100 ms revoke delay is the safe minimum across Chromium / WebKit /
- * Firefox - shorter values race the click event on slow tablets.
- */
+/** Downloads the text `content` as a file called `filename`. */
 export function triggerFileDownload(filename, content) {
     const blob = new Blob([content], { type: 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
@@ -17,7 +10,10 @@ export function triggerFileDownload(filename, content) {
     a.download = filename;
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 100);
+    a.remove();
+    // Safari on an iPad asks "Do you want to download ...?" and reads the
+    // file only after the answer, so it has to outlive the question.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /**

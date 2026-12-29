@@ -3,17 +3,22 @@
 
 let audioCtx = null;
 let alarmInterval = null;
+let secondTone = null;
 let unlockArmed = false;
 
 // Browsers start an AudioContext 'suspended' until the page has seen a
 // user gesture, and iOS later moves a running one to 'interrupted'
 // (phone call, Siri, another app's audio) or back to 'suspended'
 // (backgrounding). Alarms fire from SignalK deltas with no preceding
-// tap, so a gesture listener stays armed whenever the context isn't
-// running: the next tap anywhere revives it before an alarm needs it.
+// tap, so gesture listeners stay on until the context is running: the
+// next tap anywhere revives it before an alarm needs it.
 // Capture + passive so chart pans and Blazor clicks are untouched.
-const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
+// Both ends of a press: a finger's pointerdown doesn't count as a gesture
+// that may start audio, its pointerup and touchend do.
+const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
 const GESTURE_OPTS = { capture: true, passive: true };
+
+const PEAK_GAIN = 0.15;
 
 // Returns null when the page can't make sound: no Web Audio in this
 // engine, or the browser refused a context (its per-page limit). The
@@ -34,30 +39,37 @@ function ensureContext() {
 }
 
 function onStateChange() {
-    if (audioCtx && audioCtx.state !== 'running') armGestureUnlock();
-}
-
-// Resumes on any non-running state, not just 'suspended': WebKit reports
-// 'interrupted'. resume() rejects without a gesture; the unlock then
-// waits for one.
-function resumeContext(ctx) {
-    if (ctx.state === 'running') return;
-    let pending;
-    try {
-        pending = ctx.resume();
-    } catch (_) {
+    if (!audioCtx) return;
+    if (audioCtx.state !== 'running') {
         armGestureUnlock();
         return;
     }
-    if (pending && typeof pending.then === 'function') {
-        pending.then(
-            () => { if (ctx.state !== 'running') armGestureUnlock(); },
-            () => armGestureUnlock());
+    disarmGestureUnlock();
+    // The beeps dropped while it could not sound: an alarm that is still on
+    // is heard at once, not an interval later.
+    if (alarmInterval !== null) playAlarmBeep();
+}
+
+// Resumes on any non-running state, not just 'suspended': WebKit reports
+// 'interrupted'. A resume() that isn't allowed yet may stay pending for
+// ever instead of rejecting, so the listeners are on before it is called
+// and every later gesture calls it again.
+function resumeContext(ctx) {
+    if (ctx.state === 'running') {
+        disarmGestureUnlock();
+        return;
+    }
+    armGestureUnlock();
+    try {
+        ctx.resume().then(
+            () => { if (ctx.state === 'running') disarmGestureUnlock(); },
+            () => {});
+    } catch (_) {
+        // Refused outright: the next gesture tries again.
     }
 }
 
 function onGesture() {
-    disarmGestureUnlock();
     const ctx = ensureContext();
     if (ctx) resumeContext(ctx);
 }
@@ -80,6 +92,9 @@ function playBeep(frequency, durationMs) {
     const ctx = ensureContext();
     if (!ctx) return;
     resumeContext(ctx);
+    // A stopped context's clock stands still: beeps scheduled on it would
+    // all sound together once it runs, also after the alarm is over.
+    if (ctx.state !== 'running') return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -88,10 +103,9 @@ function playBeep(frequency, durationMs) {
 
     osc.type = 'square';
     osc.frequency.value = frequency;
-    gain.gain.value = 0.15;
 
     // Fade out to avoid click
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.setValueAtTime(PEAK_GAIN, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationMs / 1000);
 
     osc.start(ctx.currentTime);
@@ -100,8 +114,9 @@ function playBeep(frequency, durationMs) {
 
 // Plays a two-tone alarm beep (high-low pattern).
 function playAlarmBeep() {
+    clearTimeout(secondTone);
     playBeep(880, 200);
-    setTimeout(() => playBeep(660, 200), 250);
+    secondTone = setTimeout(() => playBeep(660, 200), 250);
 }
 
 // Start a repeating alarm that beeps every intervalMs.
@@ -113,8 +128,7 @@ export function startAlarm(intervalMs) {
 
 // Stop the repeating alarm.
 export function stopAlarm() {
-    if (alarmInterval) {
-        clearInterval(alarmInterval);
-        alarmInterval = null;
-    }
+    clearInterval(alarmInterval);
+    clearTimeout(secondTone);
+    alarmInterval = null;
 }

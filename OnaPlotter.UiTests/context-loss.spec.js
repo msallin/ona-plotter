@@ -169,6 +169,15 @@ test.describe('context loss on the chart', () => {
             await expect(fallback).toHaveAttribute('data-ona-relative-plot', 'shown');
             await expect(page.locator('.map-container')).toHaveClass(/chart-engine-lost/);
             await expect(fallback.locator('.relative-plot-mob').first()).toContainText('MOB', { timeout: 5_000 });
+            // The plot and its legend stay clear of the HUD cards over it.
+            await expect.poll(() => fallback.evaluate((el) => {
+                const legend = el.querySelector('.relative-plot-legend').getBoundingClientRect();
+                const cards = [...document.querySelectorAll('.hud-card')]
+                    .map((card) => card.getBoundingClientRect())
+                    .filter((r) => r.width > 0 && r.height > 0);
+                return cards.length > 0 && cards.every((r) => r.right <= legend.left || r.left >= legend.right
+                    || r.bottom <= legend.top || r.top >= legend.bottom);
+            })).toBe(true);
             const hold = page.locator('.alarm-body-hold').first();
             await expect(hold).toBeVisible();
             const box = await hold.boundingBox();
