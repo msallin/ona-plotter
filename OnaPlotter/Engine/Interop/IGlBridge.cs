@@ -194,8 +194,8 @@ public interface IGlBridge
     void SetChartRaster(bool raster);
 
     /// <summary>Whether the helm asked the system for less motion
-    /// (<c>prefers-reduced-motion: reduce</c>): the chart's pulses then hold
-    /// still.</summary>
+    /// (<c>prefers-reduced-motion: reduce</c>), read at the mount; a change
+    /// comes as <see cref="IGlRendererEvents.OnReducedMotion"/>.</summary>
     bool PrefersReducedMotion();
 
     /// <summary>A CSS colour (plain, or <c>var(--token, fallback)</c>
@@ -283,6 +283,9 @@ public interface IGlRendererEvents
 
     /// <summary>The canvas's CSS size or the device pixel ratio changed.</summary>
     void OnResize(double width, double height, double devicePixelRatio);
+
+    /// <summary>The system's reduced-motion setting changed.</summary>
+    void OnReducedMotion(bool reduced);
 
     /// <summary>A zoom button: +1 in, -1 out.</summary>
     void OnZoomButton(double direction);

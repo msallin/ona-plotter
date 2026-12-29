@@ -413,6 +413,10 @@ export function createGlRenderer(env, net) {
         report();
     }
 
+    function onReducedMotion() {
+        net.ReducedMotion(reducedMotion.matches);
+    }
+
     function loseContext() {
         if (!loseExtension || lost) return false;
         loseExtension.loseContext();
@@ -487,6 +491,7 @@ export function createGlRenderer(env, net) {
             observer.observe(host);
             env.window.addEventListener('online', onOnline);
             watchRatio();
+            reducedMotion?.addEventListener('change', onReducedMotion);
             measure();
             host.setAttribute(ATTR.map, '');
             installTestHandle(handle);
@@ -503,6 +508,7 @@ export function createGlRenderer(env, net) {
             observer?.disconnect();
             themeObserver?.disconnect();
             ratioQuery?.removeEventListener('change', onRatio);
+            reducedMotion?.removeEventListener('change', onReducedMotion);
             env.window.removeEventListener('online', onOnline);
             chrome?.destroy();
             removeTestHandle(handle);

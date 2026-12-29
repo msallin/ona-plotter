@@ -248,6 +248,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public bool IsContextLost => _lost;
 
+    /// <summary>Whether the system asks for less motion: the chart's pulses
+    /// then hold still. False before the mount.</summary>
+    public bool ReducedMotion { get; private set; }
+
     /// <summary>Frames drawn (tests).</summary>
     public long DrawCount { get; private set; }
 
@@ -410,6 +414,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _bridge.Mount(elementId);
         _mounted = true;
         Measure();
+        ReducedMotion = _bridge.PrefersReducedMotion();
     }
 
     /// <summary>Reads the canvas size now (after a layout change the
@@ -885,6 +890,13 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         if (Gestures.IsIdle) Camera.Settle();
         // The backing store changed even when the CSS size did not.
         Redraw();
+    }
+
+    public void OnReducedMotion(bool reduced)
+    {
+        if (_disposed || reduced == ReducedMotion) return;
+        ReducedMotion = reduced;
+        RequestFrame();
     }
 
     public void OnZoomButton(double direction)

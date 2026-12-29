@@ -444,13 +444,13 @@ public class WaypointLayerTests
         rig.Bridge.Frame();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
 
-        rig.Bridge.ReducedMotion = true;
-        rig.Host.RequestFrame();
+        rig.Bridge.ChangeReducedMotion(true);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsFalse();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
-        rig.Bridge.ReducedMotion = false;
-        rig.Host.RequestFrame();
+        // It wakes the chart at rest.
+        rig.Bridge.ChangeReducedMotion(false);
         rig.Bridge.Frame();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
     }
@@ -463,7 +463,7 @@ public class WaypointLayerTests
         rig.Bridge.Frame();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
 
-        rig.Bridge.ReducedMotion = true;
+        rig.Bridge.ChangeReducedMotion(true);
         rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Settle();
 

@@ -99,7 +99,11 @@ design and review, not by test.
 
 - The frame never wakes itself: the host requests an animation frame after
   every JS reply, pointer event, camera mutation, `RequestFrame` and
-  `OnNetworkOnline` (from the browser's `online` event).
+  `OnNetworkOnline` (from the browser's `online` event); and on
+  `OnReducedMotion`, the system's `prefers-reduced-motion` having changed.
+  The host reads that setting at the mount and holds it
+  (`GlEngineHost.ReducedMotion`): layers with a pulse read it in their frame
+  stage, never from the bridge.
 - One timer covers the earliest of `MapFrame.NextWakeMs`, the tile-stall
   deadline and, when no frame follows, the stages' due work
   (`GlEngineHost.NextStageWakeMs`: the placer's held-back pass, §6.2, a
@@ -1104,7 +1108,7 @@ the same for the data and the link, once per waking.
   boat's projection to its CPA point starts at the fix the own-ship layer
   feeds (`AisLayer.SetBoatPosition`). Animated targets pulse
   (`RequestPulseFrame`, §2.1, and `IWakeSource` while every ring in view
-  is invisible and no beacon is in view) and hold still under `IGlBridge.PrefersReducedMotion`.
+  is invisible and no beacon is in view) and hold still under `GlEngineHost.ReducedMotion` (§2.3).
 - **Colours** follow the theme (`AisColors`, §10.8); the ship-type colours
   (`AisPalette`) keep their hue, darkened on the COG vectors of a light
   chart (`AisColors.VectorScale`: 0.45, high contrast 0.3).

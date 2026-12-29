@@ -436,6 +436,13 @@ public static partial class GlExports
     }
 
     [JSExport]
+    public static void ReducedMotion(bool reduced)
+    {
+        try { Target?.OnReducedMotion(reduced); }
+        catch (Exception ex) { Fail(nameof(ReducedMotion), ex); }
+    }
+
+    [JSExport]
     public static void ZoomButton(double direction)
     {
         try { Target?.OnZoomButton(direction); }

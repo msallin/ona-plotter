@@ -573,6 +573,14 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>What <see cref="PrefersReducedMotion"/> answers.</summary>
     public bool ReducedMotion { get; set; }
 
+    /// <summary>The system's setting changes, as the renderer reports
+    /// it.</summary>
+    public void ChangeReducedMotion(bool reduced)
+    {
+        ReducedMotion = reduced;
+        Events!.OnReducedMotion(reduced);
+    }
+
     public bool PrefersReducedMotion()
     {
         Log.Add("prefersReducedMotion");

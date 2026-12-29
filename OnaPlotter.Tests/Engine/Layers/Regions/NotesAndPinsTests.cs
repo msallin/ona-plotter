@@ -274,6 +274,25 @@ public class NotesAndPinsTests
     private static double Width(AnnotationRig rig) => rig.Records(rig.Layer.SearchPin.Batch)[QuadRecord.OffsetW];
 
     [Test]
+    public async Task Reduced_Motion_Ends_The_Search_Pins_Pulse_For_Good()
+    {
+        var rig = new AnnotationRig();
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.Bridge.Frame();
+        double still = Width(rig);
+        rig.Bridge.WakeFrame(SearchPinLayer.PulseMs / 2 - GlEngineHost.PulseIntervalMs);
+
+        rig.Bridge.ChangeReducedMotion(true);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Layer.SearchPin.IsPulsing).IsFalse();
+        await Assert.That(Width(rig)).IsEqualTo(still).Within(1e-6);
+
+        rig.Bridge.ChangeReducedMotion(false);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Layer.SearchPin.IsPulsing).IsFalse();
+    }
+
+    [Test]
     public async Task The_Search_Pin_Pulses_Six_Times_Then_Rests()
     {
         var rig = new AnnotationRig();

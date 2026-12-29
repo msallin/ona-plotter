@@ -129,7 +129,6 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         _colors = new AisColors(host, OnColors);
         _markers = new AisMarkers(host.Scene, host.Atlas);
         _markers.AddFixedSprites(_colors);
-        _markers.ReducedMotion = host.Bridge.PrefersReducedMotion();
         _lines = new AisLines(host.Scene);
         _trails = new AisTrails(host.Scene);
         _labels = new PlacedLabelBatch(host, glyphs, Candidates, LabelOrder, LeaderWidthPx, _colors.AlarmLine, this);
@@ -188,7 +187,6 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         }
         if (!applied) return false;
         _failed.Recover();
-        _markers.ReducedMotion = _host.Bridge.PrefersReducedMotion();
         _host.RequestFrame();
         return true;
     }
@@ -335,6 +333,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
             _lines.Write(Scene, _markers.Drawn, _colors, _origin.Value, _boat);
             _linesDirty = false;
         }
+        _markers.ReducedMotion = _host.ReducedMotion;
         double? pulse = _markers.WriteAnimated(t, Scene, camera);
         if (pulse <= t) _host.RequestPulseFrame(t);
         _nextPulse = pulse > t ? pulse : null;
