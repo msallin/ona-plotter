@@ -18,7 +18,7 @@ public class ColregsFuzzTests
     private const int Iterations = 2000;
     private const int Seed = unchecked((int)0x80_C0_18_42);
     private const double MaxSogMs = 25.0;
-    private const double Stationary = 0.05;     // < 0.1 -> Indeterminate
+    private const double Stopped = 0.2;     // below Cpa.StationaryMs
 
     [Test]
     public async Task Classify_RandomInputs_ReturnsConsistentRoleForCategory()
@@ -33,9 +33,9 @@ public class ColregsFuzzTests
         {
             var r = Colregs.Classify(
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs,
+                rng.NextDouble() * Math.PI * 2.0, Stopped + rng.NextDouble() * MaxSogMs,
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs);
+                rng.NextDouble() * Math.PI * 2.0, Stopped + rng.NextDouble() * MaxSogMs);
 
             // Role/Category contract:
             //   HeadOn -> GiveWay (Rule 14: each turns starboard,
@@ -74,9 +74,9 @@ public class ColregsFuzzTests
         {
             double[] args = [
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs,
+                rng.NextDouble() * Math.PI * 2.0, Stopped + rng.NextDouble() * MaxSogMs,
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, Stationary + rng.NextDouble() * MaxSogMs,
+                rng.NextDouble() * Math.PI * 2.0, Stopped + rng.NextDouble() * MaxSogMs,
             ];
             args[i % args.Length] = bad;
             var r = Colregs.Classify(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
@@ -100,9 +100,9 @@ public class ColregsFuzzTests
             double moving = 5.0 + rng.NextDouble() * MaxSogMs;
             var r = Colregs.Classify(
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, own ? 0.05 : moving,
+                rng.NextDouble() * Math.PI * 2.0, own ? Stopped : moving,
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, own ? moving : 0.05);
+                rng.NextDouble() * Math.PI * 2.0, own ? moving : Stopped);
             await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
         }
     }

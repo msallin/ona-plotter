@@ -58,10 +58,12 @@ public class DerivedDataCpaTests
             connection.Connect();
             Source = new CollisionAlertSource(Settings, Own, Ais, Store, connection, Time);
             var monitor = TestNotificationMonitor.Create();
+            var tracker = new MooredVesselTracker();
+            var evaluator = new CpaThreatEvaluator(tracker);
             IAlarmRule[] rules =
             [
-                TestCpaRule.Create(Source),
-                new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, monitor),
+                TestCpaRule.Create(Source, tracker, evaluator),
+                new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, monitor, evaluator),
                 new ServerNotificationsAlarmRule(Store, NoopNotificationsApi.Instance,
                     NoopPublishedAlarmTracker.Instance, monitor),
             ];

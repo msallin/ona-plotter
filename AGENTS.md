@@ -402,6 +402,8 @@ GPS fix; the chart and the lists read `GetVessels()`. AIS base stations go to
 - `CpaThreatEvaluator` alone decides a target's band, for banner, chip and vessel
   list. It is stateful: call `Assess` for snoozed and plugin-covered targets
   too. Its gates apply to raising, never to holding.
+- `EncounterColregs` alone names the COLREGS duty, for the same three. It needs the
+  evaluator: only that remembers an overtaking.
 - `CpaAlarmRule`'s split and the chart chip's
   (`AisLayerController.CombineWithPlugin`) change together.
 - Acknowledged notifications stay in `ServerNotificationStore`; consumers must

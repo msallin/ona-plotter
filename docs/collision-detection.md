@@ -81,10 +81,16 @@ disagree.
 
 The top banner surfaces the most pressing threat. For CPA it reads:
 
-> CPA  *BOAT NAME*: CPA 0.34nm T -8′ - Crossing, give way
+> CPA  *BOAT NAME*: CPA 0.34nm T -8′ - Crossing (S), Give way
 
-The COLREGS hint after the dash appears when the encounter resolves into
-a rule.
+The COLREGS hint after the dash names the encounter and your duty, the same
+as in the popup and the vessel list. It covers Rules 13 to 15 and, by your
+own vessel type in Settings and the target's reported state, Rule 18: you
+give way to a vessel not under command, restricted or fishing, and are never
+told to stand on for one constrained by her draught. An overtaking stays one
+until past and clear, except while OnaPlotter's own CPA alarm raises nothing:
+then the plugin's banner goes by the bearing of the moment. There is no hint while either boat is stopped or
+moored, or where no rule fits; Rules 9, 10, 12 and 19 are not covered.
 
 ### Two sources: the server plugin first, this plotter for the rest
 
@@ -194,7 +200,8 @@ snoozed or switched off, the shared one shows.
 
 Harbor mode (More → Harbor) mutes OnaPlotter's CPA alarm and hides
 moored boats (except one the plugin is alarming on, so the boat in the
-banner is always on the chart). When the plugin is in use and active,
+banner is always on the chart; a vessel not under command or restricted in
+its ability to manoeuvre never counts as moored). When the plugin is in use and active,
 turning Harbor mode on also pauses the plugin (`PUT
 navigation.collisionAlerts.paused 1`), and turning it off resumes it, so
 it doesn't alarm on every hull in the marina either. If the plugin
@@ -341,7 +348,8 @@ OnaPlotter picks the limits per target:
 - **Harbour limits** when own ship is stopped (below 0.5 kn) or at anchor,
   when both boats have been under 3 kn for 30 s (released only above
   3 kn + 0.25 m/s), or when the target is stopped or moored (a moored /
-  anchored navigation state, or under 1 kn for 60 s).
+  anchored navigation state, or under 1 kn for 60 s without a state that
+  says it is under way).
 - **Your limits capped to harbour distances** while own ship overtakes a
   slower boat (own speed along its course faster than it, and more than
   22.5° abaft its beam, within 1 nm).
@@ -420,10 +428,12 @@ table is where to start.
 | The one classifier (stateful)  | `OnaPlotter/Services/Alarms/CpaThreatEvaluator.cs`        |
 | CPA settings                   | `OnaPlotter/Services/AppSettingsService.cs` (`LoadCpaAsync`, `CpaZoneSet`) |
 | Moored classification          | `OnaPlotter/Services/MooredVesselTracker.cs`              |
+| Meaning of `navigation.state`  | `OnaPlotter/Services/NavigationStates.cs`                 |
 | Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeAsync`, snooze ledger) |
 | CPA alarm rule                 | `OnaPlotter/Services/Alarms/CpaAlarmRule.cs`              |
 | Server plugin alarms           | `OnaPlotter/Services/Alarms/CollisionAlertsAlarmRule.cs`  |
 | Which boats the plugin covers  | `OnaPlotter/Services/Alarms/CollisionAlertSource.cs`      |
+| COLREGS duty shown everywhere  | `OnaPlotter/Services/Alarms/EncounterColregs.cs` (rules in `OnaPlotter/Utilities/Colregs.cs`) |
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
 | Chart chip                     | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `CapForSnooze`) |
 | Vessel list                    | `OnaPlotter/Services/Map/VesselListBuilder.cs`            |
@@ -436,4 +446,4 @@ table is where to start.
 | Chip text                      | `OnaPlotter/Engine/Map/Ais/AisLabelCandidates.cs` (`ChipText`) |
 | Distance rings (helm scaffold) | `OnaPlotter/Engine/Layers/OwnShip/DistanceRings.cs`       |
 | Settings UI                    | `OnaPlotter/Components/Settings/CpaAlarmCard.razor`       |
-| Tests                          | `OnaPlotter.Tests/CpaScenarioTests.cs` (encounters end to end), `CpaPassageTests.cs`, `CpaZonesTests.cs`, `CpaZonesFuzzTests.cs`, `CpaLimitSelectorTests.cs`, `CpaThreatEvaluatorTests.cs`, `CpaSettingsTests.cs`, `MooredVesselTrackerTests.cs`, `CollisionAlertsPipelineTests.cs`, `DerivedDataCpaTests.cs` |
+| Tests                          | `OnaPlotter.Tests/CpaScenarioTests.cs` (encounters end to end), `CpaPassageTests.cs`, `CpaZonesTests.cs`, `CpaZonesFuzzTests.cs`, `CpaLimitSelectorTests.cs`, `CpaThreatEvaluatorTests.cs`, `EncounterColregsTests.cs`, `CpaSettingsTests.cs`, `MooredVesselTrackerTests.cs`, `CollisionAlertsPipelineTests.cs`, `DerivedDataCpaTests.cs` |

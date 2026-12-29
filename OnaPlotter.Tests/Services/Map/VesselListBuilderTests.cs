@@ -122,6 +122,20 @@ public class VesselListBuilderTests
     }
 
     [Test]
+    public async Task Build_AFishingVesselCrossing_IsGivenWayUnderSail()
+    {
+        var now = TestClock.FixedUtcNow;
+        double dLon = 900.0 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180.0));
+        var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 1000.0 / 111_320.0, OwnLon + dLon, 5.0, 1.5 * Math.PI, now);
+        v.NavigationState = "fishing";
+
+        var list = NewBuilder().Build([v], Own(), new FakeSettings { OwnVesselType = "sail" }, now);
+
+        await Assert.That(list[0].ColregsLabel).IsEqualTo("Crossing (S)");
+        await Assert.That(list[0].ColregsRole).IsEqualTo("Give way");
+    }
+
+    [Test]
     public async Task Build_PassingAstern_NoBand_EvenClose()
     {
         // A crosser passing 300 m astern: close figures, no threat.

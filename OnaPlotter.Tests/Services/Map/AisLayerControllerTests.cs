@@ -1261,6 +1261,23 @@ public class AisLayerControllerTests
     }
 
     [Test]
+    public async Task AFishingVesselCrossing_IsGivenWayUnderSail()
+    {
+        const double ownLat = 47.0, ownLon = 8.0;
+        const string context = "vessels.urn:mrn:imo:mmsi:111";
+        var store = new AisStore();
+        SeedCrosserAhead(store, context, ownLat, ownLon, aheadM: 100);
+        store.Apply(context, "navigation.state", "fishing");
+        var layer = new FakeAisLayer();
+        NewService(store, layer, new FakeSettings { OwnVesselType = "sail" }).Push(OwnAt(ownLat, ownLon));
+
+        var v = layer.V(0)[0];
+        await Assert.That(v.ColregsLabel).IsEqualTo("Crossing (S)");
+        await Assert.That(v.ColregsRole).IsEqualTo("Give way");
+        await Assert.That(v.ColregsGiveWay).IsTrue();
+    }
+
+    [Test]
     public async Task MagneticOnlyOwnCogWithoutVariation_AlarmsButDrawsNoOwnCpaPointOrColregs()
     {
         // Own COG published magnetic only, no variation: the alarm band

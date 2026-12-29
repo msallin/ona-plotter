@@ -44,10 +44,12 @@ public class CollisionAlertsPipelineTests
             Store = new ServerNotificationStore(Time);
             var source = new CollisionAlertSource(Settings, Own, Ais, Store, Client, Time);
             var monitor = TestNotificationMonitor.Create();
+            var tracker = new MooredVesselTracker();
+            var evaluator = new CpaThreatEvaluator(tracker);
             IAlarmRule[] rules =
             [
-                TestCpaRule.Create(source),
-                new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, monitor),
+                TestCpaRule.Create(source, tracker, evaluator),
+                new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, monitor, evaluator),
                 new ServerNotificationsAlarmRule(Store, NoopNotificationsApi.Instance,
                     NoopPublishedAlarmTracker.Instance, monitor),
             ];

@@ -154,7 +154,8 @@ public sealed class CpaAlarmRule : IAlarmRule
             // lazily.
             string name = v.Name ?? v.Mmsi ?? "vessel";
             double tcpa = Math.Max(0, p.TcpaMin);
-            string suffix = CpaAlarmFormat.ColregsSuffix(ctx, v, tgt.Latitude, tgt.Longitude);
+            string suffix = CpaAlarmFormat.ColregsSuffix(
+                EncounterColregs.Of(_evaluator, data, ctx.Settings, v, tgt, ctx.Now));
             bool alarm = a.Threat == Cpa.Threat.Alarm;
             yield return new AlarmInfo(
                 RuleId: Id,

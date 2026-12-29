@@ -25,13 +25,15 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
     private readonly ServerNotificationStore _store;
     private readonly INotificationsApi _api;
     private readonly NotificationActionMonitor _monitor;
+    private readonly ICpaThreatEvaluator _evaluator;
 
     public CollisionAlertsAlarmRule(ServerNotificationStore store, INotificationsApi api,
-        NotificationActionMonitor monitor)
+        NotificationActionMonitor monitor, ICpaThreatEvaluator evaluator)
     {
         _store = store;
         _api = api;
         _monitor = monitor;
+        _evaluator = evaluator;
     }
 
     public AlarmRuleId Id => AlarmRuleId.CollisionAlerts;
@@ -101,7 +103,8 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             double tcpaSeconds = Math.Max(0, c.TcpaSeconds - ageSeconds);
             tcpaMin = tcpaSeconds / 60.0;
             string suffix = vessel is not null && AisDeadReckoning.PositionAt(vessel, ctx.Now) is { } tgt
-                ? CpaAlarmFormat.ColregsSuffix(ctx, vessel, tgt.Latitude, tgt.Longitude)
+                ? CpaAlarmFormat.ColregsSuffix(EncounterColregs.Of(
+                    _evaluator, ctx.Data, ctx.Settings, vessel, tgt, ctx.Now))
                 : "";
             message = CpaAlarmFormat.Message(name, c.CpaMetres, tcpaMin.Value, suffix, ctx.Units);
         }

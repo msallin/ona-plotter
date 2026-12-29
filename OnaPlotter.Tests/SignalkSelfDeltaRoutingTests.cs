@@ -929,7 +929,7 @@ public class SignalkSelfDeltaRoutingTests
             {"context":"vessels.urn:mrn:imo:mmsi:987654321","updates":[
               {"$source":"collision-alerts","timestamp":"2025-01-01T11:59:50.000Z","values":[
                 {"path":"navigation.position","value":{"latitude":5,"longitude":6}},
-                {"path":"navigation.state","value":"Restricted Manoeuverability"},
+                {"path":"navigation.state","value":"Restricted Manouverability"},
                 {"path":"navigation.closestApproach","value":{"distance":778,"timeTo":360}}]}]}
             """);
 
@@ -937,7 +937,7 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(v.ServerCpaMetres).IsEqualTo(778);
         await Assert.That(v.ServerTcpaSeconds).IsEqualTo(360);
         await Assert.That(v.ServerCpaUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(-10));
-        await Assert.That(v.NavigationState).IsEqualTo("restricted manoeuverability");
+        await Assert.That(v.NavigationState).IsEqualTo("restricted manouverability");
         await Assert.That(r.DataChanged).IsEqualTo(0);
     }
 

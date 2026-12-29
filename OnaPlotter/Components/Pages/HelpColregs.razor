@@ -1,15 +1,10 @@
 @page "/help/colregs"
 
 @*
-    Quick-reference page for COLREGS Rules 13-15 (overtaking / head-on /
-    crossing). Linked from the AIS popup's COLREGS row and reachable
-    from the nav menu so the helm can drill in when the CPA banner
-    surfaces a classification they want to verify before committing
-    to a manoeuvre.
-
-    Intentionally short: this is helm-side first-aid, not a full IRPCS
-    course. The official reference link at the bottom takes the helm
-    to the IMO source for anything beyond the three crossing rules.
+    COLREGS quick reference: what the labels on the AIS popup, the vessel
+    list and the CPA banner mean, and which rules OnaPlotter applies. Linked
+    from the chart's COLREGS help overlay. First aid at the helm, not an
+    IRPCS course.
 *@
 
 <PageTitle>Help: COLREGS</PageTitle>
@@ -19,9 +14,9 @@
 
     <p class="text-muted">
         COLREGS (the International Regulations for Preventing Collisions at Sea, also called "the Rules of the Road")
-        describe who turns when two vessels approach each other. OnaPlotter classifies the encounter for power-driven
-        vessels under Rules 13-15 and surfaces the role on the AIS popup + the CPA alarm banner. This page explains
-        what the categories mean and what action they imply.
+        describe who turns when two vessels approach each other. For a target in the CPA warning or alarm band
+        OnaPlotter names the encounter (Rules 13-15) and your duty in it, with the priorities of Rule 18, on the AIS
+        popup, in the vessel list and in the CPA banner. This page explains what the labels mean and what to do.
     </p>
 
     <section class="mb-4">
@@ -34,8 +29,10 @@
         <ul class="text-muted">
             <li>OnaPlotter shows: <strong>"Overtaking"</strong> (you are catching up, give way) /
                 <strong>"Being overtaken"</strong> (target catching up, stand on).</li>
-            <li>Rule 13 overrides Rules 14 and 15 - once an overtaking situation exists it stays one until
-                the overtaking vessel is finally past and clear.</li>
+            <li>Rule 13 overrides all the others, Rule 18 too: a sailing boat that overtakes a motor boat
+                gives way. Once an overtaking exists it stays one, whatever the bearing becomes, until the
+                overtaking vessel is finally past and clear. In Harbor mode, or with its own CPA alarm
+                switched off, OnaPlotter does not follow the pass and goes by the bearing of the moment.</li>
         </ul>
     </section>
 
@@ -46,8 +43,8 @@
             ahead) are head-on. Both alter course to starboard so each passes the other on the port side.
         </p>
         <ul class="text-muted">
-            <li>OnaPlotter shows: <strong>"Head-on"</strong>. There is no give-way / stand-on distinction -
-                both vessels turn.</li>
+            <li>OnaPlotter shows: <strong>"Head-on"</strong> with <strong>"Give way"</strong>: neither
+                vessel stands on, both turn. Rule 18 can change that, see below.</li>
         </ul>
     </section>
 
@@ -58,10 +55,27 @@
             the other on her starboard side gives way and shall avoid crossing ahead.
         </p>
         <ul class="text-muted">
-            <li>OnaPlotter shows: <strong>"Crossing (P)"</strong> - target is on YOUR port side, you are
-                the stand-on vessel.</li>
-            <li>OnaPlotter shows: <strong>"Crossing (S)"</strong> - target is on YOUR starboard side, you
-                are the give-way vessel.</li>
+            <li>OnaPlotter shows: <strong>"Crossing (P)"</strong> - target is on YOUR port side. Between two
+                power-driven vessels you stand on.</li>
+            <li>OnaPlotter shows: <strong>"Crossing (S)"</strong> - target is on YOUR starboard side. Between
+                two power-driven vessels you give way.</li>
+        </ul>
+    </section>
+
+    <section class="mb-4">
+        <h2 class="h5">Rule 18 — Who keeps clear of whom</h2>
+        <p>
+            Head-on and crossing, some vessels have priority over others. OnaPlotter goes by your own vessel
+            type in Settings (sail unless you change it: set it to power when you motor) and by what the target
+            reports over AIS.
+        </p>
+        <ul class="text-muted">
+            <li><strong>Not under command, restricted in her ability to manoeuvre, or fishing</strong> (her
+                reported status, not her ship type): you give way, under sail and under power.</li>
+            <li><strong>Constrained by her draught:</strong> you are never told to stand on. Where that would
+                be your duty, only the encounter shows: do not impede her.</li>
+            <li><strong>Sail and power:</strong> power gives way to sail. A target counts as sailing by her AIS
+                ship type.</li>
         </ul>
     </section>
 
@@ -79,15 +93,17 @@
     <section class="mb-4">
         <h2 class="h5">Important caveats</h2>
         <ul>
-            <li>OnaPlotter classifies <strong>power-driven vessel encounters</strong> only. Rule 12 (sailing
-                vessels meeting) and Rule 18 (priority order between sail / power / restricted-in-ability /
-                fishing / not-under-command / RAM) are not implemented.</li>
+            <li>Not covered: <strong>Rule 12</strong> (two sailing vessels: by the wind; OnaPlotter shows them
+                as if both were under power), <strong>Rules 9 and 10</strong> (narrow channels, traffic
+                separation schemes) and <strong>Rule 19</strong> (restricted visibility, where nobody stands
+                on).</li>
+            <li>OnaPlotter knows only what the target sends. Many vessels set their status late or never.</li>
             <li>The classification is a hint. The helm always retains responsibility for collision avoidance
                 under Rule 2 (responsibility) and the requirements of good seamanship - if the rule's action
                 doesn't fit the situation, deviate from it.</li>
-            <li>"Indeterminate" appears when one or both vessels are stationary or moving slower than ~@Units.Speed.Brief(Unit.Knots.ToSi(0.2)) @Units.Speed.Symbol,
-                or when the encounter geometry doesn't resolve into a rule (parallel courses, etc.). No
-                give-way / stand-on label is shown in that case.</li>
+            <li>No label shows when either vessel is stopped (slower than
+                @Units.Speed.Brief(Cpa.StationaryMs) @Units.Speed.Symbol), when you lie at anchor or the target
+                is moored, at anchor or aground, or when no rule fits (parallel courses, for example).</li>
         </ul>
     </section>
 

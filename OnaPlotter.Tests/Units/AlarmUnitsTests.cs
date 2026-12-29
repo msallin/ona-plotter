@@ -146,7 +146,8 @@ public class AlarmUnitsTests
         var store = new ServerNotificationStore(new FakeTimeProvider(Now));
         store.Apply(CollisionAlertData.NotificationPathPrefix + key, "alarm", "Collision risk with BRAVO",
             collision: new CollisionAlertData("vessels." + key, "ais", 926, 360, 4100, Math.PI, 5));
-        var rule = new CollisionAlertsAlarmRule(store, NoopNotificationsApi.Instance, TestNotificationMonitor.Create());
+        var rule = new CollisionAlertsAlarmRule(store, NoopNotificationsApi.Instance, TestNotificationMonitor.Create(),
+            new CpaThreatEvaluator(new MooredVesselTracker()));
 
         await Assert.That(rule.CheckMany(In(UnitSystem.Metric, new NavigationData())).Single().Message).Contains("CPA 0.93km T -6′");
     }
