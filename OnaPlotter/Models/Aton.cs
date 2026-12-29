@@ -71,31 +71,35 @@ public sealed class Aton
     /// every time a plugin adds a field.</summary>
     public Dictionary<string, DeltaValue> Properties { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Instant of the last delta applied to this AtoN (UTC);
+    /// <summary>When this AtoN was last heard, by the device's clock (UTC);
     /// <see cref="Services.AtonStore"/> prunes entries silent for 24 h.</summary>
-    public DateTime LastSeen { get; set; }
+    public DateTime LastSeen { get; private set; }
 
-    private readonly TimeProvider _time;
-
-    public Aton(string context) : this(context, TimeProvider.System) { }
-
-    public Aton(string context, TimeProvider time)
+    public Aton(string context)
     {
-        _time = time;
         Context = context;
-        LastSeen = UtcNow();
         Mmsi = ExtractMmsi(context);
     }
 
-    private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
+    /// <summary>The device's clock was set back to <paramref name="now"/>: a
+    /// mark heard after that counts as heard now, or it would outlive its day
+    /// by the step.</summary>
+    internal void ClockSetBackTo(DateTime now)
+    {
+        if (LastSeen > now) LastSeen = now;
+    }
 
     /// <summary>Applies a SignalK delta path/value pair. Returns true
     /// when the entry actually changed (caller propagates an update
     /// event). Returns false on no-op deltas (idempotent re-application
     /// of the same value) so the UI doesn't redraw on every tick.</summary>
-    public bool Apply(string path, DeltaValue rawValue)
+    /// <param name="path">SK path of the value.</param>
+    /// <param name="rawValue">The value.</param>
+    /// <param name="seenUtc">When it was heard, which is not when it came: the
+    /// server repeats what it holds of a mark long silent.</param>
+    public bool Apply(string path, DeltaValue rawValue, DateTime seenUtc)
     {
-        LastSeen = UtcNow();
+        if (seenUtc > LastSeen) LastSeen = seenUtc;
 
         // Empty-path delta carries an object payload that's a partial
         // identity / position bundle: { name, mmsi, atonType:{id,name},

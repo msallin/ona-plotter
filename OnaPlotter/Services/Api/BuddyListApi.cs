@@ -1,16 +1,14 @@
-using System.Net;
 using System.Text.Json;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Services.Api;
 
 /// <summary>HTTP client for sbender9/signalk-buddylist-plugin's REST
-/// surface (<c>/plugins/signalk-buddylist-plugin/buddies</c>). Returns
-/// the helm's current buddy set as SignalK contexts so
-/// <see cref="OnaPlotter.Services.AisStore.UpdateBuddies"/> can stamp
-/// the IsBuddy flag on every tracked vessel. Best-effort: returns null
-/// when the plugin isn't installed or the request fails - the AIS
-/// pipeline continues with an empty buddy set. Transport and error
+/// surface (<see cref="SignalKUrls.BuddiesPath"/>). Returns the helm's
+/// buddy list, from which <see cref="OnaPlotter.Services.AisStore.UpdateBuddies"/>
+/// stamps the IsBuddy flag on every tracked vessel; null when the plugin
+/// isn't installed or the request fails, which says nothing about who is
+/// a buddy. Transport and error
 /// policy is <see cref="ResourceHttp"/>'s.</summary>
 public sealed class BuddyListApi : IBuddyListApi
 {
@@ -54,20 +52,18 @@ public sealed class BuddyListApi : IBuddyListApi
     {
         var result = await ResourceHttp.PostAsync(
             _http, _baseUrl.Combine(SignalKUrls.BuddiesPath), new() { ["urn"] = urn, ["name"] = name }, ct);
-        return MapWriteResult(result, "add");
+        return Logged(result, "add");
     }
 
     public async Task<ApiResult> RemoveAsync(string urn, CancellationToken ct = default)
     {
         var result = await ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Buddy(urn)), ct);
-        return MapWriteResult(result, "delete");
+        return Logged(result, "delete");
     }
 
-    private ApiResult MapWriteResult(ApiResult result, string verb)
+    private ApiResult Logged(ApiResult result, string verb)
     {
         if (result.Success) return result;
-        if (result.StatusCode == (int)HttpStatusCode.NotFound)
-            return ApiResult.Fail("buddy-list plugin not installed", result.StatusCode);
         _logger.LogWarning("Buddy {Verb} failed: {Error} (HTTP {Status})", verb, result.Error, result.StatusCode);
         return result;
     }

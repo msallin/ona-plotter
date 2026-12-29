@@ -39,25 +39,26 @@ public sealed class AtonStore
         _time = time;
     }
 
-    /// <summary>Fired when the store's contents change (apply to existing
-    /// or new AtoN, prune sweep). UI subscribers re-render the marker
-    /// layer; alarm subscribers re-evaluate proximity.</summary>
-    public event Action? OnAtonsUpdated;
-
     /// <summary>Apply a delta. Creates the AtoN entry on first sight,
     /// then forwards to <see cref="Aton.Apply"/>. Bumps the version on
     /// changes so <see cref="GetAtons"/> rebuilds its snapshot lazily.</summary>
-    public void Apply(string context, string path, DeltaValue value)
+    /// <param name="context">SK context of the AtoN.</param>
+    /// <param name="path">SK path of the value.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="seenUtc">When it was heard, by the device's clock; null
+    /// for now. A mark not held is not created from a value older than what
+    /// the sweep keeps.</param>
+    public void Apply(string context, string path, DeltaValue value, DateTime? seenUtc = null)
     {
-        // TryGetValue first: the factory captures `this`, so GetOrAdd with
-        // it would allocate a delegate on every value.
+        var now = _time.GetUtcNow().UtcDateTime;
+        var seen = seenUtc ?? now;
         if (!_atons.TryGetValue(context, out var aton))
-            aton = _atons.GetOrAdd(context, static (ctx, time) => new Aton(ctx, time), _time);
-        if (aton.Apply(path, value))
         {
-            Interlocked.Increment(ref _version);
-            OnAtonsUpdated?.Invoke();
+            if (seen < now - StaleThreshold) return;
+            aton = _atons.GetOrAdd(context, static ctx => new Aton(ctx));
         }
+        if (aton.Apply(path, value, seen))
+            Interlocked.Increment(ref _version);
     }
 
     /// <summary>Returns a cached snapshot of AtoNs that have a position.
@@ -66,7 +67,12 @@ public sealed class AtonStore
     public Aton[] GetAtons()
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        if (now - _lastPruneTime > PruneInterval)
+        if (now < _lastPruneTime)
+        {
+            _lastPruneTime = now;
+            foreach (var kv in _atons) kv.Value.ClockSetBackTo(now);
+        }
+        else if (now - _lastPruneTime > PruneInterval)
         {
             _lastPruneTime = now;
             PruneStale(now);
@@ -102,7 +108,6 @@ public sealed class AtonStore
         _atons.Clear();
         _lastPruneTime = default;
         Interlocked.Increment(ref _version);
-        OnAtonsUpdated?.Invoke();
     }
 
     private void PruneStale(DateTime now)
@@ -118,9 +123,6 @@ public sealed class AtonStore
             }
         }
         if (changed)
-        {
             Interlocked.Increment(ref _version);
-            OnAtonsUpdated?.Invoke();
-        }
     }
 }

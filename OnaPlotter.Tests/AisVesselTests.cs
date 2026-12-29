@@ -545,6 +545,19 @@ public class AisVesselTests
         await Assert.That(v.ShipType).IsNotNull();
     }
 
+    // Each of them read as another identity object would double the work.
+    [Test]
+    public async Task EmptyPath_ObjectsNestedUnderEmptyNames_AreLeftOut_AndTheNameCounts()
+    {
+        const int depth = 40;
+        string nested = string.Concat(Enumerable.Repeat("{\"\":", depth)) + "{}" + new string('}', depth);
+        var v = new AisVessel("vessels.urn:mrn:imo:mmsi:222");
+
+        v.Apply("", JsonDocument.Parse($$"""{"":{{nested}},"name":"ALMA"}""").RootElement);
+
+        await Assert.That(v.Name).IsEqualTo("ALMA");
+    }
+
     [Test]
     public async Task EmptyPath_MalformedObjectWithNonObjectChildren_DoesNotThrow()
     {

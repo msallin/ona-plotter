@@ -138,52 +138,39 @@ public class AtonLayerControllerTests
     }
 
     [Test]
-    public async Task ReconnectBurst_IsCoalescedIntoOnePush()
+    public async Task AReconnectBurst_IsOnePush_AndAnUnchangedStoreNone()
     {
-        // A reconnect replays every AtoN as separate deltas. Each marks
-        // the service dirty; the AIS tick then pushes once.
         var store = new AtonStore();
         var chart = new FakeAtonLayer();
         var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
-        store.OnAtonsUpdated += svc.MarkDirty;
 
         for (int i = 0; i < 50; i++) SeedAton(store, $"atons.urn:mrn:imo:mmsi:{i}", 47 + i * 0.001, 8.0);
-        svc.PushIfDirty();
-        svc.PushIfDirty();
+        svc.Push();
+        svc.Push();
 
         await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
         await Assert.That(chart.AtonPushes[0].Length).IsEqualTo(50);
     }
 
+    // The mark goes though no delta comes.
     [Test]
-    public async Task PushIfDirty_NotDirty_DoesNothing()
+    public async Task AMarkThatWasPruned_LeavesTheChartWithTheNextTick()
     {
-        var store = new AtonStore();
-        var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
-
-        svc.PushIfDirty();
-
-        await Assert.That(chart.AtonPushes.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Push_UnchangedStore_IsSkipped()
-    {
-        var store = new AtonStore();
+        var time = TestClock.New();
+        var store = new AtonStore(time);
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         var chart = new FakeAtonLayer();
         var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
-
         svc.Push();
-        svc.MarkDirty();
-        svc.PushIfDirty();
 
-        await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
+        time.Advance(TimeSpan.FromHours(25));
+        svc.Push();
+
+        await Assert.That(chart.AtonPushes.Last()).IsEmpty();
     }
 
     [Test]
-    public async Task FailedPush_StaysDirty_AndRetries()
+    public async Task FailedPush_IsTriedAgain()
     {
         var store = new AtonStore();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
@@ -191,7 +178,7 @@ public class AtonLayerControllerTests
         var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
         svc.Push();
-        svc.PushIfDirty();
+        svc.Push();
 
         await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
     }

@@ -248,6 +248,57 @@ public class AisStoreClockStepTests
         await Assert.That(age).IsEqualTo(TimeSpan.FromMinutes(1));
     }
 
+    // The link stays up, so no hello tells the new offset.
+    [Test]
+    public async Task WhenTheDevicesClockIsSetBack_ASilentTargetAges_AndALiveOneGoesOn()
+    {
+        const string silent = "vessels.urn:mrn:imo:mmsi:333333333";
+        var clock = new SleepingTimeProvider();
+        var store = new AisStore(clock);
+        var server = clock.GetUtcNow().UtcDateTime;
+        store.ObserveServerTime(server);
+        AisVessel? Find(string context) => store.GetVessels().SingleOrDefault(v => v.Context == context);
+        void Report(string context, double latitude) =>
+            store.Apply(context, SkPaths.Navigation.Position, Rig.Json($$"""{"latitude":{{latitude}},"longitude":11}"""), server);
+        Report(silent, 54.0);
+        Report(Ship, 54.0);
+        store.Apply(silent, SkPaths.Navigation.ClosestApproach, Rig.Json("""{"distance":100,"timeTo":60}"""), server);
+        store.GetVessels();
+
+        clock.Sleeps(TimeSpan.FromHours(-1));
+        var now = clock.GetUtcNow().UtcDateTime;
+        await Assert.That(Find(silent)!.PositionUpdatedUtc).IsEqualTo(now);
+        await Assert.That(Find(silent)!.LastAisSeen).IsEqualTo(now);
+        await Assert.That(Find(silent)!.ServerCpaUpdatedUtc).IsEqualTo(now);
+
+        for (int minute = 1; minute <= 13; minute++)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            server = server.AddMinutes(1);
+            Report(Ship, 54 + minute * 0.01);
+            await Assert.That(Find(Ship)!.Latitude).IsEqualTo(54 + minute * 0.01);
+            await Assert.That(Find(Ship)!.LastAisSeen).IsEqualTo(clock.GetUtcNow().UtcDateTime);
+        }
+        await Assert.That(Find(silent)).IsNull();
+    }
+
+    // Plugins publish for it, and its transponder was never heard.
+    [Test]
+    public async Task WhenTheDevicesClockIsSetBack_ATargetWithoutAisEvidenceGoesToo()
+    {
+        var clock = new SleepingTimeProvider();
+        var store = new AisStore(clock);
+        store.Apply(Ship, "sensors.ais.fromBow", 3.0);
+        store.GetVessels();
+
+        clock.Sleeps(TimeSpan.FromHours(-1));
+        store.GetVessels();
+        clock.Advance(TimeSpan.FromMinutes(13));
+        store.GetVessels();
+
+        await Assert.That(store.Count).IsEqualTo(0);
+    }
+
     [Test]
     [Arguments(1)]
     [Arguments(-590)]

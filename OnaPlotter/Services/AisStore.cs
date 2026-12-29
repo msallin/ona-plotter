@@ -114,7 +114,14 @@ public sealed class AisStore
         // "not available".
         if (vessel.Apply(path, value, seen) || isNew)
             Interlocked.Increment(ref _version);
+        if (vessel.TakeBuddyHint()) BuddyHints++;
     }
+
+    /// <summary>How many deltas called a vessel a buddy that is none by the
+    /// list held, or the other way round. One more is a reason to read the
+    /// list again (it was changed on another plotter), and never more than
+    /// that: a vessel can forge it.</summary>
+    public int BuddyHints { get; private set; }
 
     /// <summary>Forgets every target's Collision Alerts closest approach.
     /// Called when the connection drops: while offline nothing tells
@@ -203,7 +210,12 @@ public sealed class AisStore
     {
         // Throttled pruning: at most once per PruneInterval.
         var now = _time.GetUtcNow().UtcDateTime;
-        if (now - _lastPruneTime > PruneInterval)
+        if (now < _lastPruneTime)
+        {
+            _lastPruneTime = now;
+            foreach (var kv in _vessels) kv.Value.ClockSetBackTo(now);
+        }
+        else if (now - _lastPruneTime > PruneInterval)
         {
             _lastPruneTime = now;
             PruneStale(now);
@@ -306,8 +318,8 @@ public sealed class AisStore
     /// Replaces the buddy-context set and retags every tracked vessel;
     /// false, and no change, when the answer to a later read is already
     /// held. An older list could name a vessel the helm has removed, which
-    /// would keep it out of the collision alarm. Fed
-    /// from the REST seed of sbender9/signalk-buddylist-plugin at startup.
+    /// would keep it out of the collision alarm. The list is the one of
+    /// sbender9/signalk-buddylist-plugin, read over REST.
     /// Vessels that join later are tagged on creation in <see cref="Apply"/>.
     /// <para>
     /// Concurrency note: this method holds <c>_buddyLock</c> while it

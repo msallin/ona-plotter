@@ -16,10 +16,14 @@ internal sealed class AtonDeltaHandler
     private const string BaseStationPrefix = "shore.basestations.";
 
     private readonly AtonStore _atons;
+    private readonly AisDeltaHandler _ais;
 
-    public AtonDeltaHandler(AtonStore atons)
+    /// <param name="atons">Where the stations go.</param>
+    /// <param name="ais">Knows the server's time.</param>
+    public AtonDeltaHandler(AtonStore atons, AisDeltaHandler ais)
     {
         _atons = atons;
+        _ais = ais;
     }
 
     /// <summary>True when the delta context is an AtoN's or a base
@@ -44,15 +48,23 @@ internal sealed class AtonDeltaHandler
         foreach (var update in delta.Updates!)
         {
             if (update.Values is null) continue;
+            var seen = HeardAt(update);
             foreach (var val in update.Values)
             {
                 if (val.Path is null) continue;
-                _atons.Apply(context, val.Path, val.Value);
+                _atons.Apply(context, val.Path, val.Value, seen);
             }
             // The context alone says it, whether the class came or not.
-            if (isBaseStation) _atons.Apply(context, SkPaths.Sensors.AisClass, Aton.BaseStationClass);
+            if (isBaseStation) _atons.Apply(context, SkPaths.Sensors.AisClass, Aton.BaseStationClass, seen);
         }
     }
+
+    // Null, thus now, when no timestamp tells the age.
+    private DateTime? HeardAt(SignalkUpdate update) =>
+        SignalkTimestamp.TryParseUtc(update.Timestamp, out var serverUtc)
+        && _ais.Place(serverUtc) is { IsUndated: false } heard
+            ? heard.Utc
+            : null;
 
     /// <summary>Drops every AtoN. The server re-broadcasts the active set
     /// on reconnect (each AtoN sends Type 21 every ~3 min anyway), so a

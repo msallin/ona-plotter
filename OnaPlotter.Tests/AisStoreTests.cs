@@ -189,6 +189,25 @@ public class AisStoreTests
     }
 
     [Test]
+    [Arguments("buddy", "false", true)]
+    [Arguments("", """{"buddy":false}""", true)]
+    [Arguments("buddy", "true", false)]
+    [Arguments("buddy", "null", false)]
+    public async Task ABuddyDelta_IsAHintOnlyWhenItSaysOtherThanTheList(string path, string json, bool hint)
+    {
+        const string friend = "vessels.urn:mrn:imo:mmsi:666";
+        var store = new AisStore();
+        store.UpdateBuddies([friend]);
+        store.Apply(friend, "navigation.position", JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 }));
+
+        store.Apply(friend, path, JsonDocument.Parse(json).RootElement);
+        store.Apply(friend, "name", "ALMA");
+
+        await Assert.That(store.BuddyHints).IsEqualTo(hint ? 1 : 0);
+        await Assert.That(store.GetVessels().Single().IsBuddy).IsTrue();
+    }
+
+    [Test]
     public async Task AisVessel_BuddyFlag_HonouredFromRestSeed()
     {
         // Same context but the buddy flag comes from UpdateBuddies

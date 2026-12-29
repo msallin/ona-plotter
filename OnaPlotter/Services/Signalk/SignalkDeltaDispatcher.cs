@@ -70,7 +70,7 @@ internal sealed class SignalkDeltaDispatcher
         _aisHandler = new AisDeltaHandler(ais);
         _serverClock = new ServerClockWatch(time, onHelloWrong);
         _onHelloWrong = onHelloWrong;
-        _atons = new AtonDeltaHandler(atons);
+        _atons = new AtonDeltaHandler(atons, _aisHandler);
         _notifications = new ServerNotificationDeltaHandler(serverNotifications, time);
         _self = new SelfDeltaHandler(data, _aisHandler, new RadarControlDeltaHandler(radarState),
             _notifications, _serverClock, logger);
