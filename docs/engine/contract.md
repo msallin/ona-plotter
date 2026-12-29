@@ -1422,9 +1422,9 @@ the same for the data and the link, once per waking.
   and marks and the History map compare `Version` themselves. Whatever is drawn
   or cached from `ChartTheme` follows `ThemeColors` or compares `Version`,
   never a colour or a single property: a layer may read `Kind` besides its
-  tokens. A rebuild of
-  the label atlas reads no colour again. A hazard's fill and glyph red is the same in every
-  theme; its edge takes the theme's danger ink.
+  tokens. A rebuild of the label atlas reads no colour again. A hazard's fill
+  and glyph red is the same in every theme; its edge takes the theme's danger
+  ink.
 - **Inks.** Every chart ink, at each opacity it is drawn at, has a contrast
   of 2 to every area of its theme's S-57 and base-map palettes (on the dark
   chart, or an OKLab difference of 13), and of 1.5 wherever the sliders take a

@@ -91,7 +91,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private double[] _opacities = new double[8];
     private int _removals;
     private double _ranAtMs;
-    // The legend's shades, and the theme and filter they were made for; null when stale.
+    // The legend's shades; null until first asked for.
     private DepthShade[]? _shades;
     // What the shades were made from.
     private (long Theme, ChartFilter Filter, ChartFilterLimits Limits) _shadesOf;
