@@ -46,7 +46,6 @@ internal sealed class SelfDeltaHandler
 
     private delegate Outcome PathHandler(SelfDeltaHandler self, string path, DeltaValue value);
 
-    private const string CoursePreviousPoint = "navigation.course.previousPoint";
     private const string PerpendicularPassedNotification = "notifications.navigation.course.perpendicularPassed";
     private const string ArrivalCircleEnteredNotification = "notifications.navigation.course.arrivalCircleEntered";
 
@@ -64,7 +63,7 @@ internal sealed class SelfDeltaHandler
         [SkPaths.Navigation.Course.ActiveRouteHref] = static (h, _, v) => h.ClearCourseIfNull(v),
         [SkPaths.Navigation.Course.NextPoint] = static (h, _, v) => h.OnNextPoint(v),
         [SkPaths.Navigation.Course.NextPointPosition] = static (h, _, v) => h.OnNextPointPosition(v),
-        [CoursePreviousPoint] = static (h, _, v) => h.OnPreviousPoint(v),
+        [SkPaths.Navigation.Course.PreviousPoint] = static (h, _, v) => h.OnPreviousPoint(v),
         [SkPaths.Navigation.Course.PreviousPointPosition] = static (h, _, v) => h.OnPreviousPointPosition(v),
         [PerpendicularPassedNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
         [ArrivalCircleEnteredNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
@@ -72,6 +71,9 @@ internal sealed class SelfDeltaHandler
         [SkPaths.Navigation.CollisionAlerts.Paused] = static (h, p, v) => h.OnCollisionAlertsPaused(p, v),
         [SkPaths.Environment.Tide.StationDistance] = static (h, _, v) => h.OnTideStationDistance(v),
     };
+
+    /// <summary>The paths with a handler of their own.</summary>
+    internal static IReadOnlyCollection<string> ShapedPaths => ExactPaths.Keys;
 
     private readonly NavigationData _data;
     private readonly AisDeltaHandler _radar;
@@ -365,8 +367,10 @@ internal sealed class SelfDeltaHandler
         return Outcome.Changed;
     }
 
+    // As the next point; a null parent means the leg has no start any more.
     private Outcome OnPreviousPoint(DeltaValue value)
     {
+        if (value.IsNull) return _data.ClearCoursePreviousPoint() ? Outcome.Changed : Outcome.Handled;
         if (!value.TryGetLatLon(out var lat, out var lon)) return Outcome.NotHandled;
         _data.ApplyCoursePreviousPointPosition(lat, lon);
         return Outcome.Changed;

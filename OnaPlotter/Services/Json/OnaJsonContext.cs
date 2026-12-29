@@ -47,7 +47,6 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(OnaPlotter.Services.Alarms.AnchorIncompleteRecord))]
 [JsonSerializable(typeof(OnaPlotter.Services.Alarms.PublishedAlarm[]))]
 [JsonSerializable(typeof(SignalkSubscribeRequest))]
-[JsonSerializable(typeof(SignalkUnsubscribeRequest))]
 [JsonSerializable(typeof(SignalkRequestQuery))]
 // Place-search wire shapes. PhotonResponse is the primary geocoder
 // client's deserialise target; NominatimResult[] is the fallback

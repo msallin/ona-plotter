@@ -424,6 +424,23 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task PreviousPoint_NullParent_ForgetsTheStartOfTheLeg_AndKeepsTheNextPoint()
+    {
+        var r = NewRig();
+        r.Self("navigation.course.nextPoint", """{"position":{"latitude":1,"longitude":2}}""");
+        r.Self("navigation.course.previousPoint", """{"position":{"latitude":-10,"longitude":-20}}""");
+
+        r.Self("navigation.course.previousPoint", "null");
+        await Assert.That(r.Data.HasPreviousPoint).IsFalse();
+        await Assert.That(r.Data.CourseNextPointLatitude).IsEqualTo(1.0);
+        await Assert.That(r.DataChanged).IsEqualTo(3);
+
+        // Sent again, it is no news.
+        r.Self("navigation.course.previousPoint", "null");
+        await Assert.That(r.DataChanged).IsEqualTo(3);
+    }
+
+    [Test]
     [Arguments("navigation.course.activeRoute.href")]
     [Arguments("navigation.course.nextPoint")]
     public async Task Course_NullParentOrHref_ClearsCourse(string path)

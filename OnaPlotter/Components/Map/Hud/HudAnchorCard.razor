@@ -1,10 +1,9 @@
 
 @* Anchor-watch HUD card. Same extraction pattern as HudRouteCard:
    takes a record-struct snapshot so Blazor skips re-renders when the
-   snapshot is equal to the previous render. The anchor data ticks at
-   ~10 s cadence (SlowSelfPaths tier) so this card re-renders far less
-   often than the primary HUD corners, which is exactly the point of
-   splitting it out. *@
+   snapshot is equal to the previous render. What it shows changes less
+   often than the primary HUD corners, which is the point of splitting it
+   out. *@
 
 @if (Snapshot.Visible && Snapshot.Incomplete)
 {

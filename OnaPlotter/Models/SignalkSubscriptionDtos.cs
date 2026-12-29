@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace OnaPlotter.Models;
 
 /// <summary>
-/// SignalK subscribe / unsubscribe envelopes sent over the WebSocket
+/// SignalK subscribe envelope sent over the WebSocket
 /// from the client to the server. Spec: https://signalk.org/specification/1.7.0/doc/subscription_protocol.html
 ///
 /// <para>Named records keep the wire shape explicit, and
@@ -14,48 +14,19 @@ internal sealed record SignalkSubscribeRequest(
     [property: JsonPropertyName("context")] string Context,
     [property: JsonPropertyName("subscribe")] SignalkSubscribePath[] Subscribe)
 {
-    /// <summary>Materialise a subscribe envelope from a path
-    /// enumeration + uniform period / policy. Hides the
-    /// <c>Select(p =&gt; new ...).ToArray()</c> at the call site so
-    /// <see cref="OnaPlotter.Services.SignalkClient"/> reads as a
-    /// single line per send.</summary>
-    public static SignalkSubscribeRequest For(
-        string context, IEnumerable<string> paths, int periodMs, string policy)
-    {
-        var rows = paths.Select(p => new SignalkSubscribePath(p, periodMs, policy)).ToArray();
-        return new SignalkSubscribeRequest(context, rows);
-    }
+    public static SignalkSubscribeRequest For(string context, IEnumerable<string> paths) =>
+        new(context, [.. paths.Select(p => new SignalkSubscribePath(p))]);
 }
 
-/// <summary>One row of a subscribe envelope: path + cadence policy.
-/// <c>policy</c> is "ideal" (server coalesces) for the standard
-/// subscription tier, "instant" for the RawStream debug page that
-/// wants every delta the server emits.</summary>
+/// <summary>One row of a subscribe envelope. No <c>period</c>: signalk-server
+/// takes one only with the policy <c>fixed</c>, and answers any other pair with
+/// an error text for every path the row matches.</summary>
 internal sealed record SignalkSubscribePath(
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("period")] int Period,
-    [property: JsonPropertyName("policy")] string Policy);
-
-/// <summary>Unsubscribe envelope shape. The server treats a missing
-/// <c>period</c> / <c>policy</c> as "drop all subscriptions on these
-/// paths"; only the path string is needed in each row.</summary>
-internal sealed record SignalkUnsubscribeRequest(
-    [property: JsonPropertyName("context")] string Context,
-    [property: JsonPropertyName("unsubscribe")] SignalkUnsubscribePath[] Unsubscribe)
+    [property: JsonPropertyName("path")] string Path)
 {
-    /// <summary>Materialise an unsubscribe envelope from a path
-    /// enumeration. Mirror of
-    /// <see cref="SignalkSubscribeRequest.For"/> for the cancel
-    /// side.</summary>
-    public static SignalkUnsubscribeRequest For(string context, IEnumerable<string> paths)
-    {
-        var rows = paths.Select(p => new SignalkUnsubscribePath(p)).ToArray();
-        return new SignalkUnsubscribeRequest(context, rows);
-    }
+    [JsonPropertyName("policy")]
+    public string Policy => "instant";
 }
-
-internal sealed record SignalkUnsubscribePath(
-    [property: JsonPropertyName("path")] string Path);
 
 /// <summary>Asks for the state of an earlier request over the stream; the
 /// server answers an id it does not know too. Spec:

@@ -94,6 +94,7 @@ public static class SkPaths
             public const string ActiveRouteReverse = "navigation.course.activeRoute.reverse";
             public const string NextPoint = "navigation.course.nextPoint";
             public const string NextPointPosition = "navigation.course.nextPoint.position";
+            public const string PreviousPoint = "navigation.course.previousPoint";
             public const string PreviousPointPosition = "navigation.course.previousPoint.position";
             // Server-published arrival-circle radius in metres. The
             // course-provider plugin uses this same value to fire
