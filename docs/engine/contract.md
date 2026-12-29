@@ -936,7 +936,9 @@ the same for the data and the link, once per waking.
   `TILE_TIMEOUT_MS`: Chromium keeps a request the page dropped, and six take
   every connection to the server. That is longer than the engine waits for a
   tile (§8.3), so a slow one is in the cache when the page asks again
-  (`service-worker.js`, `hung-tiles.spec.js`).
+  (`service-worker.js`, `hung-tiles.spec.js`). It answers a tile it stored at
+  once; one older than a day (`TILE_FRESH_MS`) it then compares with the
+  server's, for the next time the chart asks.
 - **AIS:** pushed soon after the show and a new link (`AisPushTimer`).
 - **Radar:** §10.5. **Deadlines of the engine:** §9, the page hidden.
 

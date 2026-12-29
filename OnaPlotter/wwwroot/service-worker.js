@@ -5,18 +5,20 @@
 // "dev" (scripts/stamp-cache-name.mjs).
 const CACHE_NAME = 'ona-plotter-dev';
 const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';
-// Cap on the tile cache. Approx 5000 tiles * ~40 kB = 200 MB which
-// is comfortable on iPad / desktop and fits one or two full route-
-// planning sessions. Eviction is FIFO by insertion order
-// (trimTileCache below deletes from the front of cache.keys()); no LRU
-// promotion on hits, because re-putting a hit causes body-stream
-// contention between the served response and the background re-put
-// ("no single tile loads"). With a 5000 entry
-// cap, FIFO is plenty for typical coastal / rivers use - the home
-// anchorage tiles fall out only after several sessions of heavy
-// route-planning elsewhere. Bump this number rather than switching
-// to a separate offline-tiles feature.
+// About 200 MB at 40 kB a tile: one or two full route-planning sessions.
 const TILE_CACHE_MAX_ENTRIES = 5000;
+// A stored tile younger than this is answered without asking the server. An
+// older one is answered too, and then compared with the server's: a new
+// edition of a chart has the same URLs. A page on plain http has no worker;
+// there the browser keeps a tile for as long as the server's Cache-Control
+// says.
+const TILE_FRESH_MS = 24 * 60 * 60 * 1000;
+// When a tile was stored, by this device's clock. The server's Date would not
+// do: a Raspberry Pi has no clock of its own when it starts without a network.
+const STORED_HEADER = 'X-Ona-Stored';
+// Tiles asked for again at a time. More would take the connections (six to a
+// server) that the page's own tiles need.
+const MAX_REFRESHES = 2;
 // Use relative URLs so the worker works both at root and under a subpath
 // (SignalK webapp serves at /signalk-onaplotter/).
 const SCOPE = self.registration ? self.registration.scope : self.location.href;
@@ -59,9 +61,8 @@ const APP_SHELL = [
 ];
 // The deployment's configuration, which staging and the Docker host
 // rewrite per deployment without a new build. It is not part of any
-// build: fetched network-first and kept in a cache of its own. v2: the workers
-// up to 0.13.1 store a network's sign-in page in v1, also while this one waits
-// to take over.
+// build: fetched network-first and kept in a cache of its own. v1 can hold a
+// network's sign-in page (isConfig).
 const CONFIG_CACHE_NAME = 'ona-plotter-config-v2';
 const CONFIG_URLS = [new URL('appsettings.json', SCOPE).toString()];
 // The fingerprinted files an install that failed had fetched, for the next
@@ -107,6 +108,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('message', (event) => {
     if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
     if (event.data?.type === 'DROP_TILES') dropTileRequests(event.source.id, event.data.before);
+    if (event.data?.type === 'CLEAR_TILES') event.waitUntil(clearTiles());
 });
 
 /** Tells every open window that this build's install failed (the
@@ -132,11 +134,12 @@ const PAGE_MARK = '_framework/blazor.webassembly.js';
 //   '<!DOCTYPE html>...', ''                  -> no match
 const CONFIG_START = /^\s*(?:(?:\/\/[^\r\n]*[\r\n]|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*\{/;
 
+const isHtml = (response) => /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+
 /** Whether the host answered with the app's file. A network's sign-in page
  *  comes as a redirect or as HTML with status 200; no way of hosting the app
  *  redirects its files, and none of them is HTML but the page. */
-const isAppFile = (response) => response.ok && !response.redirected
-    && !/^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+const isAppFile = (response) => response.ok && !response.redirected && !isHtml(response);
 const isAppPage = async (response) => response.ok && (await response.clone().text()).includes(PAGE_MARK);
 const isConfig = async (response) => response.ok && CONFIG_START.test(await response.clone().text());
 
@@ -344,8 +347,7 @@ function offlineResponse(statusText) {
 // partial 206, ...) but the effect is uniform and so is the mitigation:
 // any exception path, however unlikely, falls back to a 504 placeholder.
 async function tileCacheFirst(request, clientId) {
-    const asked = { clientId, at: Date.now(), controller: new AbortController(), timeoutId: 0 };
-    tileRequests.add(asked);
+    const asked = startTileRequest(clientId);
     // For a browser that does tell the worker: a pan frees its connections.
     request.signal?.addEventListener('abort', () => asked.controller.abort());
     try {
@@ -365,9 +367,10 @@ async function tileCacheFirst(request, clientId) {
 // but each call still spins up a transaction; on a Pi-class device
 // the per-request open shows up in flame-graphs for tile-heavy
 // workloads. Cache the resolved Cache object after first open and
-// reuse for subsequent requests. The Cache object stays valid across
-// the SW's lifetime; if it's ever invalidated (extremely unusual),
-// the caller's try/catch falls through to the network path.
+// reuse for subsequent requests. The Cache object stays valid until
+// clearTiles deletes the cache; if the browser ever invalidates it
+// (extremely unusual), the caller's try/catch falls through to the
+// network path.
 let tileCacheRef = null;
 async function getTileCache() {
     if (tileCacheRef) return tileCacheRef;
@@ -380,9 +383,10 @@ async function getTileCache() {
 // the cap is reached. null until the first put seeds it with one walk;
 // after that the cache is only enumerated when the count passes the
 // cap. A trim evicts down to TILE_CACHE_MAX_ENTRIES - TILE_TRIM_BATCH so
-// the next few hundred puts don't each trigger another walk. Puts that
-// replace an existing entry over-count slightly; the next walk resets
-// the count to the real size.
+// the next few hundred puts don't each trigger another walk. A refreshed
+// tile takes its old copy's place and is not counted. What makes the count
+// differ a little (two requests for one tile, one the server no longer has)
+// goes with the next walk.
 const TILE_TRIM_BATCH = 250;
 let tileCount = null;
 let trimInFlight = false;
@@ -404,6 +408,12 @@ const TILE_TIMEOUT_MS = 90_000;
  *  the cache has all of it; any other's body can hang unseen, so it stays
  *  until its timeout (aborting an answered request does nothing). */
 const tileRequests = new Set();
+
+function startTileRequest(clientId) {
+    const asked = { clientId, at: Date.now(), controller: new AbortController(), timeoutId: 0 };
+    tileRequests.add(asked);
+    return asked;
+}
 
 function endTileRequest(asked) {
     clearTimeout(asked.timeoutId);
@@ -427,16 +437,11 @@ async function tileCacheFirstInner(request, asked) {
         const cached = await cache.match(request);
         if (cached) {
             endTileRequest(asked);
-            // Just serve the cached response. No LRU promotion via
-            // cache.put(request, cached.clone()): in some browser
-            // builds (Firefox in particular) the clone's body stream
-            // and the served response share underlying state in a way
-            // that the background put can lock, breaking every
-            // subsequent tile read ("no single tile loads"). Pure-FIFO
-            // eviction without promotion is good enough - with a
-            // 5000-tile cap a home anchorage stays in the cache for
-            // several sessions of normal use, and the alternative
-            // (every-tile failure) is not a trade we'd accept.
+            if (!isFresh(cached) && !refreshing.has(request.url)) {
+                refreshQueue.set(request.url, { request, clientId: asked.clientId });
+            }
+            // Eviction is first in, first out: a hit is not put back, because
+            // in Firefox the copy can lock the body being served.
             return cached;
         }
     } catch (_) {
@@ -444,14 +449,9 @@ async function tileCacheFirstInner(request, asked) {
         // below. cache stays null, the put attempt is skipped.
     }
 
-    asked.timeoutId = setTimeout(() => {
-        asked.controller.abort();
-        endTileRequest(asked);
-    }, TILE_TIMEOUT_MS);
     let response;
     try {
-        // Any option resets the referrer to the worker's own URL.
-        response = await fetch(request, { signal: asked.controller.signal, referrer: request.referrer });
+        response = await fetchTile(request, asked);
     } catch (_) {
         endTileRequest(asked);
         // Offline + no cache entry. Answer a harmless 504 rather than
@@ -459,29 +459,100 @@ async function tileCacheFirstInner(request, asked) {
         return offlineResponse('Offline');
     }
 
-    // Best-effort cache write. cache.put rejects on partial-content
-    // (206), no-store headers, quota exceeded, and a few other Response
-    // shapes that the spec disallows. None of those should affect the
-    // caller - swallow the rejection and just return the response.
-    if (cache && response.ok) {
-        try {
-            const clone = response.clone();
-            // Defensive: cache.put can throw synchronously on some
-            // browser versions (Firefox under low-memory, Safari with
-            // partial-storage quotas). The .catch chains the async
-            // rejection; the try/catch traps the sync throw so the
-            // outer respondWith path stays clean.
-            try {
-                cache.put(request, clone)
-                    .then(() => {
-                        endTileRequest(asked);
-                        return maybeTrimTileCache(cache);
-                    })
-                    .catch(() => { /* put rejected; tile not cached, fine */ });
-            } catch (_) { /* sync throw from cache.put */ }
-        } catch (_) { /* clone() threw on a weird response body */ }
+    // A network's sign-in page: the server was not reached. An error in HTML
+    // is the server's own, and so is an answer that was redirected (unlike
+    // isAppFile): a chart provider may send the browser on for its tiles.
+    if (response.ok && isHtml(response)) {
+        asked.controller.abort();
+        endTileRequest(asked);
+        return offlineResponse('Sign-in page');
     }
+
+    // Not awaited: the page has its tile first.
+    if (cache && response.status === 200) storeTile(cache, request, response, asked);
     return response;
+}
+
+/** Stores a copy of the answer the page gets, as far as the browser lets it
+ *  (storage full, ...). One it did not store stays in tileRequests, as its
+ *  body can still hang. */
+async function storeTile(cache, request, response, asked) {
+    try {
+        await putTile(cache, request, response.clone());
+        endTileRequest(asked);
+        await maybeTrimTileCache(cache);
+    } catch (_) { /* the page has the tile all the same */ }
+}
+
+/** The server's answer for a tile, past the browser's own copy: a chart
+ *  provider lets it keep one for months. */
+function fetchTile(request, asked) {
+    asked.timeoutId = setTimeout(() => {
+        asked.controller.abort();
+        endTileRequest(asked);
+    }, TILE_TIMEOUT_MS);
+    // Any option resets the referrer to the worker's own URL.
+    return fetch(request, { signal: asked.controller.signal, referrer: request.referrer, cache: 'no-cache' });
+}
+
+/** Stores a tile with the time (STORED_HEADER). */
+function putTile(cache, request, response) {
+    const headers = new Headers(response.headers);
+    headers.set(STORED_HEADER, String(Date.now()));
+    return cache.put(request, new Response(response.body, { headers }));
+}
+
+/** False for a tile stored without a time, or in the future: the clock was
+ *  set back since. */
+function isFresh(tile) {
+    const age = Date.now() - parseInt(tile.headers.get(STORED_HEADER), 10);
+    return age >= 0 && age < TILE_FRESH_MS;
+}
+
+// The old tiles that were answered and wait to be compared with the server's,
+// by URL, and the URLs of those on their way.
+const refreshQueue = new Map();
+const refreshing = new Set();
+
+/** Works off refreshQueue, one after the other. Each call is one of at most
+ *  MAX_REFRESHES at work; a call beyond them leaves the queue to those. */
+async function refreshTiles() {
+    if (refreshing.size >= MAX_REFRESHES) return;
+    for (const [url, { request, clientId }] of refreshQueue) {
+        refreshQueue.delete(url);
+        refreshing.add(url);
+        await refreshTile(request, clientId);
+        refreshing.delete(url);
+    }
+}
+
+/** Puts the server's tile in the place of the stored one, or removes that
+ *  when the server has none any more. Any other answer keeps it: an error, a
+ *  sign-in page, and a 404 in HTML, which comes from a server whose chart
+ *  plugin is not running (yet). Without a link the queue goes too; the
+ *  tiles are queued again when they are next asked for. */
+async function refreshTile(request, clientId) {
+    const asked = startTileRequest(clientId);
+    try {
+        const response = await fetchTile(request, asked);
+        if (isHtml(response)) return;
+        if (response.status === 200) await putTile(await getTileCache(), request, response);
+        if (response.status === 404) await (await getTileCache()).delete(request);
+    } catch (_) {
+        refreshQueue.clear();
+    } finally {
+        // Ends an answer that was not read.
+        asked.controller.abort();
+        endTileRequest(asked);
+    }
+}
+
+/** Forgets every stored tile (Settings). The next tile opens a new cache. */
+async function clearTiles() {
+    refreshQueue.clear();
+    await caches.delete(TILE_CACHE_NAME);
+    tileCacheRef = null;
+    tileCount = null;
 }
 
 // Single-flight trim after a put (see tileCount).
@@ -592,11 +663,13 @@ self.addEventListener('fetch', (event) => {
     // Chart tiles served by signalk-charts-plugin. Cache-on-view so a
     // re-visit to a cove the user sailed through earlier works offline.
     // Separate cache from the build so it can be evicted independently
-    // and capped by entry count. Cache-first: tiles never invalidate on
-    // their own (charts don't change); the FIFO cap rolls in newer tiles
-    // to displace stale ones over time.
+    // and capped by entry count. Cache-first, also for an old tile: the
+    // chart doesn't wait for the server, which is asked after the answer
+    // (TILE_FRESH_MS).
     if (route === 'tiles') {
-        event.respondWith(tileCacheFirst(request, event.clientId));
+        const answer = tileCacheFirst(request, event.clientId);
+        event.respondWith(answer);
+        event.waitUntil(answer.then(refreshTiles));
         return;
     }
     // The Signal K server's own paths and anything outside the scope go
@@ -715,24 +788,25 @@ async function serveDocument(request) {
 }
 
 /** Network-first for the deployment's configuration, so an online boot
- *  reads what the host serves now; the config cache answers offline and in
- *  place of a network's sign-in page. */
+ *  reads what the host serves now. The config cache answers offline and in
+ *  place of an error or a network's sign-in page; without a copy an error is
+ *  passed on (a host without appsettings.Production.json says 404). */
 async function configNetworkFirst(request) {
+    let refusal = null;
     try {
         const response = await fetchFromHost(request, CONFIG_TIMEOUT_MS);
-        if (response.ok) {
-            if (!await isConfig(response)) throw new TypeError('not a configuration');
+        if (await isConfig(response)) {
             try {
                 const cache = await caches.open(CONFIG_CACHE_NAME);
                 await cache.put(request, response.clone());
             } catch (_) { /* best-effort; the previous copy stays */ }
+            return response;
         }
-        return response;
-    } catch (_) {
-        try {
-            const cached = await caches.match(request, { cacheName: CONFIG_CACHE_NAME });
-            if (cached) return cached;
-        } catch (_) { /* cache layer unavailable */ }
-        return offlineResponse('Offline');
-    }
+        if (!response.ok) refusal = response;
+    } catch (_) { /* offline, or no answer in time */ }
+    try {
+        const cached = await caches.match(request, { cacheName: CONFIG_CACHE_NAME });
+        if (cached) return cached;
+    } catch (_) { /* cache layer unavailable */ }
+    return refusal ?? offlineResponse('Offline');
 }

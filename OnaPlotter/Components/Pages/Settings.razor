@@ -897,6 +897,28 @@
         </div>
     </div>
 
+    @if (AppUpdates.KeepsTiles)
+    {
+        <div class="col-sm-6">
+            <div class="card">
+                <div class="card-body">
+                    <SettingField Name="Stored chart tiles">
+                        <ChildContent>
+                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                    @onclick="ClearStoredTiles">Clear stored chart tiles</button>
+                        </ChildContent>
+                        <Hint>
+                            For a chart that still shows its old edition. Until you look at an area again, it is not there offline.
+                        </Hint>
+                        <More>
+                            This device keeps the parts of the server's charts you have looked at, to show them without the server. One older than a day is still shown at once, and replaced for the next time.
+                        </More>
+                    </SettingField>
+                </div>
+            </div>
+        </div>
+    }
+
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Navigation</h5>
     </div>
@@ -1862,6 +1884,19 @@
         return expiry.Value.ToString("yyyy-MM-dd HH:mm 'UTC'");
     }
 
+    private async Task ClearStoredTiles()
+    {
+        // A stray tap offline would leave the helm without a chart.
+        if (!await Confirmations.ConfirmAsync(
+            "Clear the stored chart tiles? Without a link to the server its charts stay empty until you are connected again.",
+            confirmLabel: "Clear")) return;
+
+        if (await AppUpdates.ClearTilesAsync())
+            Toasts.Success("Stored chart tiles cleared. The chart is drawn anew after a reload.");
+        else
+            Toasts.Error("The stored chart tiles could not be cleared. Reload the app and try again.");
+    }
+
     private async Task SendTestLog()
     {
         if (testLogInFlight) return;
@@ -2260,7 +2295,9 @@
         // Token state (login from another tab, auto-login completing,
         // expiry timeout) re-renders the "Signed in as" / form-fields
         // swap without waiting for an unrelated render.
-        Tokens.OnTokenChanged += HandleTokenChanged;
+        Tokens.OnTokenChanged += Rerender;
+        // What the app's worker does is only known after the first render.
+        AppUpdates.OnChanged += Rerender;
         SignalKBaseUrl.OnBaseUrlChanged += HandleServerChanged;
         _renderedTideCoverage = TideCoverageNow();
         SignalkClient.OnDataChanged += HandleDataChanged;
@@ -2302,8 +2339,7 @@
         StateHasChanged();
     });
 
-    private void HandleTokenChanged() =>
-        InvokeAsync(StateHasChanged);
+    private void Rerender() => InvokeAsync(StateHasChanged);
 
     private TideCoverage TideCoverageNow()
     {
@@ -2326,7 +2362,8 @@
 
     public ValueTask DisposeAsync()
     {
-        Tokens.OnTokenChanged -= HandleTokenChanged;
+        Tokens.OnTokenChanged -= Rerender;
+        AppUpdates.OnChanged -= Rerender;
         SignalKBaseUrl.OnBaseUrlChanged -= HandleServerChanged;
         SignalkClient.OnDataChanged -= HandleDataChanged;
         return ValueTask.CompletedTask;

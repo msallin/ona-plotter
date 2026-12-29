@@ -181,18 +181,25 @@ export async function dispatch(worker, type, fields = {}) {
 }
 
 /** Dispatches a fetch event for url (relative to the worker's scope or
- *  absolute). Returns the Response handed to respondWith, or null when the
- *  worker left the request to the browser. */
-export async function fetchEvent(worker, url, { mode = 'cors', clientId = '', resultingClientId = '', signal } = {}) {
-    let responded = null;
+ *  absolute). `answer` is what the worker handed to respondWith, null when it
+ *  left the request to the browser; `done` settles with its waitUntil
+ *  promises. */
+export function startFetchEvent(worker, url, { mode = 'cors', clientId = '', resultingClientId = '', signal } = {}) {
+    let answer = null;
     const waits = [];
     const request = { url: new URL(url, worker.context.self.registration.scope).toString(), method: 'GET', mode, signal };
     worker.listeners.fetch({
         request, clientId, resultingClientId,
-        respondWith: (p) => { responded = p; },
+        respondWith: (p) => { answer = p; },
         waitUntil: (p) => waits.push(p),
     });
-    const response = responded === null ? null : await responded;
-    await Promise.all(waits);
+    return { answer, done: Promise.all(waits) };
+}
+
+/** The answer to a fetch event (startFetchEvent) whose work is done. */
+export async function fetchEvent(worker, url, options) {
+    const { answer, done } = startFetchEvent(worker, url, options);
+    const response = await answer;
+    await done;
     return response;
 }

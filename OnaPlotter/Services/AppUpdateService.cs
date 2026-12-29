@@ -12,7 +12,8 @@ namespace OnaPlotter.Services;
 /// this page into the new build. Nothing reloads without the helm's tap:
 /// otherwise the update applies at the next launch. At start it also asks
 /// the browser to keep the offline caches under storage pressure
-/// (<see cref="StoragePersistence"/>).
+/// (<see cref="StoragePersistence"/>), and on request it has the worker
+/// forget the chart tiles (<see cref="ClearTilesAsync"/>).
 /// </summary>
 public sealed class AppUpdateService : IAsyncDisposable
 {
@@ -34,6 +35,11 @@ public sealed class AppUpdateService : IAsyncDisposable
     /// one a reload fetches the host's build directly.</summary>
     public bool HasServiceWorker { get; private set; }
 
+    /// <summary>True when that worker also answers this page's requests, and
+    /// so keeps the chart tiles. A page's first visit, before the worker was
+    /// installed, runs without it.</summary>
+    public bool KeepsTiles { get; private set; }
+
     /// <summary>True once a new build is installed and waiting to take
     /// over. Sticky for the page's lifetime: the build stays waiting
     /// until it takes over, which reloads the page.</summary>
@@ -53,8 +59,8 @@ public sealed class AppUpdateService : IAsyncDisposable
     public string? InstallFailure { get; private set; }
 
     /// <summary>Fires when <see cref="UpdateReady"/> turns true,
-    /// <see cref="StoragePersistence"/> is known or an install fails. May
-    /// be raised from a JS callback.</summary>
+    /// <see cref="StoragePersistence"/> and <see cref="KeepsTiles"/> are known
+    /// or an install fails. May be raised from a JS callback.</summary>
     public event Action? OnChanged;
 
     /// <summary>Starts watching for a waiting build; a second call after a
@@ -70,6 +76,7 @@ public sealed class AppUpdateService : IAsyncDisposable
             _selfRef ??= DotNetObjectReference.Create(this);
             HasServiceWorker = await _module.InvokeAsync<bool>(
                 "watchForUpdate", _selfRef, nameof(OnUpdateReady), nameof(OnInstallFailed));
+            KeepsTiles = await _module.InvokeAsync<bool>("isControlled");
             await RequestPersistentStorageAsync(_module);
             OnChanged?.Invoke();
         }
@@ -143,14 +150,21 @@ public sealed class AppUpdateService : IAsyncDisposable
     /// <summary>Lets the waiting build take over and reloads this page into
     /// it. False when no build is waiting (or the module is missing), so
     /// the caller can fall back to a plain reload.</summary>
-    public async Task<bool> ApplyUpdateAsync()
+    public Task<bool> ApplyUpdateAsync() => AskWorkerAsync("applyUpdate");
+
+    /// <summary>Has the worker delete the stored chart tiles, so that each is
+    /// fetched from the server when it is next needed. False when no worker
+    /// was asked.</summary>
+    public Task<bool> ClearTilesAsync() => AskWorkerAsync("clearTiles");
+
+    private async Task<bool> AskWorkerAsync(string function)
     {
         if (_module is null) return false;
-        try { return await _module.InvokeAsync<bool>("applyUpdate"); }
+        try { return await _module.InvokeAsync<bool>(function); }
         catch (JSDisconnectedException) { return false; }
         catch (JSException ex)
         {
-            _logger.LogWarning(ex, "[update] handing over to the waiting build failed");
+            _logger.LogWarning(ex, "[update] {Function} failed", function);
             return false;
         }
     }

@@ -6,8 +6,9 @@
 // "Update ready", and hands control to it only when the helm taps the
 // chip: then the page reloads into the new build. The page never reloads
 // on its own; without a tap the update applies at the next launch. It
-// also relays a failed install (the worker posts INSTALL_FAILED) and asks
-// the browser to keep the offline caches.
+// also relays a failed install (the worker posts INSTALL_FAILED), asks
+// the browser to keep the offline caches and has the worker forget the chart
+// tiles.
 //
 // Every function takes the ServiceWorkerContainer (and where needed the
 // reload) as a defaulted parameter so tests can pass fakes.
@@ -137,6 +138,20 @@ export async function requestPersistentStorage(storage = globalThis.navigator?.s
     } catch {
         return 'unsupported';
     }
+}
+
+/** Whether a worker answers this page's requests. It stays so until the page
+ *  is loaded again: the worker never claims an open page. */
+export function isControlled(container = globalThis.navigator?.serviceWorker) {
+    return Boolean(container?.controller);
+}
+
+/** Has the worker delete the stored chart tiles. Returns false when no worker
+ *  controls the page. */
+export function clearTiles(container = globalThis.navigator?.serviceWorker) {
+    if (!isControlled(container)) return false;
+    container.controller.postMessage({ type: 'CLEAR_TILES' });
+    return true;
 }
 
 /**

@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { SW_SOURCE, loadWorker, newBrowser, dispatch, fetchEvent } from './__tests__/serviceWorkerHarness.mjs';
+import { SW_SOURCE, loadWorker, newBrowser, dispatch, fetchEvent, startFetchEvent } from './__tests__/serviceWorkerHarness.mjs';
 
 const SUB = 'http://boat.local:3000/signalk-onaplotter/';
 const ROOT = 'http://localhost:5282/';
@@ -423,6 +423,14 @@ describe('serving a published build', () => {
             w.fetchImpl = fetch;
             assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N"}');
         }
+    });
+
+    it('answers the configuration from its cache when the host fails, and an error as it came without a copy', async () => {
+        // A proxy while the host restarts; most hosts have no Production file.
+        const w = await installed('N');
+        w.fetchImpl = async ({ url }) => new Response('', { status: url.endsWith('/appsettings.json') ? 503 : 404 });
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N"}');
+        assert.equal((await fetchEvent(w, 'appsettings.Production.json')).status, 404);
     });
 
     it('does not take over the copy an old worker may have stored a sign-in page in', async () => {
@@ -963,6 +971,196 @@ describe('tile requests the page has given up', () => {
         page.abort();
         assert.equal((await asked).status, 504);
         assert.deepEqual(aborted, []);
+    });
+});
+
+describe('which answers become stored tiles', () => {
+    const TILE = 'http://boat.local:3000/signalk/chart-tiles/noaa/12/1/2.png';
+    const settle = () => new Promise((r) => { setImmediate(r); });
+
+    /** The page's answer and the stored copy when the server answers `response`. */
+    async function answered(response) {
+        const w = loadWorker(SUB, { fetch: async () => response });
+        const answer = await fetchEvent(w, TILE);
+        await settle();
+        return { answer, stored: await w.caches.text('ona-plotter-tiles-v1', TILE) };
+    }
+
+    it('takes a sign-in page for a failed link, ends its request and does not store it', async () => {
+        let ended = false;
+        const w = loadWorker(SUB, { fetch: async (_, { signal }) => {
+            signal.addEventListener('abort', () => { ended = true; });
+            return new Response('<html>Sign in', { headers: { 'content-type': 'Text/HTML; charset=utf-8' } });
+        } });
+        const answer = await fetchEvent(w, TILE);
+        await settle();
+        assert.equal(answer.headers.get('X-Ona-Offline'), '1');
+        assert.equal(await w.caches.text('ona-plotter-tiles-v1', TILE), undefined);
+        assert.ok(ended);
+    });
+
+    it('passes on what the server says of a tile it has not, which many say in HTML', async () => {
+        const { answer, stored } = await answered(new Response('<html>Cannot GET', { status: 404, headers: { 'content-type': 'text/html' } }));
+        assert.equal(answer.status, 404);
+        assert.equal(answer.headers.get('X-Ona-Offline'), null);
+        assert.equal(stored, undefined);
+    });
+
+    it('passes on an answer without a tile and does not store it', async () => {
+        const { answer, stored } = await answered(new Response(null, { status: 204 }));
+        assert.equal(answer.status, 204);
+        assert.equal(stored, undefined);
+    });
+
+    it('stores a tile the provider redirected', async () => {
+        const tile = new Response('tile', { headers: { 'content-type': 'image/png' } });
+        const { answer, stored } = await answered(Object.defineProperty(tile, 'redirected', { value: true }));
+        assert.equal(await answer.text(), 'tile');
+        assert.equal(stored, 'tile');
+    });
+});
+
+describe('stored tiles that got old', () => {
+    const TILES = 'ona-plotter-tiles-v1';
+    const DAY = 24 * 60 * 60 * 1000;
+    const tile = (x) => `http://boat.local:3000/signalk/chart-tiles/noaa/12/${x}/2.png`;
+    const stored = (w, x = 1) => w.caches.text(TILES, tile(x));
+    const settle = () => new Promise((r) => { setImmediate(r); });
+    const ok = (body) => new Response(body, { headers: { 'content-type': 'image/png' } });
+
+    /** A worker that stored the first edition of tiles 1 to `count` a day ago. */
+    async function aDayLater(count = 1) {
+        const w = loadWorker(SUB, { fetch: async () => ok('first') });
+        for (let x = 1; x <= count; x++) await fetchEvent(w, tile(x));
+        await settle();
+        w.browser.clock.now += DAY;
+        w.fetchCalls.length = 0;
+        return w;
+    }
+
+    /** Has the link hang until `answers` or an abort ends each request. */
+    function hang(w) {
+        const answers = [];
+        const aborted = [];
+        w.fetchImpl = ({ url }, { signal }) => new Promise((resolve, reject) => {
+            answers.push(resolve);
+            signal.addEventListener('abort', () => { aborted.push(url); reject(signal.reason); });
+        });
+        return { answers, aborted };
+    }
+
+    it('answers an old tile at once and has the server\'s for the next time', async () => {
+        const w = await aDayLater();
+        const { answers } = hang(w);
+        const { answer, done } = startFetchEvent(w, tile(1));
+        assert.equal(await (await answer).text(), 'first');
+
+        await settle();
+        answers[0](ok('second'));
+        await done;
+
+        assert.equal(await (await fetchEvent(w, tile(1))).text(), 'second');
+        assert.deepEqual(w.fetchCalls.map((c) => c.cache), ['no-cache']);
+    });
+
+    it('asks nothing for a young one', async () => {
+        const w = await aDayLater();
+        w.browser.clock.now--;
+        await fetchEvent(w, tile(1));
+        assert.equal(w.fetchCalls.length, 0);
+    });
+
+    it('takes one without a time, or from before the clock was set back, for old', async () => {
+        const w = await aDayLater();
+        await w.caches.seed(TILES, { [tile(2)]: 'no time' });
+        w.browser.clock.now -= DAY + 1;
+        w.fetchImpl = async () => ok('second');
+        await fetchEvent(w, tile(1));
+        await fetchEvent(w, tile(2));
+        assert.deepEqual([await stored(w, 1), await stored(w, 2)], ['second', 'second']);
+    });
+
+    it('keeps the old one for any answer that is not a tile', async () => {
+        const w = await aDayLater();
+        const html = { 'content-type': 'text/html' };
+        for (const answer of [new Response('', { status: 500 }), new Response(null, { status: 204 }),
+                              new Response('<html>Sign in', { headers: html }),
+                              new Response('<html>Cannot GET', { status: 404, headers: html })]) {
+            w.fetchImpl = async () => answer;
+            await fetchEvent(w, tile(1));
+            assert.equal(await stored(w), 'first');
+        }
+    });
+
+    it('removes one the chart no longer has', async () => {
+        const w = await aDayLater();
+        w.fetchImpl = async () => new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain' } });
+        await fetchEvent(w, tile(1));
+        assert.equal(await stored(w), undefined);
+    });
+
+    it('asks for two at a time and for each once', async () => {
+        const w = await aDayLater(4);
+        const { answers } = hang(w);
+        const events = [1, 2, 3, 1, 3, 4].map((x) => startFetchEvent(w, tile(x)));
+        for (let answered = 0; answered < 4; answered++) {
+            await settle();
+            assert.equal(w.fetchCalls.length, Math.min(answered + 2, 4));
+            answers[answered](ok('second'));
+        }
+        await Promise.all(events.map((e) => e.done));
+
+        assert.deepEqual(w.fetchCalls.map((c) => c.url), [1, 2, 3, 4].map(tile));
+        for (let x = 1; x <= 4; x++) assert.equal(await stored(w, x), 'second');
+    });
+
+    it('keeps them without a link, and gives up on those that wait', async () => {
+        const w = await aDayLater(4);
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        const events = [1, 2, 3, 4].map((x) => startFetchEvent(w, tile(x)));
+        await Promise.all(events.map((e) => e.done));
+        assert.ok(w.fetchCalls.length <= 2);
+        for (let x = 1; x <= 4; x++) assert.equal(await stored(w, x), 'first');
+
+        // The link is back.
+        w.fetchImpl = async () => ok('second');
+        await fetchEvent(w, tile(4));
+        assert.equal(await stored(w, 4), 'second');
+    });
+
+    it('ends one that hangs, when the page drops its requests or after 90 s', async () => {
+        const w = await aDayLater();
+        const { aborted } = hang(w);
+        const ends = [
+            () => dispatch(w, 'message', { data: { type: 'DROP_TILES', before: w.browser.clock.now + 1 }, source: { id: 'page' } }),
+            () => w.fireTimers(90_000),
+        ];
+        for (const end of ends) {
+            const { done } = startFetchEvent(w, tile(1), { clientId: 'page' });
+            await settle();
+            await end();
+            await done;
+        }
+        assert.deepEqual(aborted, [tile(1), tile(1)]);
+        assert.equal(await stored(w), 'first');
+    });
+
+    it('forgets them all when the helm clears them', async () => {
+        const w = await aDayLater(3);
+        const { answers } = hang(w);
+        const events = [1, 2, 3].map((x) => startFetchEvent(w, tile(x)));
+        await settle();
+        await dispatch(w, 'message', { data: { type: 'CLEAR_TILES' } });
+        for (const answer of answers) answer(new Response('', { status: 500 }));
+        await Promise.all(events.map((e) => e.done));
+        assert.equal(await w.caches.has(TILES), false);
+        assert.equal(w.fetchCalls.length, 2, 'the third no longer waits');
+
+        w.fetchImpl = async () => ok('second');
+        assert.equal(await (await fetchEvent(w, tile(3))).text(), 'second');
+        await settle();
+        assert.equal(await stored(w, 3), 'second');
+        assert.equal(w.fetchCalls.at(-1).cache, 'no-cache');
     });
 });
 

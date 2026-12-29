@@ -327,6 +327,55 @@ public sealed class SettingsPageTests
         await Assert.That(toasts.Shown.Select(t => t.Message)).Contains("Remove polar failed");
     }
 
+    [Test]
+    public async Task ClearStoredTiles_AsksFirst_AndTellsWhetherItWorked()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var toasts = new FakeToastService();
+        ctx.Services.AddSingleton<IToastService>(toasts);
+        var question = new FakeConfirmationService { AutoConfirm = false };
+        ctx.Services.AddSingleton<IConfirmationService>(question);
+        var worker = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
+        worker.Setup<bool>("isControlled").SetResult(true);
+        var cleared = worker.Setup<bool>("clearTiles");
+        cleared.SetResult(true);
+        var page = ctx.Render<Settings>();
+        await Assert.That(ClearTilesButton(page)).IsNull();
+
+        // The page shows it once the app knows its worker.
+        await ctx.Services.GetRequiredService<AppUpdateService>().StartAsync();
+        await ClearTilesButton(page)!.ClickAsync(new());
+        await Assert.That(cleared.Invocations).IsEmpty();
+
+        question.AutoConfirm = true;
+        await ClearTilesButton(page)!.ClickAsync(new());
+        cleared.SetResult(false);
+        await ClearTilesButton(page)!.ClickAsync(new());
+
+        await Assert.That(cleared.Invocations.Count).IsEqualTo(2);
+        await Assert.That(string.Join(" ", toasts.Shown.Select(t => t.Level))).IsEqualTo("Success Error");
+        await Assert.That(toasts.Shown[0].Message).Contains("after a reload");
+    }
+
+    [Test]
+    public async Task ClearStoredTiles_IsNotOffered_WithoutAWorkerThatKeepsThem()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var worker = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
+        worker.Setup<bool>("watchForUpdate", _ => true).SetResult(true);
+        worker.Setup<bool>("isControlled").SetResult(false);
+        var page = ctx.Render<Settings>();
+
+        await ctx.Services.GetRequiredService<AppUpdateService>().StartAsync();
+
+        await Assert.That(ClearTilesButton(page)).IsNull();
+    }
+
+    private static AngleSharp.Dom.IElement? ClearTilesButton(IRenderedComponent<Settings> page) =>
+        page.FindAll("button").SingleOrDefault(b => b.TextContent.Trim() == "Clear stored chart tiles");
+
     /// <summary>Answers for the polar when the test says, and can't remove it.</summary>
     private sealed class SlowKv : InMemoryKv
     {
