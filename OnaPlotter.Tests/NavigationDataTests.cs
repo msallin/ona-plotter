@@ -451,9 +451,7 @@ public class NavigationDataTests
     public async Task Apply_AnchorCurrentRadius_PeakUnchangedOnIdenticalPositionUpdate()
     {
         // Plugins that re-broadcast the same anchor.position every
-        // delta tick must not reset the peak. The 1 m floor in
-        // ApplyAnchorPosition is what protects against that. Mirror
-        // a typical "still at the same drop" scenario.
+        // delta tick must not reset the peak.
         var nav = new NavigationData();
         nav.ApplyAnchorPosition(47.39, 8.54);
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(28.0));

@@ -230,11 +230,8 @@
         var readout = AnchorReadout(anchorPanel);
         <HoldsChart />
         <AnchorEditPanel @key="anchorPanel"
-                         Mode="@(anchorPanel.Step == AnchorPanelStep.Drop
-                             ? AnchorEditPanel.AnchorPanelMode.Drop
-                             : AnchorEditPanel.AnchorPanelMode.SetRadius)"
-                         InitialRadiusMeters="@(anchorPanel.RadiusMeters
-                             ?? AnchorEditPanel.UnseededInitialRadius)"
+                         Step="@anchorPanel.Step"
+                         InitialRadiusMeters="@anchorPanel.RadiusMeters"
                          InitialPickIsAuto="@anchorPanel.IsAutoPicked"
                          SuggestionLabel="@readout.Eyebrow"
                          Busy="@_anchor.IsBusy"
@@ -1048,7 +1045,7 @@
             // The list may have changed while no delta could tell.
             KickBuddyRead();
         }
-        _anchorSync?.RestartRaiseWait();
+        _anchor.HandleConnectionChanged();
         ConnectForecasts();
         Refresh();
     }
@@ -1090,10 +1087,8 @@
     private double? depthTrendMpm =>
         TrackBuffer.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1));
 
-    // Server anchor visualisation + raise-confirmation watchdog live in
-    // ServerAnchorController; the page hands the controller per-tick deltas
-    // and shows the raise-timeout warning. Created in OnAfterRenderAsync once
-    // the chart engine has opened.
+    // Draws the server's anchor; the page hands it the data of each tick.
+    // Created in OnAfterRenderAsync once the chart engine has opened.
     private ServerAnchorController? _anchorSync;
 
     // Every Stop Navigation (the request guard, the course it clears, the

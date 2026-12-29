@@ -1,7 +1,6 @@
 using OnaPlotter.Components.Map;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -17,17 +16,13 @@ public partial class Map
     private AnchorWatchFlow _anchor = null!;
 
     private void CreateAnchorFlow() => _anchor = new AnchorWatchFlow(
-        AnchorAlarmApi, SignalkClient, AnchorDrop, StopFlow, Toasts,
+        AnchorAlarmApi, SignalkClient, AnchorDrop, StopFlow, Toasts, Time,
         notify: ShowAnchorNotice, render: () => InvokeAsync(StateHasChanged),
         isOtherEditOpen: () => ShapeEditing);
 
     private void AttachAnchor(IMapLayerSource map)
     {
-        _anchorSync = new ServerAnchorController(
-            map,
-            isSignalKConnected: () => SignalkClient.IsConnected,
-            raiseTimeoutWarning: msg => Toasts.Warning(msg),
-            time: Time);
+        _anchorSync = new ServerAnchorController(map);
         _anchor.Attach(map, _anchorSync);
     }
 

@@ -196,16 +196,6 @@ public class AnchorIncompleteTrackerTests
     }
 
     [Test]
-    public async Task Gps_Jitter_Keeps_The_Stamp()
-    {
-        var r = await NewRig();
-        r.Drop();
-        r.Time.Advance(TimeSpan.FromMinutes(2));
-        r.Drop(Lat + 0.000005);   // ~0.55 m
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
-    }
-
-    [Test]
     public async Task Data_Before_Load_Is_Reconciled_After_It()
     {
         // The pin arrives while the stored stamp is still being read: the

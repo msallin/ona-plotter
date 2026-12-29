@@ -298,9 +298,6 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public void DragAnchorTo(double lat, double lon) =>
         _recorder.Answers["GetAnchorMovedLatLng"] = () => new AnchorLatLng(lat, lon);
 
-    /// <summary>Reading where the anchor was dragged to fails.</summary>
-    public void FailAnchorDrag() => Fail("GetAnchorMovedLatLng");
-
     /// <summary>The chart has no drawing for the page any more.</summary>
     public void LoseDrawing()
     {
@@ -382,17 +379,22 @@ internal sealed class MapPageFixture : IAsyncDisposable
         Bridge.Pointer(PointerEventType.Up, 1, x, y, buttons: 0, atMs: 50);
     });
 
-    /// <summary>The server sends <paramref name="context"/>'s values, each a
-    /// SignalK path and its JSON, stamped now, and the page takes them up
-    /// (<see cref="PassDataTick"/>).</summary>
+    /// <summary>The server sends <paramref name="context"/>'s values, and the
+    /// page takes them up (<see cref="PassDataTick"/>).</summary>
     public async Task ReceiveAsync(string context, params (string Path, string Json)[] values)
     {
-        await Cut.InvokeAsync(() => Signalk.ProcessMessage($$"""
+        await SendAsync(context, values);
+        PassDataTick();
+    }
+
+    /// <summary>The server sends <paramref name="context"/>'s values, each a
+    /// SignalK path and its JSON, stamped now; more may follow before the
+    /// page's next data tick.</summary>
+    public Task SendAsync(string context, params (string Path, string Json)[] values) =>
+        Cut.InvokeAsync(() => Signalk.ProcessMessage($$"""
             {"context":"{{context}}","updates":[{"$source":"test","timestamp":"{{Time.GetUtcNow():yyyy-MM-ddTHH:mm:ss.fffZ}}",
              "values":[{{string.Join(',', values.Select(v => $$$"""{"path":"{{{v.Path}}}","value":{{{v.Json}}}}"""))}}]}]}
             """));
-        PassDataTick();
-    }
 
     /// <summary>Lets the page's data tick, or its look at an edited drawing,
     /// run that is held back because one ran just before.</summary>

@@ -165,7 +165,7 @@ public partial class Map
         if (_aisController is not null) plot.AddTargets(_aisController.LatestTargets);
         RelativePlotMobs.AddTo(plot, _waypoints.Items, NotificationStore);
         plot.SetLeg(_lastCourse);
-        plot.SetAnchor(_anchorSync?.RingFor(Data));
+        plot.SetAnchor(ServerAnchorController.RingFor(Data, _anchor.IsRaisePending));
         plot.End();
     }
 }

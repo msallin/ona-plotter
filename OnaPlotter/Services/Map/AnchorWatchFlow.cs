@@ -22,16 +22,18 @@ public sealed class AnchorWatchFlow
 {
     /// <summary>A pin dragged by less has not moved: far below the scatter of a
     /// fix and any sane radius.</summary>
-    public const double MinMoveMeters = 0.5;
+    private const double MinMoveMeters = 0.5;
 
-    /// <summary>Radii closer than this are the same one.</summary>
-    private const double SameRadiusMeters = 0.5;
+    /// <summary>How long the anchor may stay after its raise before the helm is
+    /// told that it is still there.</summary>
+    private static readonly TimeSpan RaiseTimeout = TimeSpan.FromSeconds(5);
 
     private readonly IAnchorAlarmApi _api;
     private readonly ISignalkClient _client;
     private readonly AnchorDropFlow _drop;
     private readonly StopNavigationFlow _stop;
     private readonly IToastService _toasts;
+    private readonly TimeProvider _time;
     private readonly Action<AnchorNotice> _notify;
     private readonly Func<Task> _render;
     private readonly Func<bool> _isOtherEditOpen;
@@ -46,6 +48,8 @@ public sealed class AnchorWatchFlow
     // right before. The first change uses it up, be it the echo or not: a Set
     // that was lost has none.
     private (double Sent, double? Before)? _awaitedEcho;
+    // Since when a raise waits for its anchor to go; null while none does.
+    private DateTime? _raisePendingUtc;
     // The helm was told that a raise got no answer, and is to hear when the
     // anchor goes.
     private bool _isRaiseUnanswered;
@@ -65,7 +69,7 @@ public sealed class AnchorWatchFlow
     /// <param name="isOtherEditOpen">Whether an edit has the panel's place right
     /// now.</param>
     public AnchorWatchFlow(IAnchorAlarmApi api, ISignalkClient client, AnchorDropFlow drop, StopNavigationFlow stop,
-        IToastService toasts, Action<AnchorNotice> notify, Func<Task> render,
+        IToastService toasts, TimeProvider time, Action<AnchorNotice> notify, Func<Task> render,
         Func<bool> isOtherEditOpen)
     {
         _api = api;
@@ -73,6 +77,7 @@ public sealed class AnchorWatchFlow
         _drop = drop;
         _stop = stop;
         _toasts = toasts;
+        _time = time;
         _notify = notify;
         _render = render;
         _isOtherEditOpen = isOtherEditOpen;
@@ -106,10 +111,13 @@ public sealed class AnchorWatchFlow
     /// change is here.</summary>
     public bool IsRaising { get; private set; }
 
-    /// <summary>From the tap until the anchor is gone, the raise is refused, or
-    /// the watchdog gives up on it. The anchor looks "active", but no write may
-    /// follow the raise: it could bring the anchor or its radius back.</summary>
-    private bool IsRaiseUnsettled => IsRaising || _drawing is { RaisePending: true };
+    /// <summary>The anchor is on its way up: from the tap until it is gone, the
+    /// raise is refused, or it was waited for too long.</summary>
+    public bool IsRaisePending => _raisePendingUtc is not null;
+
+    /// <summary>The anchor looks "active", but no write may follow its raise: it
+    /// could bring the anchor or its radius back.</summary>
+    private bool IsRaiseUnsettled => IsRaising || IsRaisePending;
 
     private bool IsRadiusPanelOpen => Panel is { Step: not AnchorPanelStep.Drop };
 
@@ -128,7 +136,7 @@ public sealed class AnchorWatchFlow
         if (_chart is null || IsRaising) return;
         if (Data.AnchorActive)
         {
-            await RaiseAsync(_chart);
+            await RaiseAsync();
         }
         else if (_drop.Pending)
         {
@@ -160,7 +168,7 @@ public sealed class AnchorWatchFlow
     // A raise never waits for a Set that is out, which can hang until its
     // timeout: it stops it. The stopped request is gone, or reached the server
     // first.
-    private async Task RaiseAsync(IMapLayerSource chart)
+    private async Task RaiseAsync()
     {
         IsRaising = true;
         _hasAnchorGone = false;
@@ -170,13 +178,13 @@ public sealed class AnchorWatchFlow
         {
             // Before the request: the helm sees the tap taken while a slow
             // server answers.
-            AwaitRaise(chart);
+            AwaitRaise();
             var result = await ApiResult.Try(() => _api.RaiseAsync());
 
             if (result.Success || result.IsOutcomeUnknown)
             {
                 bool isAnchorLeft = Data.AnchorActive && !_hasAnchorGone;
-                if (isAnchorLeft) AwaitRaise(chart);
+                if (isAnchorLeft) AwaitRaise();
                 _isRaiseUnanswered = !result.Success && isAnchorLeft;
                 _notify(_isRaiseUnanswered ? new AnchorNotice.RaiseUnanswered(isSetStopped) : new AnchorNotice.Raised());
                 return;
@@ -184,8 +192,8 @@ public sealed class AnchorWatchFlow
             // An earlier raise without an answer can still take the anchor.
             if (!_isRaiseUnanswered)
             {
-                _drawing?.CancelRaisePending();
-                ShowRaising(chart, false);
+                _raisePendingUtc = null;
+                ShowRaising(false);
             }
             bool isAnchorGone = !Data.AnchorActive;
             _notify(new AnchorNotice.Failed(AnchorCommand.Raise, result, IsSetStopped: isSetStopped,
@@ -199,17 +207,43 @@ public sealed class AnchorWatchFlow
         }
     }
 
-    // Dims the anchor until it is gone or the watchdog gives up on that, which
-    // counts from here: again from the answer, which can take longer than it
-    // waits.
-    private void AwaitRaise(IMapLayerSource chart)
+    // Dims the anchor and waits for it to go. The wait counts from here: again
+    // from the answer, which can take longer than it.
+    private void AwaitRaise()
     {
-        _drawing?.MarkRaisePending();
-        ShowRaising(chart, true);
+        _raisePendingUtc = UtcNow();
+        ShowRaising(true);
     }
 
-    private void ShowRaising(IMapLayerSource chart, bool isRaising) =>
-        Draw(() => chart.Layers.Anchor.SetAnchorRaising(isRaising), "Show anchor raising");
+    private void ShowRaising(bool isRaising)
+    {
+        if (_chart is { } chart) Draw(() => chart.Layers.Anchor.SetAnchorRaising(isRaising), "Show anchor raising");
+    }
+
+    private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
+
+    /// <summary>The link went or came back. The wait for a raise starts anew:
+    /// what became of the anchor can only be heard from then on, and not with
+    /// the first message.</summary>
+    public void HandleConnectionChanged()
+    {
+        if (IsRaisePending) _raisePendingUtc = UtcNow();
+    }
+
+    // The raise is through once the anchor is gone. One that is still there after
+    // the wait is not to look raised.
+    private void SettleRaise()
+    {
+        if (_raisePendingUtc is not { } since) return;
+        if (Data.AnchorActive)
+        {
+            // While the link is down nobody knows: the anchor can be gone.
+            if (!_client.IsConnected || UtcNow() - since <= RaiseTimeout) return;
+            ShowRaising(false);
+            _notify(new AnchorNotice.RaiseNotConfirmed());
+        }
+        _raisePendingUtc = null;
+    }
 
     /// <summary>Opens the panel to set or change the radius. A move that is
     /// open is cancelled: its handle and drag would stay on the chart with
@@ -542,8 +576,8 @@ public sealed class AnchorWatchFlow
             _isRaiseUnanswered = false;
             _notify(new AnchorNotice.Raised());
         }
-        if (_chart is not null && _drawing is { } drawing && drawing.SettleRaise(Data)) ShowRaising(_chart, false);
-        // The watchdog said that the anchor is still there.
+        SettleRaise();
+        // The helm knows by now that the anchor is still there.
         if (!IsRaiseUnsettled) _isRaiseUnanswered = false;
         // The pin of our drop comes after its answer, which opened the panel.
         if (Data.AnchorActive && Panel is { Step: AnchorPanelStep.FirstArm, Pin: null } panel) panel.Pin = ServerPin;
@@ -627,12 +661,12 @@ public sealed class AnchorWatchFlow
             case AnchorPanelStep.Adjust when panel.RadiusMeters != ServerRadius:
                 panel.RadiusMeters = ServerRadius;
                 if (Data.AnchorMaxRadius is double now && panel.KnownRadiusMeters is double known
-                    && Math.Abs(now - known) >= SameRadiusMeters)
+                    && !AnchorIdentity.IsSameRadius(now, known))
                 {
                     panel.KnownRadiusMeters = now;
                     // Only the first change after our Set is its echo; a later one
                     // came from elsewhere, even back to our value.
-                    bool isOurs = _awaitedEcho is { } echo && Math.Abs(echo.Sent - now) < SameRadiusMeters;
+                    bool isOurs = _awaitedEcho is { } echo && AnchorIdentity.IsSameRadius(echo.Sent, now);
                     _awaitedEcho = null;
                     if (!isOurs)
                     {

@@ -12,6 +12,8 @@ public static class AnchorNoticeText
         AnchorNotice.Raised => (ToastLevel.Success, "Anchor raised"),
         AnchorNotice.RaiseUnanswered r => (ToastLevel.Error,
             "No answer to the anchor raise - the anchor watch may be gone, waiting to see" + StoppedNote(r.IsSetStopped)),
+        AnchorNotice.RaiseNotConfirmed =>
+            (ToastLevel.Warning, "Anchor raise not confirmed by server - still anchored"),
         AnchorNotice.Failed { Command: AnchorCommand.SetRadius, IsAnchorMoved: true } f =>
             (ToastLevel.Error, "Anchor moved, but the alarm radius is NOT set - " + Describe(f)),
         AnchorNotice.Failed { IsAnchorGone: true } f =>

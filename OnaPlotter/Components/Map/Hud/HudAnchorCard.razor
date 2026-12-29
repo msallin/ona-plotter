@@ -46,7 +46,7 @@ else if (Snapshot.Visible)
                    when it's out of sight at night ("which way is it from
                    here?"). Sits inline with the title so it doesn't add
                    another row when bearing data is absent. *@
-                @if (NormaliseBearingDeg(Snapshot.BearingTrue) is int deg)
+                @if (Format.WholeDegrees(Snapshot.BearingTrue) is int deg)
                 {
                     @* SVG transform rotation is clockwise from up,
                        which matches a true-north bearing; the number
@@ -77,7 +77,7 @@ else if (Snapshot.Visible)
             @if (Snapshot.DormantReason is not null)
             {
                 <div class="rule-dormant-hint" role="status" aria-live="polite"
-                     title="Configure in Settings to enable the tide-aware grounding alarm">
+                     title="ANCHOR TIDE cannot warn until this is there">
                     &#9888; @Snapshot.DormantReason
                 </div>
             }
@@ -135,21 +135,6 @@ else if (Snapshot.Visible)
     {
         if (!OnAdjust.HasDelegate) return;
         if (e.Key is "Enter" or " ") await OnAdjust.InvokeAsync();
-    }
-
-    /// <summary>Normalise a bearing in radians to whole degrees on
-    /// [0, 360). Returns null when the input is null, NaN, or
-    /// infinite - a malformed delta would otherwise produce a
-    /// non-finite degree value that a while-loop normalisation would
-    /// spin on for millions of iterations per render. Single modulo
-    /// idiom is bounded constant-time.</summary>
-    private static int? NormaliseBearingDeg(double? bearingRad)
-    {
-        if (bearingRad is not double rad) return null;
-        if (double.IsNaN(rad) || double.IsInfinity(rad)) return null;
-        // Wrapped before the int cast, which can't hold a very large value.
-        double deg = Angle.Wrap360(rad * GeoMath.RadToDeg);
-        return (int)Math.Round(deg) % 360;
     }
 
     /// <summary>

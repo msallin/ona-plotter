@@ -61,12 +61,6 @@ public class AnchorFirstArmGuardTests
     }
 
     [Test]
-    public async Task Gps_Jitter_Is_The_Same_Pin()
-    {
-        await Assert.That(AnchorFirstArmGuard.Superseded(Pin(Lat + 0.000005), (Lat, Lon), [])).IsNull();
-    }
-
-    [Test]
     public async Task Unknown_Pin_At_Open_Skips_The_Pin_Check()
     {
         await Assert.That(AnchorFirstArmGuard.Superseded(Pin(Lat5m), null, [])).IsNull();

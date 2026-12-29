@@ -16,9 +16,6 @@ public enum AnchorSuperseded { SetElsewhere, RaisedElsewhere, MovedElsewhere, Cl
 /// </summary>
 public static class AnchorFirstArmGuard
 {
-    /// <summary>Pins closer than this are the same drop (GPS jitter).</summary>
-    public const double SamePinMeters = 1.0;
-
     /// <summary>Why the panel no longer arms the anchor it opened for, or
     /// null when it still does. <paramref name="pin"/> is the pin at open
     /// (null skips the pin check); <paramref name="ownMoves"/> is where
@@ -36,6 +33,6 @@ public static class AnchorFirstArmGuard
         return null;
 
         bool IsAt((double Lat, double Lon) at) =>
-            GeoMath.HaversineMeters(at.Lat, at.Lon, lat, lon) <= SamePinMeters;
+            AnchorIdentity.IsSamePin(at.Lat, at.Lon, lat, lon);
     }
 }
