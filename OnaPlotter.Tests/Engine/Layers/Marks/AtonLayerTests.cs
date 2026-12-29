@@ -25,8 +25,8 @@ namespace OnaPlotter.Tests.Engine.Layers.Marks;
 /// </summary>
 public class AtonLayerTests
 {
-    private static AtonPayload Aton(MarkRig rig, string context, double x, double y, string symbol = "Cardinal",
-        string side = "North", bool isVirtual = false, string? name = null)
+    private static AtonPayload Aton(MarkRig rig, string context, double x, double y, AtonSymbol symbol = AtonSymbol.Cardinal,
+        AtonSide side = AtonSide.North, bool isVirtual = false, string? name = null)
     {
         var (lat, lon) = rig.At(x, y);
         return new AtonPayload(context, lat, lon, symbol, side, isVirtual, name ?? context, null, null, name);
@@ -38,13 +38,13 @@ public class AtonLayerTests
     public async Task Every_Catalog_Kind_Has_Its_Own_Symbol_In_The_Atlas_Real_And_Virtual()
     {
         var rig = new MarkRig();
-        // Every type id the catalog knows, and one it does not.
-        int?[] codes = [-1, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 24, 25, 28, 29, 30, 99, null];
+        // A type id of every symbol, and none.
+        int?[] codes = [-1, 9, 10, 11, 12, 13, 14, 17, 18, 19, 99, null];
         var shapes = new Dictionary<(AtonSymbol, AtonSide), SpriteShape>();
         foreach (var code in codes)
         {
             var info = Lookup(code);
-            shapes[(info.Symbol, info.Side)] = AtonLayer.ShapeOf(info.Symbol.ToString(), info.Side.ToString());
+            shapes[(info.Symbol, info.Side)] = AtonLayer.ShapeOf(info.Symbol, info.Side, regionB: false);
         }
 
         // One symbol per (kind, side), the unknown diamond only for Unknown.
@@ -60,17 +60,17 @@ public class AtonLayerTests
         await Assert.That(shapes[(AtonSymbol.Special, AtonSide.None)]).IsEqualTo(SpriteShape.AtonSpecial);
         await Assert.That(shapes[(AtonSymbol.BaseStation, AtonSide.None)]).IsEqualTo(SpriteShape.AtonBaseStation);
         await Assert.That(shapes[(AtonSymbol.Unknown, AtonSide.None)]).IsEqualTo(SpriteShape.AtonUnknown);
-        // Odd payloads fall back.
-        await Assert.That(AtonLayer.ShapeOf("Cardinal", "None")).IsEqualTo(SpriteShape.AtonUnknown);
-        await Assert.That(AtonLayer.ShapeOf("Lateral", "None")).IsEqualTo(SpriteShape.AtonStarboard);
-        await Assert.That(AtonLayer.ShapeOf(null, null)).IsEqualTo(SpriteShape.AtonUnknown);
+        await Assert.That(shapes.Keys.Select(k => k.Item1).Distinct()).IsEquivalentTo(Enum.GetValues<AtonSymbol>());
+        // A mark that must have a side, without one.
+        await Assert.That(AtonLayer.ShapeOf(AtonSymbol.Cardinal, AtonSide.None, false)).IsEqualTo(SpriteShape.AtonUnknown);
+        await Assert.That(AtonLayer.ShapeOf(AtonSymbol.Lateral, AtonSide.None, false)).IsEqualTo(SpriteShape.AtonUnknown);
 
         // Each is in the atlas before any AtoN arrives, real and virtual (the
         // base station is never dashed), 28 px.
         var built = new HashSet<(SpriteShape, double, SpriteVariant)>();
         for (int i = 0; i < rig.Bridge.AtlasSprites.Length; i += SpriteSpec.Stride)
             built.Add(((SpriteShape)rig.Bridge.AtlasSprites[i], rig.Bridge.AtlasSprites[i + 1], (SpriteVariant)rig.Bridge.AtlasSprites[i + 5]));
-        foreach (var shape in shapes.Values)
+        foreach (var shape in shapes.Values.Append(SpriteShape.AtonPortB).Append(SpriteShape.AtonStarboardB))
         {
             await Assert.That(built).Contains((shape, (double)AtonLayer.SizePx, SpriteVariant.Target));
             if (shape == SpriteShape.AtonBaseStation)
@@ -80,12 +80,28 @@ public class AtonLayerTests
     }
 
     [Test]
+    public async Task Region_B_Changes_The_Lateral_Marks_Only()
+    {
+        foreach (var symbol in Enum.GetValues<AtonSymbol>())
+            foreach (var side in Enum.GetValues<AtonSide>())
+            {
+                var a = AtonLayer.ShapeOf(symbol, side, regionB: false);
+                await Assert.That(AtonLayer.ShapeOf(symbol, side, regionB: true)).IsEqualTo(a switch
+                {
+                    SpriteShape.AtonPort => SpriteShape.AtonPortB,
+                    SpriteShape.AtonStarboard => SpriteShape.AtonStarboardB,
+                    _ => a,
+                });
+            }
+    }
+
+    [Test]
     public async Task An_Aton_Is_Its_Symbol_Where_The_Server_Puts_It_Dashed_When_Virtual()
     {
         var rig = new MarkRig();
         rig.Atons.SetAtons([
             Aton(rig, "atons.n", 300, 200),
-            Aton(rig, "atons.v", 600, 400, "IsolatedDanger", "None", isVirtual: true),
+            Aton(rig, "atons.v", 600, 400, AtonSymbol.IsolatedDanger, AtonSide.None, isVirtual: true),
         ]);
 
         // Drawn in the frame the snapshot arrives.
@@ -111,7 +127,7 @@ public class AtonLayerTests
     {
         var rig = new MarkRig();
 
-        rig.Atons.SetAtons([new AtonPayload("atons.x", lat, lon, "Special", "None", false, "X", null, null)]);
+        rig.Atons.SetAtons([new AtonPayload("atons.x", lat, lon, AtonSymbol.Special, AtonSide.None, false, "X", null, null)]);
 
         await Assert.That(rig.Atons.Set.Count).IsEqualTo(0);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -122,7 +138,7 @@ public class AtonLayerTests
     {
         var rig = new MarkRig();
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(MarkRig.Lat, 179.999), 16, 0), 0);
-        rig.Atons.SetAtons([new AtonPayload("atons.d", MarkRig.Lat, -179.999, "SafeWater", "None", false, "D", null, null)]);
+        rig.Atons.SetAtons([new AtonPayload("atons.d", MarkRig.Lat, -179.999, AtonSymbol.SafeWater, AtonSide.None, false, "D", null, null)]);
         rig.Bridge.Frame();
         var at = rig.QuadPoints(rig.Atons.Set.Batch).Single();
         await Assert.That(at.X).IsGreaterThan(512.0).And.IsLessThan(1024.0);
@@ -146,7 +162,7 @@ public class AtonLayerTests
         // b moves and turns into a port mark, c leaves, d arrives; a later
         // entry with an id already in the snapshot wins.
         rig.Atons.SetAtons([
-            Aton(rig, "atons.a", 100, 100), Aton(rig, "atons.b", 250, 300, "Lateral", "Port"), Aton(rig, "atons.d", 400, 100),
+            Aton(rig, "atons.a", 100, 100), Aton(rig, "atons.b", 250, 300, AtonSymbol.Lateral, AtonSide.Port), Aton(rig, "atons.d", 400, 100),
             Aton(rig, "atons.d", 500, 500),
         ]);
         rig.Bridge.Settle();
@@ -252,6 +268,26 @@ public class AtonLayerTests
         await Assert.That(rig.PlacedFor(rig.Atons.Set).Single().Text).IsEqualTo("Wreck");
     }
 
+    [Test]
+    [Arguments(40.5, -74.0, 24, SpriteShape.AtonPortB)] // New York
+    [Arguments(40.5, -74.0, 25, SpriteShape.AtonStarboardB)]
+    [Arguments(53.9, 8.7, 24, SpriteShape.AtonPort)] // the Elbe
+    [Arguments(53.9, 8.7, 25, SpriteShape.AtonStarboard)]
+    public async Task A_Lateral_Mark_Has_The_Colour_Of_Where_It_Lies(double lat, double lon, int type, SpriteShape shape)
+    {
+        var store = new AtonStore();
+        const string mark = "atons.urn:mrn:imo:mmsi:992000001";
+        store.Apply(mark, "navigation.position", DeltaValue.FromPosition(lat, lon));
+        store.Apply(mark, "atonType", DeltaValue.FromNumber(type));
+        var rig = new MarkRig();
+        rig.Host.MoveCamera(static (cam, to) => cam.JumpTo(to), Projection.ToWorld(lat, lon));
+
+        rig.Atons.SetAtons(AtonLayerController.BuildSnapshot(store.GetAtons()));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Sprites(rig.Atons.Set.Batch).Single().Shape).IsEqualTo(shape);
+    }
+
     // --- Visibility ----------------------------------------------------------------------------
 
     [Test]
@@ -288,10 +324,10 @@ public class AtonLayerTests
         var rig = new MarkRig(zoom: 11);
         rig.Atons.SetAtons([
             // Near the centre, so all are on screen once zoomed in.
-            Aton(rig, "atons.port", 450, 350, "Lateral", "Port", name: "Red 3"),
-            Aton(rig, "atons.wreck", 560, 330, "IsolatedDanger", "None", name: "Wreck"),
-            Aton(rig, "atons.anon", 480, 420, "Special", "None"),
-            Aton(rig, "atons.west", 520, 450, "Cardinal", "West", name: "West Rock"),
+            Aton(rig, "atons.port", 450, 350, AtonSymbol.Lateral, AtonSide.Port, name: "Red 3"),
+            Aton(rig, "atons.wreck", 560, 330, AtonSymbol.IsolatedDanger, AtonSide.None, name: "Wreck"),
+            Aton(rig, "atons.anon", 480, 420, AtonSymbol.Special, AtonSide.None),
+            Aton(rig, "atons.west", 520, 450, AtonSymbol.Cardinal, AtonSide.West, name: "West Rock"),
         ]);
         rig.Bridge.Settle();
         ILabelSource source = rig.Atons.Set;
@@ -330,8 +366,8 @@ public class AtonLayerTests
     {
         var rig = new MarkRig();
         rig.Atons.SetAtons([
-            Aton(rig, "atons.wreck", 400, 300, "IsolatedDanger", "None", name: "Wreck"),
-            Aton(rig, "atons.near", 440, 300, "Lateral", "Port", name: neighbour),
+            Aton(rig, "atons.wreck", 400, 300, AtonSymbol.IsolatedDanger, AtonSide.None, name: "Wreck"),
+            Aton(rig, "atons.near", 440, 300, AtonSymbol.Lateral, AtonSide.Port, name: neighbour),
         ]);
         rig.Bridge.Settle();
 
@@ -345,7 +381,7 @@ public class AtonLayerTests
         // A CPA alarm in a buoyed channel: its chip over a cardinal is placed
         // where it asked, with no leader.
         var rig = new MarkRig();
-        rig.Atons.SetAtons([Aton(rig, "atons.north", 400, 300, "Cardinal", "North", name: "North Rock")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.north", 400, 300, AtonSymbol.Cardinal, AtonSide.North, name: "North Rock")]);
         var alarm = new FakeLabelSource(new LabelCandidate(1, rig.Host.Camera.ScreenToWorld(new ScreenPoint(400, 300)), 0, 0,
             LabelAlign.Center, LabelPriority.Danger, LabelLook.CpaDanger, "Freya\n0.1 nm", 0));
         rig.Host.AddLabelSource(alarm);
@@ -360,7 +396,7 @@ public class AtonLayerTests
     public async Task A_Danger_Marks_Name_Stays_Placed_As_The_Chart_Pans_By_Fractions_Of_A_Pixel()
     {
         var rig = new MarkRig();
-        rig.Atons.SetAtons([Aton(rig, "atons.wreck", 400, 300, "IsolatedDanger", "None", name: "Wreck")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.wreck", 400, 300, AtonSymbol.IsolatedDanger, AtonSide.None, name: "Wreck")]);
         rig.Bridge.Settle();
 
         for (int i = 0; i < 200; i++)

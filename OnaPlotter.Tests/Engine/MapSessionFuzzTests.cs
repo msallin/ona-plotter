@@ -14,6 +14,7 @@ using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Tests.Engine.Radar;
 using OnaPlotter.Utilities;
 using OnaPlotter.Engine.Render;
+using static OnaPlotter.Services.AtonTypeCatalog;
 using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
 
 namespace OnaPlotter.Tests.Engine;
@@ -350,8 +351,8 @@ public class MapSessionFuzzTests
         {
             var old = _world.Atons.ToDictionary();
             _world.Atons.Clear();
-            string[] symbols = ["Cardinal", "Lateral", "IsolatedDanger", "SafeWater", "Special", "BaseStation"];
-            string[] sides = ["North", "East", "South", "West", "Port"];
+            AtonSymbol[] symbols = [AtonSymbol.Cardinal, AtonSymbol.Lateral, AtonSymbol.IsolatedDanger, AtonSymbol.SafeWater, AtonSymbol.Special, AtonSymbol.BaseStation];
+            AtonSide[] sides = [AtonSide.North, AtonSide.East, AtonSide.South, AtonSide.West, AtonSide.Port];
             for (int i = _rng.Next(6); i > 0; i--)
             {
                 string id = Id("atons.a");

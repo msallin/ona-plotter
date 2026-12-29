@@ -9,11 +9,7 @@ namespace OnaPlotter.Models;
 /// (<see cref="IsBaseStation"/>).
 /// <para>
 /// Modelled after the SignalK shape so populating it from raw deltas is
-/// almost path-for-path. Frequently-rendered fields (position, name,
-/// type, virtual) are typed; everything else lands in
-/// <see cref="Properties"/> for forward compatibility - a plugin can
-/// publish new paths and we'll show them in the popover without code
-/// changes.
+/// almost path-for-path. A path the chart has no use for is dropped.
 /// </para>
 /// </summary>
 public sealed class Aton
@@ -35,10 +31,8 @@ public sealed class Aton
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
 
-    /// <summary>Numeric AtoN type code per AIS Type 21 (1..31).
-    /// 9-12 = real cardinal N/E/S/W; 13-14 = real port/starboard
-    /// lateral; 20-25 = virtual cardinal/lateral; 28 = isolated
-    /// danger; 29 = safe water; 30 = special; -1 = unknown / base
+    /// <summary>The type code of AIS message 21 (0 to 31), which
+    /// <see cref="OnaPlotter.Services.AtonTypeCatalog"/> reads; -1 for a base
     /// station.</summary>
     public int? TypeId { get; set; }
 
@@ -65,11 +59,9 @@ public sealed class Aton
     /// outline so the helm doesn't go looking for an actual buoy.</summary>
     public bool? Virtual { get; set; }
 
-    /// <summary>Forward-compat catch-all: any path we don't model
-    /// explicitly lands here keyed by the SignalK path. Lets a popover
-    /// show "raw paths" for diagnostics without needing a code change
-    /// every time a plugin adds a field.</summary>
-    public Dictionary<string, DeltaValue> Properties { get; } = new(StringComparer.Ordinal);
+    /// <summary>A floating mark says itself that it has left its station. Null
+    /// when it does not tell.</summary>
+    public bool? OffPosition { get; set; }
 
     /// <summary>When this AtoN was last heard, by the device's clock (UTC);
     /// <see cref="Services.AtonStore"/> prunes entries silent for 24 h.</summary>
@@ -103,13 +95,12 @@ public sealed class Aton
 
         // Empty-path delta carries an object payload that's a partial
         // identity / position bundle: { name, mmsi, atonType:{id,name},
-        // virtual, navigation: { position: { latitude, longitude } } }.
+        // virtual, offPosition, navigation: { position: { latitude, longitude } } }.
         // Plugins emit this on the first delta after the AIS Type 21
         // arrives, then sometimes never resend the per-leaf paths -
         // flatten so we don't have to wait for individual updates that
         // may never come. A non-object empty-path delta (rare, e.g.
-        // a plugin error) is silently ignored rather than stashed
-        // under Properties[""] which would be diagnostic noise.
+        // a plugin error) is ignored.
         if (path.Length == 0)
         {
             if (rawValue.TryGetElement(out var bundle)
@@ -149,14 +140,10 @@ public sealed class Aton
                 }
             case "virtual":
                 return ApplyVirtual(rawValue);
+            case "offPosition":
+                return ApplyOffPosition(rawValue);
             default:
-                // Stash unknown paths for the popover. The subscription
-                // re-broadcasts every AtoN path each minute; only a new
-                // value counts as a change, or each re-broadcast would
-                // force a full AtoN re-push.
-                if (Properties.TryGetValue(path, out var held) && held.Equals(rawValue)) return false;
-                Properties[path] = rawValue;
-                return true;
+                return false;
         }
     }
 
@@ -182,6 +169,10 @@ public sealed class Aton
         if (bundle.TryGetProperty("virtual", out var virtualEl))
         {
             changed |= ApplyVirtual(virtualEl);
+        }
+        if (bundle.TryGetProperty("offPosition", out var offPositionEl))
+        {
+            changed |= ApplyOffPosition(offPositionEl);
         }
         if (bundle.TryGetProperty("navigation", out var nav)
             && nav.ValueKind == JsonValueKind.Object
@@ -237,19 +228,29 @@ public sealed class Aton
 
     private bool ApplyVirtual(DeltaValue rawValue)
     {
-        // True / false set the flag; JSON null clears it. Anything else
-        // (numbers, strings, objects) is a no-op - we don't want to flap
-        // the dashed outline based on a malformed delta.
-        bool? newVal = rawValue.Kind switch
-        {
-            DeltaValueKind.Bool => rawValue.TryGetBool(out var b) && b,
-            DeltaValueKind.Null => null,
-            _ => Virtual,    // unchanged sentinel
-        };
-        if (Virtual == newVal) return false;
-        Virtual = newVal;
+        var flag = ReadFlag(rawValue, Virtual);
+        if (Virtual == flag) return false;
+        Virtual = flag;
         return true;
     }
+
+    private bool ApplyOffPosition(DeltaValue rawValue)
+    {
+        var flag = ReadFlag(rawValue, OffPosition);
+        if (OffPosition == flag) return false;
+        OffPosition = flag;
+        return true;
+    }
+
+    // True / false set a flag; JSON null clears it. Anything else (numbers,
+    // strings, objects) leaves it: the mark must not change its look for a
+    // malformed delta.
+    private static bool? ReadFlag(DeltaValue rawValue, bool? held) => rawValue.Kind switch
+    {
+        DeltaValueKind.Bool => rawValue.TryGetBool(out var b) && b,
+        DeltaValueKind.Null => null,
+        _ => held,
+    };
 
     private static string? AsString(DeltaValue rawValue) =>
         rawValue.IsNull ? null : rawValue.ToString();

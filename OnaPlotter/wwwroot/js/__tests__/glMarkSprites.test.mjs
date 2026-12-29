@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { rasterizeSprites, SPRITE_STRIDE } from '../gl/glAtlas.js';
 import {
     circle, isMarkSprite, SHAPE_ATON_NORTH, SHAPE_ATON_EAST, SHAPE_ATON_SOUTH, SHAPE_ATON_WEST, SHAPE_ATON_PORT,
-    SHAPE_ATON_STARBOARD, SHAPE_ATON_ISOLATED_DANGER, SHAPE_ATON_SAFE_WATER, SHAPE_ATON_SPECIAL, SHAPE_ATON_BASE_STATION,
+    SHAPE_ATON_STARBOARD, SHAPE_ATON_PORT_B, SHAPE_ATON_STARBOARD_B, SHAPE_ATON_ISOLATED_DANGER, SHAPE_ATON_SAFE_WATER, SHAPE_ATON_SPECIAL, SHAPE_ATON_BASE_STATION,
     SHAPE_ATON_UNKNOWN, SHAPE_POI_FUEL, SHAPE_POI_MOORING, SHAPE_POI_PIER, SHAPE_POI_PUMP_OUT, VARIANT_VIRTUAL,
 } from '../gl/glMarkSprites.js';
 
@@ -94,6 +94,9 @@ test('the cardinals stack two squares in black and yellow and read their quadran
 test('the other AtoNs are a can, cone, discs and diamond in their colours', () => {
     assert.deepEqual(fills(draw(SHAPE_ATON_PORT, 28).ops), [['#d62828', 'M6,6 H22 V22 H6 Z']]);
     assert.deepEqual(fills(draw(SHAPE_ATON_STARBOARD, 28).ops), [['#06a13a', 'M14,4 L22,22 L6,22 Z']]);
+    // Region B: the same shapes, the colours the other way round.
+    assert.deepEqual(fills(draw(SHAPE_ATON_PORT_B, 28).ops), [['#06a13a', 'M6,6 H22 V22 H6 Z']]);
+    assert.deepEqual(fills(draw(SHAPE_ATON_STARBOARD_B, 28).ops), [['#d62828', 'M14,4 L22,22 L6,22 Z']]);
     const danger = draw(SHAPE_ATON_ISOLATED_DANGER, 28).ops;
     assert.deepEqual(fills(danger), [['#1b1b1b', circle(14, 14, 9)], ['#d62828', 'M5,11 H23 V17 H5 Z']]);
     assert.deepEqual(texts(danger), [['!', 14, 18]]);

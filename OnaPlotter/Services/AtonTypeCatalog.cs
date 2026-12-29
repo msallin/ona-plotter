@@ -3,57 +3,43 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// AIS Type 21 / IALA Region A AtoN type-id catalog. The numeric type
-/// codes broadcast by an AIS AtoN station map to short symbol kinds
-/// that drive icon selection on the map. Encoded here in C# (with
-/// tests): decisions live in C#, not in JS.
+/// The type codes of an AIS aid to navigation (message 21, ITU-R M.1371
+/// table 74) as the symbols the chart has for them. A code says what the mark
+/// is and whether it is fixed or floating, never that it is virtual: that is
+/// <see cref="Aton.Virtual"/>.
 /// <para>
-/// Region B (Americas / Japan / Korea / Philippines) inverts the
-/// red/green sense of lateral marks vs Region A. Adding region-aware
-/// rendering is a follow-up; today we render Region A which covers
-/// most of Europe + Africa + Australia where OnaPlotter is being
-/// used. The numeric type-id is region-agnostic per ITU-R M.1371; the
-/// rendering layer can flip colours when we add the toggle.
+/// The codes are the same all over the world: a port hand mark is one in both
+/// buoyage regions, though its colour is not (<see cref="Utilities.IalaRegion"/>).
 /// </para>
 /// </summary>
 public static class AtonTypeCatalog
 {
-    /// <summary>Coarse symbol category used by the map renderer to pick
-    /// an icon. Stays small so the chart needs only a tight set
-    /// of sprites.</summary>
+    /// <summary>What the chart draws a mark as.</summary>
     public enum AtonSymbol
     {
-        /// <summary>Unknown / not yet received / no mapping. Falls back
-        /// to a generic mark.</summary>
+        /// <summary>No type yet, or one without a symbol of its own.</summary>
         Unknown,
-        Cardinal,    // 9-12 / 20-23: north / east / south / west
-        Lateral,     // 13-14 / 24-25: port / starboard
-        IsolatedDanger,  // 28
-        SafeWater,   // 29
-        Special,     // 30
-        BaseStation, // Aton.IsBaseStation, or -1: not strictly an AtoN,
-                     // but it comes on the same path and renders here too.
+        Cardinal,
+        Lateral,
+        IsolatedDanger,
+        SafeWater,
+        Special,
+        /// <summary>An AIS base station: no mark, but drawn among
+        /// them.</summary>
+        BaseStation,
     }
 
-    /// <summary>Lateral side. Used to flip port/starboard colour
-    /// when we render. North/East/South/West cardinal direction is
-    /// also expressed here for code 9-12 / 20-23.</summary>
+    /// <summary>The quarter of a cardinal mark or the side of a lateral
+    /// one.</summary>
     public enum AtonSide
     {
         None,
-        North, East, South, West,    // cardinal
-        Port, Starboard,             // lateral
+        North, East, South, West,
+        Port, Starboard,
     }
 
-    /// <summary>One row of the catalog: numeric type-id maps to a
-    /// (symbol, side, virtual?) triple. Virtual is a hint - the
-    /// AtoN's own <c>Virtual</c> property is authoritative; the
-    /// 20-25 codes happen to be pre-marked virtual in AIS Type 21
-    /// but a plugin can publish a different shape.</summary>
-    public readonly record struct AtonTypeInfo(
-        AtonSymbol Symbol,
-        AtonSide Side,
-        bool VirtualHint);
+    /// <summary>A mark's symbol and its side.</summary>
+    public readonly record struct AtonTypeInfo(AtonSymbol Symbol, AtonSide Side);
 
     /// <summary>The symbol of <paramref name="aton"/>: a base station's by
     /// its AIS class, any other's by its type.</summary>
@@ -61,32 +47,26 @@ public static class AtonTypeCatalog
 
     private const int BaseStationTypeId = -1;
 
-    /// <summary>Looks up a numeric AtoN type-id. Returns
-    /// <c>(Unknown, None, false)</c> for any code not in the
-    /// catalog so callers don't have to null-check.</summary>
+    /// <summary>Whether a mark of this type stands on the ground: it cannot
+    /// leave its station, and table 73 has the off-position flag count for
+    /// floating marks only.</summary>
+    public static bool IsFixed(int? typeId) => typeId is 3 or (>= 5 and <= 19);
+
+    /// <summary>The symbol of a type code. Codes 9 to 19 are beacons, 20 to
+    /// 30 the same marks afloat. A preferred channel mark is drawn as the
+    /// lateral mark it is a form of.</summary>
     public static AtonTypeInfo Lookup(int? typeId) => typeId switch
     {
-        BaseStationTypeId => new(AtonSymbol.BaseStation, AtonSide.None, false),
-        // Real cardinal marks (lit/topmark)
-        9  => new(AtonSymbol.Cardinal, AtonSide.North,    false),
-        10 => new(AtonSymbol.Cardinal, AtonSide.East,     false),
-        11 => new(AtonSymbol.Cardinal, AtonSide.South,    false),
-        12 => new(AtonSymbol.Cardinal, AtonSide.West,     false),
-        // Real lateral
-        13 => new(AtonSymbol.Lateral,  AtonSide.Port,     false),
-        14 => new(AtonSymbol.Lateral,  AtonSide.Starboard,false),
-        // Virtual cardinal (AIS-only, no physical mark)
-        20 => new(AtonSymbol.Cardinal, AtonSide.North,    true),
-        21 => new(AtonSymbol.Cardinal, AtonSide.East,     true),
-        22 => new(AtonSymbol.Cardinal, AtonSide.South,    true),
-        23 => new(AtonSymbol.Cardinal, AtonSide.West,     true),
-        // Virtual lateral
-        24 => new(AtonSymbol.Lateral,  AtonSide.Port,     true),
-        25 => new(AtonSymbol.Lateral,  AtonSide.Starboard,true),
-        // Special purpose marks
-        28 => new(AtonSymbol.IsolatedDanger, AtonSide.None, false),
-        29 => new(AtonSymbol.SafeWater,      AtonSide.None, false),
-        30 => new(AtonSymbol.Special,        AtonSide.None, false),
-        _  => new(AtonSymbol.Unknown,        AtonSide.None, false),
+        BaseStationTypeId => new(AtonSymbol.BaseStation, AtonSide.None),
+        9 or 20 => new(AtonSymbol.Cardinal, AtonSide.North),
+        10 or 21 => new(AtonSymbol.Cardinal, AtonSide.East),
+        11 or 22 => new(AtonSymbol.Cardinal, AtonSide.South),
+        12 or 23 => new(AtonSymbol.Cardinal, AtonSide.West),
+        13 or 24 or 15 or 26 => new(AtonSymbol.Lateral, AtonSide.Port),
+        14 or 25 or 16 or 27 => new(AtonSymbol.Lateral, AtonSide.Starboard),
+        17 or 28 => new(AtonSymbol.IsolatedDanger, AtonSide.None),
+        18 or 29 => new(AtonSymbol.SafeWater, AtonSide.None),
+        19 or 30 => new(AtonSymbol.Special, AtonSide.None),
+        _ => new(AtonSymbol.Unknown, AtonSide.None),
     };
 }

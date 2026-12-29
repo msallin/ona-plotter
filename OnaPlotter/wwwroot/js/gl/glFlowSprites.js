@@ -8,10 +8,10 @@
 
 import { circle, paint } from './glMarkSprites.js';
 
-export const SHAPE_WIND_BARB_0 = 33;
-export const SHAPE_WIND_BARB_100 = 53;
-export const SHAPE_CURRENT_ARROW = 54;
-export const SHAPE_CURRENT_SLACK = 55;
+export const SHAPE_WIND_BARB_0 = 35;
+export const SHAPE_WIND_BARB_100 = 55;
+export const SHAPE_CURRENT_ARROW = 56;
+export const SHAPE_CURRENT_SLACK = 57;
 
 // The staff in its 40 px box, from its foot (the position) up to its top.
 export const STAFF_FOOT = 18;

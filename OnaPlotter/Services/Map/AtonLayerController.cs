@@ -1,26 +1,30 @@
 using System.Runtime.CompilerServices;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// One AtoN as the chart draws it: symbol kind and side resolved through
 /// <see cref="AtonTypeCatalog"/>, popup text pre-built. <see cref="Name"/> is
-/// the mark's own name, without the MMSI or "AtoN" a nameless title falls
-/// back to: what the chart labels it with (none when null).
+/// what the chart labels it with (none when null): the mark's own name,
+/// without the MMSI or "AtoN" a nameless title falls back to, and that it is off
+/// its position. <see cref="RegionB"/> has the lateral marks in the colours of
+/// IALA Region B (<see cref="IalaRegion"/>).
 /// </summary>
 public sealed record AtonPayload(
     string Context,
     double Lat,
     double Lon,
-    string Symbol,
-    string Side,
+    AtonTypeCatalog.AtonSymbol Symbol,
+    AtonTypeCatalog.AtonSide Side,
     bool Virtual,
     string Title,
     string? Subtitle,
     string? Detail,
-    string? Name = null);
+    string? Name = null,
+    bool RegionB = false);
 
 /// <summary>
 /// Pushes the AtoN snapshot of <see cref="AtonStore"/> to
@@ -78,7 +82,7 @@ public sealed class AtonLayerController
         foreach (var a in atons)
         {
             if (a.Latitude is not double lat || a.Longitude is not double lon) continue;
-            var key = new PayloadKey(lat, lon, a.Name, a.Mmsi, a.TypeId, a.TypeName, a.AisClass, a.Virtual);
+            var key = new PayloadKey(lat, lon, a.Name, a.Mmsi, a.TypeId, a.TypeName, a.AisClass, a.Virtual, a.OffPosition);
             Built? built = null;
             if (cache?.TryGetValue(a, out built) != true || built!.Key != key)
             {
@@ -93,7 +97,7 @@ public sealed class AtonLayerController
     /// <summary>What a payload is built from, its context aside.</summary>
     internal readonly record struct PayloadKey(
         double Lat, double Lon, string? Name, string? Mmsi,
-        int? TypeId, string? TypeName, string? AisClass, bool? Virtual);
+        int? TypeId, string? TypeName, string? AisClass, bool? Virtual, bool? OffPosition);
 
     internal sealed record Built(PayloadKey Key, AtonPayload Payload);
 
@@ -101,34 +105,42 @@ public sealed class AtonLayerController
     {
         var info = AtonTypeCatalog.For(a);
         bool isBaseStation = info.Symbol == AtonTypeCatalog.AtonSymbol.BaseStation;
-        // Prefer the AtoN's own virtual flag; fall back to the
-        // catalog's "types 20-25 are virtual" hint for plugins that
-        // omit it, so the mark still renders dashed. A base station is
-        // always real.
-        bool isVirtual = !isBaseStation && (a.Virtual ?? info.VirtualHint);
+        // A base station is always real.
+        bool isVirtual = !isBaseStation && a.Virtual == true;
+        bool offPosition = !isBaseStation && a.OffPosition == true && !AtonTypeCatalog.IsFixed(a.TypeId);
         return new AtonPayload(
             Context: a.Context,
             Lat: lat,
             Lon: lon,
-            Symbol: info.Symbol.ToString(),
-            Side: info.Side.ToString(),
+            Symbol: info.Symbol,
+            Side: info.Side,
             Virtual: isVirtual,
-            Title: Title(a.Name, a.Mmsi, isVirtual),
+            Title: Title(a.Name, a.Mmsi, isVirtual, offPosition),
             Subtitle: isBaseStation ? "AIS base station"
                 : !string.IsNullOrEmpty(a.TypeName) ? a.TypeName
                 : a.TypeId is int id ? $"Type {id}" : null,
             Detail: !string.IsNullOrEmpty(a.Name) && !string.IsNullOrEmpty(a.Mmsi)
                 ? $"MMSI {a.Mmsi}" : null,
-            Name: string.IsNullOrEmpty(a.Name) ? null : a.Name);
+            Name: Label(a.Name, offPosition),
+            RegionB: IalaRegion.IsB(lat, lon));
     }
 
     /// <summary>Popup title: name, else MMSI, else "AtoN"; virtual marks
-    /// say so, since there is nothing in the water to look for.</summary>
-    internal static string Title(string? name, string? mmsi, bool isVirtual)
+    /// say so, since there is nothing in the water to look for, and so does one
+    /// that is off its position.</summary>
+    internal static string Title(string? name, string? mmsi, bool isVirtual, bool offPosition)
     {
         string title = !string.IsNullOrEmpty(name) ? name
             : !string.IsNullOrEmpty(mmsi) ? mmsi
             : "AtoN";
-        return isVirtual ? title + " (virtual)" : title;
+        if (isVirtual) title += " (virtual)";
+        return offPosition ? $"{title} ({OffPosition})" : title;
     }
+
+    // The warning stands beside the mark without a tap, also when it has no name.
+    private static string? Label(string? name, bool offPosition) =>
+        string.IsNullOrEmpty(name) ? (offPosition ? OffPosition : null)
+        : offPosition ? $"{name} ({OffPosition})" : name;
+
+    private const string OffPosition = "OFF POSITION";
 }

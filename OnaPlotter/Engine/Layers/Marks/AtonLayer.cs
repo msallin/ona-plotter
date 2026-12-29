@@ -12,8 +12,8 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// The aids to navigation on the chart (<see cref="IAtonLayer"/>): every
 /// <see cref="AtonPayload"/> of <see cref="AtonLayerController"/>'s
 /// snapshots is a mark (<see cref="MarkSet{T}"/>) drawn with the symbol of
-/// its <see cref="AtonTypeCatalog"/> kind and side in the IALA Region A
-/// colours, its outline dashed when it is virtual, in its 28 px box.
+/// its <see cref="AtonTypeCatalog"/> kind and side in the colours of its IALA
+/// region, its outline dashed when it is virtual, in its 28 px box.
 /// <list type="bullet">
 /// <item><b>Names</b> (the mark's own name, never the MMSI a nameless
 /// popup falls back to) are <see cref="LabelPriority.Aton"/>: over the
@@ -83,24 +83,32 @@ public sealed class AtonLayer : IAtonLayer, IMarkNames, IDisposable
 
     /// <summary>The symbol of an AtoN kind and side
     /// (<see cref="AtonPayload.Symbol"/>, <see cref="AtonPayload.Side"/>). A
-    /// cardinal without its side, or a kind not in the catalog, is the
-    /// unknown diamond.</summary>
-    public static SpriteShape ShapeOf(string? symbol, string? side) => symbol switch
+    /// cardinal or lateral mark without its side is the unknown
+    /// diamond.</summary>
+    /// <param name="symbol">The kind.</param>
+    /// <param name="side">The side.</param>
+    /// <param name="regionB">In IALA Region B, where the lateral marks have
+    /// each other's colour.</param>
+    public static SpriteShape ShapeOf(AtonSymbol symbol, AtonSide side, bool regionB) => symbol switch
     {
-        nameof(AtonSymbol.Cardinal) => side switch
+        AtonSymbol.Cardinal => side switch
         {
-            nameof(AtonSide.North) => SpriteShape.AtonNorth,
-            nameof(AtonSide.East) => SpriteShape.AtonEast,
-            nameof(AtonSide.South) => SpriteShape.AtonSouth,
-            nameof(AtonSide.West) => SpriteShape.AtonWest,
+            AtonSide.North => SpriteShape.AtonNorth,
+            AtonSide.East => SpriteShape.AtonEast,
+            AtonSide.South => SpriteShape.AtonSouth,
+            AtonSide.West => SpriteShape.AtonWest,
             _ => SpriteShape.AtonUnknown,
         },
-        // Port is the red can, anything else the green cone.
-        nameof(AtonSymbol.Lateral) => side == nameof(AtonSide.Port) ? SpriteShape.AtonPort : SpriteShape.AtonStarboard,
-        nameof(AtonSymbol.IsolatedDanger) => SpriteShape.AtonIsolatedDanger,
-        nameof(AtonSymbol.SafeWater) => SpriteShape.AtonSafeWater,
-        nameof(AtonSymbol.Special) => SpriteShape.AtonSpecial,
-        nameof(AtonSymbol.BaseStation) => SpriteShape.AtonBaseStation,
+        AtonSymbol.Lateral => side switch
+        {
+            AtonSide.Port => regionB ? SpriteShape.AtonPortB : SpriteShape.AtonPort,
+            AtonSide.Starboard => regionB ? SpriteShape.AtonStarboardB : SpriteShape.AtonStarboard,
+            _ => SpriteShape.AtonUnknown,
+        },
+        AtonSymbol.IsolatedDanger => SpriteShape.AtonIsolatedDanger,
+        AtonSymbol.SafeWater => SpriteShape.AtonSafeWater,
+        AtonSymbol.Special => SpriteShape.AtonSpecial,
+        AtonSymbol.BaseStation => SpriteShape.AtonBaseStation,
         _ => SpriteShape.AtonUnknown,
     };
 
@@ -130,7 +138,7 @@ public sealed class AtonLayer : IAtonLayer, IMarkNames, IDisposable
                 look = default;
                 return false;
             }
-            var shape = ShapeOf(item.Symbol, item.Side);
+            var shape = ShapeOf(item.Symbol, item.Side, item.RegionB);
             look = new MarkLook(shape, SizePx, item.Virtual && CanBeVirtual(shape), item.Name ?? "", IsDanger(shape));
             return true;
         }

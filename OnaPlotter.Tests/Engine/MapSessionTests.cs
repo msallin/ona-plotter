@@ -9,6 +9,7 @@ using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -180,7 +181,7 @@ public class MapSessionTests
         var atons = (OnaPlotter.Engine.Layers.Marks.AtonLayer)rig.Session.Layers.Aton;
         var pois = (OnaPlotter.Engine.Layers.Marks.MarinePoiLayer)rig.Session.Layers.MarinePoi;
 
-        rig.Session.Layers.Aton.SetAtons([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null)]);
+        rig.Session.Layers.Aton.SetAtons([new AtonPayload("atons.a", Lat, Lon, AtonSymbol.Cardinal, AtonSide.North, false, "A", null, null)]);
         rig.Session.Layers.Aton.SetAtonsVisible(false);
         rig.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("n1", OnaPlotter.Models.MarinePoiCategory.Fuel, Lat, Lon,
             null, new Dictionary<string, string>())]);
@@ -193,7 +194,7 @@ public class MapSessionTests
 
         // The AIS labels toggle and harbour mode hide their names too.
         atons.SetAtonsVisible(true);
-        rig.Session.Layers.Aton.SetAtons([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null, "A")]);
+        rig.Session.Layers.Aton.SetAtons([new AtonPayload("atons.a", Lat, Lon, AtonSymbol.Cardinal, AtonSide.North, false, "A", null, null, "A")]);
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 14, 0), 0);
         rig.Bridge.Settle();
         OnaPlotter.Engine.Map.Labels.ILabelSource names = atons.Set;

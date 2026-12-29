@@ -1,98 +1,51 @@
 using OnaPlotter.Services;
+using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests;
 
 public class AtonTypeCatalogTests
 {
+    // Every code of ITU-R M.1371-5 table 74, in its order: 0 to 4 in general,
+    // 5 to 19 fixed, 20 to 31 floating.
     [Test]
-    public async Task Lookup_RealCardinal_NorthThroughWest()
+    [Arguments(0, AtonSymbol.Unknown, AtonSide.None)] // not specified
+    [Arguments(1, AtonSymbol.Unknown, AtonSide.None)] // reference point
+    [Arguments(2, AtonSymbol.Unknown, AtonSide.None)] // RACON
+    [Arguments(3, AtonSymbol.Unknown, AtonSide.None)] // fixed structure off shore
+    [Arguments(4, AtonSymbol.Unknown, AtonSide.None)] // emergency wreck marking buoy
+    [Arguments(5, AtonSymbol.Unknown, AtonSide.None)] // light without sectors
+    [Arguments(6, AtonSymbol.Unknown, AtonSide.None)] // light with sectors
+    [Arguments(7, AtonSymbol.Unknown, AtonSide.None)] // leading light front
+    [Arguments(8, AtonSymbol.Unknown, AtonSide.None)] // leading light rear
+    [Arguments(9, AtonSymbol.Cardinal, AtonSide.North)]
+    [Arguments(10, AtonSymbol.Cardinal, AtonSide.East)]
+    [Arguments(11, AtonSymbol.Cardinal, AtonSide.South)]
+    [Arguments(12, AtonSymbol.Cardinal, AtonSide.West)]
+    [Arguments(13, AtonSymbol.Lateral, AtonSide.Port)]
+    [Arguments(14, AtonSymbol.Lateral, AtonSide.Starboard)]
+    [Arguments(15, AtonSymbol.Lateral, AtonSide.Port)] // preferred channel port hand
+    [Arguments(16, AtonSymbol.Lateral, AtonSide.Starboard)] // preferred channel starboard hand
+    [Arguments(17, AtonSymbol.IsolatedDanger, AtonSide.None)]
+    [Arguments(18, AtonSymbol.SafeWater, AtonSide.None)]
+    [Arguments(19, AtonSymbol.Special, AtonSide.None)]
+    [Arguments(20, AtonSymbol.Cardinal, AtonSide.North)]
+    [Arguments(21, AtonSymbol.Cardinal, AtonSide.East)]
+    [Arguments(22, AtonSymbol.Cardinal, AtonSide.South)]
+    [Arguments(23, AtonSymbol.Cardinal, AtonSide.West)]
+    [Arguments(24, AtonSymbol.Lateral, AtonSide.Port)]
+    [Arguments(25, AtonSymbol.Lateral, AtonSide.Starboard)]
+    [Arguments(26, AtonSymbol.Lateral, AtonSide.Port)] // preferred channel port hand
+    [Arguments(27, AtonSymbol.Lateral, AtonSide.Starboard)] // preferred channel starboard hand
+    [Arguments(28, AtonSymbol.IsolatedDanger, AtonSide.None)]
+    [Arguments(29, AtonSymbol.SafeWater, AtonSide.None)]
+    [Arguments(30, AtonSymbol.Special, AtonSide.None)]
+    [Arguments(31, AtonSymbol.Unknown, AtonSide.None)] // light vessel, LANBY, rig
+    // Not of the table.
+    [Arguments(-1, AtonSymbol.BaseStation, AtonSide.None)]
+    [Arguments(32, AtonSymbol.Unknown, AtonSide.None)]
+    [Arguments(null, AtonSymbol.Unknown, AtonSide.None)]
+    public async Task EveryTypeCode_HasTheSymbolOfItsMark(int? typeId, AtonSymbol symbol, AtonSide side)
     {
-        // Codes 9..12 are the real cardinal marks per AIS Type 21.
-        await Assert.That(AtonTypeCatalog.Lookup(9))
-            .IsEqualTo(new AtonTypeCatalog.AtonTypeInfo(
-                AtonTypeCatalog.AtonSymbol.Cardinal,
-                AtonTypeCatalog.AtonSide.North, false));
-        await Assert.That(AtonTypeCatalog.Lookup(10).Side)
-            .IsEqualTo(AtonTypeCatalog.AtonSide.East);
-        await Assert.That(AtonTypeCatalog.Lookup(11).Side)
-            .IsEqualTo(AtonTypeCatalog.AtonSide.South);
-        await Assert.That(AtonTypeCatalog.Lookup(12).Side)
-            .IsEqualTo(AtonTypeCatalog.AtonSide.West);
-    }
-
-    [Test]
-    public async Task Lookup_RealLateral_PortAndStarboard()
-    {
-        await Assert.That(AtonTypeCatalog.Lookup(13))
-            .IsEqualTo(new AtonTypeCatalog.AtonTypeInfo(
-                AtonTypeCatalog.AtonSymbol.Lateral,
-                AtonTypeCatalog.AtonSide.Port, false));
-        await Assert.That(AtonTypeCatalog.Lookup(14).Side)
-            .IsEqualTo(AtonTypeCatalog.AtonSide.Starboard);
-    }
-
-    [Test]
-    public async Task Lookup_VirtualCardinal_HasVirtualHint()
-    {
-        // Codes 20..23 are virtual cardinals (AIS-broadcast only, no
-        // physical buoy in the water). The catalog hints at this; the
-        // AtoN's own .Virtual property is still authoritative.
-        var north = AtonTypeCatalog.Lookup(20);
-        await Assert.That(north.Symbol).IsEqualTo(AtonTypeCatalog.AtonSymbol.Cardinal);
-        await Assert.That(north.Side).IsEqualTo(AtonTypeCatalog.AtonSide.North);
-        await Assert.That(north.VirtualHint).IsTrue();
-    }
-
-    [Test]
-    public async Task Lookup_VirtualLateral_HasVirtualHint()
-    {
-        var port = AtonTypeCatalog.Lookup(24);
-        await Assert.That(port.Symbol).IsEqualTo(AtonTypeCatalog.AtonSymbol.Lateral);
-        await Assert.That(port.Side).IsEqualTo(AtonTypeCatalog.AtonSide.Port);
-        await Assert.That(port.VirtualHint).IsTrue();
-    }
-
-    [Test]
-    public async Task Lookup_SpecialMarks()
-    {
-        await Assert.That(AtonTypeCatalog.Lookup(28).Symbol)
-            .IsEqualTo(AtonTypeCatalog.AtonSymbol.IsolatedDanger);
-        await Assert.That(AtonTypeCatalog.Lookup(29).Symbol)
-            .IsEqualTo(AtonTypeCatalog.AtonSymbol.SafeWater);
-        await Assert.That(AtonTypeCatalog.Lookup(30).Symbol)
-            .IsEqualTo(AtonTypeCatalog.AtonSymbol.Special);
-    }
-
-    [Test]
-    public async Task Lookup_BaseStationCode_MapsToBaseStation()
-    {
-        // -1 isn't a real AIS Type 21 code; it's the internal
-        // convention for shore.basestations.* contexts so they
-        // share the AtoN marker layer. Locked here so a future
-        // code-cleanup can't drop it without realising base
-        // stations stop rendering.
-        await Assert.That(AtonTypeCatalog.Lookup(-1).Symbol)
-            .IsEqualTo(AtonTypeCatalog.AtonSymbol.BaseStation);
-    }
-
-    [Test]
-    public async Task Lookup_UnknownCode_ReturnsUnknown()
-    {
-        // 99 is not in the AIS Type 21 catalog. The lookup must
-        // degrade gracefully so a plugin sending an out-of-range
-        // code doesn't crash the renderer.
-        var result = AtonTypeCatalog.Lookup(99);
-        await Assert.That(result.Symbol).IsEqualTo(AtonTypeCatalog.AtonSymbol.Unknown);
-        await Assert.That(result.Side).IsEqualTo(AtonTypeCatalog.AtonSide.None);
-        await Assert.That(result.VirtualHint).IsFalse();
-    }
-
-    [Test]
-    public async Task Lookup_NullCode_ReturnsUnknown()
-    {
-        // First-sight AtoN: position arrived but type didn't yet.
-        // Must render as "something unidentified" rather than crash.
-        var result = AtonTypeCatalog.Lookup(null);
-        await Assert.That(result.Symbol).IsEqualTo(AtonTypeCatalog.AtonSymbol.Unknown);
+        await Assert.That(Lookup(typeId)).IsEqualTo(new AtonTypeInfo(symbol, side));
     }
 }

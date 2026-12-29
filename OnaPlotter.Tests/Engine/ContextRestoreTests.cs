@@ -14,6 +14,7 @@ using OnaPlotter.Tests.Engine.Radar;
 using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
+using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -77,7 +78,7 @@ public class ContextRestoreTests
             AisPayloads.Threat(AisPayloads.Vessel(AisPayloads.A, Lat + 0.001 + d, Lon + 0.002, AisPayloads.Identity("Freya"),
                 [Lat, Lon + 0.002, Lat + 0.001, Lon + 0.002]) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon + 0.002 },
                 AisCpaOverlay.Alarm, Lat + 0.002, Lon + 0.002, Lat + 0.002, Lon + 0.001))));
-        yield return ("AtoN", c => c.Session.Layers.Aton.SetAtons([new AtonPayload("aton", Lat + d, Lon + 0.004, "Cardinal", "North", false, "Aton", "a mark", "MMSI", "Buoy")]));
+        yield return ("AtoN", c => c.Session.Layers.Aton.SetAtons([new AtonPayload("aton", Lat + d, Lon + 0.004, AtonSymbol.Cardinal, AtonSide.North, false, "Aton", "a mark", "MMSI", "Buoy")]));
         yield return ("POI", c =>
         {
             c.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("poi", MarinePoiCategory.Marina, Lat + d, Lon - 0.005, "Marina", new Dictionary<string, string>())]);

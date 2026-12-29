@@ -14,6 +14,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.Map.Ais.AisPayloads;
+using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Engine.Layers.Ais;
 
@@ -1150,7 +1151,7 @@ public class AisLayerTests
         for (int i = 0; i < atons.Length; i++)
         {
             double lat = Lat + 0.01 + 0.001 * (i / 10), lon = Lon - 0.02 + 0.004 * (i % 10);
-            atons[i] = new AtonPayload($"atons.urn:mrn:imo:mmsi:99{i:D7}", lat, lon, "Cardinal", "North", false, $"Buoy {i}", null, null, $"Buoy {i}");
+            atons[i] = new AtonPayload($"atons.urn:mrn:imo:mmsi:99{i:D7}", lat, lon, AtonSymbol.Cardinal, AtonSide.North, false, $"Buoy {i}", null, null, $"Buoy {i}");
         }
         rig.Session.Layers.Aton.SetAtons(atons);
         rig.Run(40, 66);
