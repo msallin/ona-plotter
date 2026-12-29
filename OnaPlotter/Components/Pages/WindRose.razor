@@ -293,13 +293,13 @@
        independently, and carries its own title, and the TWD shift
        headline lives with the direction card where it semantically
        belongs. Charts are
-       suppressed individually when their channel lacks >=5 samples
-       or <30 s of span. *@
+       suppressed individually until their channel has enough samples
+       over a long enough span. *@
     @{
         var visibleDir = GetHistorySeries(heroMode, WindChartView.Direction);
         var visibleSpd = GetHistorySeries(heroMode, WindChartView.Speed);
-        bool hasDirHistory = visibleDir.Count >= 5 && visibleDir.Span.TotalSeconds >= 30;
-        bool hasSpdHistory = visibleSpd.Count >= 5 && visibleSpd.Span.TotalSeconds >= 30;
+        bool hasDirHistory = visibleDir.Count >= MinHistorySamples && visibleDir.Span >= MinHistorySpan;
+        bool hasSpdHistory = visibleSpd.Count >= MinHistorySamples && visibleSpd.Span >= MinHistorySpan;
         int totalHistoryCount = Avg.Twd.Count + Avg.Tws.Count
                               + Avg.Awa.Count + Avg.Aws.Count;
         string dirSourceLabel = heroMode == "true" ? "TWD" : "AWA";
@@ -359,7 +359,7 @@
                 else
                 {
                     <p class="wind-history-empty">
-                        Collecting direction samples; chart appears once @(5 - visibleDir.Count) more land.
+                        Collecting direction samples; @ChartAppears(visibleDir.Count).
                     </p>
                 }
             </div>
@@ -382,7 +382,7 @@
                 else
                 {
                     <p class="wind-history-empty">
-                        Collecting speed samples; chart appears once @(5 - visibleSpd.Count) more land.
+                        Collecting speed samples; @ChartAppears(visibleSpd.Count).
                     </p>
                 }
             </div>
@@ -429,6 +429,19 @@
     /// Stats / axis / mean lines still use every sample, so only the
     /// drawn vertices are subsampled.</summary>
     private const int MaxRenderedChartPoints = 600;
+
+    // Fewer samples, or samples closer together, make no line worth reading.
+    private const int MinHistorySamples = 5;
+    private static readonly TimeSpan MinHistorySpan = TimeSpan.FromSeconds(30);
+
+    /// <summary>What a chart without enough history is waiting for. With the
+    /// samples in, only their span is short.</summary>
+    private static string ChartAppears(int samples) => (MinHistorySamples - samples) switch
+    {
+        <= 0 => "chart appears in a few seconds",
+        1 => "chart appears once 1 more lands",
+        var missing => $"chart appears once {missing} more land",
+    };
 
     // Wind reference selector: "apparent" routes the hero, the
     // history chart, and the variability chips to AWA / AWS;

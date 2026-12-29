@@ -591,19 +591,20 @@
 </div>
 
 @code {
-    private IJSObjectReference? audioModule;
-    private IJSObjectReference? fsModule;
+    // The page's script modules, set up in OnInitialized.
+    private JsModule audioModule = null!;
+    private JsModule fsModule = null!;
     // The tab coming back from the background (OnTabVisible).
     private IDisposable? _tabReturn;
     // Document-level DEADMAN input listener (wwwroot/js/deadman.js).
     // Lives in the layout so working the Wind or Instruments page counts
     // as being at the helm, not only taps on the chart.
-    private IJSObjectReference? deadmanModule;
+    private JsModule deadmanModule = null!;
     // Applies the night-mode CSS classes to <html> so body + every
     // descendant inherits the redefined design tokens. A .page-
     // scoped class fails to recolour body because body sits above
     // .page in the DOM and reads var(--sk-bg) at its own scope.
-    private IJSObjectReference? themeModule;
+    private JsModule themeModule = null!;
     // Night-mode collapses the rendered theme to "dark" so the red-shift overlay sits on
     // the dark palette: red text over the light / high-contrast theme's bright surfaces
     // looks broken. Settings.Theme is preserved so toggling night off restores the
@@ -686,6 +687,13 @@
 
     protected override void OnInitialized()
     {
+        audioModule = new JsModule(JS, "./js/platform/audioAlert.js");
+        fsModule = new JsModule(JS, "./js/platform/fullscreen.js");
+        deadmanModule = new JsModule(JS, "./js/deadman.js");
+        themeModule = new JsModule(JS, "./js/platform/themeApply.js");
+        viewportModule = new JsModule(JS, "./js/platform/viewport.js");
+        wakeLockModule = new JsModule(JS, "./js/platform/wakeLock.js");
+        alarmBannerModule = new JsModule(JS, "./js/alarmBannerLayout.js");
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
         // Alarm evaluation and waypoint auto-advance run in
         // AlarmEvaluationDriver / AutoAdvanceService; the layout only
@@ -900,8 +908,8 @@
         _appliedSystemDark = systemDark;
         try
         {
-            await themeModule.InvokeVoidQuietAsync("setTheme", theme);
-            await themeModule.InvokeVoidQuietAsync("setNightMode", night);
+            await themeModule.Loaded.InvokeVoidQuietAsync("setTheme", theme);
+            await themeModule.Loaded.InvokeVoidQuietAsync("setNightMode", night);
         }
         catch (JSException ex) { Logger.LogWarning(ex, "[layout] the page did not take the theme"); }
         AnnounceTheme();
@@ -945,7 +953,7 @@
     {
         try
         {
-            audioModule ??= await JS.ImportModuleAsync("./js/platform/audioAlert.js");
+            await audioModule.GetAsync();
             // An alarm or a dropped link from before the module loaded
             // starts sounding now.
             await ApplyAudioAsync(rearm: false);
@@ -961,8 +969,8 @@
     {
         try
         {
-            deadmanModule ??= await JS.ImportModuleAsync("./js/deadman.js");
-            await deadmanModule.InvokeVoidAsync("attachDeadman", fsSelfRef, nameof(OnDeadmanTouch));
+            var deadman = await deadmanModule.GetAsync();
+            await deadman.InvokeVoidAsync("attachDeadman", fsSelfRef, nameof(OnDeadmanTouch));
         }
         catch (JSException ex) { ReportSafetyWiringFailed("Deadman tracking", ex, WireDeadmanAsync); }
     }
@@ -1109,8 +1117,8 @@
             try
             {
                 await _alarmLogPanelRef.FocusAsync(preventScroll: true);
-                if (viewportModule is not null)
-                    await viewportModule.InvokeVoidAsync("attachFocusTrap", _alarmLogPanelRef);
+                if (viewportModule.Loaded is { } viewport)
+                    await viewport.InvokeVoidAsync("attachFocusTrap", _alarmLogPanelRef);
             }
             catch (Microsoft.JSInterop.JSDisconnectedException) { }
             catch (Microsoft.JSInterop.JSException) { }
@@ -1138,12 +1146,12 @@
                 {
                     // Kept for the app's lifetime: the alarm-log dialog uses
                     // its focus trap every time it opens.
-                    viewportModule = await JS.ImportModuleAsync("./js/platform/viewport.js");
-                    bool collapseRail = await viewportModule.InvokeAsync<bool>("prefersCollapsedRail");
+                    var viewport = await viewportModule.GetAsync();
+                    bool collapseRail = await viewport.InvokeAsync<bool>("prefersCollapsedRail");
                     await Settings.ApplyMobileFirstRunDefaultsAsync(collapseRail);
                     // A 24" helm touchscreen starts in Big screen mode; the
                     // helm's own toggle wins on every later visit.
-                    var answer = await viewportModule.InvokeAsync<System.Text.Json.JsonElement>("screenProbe");
+                    var answer = await viewport.InvokeAsync<System.Text.Json.JsonElement>("screenProbe");
                     if (answer.ReadObject(OnaPlotter.Services.Json.OnaJsonContext.Default.ScreenProbe) is { } screen)
                     {
                         await Settings.ApplyLargeScreenFirstRunDefaultsAsync(
@@ -1163,22 +1171,22 @@
                 fsSelfRef = DotNetObjectReference.Create(this);
                 try
                 {
-                    themeModule = await JS.ImportModuleAsync("./js/platform/themeApply.js");
+                    var theme = await themeModule.GetAsync();
                     // The theme first, so a failing scheme observer below
                     // cannot leave the page on the boot script's classes.
                     _appliedTheme = EffectiveTheme;
                     _appliedNight = Settings.NightMode;
-                    await themeModule.InvokeVoidAsync("setTheme", _appliedTheme);
-                    await themeModule.InvokeVoidAsync("setNightMode", _appliedNight);
+                    await theme.InvokeVoidAsync("setTheme", _appliedTheme);
+                    await theme.InvokeVoidAsync("setNightMode", _appliedNight);
                     // A page may have its map by now.
                     AnnounceTheme();
                 }
                 catch (JSException ex) { WarnWiringFailed("Theme", ex); }
-                if (themeModule is not null)
+                if (themeModule.Loaded is { } loadedTheme)
                 {
                     try
                     {
-                        _systemDark = await themeModule.InvokeAsync<bool>(
+                        _systemDark = await loadedTheme.InvokeAsync<bool>(
                             "observeSystemScheme", fsSelfRef, nameof(OnSystemColorSchemeChanged));
                         // setTheme above read the OS scheme itself: record
                         // what it drew, so the next flip is compared with it.
@@ -1197,8 +1205,8 @@
 
                 try
                 {
-                    fsModule = await JS.ImportModuleAsync("./js/platform/fullscreen.js");
-                    await fsModule.InvokeVoidAsync("subscribe", fsSelfRef);
+                    var fullscreen = await fsModule.GetAsync();
+                    await fullscreen.InvokeVoidAsync("subscribe", fsSelfRef);
                     // Wire a native click listener to the fullscreen button
                     // (NOT via Blazor @onclick). Safari / iOS reject
                     // requestFullscreen() if the call isn't synchronous with
@@ -1208,12 +1216,12 @@
                     // so an unsupported browser (iPad Safari tab mode) hides
                     // the button entirely; no point wiring a listener to an
                     // element about to unmount via the d-none class swap.
-                    fullscreenSupported = await fsModule.InvokeAsync<bool>("isSupported");
+                    fullscreenSupported = await fullscreen.InvokeAsync<bool>("isSupported");
                     if (fullscreenSupported)
                     {
-                        await fsModule.InvokeVoidAsync("attachTrigger", fsBtnRef);
+                        await fullscreen.InvokeVoidAsync("attachTrigger", fsBtnRef);
                     }
-                    isFullscreen = await fsModule.InvokeAsync<bool>("getState");
+                    isFullscreen = await fullscreen.InvokeAsync<bool>("getState");
                 }
                 catch (JSException ex) { WarnWiringFailed("Fullscreen", ex); }
                 StateHasChanged();
@@ -1224,7 +1232,7 @@
                 // module (wakeLock.js).
                 try
                 {
-                    wakeLockModule = await JS.ImportModuleAsync("./js/platform/wakeLock.js");
+                    await wakeLockModule.GetAsync();
                 }
                 catch (JSException ex) { WarnWiringFailed("Keep screen awake", ex); }
                 await ApplyWakeLockAsync();
@@ -1236,12 +1244,12 @@
                 // ResizeObserver) just leaves the toasts at the topbar.
                 try
                 {
-                    alarmBannerModule = await JS.ImportModuleAsync("./js/alarmBannerLayout.js");
-                    await alarmBannerModule.InvokeVoidAsync("observeAlarmBanner", _alarmStackRef);
+                    var alarmBanner = await alarmBannerModule.GetAsync();
+                    await alarmBanner.InvokeVoidAsync("observeAlarmBanner", _alarmStackRef);
                 }
                 catch (JSDisconnectedException) { }
                 catch (JSException ex) { WarnWiringFailed("Alarm banner layout", ex); }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not ObjectDisposedException)
                 {
                     Logger.LogHandledError("[layout] alarm banner height hook failed", ex);
                 }
@@ -1252,6 +1260,8 @@
                 StateHasChanged();
             }
             catch (JSDisconnectedException) { return; }
+            // A module let go while it loaded: the layout left.
+            catch (ObjectDisposedException) { return; }
 
             // First-run offline guidance. If we never connect within 5s of
             // the app loading, surface a toast pointing at the SignalK
@@ -1264,8 +1274,8 @@
         }
     }
 
-    // Keep the wake-lock module reference alive for the app's lifetime.
-    private IJSObjectReference? wakeLockModule;
+    // Keep the wake-lock module alive for the app's lifetime.
+    private JsModule wakeLockModule = null!;
     // What wakeLock.js was last told (it starts released); null after a
     // call that failed.
     private bool? _wakeLockSent = false;
@@ -1273,10 +1283,10 @@
     private async Task ApplyWakeLockAsync()
     {
         bool wanted = Settings.KeepScreenAwake;
-        if (wakeLockModule is null || wanted == _wakeLockSent) return;
+        if (wakeLockModule.Loaded is not { } wakeLock || wanted == _wakeLockSent) return;
         // Noted before the call: a change made while it runs is sent too.
         _wakeLockSent = wanted;
-        try { await wakeLockModule.InvokeVoidAsync("setWakeLock", wanted); }
+        try { await wakeLock.InvokeVoidAsync("setWakeLock", wanted); }
         catch (JSDisconnectedException) { }
         catch (JSException ex)
         {
@@ -1286,9 +1296,9 @@
     }
 
     // Viewport-shape check at first render + the alarm-log focus trap.
-    private IJSObjectReference? viewportModule;
+    private JsModule viewportModule = null!;
     // Banner height for the phone toast offset (wwwroot/js/alarmBannerLayout.js).
-    private IJSObjectReference? alarmBannerModule;
+    private JsModule alarmBannerModule = null!;
     private ElementReference _alarmStackRef;
 
     private void MaybeShowFirstRunOfflineToast()
@@ -1480,7 +1490,7 @@
     /// changes or the caller asks for a re-arm.</summary>
     private async Task ApplyAudioAsync(bool rearm)
     {
-        if (audioModule is null) return;
+        if (audioModule.Loaded is null) return;
         var cadence = OnaPlotter.Services.Alarms.AlarmAudioPolicy.CadenceMs(_soundingAlarm, wasDisconnected);
         if (cadence is null)
         {
@@ -1491,10 +1501,10 @@
         }
         if (!rearm && cadence == _playingCadenceMs) return;
         _playingCadenceMs = cadence;
-        await audioModule.InvokeVoidQuietAsync("startAlarm", cadence.Value);
+        await audioModule.Loaded.InvokeVoidQuietAsync("startAlarm", cadence.Value);
     }
 
-    private Task StopAlarmAsync() => audioModule.InvokeVoidQuietAsync("stopAlarm").AsTask();
+    private Task StopAlarmAsync() => audioModule.Loaded.InvokeVoidQuietAsync("stopAlarm").AsTask();
 
     public async ValueTask DisposeAsync()
     {
@@ -1513,25 +1523,25 @@
         Nav.LocationChanged -= HandleLocationChanged;
         if (snoozeCountdownTimer is not null) await snoozeCountdownTimer.DisposeAsync();
         if (firstRunOfflineTimer is not null) await firstRunOfflineTimer.DisposeAsync();
-        await audioModule.InvokeVoidQuietAsync("stopAlarm");
-        await audioModule.DisposeQuietlyAsync();
-        await fsModule.InvokeVoidQuietAsync("unsubscribe");
-        await fsModule.DisposeQuietlyAsync();
+        await audioModule.Loaded.InvokeVoidQuietAsync("stopAlarm");
+        await audioModule.DisposeAsync();
+        await fsModule.Loaded.InvokeVoidQuietAsync("unsubscribe");
+        await fsModule.DisposeAsync();
         _tabReturn?.Dispose();
         // Detach before fsSelfRef is disposed so a queued coalesced upcall
         // doesn't hit a released proxy.
-        await deadmanModule.InvokeVoidQuietAsync("detachDeadman");
-        await deadmanModule.DisposeQuietlyAsync();
-        await themeModule.InvokeVoidQuietAsync("unobserveSystemScheme");
-        await themeModule.DisposeQuietlyAsync();
-        await viewportModule.DisposeQuietlyAsync();
-        await alarmBannerModule.InvokeVoidQuietAsync("detachAlarmBanner");
-        await alarmBannerModule.DisposeQuietlyAsync();
+        await deadmanModule.Loaded.InvokeVoidQuietAsync("detachDeadman");
+        await deadmanModule.DisposeAsync();
+        await themeModule.Loaded.InvokeVoidQuietAsync("unobserveSystemScheme");
+        await themeModule.DisposeAsync();
+        await viewportModule.DisposeAsync();
+        await alarmBannerModule.Loaded.InvokeVoidQuietAsync("detachAlarmBanner");
+        await alarmBannerModule.DisposeAsync();
         // Release the wake lock before dropping the module reference: some
         // browsers keep a held WakeLockSentinel alive after the module goes
         // away, pinning the screen awake until the tab closes.
-        await wakeLockModule.InvokeVoidQuietAsync("setWakeLock", false);
-        await wakeLockModule.DisposeQuietlyAsync();
+        await wakeLockModule.Loaded.InvokeVoidQuietAsync("setWakeLock", false);
+        await wakeLockModule.DisposeAsync();
         fsSelfRef?.Dispose();
     }
 }

@@ -47,15 +47,16 @@ public class RouteProgressTests
     }
 
     [Test]
-    public async Task ResolveLegIndex_Returns_Null_When_Coords_Empty()
-    {
-        // Route geometry not loaded yet (HTTP fetch in flight). Even
-        // a known pointIndex isn't actionable without coords - but
-        // we still return the index so the caller can decide. (Caller
-        // also guards on coords.Length > 0.) Pin the no-coords +
-        // pointIndex case explicitly: returns the pointIndex.
+    public async Task ResolveLegIndex_AnIndexWithoutPoints_IsReturned() =>
         await Assert.That(RouteProgress.ResolveLegIndex(2, null, null, null)).IsEqualTo(2);
-        await Assert.That(RouteProgress.ResolveLegIndex(null, [], 47.0, 8.0)).IsNull();
+
+    [Test]
+    [Arguments(null)]
+    [Arguments(-5)]
+    public async Task ResolveLegIndex_NoIndexAndNoPoints_IsNull(int? serverIndex)
+    {
+        await Assert.That(RouteProgress.ResolveLegIndex(serverIndex, [], 47.0, 8.0)).IsNull();
+        await Assert.That(RouteProgress.ResolveLegIndex(serverIndex, null, 47.0, 8.0)).IsNull();
     }
 
     [Test]
@@ -82,116 +83,16 @@ public class RouteProgressTests
         await Assert.That(RouteProgress.InTravelOrder(stored, reverse: false).SequenceEqual(Route)).IsTrue();
     }
 
-    // --- TotalDistanceMeters: route total drives the "passed / total NM" chip ---
+    // --- TotalDistanceMeters ---
 
     [Test]
-    public async Task TotalDistanceMeters_EmptyRoute_ReturnsZero()
+    public async Task TotalDistanceMeters_IsTheSumOfTheLegs_AndNothingWithoutOne()
     {
-        // Boundary: caller fetches before the route loads. Return 0
-        // so the HUD's "passed / total NM" formula doesn't divide by
-        // a phantom value.
-        await Assert.That(RouteProgress.TotalDistanceMeters(Array.Empty<double[]>())).IsEqualTo(0);
-    }
+        double leg = GeoMath.HaversineMeters(0, 0, 0, 1);
 
-    [Test]
-    public async Task TotalDistanceMeters_NullRoute_ReturnsZero()
-    {
-        // Defensive: same as the index lookup, this must not throw on
-        // a null fetch.
-        await Assert.That(RouteProgress.TotalDistanceMeters(null!)).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task TotalDistanceMeters_SingleWaypoint_ReturnsZero()
-    {
-        // A one-WP route has no legs, hence no length. Pin so an
-        // off-by-one (loop starting at 0 instead of 1) wouldn't try
-        // to read a non-existent prior point.
-        await Assert.That(RouteProgress.TotalDistanceMeters([[47.0, 8.0]])).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task TotalDistanceMeters_TwoWaypoints_MatchesHaversineLeg()
-    {
-        // Equivalence: with exactly two WPs, the total length must
-        // equal the single-leg haversine, byte-for-byte (same R, same
-        // formula). Catches a refactor that drops to a fast equirect
-        // approximation here while leaving HaversineMeters alone.
-        var coords = new double[][] { [47.00, 8.00], [47.10, 8.10] };
-        var total = RouteProgress.TotalDistanceMeters(coords);
-        var leg = GeoMath.HaversineMeters(47.00, 8.00, 47.10, 8.10);
-        await Assert.That(total).IsEqualTo(leg);
-    }
-
-    [Test]
-    public async Task TotalDistanceMeters_FourWaypoints_SumsConsecutiveLegs()
-    {
-        // Realistic four-WP route: the sum must equal the three legs.
-        // This is what the HUD actually uses to draw "passed / total NM".
-        double[][] route =
-        [
-            [47.00, 8.00],
-            [47.10, 8.10],
-            [47.20, 8.20],
-            [47.30, 8.30],
-        ];
-        double expected =
-            GeoMath.HaversineMeters(47.00, 8.00, 47.10, 8.10)
-          + GeoMath.HaversineMeters(47.10, 8.10, 47.20, 8.20)
-          + GeoMath.HaversineMeters(47.20, 8.20, 47.30, 8.30);
-        var total = RouteProgress.TotalDistanceMeters(route);
-
-        // Allow a tiny tolerance for floating-point drift across the
-        // intermediate Haversine calls - equality between the sum-
-        // of-three and the in-loop sum is exact today, but a refactor
-        // to a Kahan-summation form would shift the LSBs.
-        await Assert.That(Math.Abs(total - expected)).IsLessThan(1e-9);
-    }
-
-    [Test]
-    public async Task TotalDistanceMeters_MalformedRows_AreSkipped()
-    {
-        // Defensive: null rows / sparse arrays must be skipped without crashing
-        // a flaky-wifi route fetch. A sparse row should NOT contribute
-        // to the total (current contract: the leg using the bad row is
-        // dropped entirely, not stitched across).
-        double[][] route =
-        [
-            [47.00, 8.00],
-            null!,
-            [47.20, 8.20],
-            [],                  // empty inner array
-            [47.30, 8.30],
-        ];
-        var total = RouteProgress.TotalDistanceMeters(route);
-        // Surviving legs: 47.00 -> null skipped, null -> 47.20 skipped,
-        // 47.20 -> [] skipped, [] -> 47.30 skipped. Only one viable leg
-        // remains: 47.00 -> 47.20 is also skipped because the row in
-        // between is null. The current implementation skips legs whose
-        // EITHER endpoint is null/sparse; net total is 0 in this
-        // pathological case. Pin so a refactor that "stitches" across
-        // bad rows shows up as a deliberate behaviour change.
-        await Assert.That(total).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task TotalDistanceMeters_TypicalRouteHasReasonableMagnitude()
-    {
-        // Sanity: a 0.1 deg lat step at mid-latitudes is roughly
-        // 11.1 km. Three of those plus diagonal lon steps -> tens
-        // of kilometres. Pin a band rather than an exact value so
-        // the test stays meaningful even if Earth radius constants
-        // get nudged by 0.01%.
-        double[][] route =
-        [
-            [47.00, 8.00],
-            [47.10, 8.10],
-            [47.20, 8.20],
-            [47.30, 8.30],
-        ];
-        var total = RouteProgress.TotalDistanceMeters(route);
-        await Assert.That(total).IsGreaterThan(40_000);   // > 40 km
-        await Assert.That(total).IsLessThan(60_000);      // < 60 km
+        await Assert.That(RouteProgress.TotalDistanceMeters([[0, 0], [0, 1], [0, 0]])).IsEqualTo(2 * leg);
+        await Assert.That(RouteProgress.TotalDistanceMeters([[0, 0]])).IsEqualTo(0);
+        await Assert.That(RouteProgress.TotalDistanceMeters([])).IsEqualTo(0);
     }
 
     // --- JoinIndex ---

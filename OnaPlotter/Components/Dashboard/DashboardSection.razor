@@ -1,0 +1,25 @@
+@* One collapsible section of the Dashboard. A closed section has no content:
+   <details> would only hide it, and on a phone, where all but the first start
+   closed, it would be built at every render for nobody. *@
+
+<details class="dashboard-section" open="@Open">
+    <summary class="dashboard-section-summary"
+             @onclick:preventDefault @onclick="() => OnToggle.InvokeAsync(Section)">
+        <span class="page-section-header">@Title @TitleDetail</span>
+        <span class="dashboard-section-chevron">@(Open ? "▾" : "▸")</span>
+    </summary>
+    @if (Open)
+    {
+        @ChildContent
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public DashboardSectionId Section { get; set; }
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>Stands in the header after the title.</summary>
+    [Parameter] public RenderFragment? TitleDetail { get; set; }
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback<DashboardSectionId> OnToggle { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

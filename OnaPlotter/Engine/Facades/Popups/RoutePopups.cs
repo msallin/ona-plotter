@@ -74,7 +74,7 @@ public sealed class RoutePopups(RouteLayer routes) : IPopupSource
         public MapAnchored Content()
         {
             _routes.TryGetRoute(Id, Active, out _shown, out _);
-            return new RoutePopup(Id, _shown.Name, _shown.WaypointCount, _shown.TotalNm, Active);
+            return new RoutePopup(Id, _shown.Name, _shown.WaypointCount, _shown.TotalMeters, Active);
         }
 
         public bool Is(IPopupFeature other) => other is Feature f && f.Active == Active && string.Equals(f.Id, Id, StringComparison.Ordinal);

@@ -1,6 +1,7 @@
 @* Dashboard: prioritized instrument display. Critical data first. *@
 
 @page "/"
+@using OnaPlotter.Components.Dashboard
 @using OnaPlotter.Models
 @implements IDisposable
 @inject SignalkClient SignalkClient
@@ -10,6 +11,7 @@
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Weather.WeatherForecastStore Weather
 @inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
+@inject ILogger<Dashboard> Logger
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -40,417 +42,245 @@
 @* === Primary: the three values you check most often ===
    Units sit inline after each digit in .dash-unit (small + muted),
    not as a separate caption below; saves vertical space without
-   losing the "this is the unit, not part of the number" cue.
-   Wrapped in a collapsible <details> - desktop default-open,
-   phone default-closed (see OnAfterRenderAsync). *@
-<details class="dashboard-section" open="@IsOpen("primary")">
-    <summary class="dashboard-section-summary"
-             @onclick:preventDefault @onclick='() => Toggle("primary")'>
-        <span class="page-section-header">Primary</span>
-        <span class="dashboard-section-chevron">@(IsOpen("primary") ? "▾" : "▸")</span>
-    </summary>
+   losing the "this is the unit, not part of the number" cue. *@
+<DashboardSection Section="DashboardSectionId.Primary" Title="Primary"
+                  Open="IsOpen(DashboardSectionId.Primary)" OnToggle="Toggle">
     <div class="row g-3 mb-4 mt-2">
-        <div class="col-md-4 col-sm-6">
-            <div class="card dash-card-primary">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</h6>
-                    <p class="card-text metric-xl">
-                        @Units.Speed.Text(Data.SpeedOverGround)<span class="dash-unit">@Units.Speed.Symbol</span>
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4 col-sm-6">
-            <div class="card dash-card-primary">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">Depth @DepthBadge</h6>
-                    @* Prefer environment.depth.belowKeel ("metres
-                       under keel" - the helm-relevant safety reading)
-                       and fall back to belowTransducer when the bus
-                       doesn't publish belowKeel. Same selection logic
-                       as the corner HUD on the Map page so both
-                       surfaces show the same number. *@
-                    @{
-                        var dashDepth = Data.DepthBelowKeel ?? Data.Depth;
-                    }
-                    <p class="card-text metric-xl @Format.DepthClass(dashDepth)">
-                        @Units.Depth.Text(dashDepth)<span class="dash-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(dashDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }
-                    </p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-4 col-sm-6">
-            <div class="card dash-card-primary">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">HDG @StaleBadges.AnyHeading(Data)</h6>
-                    <p class="card-text metric-xl">
-                        <DirectionValue Reading="Data.HeadingReading" UnitClass="dash-unit" />
-                    </p>
-                </div>
-            </div>
-        </div>
+        <MetricCard Column="col-md-4 col-sm-6" Primary="true" ValueClass="metric-xl"
+                    Label="SOG" Badge="StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)">
+            @Units.Speed.Text(Data.SpeedOverGround)<span class="dash-unit">@Units.Speed.Symbol</span>
+        </MetricCard>
+        @* Prefer environment.depth.belowKeel ("metres under keel" - the
+           helm-relevant safety reading) and fall back to belowTransducer
+           when the bus doesn't publish belowKeel. Same selection logic as
+           the corner HUD on the Map page so both surfaces show the same
+           number. *@
+        @{ var dashDepth = Data.DepthBelowKeel ?? Data.Depth; }
+        <MetricCard Column="col-md-4 col-sm-6" Primary="true" ValueClass="@($"metric-xl {Format.DepthClass(dashDepth)}")"
+                    Label="Depth" Badge="DepthBadge">
+            @Units.Depth.Text(dashDepth)<span class="dash-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(dashDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }
+        </MetricCard>
+        <MetricCard Column="col-md-4 col-sm-6" Primary="true" ValueClass="metric-xl"
+                    Label="HDG" Badge="StaleBadges.AnyHeading(Data)">
+            <DirectionValue Reading="Data.HeadingReading" UnitClass="dash-unit" />
+        </MetricCard>
     </div>
-</details>
+</DashboardSection>
 
 @* === Polar Performance ===
    Only rendered when a polar is actually loaded. Two states:
-     1. Polar + wind data -> Performance % + Target BSP cards
-     2. Polar loaded, no wind data yet -> "Waiting for true-wind data" card
+     1. A target for this wind -> Performance % + Target BSP cards
+     2. None -> one card that names the missing reading, or says that the
+        polar gives no speed here
    No-polar boats get nothing here - the Settings page is where you
    go to upload one, and the Dashboard should stay focused on live
    numbers rather than an empty nag card. *@
 @if (Polar.HasPolar)
 {
-    <details class="dashboard-section" open="@IsOpen("polar")">
-        <summary class="dashboard-section-summary"
-                 @onclick:preventDefault @onclick='() => Toggle("polar")'>
-            <span class="page-section-header">Polar performance</span>
-            <span class="dashboard-section-chevron">@(IsOpen("polar") ? "▾" : "▸")</span>
-        </summary>
+    <DashboardSection Section="DashboardSectionId.Polar" Title="Polar performance"
+                      Open="IsOpen(DashboardSectionId.Polar)" OnToggle="Toggle">
         @{
             var speed = BoatSpeed.For(Data);
             var figures = PolarFigures.From(Polar, speed, Data.WindAngleTrue, Data.WindSpeedTrue);
         }
-        @if (figures.TargetKn is not null)
-        {
-            <div class="row g-3 mb-4 mt-2">
-                <div class="col-md-4 col-sm-6">
-                    <div class="card dash-card-primary">
-                        <div class="card-body text-center">
-                            <h6 class="card-subtitle mb-1 text-muted">Performance @StaleBadges.For(Data, speed.Channel)</h6>
-                            <p class="card-text metric-xl @PolarBands.CssClass(figures.Band)">
-                                @(figures.Ratio is double ratio ? $"{ratio * 100:F0}%" : Unit.Missing)
-                            </p>
-                            <small class="text-muted">of polar target, @(speed.IsByLog ? "by log" : "by SOG")</small>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-4 col-sm-6">
-                    <div class="card">
-                        <div class="card-body text-center">
-                            <h6 class="card-subtitle mb-1 text-muted">Target BSP</h6>
-                            <p class="card-text display-6">@Units.Speed.Text(Unit.Knots.ToSi(figures.TargetKn))</p>
-                            <small class="text-muted">@Units.Speed.Symbol</small>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        }
-        else
-        {
-            <div class="row g-3 mb-4 mt-2">
-                <div class="col-md-6">
-                    <div class="card">
-                        <div class="card-body text-center">
-                            <h6 class="card-subtitle mb-1 text-muted">Performance</h6>
-                            <p class="card-text metric-md" style="color:var(--sk-text-muted);">
-                                Waiting for true-wind data
-                            </p>
-                            <small class="text-muted">Needs TWA + TWS from SignalK</small>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        }
-    </details>
+        <div class="row g-3 mb-4 mt-2">
+            @if (figures.TargetKn > 0)
+            {
+                <MetricCard Column="col-md-4 col-sm-6" Primary="true" ValueClass="@($"metric-xl {PolarBands.CssClass(figures.Band)}")"
+                            Label="Performance" Badge="StaleBadges.For(Data, speed.Channel)">
+                    <ChildContent>@(figures.Ratio is double ratio ? $"{ratio * 100:F0}%" : Unit.Missing)</ChildContent>
+                    <Footer><small class="text-muted">@(speed.Ms is null ? "needs boat speed" : "of polar target"), @(speed.IsByLog ? "by log" : "by SOG")</small></Footer>
+                </MetricCard>
+                <MetricCard Column="col-md-4 col-sm-6" Label="Target BSP">
+                    <ChildContent>@Units.Speed.Text(Unit.Knots.ToSi(figures.TargetKn))</ChildContent>
+                    <Footer><small class="text-muted">@Units.Speed.Symbol</small></Footer>
+                </MetricCard>
+            }
+            else
+            {
+                <MetricCard Column="col-md-6" Label="Performance" ValueClass="metric-md text-muted">
+                    @(figures.TargetKn is null ? $"Waiting for {PolarInputsMissing(speed)}" : "No target for this wind")
+                </MetricCard>
+            }
+        </div>
+    </DashboardSection>
 }
 
 @* === Wind: apparent + true side by side === *@
-<details class="dashboard-section" open="@IsOpen("wind")">
-    <summary class="dashboard-section-summary"
-             @onclick:preventDefault @onclick='() => Toggle("wind")'>
-        <span class="page-section-header">Wind</span>
-        <span class="dashboard-section-chevron">@(IsOpen("wind") ? "▾" : "▸")</span>
-    </summary>
+<DashboardSection Section="DashboardSectionId.Wind" Title="Wind"
+                  Open="IsOpen(DashboardSectionId.Wind)" OnToggle="Toggle">
     <div class="row g-3 mb-4 mt-2">
-        <div class="col-md-3 col-sm-6">
-            <div class="card">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">AWA @StaleBadges.For(Data, InstrumentChannel.WindAngleApparent)</h6>
-                    <p class="card-text display-6">@Format.Degrees(Data.WindAngleApparent)<span class="dash-unit">&deg;</span></p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 col-sm-6">
-            <div class="card">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">AWS @StaleBadges.For(Data, InstrumentChannel.WindSpeedApparent)</h6>
-                    <p class="card-text display-6">@Units.Speed.Text(Data.WindSpeedApparent)<span class="dash-unit">@Units.Speed.Symbol</span></p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 col-sm-6">
-            <div class="card">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">TWA @StaleBadges.For(Data, InstrumentChannel.WindAngleTrue)</h6>
-                    <p class="card-text display-6">@Format.Degrees(Data.WindAngleTrue)<span class="dash-unit">&deg;</span></p>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3 col-sm-6">
-            <div class="card">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">TWS @StaleBadges.For(Data, InstrumentChannel.WindSpeedTrue)</h6>
-                    <p class="card-text display-6">@Units.Speed.Text(Data.WindSpeedTrue)<span class="dash-unit">@Units.Speed.Symbol</span></p>
-                </div>
-            </div>
-        </div>
+        <MetricCard Label="AWA" Badge="StaleBadges.For(Data, InstrumentChannel.WindAngleApparent)">
+            @Format.Degrees(Data.WindAngleApparent)<span class="dash-unit">&deg;</span>
+        </MetricCard>
+        <MetricCard Label="AWS" Badge="StaleBadges.For(Data, InstrumentChannel.WindSpeedApparent)">
+            @Units.Speed.Text(Data.WindSpeedApparent)<span class="dash-unit">@Units.Speed.Symbol</span>
+        </MetricCard>
+        <MetricCard Label="TWA" Badge="StaleBadges.For(Data, InstrumentChannel.WindAngleTrue)">
+            @Format.Degrees(Data.WindAngleTrue)<span class="dash-unit">&deg;</span>
+        </MetricCard>
+        <MetricCard Label="TWS" Badge="StaleBadges.For(Data, InstrumentChannel.WindSpeedTrue)">
+            @Units.Speed.Text(Data.WindSpeedTrue)<span class="dash-unit">@Units.Speed.Symbol</span>
+        </MetricCard>
     </div>
-</details>
+</DashboardSection>
 
 @* === Navigation: HDG, COG, TWD, Position ===
    HDG repeats here (it's also one of the three primary cards above)
    because navigators expect it next to COG - the angular delta
    between the two is the heart of leeway / set-and-drift reading. *@
-<details class="dashboard-section" open="@IsOpen("navigation")">
-    <summary class="dashboard-section-summary"
-             @onclick:preventDefault @onclick='() => Toggle("navigation")'>
-        <span class="page-section-header">Navigation</span>
-        <span class="dashboard-section-chevron">@(IsOpen("navigation") ? "▾" : "▸")</span>
-    </summary>
-<div class="row g-3 mb-4 mt-2">
-    <div class="col-md-3 col-sm-6">
-        <div class="card">
-            <div class="card-body text-center">
-                <h6 class="card-subtitle mb-1 text-muted">HDG @StaleBadges.AnyHeading(Data)</h6>
-                <p class="card-text display-6"><DirectionValue Reading="Data.HeadingReading" UnitClass="dash-unit" /></p>
-            </div>
-        </div>
+<DashboardSection Section="DashboardSectionId.Navigation" Title="Navigation"
+                  Open="IsOpen(DashboardSectionId.Navigation)" OnToggle="Toggle">
+    <div class="row g-3 mb-4 mt-2">
+        <MetricCard Label="HDG" Badge="StaleBadges.AnyHeading(Data)">
+            <DirectionValue Reading="Data.HeadingReading" UnitClass="dash-unit" />
+        </MetricCard>
+        <MetricCard Label="COG" Badge="StaleBadges.Cog(Data, Data.CourseOverGround)">
+            <DirectionValue Reading="Data.CourseOverGroundReading" UnitClass="dash-unit" />
+        </MetricCard>
+        @* TWD is the meteorological "where the wind is coming FROM" angle,
+           not the "where it's going TO" angle like COG. The convention is
+           universal in sailing but worth disambiguating in a tooltip rather
+           than a stray small caption (a bare "from" with no context raises
+           "what is from?" reactions). *@
+        <MetricCard Label="TWD" LabelTitle="True wind direction (the bearing the wind is coming FROM)"
+                    Badge="StaleBadges.For(Data, InstrumentChannel.WindDirectionTrue)">
+            <DirectionValue Reading="Directions.AsTrue(Data.WindDirectionTrue)" UnitClass="dash-unit" />
+        </MetricCard>
+        @* Lat and lon stack so this card matches the height of the COG/TWD
+           cards in the same row, each on its own line. mb-0 keeps Bootstrap's
+           paragraph margin from making it taller. display-6 like every other
+           metric. A stale fix stays readable (radio call, MOB) but struck
+           through, as on the chart HUD. *@
+        <MetricCard Label="Position" Badge="StaleBadges.Position(Data)" ValueClass="@null">
+            <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@CoordinateText.Lat(Data.Latitude, DisplaySettings.PositionFormat)</p>
+            <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@CoordinateText.Lon(Data.Longitude, DisplaySettings.PositionFormat)</p>
+        </MetricCard>
     </div>
-    <div class="col-md-3 col-sm-6">
-        <div class="card">
-            <div class="card-body text-center">
-                <h6 class="card-subtitle mb-1 text-muted">COG @StaleBadges.Cog(Data, Data.CourseOverGround)</h6>
-                <p class="card-text display-6"><DirectionValue Reading="Data.CourseOverGroundReading" UnitClass="dash-unit" /></p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3 col-sm-6">
-        <div class="card">
-            <div class="card-body text-center">
-                @* TWD is the meteorological "where the wind is coming
-                   FROM" angle, not the "where it's going TO" angle like
-                   COG. The convention is universal in sailing but worth
-                   disambiguating in a tooltip rather than a stray small
-                   caption (a bare "from" with no context raises "what is
-                   from?" reactions). *@
-                <h6 class="card-subtitle mb-1 text-muted"
-                    title="True wind direction (the bearing the wind is coming FROM)">TWD @StaleBadges.For(Data, InstrumentChannel.WindDirectionTrue)</h6>
-                <p class="card-text display-6"><DirectionValue Reading="Directions.AsTrue(Data.WindDirectionTrue)" UnitClass="dash-unit" /></p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3 col-sm-6">
-        <div class="card">
-            <div class="card-body text-center">
-                <h6 class="card-subtitle mb-1 text-muted">Position @StaleBadges.Position(Data)</h6>
-                @* Stack lat/lon so this card matches the height of the
-                   COG/TWD cards in the same row, and each value gets its
-                   own line for easy reading at a glance. Both lines use
-                   mb-0 so the card's total height matches the sibling
-                   cards' single display-6 line rather than inheriting
-                   Bootstrap's default paragraph bottom-margin on the
-                   first line. *@
-                @* display-6 (300) matches every other dashboard metric so
-                   lat / lon look the same as SOG / depth / etc. rather
-                   than noticeably bolder than the rest of the grid. *@
-                @* A stale fix stays readable (radio call, MOB) but struck
-                   through, as on the chart HUD. *@
-                <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@CoordinateText.Lat(Data.Latitude, DisplaySettings.PositionFormat)</p>
-                <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@CoordinateText.Lon(Data.Longitude, DisplaySettings.PositionFormat)</p>
-            </div>
-        </div>
-    </div>
-</div>
-</details>
+</DashboardSection>
 
 @* === Tide (conditional: only when a SignalK tide plugin publishes data) === *@
 @if (HasTideData)
 {
-    <details class="dashboard-section" open="@IsOpen("tide")">
-        <summary class="dashboard-section-summary"
-                 @onclick:preventDefault @onclick='() => Toggle("tide")'>
-            <span class="page-section-header">
-                Tide
-                @if (TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units) is { } station)
+    <DashboardSection Section="DashboardSectionId.Tide" Title="Tide"
+                      Open="IsOpen(DashboardSectionId.Tide)" OnToggle="Toggle">
+        <TitleDetail>
+            @if (TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units) is { } station)
+            {
+                <span class="tide-station-name">@station</span>
+            }
+            @if (TidePrediction.IsStationFar(Data.TideStationDistance))
+            {
+                <span class="tide-station-name tide-station-far"
+                      title="The tide station is far from the boat; times and heights may differ here">
+                    far station, less reliable
+                </span>
+            }
+        </TitleDetail>
+        <ChildContent>
+            <div class="row g-3 mb-4 mt-2">
+                @if (Data.TideHeightNow is double hNow)
                 {
-                    <span class="tide-station-name">@station</span>
+                    @* "Chart datum" is the term sailors recognise: the
+                       reference depth on the chart against which both tide
+                       heights and soundings are stated. The tooltip explains
+                       it for non-sailors. *@
+                    <MetricCard Column="col-md-4 col-sm-6" Label="Height now">
+                        <ChildContent>@Units.Height.Text(hNow)</ChildContent>
+                        <Footer>
+                            <small class="text-muted"
+                                   title="Above chart datum (the reference depth used on charts; usually Lowest Astronomical Tide)">
+                                @Units.Height.Symbol above chart datum
+                            </small>
+                        </Footer>
+                    </MetricCard>
                 }
-                @if (TidePrediction.IsStationFar(Data.TideStationDistance))
+                @if (Data.TideTimeHigh is DateTime th && th > Time.GetUtcNow().UtcDateTime)
                 {
-                    <span class="tide-station-name tide-station-far"
-                          title="The tide station is far from the boat; times and heights may differ here">
-                        far station, less reliable
-                    </span>
+                    <MetricCard Column="col-md-4 col-sm-6" Label="Next HW">
+                        <ChildContent>@th.ToLocalTime().ToString("HH:mm")</ChildContent>
+                        <Footer>
+                            <small class="text-muted">
+                                @if (Data.TideHeightHigh is double hh)
+                                {
+                                    @:@Units.Height.Text(hh) @Units.Height.Symbol,
+                                }
+                                @FormatDashInterval(th)
+                            </small>
+                        </Footer>
+                    </MetricCard>
                 }
-            </span>
-            <span class="dashboard-section-chevron">@(IsOpen("tide") ? "▾" : "▸")</span>
-        </summary>
-    <div class="row g-3 mb-4 mt-2">
-        @if (Data.TideHeightNow is double hNow)
-        {
-            <div class="col-md-4 col-sm-6">
-                <div class="card">
-                    <div class="card-body text-center">
-                        @* "Chart datum" is the proper term sailors recognise - the
-                           reference depth on the chart against which both tide heights
-                           and depth soundings are stated. "Above datum" is technically
-                           correct but reads as jargon ("what is datum?").
-                           Tooltip on the small caption explains the underlying datum
-                           convention for non-sailors. *@
-                        <h6 class="card-subtitle mb-1 text-muted">Height now</h6>
-                        <p class="card-text display-6">
-                            @Units.Height.Text(hNow)
-                        </p>
-                        <small class="text-muted"
-                               title="Above chart datum (the reference depth used on charts; usually Lowest Astronomical Tide)">
-                            @Units.Height.Symbol above chart datum
-                        </small>
-                    </div>
-                </div>
+                @if (Data.TideTimeLow is DateTime tl && tl > Time.GetUtcNow().UtcDateTime)
+                {
+                    <MetricCard Column="col-md-4 col-sm-6" Label="Next LW">
+                        <ChildContent>@tl.ToLocalTime().ToString("HH:mm")</ChildContent>
+                        <Footer>
+                            <small class="text-muted">
+                                @if (Data.TideHeightLow is double hl)
+                                {
+                                    @:@Units.Height.Text(hl) @Units.Height.Symbol,
+                                }
+                                @FormatDashInterval(tl)
+                            </small>
+                        </Footer>
+                    </MetricCard>
+                }
             </div>
-        }
-        @if (Data.TideTimeHigh is DateTime th && th > Time.GetUtcNow().UtcDateTime)
-        {
-            <div class="col-md-4 col-sm-6">
-                <div class="card">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-1 text-muted">Next HW</h6>
-                        <p class="card-text display-6">
-                            @th.ToLocalTime().ToString("HH:mm")
-                        </p>
-                        <small class="text-muted">
-                            @if (Data.TideHeightHigh is double hh)
-                            {
-                                @:@Units.Height.Text(hh) @Units.Height.Symbol,
-                            }
-                            @FormatDashInterval(th)
-                        </small>
-                    </div>
-                </div>
-            </div>
-        }
-        @if (Data.TideTimeLow is DateTime tl && tl > Time.GetUtcNow().UtcDateTime)
-        {
-            <div class="col-md-4 col-sm-6">
-                <div class="card">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-1 text-muted">Next LW</h6>
-                        <p class="card-text display-6">
-                            @tl.ToLocalTime().ToString("HH:mm")
-                        </p>
-                        <small class="text-muted">
-                            @if (Data.TideHeightLow is double hl)
-                            {
-                                @:@Units.Height.Text(hl) @Units.Height.Symbol,
-                            }
-                            @FormatDashInterval(tl)
-                        </small>
-                    </div>
-                </div>
-            </div>
-        }
-    </div>
-    </details>
+        </ChildContent>
+    </DashboardSection>
 }
 
 @* === Weather (conditional: only while the server has a weather provider) ===
    The coming day, 3-hourly, for the boat's position. *@
 @if (Weather.Availability == WeatherAvailability.Available)
 {
-    <details class="dashboard-section" open="@IsOpen("weather")">
-        <summary class="dashboard-section-summary"
-                 @onclick:preventDefault @onclick='() => Toggle("weather")'>
-            <span class="page-section-header">Weather</span>
-            <span class="dashboard-section-chevron">@(IsOpen("weather") ? "▾" : "▸")</span>
-        </summary>
+    <DashboardSection Section="DashboardSectionId.Weather" Title="Weather"
+                      Open="IsOpen(DashboardSectionId.Weather)" OnToggle="Toggle">
         <div class="mb-4 mt-2 dash-weather">
             <OnaPlotter.Components.Weather.WeatherForecastCard View="WeatherView()" />
         </div>
-    </details>
+    </DashboardSection>
 }
 
 @* === Active Route (conditional) === *@
 @if (Data.HasActiveCourse)
 {
-    <details class="dashboard-section" open="@IsOpen("route")">
-        <summary class="dashboard-section-summary"
-                 @onclick:preventDefault @onclick='() => Toggle("route")'>
-            <span class="page-section-header">@(Data.ActiveRouteName ?? "Active Route")</span>
-            <span class="dashboard-section-chevron">@(IsOpen("route") ? "▾" : "▸")</span>
-        </summary>
-    <div class="row g-3 mb-4 mt-2">
-        <div class="col-md-3 col-sm-6">
-            <div class="card">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">DTG</h6>
-                    <p class="card-text display-6">@Units.Distance.Text(Data.CourseNextPointDistance)<span class="dash-unit">@Units.Distance.Symbol</span></p>
-                </div>
-            </div>
+    <DashboardSection Section="DashboardSectionId.Route" Title="@(Data.ActiveRouteName ?? "Active Route")"
+                      Open="IsOpen(DashboardSectionId.Route)" OnToggle="Toggle">
+        <div class="row g-3 mb-4 mt-2">
+            <MetricCard Label="DTG">
+                @Units.Distance.Text(Data.CourseNextPointDistance)<span class="dash-unit">@Units.Distance.Symbol</span>
+            </MetricCard>
+            <MetricCard Label="BRG">
+                <DirectionValue Reading="Data.ShowTrue(Data.CourseNextPointBearing)" UnitClass="dash-unit" />
+            </MetricCard>
+            @if (Data.CourseNextPointVmg is not null)
+            {
+                <MetricCard Label="VMG">
+                    @Units.Speed.Text(Data.CourseNextPointVmg)<span class="dash-unit">@Units.Speed.Symbol</span>
+                </MetricCard>
+            }
+            @if (Data.CrossTrackError is not null)
+            {
+                var xte = Units.Xte(Data.CrossTrackError);
+                <MetricCard Label="XTE" ValueClass="@($"display-6 {Format.XteClass(Data.CrossTrackError)}")">
+                    @xte.Magnitude@if (xte.Unit.Length > 0) {<span class="dash-unit">@xte.Unit</span>}@if (xte.Side.Length > 0) {<span class="dash-unit">@xte.Side</span>}
+                </MetricCard>
+            }
+            @if (Data.CourseNextPointTimeToGo is not null)
+            {
+                <MetricCard Label="TTG">@Format.TimeToGo(Data.CourseNextPointTimeToGo)</MetricCard>
+                <MetricCard Label="ETA">@Format.Eta(Data.CourseNextPointTimeToGo, Time.GetLocalNow())</MetricCard>
+            }
         </div>
-        <div class="col-md-3 col-sm-6">
-            <div class="card">
-                <div class="card-body text-center">
-                    <h6 class="card-subtitle mb-1 text-muted">BRG</h6>
-                    <p class="card-text display-6"><DirectionValue Reading="Data.ShowTrue(Data.CourseNextPointBearing)" UnitClass="dash-unit" /></p>
-                </div>
-            </div>
-        </div>
-        @if (Data.CourseNextPointVmg is not null)
-        {
-            <div class="col-md-3 col-sm-6">
-                <div class="card">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-1 text-muted">VMG</h6>
-                        <p class="card-text display-6">@Units.Speed.Text(Data.CourseNextPointVmg)<span class="dash-unit">@Units.Speed.Symbol</span></p>
-                    </div>
-                </div>
-            </div>
-        }
-        @if (Data.CrossTrackError is not null)
-        {
-            <div class="col-md-3 col-sm-6">
-                <div class="card">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-1 text-muted">XTE</h6>
-                        @{ var xte = Units.Xte(Data.CrossTrackError); }
-                        <p class="card-text display-6 @Format.XteClass(Data.CrossTrackError)">@xte.Magnitude@if (xte.Unit.Length > 0) {<span class="dash-unit">@xte.Unit</span>}@if (xte.Side.Length > 0) {<span class="dash-unit">@xte.Side</span>}</p>
-                    </div>
-                </div>
-            </div>
-        }
-        @if (Data.CourseNextPointTimeToGo is not null)
-        {
-            <div class="col-md-3 col-sm-6">
-                <div class="card">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-1 text-muted">TTG</h6>
-                        <p class="card-text display-6">@Format.TimeToGo(Data.CourseNextPointTimeToGo)</p>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-3 col-sm-6">
-                <div class="card">
-                    <div class="card-body text-center">
-                        <h6 class="card-subtitle mb-1 text-muted">ETA</h6>
-                        <p class="card-text display-6">@Format.Eta(Data.CourseNextPointTimeToGo, Time.GetLocalNow())</p>
-                    </div>
-                </div>
-            </div>
-        }
-    </div>
-    </details>
+    </DashboardSection>
 }
 
 @* === Route forecast (conditional: active route + weather provider) === *@
 @if (Weather.Availability == WeatherAvailability.Available && !string.IsNullOrEmpty(Data.ActiveRouteHref))
 {
-    <details class="dashboard-section" open="@IsOpen("routeForecast")">
-        <summary class="dashboard-section-summary"
-                 @onclick:preventDefault @onclick='() => Toggle("routeForecast")'>
-            <span class="page-section-header">Route forecast</span>
-            <span class="dashboard-section-chevron">@(IsOpen("routeForecast") ? "▾" : "▸")</span>
-        </summary>
+    <DashboardSection Section="DashboardSectionId.RouteForecast" Title="Route forecast"
+                      Open="IsOpen(DashboardSectionId.RouteForecast)" OnToggle="Toggle">
         <div class="mb-4 mt-2 dash-weather">
             <OnaPlotter.Components.Weather.RouteForecastTable
                 Legs="@(RouteForecasts.Href == Data.ActiveRouteHref && RouteForecasts.Reverse == (Data.ActiveRouteReverse ?? false) ? RouteForecasts.Legs : [])"
@@ -458,7 +288,7 @@
                 NowUtc="@Time.GetUtcNow().UtcDateTime"
                 Zone="@Time.LocalTimeZone" />
         </div>
-    </details>
+    </DashboardSection>
 }
 
 @if (Data.LastReceivedUtc is DateTime lastRx)
@@ -479,36 +309,19 @@
             ?? StaleBadges.For(Data, InstrumentChannel.DepthBelowSurface)
         : null;
 
-    /// <summary>Per-section open/closed state for the collapsible
-    /// dashboard sections. Default is null = "use viewport default":
-    /// open on desktop, closed on phone (set after the first render
-    /// once we've probed the viewport width via JS). User toggles
-    /// store an explicit bool here so subsequent renders honour the
-    /// pick and don't snap back to the viewport default.</summary>
-    private readonly Dictionary<string, bool> _sectionOpen = new(StringComparer.Ordinal);
+    /// <summary>The helm's own picks. A section without one is open, on a
+    /// phone only the first (SOG, depth, heading: what every helm checks on
+    /// landing), so that the page fits the screen.</summary>
+    private readonly Dictionary<DashboardSectionId, bool> _sectionOpen = [];
     private bool _isMobileViewport;
     private bool _viewportProbed;
 
-    private bool IsOpen(string key)
-    {
-        if (_sectionOpen.TryGetValue(key, out var v)) return v;
-        // Default-open everywhere on desktop. On phone, only the
-        // Primary section (SOG / Depth / HDG - the trio every helm
-        // checks first on landing) is expanded; everything else
-        // starts collapsed so the helm sees one viewport-sized
-        // dashboard instead of an infinite scroll. User toggles
-        // store an explicit override so the picks stick.
-        if (_isMobileViewport)
-        {
-            return string.Equals(key, "primary", StringComparison.Ordinal);
-        }
-        return true;
-    }
+    private bool IsOpen(DashboardSectionId section) =>
+        _sectionOpen.TryGetValue(section, out var open)
+            ? open
+            : !_isMobileViewport || section == DashboardSectionId.Primary;
 
-    private void Toggle(string key)
-    {
-        _sectionOpen[key] = !IsOpen(key);
-    }
+    private void Toggle(DashboardSectionId section) => _sectionOpen[section] = !IsOpen(section);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -535,6 +348,17 @@
         catch { /* JS unavailable / pre-render */ }
     }
 
+    /// <summary>What a polar target still waits for, as in "TWA and boat
+    /// speed".</summary>
+    private string PolarInputsMissing(BoatSpeed speed)
+    {
+        List<string> missing = [];
+        if (Data.WindAngleTrue is null) missing.Add("TWA");
+        if (Data.WindSpeedTrue is null) missing.Add("TWS");
+        if (speed.Ms is null) missing.Add("boat speed");
+        return missing is [var only] ? only : $"{string.Join(", ", missing[..^1])} and {missing[^1]}";
+    }
+
     // AND-s the helm's "Show tide" toggle so a non-tidal-water helm
     // can hide the section without us also having to suppress the
     // section header / chrome elsewhere.
@@ -557,9 +381,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        SignalkClient.OnDataChanged += HandleDataChanged;
-        Weather.Changed += HandleWeatherChanged;
-        RouteForecasts.Changed += HandleWeatherChanged;
+        _throttle = new RenderThrottle(RenderInterval, RenderIfChanged, Time);
+        SignalkClient.OnDataChanged += _throttle.Request;
+        SignalkClient.OnConnectionChanged += RenderNow;
+        Weather.Changed += RenderNow;
+        RouteForecasts.Changed += RenderNow;
         // Forecast rows are picked against the clock: re-render once a
         // minute so passed rows drop off while the store is quiet (an
         // outage) and the socket is down (no delta re-renders either).
@@ -578,6 +404,9 @@
     /// value the markup reads belongs in here; a missing one is a card
     /// that silently stops updating.</summary>
     private readonly record struct DashboardSnapshot(
+        // Which readings are stale or lost, and the last fix and heading
+        // marked as such: the values alone can read the same.
+        long StaleInstruments, bool PositionStale, bool HeadingStale,
         long Sog, long Stw, bool HasLog, long Cog, long Hdg,
         // T / M of the shown heading and COG: the number can stay while
         // the reference behind it changes.
@@ -586,7 +415,7 @@
         long Awa, long Aws, long Twa, long Tws, long Twd,
         CoordinateFormat PositionFormat, long Lat, long Lon,
         long Vmg, long Xte, long Distance, long Brg, long Ttg,
-        bool HasCourse, string? RouteName,
+        bool HasCourse, string? RouteName, string? RouteHref, bool? RouteReverse,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
         string? TideStation, RoundedDistance? TideStationDistance, bool TideStationFar, long LastReceivedSecond);
 
@@ -602,6 +431,7 @@
         long Height(double? m) => OnaPlotter.Components.Map.HudSnapshot.Tenths(Units.Height, m);
         static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
         return new DashboardSnapshot(
+            d.StaleInstruments, d.IsPositionStale, d.IsHeadingStale,
             Speed(d.SpeedOverGround), Speed(d.SpeedThroughWater), d.HasReading(InstrumentChannel.SpeedThroughWater),
             Q(d.CourseOverGround, 2), Q(d.Heading, 2),
             d.CourseOverGroundReading?.Suffix, d.HeadingReading?.Suffix, d.ShownReference,
@@ -612,7 +442,7 @@
             Speed(d.CourseNextPointVmg), Q(d.CrossTrackError, 1),
             Q(d.CourseNextPointDistance, 0), Q(d.CourseNextPointBearing, 2),
             Q(d.CourseNextPointTimeToGo, 0),
-            d.HasActiveCourse, d.ActiveRouteName,
+            d.HasActiveCourse, d.ActiveRouteName, d.ActiveRouteHref, d.ActiveRouteReverse,
             Height(d.TideHeightNow), Height(d.TideHeightHigh), Height(d.TideHeightLow),
             Ticks(d.TideTimeHigh), Ticks(d.TideTimeLow), d.TideStationName,
             TidePrediction.RoundDistance(d.TideStationDistance, Units), TidePrediction.IsStationFar(d.TideStationDistance),
@@ -620,32 +450,37 @@
             d.LastReceivedUtc is DateTime rx ? rx.Ticks / TimeSpan.TicksPerSecond : long.MinValue);
     }
 
-    /// <summary>Re-render gate: compare a quantised snapshot of every
-    /// rendered field against the last one we acted on; skip when
-    /// nothing the helm would notice has changed. Compiled once and
-    /// reused across the SignalK delta cadence; saves the 30-card
-    /// Bootstrap grid rebuild on idle ticks (most ticks). Pi 4 sees
-    /// 5-20 ms saved per tick.</summary>
-    private async void HandleDataChanged()
+    /// <summary>Re-render gate, behind the throttle: a value that reads the
+    /// same as before, or a path the page does not show, costs no render.
+    /// Under way some shown value changes with most deltas, so the throttle
+    /// sets the pace.</summary>
+    private async void RenderIfChanged()
     {
-        var snap = CurrentSnapshot();
-        if (snap.Equals(_lastSnapshot)) return;
-        _lastSnapshot = snap;
-        try { await InvokeAsync(StateHasChanged); }
+        try
+        {
+            var snap = CurrentSnapshot();
+            if (snap.Equals(_lastSnapshot)) return;
+            _lastSnapshot = snap;
+            await InvokeAsync(StateHasChanged);
+        }
         catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[dashboard] a data change could not be shown", ex); }
     }
+
+    private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(250);
+    private RenderThrottle? _throttle;
 
     private static readonly TimeSpan WeatherRefreshInterval = TimeSpan.FromMinutes(1);
     private ITimer? _weatherRefresh;
 
     private void HandleWeatherClockTick()
     {
-        if (Weather.Availability == WeatherAvailability.Available) HandleWeatherChanged();
+        if (Weather.Availability == WeatherAvailability.Available) RenderNow();
     }
 
-    /// <summary>The forecasts change at most every minute or so and are
-    /// not part of the delta snapshot, so they render on their own events.</summary>
-    private async void HandleWeatherChanged()
+    /// <summary>For what is rare and not part of the delta snapshot: the
+    /// forecasts and the connection.</summary>
+    private async void RenderNow()
     {
         try { await InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
@@ -653,9 +488,14 @@
 
     public void Dispose()
     {
-        SignalkClient.OnDataChanged -= HandleDataChanged;
-        Weather.Changed -= HandleWeatherChanged;
-        RouteForecasts.Changed -= HandleWeatherChanged;
+        if (_throttle is not null)
+        {
+            SignalkClient.OnDataChanged -= _throttle.Request;
+            _throttle.Dispose();
+        }
+        SignalkClient.OnConnectionChanged -= RenderNow;
+        Weather.Changed -= RenderNow;
+        RouteForecasts.Changed -= RenderNow;
         _weatherRefresh?.Dispose();
     }
 }

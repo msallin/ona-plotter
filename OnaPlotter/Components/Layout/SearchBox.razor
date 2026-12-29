@@ -141,7 +141,7 @@
     public const int MaxQueryLength = 200;
 
     private ElementReference _inputRef;
-    private IJSObjectReference? _jsModule;
+    private JsModule _script = null!;
 
     private IReadOnlyList<PlaceResult> _results = [];
     private int _highlight = 0;
@@ -167,6 +167,8 @@
     /// <summary>Set by Expand so OnAfterRenderAsync focuses the input
     /// once it is actually visible.</summary>
     private bool _focusPending;
+
+    protected override void OnInitialized() => _script = new JsModule(JS, "./js/searchBoxJs.js");
 
     private async Task HandleInput(ChangeEventArgs e)
     {
@@ -342,38 +344,20 @@
         if (OnCleared.HasDelegate) await OnCleared.InvokeAsync();
     }
 
-    /// <summary>Lazy-load the JS module (cached on the field so each
-    /// SetInputValueAsync call doesn't re-import). The catch is
-    /// intentionally broad: bUnit's JS runtime, browser disconnects
-    /// during navigation, missing module file - all share the same
-    /// degrade path here (skip the programmatic input update; the
-    /// helm just doesn't see the input visually clear or fill).
-    /// Crucially, this MUST NOT propagate - the calling path is
-    /// HandlePick / HandleClear, neither of which has anywhere
-    /// useful to surface a JS-load failure.</summary>
-    private async Task<IJSObjectReference?> GetJsModuleAsync()
-    {
-        if (_jsModule is not null) return _jsModule;
-        try
-        {
-            _jsModule = await JS.ImportModuleAsync("./js/searchBoxJs.js");
-            return _jsModule;
-        }
-        catch { return null; }
-    }
-
     private async Task SetInputValueAsync(string value)
     {
-        var mod = await GetJsModuleAsync();
-        if (mod is null) return;
-        try { await mod.InvokeVoidAsync("setValue", _inputRef, value); }
-        catch { /* intentional swallow: see GetJsModuleAsync rationale */ }
+        try
+        {
+            var module = await _script.GetAsync();
+            await module.InvokeVoidAsync("setValue", _inputRef, value);
+        }
+        // Everything is caught: without the module, or while the page leaves,
+        // the input is just not filled or cleared, and the callers have
+        // nowhere to report it.
+        catch { }
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await _jsModule.DisposeQuietlyAsync();
-    }
+    public ValueTask DisposeAsync() => _script.DisposeAsync();
 
     /// <summary>The own-data source tags. Used by the SearchBox to
     /// insert a "Online" separator between own-data and geocoded

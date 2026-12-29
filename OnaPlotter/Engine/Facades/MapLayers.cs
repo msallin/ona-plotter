@@ -441,13 +441,13 @@ public interface IRouteLayer
     /// <param name="id">The route's id.</param>
     /// <param name="name">Its name, if it has one.</param>
     /// <param name="coords">Its points, <c>[lat, lon]</c> each.</param>
-    /// <param name="totalNm">Its length for the popup's "<c>N WP · X.X
-    /// nm</c>" line, worked out here
-    /// (<c>RouteProgress.TotalDistanceMeters</c>).</param>
+    /// <param name="totalMeters">Its length in metres
+    /// (<c>RouteProgress.AlongMeters</c>), for the popup's "<c>N WP · X.X
+    /// nm</c>" line.</param>
     /// <param name="pointLabels">Parallel to <paramref name="coords"/>: the
     /// text in each waypoint dot's tooltip next to the route name and number
     /// (see <c>RoutePointLabels</c>); null when no point has one.</param>
-    void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels);
+    void UpdateRoute(string id, string? name, double[][] coords, double totalMeters, string?[]? pointLabels);
 
     /// <summary>Remove a previously-added saved-route polyline.</summary>
     void RemoveRoute(string id);
@@ -455,10 +455,10 @@ public interface IRouteLayer
     /// <summary>Render the active course overlay - the leg polyline +
     /// next-WP marker. <paramref name="wpIndex"/> is the
     /// 0-based index of the leg currently being navigated; the chart
-    /// dims earlier legs as "passed". <paramref name="totalNm"/> is the
+    /// dims earlier legs as "passed". <paramref name="totalMeters"/> is the
     /// route length shown in the tap-the-line popup. <paramref name="stopping"/>
     /// draws it dimmed for a pending Stop Navigation.</summary>
-    void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm,
+    void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalMeters,
         bool stopping);
 
     /// <summary>Clear the active course overlay (used on

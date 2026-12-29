@@ -170,6 +170,25 @@ public sealed class WindRoseTests
     }
 
     [Test]
+    [Arguments(3, "once 2 more land")]
+    [Arguments(4, "once 1 more lands")]
+    [Arguments(6, "in a few seconds")]
+    public async Task AChartWithoutEnoughHistory_SaysWhatItWaitsFor(int samples, string words)
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+
+        // One sample each 5 s, the last one seen at once.
+        for (int i = 0; i < samples; i++)
+        {
+            rig.Wind();
+            if (i < samples - 1) rig.Clock.Advance(TimeSpan.FromSeconds(4));
+        }
+
+        await Assert.That(page.Find(".card-spd .wind-history-empty").TextContent).Contains(words);
+    }
+
+    [Test]
     public async Task TheShift_IsToldOnlyOnceItsWindowIsHalfCovered()
     {
         await using var rig = new Rig();

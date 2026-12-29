@@ -76,7 +76,7 @@ public sealed record MobPopup(string Id, double Lat, double Lon, DateTimeOffset 
 
 /// <summary>A saved route's popup, or the active route's
 /// (<paramref name="Active"/>: Deactivate instead of Activate).</summary>
-public sealed record RoutePopup(string Id, string? Name, int WaypointCount, double TotalNm, bool Active) : MapPopup;
+public sealed record RoutePopup(string Id, string? Name, int WaypointCount, double TotalMeters, bool Active) : MapPopup;
 
 /// <summary>A note's popup.</summary>
 public sealed record NotePopup(string Id, string? Title, string? Description, double Lat, double Lon,

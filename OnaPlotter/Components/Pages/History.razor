@@ -11,11 +11,11 @@
 @inject IChartApi ChartApi
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject SignalkClient SignalkClient
-@inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject IToastService Toasts
 @inject IConfirmationService Confirmations
 @inject OnaPlotter.Services.ShareService ShareService
+@inject OnaPlotter.Services.FileDownload Downloads
 @inject OnaPlotter.Services.State.HistoryPageState State
 @inject ILogger<History> Logger
 @inject MapEngineFactory MapEngines
@@ -997,17 +997,12 @@
             return;
         }
 
-        // Sanitised filename so the OS save dialog doesn't reject
-        // colons / slashes from the human-readable suggested name.
         string ext = picked == FormatGpx ? "gpx" : "geojson";
-        string filename = SanitiseFilename(suggested) + "." + ext;
         try
         {
-            var fileTransfer = await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
-            await fileTransfer.InvokeVoidAsync("triggerFileDownload", filename, content);
-            Toasts.Success($"Exported {filename}");
+            if (await Downloads.SaveAsync(suggested, ext, content) is { } filename)
+                Toasts.Success($"Exported {filename}");
         }
-        catch (JSDisconnectedException) { }
         catch (JSException ex) { Toasts.LogException(ex, "Export"); }
     }
 
@@ -1023,23 +1018,6 @@
         string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
         string content = TripSummary.Build(suggested, s, Settings.PositionFormat, Units);
         await ShareService.ShareTextAsync(suggested, content);
-    }
-
-    /// <summary>Strip filesystem-illegal characters from a humanly-
-    /// chosen name so the browser-side download dialog doesn't reject
-    /// it. Same conservative whitelist the Resources page uses for
-    /// per-resource exports.</summary>
-    private static string SanitiseFilename(string raw)
-    {
-        var sb = new System.Text.StringBuilder(raw.Length);
-        foreach (var ch in raw)
-        {
-            if (char.IsLetterOrDigit(ch) || ch == '-' || ch == '_' || ch == ' ')
-                sb.Append(ch);
-            else
-                sb.Append('_');
-        }
-        return sb.ToString().Trim();
     }
 
     private void ToggleChart(OnaPlotter.Models.SignalkChart chart, ChangeEventArgs e)

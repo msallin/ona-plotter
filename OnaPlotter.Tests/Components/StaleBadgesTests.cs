@@ -205,6 +205,7 @@ public class StaleBadgesTests
         await Assert.That(cut.Find(".dash-position").TextContent).IsEqualTo("54.00001°N");
 
         await cut.InvokeAsync(() => Fix("54.000016"));
+        await cut.InvokeAsync(() => clock.Advance(TimeSpan.FromMilliseconds(250)));
 
         await Assert.That(cut.Find(".dash-position").TextContent).IsEqualTo("54.00002°N");
     }
@@ -219,12 +220,13 @@ public class StaleBadgesTests
         // 10 kn at every angle: SOG is 58 % of it.
         await ctx.Services.GetRequiredService<IPolarService>().ImportAsync("TWA,10\n40,10\n150,10");
         var cut = ctx.Render<Dashboard>();
-        AngleSharp.Dom.IElement Card() => cut.FindAll(".card-body").First(c => c.TextContent.Contains("of polar target"));
+        AngleSharp.Dom.IElement Card() => cut.FindAll(".card-body").First(c => c.TextContent.Contains("Performance"));
         await Assert.That(Card().TextContent).Contains("58%").And.Contains("by SOG");
         await Assert.That(Card().QuerySelector(".depth-danger")).IsNotNull();
         void Log(double knots)
         {
-            clock.Advance(TimeSpan.FromMilliseconds(1));
+            // Past the render throttle.
+            clock.Advance(TimeSpan.FromMilliseconds(250));
             client.ProcessMessage(
                 $$"""{"context":"vessels.self","updates":[{"$source":"log","timestamp":"{{clock.GetUtcNow():O}}","values":[{"path":"navigation.speedThroughWater","value":{{Unit.Knots.ToSi(knots).ToString(System.Globalization.CultureInfo.InvariantCulture)}} }]}]}""");
         }
@@ -244,10 +246,10 @@ public class StaleBadgesTests
 
         nav.Apply("environment.wind.angleTrueWater", DeltaValue.Null);
         cut.Render();
-        await Assert.That(cut.Markup).Contains("Waiting for true-wind data");
+        await Assert.That(cut.Markup).Contains("Waiting for TWA");
     }
 
-    private static void AddDashboardServices(BunitContext ctx, SignalkClient client, FakeTimeProvider clock, FakeSettings settings)
+    internal static void AddDashboardServices(BunitContext ctx, SignalkClient client, FakeTimeProvider clock, FakeSettings settings)
     {
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         var source = new OnaPlotter.Services.Weather.PointForecastSource(new FakeWeatherApi(),

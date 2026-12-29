@@ -117,8 +117,8 @@ public sealed class RouteDraftStore(IKeyValueStore kv, ITabHolds tabs) : IRouteD
             do
             {
                 list = await kv.GetAsync(StorageKey, ct);
-                var (drafts, isChanged) = Read(list ?? await kv.GetAsync(SingleDraftKey, ct));
-                if (!change(drafts) && !isChanged) return;
+                var (drafts, hasUnusable) = Read(list ?? await kv.GetAsync(SingleDraftKey, ct));
+                if (!change(drafts) && !hasUnusable) return;
                 changed = drafts.Count == 0 ? null : JsonSerializer.Serialize(drafts, OnaJsonContext.Default.ListRouteDraft);
             }
             while (!await kv.ReplaceIfEqualsAsync(StorageKey, list, changed, ct));
@@ -130,11 +130,11 @@ public sealed class RouteDraftStore(IKeyValueStore kv, ITabHolds tabs) : IRouteD
         }
     }
 
-    /// <summary>The usable drafts in <paramref name="json"/>, and whether
-    /// there is anything else in it. localStorage can hold anything: a browser
-    /// extension or a build with another format may have written
-    /// it.</summary>
-    private static (List<RouteDraft> Drafts, bool HasOther) Read(string? json)
+    /// <summary>The usable drafts in <paramref name="json"/>, and whether an
+    /// entry was dropped, so the list must be written back. localStorage can
+    /// hold anything: a browser extension or a build with another format may
+    /// have written it.</summary>
+    private static (List<RouteDraft> Drafts, bool HasUnusable) Read(string? json)
     {
         List<RouteDraft> drafts = [];
         if (string.IsNullOrEmpty(json)) return (drafts, false);

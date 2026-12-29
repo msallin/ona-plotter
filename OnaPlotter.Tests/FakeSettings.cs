@@ -74,7 +74,13 @@ internal sealed class FakeSettings : IAppSettings
     public double DeadmanNightMinutes { get; set; } = SettingDefaults.DeadmanNightMinutes.Default;
     public int SnoozeDurationMinutes { get; set; } = (int)SettingDefaults.SnoozeDurationMinutes.Default;
     public bool BigType { get; set; } = SettingDefaults.BigType;
-    public CoordinateFormat PositionFormat { get; set; } = SettingDefaults.PositionFormat;
+    public CoordinateFormat PositionFormat
+    {
+        get => PositionFormatFails ? throw new InvalidOperationException("no format") : field;
+        set;
+    } = SettingDefaults.PositionFormat;
+    /// <summary>Stands for a reader of the settings that fails.</summary>
+    public bool PositionFormatFails { get; set; }
     public UnitChoice Units { get; set; } = SettingDefaults.Units;
     public ChartThemeChoice ChartTheme { get; set; } = SettingDefaults.ChartTheme;
     public bool ExpandAllHud { get; set; } = SettingDefaults.ExpandAllHud;

@@ -56,7 +56,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     public const string RouteToken = "var(--ann-route, #e09f3e)";
 
     /// <summary>The fill of a passed waypoint's dot.</summary>
-    public const string PassedToken = "var(--map-passed, #64748b)";
+    public const string PassedToken = "var(--map-passed, #a9b6c9)";
 
     // The label's point text is at most 160 px and 30 % of the viewport
     // wide, taken as characters of the 11 px label font.
@@ -68,10 +68,10 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     private const string SavedRoute = "saved route";
     private const string TheActiveRoute = "active route";
 
-    // A compact chart (app.css: @container map (max-width: 719px) or
-    // (max-height: 440px)) leaves the forecast out of the label.
-    private const double CompactMaxWidthPx = 719;
-    private const double CompactMaxHeightPx = 440;
+    // A compact chart, by app.css's compact @container query, leaves the
+    // forecast out of the label.
+    internal const int CompactMaxWidthPx = 719;
+    internal const int CompactMaxHeightPx = 440;
 
     private readonly GlEngineHost _host;
     private readonly ThemeColors _colors;
@@ -158,10 +158,10 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     /// <summary>Draws a saved route, or draws the one held under the id anew:
     /// an open popup stays and shows it as it is now.</summary>
-    public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels)
+    public void UpdateRoute(string id, string? name, double[][] coords, double totalMeters, string?[]? pointLabels)
     {
         if (_disposed || string.IsNullOrEmpty(id)) return;
-        var shape = _saved.Put(id, name, coords, totalNm, pointLabels, out bool described);
+        var shape = _saved.Put(id, name, coords, totalMeters, pointLabels, out bool described);
         if (shape != RouteShapeResult.Invalid) _undrawable.Remove(id);
         else if (_undrawable.Add(id)) ReportInvalid(SavedRoute, id, name);
         if (shape != RouteShapeResult.Unchanged) _savedDirty = true;
@@ -180,7 +180,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     // --- IRouteLayer: the active route -------------------------------------------------------
 
-    public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping)
+    public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalMeters, bool stopping)
     {
         if (_disposed) return;
         if (_overlayHidden)
@@ -188,7 +188,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
             _logger.LogWarning("[map] the active route is not drawn: its overlay is hidden for an edit");
             return;
         }
-        var change = _active.Set(coords, wpIndex, routeId, routeName, totalNm, stopping);
+        var change = _active.Set(coords, wpIndex, routeId, routeName, totalMeters, stopping);
         ReportActive(routeId ?? "", routeName, (change & ActiveRoute.Change.Invalid) != 0);
         if ((change & ActiveRoute.Change.Next) != 0) _labelKey++;
         if ((change & (ActiveRoute.Change.Drawing | ActiveRoute.Change.Next)) != 0) ActiveChanged();
@@ -287,12 +287,12 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
         if (active)
         {
             if (!_active.IsDrawn || !string.Equals(_active.RouteId, id, StringComparison.Ordinal)) return false;
-            info = new RouteInfo(_active.Name, _active.Shape.Count, _active.TotalNm);
+            info = new RouteInfo(_active.Name, _active.Shape.Count, _active.TotalMeters);
             centerX = _active.Shape.DrawnCenterX;
             return true;
         }
         if (!_saved.TryGet(id, out var route)) return false;
-        info = new RouteInfo(route.Name, route.Shape.Count, route.TotalNm);
+        info = new RouteInfo(route.Name, route.Shape.Count, route.TotalMeters);
         centerX = route.Shape.DrawnCenterX;
         return true;
     }
@@ -479,4 +479,4 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 }
 
 /// <summary>What a route's popup says of it.</summary>
-internal readonly record struct RouteInfo(string? Name, int WaypointCount, double TotalNm);
+internal readonly record struct RouteInfo(string? Name, int WaypointCount, double TotalMeters);

@@ -325,7 +325,7 @@ public class MapPopupHostTests
     {
         using var rig = new Rig();
         rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
-        var box = rig.Show(new RoutePopup("abcdef123", null, 5, 12.345, false), id: 11);
+        var box = rig.Show(new RoutePopup("abcdef123", null, 5, 22_863, false), id: 11);
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("route");
         await Assert.That(rig.Text(".route-popup-title")).IsEqualTo("Route abcdef");
@@ -335,7 +335,7 @@ public class MapPopupHostTests
         await Assert.That(rig.Control.Closes).IsEquivalentTo(new[] { 11 }, CollectionOrdering.Matching);
         await Assert.That(rig.Cut.FindAll("[data-ona-popup]")).IsEmpty();
 
-        rig.Show(new RoutePopup("abcdef123", "Bermuda", 5, 12.345, false), id: 12);
+        rig.Show(new RoutePopup("abcdef123", "Bermuda", 5, 22_863, false), id: 12);
         rig.Cut.Find(".route-edit-btn").Click();
         await Assert.That(rig.Control.Closes).IsEquivalentTo(new[] { 11, 12 }, CollectionOrdering.Matching);
         await Assert.That(rig.Page.Calls.TakeLast(2)).IsEquivalentTo(new[] { "closed 12", "EditRouteById abcdef123" }, CollectionOrdering.Matching);
@@ -403,16 +403,16 @@ public class MapPopupHostTests
     {
         using var rig = new Rig();
         rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
-        rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, true));
+        rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, true));
 
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active");
         rig.Page.TemporaryRoutes.Add("r1");
-        rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, true));
+        rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, true));
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active · temporary");
         await Assert.That(rig.Cut.FindAll(".route-activate-btn")).IsEmpty();
         await Assert.That(rig.Cut.FindAll(".route-delete-btn")).IsEmpty();
         rig.Cut.Find(".route-deactivate-btn").Click();
-        rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, false), 8);
+        rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, false), 8);
         rig.Cut.Find(".route-delete-btn").Click();
         rig.Cut.Find(".route-delete-btn").Click();
 
@@ -734,7 +734,7 @@ public class MapPopupHostTests
         using var rig = new Rig();
         rig.Page.Nearest = 2;
         rig.Page.TemporaryRoutes.Add("r1");
-        rig.Show(new RoutePopup("r1", "A", 5, 10, false));
+        rig.Show(new RoutePopup("r1", "A", 5, 18_520, false));
         rig.Page.Nearest = 3;
         rig.Page.TemporaryRoutes.Clear();
 
@@ -763,7 +763,7 @@ public class MapPopupHostTests
         await Assert.That(region.TextContent).Contains("Area: 5.9 ac");
         await Assert.That(region.TextContent).Contains(", r 822 ft");
 
-        var route = rig.Show(new RoutePopup("abc", "Bermuda", 5, 10, false), 10);
+        var route = rig.Show(new RoutePopup("abc", "Bermuda", 5, 18_520, false), 10);
         await Assert.That(route.TextContent).Contains("5 WP · 11.5 mi");
 
         rig.Page.Progress[2] = new(12.4 * 1852, 3600);

@@ -226,7 +226,7 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
   step on its own (`Attempt`, `AttemptAsync`, `ReportFailure`).
 - **JS module calls and dispose** go through `InvokeVoidQuietAsync` /
   `DisposeQuietlyAsync`; only an import needs its own `JSDisconnectedException`
-  catch.
+  catch. `JsModule` holds a module that is imported once and shared.
 - **Zero compiler warnings.** Warnings fail the build.
 - **No history in comments.** They say why the current shape is what it is. No
   "was X, now Y", no PR numbers.

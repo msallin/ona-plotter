@@ -1340,6 +1340,9 @@ the same for the data and the link, once per waking.
   all, never with the point left out: that would show a leg nobody
   planned. The page asks for no line of such a route either
   (`RouteGeometry.IsWhole`). The helm is told once.
+- **The points.** A route that becomes active is drawn from the store's copy;
+  the server is asked when the store has none that can be read. A change to
+  the route reaches the drawing through the store.
 - **Gone or unreadable.** An active route the server no longer has, or with
   a point that cannot be read, leaves the chart; the helm is told once and
   it is asked for again every 30 s. The store's word that it is gone is

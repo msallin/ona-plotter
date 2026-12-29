@@ -118,9 +118,9 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void ClearCirclePreview() { }
 
     // Routes.
-    public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels) { }
+    public void UpdateRoute(string id, string? name, double[][] coords, double totalMeters, string?[]? pointLabels) { }
     public void RemoveRoute(string id) { }
-    public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) { }
+    public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalMeters, bool stopping) { }
     public void ClearActiveRoute() { }
     public void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels) { }
     public void SetActiveOverlayHidden(bool hidden) { }

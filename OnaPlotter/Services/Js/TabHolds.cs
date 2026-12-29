@@ -34,7 +34,7 @@ public sealed class TabHolds(IJSRuntime js, ILogger<TabHolds> logger) : ITabHold
     /// drawing answers late.</summary>
     public const int WaitMs = 500;
 
-    private Task<IJSObjectReference>? _module;
+    private readonly JsModule _module = new(js, ModulePath);
 
     public Task SetHeldAsync(string[] ids) => CallAsync<object?>("setHeld", null, Name, ids);
 
@@ -45,10 +45,8 @@ public sealed class TabHolds(IJSRuntime js, ILogger<TabHolds> logger) : ITabHold
     {
         try
         {
-            // One that failed is tried again: the server may be back.
-            if (_module is null or { IsFaulted: true } or { IsCanceled: true })
-                _module = js.ImportModuleAsync(ModulePath);
-            return await (await _module).InvokeAsync<T>(identifier, args);
+            var module = await _module.GetAsync();
+            return await module.InvokeAsync<T>(identifier, args);
         }
         catch (JSDisconnectedException) { return whenFailed; }
         catch (Exception ex)

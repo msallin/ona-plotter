@@ -12,8 +12,9 @@ namespace OnaPlotter.Services.Map;
 /// <list type="bullet">
 /// <item><description>The href / next-WP / pointIndex diff state used
 /// to leave the chart alone when nothing material has changed.</description></item>
-/// <item><description>The cached route geometry + total distance so a
-/// leg advance redraws without a fresh HTTP fetch.</description></item>
+/// <item><description>The cached route geometry + total distance, from
+/// the store or else the server, so a leg advance redraws without
+/// reading it again.</description></item>
 /// <item><description>The "regular polyline suppression" id used to
 /// avoid double-stroking the active route's saved polyline beneath the
 /// active overlay.</description></item>
@@ -83,9 +84,9 @@ public sealed class ActiveRouteController
     // A call to the chart failed while a change was applied: the next sync
     // applies the route again.
     private bool _resyncDue;
-    // What the store has of the active route after a change to it, or its
-    // removal, until it has been read: a sync that a failed chart call ends
-    // leaves it to the next.
+    // What the store has of the active route as it became active or changed,
+    // or its removal, until it has been read: a sync that a failed chart call
+    // ends leaves it to the next.
     private ApiResult<RouteGeometry>? _fromStore;
     // Clearing the chart failed: it may show a former route, geometry or
     // labels. The next sync clears it again before it draws.
@@ -124,7 +125,7 @@ public sealed class ActiveRouteController
     private int _drawnWpIndex;
     private string _drawnRouteId = string.Empty;
     private string _drawnRouteName = string.Empty;
-    private double _drawnTotalNm;
+    private double _drawnTotalMeters;
     // Id of the route active as of the last route change SyncAsync handled;
     // null while none is.
     private string? _activeRouteId;
@@ -390,7 +391,7 @@ public sealed class ActiveRouteController
         }
         try
         {
-            _map.Layers.Routes.SetActiveRoute(coords, _drawnWpIndex, _drawnRouteId, _drawnRouteName, _drawnTotalNm,
+            _map.Layers.Routes.SetActiveRoute(coords, _drawnWpIndex, _drawnRouteId, _drawnRouteName, _drawnTotalMeters,
                 _isCourseStopping());
             if (_pushedLabels is { } labels && Array.Exists(labels, static l => l is not null))
                 _map.Layers.Routes.SetActiveRouteWaypointLabels(labels);
@@ -404,11 +405,13 @@ public sealed class ActiveRouteController
 
     /// <summary>
     /// Per-tick sync: detects href / next-WP / pointIndex diffs against
-    /// the last-pushed state, fetches geometry on activation, redraws
-    /// on leg advance, and suppresses the saved-route polyline duplicate.
+    /// the last-pushed state, takes the geometry on activation from
+    /// <paramref name="availableRoutes"/> or else fetches it, redraws on leg
+    /// advance, and suppresses the saved-route polyline duplicate.
     /// </summary>
-    /// <param name="force">When true, refetches geometry even if href
-    /// is unchanged; a change kept for the next sync
+    /// <param name="availableRoutes">The routes the store has.</param>
+    /// <param name="force">When true, fetches the geometry anew, also with
+    /// the href unchanged; a change kept for the next sync
     /// (<see cref="KeepChanged"/>) is drawn instead.</param>
     /// <param name="changed">The active route as the resource store has it
     /// after a change to it: its geometry replaces the one held, without a
@@ -428,8 +431,8 @@ public sealed class ActiveRouteController
         bool retryDue = _refetchPending && UtcNow() >= _refetchAfterUtc;
         // A forced refetch does not take back a change not drawn yet: the
         // server may not answer, and a removed route would stay.
-        if (changed is not null || routeChanged)
-            _fromStore = changed is null ? null : RouteGeometry.Of(changed);
+        if (changed is not null) _fromStore = RouteGeometry.Of(changed);
+        else if (routeChanged) _fromStore = force ? null : ReadStored(data.ActiveRouteHref, availableRoutes);
         bool applyDue = force || changed is not null || routeChanged || _resyncDue;
         if (!applyDue && !retryDue && !turned && !_redrawDue && !_clearDue && !IsLegChanged(data))
         {
@@ -468,15 +471,27 @@ public sealed class ActiveRouteController
         Draw(data, availableRoutes);
     }
 
+    /// <summary>The geometry of the route at <paramref name="href"/> as the
+    /// store has it; null when it has none that can be read, and the server is
+    /// to be asked.</summary>
+    private static ApiResult<RouteGeometry>? ReadStored(string? href, IReadOnlyList<SignalkRoute> routes)
+    {
+        if (string.IsNullOrEmpty(href)) return null;
+        var id = SignalKUrls.ExtractRouteId(href);
+        var stored = RouteGeometry.Of(routes.FirstOrDefault(r => r.Id == id));
+        return stored.Value is null ? null : stored;
+    }
+
     /// <summary>
     /// Takes over the route at <paramref name="href"/> (null: none) as the
-    /// active one and fetches its geometry. It ends early, with nothing left
+    /// active one and reads its geometry. It ends early, with nothing left
     /// to do, once a later change runs: that one does all of this again.
     /// </summary>
     /// <param name="change">This change's number.</param>
     /// <param name="href">Href of the active route.</param>
     /// <param name="routeChanged">False for the route already active: a
-    /// forced refetch, or a retry of a failed fetch or chart call.</param>
+    /// change to it, a forced refetch, or a retry of a failed fetch or chart
+    /// call.</param>
     /// <param name="enabledRoutes">Ids of the saved routes shown.</param>
     /// <returns>True when the geometry held is new.</returns>
     private async Task<bool> ApplyRouteAsync(
@@ -640,7 +655,7 @@ public sealed class ActiveRouteController
         _drawnWpIndex = idx;
         _drawnRouteId = routeId;
         _drawnRouteName = routeName;
-        _drawnTotalNm = (ActiveRouteDistanceTotal ?? 0) / Format.MetersPerNm;
+        _drawnTotalMeters = ActiveRouteDistanceTotal ?? 0;
         // The renderer clamps the next index into the route. While a fetch
         // is in flight this geometry is about to be replaced: drawn, but not
         // marked current.
@@ -648,7 +663,7 @@ public sealed class ActiveRouteController
         _drawnNextIndex = Math.Clamp(idx, 0, coords.Length - 1);
         try
         {
-            _map.Layers.Routes.SetActiveRoute(coords, idx, routeId, routeName, _drawnTotalNm, _isCourseStopping());
+            _map.Layers.Routes.SetActiveRoute(coords, idx, routeId, routeName, _drawnTotalMeters, _isCourseStopping());
             PushWaypointLabels();
         }
         catch

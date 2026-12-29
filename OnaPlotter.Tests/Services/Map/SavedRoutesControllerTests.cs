@@ -14,13 +14,13 @@ public class SavedRoutesControllerTests
     /// <summary>The chart as it stands: the lines drawn by route id.</summary>
     private sealed class ChartLines : IRouteLayer
     {
-        public Dictionary<string, (string? Name, double[][] Points, double Nm, string?[]? Labels)> Lines { get; } = [];
+        public Dictionary<string, (string? Name, double[][] Points, double Meters, string?[]? Labels)> Lines { get; } = [];
         public Exception? Refuses { get; set; }
 
-        public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null)
+        public void UpdateRoute(string id, string? name, double[][] coords, double totalMeters, string?[]? pointLabels = null)
         {
             if (Refuses is not null) throw Refuses;
-            Lines[id] = (name, coords, totalNm, pointLabels);
+            Lines[id] = (name, coords, totalMeters, pointLabels);
         }
 
         public void RemoveRoute(string id)
@@ -29,7 +29,7 @@ public class SavedRoutesControllerTests
             Lines.Remove(id);
         }
 
-        public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) => throw new NotSupportedException();
+        public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalMeters, bool stopping) => throw new NotSupportedException();
         public void ClearActiveRoute() => throw new NotSupportedException();
         public void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels) => throw new NotSupportedException();
         public void SetActiveOverlayHidden(bool hidden) => throw new NotSupportedException();
@@ -73,7 +73,7 @@ public class SavedRoutesControllerTests
         await Assert.That(line.Name).IsEqualTo("Route a");
         await Assert.That(line.Points.Select(p => (p[0], p[1]))).IsEquivalentTo([(47.0, 8.0), (47.1, 8.1)]);
         // 6 minutes north and 4.1 east.
-        await Assert.That(line.Nm).IsEqualTo(7.26).Within(0.05);
+        await Assert.That(line.Meters).IsEqualTo(13_450).Within(50);
         await Assert.That(line.Labels).IsNull();
         await Assert.That(_settings.EnabledRouteIds).IsEquivalentTo(["kept", "a"]);
     }
