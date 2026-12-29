@@ -33,7 +33,7 @@ namespace OnaPlotter.Services.Resources;
 /// <see cref="ResourceWriter{T}"/> writes to the server; this class owns
 /// one of each per type and brings the deltas to them.</para>
 /// </summary>
-public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionStore, OnaPlotter.Services.Startup.IResourceRefresher
+public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionStore, OnaPlotter.Services.Startup.IResourceRefresher
 {
     private readonly IRouteApi _routesApi;
     private readonly IWaypointApi _waypointsApi;

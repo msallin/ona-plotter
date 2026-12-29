@@ -206,7 +206,7 @@ builder.Services.AddSingleton<INotificationsApi, NotificationsApi>();
 // Survives a reload so the MOB chart marker reappears when the server's alarm carries no position.
 builder.Services.AddSingleton<ResolvedPositionStore>();
 
-builder.Services.AddSingleton<IWaypointReader>(
+builder.Services.AddSingleton<IWaypointCache>(
     sp => sp.GetRequiredService<ResourceStore>());
 builder.Services.AddSingleton<IMobService, MobService>();
 // App-wide so a MOB without a raise stamp keeps its first-seen time across page switches.

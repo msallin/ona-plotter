@@ -517,6 +517,26 @@ public class ServerNotificationStoreTests
     // --- Version ---------------------------------------------------------
 
     [Test]
+    public async Task MoveTo_Changes_Only_The_Position()
+    {
+        var s = new ServerNotificationStore();
+        s.Apply("notifications.mob", "emergency", "MOB", "alarm-id", new NotificationStatus(true, true, false, true),
+            1, 2, new DateTime(2026, 5, 3, 12, 0, 0, DateTimeKind.Utc), methodIncludesSound: true,
+            targetRef: "vessels.other", source: "beacon", location: "Aft deck");
+        var before = s.Active.Single();
+        var told = new List<string>();
+        s.OnPathChanged += told.Add;
+
+        await Assert.That(s.MoveTo(before.Path, 54.5, 10.2)).IsTrue();
+        await Assert.That(s.Active.Single()).IsEqualTo(before with { Latitude = 54.5, Longitude = 10.2 });
+        await Assert.That(told).IsEquivalentTo([before.Path]);
+
+        await Assert.That(s.MoveTo(before.Path, 54.5, 10.2)).IsFalse();
+        await Assert.That(s.MoveTo("notifications.mob.other", 54.5, 10.2)).IsFalse();
+        await Assert.That(told.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Version_BumpsOnEveryChange_NotOnNoOps()
     {
         var s = new ServerNotificationStore();

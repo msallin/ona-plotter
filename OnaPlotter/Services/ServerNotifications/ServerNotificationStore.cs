@@ -339,6 +339,17 @@ public sealed class ServerNotificationStore
         return true;
     }
 
+    /// <summary>Puts the armed entry kept at <paramref name="path"/> at
+    /// another position. False when there is none, or it is there
+    /// already.</summary>
+    internal bool MoveTo(string path, double latitude, double longitude)
+    {
+        if (!_byPath.TryGetValue(path, out var entry) || (entry.Latitude == latitude && entry.Longitude == longitude)) return false;
+        _byPath[path] = entry with { Latitude = latitude, Longitude = longitude };
+        Changed(path);
+        return true;
+    }
+
     // One failing subscriber must not keep an alarm from the others, nor stop
     // the writer: a MOB raise or cancel goes on to the server after this.
     private void Changed(string path)
