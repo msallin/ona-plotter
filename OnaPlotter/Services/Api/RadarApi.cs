@@ -171,26 +171,28 @@ public sealed class RadarApi : IRadarApi
     //   42 / null / [1] / { "a": 1 }        -> JsonException (malformed)
     private static RadarList ParsePreEnvelope(JsonElement root)
     {
-        int count = 0;
+        bool any = false;
         switch (root.ValueKind)
         {
             case JsonValueKind.Array:
-                foreach (var el in root.EnumerateArray())
-                    count += el.ValueKind == JsonValueKind.Object ? 1 : NotARadarList(root);
+                foreach (var el in root.EnumerateArray()) Add(el);
                 break;
             case JsonValueKind.Object:
-                foreach (var prop in root.EnumerateObject())
-                    count += prop.Value.ValueKind == JsonValueKind.Object ? 1 : NotARadarList(root);
+                foreach (var prop in root.EnumerateObject()) Add(prop.Value);
                 break;
             default:
-                NotARadarList(root);
-                break;
+                throw NotARadarList();
         }
-        return new RadarList(null, [], PreEnvelopeRadars: count > 0);
-    }
+        return new RadarList(null, [], PreEnvelopeRadars: any);
 
-    private static int NotARadarList(JsonElement root) =>
-        throw new JsonException($"radar list body is not a radar list ({root.ValueKind})");
+        void Add(JsonElement entry)
+        {
+            if (entry.ValueKind != JsonValueKind.Object) throw NotARadarList();
+            any = true;
+        }
+
+        JsonException NotARadarList() => new($"radar list body is not a radar list ({root.ValueKind})");
+    }
 
     public async Task<RadarCapabilities?> GetCapabilitiesAsync(string radarId, CancellationToken ct = default)
     {

@@ -173,7 +173,7 @@ internal static class SessionScene
         var textures = new StringBuilder();
         foreach (int at in (int[])[RadarRecord.Lut, RadarRecord.Origins, .. Enumerable.Range(RadarRecord.Part0, RadarRecord.MaxParts)])
             if (ids[at] != 0) textures.Append(Convert.ToHexString(SHA256.HashData(bridge.CreatedTextures[ids[at]].Bytes))).Append(' ');
-        Add(items, $"{batch} {textures}{string.Join(' ', b.Records[RadarRecord.Spokes..RadarRecord.Origins])} {b.Records[RadarRecord.Extent]}",
+        Add(items, $"{batch} {textures}{string.Join(' ', b.Records[RadarRecord.Spokes..RadarRecord.Origins])} {b.Records[RadarRecord.Extent]} {b.Records[RadarRecord.CentreY]}",
             new Item((b.Origin.X + b.Records[RadarRecord.X0]) * scale, (b.Origin.Y + b.Records[RadarRecord.Y0]) * scale,
                 (b.Origin.X + b.Records[RadarRecord.X1]) * scale, (b.Origin.Y + b.Records[RadarRecord.Y1]) * scale, 0, 0));
     }

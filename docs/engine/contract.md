@@ -1222,14 +1222,20 @@ the same for the data and the link, once per waking.
   `RadarPolarImage`. A start the chart cannot hold throws
   `RadarOverlayException`, the manager's start failure.
 - **Spoke frames** paint the C# picture on the socket's callbacks and ask
-  for a frame; nothing crosses to JS there. The Layers stage uploads the
-  dirty row runs straight from the picture's memory and, having uploaded,
-  calls `Redraw()` (§2.1): the textures changed, the record did not.
+  for a frame; nothing crosses to JS there. While the picture's square
+  touches the view, the Layers stage uploads the dirty row runs straight from
+  the picture's memory and, having uploaded, calls `Redraw()` (§2.1): the
+  textures changed, the record did not. Out of view it makes and places the
+  picture but sends no content and has nothing drawn; the first frame that
+  shows the picture sends all that was painted meanwhile.
 - **Placement and true motion** (`RadarPicture`, `RadarSpokeOrigins`): the
   picture is centred on the antenna (fix plus `RadarAntennaOffset`), never on
   the position the spokes carry (§11). An echo stays over the ground where
   its spoke found it; only the rings and the spokes to come go with the
   antenna.
+  The antenna is not the middle of the projected square: Mercator stretches
+  towards the pole (at 52 degrees 50 m of the ground at 12 nm, 800 m at 48 nm),
+  and `RadarRecord.CentreY` tells the shader how far off it is.
 - **The stream's states follow the picture.** A frame painted without a live
   fix is `RadarFrameOutcome.Unanchored` (NoFix), one the GPU has no room for
   `Undrawable` (NoGpu); NoFix wins, as an unplaced picture is not drawn
@@ -1237,7 +1243,8 @@ the same for the data and the link, once per waking.
   picture is on the chart and it keeps painting, so it comes back current;
   the chart never shows live over an empty picture.
 - **C# and the shader.** `RadarRecord` (`RecordLayouts.cs`) states the
-  sampling; `RADAR_VS` / `RADAR_FS` in `glPrograms.js` implement it, and
+  sampling, from the place in the projected square over the one on the ground
+  to the cell; `RADAR_VS` / `RADAR_FS` in `glPrograms.js` implement it, and
   `RadarPolarSampler` is its CPU twin for the tests. The cells are never
   downsampled: a small `MaxTextureSize()` splits the rows over parts
   (`RadarTextureSplit`). The record is in the world, so north-, course- and

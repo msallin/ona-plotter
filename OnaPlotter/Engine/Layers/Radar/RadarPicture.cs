@@ -13,9 +13,8 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// (<see cref="RadarStreamStateMachine"/> over the layer's transport), its
 /// picture (<see cref="RadarPolarImage"/>, painted by
 /// <see cref="RadarFrameProcessor"/>), centred on its antenna, and
-/// what it puts on the GPU: the cell textures
-/// (<see cref="RadarTextureSplit"/>), the colour table, the spokes' origins
-/// (<see cref="RadarSpokeOrigins"/>), the picture batch
+/// what it puts on the chart: its textures
+/// (<see cref="RadarPictureTextures"/>), the picture batch
 /// (<see cref="RadarRecord"/>) and the range rings
 /// (<see cref="RadarRings"/>).
 /// <list type="bullet">
@@ -24,6 +23,9 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// the rows they changed in the next frame's Layers stage
 /// (<see cref="Draw"/>), each run of dirty rows one upload straight from the
 /// picture's memory.</item>
+/// <item><b>Out of view</b> nothing painted is sent and the chart is not
+/// drawn again for it; the first frame that shows the picture sends all of
+/// it.</item>
 /// <item><b>The antenna</b> is the own boat's fix plus the radar's
 /// <see cref="RadarAntennaOffset"/>, turned by the own true heading, else by
 /// the one the spokes' bearings carry, else by the last one known; on the fix
@@ -39,23 +41,18 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// one, or the stream loses the picture: on a page shown again every reading
 /// is stale until fresh data arrives, and its kept picture still belongs
 /// where the boat was.</item>
-/// <item><b>No GPU room.</b> While a texture of the picture is not held
-/// outside a context loss (the GPU made no room for it, or its limit is
-/// below WebGL2's), nothing of the picture is on the chart (no picture, no
-/// rings, no labels) and its frames answer
-/// <see cref="RadarFrameOutcome.Undrawable"/> (NoGpu, the NO OVERLAY chip),
-/// never live over an empty chart. A refusal counts from the second frame
-/// in a row, so the frame between a context going and its loss reaching C#
-/// does not read as no room.</item>
+/// <item><b>No GPU room.</b> While the GPU does not hold the textures, nothing
+/// of the picture is on the chart (no picture, no rings, no labels). While it
+/// has no room for them (<see cref="RadarPictureTextures.Undrawable"/>) its
+/// frames answer <see cref="RadarFrameOutcome.Undrawable"/> (NoGpu, the NO
+/// OVERLAY chip), never live over an empty chart.</item>
 /// <item><b>Bearing trim</b> turns the drawn picture by whole spokes in the
 /// shader, so a new trim turns all of it at once; the picture is painted
 /// untrimmed.</item>
 /// <item><b>Clutter filter</b> is the colour table: a flip re-uploads 1 KB
 /// and applies to the whole picture.</item>
 /// <item><b>Context loss</b> takes the textures; the picture stays in C#
-/// and is uploaded whole when the restore's first frame makes them again,
-/// split anew when the restored GPU's texture limit asks for another split,
-/// and off the chart (NoGpu) while it does not fit that limit.</item>
+/// and is on the chart again with the restore's first frame.</item>
 /// </list>
 /// A frame in which nothing it draws changed writes nothing. Nothing here
 /// allocates per spoke frame or per drawn frame.
@@ -68,26 +65,12 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     private readonly RadarLayer _layer;
     private readonly GlEngineHost _host;
-    private readonly ILogger _logger;
     private readonly RadarFrameProcessor _processor;
     private readonly RadarStreamStateMachine _stream;
+    private readonly RadarPictureTextures _textures;
     private readonly RadarRings _rings = new();
     private readonly float[] _record = new float[RadarRecord.Floats];
-    private readonly int[] _partIds = new int[RadarRecord.MaxParts];
-    private readonly byte[] _lut = new byte[RadarPalette.Size * 4];
     private readonly string[] _ringTexts = new string[RadarRings.MaxCount];
-    private GpuTexture? _lutTexture;
-    private GpuTexture? _originsTexture;
-    private GpuTexture[] _parts = [];
-    private RadarTextureSplit _split;
-    private bool _undrawable;
-    // This context's texture limit cannot hold the picture.
-    private bool _doesNotFit;
-    // Frames in a row whose textures the GPU did not make.
-    private int _refusedFrames;
-    private int _lutVersion = -1;
-    private int _originsVersion = -1;
-    private bool _uploadWhole;
     private bool _placed;
     private RadarAntennaOffset _antennaOffset;
     private double? _antennaHeading;
@@ -101,11 +84,12 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private double _longitude;
     private bool _holdsPlace;
     private bool _disposed;
-    private LogGate _textureLog = LogGate.UntilRecovered();
-    private LogGate _fitLog = LogGate.UntilRecovered();
     // What the batches were last written from; equal values write nothing.
     private WorldPoint _at;
     private WorldPoint _centre;
+    // The picture's square, from its centre.
+    private WorldPoint _northWest;
+    private WorldPoint _southEast;
     private long _cameraVersion = -1;
     private uint _writtenRange;
     private int _writtenExtent;
@@ -120,7 +104,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     {
         _layer = layer;
         _host = host;
-        _logger = logger;
         RadarId = cfg.RadarId;
         _antennaOffset = cfg.AntennaOffset;
         _antennaHeading = layer.HeadingRad;
@@ -133,6 +116,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
             HeadingRad = layer.HeadingRad,
             WireHeadingRead = OnWireHeading,
         };
+        _textures = new RadarPictureTextures(host, RadarId, image, TakeOff, logger);
         Picture = host.Scene.Create(SceneSlot.RadarSweep, BatchKind.RadarPolar);
         Rings = host.Scene.Create(SceneSlot.Routes, BatchKind.Lines);
         _stream = new RadarStreamStateMachine(RadarId, url, image.Spokes, paused, transport, this, time, logger);
@@ -140,7 +124,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         _stream.PictureLost += ClearPicture;
         _stream.PictureKept += OnPictureKept;
         _stream.OldEchoesLost += OnOldEchoesLost;
-        host.Health.ContextRestored += OnContextRestored;
     }
 
     public string RadarId { get; }
@@ -191,12 +174,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         return _ringTexts[ring];
     }
 
-    /// <summary>The cell textures, for tests.</summary>
-    internal ReadOnlySpan<GpuTexture> Parts => _parts;
-
-    internal GpuTexture? Lut => _lutTexture;
-
-    internal GpuTexture? OriginsTexture => _originsTexture;
+    /// <summary>What the GPU holds of it, for tests.</summary>
+    internal RadarPictureTextures Textures => _textures;
 
     public void Connect() => _stream.Connect();
 
@@ -245,9 +224,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     public void SetUseWireBearing(bool value) => _processor.UseWireBearing = value;
 
-    RadarFrameOutcome IRadarFrameHandler.HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
-        => HandleFrame(frame, ref stats);
-
     /// <summary>One spoke frame: painted into the picture, a frame asked
     /// for. Painted with no live own fix is
     /// <see cref="RadarFrameOutcome.Unanchored"/> (NoFix), painted while the
@@ -265,7 +241,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
             // GPU, so NO FIX says what the helm can fix.
             _holdsPlace = !noFix;
             if (noFix) outcome = RadarFrameOutcome.Unanchored;
-            else if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
+            else if (_textures.Undrawable) outcome = RadarFrameOutcome.Undrawable;
         }
         if (outcome is not (RadarFrameOutcome.BadFrame or RadarFrameOutcome.Refused))
             _host.RequestFrame();
@@ -304,18 +280,16 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         _host.RequestFrame();
     }
 
-    // The restored context may have another texture limit.
-    private void OnContextRestored() => _doesNotFit = false;
-
     /// <summary>
     /// The Layers stage: places the picture on its antenna (or takes it off
-    /// the chart), uploads what changed since the last frame and writes the
-    /// picture's record and its rings when what they show changed.
+    /// the chart), writes its record and its rings when what they show
+    /// changed and, while it is in view, uploads what was painted since the
+    /// last upload.
     /// </summary>
     public void Draw(MapCamera camera)
     {
         if (_disposed) return;
-        if ((!FollowFix() && !_holdsPlace) || !EnsureTextures() || !Upload())
+        if ((!FollowFix() && !_holdsPlace) || !_textures.EnsureMade())
         {
             TakeOff();
             return;
@@ -344,6 +318,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
             _writtenTrim = trim;
         }
         WriteRings(lat, lon, camera.Scale, moved);
+        // The textures are made out of view too, so that NoGpu is true there. Last:
+        // should an upload throw, what is placed is written all the same.
+        if (new ViewBox(camera).Touches(_centre + _northWest, _centre + _southEast, 0)) _textures.Send();
     }
 
     // Moves the antenna with the live own fix, if there is one: what is
@@ -415,17 +392,21 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     }
 
     // The square, relative to the antenna and widened about its middle to
-    // `extent` cells either way, so the spokes sent from behind fit.
+    // `extent` cells either way, so the spokes sent from behind fit. The middle
+    // is that of the projected square, poleward of the antenna.
     private void WriteRecord(double lat, double lon, WorldPoint at, uint range, int extent, int trim)
     {
         var (nw, se) = SquareAbout(lat, lon, range);
         double wider = (extent / (double)Image.CellsPerSpoke - 1) / 2;
         double padX = (se.X - nw.X) * wider, padY = (se.Y - nw.Y) * wider;
-        RadarRecord.Write(_record,
-            (float)(nw.X - padX - at.X), (float)(nw.Y - padY - at.Y),
-            (float)(se.X + padX - at.X), (float)(se.Y + padY - at.Y),
-            _lutTexture!.Id, _originsTexture!.Id, _partIds.AsSpan(0, _split.Parts), Image.Spokes, Image.CellsPerSpoke,
-            extent, _split.RowsPerPart, trim, Opacity);
+        _northWest = new WorldPoint(nw.X - padX, nw.Y - padY) - at;
+        _southEast = new WorldPoint(se.X + padX, se.Y + padY) - at;
+        double side = _southEast.Y - _northWest.Y;
+        // At a pole the projected square has no height.
+        double centreY = side > 0 ? -(_northWest.Y + _southEast.Y) / side * extent : 0;
+        RadarRecord.Write(_record, (float)_northWest.X, (float)_northWest.Y, (float)_southEast.X, (float)_southEast.Y,
+            _textures.Lut!.Id, _textures.Origins!.Id, _textures.PartIds, Image.Spokes, Image.CellsPerSpoke,
+            extent, (float)centreY, _textures.RowsPerPart, trim, Opacity);
         _host.Scene.Set(Picture, _centre, _record);
     }
 
@@ -458,194 +439,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         LabelVersion++;
     }
 
-    // The cell textures and the colour table for this GPU's limit, made on
-    // first use (after the mount, so the limit is known); false while the
-    // picture does not fit it (NoGpu). While the GPU holds them all the
-    // limit stands: only a context loss changes it, and that takes them.
-    private bool EnsureTextures()
-    {
-        bool have = _lutTexture is not null;
-        if (have && AllResident()) return true;
-        if (_doesNotFit) return false;
-        int max = _host.Bridge.MaxTextureSize();
-        if (max < 1) return false;
-        if (!Fits(Image, max, out var split))
-        {
-            FreeTextures();
-            _undrawable = true;
-            _doesNotFit = true;
-            if (_fitLog.ShouldLog())
-                _logger.LogError("Radar {RadarId}: {Spokes} spokes of {Cells} cells do not fit this GPU's {Max} px textures",
-                    RadarId, Image.Spokes, Image.CellsPerSpoke, max);
-            return false;
-        }
-        _fitLog.Recover();
-        if (have && split == _split) return true;
-        // The record on the chart names the parts of the old split.
-        TakeOff();
-        FreeTextures();
-        _split = split;
-        _parts = new GpuTexture[_split.Parts];
-        for (int k = 0; k < _split.Parts; k++)
-        {
-            _parts[k] = new GpuTexture(_host.Bridge, _host.Health, Image.CellsPerSpoke, _split.RowsIn(k),
-                TextureFormat.R8);
-            _partIds[k] = _parts[k].Id;
-        }
-        _lutTexture = new GpuTexture(_host.Bridge, _host.Health, RadarPalette.Size, 1, TextureFormat.Rgba8);
-        _originsTexture = new GpuTexture(_host.Bridge, _host.Health, RadarSpokeOrigins.TextureWidth,
-            Image.Origins.TextureHeight, TextureFormat.Rgba8);
-        _uploadWhole = true;
-        return true;
-    }
-
-    /// <summary>Whether a picture fits a GPU of <paramref name="maxTextureSize"/>
-    /// px textures, and how its rows split.</summary>
-    public static bool Fits(RadarPolarImage image, int maxTextureSize, out RadarTextureSplit split)
-        => RadarTextureSplit.TryFor(image.Spokes, maxTextureSize, out split) && image.CellsPerSpoke <= maxTextureSize;
-
-    // Makes what the GPU lost and uploads what changed; false while a texture
-    // is not held (the picture is not drawn, and its frames say NoGpu outside
-    // a context loss).
-    private bool Upload()
-    {
-        bool made = _lutTexture!.EnsureCreated();
-        made |= _originsTexture!.EnsureCreated();
-        foreach (var part in _parts) made |= part.EnsureCreated();
-        if (made) _uploadWhole = true;
-        if (!AllResident())
-        {
-            NotMade();
-            return false;
-        }
-        _refusedFrames = 0;
-        if (_undrawable)
-        {
-            _undrawable = false;
-            _textureLog.Recover();
-        }
-        bool uploaded = UploadLut() | UploadOrigins();
-        try
-        {
-            uploaded |= UploadCells();
-        }
-        catch
-        {
-            // Rows taken but not uploaded go whole next time.
-            _uploadWhole = true;
-            throw;
-        }
-        // New texture content under a record that may not change.
-        if (uploaded) _host.Redraw();
-        return true;
-    }
-
-    // The colour table, premultiplied, when it is new or the palette changed.
-    private bool UploadLut()
-    {
-        var palette = Image.Palette;
-        if (!_uploadWhole && palette.Version == _lutVersion) return false;
-        ReadOnlySpan<uint> rgba = palette.Rgba;
-        for (int i = 0; i < RadarPalette.Size; i++)
-        {
-            uint w = rgba[i];
-            uint a = w >> 24;
-            _lut[i * 4] = Premultiply(w & 0xFF, a);
-            _lut[i * 4 + 1] = Premultiply((w >> 8) & 0xFF, a);
-            _lut[i * 4 + 2] = Premultiply((w >> 16) & 0xFF, a);
-            _lut[i * 4 + 3] = (byte)a;
-        }
-        _lutTexture!.UpdateRows(0, 1, _lut);
-        _lutVersion = palette.Version;
-        return true;
-    }
-
-    // Where the spokes were sent from, when the boat or a spoke moved one.
-    private bool UploadOrigins()
-    {
-        var origins = Image.Origins;
-        if (!_uploadWhole && origins.Version == _originsVersion) return false;
-        _originsTexture!.UpdateRows(0, origins.TextureHeight, origins.Texels);
-        _originsVersion = origins.Version;
-        return true;
-    }
-
-    private static byte Premultiply(uint c, uint a) => (byte)((c * a + 127) / 255);
-
-    // Every row (textures made now, or rows taken but lost), else the dirty
-    // runs, each into its part or parts straight from the picture's memory.
-    private bool UploadCells()
-    {
-        if (_uploadWhole)
-        {
-            while (Image.TryTakeDirtyRun(out _, out _)) { }
-            for (int k = 0; k < _parts.Length; k++)
-            {
-                int rows = _split.RowsIn(k);
-                _parts[k].UpdateRows(0, rows, Image.RowRun(_split.FirstRow(k), rows));
-            }
-            _uploadWhole = false;
-            return true;
-        }
-        bool uploaded = false;
-        while (Image.TryTakeDirtyRun(out int firstRow, out int rowCount))
-        {
-            int end = firstRow + rowCount;
-            while (firstRow < end)
-            {
-                int k = firstRow / _split.RowsPerPart;
-                int first = _split.FirstRow(k);
-                int count = Math.Min(end, first + _split.RowsIn(k)) - firstRow;
-                _parts[k].UpdateRows(firstRow - first, count, Image.RowRun(firstRow, count));
-                uploaded = true;
-                firstRow += count;
-            }
-        }
-        return uploaded;
-    }
-
-    private bool AllResident()
-    {
-        if (!_lutTexture!.IsResident || !_originsTexture!.IsResident) return false;
-        foreach (var part in _parts)
-            if (!part.IsResident) return false;
-        return true;
-    }
-
-    // A texture the GPU did not make outside a context loss, in two frames in
-    // a row (the renderer refuses textures as soon as its context goes, a
-    // moment before the loss reaches C#): the picture is not drawable (NoGpu)
-    // until it is made. Each frame tries again (the spoke frames ask for
-    // them), so it never spins the frame loop by itself.
-    private void NotMade()
-    {
-        if (_host.IsContextLost)
-        {
-            _refusedFrames = 0;
-            return;
-        }
-        if (++_refusedFrames < 2)
-        {
-            _host.RequestFrame();
-            return;
-        }
-        _undrawable = true;
-        if (_textureLog.ShouldLog())
-            _logger.LogWarning("Radar {RadarId}: the GPU did not make the radar picture's textures; the chart shows no radar picture (NO OVERLAY) until it does",
-                RadarId);
-    }
-
-    private void FreeTextures()
-    {
-        _lutTexture?.Dispose();
-        _lutTexture = null;
-        _originsTexture?.Dispose();
-        _originsTexture = null;
-        foreach (var part in _parts) part.Dispose();
-        _parts = [];
-        Array.Clear(_partIds);
-    }
-
     /// <summary>Closes the stream and frees the textures and batches. Idempotent.</summary>
     public void Dispose()
     {
@@ -655,9 +448,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         _stream.PictureLost -= ClearPicture;
         _stream.PictureKept -= OnPictureKept;
         _stream.OldEchoesLost -= OnOldEchoesLost;
-        _host.Health.ContextRestored -= OnContextRestored;
         _stream.Dispose();
-        FreeTextures();
+        _textures.Dispose();
         _host.Scene.Destroy(Picture);
         _host.Scene.Destroy(Rings);
     }

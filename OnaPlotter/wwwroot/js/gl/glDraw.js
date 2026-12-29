@@ -264,6 +264,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 gl.uniform4fv(u.u_radar, batch.radar.params);
                 gl.uniform1f(u.u_radarOpacity, batch.radar.opacity);
                 gl.uniform1f(u.u_radarExtent, batch.radar.extent);
+                gl.uniform1f(u.u_radarCentreY, batch.radar.centreY);
                 gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1);
             } else if (batch.kind === BATCH_INDEXED_TRIANGLES) {
                 gl.drawElements(gl.TRIANGLES, batch.count, gl.UNSIGNED_SHORT, 0);

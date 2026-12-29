@@ -372,13 +372,14 @@ test('the radar program reads its colour table on unit 3, its spoke origins on 4
     assert.notEqual(programs.radar.uniforms.u_radar, null);
     assert.notEqual(programs.radar.uniforms.u_radarOpacity, null);
     assert.notEqual(programs.radar.uniforms.u_radarExtent, null);
+    assert.notEqual(programs.radar.uniforms.u_radarCentreY, null);
 });
 
 test('a radar record is read into the batch: textures by int bits, the sampling as floats; one picture per batch', () => {
     const f = new Float32Array(RADAR_FLOATS * 2);
     const i = new Int32Array(f.buffer);
     i[4] = 9; i[5] = 7; i[6] = 8; i[7] = 0; i[8] = 0;
-    f[9] = 8192; f[10] = 256; f[11] = 4096; f[12] = -7; f[13] = 0.75; i[14] = 5; f[15] = 300;
+    f[9] = 8192; f[10] = 256; f[11] = 4096; f[12] = -7; f[13] = 0.75; i[14] = 5; f[15] = 300; f[16] = -2.5;
     const batch = {};
 
     readRadar(batch, i, f, 1);
@@ -387,6 +388,7 @@ test('a radar record is read into the batch: textures by int bits, the sampling 
     assert.deepEqual([...batch.radar.params], [8192, 256, 4096, -7]);
     assert.equal(batch.radar.opacity, 0.75);
     assert.equal(batch.radar.extent, 300);
+    assert.equal(batch.radar.centreY, -2.5);
     const kept = batch.radar;
     readRadar(batch, i, f, 1);
     assert.equal(batch.radar, kept, 'the next upload reuses the arrays');
@@ -394,9 +396,11 @@ test('a radar record is read into the batch: textures by int bits, the sampling 
     assert.throws(() => readRadar(batch, i, f, 0), /one picture/);
 });
 
-test('the radar shader wraps its spoke in integers, its % operands never negative, and guards the centre', async () => {
+test('the radar shader takes the Mercator stretch out, wraps its spoke in integers, its % operands never negative, and guards the centre', async () => {
     // RadarPolarSampler (C#) mirrors these lines; a change here must follow there.
     const source = (await import('node:fs')).readFileSync(new URL('../gl/glPrograms.js', import.meta.url), 'utf8');
+    assert.ok(source.includes('vec2 v = v_uv * (2.0 * u_radarExtent) - u_radarExtent - vec2(0.0, u_radarCentreY);'));
+    assert.ok(source.includes('vec2 p = v + u_radarCentreY / (cells * cells) * vec2(2.0 * v.x * v.y, v.y * v.y - v.x * v.x);'));
     assert.ok(source.includes('float turns = q.x == 0.0 && q.y == 0.0 ? 0.0 : atan(q.x, -q.y) / 6.283185307179586;'));
     assert.ok(source.includes('int spoke = int(floor(turns * n + 0.5));'));
     assert.ok(source.includes('return (spoke - int(round(u_radar.w)) + 2 * spokes) % spokes;'));

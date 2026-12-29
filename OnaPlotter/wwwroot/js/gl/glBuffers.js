@@ -18,7 +18,7 @@
 import {
     BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE,
     RADAR_LUT, RADAR_PART0, RADAR_SPOKES, RADAR_CELLS, RADAR_ROWS_PER_PART, RADAR_TRIM, RADAR_OPACITY, RADAR_ORIGINS,
-    RADAR_EXTENT, RADAR_MAX_PARTS, INDEXED_VERTEX_COUNT, INDEXED_INDEX_COUNT, INDEXED_HEADER_FLOATS, programFor,
+    RADAR_EXTENT, RADAR_CENTRE_Y, RADAR_MAX_PARTS, INDEXED_VERTEX_COUNT, INDEXED_INDEX_COUNT, INDEXED_HEADER_FLOATS, programFor,
 } from './glPrograms.js';
 import { SLOT_PAGE } from './glTilePool.js';
 import { SLOT_COUNT } from './glColorMatrix.js';
@@ -84,7 +84,7 @@ export function splitRuns(batch, ints, floats, records, pool) {
  */
 export function readRadar(batch, ints, floats, records) {
     if (records !== 1) throw new Error(`gl: a radar batch holds one picture, not ${records}`);
-    batch.radar ??= { textures: new Int32Array(2 + RADAR_MAX_PARTS), params: new Float32Array(4), opacity: 1, extent: 1 };
+    batch.radar ??= { textures: new Int32Array(2 + RADAR_MAX_PARTS), params: new Float32Array(4), opacity: 1, extent: 1, centreY: 0 };
     const r = batch.radar;
     r.textures[0] = ints[RADAR_LUT];
     r.textures[1] = ints[RADAR_ORIGINS];
@@ -95,6 +95,7 @@ export function readRadar(batch, ints, floats, records) {
     r.params[3] = floats[RADAR_TRIM];
     r.opacity = floats[RADAR_OPACITY];
     r.extent = floats[RADAR_EXTENT];
+    r.centreY = floats[RADAR_CENTRE_Y];
 }
 
 /** Records (instances, or vertices for a plain list of triangles) in `bytes` of a kind. */
