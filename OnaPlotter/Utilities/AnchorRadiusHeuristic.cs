@@ -1,3 +1,5 @@
+using OnaPlotter.Models;
+
 namespace OnaPlotter.Utilities;
 
 /// <summary>
@@ -66,8 +68,8 @@ public static class AnchorRadiusHeuristic
     /// the number came from observed motion or the entered rode.</summary>
     public enum SwingSource { Peak, Current, Chain }
 
-    /// <summary>Live inputs for the Auto radius. The distances are
-    /// NavigationData's (<c>AnchorPeakRadius</c>, <c>AnchorDistance</c>); the tide pair is
+    /// <summary>Live inputs for the Auto radius, gathered by
+    /// <see cref="PartsFor"/>; the tide pair is
     /// <c>environment.tide.heightNow</c> and the lowest low water in the
     /// ANCHOR TIDE look-ahead (<see cref="TidePrediction.LowestLowWater"/>).</summary>
     public readonly record struct AutoInputs(
@@ -83,6 +85,36 @@ public static class AnchorRadiusHeuristic
         double SwingMeters,
         double TideDropMeters,
         SwingSource Source);
+
+    /// <summary>The Auto radius's components for the boat as it is now
+    /// (<see cref="ComputeAutoParts"/>).</summary>
+    /// <param name="data">The boat and its anchor.</param>
+    /// <param name="pendingPin">Where Set moves the anchor to, null when it
+    /// stays. The swing is then the live fix's distance from there: the peak was
+    /// measured from the old pin.</param>
+    /// <param name="chainMeters">The rode let out; 0 when not entered.</param>
+    /// <param name="tideHorizonHours">How far ahead the lowest low is
+    /// looked for: the ANCHOR TIDE alarm's look-ahead, so that the radius
+    /// holds through the whole stay that alarm covers.</param>
+    /// <param name="nowUtc">The time now.</param>
+    public static AutoParts? PartsFor(NavigationData data, (double Lat, double Lon)? pendingPin,
+        double chainMeters, double tideHorizonHours, DateTime nowUtc) =>
+        ComputeAutoParts(new AutoInputs(
+            PeakRadius: pendingPin is null ? data.AnchorPeakRadius : null,
+            CurrentRadius: pendingPin is { } pin ? DistanceTo(pin, data) : data.AnchorDistance,
+            ChainLengthMeters: chainMeters,
+            DepthMeters: data.Depth,
+            TideHeightNow: data.TideHeightNow,
+            // The published low when the window holds none (no timeLow, or a
+            // short look-ahead).
+            TideHeightLow: TidePrediction.LowestLowWater(
+                data.TideHeightLow, data.TideTimeLow, data.TideForecast, nowUtc, tideHorizonHours)?.Level
+                ?? data.TideHeightLow));
+
+    private static double? DistanceTo((double Lat, double Lon) pin, NavigationData data) =>
+        !data.IsPositionStale && data.Latitude is double lat && data.Longitude is double lon
+            ? GeoMath.HaversineMeters(lat, lon, pin.Lat, pin.Lon)
+            : null;
 
     /// <summary>
     /// Auto = swing + tide drop + safety margin, rounded up to

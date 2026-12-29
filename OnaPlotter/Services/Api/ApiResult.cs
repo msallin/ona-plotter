@@ -44,6 +44,14 @@ public sealed record ApiResult(bool Success, string? Error = null, int? StatusCo
     /// <c>?? "default message"</c>).</summary>
     public static ApiResult Fail(string? error = null, int? statusCode = null) =>
         new(false, string.IsNullOrWhiteSpace(error) ? null : error, statusCode);
+
+    /// <summary>Sends <paramref name="request"/>; an exception, also a
+    /// cancellation, is a failure without an answer.</summary>
+    internal static async Task<ApiResult> Try(Func<Task<ApiResult>> request)
+    {
+        try { return await request(); }
+        catch (Exception ex) { return Fail(ex.Message); }
+    }
 }
 
 /// <summary>

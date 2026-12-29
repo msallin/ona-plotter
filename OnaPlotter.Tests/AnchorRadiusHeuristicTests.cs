@@ -1,8 +1,11 @@
+using System.Globalization;
+using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
-/// <summary>The depth hint, and the Auto radius with its breakdown.</summary>
+/// <summary>The depth hint, and the Auto radius with what goes into it and its
+/// breakdown.</summary>
 public class AnchorRadiusHeuristicTests
 {
     // --- DescribeDepth (the panel's eyebrow) --------------------------
@@ -159,6 +162,86 @@ public class AnchorRadiusHeuristicTests
     {
         var p = AnchorRadiusHeuristic.ComputeAutoParts(Inputs(peak: 30, tideNow: now, tideLow: low))!.Value;
         await Assert.That(p.TideDropMeters).IsEqualTo(0.0);
+    }
+
+    // --- Auto radius: PartsFor -------------------------------------------
+
+    private const double PinLat = 47.0, PinLon = 8.0;
+
+    /// <summary>A latitude this far north of the pin.</summary>
+    private static double North(double meters) => PinLat + meters / 111_195;
+
+    /// <summary>A boat at anchor, 20 m north of the pin after it was 38 m
+    /// off.</summary>
+    private static NavigationData AtAnchor()
+    {
+        var data = new NavigationData(TestClock.New());
+        data.ApplyPosition(North(20), PinLon);
+        data.ApplyAnchorPosition(PinLat, PinLon);
+        data.Apply("navigation.anchor.currentRadius", 38.0);
+        data.Apply("navigation.anchor.currentRadius", 20.0);
+        return data;
+    }
+
+    [Test]
+    [Arguments(0.0, 38.0, AnchorRadiusHeuristic.SwingSource.Peak)]
+    [Arguments(50.0, 40.0, AnchorRadiusHeuristic.SwingSource.Chain)] // 3-4-5 with 30 m of water
+    public async Task PartsFor_TakesThePeakAndTheChainAtThisDepth(
+        double chain, double swing, AnchorRadiusHeuristic.SwingSource source)
+    {
+        var data = AtAnchor();
+        data.Apply("environment.depth.belowTransducer", 30.0);
+
+        var parts = AnchorRadiusHeuristic.PartsFor(data, null, chain, 24, TestClock.FixedUtcNow);
+
+        await Assert.That(parts).IsEqualTo(new AnchorRadiusHeuristic.AutoParts(swing, 0, source));
+    }
+
+    [Test]
+    [Arguments(-40.0, 0.0, 60.0, AnchorRadiusHeuristic.SwingSource.Current)] // dragged away from the boat
+    [Arguments(15.0, 0.0, 5.0, AnchorRadiusHeuristic.SwingSource.Current)] // towards it: the 38 m were from the old pin
+    [Arguments(15.0, 50.0, 50.0, AnchorRadiusHeuristic.SwingSource.Chain)]
+    public async Task PartsFor_ADraggedPin_MeasuresFromThere(
+        double pinNorth, double chain, double swing, AnchorRadiusHeuristic.SwingSource source)
+    {
+        var parts = AnchorRadiusHeuristic.PartsFor(
+            AtAnchor(), (North(pinNorth), PinLon), chain, 24, TestClock.FixedUtcNow)!.Value;
+
+        await Assert.That(parts.Source).IsEqualTo(source);
+        await Assert.That(parts.SwingMeters).IsEqualTo(swing).Within(0.1);
+    }
+
+    [Test]
+    [Arguments(0.0)]
+    [Arguments(50.0)]
+    public async Task PartsFor_ADraggedPinWithoutALiveFix_LeavesTheChainOnly(double chain)
+    {
+        var data = AtAnchor();
+        data.Withdraw(SkPaths.Navigation.Position);
+
+        var parts = AnchorRadiusHeuristic.PartsFor(data, (North(-40), PinLon), chain, 24, TestClock.FixedUtcNow);
+
+        await Assert.That(parts).IsEqualTo(chain == 0
+            ? null : new AnchorRadiusHeuristic.AutoParts(chain, 0, AnchorRadiusHeuristic.SwingSource.Chain));
+    }
+
+    [Test]
+    [Arguments(24.0, 1.9)] // the second low, lower than the next one
+    [Arguments(6.0, 1.1)]  // only the next low is in the window
+    [Arguments(1.0, 1.1)]  // none is: the published one
+    public async Task PartsFor_PlansForTheLowestLowAheadOrElseThePublishedOne(double horizonHours, double drop)
+    {
+        var now = TestClock.FixedUtcNow;
+        var data = AtAnchor();
+        data.Apply("environment.tide.heightNow", 2.0);
+        data.Apply("environment.tide.heightLow", 0.9);
+        data.ApplyString("environment.tide.timeLow", now.AddHours(3).ToString("o", CultureInfo.InvariantCulture));
+        data.ApplyTideForecast(new("MLLW", "Station",
+            [new(now.AddHours(3), 0.9, IsLow: true), new(now.AddHours(15.4), 0.1, IsLow: true)]));
+
+        var parts = AnchorRadiusHeuristic.PartsFor(data, null, 0, horizonHours, now)!.Value;
+
+        await Assert.That(parts.TideDropMeters).IsEqualTo(drop).Within(1e-9);
     }
 
     // --- Auto radius: AutoRadiusMeters / DescribeAuto --------------------

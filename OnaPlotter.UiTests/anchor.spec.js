@@ -76,7 +76,9 @@ test.describe('The anchor watch on the chart', () => {
         const c = await drawnCamera(page);
         const metresPerPx = 40075016.686 * Math.cos(c.latitude * Math.PI / 180) / (256 * 2 ** c.zoom);
 
-        // Drop.
+        // Drop, which needs a live fix: the first one counts once a second
+        // confirmed it.
+        await expect(page.locator('.hud-position')).not.toHaveClass(/hud-value-dead/);
         await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
         await expect(page.locator(PANEL)).toContainText('Drop anchor');
         await page.locator(PANEL + ' .anchor-edit-drop').click();

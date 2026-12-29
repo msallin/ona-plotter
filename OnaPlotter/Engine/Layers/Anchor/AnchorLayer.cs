@@ -319,6 +319,11 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
         return new AnchorLatLng(_lat, _lon);
     }
 
+    /// <summary>The anchor as dragged so far; null when
+    /// <see cref="GetAnchorMovedLatLng"/> is. As of the last frame: a look
+    /// takes no input.</summary>
+    public AnchorLatLng? AnchorDragPosition => _dragged ? new AnchorLatLng(_lat, _lon) : null;
+
     // --- The boat ---------------------------------------------------------------------------
 
     /// <summary>The boat's fresh fix (null: none, or stale): the near end of
