@@ -136,7 +136,14 @@ public sealed class ChartTheme
         // Version still reads the colours again.
         Version++;
         // At once: the background follows the canvas, colour read or not.
-        _ = Kind;
-        Changed?.Invoke();
+        try
+        {
+            _ = Kind;
+        }
+        finally
+        {
+            // Whoever listens hears of every Version.
+            Changed?.Invoke();
+        }
     }
 }
