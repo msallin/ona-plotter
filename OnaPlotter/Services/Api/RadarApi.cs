@@ -212,7 +212,20 @@ public sealed class RadarApi : IRadarApi
         var result = await ResourceHttp.GetJsonAsync(
             _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger,
             SignalkJsonContext.Default.RadarCapabilities, ct, _capabilitiesCallTimeout);
-        return result.Success ? result.Value : null;
+        return result is { Success: true, Value: { } caps } ? WithoutNulls(caps) : null;
+    }
+
+    // A JSON null replaces the DTO's empty defaults, and whoever renders the
+    // capabilities counts on them.
+    private static RadarCapabilities WithoutNulls(RadarCapabilities caps)
+    {
+        caps.SupportedRanges ??= [];
+        caps.Controls ??= [];
+        foreach (var (id, control) in caps.Controls)
+        {
+            if (control is null) caps.Controls.Remove(id);
+        }
+        return caps;
     }
 
     /// <summary>Text the helm sees when the server refuses a control write

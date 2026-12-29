@@ -475,6 +475,21 @@ public class RadarApiTests
     }
 
     [Test]
+    [Arguments("""{ "controls": null, "supportedRanges": [1852] }""", 0, 1)]
+    [Arguments("""{ "controls": { "range": null, "gain": {}, "power": { "validValues": [1, 2] } }, "supportedRanges": [1852] }""", 2, 1)]
+    [Arguments("""{ "controls": { "gain": {} }, "supportedRanges": null }""", 1, 0)]
+    public async Task GetCapabilities_WithNulls_ReadsAsWithoutThem(string body, int controls, int ranges)
+    {
+        var (api, _) = NewApi(new() { [$"{RadarsUrl}/nav0231A/capabilities"] = () => Json(body) });
+
+        var caps = await api.GetCapabilitiesAsync("nav0231A");
+
+        await Assert.That(caps!.Controls.Count).IsEqualTo(controls);
+        await Assert.That(caps.Controls.Values.All(c => c is not null)).IsTrue();
+        await Assert.That(caps.SupportedRanges.Length).IsEqualTo(ranges);
+    }
+
+    [Test]
     public async Task CapabilitiesCallTimeout_IsThreeSeconds()
     {
         await Assert.That(RadarApi.CapabilitiesCallTimeout).IsEqualTo(TimeSpan.FromSeconds(3));
