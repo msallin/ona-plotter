@@ -39,9 +39,7 @@ public static class ChartUpscale
     /// overzoom has nothing to show.</summary>
     public const int MapMaxZoom = NativeMaxZoom + MaxLevels;
 
-    /// <summary>Clamp a levels value to the supported range. Used by
-    /// the Settings setter as belt-and-suspenders against future
-    /// callers / corrupted localStorage values.</summary>
+    /// <summary>Clamp a levels value to the supported range.</summary>
     public static int ClampLevels(int value) =>
         Math.Clamp(value, MinLevels, MaxLevels);
 

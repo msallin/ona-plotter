@@ -2,8 +2,8 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// What the helm may choose for a chart that follows the boat. The settings
-/// take only these (a stored value that is none of them reads as the default)
-/// and the Settings page offers them.
+/// take only these (a stored value past the ends reads as the nearest one, any
+/// other that is none of them as the default) and the Settings page offers them.
 /// </summary>
 public static class FollowChoices
 {

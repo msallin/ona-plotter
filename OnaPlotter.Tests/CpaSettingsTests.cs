@@ -84,14 +84,14 @@ public class CpaSettingsTests
     }
 
     [Test]
-    public async Task StoredCustom_CorruptNumbers_Floored()
+    public async Task StoredCustom_CorruptNumbers_AreHeldToTheirRange()
     {
         var kv = await Kv((SettingKeys.CpaSailingArea, "custom"),
             (SettingKeys.CpaAlarmNm, "-3"), (SettingKeys.TcpaAlarmMin, "NaN"));
         var svc = await Load(kv);
         await Assert.That(svc.CpaSailingArea).IsEqualTo(CpaSailingArea.Custom);
         await Assert.That(svc.CpaAlarmNm).IsEqualTo(CpaZones.MinCpaNm);
-        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(CpaZones.MinTcpaMin);
+        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(6.0);
     }
 
     [Test]

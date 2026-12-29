@@ -83,12 +83,14 @@ public static class Format
             }
             : "";
 
+    private const double ShallowDepthM = 8;
+
     /// <summary>Depth severity class name for CSS color coding.</summary>
     public static string DepthClass(double? depth) => depth switch
     {
         null => "",
         < 3 => "depth-danger",
-        < 8 => "depth-warn",
+        < ShallowDepthM => "depth-warn",
         _ => "depth-ok"
     };
 
@@ -96,7 +98,7 @@ public static class Format
     /// <see cref="DepthClass"/>. Drives the shape cue (warning glyph)
     /// next to the number, so the shallow-water signal doesn't rely on
     /// hue alone.</summary>
-    public static bool IsShallow(double? depth) => depth is < 8;
+    public static bool IsShallow(double? depth) => depth is < ShallowDepthM;
 
     /// <summary>Label for one radar range option. Prefers the radar's own
     /// per-value description ("1/4 nm", "1.5 nm", "24 nm") so the control

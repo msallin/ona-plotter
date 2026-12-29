@@ -245,8 +245,9 @@ public class CollisionAlertsAlarmRuleTests
     [Test]
     public async Task KnownGeometry_AppendsColregs()
     {
-        // Own ship northbound, the target dead ahead southbound: head-on.
+        // Two power vessels, own ship northbound, the target dead ahead southbound: head-on.
         var r = new Rig();
+        r.Settings.OwnVesselType = "power";
         var own = new NavigationData(r.Time);
         own.ApplyPosition(25.0, -77.0);
         own.Apply("navigation.courseOverGroundTrue", 0.0);

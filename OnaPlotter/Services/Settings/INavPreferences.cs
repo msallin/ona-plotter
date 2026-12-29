@@ -4,8 +4,8 @@ namespace OnaPlotter.Services.Settings;
 /// Narrow surface for nav-preference consumers (HUD heading
 /// resolver, course-advance logic, sailing-mode discriminator).
 ///
-/// <para>Narrow slice of <see cref="IAppSettings"/>.
-/// </para>
+/// <para>Narrow slice of <see cref="IAppSettings"/>. The defaults are in
+/// <see cref="SettingDefaults"/>.</para>
 /// </summary>
 public interface INavPreferences
 {
@@ -23,17 +23,15 @@ public interface INavPreferences
     /// <summary>Helm-picked source for the HUD numerical COG
     /// readout. Persisted as <c>cogReadoutSource.v1</c>; persisted
     /// strings are <c>"trueSmoothed"</c> / <c>"trueRealtime"</c> /
-    /// <c>"magneticSmoothed"</c> / <c>"magneticRealtime"</c>. Default
-    /// <c>"trueSmoothed"</c>: the steady number a helm steers by. See
+    /// <c>"magneticSmoothed"</c> / <c>"magneticRealtime"</c>. See
     /// <see cref="OnaPlotter.Utilities.CogSourceResolver"/>.</summary>
     string CogReadoutSource { get; }
 
     /// <summary>Helm-picked source for the on-map own-COG vector
     /// (the line extending forward from the boat). Persisted as
     /// <c>ownCogVectorSource.v1</c>; same persisted strings as
-    /// <see cref="CogReadoutSource"/>. Default
-    /// <c>"trueSmoothed"</c>; helms doing close-quarter manoeuvres
-    /// can switch to a realtime variant for immediate steering
+    /// <see cref="CogReadoutSource"/>. Helms doing close-quarter
+    /// manoeuvres can switch to a realtime variant for immediate steering
     /// feedback while keeping the readout smoothed.</summary>
     string OwnCogVectorSource { get; }
 
@@ -54,13 +52,13 @@ public interface INavPreferences
     /// plotter.</summary>
     double ArrivalCircleMeters { get; }
 
-    /// <summary>"cruise" (default) or "race". Discriminator for
+    /// <summary>"cruise" or "race". Discriminator for
     /// race-specific overlays (laylines, target speed) so the helm
     /// doesn't toggle a mode flag on every switch.</summary>
     string SailingMode { get; }
 
     /// <summary>Own vessel propulsion category for COLREGS Rule 18
-    /// priority. "power" (default) or "sail". When the helm sets
+    /// priority. "power" or "sail". When the helm sets
     /// this to "sail" and an AIS target is power-driven, the CPA
     /// banner / popup classifies the encounter as
     /// power-gives-way-to-sail; when set to "power" and the target
