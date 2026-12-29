@@ -43,6 +43,9 @@ public interface INavigationAverages
     double? AwsMean1Min { get; }
     /// <summary>30-second mean SOG (m/s) - wave-noise smoothing.</summary>
     double? SogMean30Sec { get; }
+    /// <summary>30-second mean speed through the water (m/s), smoothed as
+    /// <see cref="SogMean30Sec"/>.</summary>
+    double? StwMean30Sec { get; }
     /// <summary>30-second circular mean of <c>navigation.courseOverGroundTrue</c>
     /// in radians. Independent of the helm's true-vs-magnetic pick
     /// so the helm's CogReadoutSource / OwnCogVectorSource can mix

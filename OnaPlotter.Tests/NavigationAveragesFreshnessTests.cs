@@ -79,9 +79,11 @@ public class NavigationAveragesFreshnessTests
         var samples = Enumerable.Range(0, 120).Select(i => (t0.AddSeconds(i - 120), 4.0)).ToArray();
         avg.Tws.Seed(samples);
         avg.Aws.Seed(samples);
+        avg.Stw.Seed(samples);
         await Assert.That(avg.TwsMean1Min).IsNull();
         await Assert.That(avg.AwsMean1Min).IsNull();
         await Assert.That(avg.SogMean30Sec).IsNull();
+        await Assert.That(avg.StwMean30Sec).IsNull();
         await Assert.That(avg.CogTrueMean30Sec).IsNull();
         await Assert.That(avg.CogMagneticMean30Sec).IsNull();
         await Assert.That(avg.AwaMean30Sec).IsNull();
@@ -91,6 +93,8 @@ public class NavigationAveragesFreshnessTests
         nav.Apply("environment.wind.speedApparent", 4.0);
         await Assert.That(avg.TwsMean1Min).IsEqualTo(4.0);
         await Assert.That(avg.AwsMean1Min).IsEqualTo(4.0);
+        nav.Apply("navigation.speedThroughWater", 4.0);
+        await Assert.That(avg.StwMean30Sec).IsEqualTo(4.0);
     }
 
     [Test]

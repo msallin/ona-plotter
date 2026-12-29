@@ -431,6 +431,10 @@ GPS fix; the chart and the lists read `GetVessels()`. AIS base stations go to
   ...) mean "now"; a last reported state is dimmed, never green, and its Stby
   stays on screen, as a silent pilot may still steer.
 
+**A polar is of speed through the water.** `PolarFigures` alone compares the boat
+with it, by the speed `BoatSpeed` picks: the log's, and SOG only on a boat whose
+log was never heard. A silent log gives dashes.
+
 **Anchor flow is plugin-driven** (signalk-anchoralarm-plugin v2.0.0+). Only
 `AnchorWatchFlow` (one per visit of the Map page) and `AnchorDropFlow` (app-wide)
 write the anchor.

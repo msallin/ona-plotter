@@ -454,8 +454,8 @@ public class SailSteerLabelTests
     /// the tgt label, whose own spot would meet the arrow, steps inward along
     /// its ray until it is clear of it. The AWD label is not in its way here.</summary>
     [Test]
-    [Arguments(-70.0, -28.0)] // port tack
-    [Arguments(70.0, 28.0)]   // starboard tack
+    [Arguments(-69.0, -27.0)] // port tack
+    [Arguments(69.0, 27.0)]   // starboard tack
     public async Task Tgt_StepsInwardOffTheAwdArrow_WhereTheyMeet(double twa, double awa)
     {
         using var ctx = new BunitContext();
@@ -504,6 +504,54 @@ public class SailSteerLabelTests
             await Assert.That(box.Intersects(readout.Box, ClearanceGap)).IsFalse();
     }
 
+    /// <summary>The boat makes 5 kn over ground, of which the current gives one.
+    /// A log that falls silent is named; SOG does not take its place.</summary>
+    [Test]
+    public async Task VmgMeter_GoesByTheLog_AndBySogOnlyWithoutOne()
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg);
+        IElement Meter() => cut.Find(".sailsteer-vmg-bar");
+        await Assert.That(Meter().TextContent).Contains("VMG 3.5");
+        await Assert.That(Meter().GetAttribute("title")!).Contains("by SOG");
+
+        var data = ctx.Services.GetRequiredService<SignalkClient>().Data;
+        data.Apply("navigation.speedThroughWater", 4 / Format.MsToKnots);
+        cut.Render();
+        await Assert.That(Meter().TextContent).Contains("VMG 2.8");
+        await Assert.That(Meter().GetAttribute("title")!).Contains("by log");
+        await Assert.That(cut.Find(".perf-meter-fill").ClassList).Contains("off-polar");
+
+        // The current turns: the log alone says she is as fast as the polar.
+        data.Apply("navigation.speedThroughWater", 6 / Format.MsToKnots);
+        cut.Render();
+        await Assert.That(cut.Find(".perf-meter-fill").ClassList).DoesNotContain("off-polar");
+        await Assert.That(cut.Find(".perf-meter-fill").GetAttribute("style")!).Contains("scaleX(1.000)");
+
+        data.Apply("navigation.speedThroughWater", DeltaValue.Null);
+        cut.Render();
+        await Assert.That(Meter().TextContent).Contains("No live STW").And.Contains("--");
+        await Assert.That(cut.Find(".perf-meter-fill").GetAttribute("style")!).Contains("scaleX(0.000)");
+    }
+
+    /// <summary>On a reach the boat sails for speed: no VMG to match and no
+    /// angle to steer for.</summary>
+    [Test]
+    [Arguments(69.0, true)]
+    [Arguments(90.0, false)]
+    [Arguments(-111.0, true)]
+    public async Task VmgTarget_ShowsOnlyWhileBeatingOrRunning(double twa, bool shown)
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, HeadingDeg, twa, twa * 0.7);
+
+        await Assert.That(Vmg(cut) is not null).IsEqualTo(shown);
+        await Assert.That(cut.FindAll("svg.sailsteer-dial text").Count(t => t.TextContent == "tgt")).IsEqualTo(shown ? 2 : 0);
+        await Assert.That(cut.FindAll("g.sailsteer-compass line[stroke-dasharray='3,3']").Count).IsEqualTo(shown ? 2 : 0);
+        // The no-go band stays the polar's.
+        await Assert.That(cut.FindAll("g.sailsteer-compass path").Count).IsEqualTo(2);
+    }
+
     /// <summary>The halo goes on text drawn over the dial's marks (card
     /// labels, AWD, tgt) and on nothing drawn elsewhere: the outside
     /// labels and readouts sit on the page, the HDG text on the pill.</summary>
@@ -534,7 +582,7 @@ public class SailSteerLabelTests
     /// <summary>
     /// Sweeps the wind round the boat (TWA every 5°, apparent a little
     /// forward of it as on a moving boat) at a spread of headings, with the
-    /// polar's targets showing. No two texts touch (ring labels and corner
+    /// polar's targets showing but on a reach. No two texts touch (ring labels and corner
     /// readouts alike) and no ring label sits under the HDG pill: that
     /// covers close-hauled (AWD over "60"), TWD beside the "TWS knots" /
     /// "AWS knots" rows in the upwind groove, broad reaches where a downwind

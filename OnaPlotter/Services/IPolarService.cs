@@ -18,7 +18,6 @@ public interface IPolarService
     Task ClearAsync();
 
     double? GetTargetSpeed(double twaDeg, double twsKn);
-    double? GetPerformance(double sogKn, double twaDeg, double twsKn);
     (double Twa, double Speed)[] GetPolarCurve(double twsKn);
 
     /// <summary>

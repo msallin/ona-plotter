@@ -67,13 +67,6 @@ public sealed class PolarService : IPolarService
 
     public double? GetTargetSpeed(double twaDeg, double twsKn) => _table?.Speed(twaDeg, twsKn);
 
-    public double? GetPerformance(double sogKn, double twaDeg, double twsKn)
-    {
-        var target = GetTargetSpeed(twaDeg, twsKn);
-        if (target is null || target <= 0) return null;
-        return sogKn / target.Value;
-    }
-
     public (double Twa, double Speed)[] GetPolarCurve(double twsKn)
     {
         if (_table is not { } table) return [];

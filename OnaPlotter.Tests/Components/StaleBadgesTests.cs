@@ -217,6 +217,44 @@ public class StaleBadgesTests
         await Assert.That(cut.Find(".dash-position").TextContent).IsEqualTo("54.00002°N");
     }
 
+    [Test]
+    public async Task Dashboard_ComparesTheLogWithThePolar_AndNamesTheSource()
+    {
+        using var ctx = new BunitContext();
+        var (nav, clock) = LiveBoat();
+        await using var client = ClientOver(nav, clock);
+        AddDashboardServices(ctx, client, clock, new FakeSettings());
+        // 10 kn at every angle: SOG is 58 % of it.
+        await ctx.Services.GetRequiredService<IPolarService>().ImportAsync("TWA,10\n40,10\n150,10");
+        var cut = ctx.Render<Dashboard>();
+        AngleSharp.Dom.IElement Card() => cut.FindAll(".card-body").First(c => c.TextContent.Contains("of polar target"));
+        await Assert.That(Card().TextContent).Contains("58%").And.Contains("by SOG");
+        await Assert.That(Card().QuerySelector(".depth-danger")).IsNotNull();
+        void Log(double knots)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(1));
+            client.ProcessMessage(
+                $$"""{"context":"vessels.self","updates":[{"$source":"log","timestamp":"{{clock.GetUtcNow():O}}","values":[{"path":"navigation.speedThroughWater","value":{{Unit.Knots.ToSi(knots).ToString(System.Globalization.CultureInfo.InvariantCulture)}} }]}]}""");
+        }
+
+        // The first reading may be the server's cached one.
+        nav.BeginSubscription();
+        await cut.InvokeAsync(() => Log(9));
+        await Assert.That(Card().TextContent).Contains("--").And.Contains("by log");
+
+        await cut.InvokeAsync(() => Log(9.6));
+        await Assert.That(Card().TextContent).Contains("96%").And.Contains("by log");
+        await Assert.That(Card().QuerySelector(".depth-ok")).IsNotNull();
+
+        nav.Apply("navigation.speedThroughWater", DeltaValue.Null, clock.GetUtcNow().UtcTicks, "log");
+        cut.Render();
+        await Assert.That(Card().TextContent).Contains("--").And.Contains("No live STW").And.DoesNotContain("%");
+
+        nav.Apply("environment.wind.angleTrueWater", DeltaValue.Null);
+        cut.Render();
+        await Assert.That(cut.Markup).Contains("Waiting for true-wind data");
+    }
+
     private static void AddDashboardServices(BunitContext ctx, SignalkClient client, FakeTimeProvider clock, FakeSettings settings)
     {
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;

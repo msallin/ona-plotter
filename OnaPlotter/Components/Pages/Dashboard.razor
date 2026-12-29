@@ -95,7 +95,7 @@
 @* === Polar Performance ===
    Only rendered when a polar is actually loaded. Two states:
      1. Polar + wind data -> Performance % + Target BSP cards
-     2. Polar loaded, no wind data yet -> "Waiting for TWD/TWS" card
+     2. Polar loaded, no wind data yet -> "Waiting for true-wind data" card
    No-polar boats get nothing here - the Settings page is where you
    go to upload one, and the Dashboard should stay focused on live
    numbers rather than an empty nag card. *@
@@ -107,17 +107,21 @@
             <span class="page-section-header">Polar performance</span>
             <span class="dashboard-section-chevron">@(IsOpen("polar") ? "▾" : "▸")</span>
         </summary>
-        @if (PolarPerformancePct is not null)
+        @{
+            var speed = BoatSpeed.For(Data);
+            var figures = PolarFigures.From(Polar, speed, Data.WindAngleTrue, Data.WindSpeedTrue);
+        }
+        @if (figures.TargetKn is not null)
         {
             <div class="row g-3 mb-4 mt-2">
                 <div class="col-md-4 col-sm-6">
                     <div class="card dash-card-primary">
                         <div class="card-body text-center">
-                            <h6 class="card-subtitle mb-1 text-muted">Performance</h6>
-                            <p class="card-text metric-xl @PerfClass">
-                                @((PolarPerformancePct.Value * 100).ToString("F0"))%
+                            <h6 class="card-subtitle mb-1 text-muted">Performance @StaleBadges.For(Data, speed.Channel)</h6>
+                            <p class="card-text metric-xl @PolarBands.CssClass(figures.Band)">
+                                @(figures.Ratio is double ratio ? $"{ratio * 100:F0}%" : Unit.Missing)
                             </p>
-                            <small class="text-muted">of polar target</small>
+                            <small class="text-muted">of polar target, @(speed.IsByLog ? "by log" : "by SOG")</small>
                         </div>
                     </div>
                 </div>
@@ -125,7 +129,7 @@
                     <div class="card">
                         <div class="card-body text-center">
                             <h6 class="card-subtitle mb-1 text-muted">Target BSP</h6>
-                            <p class="card-text display-6">@TargetSpeed</p>
+                            <p class="card-text display-6">@Units.Speed.Text(Unit.Knots.ToSi(figures.TargetKn))</p>
                             <small class="text-muted">@Units.Speed.Symbol</small>
                         </div>
                     </div>
@@ -142,7 +146,7 @@
                             <p class="card-text metric-md" style="color:var(--sk-text-muted);">
                                 Waiting for true-wind data
                             </p>
-                            <small class="text-muted">Needs TWD + TWS from SignalK</small>
+                            <small class="text-muted">Needs TWA + TWS from SignalK</small>
                         </div>
                     </div>
                 </div>
@@ -530,41 +534,6 @@
         catch { /* JS unavailable / pre-render */ }
     }
 
-    // Polar performance (returns null if polar not loaded or wind data missing).
-    private double? PolarPerformancePct
-    {
-        get
-        {
-            if (!Polar.HasPolar || Data.SpeedOverGround is null
-                || Data.WindAngleTrue is null || Data.WindSpeedTrue is null)
-                return null;
-            double sogKn = Data.SpeedOverGround.Value * Format.MsToKnots;
-            double twaDeg = Data.WindAngleTrue.Value * GeoMath.RadToDeg;
-            double twsKn = Data.WindSpeedTrue.Value * Format.MsToKnots;
-            return Polar.GetPerformance(sogKn, twaDeg, twsKn);
-        }
-    }
-
-    private string TargetSpeed
-    {
-        get
-        {
-            if (!Polar.HasPolar || Data.WindAngleTrue is null || Data.WindSpeedTrue is null) return "--";
-            double twaDeg = Data.WindAngleTrue.Value * GeoMath.RadToDeg;
-            double twsKn = Data.WindSpeedTrue.Value * Format.MsToKnots;
-            var target = Polar.GetTargetSpeed(twaDeg, twsKn);
-            return Units.Speed.Text(Unit.Knots.ToSi(target));
-        }
-    }
-
-    private string PerfClass => PolarPerformancePct switch
-    {
-        null => "",
-        >= 0.95 => "depth-ok",
-        >= 0.80 => "depth-warn",
-        _ => "depth-danger"
-    };
-
     // AND-s the helm's "Show tide" toggle so a non-tidal-water helm
     // can hide the section without us also having to suppress the
     // section header / chrome elsewhere.
@@ -607,7 +576,7 @@
     /// value the markup reads belongs in here; a missing one is a card
     /// that silently stops updating.</summary>
     private readonly record struct DashboardSnapshot(
-        long Sog, long Cog, long Hdg,
+        long Sog, long Stw, bool HasLog, long Cog, long Hdg,
         // T / M of the shown heading and COG: the number can stay while
         // the reference behind it changes.
         string? CogRef, string? HdgRef, OnaPlotter.Utilities.ShownReference Shown,
@@ -631,7 +600,8 @@
         long Height(double? m) => OnaPlotter.Components.Map.HudSnapshot.Tenths(Units.Height, m);
         static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
         return new DashboardSnapshot(
-            Speed(d.SpeedOverGround), Q(d.CourseOverGround, 2), Q(d.Heading, 2),
+            Speed(d.SpeedOverGround), Speed(d.SpeedThroughWater), d.HasReading(InstrumentChannel.SpeedThroughWater),
+            Q(d.CourseOverGround, 2), Q(d.Heading, 2),
             d.CourseOverGroundReading?.Suffix, d.HeadingReading?.Suffix, d.ShownReference,
             Depth(d.DepthBelowKeel ?? d.Depth),
             Q(d.WindAngleApparent, 2), Speed(d.WindSpeedApparent),
