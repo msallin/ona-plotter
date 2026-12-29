@@ -54,6 +54,16 @@ public sealed class NavigationData
     /// required).</summary>
     public double? DepthBelowKeel => Live(InstrumentChannel.DepthBelowKeel);
 
+    /// <summary>Last known <see cref="DepthBelowKeel"/> while younger than
+    /// <see cref="InstrumentFreshness.LostAfter"/>: the grounding alarms ride
+    /// through a sounder's short gaps on it.</summary>
+    public double? DepthBelowKeelLastKnown => _instruments.LastKnown(InstrumentChannel.DepthBelowKeel);
+
+    /// <summary>Last known <see cref="Depth"/> while younger than
+    /// <see cref="InstrumentFreshness.LostAfter"/>, as
+    /// <see cref="DepthBelowKeelLastKnown"/>.</summary>
+    public double? DepthLastKnown => _instruments.LastKnown(InstrumentChannel.DepthBelowTransducer);
+
     /// <summary>Reading from <c>environment.depth.belowSurface</c>
     /// (metres from the waterline to the seabed); null unless live. The
     /// least conservative depth for grounding decisions (it includes the
@@ -83,8 +93,8 @@ public sealed class NavigationData
     public (double Meters, DepthReference From)? GroundingDepth =>
         From(DepthBelowKeel, DepthReference.Keel)
         ?? From(Depth, DepthReference.Transducer)
-        ?? From(_instruments.LastKnown(InstrumentChannel.DepthBelowKeel), DepthReference.Keel)
-        ?? From(_instruments.LastKnown(InstrumentChannel.DepthBelowTransducer), DepthReference.Transducer)
+        ?? From(DepthBelowKeelLastKnown, DepthReference.Keel)
+        ?? From(DepthLastKnown, DepthReference.Transducer)
         ?? From(DepthBelowSurface, DepthReference.Surface)
         ?? From(_instruments.LastKnown(InstrumentChannel.DepthBelowSurface), DepthReference.Surface);
 
@@ -272,23 +282,10 @@ public sealed class NavigationData
     /// it is not live.</summary>
     private double? Live(InstrumentChannel channel) => _instruments.Live(channel);
 
-    /// <summary>Records a reading of a number channel (caller holds the
-    /// lock). A provisional reading only fills a channel that has no live
-    /// value, so a cached replay never replaces a live one. Returns what
-    /// the reading was.</summary>
-    private ReadingKind Read(InstrumentChannel channel, double value, long sourceTicks, string? source)
-    {
-        bool wasLive = _instruments.IsLive(channel);
-        var kind = _instruments.Record(channel, value, sourceTicks, source);
-        if (kind == ReadingKind.Live || (kind == ReadingKind.Provisional && !wasLive))
-            _instruments.Set(channel, value);
-        return kind;
-    }
-
-    /// <summary>The instrument channel a Signal K path feeds, or null. Used
-    /// for null values only (<see cref="Withdraw"/>); numbers take the
-    /// matching <see cref="Apply"/> case, so a delta goes through one
-    /// switch.</summary>
+    /// <summary>The instrument channel a Signal K path feeds, or null. The
+    /// one map for numbers (<see cref="ApplyReading"/>) and nulls
+    /// (<see cref="Withdraw"/>): a path in only one of them would take
+    /// readings that nothing withdraws.</summary>
     private static InstrumentChannel? ChannelOf(string path) => path switch
     {
         OnaPlotter.Utilities.SkPaths.Navigation.Position => InstrumentChannel.Position,
@@ -644,8 +641,8 @@ public sealed class NavigationData
 
     /// <summary>Signal K Collision Alerts plugin pause flag from
     /// <c>navigation.collisionAlerts.paused</c>: 1 while its alarms are
-    /// paused, 0 otherwise. Null until the plugin has published it, which
-    /// it does on start, so a value also means "the plugin is
+    /// paused, 0 otherwise. Null until it is known on this connection. The
+    /// plugin publishes it on start, so a value also means "the plugin is
     /// installed".</summary>
     public int? CollisionAlertsPaused { get; private set; }
 
@@ -696,8 +693,8 @@ public sealed class NavigationData
     private readonly RefreshGapHistory _statusGaps = new();
 
     /// <summary>Bumped by every live <c>navigation.collisionAlerts.paused</c>
-    /// value, so a REST seed can tell a delta arrived while its request
-    /// was in flight.</summary>
+    /// value and by the end of a connection, so a REST seed can tell that its
+    /// answer is older than what is known.</summary>
     public int CollisionAlertsPausedRevision => Volatile.Read(ref _collisionAlertsPausedRevision);
     private int _collisionAlertsPausedRevision;
 
@@ -969,20 +966,24 @@ public sealed class NavigationData
             _anchorMaxRadius.CarryOver();
             _isFixOfThisConnection = false;
             _serverAutoAdvanceRevision++;
+            CollisionAlertsPaused = null;
+            _collisionAlertsPausedRevision++;
         }
     }
 
     /// <summary>Another vessel is own boat from here on, or it isn't known
     /// which one is: drops the draft, variation, tide, sun state and
-    /// <see cref="ServerAutoAdvance"/> of an earlier connection. The server sends its own on connect; what is
-    /// missing reads as unknown, never as the last boat's. Instrument readings
-    /// age out by themselves. The anchor stays, as this may be the same boat
-    /// by another name: <see cref="ForgetLastAnchor"/>.</summary>
+    /// <see cref="ServerAutoAdvance"/> of an earlier connection. The server
+    /// sends its own on connect; what is missing reads as unknown, never as the
+    /// last boat's. Instrument readings age out by themselves, or go with the
+    /// first ones of the next boat. The anchor stays, as this may be the same
+    /// boat by another name: <see cref="ForgetLastAnchor"/>.</summary>
     public void ForgetVessel()
     {
         lock (_lock)
         {
             foreach (var value in VesselValues) value.ForgetCarriedOver();
+            _instruments.ChangeVessel();
         }
     }
 
@@ -1023,11 +1024,58 @@ public sealed class NavigationData
         return true;
     }
 
+    /// <summary>The course provider has no longer a value: it sends null for a
+    /// time to go while the boat gets no nearer. Returns whether one was held.
+    /// A distance withdrawn tells of no arrival and no step of the route.</summary>
+    private bool WithdrawCalculated(string path)
+    {
+        double? held;
+        lock (_lock)
+        {
+            switch (path)
+            {
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
+                    (held, CourseNextPointDistance) = (CourseNextPointDistance, null);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.BearingTrue:
+                    (held, CourseNextPointBearing) = (CourseNextPointBearing, null);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.TimeToGo:
+                    (held, CourseNextPointTimeToGo) = (CourseNextPointTimeToGo, null);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
+                    (held, CourseNextPointVmg) = (CourseNextPointVmg, null);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError:
+                    (held, CrossTrackError) = (CrossTrackError, null);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.RouteDistance:
+                    (held, ActiveRouteDistanceRemaining) = (ActiveRouteDistanceRemaining, null);
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
+                    (held, ActiveRouteTimeToGo) = (ActiveRouteTimeToGo, null);
+                    break;
+                default:
+                    return false;
+            }
+        }
+        return held is not null;
+    }
+
+    /// <summary>The longest time to go that means anything, in seconds: 365
+    /// days.</summary>
+    private const double MaxTimeToGo = 365 * 86_400.0;
+
+    /// <summary>A time to go, or null for one that means nothing. The course
+    /// provider divides by a speed that may be almost zero, and an arrival
+    /// after the year 9999 is no date.</summary>
+    private static double? TimeToGoOrNull(double seconds) => seconds is >= 0 and <= MaxTimeToGo ? seconds : null;
+
     /// <summary>
     /// Applies a single SignalK path/value pair to the navigation state.
-    /// Returns true if the value was recognized and applied. A null on an
-    /// <see cref="InstrumentChannel"/> path or a draft withdraws it
-    /// (<see cref="Withdraw"/>).
+    /// Returns true if the value was recognized and applied. A null withdraws
+    /// a reading (<see cref="Withdraw"/>), a draft or what the course provider
+    /// calculated.
     /// </summary>
     /// <param name="sourceTicks">Ticks of the Signal K update's
     /// <c>timestamp</c> (server clock), 0 when it carried none. Tells a
@@ -1038,69 +1086,20 @@ public sealed class NavigationData
     public bool Apply(string path, DeltaValue rawValue, long sourceTicks = 0, string? source = null)
     {
         if (!rawValue.TryGetNumber(out var number))
-            return rawValue.IsNull && (WithdrawDraft(path) || Withdraw(path, source));
+            return rawValue.IsNull && (WithdrawDraft(path) || WithdrawCalculated(path) || Withdraw(path, source));
         double? value = number;
 
         lock (_lock)
         {
+            if (ChannelOf(path) is { } channel) return ApplyReading(channel, number, sourceTicks, source);
+
             // A new number / bool / string path needs a property above, a case
             // here and a subscription in SignalkClient.Tiers; see
             // SelfDeltaHandler for the other shapes. An instrument path that
-            // goes stale is an InstrumentChannel: a Read case here plus its
-            // ChannelOf entry for nulls.
+            // goes stale is an InstrumentChannel and has its entry in
+            // ChannelOf instead.
             switch (path)
             {
-                case OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround:
-                    Read(InstrumentChannel.SpeedOverGround, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue:
-                    Read(InstrumentChannel.CourseOverGroundTrue, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundMagnetic:
-                    Read(InstrumentChannel.CourseOverGroundMagnetic, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue:
-                    Read(InstrumentChannel.HeadingTrue, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.HeadingMagnetic:
-                    Read(InstrumentChannel.HeadingMagnetic, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent:
-                    Read(InstrumentChannel.WindAngleApparent, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent:
-                    Read(InstrumentChannel.WindSpeedApparent, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleTrueWater:
-                    Read(InstrumentChannel.WindAngleTrue, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue:
-                    Read(InstrumentChannel.WindSpeedTrue, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue:
-                    Read(InstrumentChannel.WindDirectionTrue, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Current.SetTrue:
-                    Read(InstrumentChannel.CurrentSet, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Current.Drift:
-                    Read(InstrumentChannel.CurrentDrift, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowKeel:
-                    Read(InstrumentChannel.DepthBelowKeel, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer:
-                    Read(InstrumentChannel.DepthBelowTransducer, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowSurface:
-                    Read(InstrumentChannel.DepthBelowSurface, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Position:
-                    // A bare number on navigation.position is malformed.
-                    return false;
-                case OnaPlotter.Utilities.SkPaths.Navigation.SpeedThroughWater:
-                    Read(InstrumentChannel.SpeedThroughWater, number, sourceTicks, source);
-                    break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.CollisionAlerts.Paused:
                     // 0 / 1 on the wire; anything non-zero counts as
                     // paused so a stray 1.0 or 2 can't read as "on".
@@ -1139,19 +1138,6 @@ public sealed class NavigationData
                     if (AnchorMaxRadius is null) _anchorPluginDueSince = _time.GetTimestamp();
                     _anchorMaxRadius.Value = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius:
-                    // Track the peak observed distance so the helm can
-                    // tell at a glance "we drifted to N m at the worst,
-                    // alarm is M m" without watching the live value
-                    // tick up and down. Monotonic until ClearAnchor()
-                    // resets it on the next anchor drop. Live readings
-                    // only: a cached replay is no measurement.
-                    if (Read(InstrumentChannel.AnchorCurrentRadius, number, sourceTicks, source) == ReadingKind.Live)
-                    {
-                        _anchorPluginDueSince = _time.GetTimestamp();
-                        NoteAnchorDistance(number);
-                    }
-                    break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
                     CourseNextPointDistance = value;
                     NoteDistanceForRouteStep();
@@ -1162,7 +1148,7 @@ public sealed class NavigationData
                     CourseNextPointBearing = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.TimeToGo:
-                    CourseNextPointTimeToGo = value;
+                    CourseNextPointTimeToGo = TimeToGoOrNull(number);
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
                     CourseNextPointVmg = value;
@@ -1176,21 +1162,6 @@ public sealed class NavigationData
                     // so they agree with the server's own arrivalCircleEntered
                     // boundary.
                     CourseArrivalCircleMeters = value;
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingTrue:
-                    _instruments.Report(InstrumentChannel.AutopilotTargetHeadingTrue, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingMagnetic:
-                    _instruments.Report(InstrumentChannel.AutopilotTargetHeadingMagnetic, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetWindAngleApparent:
-                    _instruments.Report(InstrumentChannel.AutopilotTargetWindAngle, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Steering.RudderAngle:
-                    Read(InstrumentChannel.RudderAngle, number, sourceTicks, source);
-                    break;
-                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.RudderAngle:
-                    Read(InstrumentChannel.AutopilotRudderAngle, number, sourceTicks, source);
                     break;
                 case "environment.tide.heightNow":
                     _tideHeightNow.Value = value;
@@ -1212,7 +1183,7 @@ public sealed class NavigationData
                     ActiveRouteDistanceRemaining = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
-                    ActiveRouteTimeToGo = value;
+                    ActiveRouteTimeToGo = TimeToGoOrNull(number);
                     break;
                 // pointIndex / pointTotal come as numbers too; route them
                 // through the number-apply path and cast back to int at
@@ -1242,6 +1213,33 @@ public sealed class NavigationData
         return true;
     }
 
+    /// <summary>A number on the path of <paramref name="channel"/> (caller
+    /// holds the lock). Returns false for one that is no number.</summary>
+    private bool ApplyReading(InstrumentChannel channel, double value, long sourceTicks, string? source)
+    {
+        switch (channel)
+        {
+            case InstrumentChannel.Position or InstrumentChannel.AutopilotState:
+                return false;
+            case InstrumentChannel.AutopilotTargetHeadingTrue
+                or InstrumentChannel.AutopilotTargetHeadingMagnetic
+                or InstrumentChannel.AutopilotTargetWindAngle:
+                _instruments.Report(channel, value, sourceTicks, source);
+                return true;
+            case InstrumentChannel.AnchorCurrentRadius:
+                // Live readings only: a cached replay is no measurement.
+                if (_instruments.Record(channel, value, sourceTicks, source) == ReadingKind.Live)
+                {
+                    _anchorPluginDueSince = _time.GetTimestamp();
+                    NoteAnchorDistance(value);
+                }
+                return true;
+            default:
+                _instruments.Record(channel, value, sourceTicks, source);
+                return true;
+        }
+    }
+
     /// <summary>
     /// Applies a position update (latitude/longitude). The coordinates
     /// stay readable once stale (the last fix); see
@@ -1258,7 +1256,7 @@ public sealed class NavigationData
             // One number per fix for the replay check: a change in either
             // coordinate changes it.
             var kind = _instruments.Record(InstrumentChannel.Position, latitude * 360.0 + longitude, sourceTicks, source);
-            if (kind == ReadingKind.Replay || (kind == ReadingKind.Provisional && wasLive)) return;
+            if (kind == ReadingKind.Ignored) return;
             Latitude = latitude;
             Longitude = longitude;
             if (!wasLive && kind == ReadingKind.Live) _anchorPluginDueSince = _time.GetTimestamp();
@@ -1332,9 +1330,9 @@ public sealed class NavigationData
         }
     }
 
-    /// <summary>Seeds the pause flag from REST unless a live value arrived
-    /// since <paramref name="revisionBefore"/> was read. Returns true when
-    /// the flag changed.</summary>
+    /// <summary>Seeds the pause flag from REST unless a live value arrived or
+    /// the connection ended since <paramref name="revisionBefore"/> was read.
+    /// Returns true when the flag changed.</summary>
     public bool SeedCollisionAlertsPaused(double paused, int revisionBefore)
     {
         lock (_lock)
@@ -1726,20 +1724,14 @@ public sealed class NavigationData
         {
             switch (path)
             {
-                // Course Providers plugin emits these as notifications
-                // (notifications.navigation.course.<flag>); the old
-                // spec doc also lists the bare navigation.course.<flag>
-                // path and some plugin builds put them under calcValues.
-                // Accept all three so a plugin update doesn't silently
-                // break auto-advance.
+                // The course provider sends each flag as a notification and
+                // as a calculated value.
                 case "notifications.navigation.course.perpendicularPassed":
-                case "navigation.course.perpendicularPassed":
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.PerpendicularPassed:
                     NoteArrivalFlag(isCircle: false, PerpendicularPassed, value, other: ArrivalCircleEntered);
                     PerpendicularPassed = value;
                     break;
                 case "notifications.navigation.course.arrivalCircleEntered":
-                case "navigation.course.arrivalCircleEntered":
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
                     NoteArrivalFlag(isCircle: true, ArrivalCircleEntered, value, other: PerpendicularPassed);
                     ArrivalCircleEntered = value;

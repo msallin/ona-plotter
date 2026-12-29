@@ -17,9 +17,10 @@ public class AnchorTideAlarmRuleTests
         double? heightLow = null,
         DateTime? timeLow = null,
         double? signalkDraft = null,
-        double? depthBelowKeel = null)
+        double? depthBelowKeel = null,
+        TimeProvider? time = null)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(time ?? TimeProvider.System);
         if (anchored) nav.ApplyAnchorPosition(47.4, 8.5);
         if (depth is not null) nav.Apply("environment.depth.belowTransducer", depth);
         if (depthBelowKeel is not null) nav.Apply("environment.depth.belowKeel", depthBelowKeel);
@@ -98,6 +99,45 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(alarm.Message).Contains("touches");
+    }
+
+    [Test]
+    [Arguments("environment.depth.belowKeel", 0.7)]
+    [Arguments("environment.depth.belowTransducer", 1.2)] // less 0.5 m of draft
+    public async Task AShortSounderGap_KeepsTheAlarm_ALostDepthEndsIt(string path, double depth)
+    {
+        var clock = TestClock.New();
+        var rule = new AnchorTideAlarmRule();
+        var nav = BuildNav(anchored: true, heightNow: 2.0, heightLow: 1.5,
+            timeLow: TestClock.FixedUtcNow.AddHours(2), signalkDraft: 0.5, time: clock);
+        nav.Apply(path, depth);
+        AlarmInfo? CheckNow()
+        {
+            nav.RefreshFreshness();
+            return rule.Check(Ctx(nav, new FakeSettings(), clock.GetUtcNow().UtcDateTime));
+        }
+        await Assert.That(CheckNow()).IsNotNull();
+
+        clock.Advance(TimeSpan.FromSeconds(20));
+        await Assert.That(CheckNow()?.Message).Contains("0.2m under keel");
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await Assert.That(CheckNow()).IsNull();
+    }
+
+    [Test]
+    public async Task ALiveTransducer_CountsBeforeAKeelDepthGoneQuiet()
+    {
+        var clock = TestClock.New();
+        var rule = new AnchorTideAlarmRule();
+        var nav = BuildNav(anchored: true, depthBelowKeel: 0.7, heightNow: 2.0, heightLow: 1.5,
+            timeLow: TestClock.FixedUtcNow.AddHours(2), signalkDraft: 0.5, time: clock);
+        clock.Advance(TimeSpan.FromSeconds(20));
+        nav.Apply("environment.depth.belowTransducer", 1.4);
+        nav.RefreshFreshness();
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), clock.GetUtcNow().UtcDateTime));
+        await Assert.That(alarm?.Message).Contains("0.4m under keel");
     }
 
     [Test]

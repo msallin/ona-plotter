@@ -8,9 +8,10 @@ public enum ReadingKind
     /// <summary>From the same <c>$source</c>, the same timestamp and value
     /// as the last one seen (the server's cache replayed on resubscribe)
     /// or an older timestamp within the channel's
-    /// <see cref="InstrumentFreshness.StaleAfter"/> (a delayed update).
-    /// Ignored.</summary>
-    Replay,
+    /// <see cref="InstrumentFreshness.StaleAfter"/> (a delayed update); or a
+    /// provisional reading that may not take the place of the held one
+    /// (<see cref="InstrumentReadings.Record"/>).</summary>
+    Ignored,
     /// <summary>The first reading from a source since the last subscribe,
     /// or after the server's clock stepped back: possibly the server's
     /// cached value of a sensor that died while Ona wasn't listening (a
@@ -122,13 +123,14 @@ public sealed class InstrumentReadings
     private readonly long _sourceForgottenAfter;
     private readonly long[] _provisionalAt;
     private readonly long _provisionalGrace;
-    private readonly string?[] _liveSource;
 
-    // Report channels only: the source of the held value and that
-    // reading's server-clock ticks, whether that source still stands by it
-    // (no null since), and whether it repeats itself.
-    private readonly string?[] _reportSource;
-    private readonly long[] _reportTicks;
+    // The held value's source, null without a value, and the server-clock
+    // ticks of that reading.
+    private readonly string?[] _heldSource;
+    private readonly long[] _heldTicks;
+
+    // Report channels only: whether the held value's source still stands by
+    // it (no null since), and whether it repeats itself.
     private int _reported;
     private int _reportRepeats;
 
@@ -182,9 +184,8 @@ public sealed class InstrumentReadings
         // overflow a subtraction.
         _provisionalAt = new long[count];
         Array.Fill(_provisionalAt, long.MinValue / 4);
-        _liveSource = new string?[count];
-        _reportSource = new string?[count];
-        _reportTicks = new long[count];
+        _heldSource = new string?[count];
+        _heldTicks = new long[count];
         _staleTicks = new long[count];
         for (int i = 0; i < count; i++)
             _staleTicks[i] = InstrumentFreshness.StaleAfter((InstrumentChannel)i).Ticks;
@@ -233,24 +234,24 @@ public sealed class InstrumentReadings
         && now - _readAt[(int)c] >= _lostAfter
         && now - _provisionalAt[(int)c] >= _provisionalGrace;
 
-    /// <summary>Stores the value of a reading that
-    /// <see cref="Record"/> did not refuse.</summary>
-    public void Set(InstrumentChannel c, double value) => _values[(int)c] = value;
-
     /// <summary>
-    /// Classifies a reading of <paramref name="c"/> and updates the
-    /// freshness state; the caller stores the value unless it is a
-    /// <see cref="ReadingKind.Replay"/>.
+    /// Classifies a reading of <paramref name="c"/>, updates the freshness
+    /// state and holds the value unless it is <see cref="ReadingKind.Ignored"/>.
+    /// A provisional one never takes the place of a live value, and that of
+    /// another source only when it is newer: the alarms ride through a gap on
+    /// the last value (<see cref="LastKnown"/>), and what the server kept of a
+    /// dead sensor must not become it.
     /// <code>
     /// any new one during a Backlog                        -> Provisional
     /// no timestamp (0)                                    -> Live
-    /// n2k.115 12:00:01.250Z 4.2, then 12:00:01.250Z 4.2   -> Replay (same stamp, same value)
+    /// n2k.115 12:00:01.250Z 4.2, then 12:00:01.250Z 4.2   -> Ignored (same stamp, same value)
     /// n2k.115 12:00:01.250Z 4.2, then 12:00:01.250Z 4.3   -> Live (a publisher with a frozen stamp)
-    /// n2k.115 12:00:01.250Z, then 12:00:00.900Z           -> Replay (older)
+    /// n2k.115 12:00:01.250Z, then 12:00:00.900Z           -> Ignored (older)
     /// n2k.115 12:00:01.250Z, then 11:00:01.250Z           -> Provisional (server clock stepped back)
     /// first from a source since BeginSubscription,
     /// or since a backlog ended                            -> Provisional
     /// next new one from that source                       -> Live
+    /// provisional, no newer than the held one of another  -> Ignored
     /// </code>
     /// </summary>
     /// <param name="value">The reading, to tell a replay (same value) from
@@ -262,7 +263,25 @@ public sealed class InstrumentReadings
     public ReadingKind Record(InstrumentChannel c, double value, long sourceTicks, string? source)
     {
         source ??= "";
-        return sourceTicks == 0 ? Confirm(c, source) : RecordStamped(c, value, sourceTicks, source, out _);
+        bool wasLive = IsLive(c);
+        var kind = sourceTicks == 0 ? Confirm(c) : RecordStamped(c, value, sourceTicks, source, out _);
+        if (kind == ReadingKind.Ignored) return kind;
+        if (kind == ReadingKind.Provisional
+            && (wasLive || (IsHeldOfAnother(c, source) && sourceTicks <= _heldTicks[(int)c])))
+            return ReadingKind.Ignored;
+        Hold(c, value, sourceTicks, source);
+        return kind;
+    }
+
+    private bool IsHeldOfAnother(InstrumentChannel c, string source) =>
+        _heldSource[(int)c] is { } held && !string.Equals(held, source, StringComparison.Ordinal);
+
+    private void Hold(InstrumentChannel c, double value, long sourceTicks, string source)
+    {
+        int i = (int)c;
+        _values[i] = value;
+        _heldSource[i] = source;
+        _heldTicks[i] = sourceTicks;
     }
 
     /// <param name="repeater"><see cref="SourceSlot.Repeater"/> of the
@@ -275,7 +294,7 @@ public sealed class InstrumentReadings
             slot.Source = source;
             Seed(ref slot, sourceTicks, value);
             repeater = false;
-            return _subscribed ? MarkProvisional(c) : Confirm(c, source);
+            return _subscribed ? MarkProvisional(c) : Confirm(c);
         }
         long last = slot.Ticks;
         long stale = _staleTicks[(int)c];
@@ -290,7 +309,7 @@ public sealed class InstrumentReadings
         if (sourceTicks < last || (sourceTicks == last && slot.Value.Equals(value)))
         {
             repeater = slot.Repeater;
-            return ReadingKind.Replay;
+            return ReadingKind.Ignored;
         }
         LearnRepeats(ref slot, slot.ArrivedAt == 0 ? last : 0, sourceTicks, value, stale);
         repeater = slot.Repeater;
@@ -299,7 +318,7 @@ public sealed class InstrumentReadings
         slot.Value = value;
         bool confirmed = slot.Seen || !_subscribed;
         slot.Seen = true;
-        return confirmed ? Confirm(c, source) : MarkProvisional(c);
+        return confirmed ? Confirm(c) : MarkProvisional(c);
     }
 
     /// <summary>Learns from a reading without a timestamp, by its arrival,
@@ -381,36 +400,33 @@ public sealed class InstrumentReadings
 
     /// <summary>
     /// <see cref="Record"/> for a channel whose sources may send changes
-    /// only, which also stores the value. True when it was taken as the
-    /// channel's: a live reading, or a provisional one that is the word of
-    /// the source the held value came from (a pilot switched off while Ona
-    /// was not listening says so once, in the server's cache), or that is
-    /// newer than a held value which is not live.
+    /// only. True when it was taken as the channel's: a live reading, or a
+    /// provisional one that is the word of the source the held value came from
+    /// (a pilot switched off while Ona was not listening says so once, in the
+    /// server's cache), or that is newer than a held value which is not live.
     /// </summary>
     public bool Report(InstrumentChannel c, double value, long sourceTicks, string? source)
     {
-        int i = (int)c, bit = InstrumentFreshness.Bit(c);
+        int bit = InstrumentFreshness.Bit(c);
         source ??= "";
         bool wasLive = IsLive(c);
         bool repeater;
         ReadingKind kind;
         if (sourceTicks == 0)
         {
-            kind = Confirm(c, source);
+            kind = Confirm(c);
             repeater = LearnByArrival(c, value, source);
         }
         else
         {
             kind = RecordStamped(c, value, sourceTicks, source, out repeater);
         }
-        if (kind == ReadingKind.Replay) return false;
+        if (kind == ReadingKind.Ignored) return false;
         if (kind == ReadingKind.Provisional && (_reported & bit) != 0
-            && !string.Equals(_reportSource[i], source, StringComparison.Ordinal)
-            && (wasLive || sourceTicks <= _reportTicks[i]))
+            && IsHeldOfAnother(c, source)
+            && (wasLive || sourceTicks <= _heldTicks[(int)c]))
             return false;
-        _values[i] = value;
-        _reportSource[i] = source;
-        _reportTicks[i] = sourceTicks;
+        Hold(c, value, sourceTicks, source);
         _reported |= bit;
         if (repeater) _reportRepeats |= bit;
         else _reportRepeats &= ~bit;
@@ -430,10 +446,10 @@ public sealed class InstrumentReadings
     public double? Reported(InstrumentChannel c) =>
         IsLive(c) || IsLastReported(c) ? _values[(int)c] : null;
 
-    private ReadingKind Confirm(InstrumentChannel c, string source)
+    private ReadingKind Confirm(InstrumentChannel c)
     {
         if (_backlog) return MarkProvisional(c);
-        MarkLive(c, source);
+        MarkLive(c);
         return ReadingKind.Live;
     }
 
@@ -447,10 +463,9 @@ public sealed class InstrumentReadings
         slot.Repeats = 0;
     }
 
-    private void MarkLive(InstrumentChannel c, string source)
+    private void MarkLive(InstrumentChannel c)
     {
         int bit = InstrumentFreshness.Bit(c);
-        _liveSource[(int)c] = source;
         _lostAtSubscribe &= ~bit;
         _resumeAged &= ~bit;
         _silentSinceResume &= ~bit;
@@ -503,10 +518,10 @@ public sealed class InstrumentReadings
         int bit = InstrumentFreshness.Bit(c);
         source ??= "";
         if ((_held & bit) == 0) return false;
-        if (IsLive(c) && !string.Equals(_liveSource[(int)c], source, StringComparison.Ordinal))
-            return false;
+        bool isAnothers = IsHeldOfAnother(c, source);
+        if (IsLive(c) && isAnothers) return false;
         bool wasLastReported = IsLastReported(c);
-        if (string.Equals(_reportSource[(int)c], source, StringComparison.Ordinal)) _reported &= ~bit;
+        if (!isAnothers) _reported &= ~bit;
         _withdrawn |= bit;
         if ((_stale & bit) != 0) return wasLastReported && !IsLastReported(c);
         _stale |= bit;
@@ -517,15 +532,19 @@ public sealed class InstrumentReadings
     /// as never received.</summary>
     public void Forget(InstrumentChannel c)
     {
-        int bit = ~InstrumentFreshness.Bit(c);
-        _held &= bit; _confirmed &= bit; _withdrawn &= bit;
-        _suspended &= bit; _stale &= bit; _lost &= bit;
-        _lostAtSubscribe &= bit; _resumeAged &= bit; _silentSinceResume &= bit;
-        _reported &= bit; _reportRepeats &= bit;
+        int keep = ~InstrumentFreshness.Bit(c);
+        _held &= keep; _confirmed &= keep; _withdrawn &= keep;
+        _suspended &= keep; _stale &= keep; _lost &= keep;
+        _lostAtSubscribe &= keep; _resumeAged &= keep; _silentSinceResume &= keep;
+        _reported &= keep; _reportRepeats &= keep;
         Array.Clear(_slots[(int)c]);
         _provisionalAt[(int)c] = long.MinValue / 4;
-        _liveSource[(int)c] = null;
+        _heldSource[(int)c] = null;
     }
+
+    /// <summary>The held values may be another vessel's: any reading of the
+    /// next one is newer than they are.</summary>
+    public void ChangeVessel() => Array.Clear(_heldTicks);
 
     /// <summary>A new subscription starts: the server replays its cache,
     /// so each source's next reading is provisional.</summary>

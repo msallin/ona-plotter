@@ -17,9 +17,12 @@ public class AlarmReadinessTests
         AlarmReadiness.For(rule, settings ?? new FakeSettings(), data ?? new NavigationData(),
             weather ?? new WeatherForecastStore(), DateTime.UtcNow, units ?? UnitSystem.NauticalMetric);
 
-    private static NavigationData Data(params (string Path, DeltaValue Value)[] values)
+    private static NavigationData Data(params (string Path, DeltaValue Value)[] values) =>
+        Data(TimeProvider.System, values);
+
+    private static NavigationData Data(TimeProvider time, params (string Path, DeltaValue Value)[] values)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(time);
         foreach (var (path, value) in values) data.Apply(path, value);
         return data;
     }
@@ -162,6 +165,22 @@ public class AlarmReadinessTests
     public async Task AnchorTide_KeelDepthNeedsNoDraft() =>
         await Assert.That(For(AlarmRuleId.AnchorTide, data: WithTide(("environment.depth.belowKeel", 2.0)))).IsNull();
 
+    [Test]
+    [Arguments("environment.depth.belowKeel")]
+    [Arguments("environment.depth.belowTransducer")]
+    public async Task AnchorTide_LacksADepthOnlyOnceItIsLost(string path)
+    {
+        var clock = TestClock.New();
+        var data = WithTide((path, 4.0), time: clock);
+        data.Apply("design.draft.current", 1.9);
+        clock.Advance(TimeSpan.FromSeconds(20));
+        data.RefreshFreshness();
+        await Assert.That(For(AlarmRuleId.AnchorTide, data: data)).IsNull();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        data.RefreshFreshness();
+        await Assert.That(For(AlarmRuleId.AnchorTide, data: data)?.Text).IsEqualTo("Not working: no depth.");
+    }
+
     // The alarm would count the depth below the sensor as water under the keel.
     [Test]
     public async Task AnchorTide_ZeroDraft_SaysItMayNotWarn()
@@ -212,9 +231,9 @@ public class AlarmReadinessTests
         await Assert.That(For(AlarmRuleId.AnchorTide, settings)).IsNull();
     }
 
-    private static NavigationData WithTide((string, DeltaValue) depth, double lowInHours = 3)
+    private static NavigationData WithTide((string, DeltaValue) depth, double lowInHours = 3, TimeProvider? time = null)
     {
-        var data = Data(depth, ("environment.tide.heightNow", 2.0), ("environment.tide.heightLow", 0.5));
+        var data = Data(time ?? TimeProvider.System, depth, ("environment.tide.heightNow", 2.0), ("environment.tide.heightLow", 0.5));
         data.ApplyString("environment.tide.timeLow",
             DateTime.UtcNow.AddHours(lowInHours).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
         return data;

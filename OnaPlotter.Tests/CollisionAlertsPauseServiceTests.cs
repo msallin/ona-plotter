@@ -68,6 +68,15 @@ public class CollisionAlertsPauseServiceTests
             Client.RaiseDataChanged();
         }
 
+        /// <summary>The link goes and comes back, to a server that has said
+        /// nothing yet.</summary>
+        public void Reconnect()
+        {
+            Client.Data.EndConnection();
+            Client.Disconnect();
+            Client.Connect();
+        }
+
         public async Task HarborAsync(bool on)
         {
             Settings.HarborMode = on;
@@ -393,6 +402,38 @@ public class CollisionAlertsPauseServiceTests
         r.Paused(0);
         await Assert.That(r.Toasts.Shown.Single(t => t.Level == ToastLevel.Info).Message)
             .IsEqualTo("Server collision alarms resumed; Harbor mode still hides moored targets.");
+    }
+
+    [Test]
+    public async Task PauseExpires_WhileTheLinkIsAway_TellsTheHelm()
+    {
+        var r = new Rig();
+        await r.HarborAsync(true);
+        r.Paused(1);
+        r.Reconnect();
+        await Assert.That(r.Service.Paused).IsFalse();
+        await Assert.That(r.Toasts.Shown).IsEmpty();
+
+        r.Paused(0);
+        await Assert.That(r.Toasts.Shown.Single().Message).IsEqualTo(CollisionAlertsPauseService.ResumedWhileHarborMessage);
+        // Nothing left to resume.
+        await r.HarborAsync(false);
+        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true });
+    }
+
+    [Test]
+    public async Task PauseStands_AfterTheLinkWasAway_IsStillHarborModes()
+    {
+        var r = new Rig();
+        await r.HarborAsync(true);
+        r.Paused(1);
+        r.Reconnect();
+        r.Paused(1);
+        await Assert.That(r.Service.Paused).IsTrue();
+        await Assert.That(r.Toasts.Shown).IsEmpty();
+
+        await r.HarborAsync(false);
+        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

@@ -413,7 +413,7 @@ GPS fix; the chart and the lists read `GetVessels()`. AIS base stations go to
 - The `NavigationData` getter of an `InstrumentChannel` is null when its reading
   isn't live. Displays show dashes and a chip (`StaleBadges`), never the last
   value. Nothing else ages (course, tide, `maxRadius`): a new sensor path needs a
-  channel.
+  channel. What the course provider calculated goes with its null.
 - `Latitude` / `Longitude` are the exception: they keep the last fix. Check
   `IsPositionStale`.
 - Alarms ride a short gap on the `*LastKnown` getters, then hand over to

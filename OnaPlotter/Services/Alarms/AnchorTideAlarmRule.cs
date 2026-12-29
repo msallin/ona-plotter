@@ -38,6 +38,8 @@ namespace OnaPlotter.Services.Alarms;
 ///   than physical reality. The threshold's safety margin absorbs
 ///   that bias.</item>
 /// </list>
+/// <para>A sounder that went quiet still counts for a short while
+/// (<see cref="NavigationData.DepthBelowKeelLastKnown"/>).</para>
 ///
 /// <para>Severity: Warn when LW clearance is below the margin but
 /// still positive; Danger when the keel will touch. A station farther
@@ -96,32 +98,9 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         if (_dismissed && ctx.Now > _dismissedLowUtc) _dismissed = false;
         if (d.TideHeightNow is not double heightNow) return null;
 
-        // Depth-source preference: belowKeel wins (clean formula, no
-        // draft / transducer offset needed). When belowKeel is absent
-        // we fall back to belowTransducer - draft, which is conservative
-        // by the unmodelled transducer-to-waterline offset (always >= 0,
-        // so the rule alarms slightly earlier than physical reality on
-        // installs that only publish belowTransducer).
-        double clearanceNow;
-        if (d.DepthBelowKeel is double belowKeel)
-        {
-            // Under-keel clearance at LW = current under-keel depth
-            // minus the water-surface drop the boat will sink with.
-            clearanceNow = belowKeel;
-        }
-        else if (d.Depth is double belowTransducer
-                 && ctx.Data.DraftFromSignalK is double draft)
-        {
-            // Fallback: belowTransducer minus draft (minus the drop below).
-            // Conservative by the (unmodelled) transducer offset.
-            clearanceNow = belowTransducer - draft;
-        }
-        else
-        {
-            // Neither path has enough data. The rule stays dormant
-            // rather than guessing - a quiet alarm beats a wrong one.
-            return null;
-        }
+        // Without enough data the rule stays dormant rather than guessing: a
+        // quiet alarm beats a wrong one.
+        if (ClearanceNow(d) is not double clearanceNow) return null;
 
         double margin = ctx.Settings.AnchorTideSafetyMargin;
 
@@ -215,6 +194,17 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             Severity: AlarmSeverity.Warn,
             TimeToEventMinutes: minutesToLw);
     }
+
+    /// <summary>Water under the keel now, by the depth sources in the order of
+    /// <see cref="NavigationData.GroundingDepth"/>: a live one before one that
+    /// just went quiet, whose last depth bridges a short gap. Otherwise a
+    /// sounder that drops a few pings would end the alarm and sound it
+    /// again.</summary>
+    private static double? ClearanceNow(NavigationData d) =>
+        d.DepthBelowKeel
+        ?? d.Depth - d.DraftFromSignalK
+        ?? d.DepthBelowKeelLastKnown
+        ?? d.DepthLastKnown - d.DraftFromSignalK;
 
     /// <summary>Beyond this a bare "08:09" could be today, tomorrow or
     /// the day after; the low gets its weekday.</summary>
