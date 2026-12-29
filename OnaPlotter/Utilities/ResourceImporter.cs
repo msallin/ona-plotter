@@ -436,10 +436,7 @@ public static class ResourceImporter
 
     private static string? ReadString(JsonElement props, string key)
     {
-        if (props.ValueKind != JsonValueKind.Object) return null;
-        if (!props.TryGetProperty(key, out var v)) return null;
-        if (v.ValueKind != JsonValueKind.String) return null;
-        var s = v.GetString();
+        var s = props.TextOf(key);
         return string.IsNullOrWhiteSpace(s) ? null : s;
     }
 }

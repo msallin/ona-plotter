@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -35,14 +36,9 @@ public sealed record RoutePointMeta(
         foreach (var entry in array.EnumerateArray())
         {
             result[i++] = entry.ValueKind == JsonValueKind.Object
-                ? new RoutePointMeta(ReadString(entry, "name"), ReadString(entry, "description"))
+                ? new RoutePointMeta(entry.TextOf("name"), entry.TextOf("description"))
                 : null;
         }
         return result;
-
-        static string? ReadString(JsonElement obj, string key) =>
-            obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String
-                ? v.GetString()
-                : null;
     }
 }

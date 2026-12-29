@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
 
@@ -82,26 +83,17 @@ public sealed class SignalkDraftSeeder
             }
 
             // Prefer current over maximum to match Apply's delta-path
-            // precedence. Unwrap inner {value, timestamp} envelopes so
-            // the per-sibling-leaf shape still parses.
-            bool seeded = false;
-            if (source.TryGetProperty("current", out var cur))
+            // precedence. Each may be a bare value or a leaf of its own.
+            bool seeded = TryApply("current", "design.draft.current")
+                || TryApply("maximum", "design.draft.maximum");
+
+            bool TryApply(string leaf, string path)
             {
-                var val = UnwrapValue(cur);
-                if (val.ValueKind == JsonValueKind.Number)
-                {
-                    _data.Apply("design.draft.current", val);
-                    seeded = true;
-                }
-            }
-            if (!seeded && source.TryGetProperty("maximum", out var max))
-            {
-                var val = UnwrapValue(max);
-                if (val.ValueKind == JsonValueKind.Number)
-                {
-                    _data.Apply("design.draft.maximum", val);
-                    seeded = true;
-                }
+                if (!source.TryGetProperty(leaf, out var property)) return false;
+                var value = property.UnwrapValue();
+                if (value.ValueKind != JsonValueKind.Number) return false;
+                _data.Apply(path, value);
+                return true;
             }
 
             if (seeded)
@@ -116,21 +108,5 @@ public sealed class SignalkDraftSeeder
             }
         }
         catch (OperationCanceledException) { }
-    }
-
-    /// <summary>
-    /// Some SK servers emit leaves as <c>{"value": x, "timestamp": "..."}</c>
-    /// instead of bare scalars; this unwraps so downstream consumers
-    /// see the scalar regardless of the envelope shape. Shared with
-    /// <see cref="SignalkVesselNamesSeeder"/>.
-    /// </summary>
-    public static JsonElement UnwrapValue(JsonElement el)
-    {
-        if (el.ValueKind == JsonValueKind.Object
-            && el.TryGetProperty("value", out var inner))
-        {
-            return inner;
-        }
-        return el;
     }
 }

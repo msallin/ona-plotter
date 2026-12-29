@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
@@ -50,16 +51,10 @@ public sealed class CurrentsApi : ICurrentsApi
         var list = new List<TidalCurrent>(points.GetArrayLength());
         foreach (var p in points.EnumerateArray())
         {
-            if (Number(p, "latitude") is not { } lat || Number(p, "longitude") is not { } lon
-                || Number(p, "u") is not { } u || Number(p, "v") is not { } v) continue;
+            if (p.NumberOf("latitude") is not { } lat || p.NumberOf("longitude") is not { } lon
+                || p.NumberOf("u") is not { } u || p.NumberOf("v") is not { } v) continue;
             list.Add(new TidalCurrent(lat, lon, (float)Math.Sqrt(u * u + v * v), (float)Math.Atan2(u, v)));
         }
         return list;
     }
-
-    private static double? Number(JsonElement e, string name) =>
-        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v)
-        && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out double d) && double.IsFinite(d)
-            ? d
-            : null;
 }

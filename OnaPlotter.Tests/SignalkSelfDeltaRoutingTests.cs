@@ -107,6 +107,26 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.DataChanged).IsEqualTo(0);
     }
 
+    // 214.7 is what a gateway forwards as "not available".
+    [Test]
+    [Arguments("214.7")]
+    [Arguments("90.1")]
+    public async Task APositionOffTheWorld_IsNoFix_AndTheLastOneGoesStale(string latitude)
+    {
+        var r = NewRig();
+        r.Self("navigation.position", """{"latitude":59.91,"longitude":10.75}""");
+
+        r.Time.Advance(InstrumentFreshness.PositionStaleAfter / 2);
+        r.Self("navigation.position", $$"""{"latitude":{{latitude}},"longitude":10.75}""");
+
+        await Assert.That((r.Data.Latitude, r.Data.Longitude)).IsEqualTo((59.91, 10.75));
+        await Assert.That(r.Data.IsPositionStale).IsFalse();
+        await Assert.That(r.DataChanged).IsEqualTo(1);
+
+        r.Time.Advance(InstrumentFreshness.PositionStaleAfter / 2);
+        await Assert.That(r.Data.IsPositionStale).IsTrue();
+    }
+
     // --- own track sampling --------------------------------------------
 
     [Test]

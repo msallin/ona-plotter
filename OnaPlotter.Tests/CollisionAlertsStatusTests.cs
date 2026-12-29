@@ -49,6 +49,13 @@ public class CollisionAlertsStatusTests
     }
 
     [Test]
+    public async Task WordsThatAreNoText_ReadAsAbsent()
+    {
+        var s = Parse("""{"evaluating":true,"preset":"\ud800","quiet":"\ud800"}""");
+        await Assert.That(s).IsEqualTo(new CollisionAlertsStatus(true, null, CollisionAlertsQuiet.None, TestClock.FixedUtcNow));
+    }
+
+    [Test]
     public async Task Offshore_Maps()
     {
         await Assert.That(Parse("""{"evaluating":true,"preset":"offshore"}""").Preset)

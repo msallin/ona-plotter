@@ -56,16 +56,6 @@ public class SignalkDraftSeederTests
     }
 
     [Test]
-    [Arguments("""{"value":1.5,"timestamp":"x"}""", 1.5)]
-    [Arguments("3.14", 3.14)]
-    public async Task UnwrapValue_ReadsAnEnvelopeOrABareScalar(string json, double expected)
-    {
-        var doc = System.Text.Json.JsonDocument.Parse(json);
-        var unwrapped = SignalkDraftSeeder.UnwrapValue(doc.RootElement);
-        await Assert.That(unwrapped.GetDouble()).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task SeedAsync_MalformedBody_LogsWarningLeavesDraftUntouched()
     {
         // A proxy error page served with 200 must not crash the seed;

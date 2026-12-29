@@ -210,7 +210,11 @@ public sealed class MobService : IMobService, IDisposable
             RaisedAtUtc: raisedAtUtc);
         var live = new LivePending(raise);
         _pending[localId] = live;
-        _store.Apply(path, "emergency", msg, localId, status, latitude, longitude);
+        _store.Apply(path, new NotificationValue
+        {
+            State = "emergency", Message = msg, Id = localId, Status = status,
+            Latitude = latitude, Longitude = longitude,
+        });
 
         // Persisted so a reload mid-retry goes on with it.
         PersistPending();
@@ -475,10 +479,12 @@ public sealed class MobService : IMobService, IDisposable
             // have brought the server's entry already.
             if (!_store.Contains(MobPath.Of(p.LocalId)))
             {
-                _store.Apply(MobPath.Of(p.LocalId), "emergency", p.Message,
-                    p.LocalId,
-                    new NotificationStatus(false, false, false, true),
-                    p.Latitude, p.Longitude);
+                _store.Apply(MobPath.Of(p.LocalId), new NotificationValue
+                {
+                    State = "emergency", Message = p.Message, Id = p.LocalId,
+                    Status = new NotificationStatus(false, false, false, true),
+                    Latitude = p.Latitude, Longitude = p.Longitude,
+                });
             }
 
             // The pin goes on under its saved id, so it stays a single
@@ -516,9 +522,13 @@ public sealed class MobService : IMobService, IDisposable
             var raiser = new MobRaiser(mob.AlarmId ?? (MobPath.NamesOneMob(name) ? name : null), mob.Source);
             // The stream was faster.
             if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) continue;
-            _store.Apply(path, mob.State ?? "emergency", mob.Message, raiser.Id,
-                new NotificationStatus(false, false, false, true),
-                mob.Latitude, mob.Longitude, mob.CreatedAt, source: raiser.Source, location: mob.Location);
+            _store.Apply(path, new NotificationValue
+            {
+                State = mob.State ?? "emergency", Message = mob.Message, Id = raiser.Id,
+                Status = new NotificationStatus(false, false, false, true),
+                Latitude = mob.Latitude, Longitude = mob.Longitude, CreatedAt = mob.CreatedAt,
+                Source = raiser.Source, Location = mob.Location,
+            });
         }
 
         PersistPending();
@@ -594,8 +604,11 @@ public sealed class MobService : IMobService, IDisposable
                 lat = null;
                 lon = null;
             }
-            _store.Apply(env.Path, dto.State, dto.Message, alarmId, status, lat, lon, dto.CreatedAt,
-                location: dto.Location);
+            _store.Apply(env.Path, new NotificationValue
+            {
+                State = dto.State, Message = dto.Message, Id = alarmId, Status = status,
+                Latitude = lat, Longitude = lon, CreatedAt = dto.CreatedAt, Location = dto.Location,
+            });
         }
         if (answered) _listedEpoch = epoch;
         else if (_wasConnected) _ = RetryListAsync();
@@ -789,8 +802,12 @@ public sealed class MobService : IMobService, IDisposable
         // The answer stands in for the echo, which retires the raise.
         if (serverId == raise.LocalId)
         {
-            _store.Apply(MobPath.Of(serverId), "emergency", raise.Message, result.Value,
-                new NotificationStatus(false, false, false, true), raise.Latitude, raise.Longitude);
+            _store.Apply(MobPath.Of(serverId), new NotificationValue
+            {
+                State = "emergency", Message = raise.Message, Id = result.Value,
+                Status = new NotificationStatus(false, false, false, true),
+                Latitude = raise.Latitude, Longitude = raise.Longitude,
+            });
             return null;
         }
 

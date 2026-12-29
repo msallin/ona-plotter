@@ -2,6 +2,7 @@ using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
 
@@ -89,12 +90,8 @@ public sealed class SignalkCollisionAlertsSeeder
     /// </code></summary>
     internal static PausedLeaf ReadPausedLeaf(JsonElement root)
     {
-        string? source = root.ValueKind == JsonValueKind.Object
-                         && root.TryGetProperty("paused", out var pausedEl)
-                         && pausedEl.ValueKind == JsonValueKind.Object
-                         && pausedEl.TryGetProperty("$source", out var srcEl)
-                         && srcEl.ValueKind == JsonValueKind.String
-            ? srcEl.GetString()
+        string? source = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("paused", out var pausedEl)
+            ? pausedEl.TextOf("$source")
             : null;
         return new PausedLeaf(ReadPaused(root), source);
     }
@@ -111,7 +108,7 @@ public sealed class SignalkCollisionAlertsSeeder
         if (root.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty("paused", out var pausedEl))
             return null;
-        var value = SignalkDraftSeeder.UnwrapValue(pausedEl);
+        var value = pausedEl.UnwrapValue();
         return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var d) && double.IsFinite(d)
             ? d
             : null;

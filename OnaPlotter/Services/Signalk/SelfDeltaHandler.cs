@@ -321,17 +321,17 @@ internal sealed class SelfDeltaHandler
     {
         if (value.TryGetElement(out var ar) && ar.ValueKind == JsonValueKind.Object)
         {
-            if (ar.TryGetProperty("href", out var href) && href.ValueKind == JsonValueKind.String)
-                _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href.GetString());
-            if (ar.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
-                _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteName, name.GetString());
+            if (ar.TextOf("href") is { } href)
+                _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href);
+            if (ar.TextOf("name") is { } name)
+                _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteName, name);
             // What the server does not send is unknown (no reverse: forward),
             // never a value left from an earlier route or leg. The direction
             // comes before the index, which counts in it.
             _data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse,
                 ar.TryGetProperty("reverse", out var rev) && rev.ValueKind == JsonValueKind.True);
-            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, NumberOrNaN(ar, "pointIndex"));
-            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, NumberOrNaN(ar, "pointTotal"));
+            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, ar.NumberOf("pointIndex") ?? double.NaN);
+            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, ar.NumberOf("pointTotal") ?? double.NaN);
             return Outcome.Changed;
         }
         if (!value.IsNull) return Outcome.NotHandled;
@@ -341,10 +341,6 @@ internal sealed class SelfDeltaHandler
         _data.ClearActiveRoute();
         return Outcome.Changed;
     }
-
-    private static double NumberOrNaN(JsonElement parent, string member) =>
-        parent.TryGetProperty(member, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var d)
-            ? d : double.NaN;
 
     // Course next-point: the server publishes either the parent object
     // ({type, position: {...}}) on a state change or the bare position
@@ -463,11 +459,8 @@ internal sealed class SelfDeltaHandler
         if (value.IsObject)
         {
             armed = true;
-            if (value.TryGetElement(out var ne)
-                && ne.TryGetProperty("state", out var stateEl)
-                && stateEl.ValueKind == JsonValueKind.String)
+            if (value.TryGetElement(out var ne) && ne.TextOf("state") is { } state)
             {
-                var state = stateEl.GetString();
                 armed = !string.Equals(state, "normal", StringComparison.Ordinal)
                      && !string.Equals(state, "cleared", StringComparison.Ordinal);
             }

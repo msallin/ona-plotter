@@ -224,18 +224,16 @@ public sealed class ServerNotificationStore
     public DateTime? DataChangedAtUtc(string path)
         => _dataChangedAt.TryGetValue(path, out var at) ? at : null;
 
-    /// <summary>Apply a notification delta. Pass a non-null state to
-    /// arm; pass null OR "normal"/"cleared" to clear. Re-arming an
+    /// <summary>Apply a notification delta. A value with a state arms; one
+    /// without, or "normal"/"cleared", clears. Re-arming an
     /// already-active path with a different message updates the entry
     /// in-place. Returns true when the active set changed (caller can
     /// fire an OnChanged event).
     /// <para>
-    /// On a SignalK v2 server (≥ 2.21), the value carries an <paramref
-    /// name="id"/> (stable UUID per notification) and a <paramref
-    /// name="status"/> block (ack / silence flags). Both are null on
-    /// older servers; the store still works - only the v2 banner
-    /// affordances (Acknowledge button, server-side ack-clears) are
-    /// inert in that case.
+    /// <see cref="NotificationValue.Id"/> and
+    /// <see cref="NotificationValue.Status"/> are null from servers before
+    /// SignalK 2.21; only the v2 banner affordances (Acknowledge button,
+    /// server-side ack-clears) are inert then.
     /// </para>
     /// <para>
     /// A v2 notification with <c>status.acknowledged = true</c> stays in
@@ -249,23 +247,18 @@ public sealed class ServerNotificationStore
     /// <para>MOBs of several devices at one path are entries of their own
     /// (<see cref="MobPath.ForRaiser"/>): each arms, is refused and ends
     /// alone.</para>
-    /// <para><paramref name="location"/> as the server sent it. A blank one
-    /// is none, and an update without one removes it.</para>
+    /// <para>An update without a location removes it.</para>
     /// </summary>
-    public bool Apply(string path, string? state, string? message,
-        string? id = null, NotificationStatus? status = null,
-        double? latitude = null, double? longitude = null,
-        DateTime? createdAt = null, bool? methodIncludesSound = null,
-        CollisionAlertData? collision = null, string? targetRef = null, string? source = null,
-        string? location = null)
+    public bool Apply(string path, in NotificationValue value)
     {
-        var severity = MapSeverity(state);
+        var severity = MapSeverity(value.State);
         bool isMob = MobPath.Is(path);
+        string? id = value.Id, source = value.Source;
         if (severity is null) return Clear(path, id, source);
         string serverPath = path;
         if (isMob)
         {
-            var alarm = new MobAlarm(id, message, createdAt, source);
+            var alarm = new MobAlarm(id, value.Message, value.CreatedAt, source);
             // What else shows at the path may be another person.
             if (RefuseMob?.Invoke(serverPath, alarm) == true) return DropMob(serverPath, alarm);
             path = KeyFor(serverPath, alarm.Raiser);
@@ -288,7 +281,7 @@ public sealed class ServerNotificationStore
         // one crew member tapped Dismiss would hide a person in the water
         // from the helm.
         AlarmSeverity? acknowledgedAt = null;
-        if (status is { Acknowledged: true } && !IsEmergencyState(state))
+        if (value.Status is { Acknowledged: true } && !IsEmergencyState(value.State))
         {
             // Acknowledged before and still acknowledged: keep the lower
             // of the two, so an escalation the server left acknowledged
@@ -312,9 +305,9 @@ public sealed class ServerNotificationStore
         // pre-mapped to the AlarmSeverity coarse bucket the banner
         // actually uses.
         var notif = new ServerNotification(
-            path, state!, message, severity.Value, id, status, latitude, longitude, createdAt,
-            methodIncludesSound, collision, targetRef, acknowledgedAt, source,
-            string.IsNullOrWhiteSpace(location) ? null : location.Trim());
+            path, value.State!, value.Message, severity.Value, id, value.Status, value.Latitude, value.Longitude,
+            value.CreatedAt, value.MethodIncludesSound, value.Collision, value.TargetRef, acknowledgedAt, source,
+            string.IsNullOrWhiteSpace(value.Location) ? null : value.Location.Trim());
         if (existing is not null && existing == notif)
         {
             // Idempotent: same exact notification re-applied. No state
@@ -323,9 +316,9 @@ public sealed class ServerNotificationStore
         }
         _byPath[path] = notif;
         var now = _time.GetUtcNow().UtcDateTime;
-        if (collision is not null && existing?.Collision != collision)
+        if (value.Collision is not null && existing?.Collision != value.Collision)
             _dataChangedAt[path] = now;
-        else if (collision is null)
+        else if (value.Collision is null)
             _dataChangedAt.Remove(path);
         if (existing is null || existing.HiddenByAcknowledge != notif.HiddenByAcknowledge)
         {
