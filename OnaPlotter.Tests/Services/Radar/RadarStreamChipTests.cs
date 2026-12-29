@@ -62,6 +62,8 @@ public class RadarStreamChipTests
     [Arguments(RadarStreamState.Stale, "NO DATA", "nodata")]
     [Arguments(RadarStreamState.Closed, "NO DATA", "nodata")]
     [Arguments(RadarStreamState.NoHeading, "NO HDG", "nohdg")]
+    [Arguments(RadarStreamState.NoFix, "NO FIX", "nohdg")]
+    [Arguments(RadarStreamState.NoGpu, "NO OVERLAY", "nodata")]
     public async Task No_Picture_Replaces_The_Status_Chip_And_Keeps_The_Status_In_The_Title(
         RadarStreamState state, string label, string css)
     {

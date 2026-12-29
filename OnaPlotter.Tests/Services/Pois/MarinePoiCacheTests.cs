@@ -1,11 +1,14 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Pois;
 
 namespace OnaPlotter.Tests.Services.Pois;
 
 /// <summary>
-/// Cache contract: id-keyed merge, bbox + category query, FIFO trim,
+/// Cache contract: id-keyed merge, removal of what is gone, bbox + category query, FIFO trim,
 /// hydrate-from-storage round-trip. localStorage is faked with an
 /// in-memory dictionary so the cache logic can be exercised without
 /// JS interop.
@@ -19,7 +22,7 @@ public class MarinePoiCacheTests
             Id: id,
             Lat: lat,
             Lon: lon,
-            Category: cat,
+            Categories: [cat],
             Name: id,
             Tags: new Dictionary<string, string>(),
             LastSeenUtc: lastSeen ?? new DateTime(2026, 5, 7, 12, 0, 0, DateTimeKind.Utc));
@@ -30,7 +33,108 @@ public class MarinePoiCacheTests
     private static (MarinePoiCache cache, InMemoryKv kv) NewCache()
     {
         var kv = new InMemoryKv();
-        return (new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance), kv);
+        return (NewCache(kv), kv);
+    }
+
+    private static MarinePoiCache NewCache(IKeyValueStore kv, TimeProvider? time = null) =>
+        new(kv, NullLogger<MarinePoiCache>.Instance, time ?? TestClock.New());
+
+    /// <summary>Merges POIs of an answer that removes nothing.</summary>
+    private static Task<bool> Add(MarinePoiCache cache, IReadOnlyList<MarinePoi> pois) =>
+        cache.MergeAsync(new(pois, Complete: false), Box, Cat());
+
+    private static readonly GeoBounds Box = new(South: 40, West: -74, North: 41, East: -73);
+
+    /// <summary>What the cache holds after a fetch of <paramref name="box"/>
+    /// for marinas and harbours that found only "n-new".</summary>
+    private static async Task<IEnumerable<string>> HeldAfterAFetchAsync(
+        MarinePoiCache cache, GeoBounds box, bool complete = true)
+    {
+        await cache.MergeAsync(
+            new([P("n-new", (box.South + box.North) / 2, box.West)], complete), box,
+            Cat(MarinePoiCategory.Marina, MarinePoiCategory.Harbour));
+        return (await cache.SnapshotAsync()).Keys.Where(id => id != "n-new");
+    }
+
+    [Test]
+    [Arguments(true, new[] { "n-outside", "n-fuel", "n-marina-fuel" })]
+    [Arguments(false, new[] { "n-marina", "n-both", "n-outside", "n-fuel", "n-marina-fuel" })]
+    public async Task WhatACompleteAnswerNoLongerHas_IsGone(bool complete, string[] held)
+    {
+        var (cache, _) = NewCache();
+        await Add(cache,
+        [
+            P("n-marina", 40.5, -73.5),
+            P("n-both", 40.5, -73.5) with { Categories = [MarinePoiCategory.Marina, MarinePoiCategory.Harbour] },
+            P("n-outside", 41.5, -73.5),
+            // Not asked for, so not missing.
+            P("n-fuel", 40.5, -73.5, MarinePoiCategory.Fuel),
+            P("n-marina-fuel", 40.5, -73.5) with { Categories = [MarinePoiCategory.Fuel, MarinePoiCategory.Marina] },
+        ]);
+
+        await Assert.That(await HeldAfterAFetchAsync(cache, Box, complete)).IsEquivalentTo(held);
+    }
+
+    [Test]
+    public async Task AnAreaWithNothingLeft_IsEmptied_AndThatIsStored()
+    {
+        var (cache, kv) = NewCache();
+        await Add(cache, [P("n1", 40.5, -73.5)]);
+        await cache.FlushAsync();
+
+        await cache.MergeAsync(new([], Complete: true), Box, Cat(MarinePoiCategory.Marina));
+        await cache.FlushAsync();
+
+        await Assert.That(await NewCache(kv).SnapshotAsync()).IsEmpty();
+    }
+
+    // At 60 degrees north 0.02 degrees of latitude are 0.04 of longitude.
+    [Test]
+    [Arguments(60.03, 10.5, true)]
+    [Arguments(60.01, 10.5, false)]
+    [Arguments(60.99, 10.5, false)]
+    [Arguments(60.5, 10.05, true)]
+    [Arguments(60.5, 10.03, false)]
+    [Arguments(60.5, 10.95, true)]
+    [Arguments(60.5, 10.97, false)]
+    public async Task AnOutlineNearTheEdge_IsKept_ForTheAnswerMayMissIt(double lat, double lon, bool gone)
+    {
+        // The box may lie inside a large marina and not touch its outline.
+        var (cache, _) = NewCache();
+        await Add(cache, [P("w1", lat, lon), P("r1", lat, lon), P("n1", lat, lon)]);
+
+        var held = await HeldAfterAFetchAsync(cache, new(60, 10, 61, 11));
+
+        await Assert.That(held).IsEquivalentTo(gone ? (string[])[] : ["w1", "r1"]);
+    }
+
+    [Test]
+    public async Task ABoxTooSmallForAnyOutline_RemovesNodesOnly()
+    {
+        var (cache, _) = NewCache();
+        await Add(cache, [P("w1", 40.5, -73.5), P("n1", 40.5, -73.5), P("w-far", 40.5, 100)]);
+
+        var held = await HeldAfterAFetchAsync(cache, new(40, -73.51, 41, -73.49));
+
+        await Assert.That(held).IsEquivalentTo(["w1", "w-far"]);
+    }
+
+    [Test]
+    [Arguments(179, 181)]
+    [Arguments(179, -179)]
+    [Arguments(-181, -179)]
+    public async Task ABoxAcrossTheAntimeridian_RemovesOnBothSides(double west, double east)
+    {
+        var (cache, _) = NewCache();
+        await Add(cache,
+        [
+            P("w-west", 40.5, 179.5), P("w-east", 40.5, -179.5), P("w-on-it", 40.5, 180),
+            P("n-far", 40.5, 0), P("n-before", 40.5, 178.9), P("n-after", 40.5, -178.9),
+        ]);
+
+        var held = await HeldAfterAFetchAsync(cache, new(40, west, 41, east));
+
+        await Assert.That(held).IsEquivalentTo(["n-far", "n-before", "n-after"]);
     }
 
     [Test]
@@ -45,7 +149,7 @@ public class MarinePoiCacheTests
     public async Task Merge_Then_Query_Returns_Inside_Bbox()
     {
         var (cache, _) = NewCache();
-        await cache.MergeAsync(new[]
+        await Add(cache, new[]
         {
             P("n1", 40.5, -73.5, MarinePoiCategory.Marina),
             P("n2", 50.0, 10.0, MarinePoiCategory.Marina),  // outside the test bbox
@@ -63,8 +167,8 @@ public class MarinePoiCacheTests
     public async Task Query_AcrossTheAntimeridian_FindsBothSides(double west, double east)
     {
         var (cache, _) = NewCache();
-        await cache.MergeAsync(
-        [
+        await Add(cache,
+            [
             P("w", 40, 179.5, MarinePoiCategory.Marina),
             P("e", 40, -179.5, MarinePoiCategory.Marina),
             P("far", 40, 0, MarinePoiCategory.Marina),
@@ -81,7 +185,7 @@ public class MarinePoiCacheTests
         // Cache holds two POIs in the same bbox but different
         // categories; query mask only includes one.
         var (cache, _) = NewCache();
-        await cache.MergeAsync(new[]
+        await Add(cache, new[]
         {
             P("n1", 40.5, -73.5, MarinePoiCategory.Marina),
             P("n2", 40.6, -73.6, MarinePoiCategory.Fuel),
@@ -89,7 +193,23 @@ public class MarinePoiCacheTests
 
         var hits = await cache.QueryAsync(40, -74, 41, -73, Cat(MarinePoiCategory.Marina));
         await Assert.That(hits.Count).IsEqualTo(1);
-        await Assert.That(hits[0].Category).IsEqualTo(MarinePoiCategory.Marina);
+        await Assert.That(hits[0].Id).IsEqualTo("n1");
+    }
+
+    [Test]
+    [Arguments(new[] { MarinePoiCategory.Harbour }, 1)]
+    [Arguments(new[] { MarinePoiCategory.Marina }, 1)]
+    [Arguments(new[] { MarinePoiCategory.Marina, MarinePoiCategory.Harbour }, 1)]
+    [Arguments(new[] { MarinePoiCategory.Fuel }, 0)]
+    public async Task Query_FindsAPoiByAnyOfItsCategories(MarinePoiCategory[] ticked, int expected)
+    {
+        var (cache, _) = NewCache();
+        await Add(cache,
+            [P("n1", 40.5, -73.5) with { Categories = [MarinePoiCategory.Marina, MarinePoiCategory.Harbour] }]);
+
+        var hits = await cache.QueryAsync(40, -74, 41, -73, Cat(ticked));
+
+        await Assert.That(hits.Count).IsEqualTo(expected);
     }
 
     [Test]
@@ -97,7 +217,7 @@ public class MarinePoiCacheTests
     {
         // Master gate: zero categories enabled = nothing to draw.
         var (cache, _) = NewCache();
-        await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
+        await Add(cache, [P("n1", 40.5, -73.5)]);
         var hits = await cache.QueryAsync(40, -74, 41, -73, Cat());
         await Assert.That(hits.Count).IsEqualTo(0);
     }
@@ -111,8 +231,8 @@ public class MarinePoiCacheTests
         var (cache, _) = NewCache();
         var t1 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var t2 = new DateTime(2026, 5, 7, 0, 0, 0, DateTimeKind.Utc);
-        await cache.MergeAsync(new[] { P("n1", 40.5, -73.5, lastSeen: t1) });
-        await cache.MergeAsync(new[] { P("n1", 40.5, -73.5, lastSeen: t2) });
+        await Add(cache, [P("n1", 40.5, -73.5, lastSeen: t1)]);
+        await Add(cache, [P("n1", 40.5, -73.5, lastSeen: t2)]);
 
         var snap = await cache.SnapshotAsync();
         await Assert.That(snap["n1"].LastSeenUtc).IsEqualTo(t2);
@@ -122,15 +242,11 @@ public class MarinePoiCacheTests
     public async Task Persist_Then_Reload_Roundtrips()
     {
         // Cache is the offline lifeline. A fresh instance reading the
-        // same KV store must recover the prior fetch's POIs. Persist
-        // is debounced, so the test forces a flush before "reloading"
-        // - production gets the same flush from DisposeAsync on tab
-        // close (best-effort) or on the next merge after the debounce
-        // window elapses.
+        // same KV store must recover the prior fetch's POIs.
         var kv = new InMemoryKv();
         {
-            var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
-            await cache.MergeAsync(new[]
+            var cache = NewCache(kv);
+            await Add(cache, new[]
             {
                 P("n1", 40.5, -73.5, MarinePoiCategory.Marina),
                 P("w2", 41.0, -73.0, MarinePoiCategory.Fuel),
@@ -138,7 +254,7 @@ public class MarinePoiCacheTests
             await cache.FlushAsync();
         }
         // Second instance: simulates a page reload.
-        var fresh = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
+        var fresh = NewCache(kv);
         var hits = await fresh.QueryAsync(40, -74, 42, -73, Cat(
             MarinePoiCategory.Marina, MarinePoiCategory.Fuel));
         await Assert.That(hits.Count).IsEqualTo(2);
@@ -160,7 +276,7 @@ public class MarinePoiCacheTests
         {
             batch.Add(P($"n{i}", 40.0, -73.5, lastSeen: t0.AddSeconds(i)));
         }
-        await cache.MergeAsync(batch);
+        await Add(cache, batch);
 
         var snap = await cache.SnapshotAsync();
         await Assert.That(snap.Count).IsEqualTo(MarinePoiCache.MaxEntries);
@@ -170,30 +286,114 @@ public class MarinePoiCacheTests
     }
 
     [Test]
-    public async Task MergeAsync_Debounces_LocalStorageWrite()
+    public async Task SteadyMerges_AreWrittenTogether_AfterTheFirstOnesDelay()
     {
-        // Persist is debounced - merging shouldn't punch through to
-        // localStorage on every call. Memory must be up-to-date
-        // immediately (queries hit memory, not disk), but the KV
-        // write only lands when the helm asks for it via
-        // FlushAsync (or when the debounce timer fires; not exercised
-        // here to keep the test fast).
         var kv = new RecordingKv();
-        var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
-        await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
-        await cache.MergeAsync(new[] { P("n2", 41.0, -73.0) });
-        await cache.MergeAsync(new[] { P("n3", 41.5, -73.5) });
+        var time = TestClock.New();
+        var cache = NewCache(kv, time);
+        for (int i = 0; i < 3; i++)
+        {
+            await Add(cache, [P($"n{i}", 40.5, -73.5)]);
+            // In memory at once.
+            await Assert.That((await cache.SnapshotAsync()).Count).IsEqualTo(i + 1);
+            await Assert.That(kv.Writes).IsEmpty();
+            time.Advance(MarinePoiCache.PersistDelay / 3);
+        }
 
-        // Memory has all three already.
-        var snap = await cache.SnapshotAsync();
-        await Assert.That(snap.Count).IsEqualTo(3);
-
-        // Disk hasn't been touched yet - debounce is still pending.
-        await Assert.That(kv.Writes.Count).IsEqualTo(0);
-
-        // Forced flush coalesces all three merges into one write.
-        await cache.FlushAsync();
         await Assert.That(kv.Writes.Count).IsEqualTo(1);
+        await Assert.That((await NewCache(kv).SnapshotAsync()).Count).IsEqualTo(3);
+
+        // Nothing is left to write, until the next change.
+        time.Advance(MarinePoiCache.PersistDelay);
+        await Assert.That(kv.Writes.Count).IsEqualTo(1);
+        await Add(cache, [P("n3", 40.5, -73.5)]);
+        time.Advance(MarinePoiCache.PersistDelay);
+        await Assert.That(kv.Writes.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task TheSamePoisAgain_AreNotWritten_UntilTheStoredSightingIsADayOld()
+    {
+        var kv = new RecordingKv();
+        var cache = NewCache(kv);
+        var first = new DateTime(2026, 5, 7, 12, 0, 0, DateTimeKind.Utc);
+        await Add(cache, [Tagged(first)]);
+        await cache.FlushAsync();
+
+        // Every sighting is close to the one before it, not to the stored one.
+        foreach (double hours in (double[])[0.1, 12, 24])
+        {
+            await Add(cache, [Tagged(first.AddHours(hours))]);
+            await cache.FlushAsync();
+            await Assert.That(kv.Writes.Count).IsEqualTo(1);
+        }
+        await Add(cache, [Tagged(first.AddHours(25))]);
+        await cache.FlushAsync();
+        await Assert.That(kv.Writes.Count).IsEqualTo(2);
+
+        // That is the stored one now, also after a reload.
+        var reloaded = NewCache(kv);
+        foreach (var each in (MarinePoiCache[])[cache, reloaded])
+        {
+            await Add(each, [Tagged(first.AddHours(49))]);
+            await each.FlushAsync();
+        }
+        await Assert.That(kv.Writes.Count).IsEqualTo(2);
+    }
+
+    private static MarinePoi Tagged(DateTime lastSeen) => P("n1", 40.5, -73.5, lastSeen: lastSeen) with
+    {
+        Tags = new Dictionary<string, string> { ["phone"] = "1", ["fee"] = "yes" },
+    };
+
+    public static IEnumerable<Func<MarinePoi>> Changes()
+    {
+        var poi = Tagged(TestClock.FixedUtcNow);
+        yield return () => poi with { Lat = 40.6 };
+        yield return () => poi with { Lon = -73.6 };
+        yield return () => poi with { Name = "New name" };
+        yield return () => poi with { Categories = [MarinePoiCategory.Marina, MarinePoiCategory.Pier] };
+        yield return () => poi with { Tags = new Dictionary<string, string> { ["phone"] = "1" } };
+        yield return () => poi with { Tags = new Dictionary<string, string> { ["phone"] = "2", ["fee"] = "yes" } };
+        yield return () => poi with { Tags = new Dictionary<string, string> { ["phone"] = "1", ["name"] = "yes" } };
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Changes))]
+    public async Task AChangedPoi_IsWritten(MarinePoi changed)
+    {
+        var kv = new RecordingKv();
+        var cache = NewCache(kv);
+        await Add(cache, [Tagged(changed.LastSeenUtc)]);
+        await cache.FlushAsync();
+
+        await Add(cache, [changed]);
+        await cache.FlushAsync();
+
+        await Assert.That(kv.Writes.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task WhatAFullStorageRefused_IsWrittenWithTheNextFlush()
+    {
+        var kv = new RefusingKv { Refuses = true };
+        var cache = NewCache(kv);
+        await Add(cache, [P("n1", 40.5, -73.5)]);
+        await cache.FlushAsync();
+        await Assert.That(kv.Values).IsEmpty();
+
+        kv.Refuses = false;
+        await cache.FlushAsync();
+
+        await Assert.That((await NewCache(kv).SnapshotAsync()).Keys).IsEquivalentTo(["n1"]);
+    }
+
+    private sealed class RefusingKv : InMemoryKv
+    {
+        public bool Refuses { get; set; }
+
+        public override Task SetAsync(string key, string value, CancellationToken ct = default) =>
+            Refuses ? throw new JSException("QuotaExceededError") : base.SetAsync(key, value, ct);
     }
 
     [Test]
@@ -201,47 +401,65 @@ public class MarinePoiCacheTests
     {
         // Calling Flush without any prior merge shouldn't write.
         var kv = new RecordingKv();
-        var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
+        var cache = NewCache(kv);
         await cache.FlushAsync();
         await Assert.That(kv.Writes.Count).IsEqualTo(0);
     }
 
     [Test]
-    public async Task DisposeAsync_FlushesPendingWrites()
+    public async Task DisposeAsync_WritesWhatIsPending_AndNothingAfterwards()
     {
-        // Tab-close path: the debounce hasn't elapsed but the helm's
-        // about to walk away. Dispose must persist what's in memory
-        // so the next session sees it.
         var kv = new RecordingKv();
-        var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
-        await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
-        await Assert.That(kv.Writes.Count).IsEqualTo(0);
+        var time = TestClock.New();
+        var cache = NewCache(kv, time);
+        await Add(cache, [P("n1", 40.5, -73.5)]);
 
+        await cache.DisposeAsync();
+        await Assert.That(kv.Writes.Count).IsEqualTo(1);
+
+        // The answer of a fetch that was on its way.
+        await Add(cache, [P("n2", 40.5, -73.5)]);
+        time.Advance(MarinePoiCache.PersistDelay);
         await cache.DisposeAsync();
         await Assert.That(kv.Writes.Count).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Hydrate_DropsCorruptCoords()
+    public async Task Load_DropsWhatTheChartCouldNotDraw()
     {
-        // Defence-in-depth: a hand-tampered localStorage must not feed
-        // NaN coordinates to the chart.
-        var kv = new InMemoryKv();
-        // Inject a doctored payload directly: one good, one with NaN
-        // lat (which JSON serialises as the literal "NaN" - which
-        // System.Text.Json refuses to parse, so we use null instead
-        // and rely on the deserialiser dropping the row before our
-        // sanitiser ever sees it). Simulate the "out-of-range lat"
-        // path which IS deserialisable.
+        var (cache, kv) = NewCache();
         kv.Values[MarinePoiCache.StorageKey] = """
             [
-              {"Id":"n1","Lat":40.5,"Lon":-73.5,"Category":1,"Name":"good","tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
-              {"Id":"n2","Lat":200.0,"Lon":-73.5,"Category":1,"Name":"bad","tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"}
+              {"Id":"n1","Lat":40.5,"Lon":-73.5,"Categories":[1],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
+              null,
+              {"Id":" ","Lat":40.5,"Lon":-73.5,"Categories":[1],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
+              {"Id":"n2","Lat":200.0,"Lon":-73.5,"Categories":[1],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
+              {"Id":"n3","Lat":1e999,"Lon":-73.5,"Categories":[1],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
+              {"Id":"n4","Lat":40.5,"Lon":-73.5,"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
+              {"Id":"n5","Lat":40.5,"Lon":-73.5,"Categories":[],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
+              {"Id":"n6","Lat":40.5,"Lon":-73.5,"Categories":[1],"LastSeenUtc":"2026-05-07T12:00:00Z"}
             ]
             """;
-        var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
-        var snap = await cache.SnapshotAsync();
-        await Assert.That(snap.Count).IsEqualTo(1);
-        await Assert.That(snap.ContainsKey("n1")).IsTrue();
+
+        await Assert.That((await cache.SnapshotAsync()).Keys).IsEquivalentTo(["n1"]);
+    }
+
+    [Test]
+    [Arguments("not json {{{")]
+    [Arguments("null")]
+    public async Task Load_OfAnUnreadableStore_StartsEmpty(string stored)
+    {
+        var (cache, kv) = NewCache();
+        kv.Values[MarinePoiCache.StorageKey] = stored;
+        await Assert.That(await cache.SnapshotAsync()).IsEmpty();
+    }
+
+    [Test]
+    public async Task Load_RemovesTheEarlierVersionsStore()
+    {
+        var (cache, kv) = NewCache();
+        kv.Values[MarinePoiCache.OutdatedStorageKey] = "[]";
+        await cache.SnapshotAsync();
+        await Assert.That(kv.Values).IsEmpty();
     }
 }

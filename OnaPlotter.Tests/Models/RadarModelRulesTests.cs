@@ -81,4 +81,23 @@ public class RadarModelRulesTests
     {
         await Assert.That(RadarStatus.FromPower(power)).IsNull();
     }
+
+    [Test]
+    [Arguments("transmit", true, false, false)]
+    [Arguments("TRANSMIT", true, false, false)]
+    [Arguments("warming", false, true, false)]
+    [Arguments("Preparing", false, true, false)]
+    [Arguments("off", false, false, true)]
+    [Arguments("Off", false, false, true)]
+    [Arguments("standby", false, false, false)]
+    [Arguments(" transmit", false, false, false)]
+    [Arguments("off ", false, false, false)]
+    [Arguments("", false, false, false)]
+    [Arguments(null, false, false, false)]
+    public async Task Status_Tests_Compare_The_Name_Without_Case(string? status, bool transmitting, bool warming, bool off)
+    {
+        await Assert.That(RadarStatus.IsTransmitting(status)).IsEqualTo(transmitting);
+        await Assert.That(RadarStatus.IsWarming(status)).IsEqualTo(warming);
+        await Assert.That(RadarStatus.IsOff(status)).IsEqualTo(off);
+    }
 }

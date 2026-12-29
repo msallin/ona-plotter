@@ -14,6 +14,8 @@
 // is red where the chart says it is (and not at its mirror image), north-up
 // and head-up, stays there while the boat moves on, and comes back after a
 // context loss and restore.
+// And the Layers panel's radar row, when a change is refused: the range and
+// the overlay tick show what the radar and the chart have.
 //
 //   RADAR=1 BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     SK_USER=admin SK_PASSWORD=admin npx playwright test radar.spec.js --project chromium
@@ -21,7 +23,8 @@
 // talking to it. Without RADAR=1 it skips.
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { serverGet, SK_URL, drawnCamera } from './helpers.js';
+import { serverGet, SK_URL, drawnCamera, fulfillJson } from './helpers.js';
+import { openLayersAt } from './editScene.js';
 import {
     STREAM, destination, drawnAround, freshTargets, relayStream, serverVessels, withoutWaypointValues,
 } from './chartPixels.js';
@@ -275,6 +278,40 @@ test.describe('radar on the chart', () => {
         await expect.poll(async () => (await drawnAt([ahead]))[0], { message: 'the boat at its new place', timeout: LOOK_TIMEOUT })
             .toBeGreaterThan(drawn[emptiest] + 20);
         expect((await redAround(page, [target]))[0]).toBeGreaterThan(before / 2);
+    });
+
+    test('a refused range goes back to the radar\'s range', async ({ page, pageErrors }) => {
+        pageErrors.allow(/status of 403/);
+        let refused = 0;
+        await page.route(/\/radars\/[^/]+\/controls\/range$/, (route) => {
+            if (route.request().method() !== 'PUT') return route.fallback();
+            refused++;
+            return fulfillJson(route, 403, { message: 'refused by the spec' });
+        });
+        await page.goto('map');
+        await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: 30_000 });
+        const select = (await openLayersAt(page, 'Radars', 'Ona fake radar')).locator('select');
+        const range = await select.inputValue();
+        const options = await select.locator('option').evaluateAll((list) => list.map((o) => o.value));
+
+        await select.selectOption(options.find((v) => v !== range));
+
+        await expect.poll(() => refused).toBe(1);
+        await expect(select).toHaveValue(range);
+    });
+
+    test('a tick the chart cannot follow does not stay ticked', async ({ page }) => {
+        // Without capabilities no overlay opens.
+        await page.route(/\/radars\/[^/]+\/capabilities$/, (route) => fulfillJson(route, 404, {}));
+        await page.goto('map');
+        await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: 30_000 });
+        const tick = (await openLayersAt(page, 'Radars', 'Ona fake radar')).locator('input');
+        await expect(tick).not.toBeChecked();
+
+        await tick.click();
+
+        await expect(page.locator('.toast-item.toast-error').first()).toBeVisible();
+        await expect(tick).not.toBeChecked();
     });
 
     test.describe('without a session token', () => {

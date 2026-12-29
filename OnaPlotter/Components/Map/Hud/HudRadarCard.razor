@@ -22,17 +22,13 @@
    is the secondary "but only when there's something to control"
    gate. While an open overlay paints nothing, NO DATA / NO HDG
    (RadarStreamChip) replaces the status chip to say why. *@
-@if (Radars.Count == 0 || !Radars.Any(IsRadarActive)) return;
+@if (Radars.Count == 0 || Radars.All(r => RadarStatus.IsOff(r.Status))) return;
 
 @{
-    // Resolve the displayed radar from the current selection. Re-runs
-    // on every render so a server poll that drops the previously-
-    // selected unit silently rolls forward to whatever's left instead
-    // of leaving the card pointing at a stale id.
-    var radar = ResolveSelected();
+    var radar = _shown!;
 }
 
-<div class="hud-card radar-hud-panel @(IsTransmitting(radar) ? "ap-engaged" : "")">
+<div class="hud-card radar-hud-panel @(RadarStatus.IsTransmitting(radar.Status) ? "ap-engaged" : "")">
     <div class="hud-card-title">
         <span class="hud-card-name">Radar</span>
         @if (RadarStreamChip.ForRadar(radar.Id, radar.Status, StreamStates) is { } chip)
@@ -53,27 +49,23 @@
                 aria-label="Active radar">
             @foreach (var r in Radars)
             {
-                <option value="@r.Id">@DisplayName(r)</option>
+                <option value="@r.Id">@r.DisplayName</option>
             }
         </select>
     }
     else
     {
         <div class="radar-hud-name" title="@($"{radar.Brand} {radar.Model}".Trim())">
-            @DisplayName(radar)
+            @radar.DisplayName
         </div>
     }
 
     @{
-        var rangeOptions = GetRangeOptions(radar);
-        int currentIdx = rangeOptions.FindIndex(v => v == (radar.Range ?? -1));
+        var rangeOptions = RadarRangeOptions.For(radar, Capabilities.GetValueOrDefault(radar.Id));
+        int currentIdx = IndexOfAsked(radar, rangeOptions);
     }
-    @* Disabled rules: "-" at the first valid value, "+" at the last.
-       An off-list current range can't actually arise here because
-       GetRangeOptions splices the radar's Range into the options
-       array if it isn't already in validValues - so currentIdx is
-       always in [0, options.Count). The "currentIdx < 0" guard on
-       "+" stays for defensive belt-and-braces but is unreachable. *@
+    @* "-" is off at the first range, "+" at the last; both while the
+       radar's range is unknown (index -1). *@
     <div class="radar-hud-range-row">
         <button class="ap-btn radar-hud-range-step"
                 disabled="@(currentIdx <= 0)"
@@ -95,16 +87,16 @@
           the SK plugin which has its own warmup state, so a stray
           tap doesn't put the array on the air immediately) *@
     <div class="ap-modes radar-hud-power">
-        @if (IsTransmitting(radar))
+        @if (RadarStatus.IsTransmitting(radar.Status))
         {
             <button class="ap-mode-btn radar-hud-power-btn active"
-                    @onclick="() => OnSetPower.InvokeAsync((radar.Id, RadarPower.Standby))"
+                    @onclick="() => SetPower(radar, RadarPower.Standby)"
                     title="Standby">Standby</button>
         }
         else
         {
             <button class="ap-mode-btn radar-hud-power-btn"
-                    @onclick="() => OnSetPower.InvokeAsync((radar.Id, RadarPower.Transmit))"
+                    @onclick="() => SetPower(radar, RadarPower.Transmit)"
                     title="Transmit">Transmit</button>
         }
     </div>
@@ -133,108 +125,69 @@
     /// <summary>Fires when the user steps range up or down.</summary>
     [Parameter] public EventCallback<(string radarId, int rangeMeters)> OnSetRange { get; set; }
 
-    private string? _selectedRadarId;
+    // The card stays on its radar: one that changed by itself would put
+    // another under the finger that is on its power button. Null while the
+    // choice may still change: before the first /state answer, and while
+    // every radar is off and no card is drawn.
+    private string? _heldId;
+    private RadarInfo? _shown;
 
-    /// <summary>Picks the radar the card displays. Honours an explicit
-    /// user selection when still valid; otherwise prefers the
-    /// transmitting radar (the one with live data on the chart) and
-    /// falls back to the first radar so a freshly-loaded card always
-    /// has something useful to show even before the user picks.</summary>
-    private RadarInfo ResolveSelected()
+    protected override void OnParametersSet()
     {
-        if (_selectedRadarId is string id)
-        {
-            var match = Radars.FirstOrDefault(r => r.Id == id);
-            if (match is not null) return match;
-        }
-        return Radars.FirstOrDefault(r =>
-                string.Equals(r.Status, "transmit", StringComparison.OrdinalIgnoreCase))
+        _shown = Radars.FirstOrDefault(r => r.Id == _heldId);
+        if (_shown is not null || Radars.Count == 0) return;
+        _shown = Radars.FirstOrDefault(r => RadarStatus.IsTransmitting(r.Status))
+            ?? Radars.FirstOrDefault(r => !RadarStatus.IsOff(r.Status))
             ?? Radars[0];
+        _heldId = _shown.Status is null || RadarStatus.IsOff(_shown.Status) ? null : _shown.Id;
     }
 
     private void OnRadarPicked(ChangeEventArgs e)
     {
-        _selectedRadarId = e.Value?.ToString();
+        _heldId = e.Value?.ToString();
+        _shown = Radars.FirstOrDefault(r => r.Id == _heldId) ?? _shown;
     }
 
+    // A command holds the radar it went to, whatever its status.
+    private Task SetPower(RadarInfo radar, RadarPower power)
+    {
+        _heldId = radar.Id;
+        return OnSetPower.InvokeAsync((radar.Id, power));
+    }
+
+    // The range asked of each radar whose send is still out. Taps step
+    // from it, as the radar reports the change only after the write and
+    // its list read.
+    private readonly Dictionary<string, int> _asked = new(StringComparer.Ordinal);
+
+    // Where the next tap steps from; -1 while there is no range.
+    private int IndexOfAsked(RadarInfo radar, List<int> options) =>
+        options.IndexOf(_asked.TryGetValue(radar.Id, out int asked) ? asked : radar.Range ?? -1);
+
+    // One send at a time per radar: it goes on until what was sent is what
+    // was asked last. Whatever becomes of it, the next tap then steps from
+    // the range the radar reports, so a refusal is not stepped on from.
     private async Task StepRange(RadarInfo radar, List<int> options, int direction)
     {
-        if (options.Count == 0) return;
-        // GetRangeOptions splices radar.Range into the list if it isn't
-        // already in validValues, so an off-list current range is
-        // impossible by construction - FindIndex always returns >= 0
-        // here. The "next < 0 || >= Count" guard below catches the
-        // edge case where StepRange is called from the last (or first)
-        // valid value with the matching button still enabled (race on
-        // a re-render mid-tap), which is the only realistic way to
-        // exit the valid range without first hitting a disabled button.
-        int idx = options.FindIndex(v => v == (radar.Range ?? -1));
-        if (idx < 0) return;                              // defensive: shouldn't happen
+        int idx = IndexOfAsked(radar, options);
         int next = idx + direction;
-        if (next < 0 || next >= options.Count) return;
-        await OnSetRange.InvokeAsync((radar.Id, options[next]));
-    }
-
-    private static bool IsTransmitting(RadarInfo r) =>
-        string.Equals(r.Status, "transmit", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>True when the radar is in a state worth showing the
-    /// card for. The only state we explicitly hide on is "off" - a
-    /// powered-down array offers nothing reachable from the chart
-    /// and the empty card just took up chart real estate. Anything else (transmit / standby /
-    /// warming / unknown / null) shows so the helm can both see
-    /// what the radar is doing AND reach for the Transmit / Standby
-    /// buttons. Permissive default mirrors the alarm UI: hide only
-    /// when we're sure the device is dormant.</summary>
-    private static bool IsRadarActive(RadarInfo r)
-    {
-        var s = r.Status?.Trim().ToLowerInvariant();
-        return s != "off";
-    }
-
-    private static string DisplayName(RadarInfo r) =>
-        !string.IsNullOrWhiteSpace(r.Name) ? r.Name!
-        : !string.IsNullOrWhiteSpace(r.Model) ? r.Model!
-        : r.Id;
-
-    /// <summary>Range options for the stepper. Same pecking order as
-    /// RadarsSection.GetRangeOptions: range control's validValues
-    /// first (the actual PUT whitelist), supportedRanges next
-    /// (looser superset), DefaultRangeLadder only while capabilities
-    /// are still in flight. Always splices the radar's current range
-    /// in if absent so the value stays selectable across step taps.</summary>
-    private List<int> GetRangeOptions(RadarInfo r)
-    {
-        IReadOnlyList<int> ranges = DefaultRangeLadder;
-        if (Capabilities.TryGetValue(r.Id, out var caps) && caps is not null)
+        if (idx < 0 || next < 0 || next >= options.Count) return;
+        _heldId = radar.Id;
+        bool sending = _asked.ContainsKey(radar.Id);
+        _asked[radar.Id] = options[next];
+        if (sending) return;
+        try
         {
-            if (caps.Controls.TryGetValue("range", out var rangeCtl)
-                && rangeCtl.ValidValues is { Length: > 0 } valid)
+            int sent;
+            do
             {
-                ranges = valid;
+                sent = _asked[radar.Id];
+                await OnSetRange.InvokeAsync((radar.Id, sent));
             }
-            else if (caps.SupportedRanges is { Length: > 0 } supported)
-            {
-                ranges = supported;
-            }
+            while (_asked[radar.Id] != sent);
         }
-        var sorted = ranges.OrderBy(v => v).ToList();
-        if (r.Range is int current && !sorted.Contains(current))
-        {
-            sorted.Add(current);
-            sorted.Sort();
-        }
-        return sorted;
+        finally { _asked.Remove(radar.Id); }
     }
 
     private string FormatRangeFor(RadarInfo r, int meters) => Format.RadarRange(r, meters, Capabilities, Units);
-
-    // Generic spread of metric ranges in metres. Used only as a
-    // placeholder while /capabilities is in flight; once caps arrive
-    // GetRangeOptions switches to the radar's own validValues.
-    private static readonly int[] DefaultRangeLadder =
-    [
-        50, 100, 250, 500, 1000, 1500, 2000, 3000, 4000, 6000,
-        8000, 12000, 16000, 24000, 36000, 48000, 74080,
-    ];
 }

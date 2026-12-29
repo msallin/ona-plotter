@@ -26,8 +26,9 @@ public static class OverpassQueryBuilder
     /// timeout is 180 s; we cap at 25 s because a marine-POI query is
     /// small (a handful of tag filters in a bbox the helm just
     /// panned) and waiting longer than that is dead-time on the
-    /// chart - the helm has already moved the viewport. Matches the
-    /// per-call timeout below in <see cref="OverpassPoiService"/>.</summary>
+    /// chart - the helm has already moved the viewport.
+    /// <see cref="OverpassPoiService.CallTimeout"/> waits a little
+    /// longer.</summary>
     public const int ServerTimeoutSeconds = 25;
 
     /// <summary>Result-size cap (bytes). Public Overpass instances cap
@@ -47,23 +48,12 @@ public static class OverpassQueryBuilder
     /// <param name="north">North bound.</param>
     /// <param name="east">East bound.</param>
     /// <param name="categories">Enabled categories. Empty -> null
-    /// return. Order doesn't affect the result; the builder uses a
-    /// stable enum-order traversal so the same input always produces
-    /// the same query (cache-key stability + test stability).</param>
+    /// return. The same set always gives the same query.</param>
     public static string? Build(
         double south, double west, double north, double east,
         IReadOnlySet<MarinePoiCategory> categories)
     {
         if (categories.Count == 0) return null;
-
-        // Order-stable iteration so two callers passing the same set
-        // always produce the same query string. The cache layer hashes
-        // on the query string, and a stable ordering means a category
-        // set rebuild (e.g. user toggles a checkbox off and on)
-        // doesn't invalidate cache hits.
-        var orderedCategories = Enum.GetValues<MarinePoiCategory>()
-            .Where(categories.Contains)
-            .ToArray();
 
         // Overpass takes no longitude past 180; west > east is across it.
         west = ChartPosition.WithinHalfTurn(west);
@@ -77,9 +67,13 @@ public static class OverpassQueryBuilder
         sb.Append("][maxsize:");
         sb.Append(MaxResultBytes);
         sb.Append("];(");
-        foreach (var cat in orderedCategories)
+        foreach (var category in Enum.GetValues<MarinePoiCategory>())
         {
-            AppendCategoryFilters(sb, cat, bbox);
+            if (!categories.Contains(category)) continue;
+            foreach (var rule in MarinePoiTagRules.InPrecedence)
+            {
+                if (rule.Category == category) AppendRule(sb, rule, bbox);
+            }
         }
         // out center: ways/relations get a synthetic center point so the
         // chart can draw every match as a single marker.
@@ -89,76 +83,18 @@ public static class OverpassQueryBuilder
         return sb.ToString();
     }
 
-    /// <summary>
-    /// Emit the node + way (and where applicable, relation) filters
-    /// for one category. The set of OSM tag combinations per category
-    /// is documented in <see cref="MarinePoiCategory"/>'s xmldoc;
-    /// changes here must update both that doc and
-    /// <see cref="OverpassResponseParser.ClassifyTags"/>.
-    /// </summary>
-    private static void AppendCategoryFilters(StringBuilder sb, MarinePoiCategory cat, string bbox)
+    /// <summary>One statement per kind of element, such as
+    /// <c>way["amenity"="fuel"]["boat"="yes"](bbox);</c>.</summary>
+    private static void AppendRule(StringBuilder sb, MarinePoiTagRule rule, string bbox)
     {
-        switch (cat)
+        foreach (var element in rule.Elements)
         {
-            case MarinePoiCategory.Fuel:
-                // amenity=fuel + boat=yes is the OSM convention for
-                // marine fuel docks. Without the boat=yes filter we'd
-                // get every road petrol station within the bbox; with
-                // it, mis-tagged marine docks are missed instead. v1
-                // takes the precision-over-recall side; helms can
-                // always cross-check on NFL for the missing ones.
-                sb.Append("node[\"amenity\"=\"fuel\"][\"boat\"=\"yes\"](").Append(bbox).Append(");");
-                sb.Append("way[\"amenity\"=\"fuel\"][\"boat\"=\"yes\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.Marina:
-                sb.Append("node[\"leisure\"=\"marina\"](").Append(bbox).Append(");");
-                sb.Append("way[\"leisure\"=\"marina\"](").Append(bbox).Append(");");
-                sb.Append("relation[\"leisure\"=\"marina\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.Harbour:
-                sb.Append("node[\"harbour\"=\"yes\"](").Append(bbox).Append(");");
-                sb.Append("way[\"harbour\"=\"yes\"](").Append(bbox).Append(");");
-                sb.Append("node[\"seamark:type\"=\"harbour\"](").Append(bbox).Append(");");
-                sb.Append("way[\"seamark:type\"=\"harbour\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.Mooring:
-                sb.Append("node[\"mooring\"=\"yes\"](").Append(bbox).Append(");");
-                sb.Append("way[\"mooring\"=\"yes\"](").Append(bbox).Append(");");
-                // ~"^mooring" matches mooring, mooring_buoy, mooring_anchorage etc.
-                sb.Append("node[\"seamark:type\"~\"^mooring\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.Slipway:
-                sb.Append("node[\"leisure\"=\"slipway\"](").Append(bbox).Append(");");
-                sb.Append("way[\"leisure\"=\"slipway\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.Pier:
-                sb.Append("node[\"man_made\"=\"pier\"](").Append(bbox).Append(");");
-                sb.Append("way[\"man_made\"=\"pier\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.Chandlery:
-                sb.Append("node[\"shop\"=\"boat\"](").Append(bbox).Append(");");
-                sb.Append("way[\"shop\"=\"boat\"](").Append(bbox).Append(");");
-                sb.Append("node[\"shop\"=\"ship_chandler\"](").Append(bbox).Append(");");
-                sb.Append("way[\"shop\"=\"ship_chandler\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.DrinkingWater:
-                sb.Append("node[\"amenity\"=\"drinking_water\"](").Append(bbox).Append(");");
-                sb.Append("way[\"amenity\"=\"drinking_water\"](").Append(bbox).Append(");");
-                break;
-
-            case MarinePoiCategory.PumpOut:
-                sb.Append("node[\"waste_disposal\"=\"marine\"](").Append(bbox).Append(");");
-                sb.Append("way[\"waste_disposal\"=\"marine\"](").Append(bbox).Append(");");
-                sb.Append("node[\"pumpout\"=\"yes\"](").Append(bbox).Append(");");
-                sb.Append("way[\"pumpout\"=\"yes\"](").Append(bbox).Append(");");
-                break;
+            sb.Append(element);
+            foreach (var (key, value, isPrefix) in rule.Tags)
+            {
+                sb.Append("[\"").Append(key).Append(isPrefix ? "\"~\"^" : "\"=\"").Append(value).Append("\"]");
+            }
+            sb.Append('(').Append(bbox).Append(");");
         }
     }
 }

@@ -4,17 +4,14 @@ namespace OnaPlotter.Services.Pois;
 
 /// <summary>
 /// Pure parser turning an <see cref="OverpassResponse"/> into a
-/// <see cref="MarinePoi"/> array. No I/O; classification is a switch
-/// on tag values. Lives next to <see cref="OverpassQueryBuilder"/> so
-/// the two stay tightly co-evolved - a tag added to the query that
-/// isn't classified here would silently drop matches.
+/// <see cref="MarinePoi"/> array. No I/O; what an element is, is said by
+/// <see cref="MarinePoiTagRules"/>.
 ///
 /// <para>One element produces zero or one POI: zero when the element
 /// lacks a coordinate (a way without <c>out center</c> - shouldn't
 /// happen given the query, defensive against schema drift) or its
-/// tags don't match any category; one otherwise. Categories are not
-/// mutually exclusive in OSM (a marina that's also a harbour), so the
-/// classifier picks the most specific match in priority order.</para>
+/// tags don't match any category; one otherwise, with all the categories
+/// it matches.</para>
 /// </summary>
 public static class OverpassResponseParser
 {
@@ -54,8 +51,8 @@ public static class OverpassResponseParser
         if (lon.Value < -180 || lon.Value > 180) return null;
 
         if (el.Tags is null || el.Tags.Count == 0) return null;
-        var category = ClassifyTags(el.Tags);
-        if (category is null) return null;
+        var categories = MarinePoiTagRules.CategoriesOf(el.Tags);
+        if (categories.Length == 0) return null;
 
         var typePrefix = el.Type switch
         {
@@ -75,79 +72,10 @@ public static class OverpassResponseParser
             Id: id,
             Lat: lat.Value,
             Lon: lon.Value,
-            Category: category.Value,
+            Categories: categories,
             Name: name,
             Tags: ProjectPopupTags(el.Tags),
             LastSeenUtc: now);
-    }
-
-    /// <summary>
-    /// Pick the category for a tag dict. Priority order is
-    /// most-specific-first so an OSM element that carries multiple
-    /// matching tags collapses to the more informative label
-    /// (a marina that also has <c>harbour=yes</c> renders as Marina,
-    /// not Harbour). Returns null when no category matches; the
-    /// caller drops the element.
-    /// </summary>
-    internal static MarinePoiCategory? ClassifyTags(IReadOnlyDictionary<string, string> tags)
-    {
-        // Pump-out: rare and specific; check first so a pump-out tagged
-        // on a marina doesn't lose its identity.
-        if (tags.TryGetValue("waste_disposal", out var wd) && wd == "marine") return MarinePoiCategory.PumpOut;
-        if (tags.TryGetValue("pumpout", out var po) && po == "yes") return MarinePoiCategory.PumpOut;
-
-        // Fuel: query already filtered on boat=yes. Defence-in-depth
-        // re-check so a future query change can't accidentally surface
-        // road petrol stations.
-        if (tags.TryGetValue("amenity", out var amen) && amen == "fuel"
-            && tags.TryGetValue("boat", out var boat) && boat == "yes")
-        {
-            return MarinePoiCategory.Fuel;
-        }
-
-        // Chandlery: the two recognised shop= values.
-        if (tags.TryGetValue("shop", out var shop)
-            && (shop == "boat" || shop == "ship_chandler"))
-        {
-            return MarinePoiCategory.Chandlery;
-        }
-
-        // Slipway: leisure=slipway is unambiguous.
-        if (tags.TryGetValue("leisure", out var leis))
-        {
-            if (leis == "slipway") return MarinePoiCategory.Slipway;
-            if (leis == "marina") return MarinePoiCategory.Marina;
-        }
-
-        // Harbour: harbour=yes is the canonical OSM tag; the seamark
-        // variant is what nautical chart tooling tends to write.
-        if (tags.TryGetValue("harbour", out var harb) && harb == "yes") return MarinePoiCategory.Harbour;
-        if (tags.TryGetValue("seamark:type", out var seamark))
-        {
-            if (seamark == "harbour") return MarinePoiCategory.Harbour;
-            // Anything that starts with "mooring" - mooring,
-            // mooring_buoy, mooring_anchorage etc. The query uses
-            // a regex match so the parser must too.
-            if (seamark.StartsWith("mooring", StringComparison.Ordinal)) return MarinePoiCategory.Mooring;
-        }
-
-        // Mooring: explicit mooring=yes. Checked after the seamark
-        // path so a node that's both seamark:type=mooring_buoy and
-        // mooring=yes lands the same way regardless of which was
-        // serialised first.
-        if (tags.TryGetValue("mooring", out var moor) && moor == "yes") return MarinePoiCategory.Mooring;
-
-        // Pier: man_made=pier is broad (commercial, fishing, tourist).
-        // Keep last among the harbour-area structures so an element
-        // with both man_made=pier AND leisure=marina (a marina built
-        // on a pier) still classifies as Marina.
-        if (tags.TryGetValue("man_made", out var mm) && mm == "pier") return MarinePoiCategory.Pier;
-
-        // Drinking water: lowest priority because it's the broadest
-        // tag (every park tap), so anything more specific wins first.
-        if (amen == "drinking_water") return MarinePoiCategory.DrinkingWater;
-
-        return null;
     }
 
     /// <summary>
@@ -190,8 +118,8 @@ public static class OverpassResponseParser
     /// <summary>
     /// Whitelist of OSM tags we surface in the popup. Stable list so
     /// the cached entries' shape stays predictable across versions;
-    /// adding a key here is a localStorage-cache schema bump (bump
-    /// MarinePoiCache.StorageKey to v2).
+    /// adding a key here is a localStorage-cache schema bump (a new
+    /// version in <see cref="MarinePoiCache.StorageKey"/>).
     /// </summary>
     private static readonly string[] PopupTagKeys =
     [

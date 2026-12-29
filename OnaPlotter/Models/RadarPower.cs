@@ -30,6 +30,18 @@ public static class RadarStatus
     public const string Standby = "standby";
     public const string Transmit = "transmit";
     public const string Warming = "warming";
+    /// <summary>A provider's own name for <see cref="Warming"/>, which
+    /// some servers pass through.</summary>
+    public const string Preparing = "preparing";
+
+    public static bool IsTransmitting(string? status) => Is(status, Transmit);
+
+    public static bool IsWarming(string? status) => Is(status, Warming) || Is(status, Preparing);
+
+    public static bool IsOff(string? status) => Is(status, Off);
+
+    private static bool Is(string? status, string name) =>
+        string.Equals(status, name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Status for a power value, or null for a value outside
     /// the enum (no usable reading, never a confident "off").</summary>

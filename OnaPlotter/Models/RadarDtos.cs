@@ -77,6 +77,14 @@ public sealed class RadarInfo
     [JsonPropertyName("spokeDataUrl")]
     public string? SpokeDataUrl { get; set; }
 
+    /// <summary>What the helm reads it as: its name, else its model,
+    /// else its id.</summary>
+    [JsonIgnore]
+    public string DisplayName =>
+        !string.IsNullOrWhiteSpace(Name) ? Name
+        : !string.IsNullOrWhiteSpace(Model) ? Model
+        : Id;
+
     // Some providers embed a snapshot of runtime state directly in the
     // list response. A Radar API 3.4.0 list leaves these out: status
     // and range then come from /state.
