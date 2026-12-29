@@ -56,17 +56,18 @@ public sealed class NoRangeScaleChip : IRangeScaleChip
 
 /// <summary>
 /// The range scale on the chart: the chip shows from a zoom's first frame,
-/// follows it with the nice-round reading for the camera
+/// follows the camera while it shows with the nice-round reading for it
 /// (<see cref="RangeScale.ForCamera"/>, the ground distance at the centre's
-/// latitude), and fades <see cref="LingerMs"/> after the camera comes to rest
-/// (<see cref="MapCamera.BoundsChanged"/>). The page hides it while a
-/// card holds its place
+/// latitude, which a pan changes too), and fades <see cref="LingerMs"/> after
+/// the camera comes to rest (<see cref="MapCamera.BoundsChanged"/>). The page
+/// hides it while a card holds its place
 /// (<see cref="ViewLayer.RangeScaleHidden"/>). The chip is DOM over the
 /// canvas, so it stays upright whatever the chart's bearing.
-/// <para>A Layers stage: a frame without a zoom change sends nothing, and a
-/// zoom frame sends only a reading that shows differently (its label, bar
-/// or whole zoom), the exact zoom of the chip's title once at the rest; the
-/// labels are one string per ladder step. Allocation free.</para>
+/// <para>A Layers stage: a frame with the chip faded or the camera unmoved
+/// sends nothing, and a camera move sends only a reading that shows
+/// differently (its label, bar or whole zoom), the exact zoom of the chip's
+/// title once at the rest; the labels are one string per ladder step.
+/// Allocation free.</para>
 /// </summary>
 public sealed class RangeScaleLayer : IFrameStage, IDisposable
 {
@@ -78,6 +79,9 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
     private readonly IRangeScaleChip _chip;
     private readonly Action<GeoBounds> _onRest;
     private double _zoom;
+    private long _cameraVersion;
+    // When a lingering chip is gone.
+    private double _fadedMs;
     private bool _shown;
     private bool _lingering;
     private bool _rested;
@@ -97,6 +101,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _chip = chip ?? throw new ArgumentNullException(nameof(chip));
         _zoom = host.Camera.Zoom;
+        _cameraVersion = host.Camera.Version;
         _hidden = view.RangeScaleHidden;
         _scale = new RangeScale(view.Units.Distance);
         if (_hidden) chip.SetHidden(true);
@@ -119,6 +124,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
             _scale = new RangeScale(_view.Units.Distance);
             Send(exact: false);
         }
+        if (_lingering && t >= _fadedMs) _shown = _lingering = false;
         var camera = _host.Camera;
         if (camera.Zoom != _zoom)
         {
@@ -129,8 +135,9 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
                 _shown = true;
                 _lingering = false;
             }
-            Send(exact: false);
         }
+        if (_shown && camera.Version != _cameraVersion) Send(exact: false);
+        _cameraVersion = camera.Version;
         // A rest seen in this frame ends the zoom; a rest before any zoom
         // (a pan) is nothing to the chip.
         if (_rested)
@@ -141,6 +148,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
                 Send(exact: true);
                 _chip.Linger(LingerMs);
                 _lingering = true;
+                _fadedMs = t + LingerMs;
             }
         }
     }

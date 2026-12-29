@@ -162,6 +162,28 @@ public class RangeScaleLayerTests
     }
 
     [Test]
+    public async Task A_Pan_Updates_The_Reading_While_The_Chip_Shows_And_Not_Once_It_Faded()
+    {
+        var rig = new Rig(lat: 0, zoom: 12);
+        rig.Host.MoveCamera(static (cam, z) => cam.SetZoom(z), 13.0);
+        rig.Bridge.Frame();
+        string equator = rig.Chip.Reading.Label;
+
+        // Far north within the linger: the same zoom covers less ground.
+        rig.Host.MoveCamera(static (cam, lat) => cam.JumpTo(Projection.ToWorld(lat, 24.95), cam.Zoom, 0), 70.0);
+        rig.Bridge.Frame();
+        var pick = new RangeScale(Unit.NauticalMiles).ForCamera(rig.Host.Camera);
+        await Assert.That((rig.Chip.Reading.Label, rig.Chip.Reading.WidthPx)).IsEqualTo((pick.Label, pick.WidthPx));
+        await Assert.That(pick.Label).IsNotEqualTo(equator);
+
+        rig.Bridge.Clock += RangeScaleLayer.LingerMs;
+        rig.Chip.Calls.Clear();
+        rig.Host.MoveCamera(static (cam, lat) => cam.JumpTo(Projection.ToWorld(lat, 24.95), cam.Zoom, 0), 0.0);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Chip.Calls).IsEmpty();
+    }
+
+    [Test]
     public async Task Another_Unit_Rewrites_The_Reading_Without_Showing_The_Chip()
     {
         var rig = new Rig();
