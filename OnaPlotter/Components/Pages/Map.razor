@@ -44,7 +44,6 @@
 @inject IClientCapabilities ClientCaps
 @inject IToastService Toasts
 @inject IConfirmationService Confirmations
-@inject IKeyValueStore Kv
 @inject IRouteDraftStore RouteDraftStore
 @inject IMobService MobService
 @inject MobRaiseTime MobRaiseTime
@@ -182,9 +181,9 @@
                  OnToggleFab="ToggleFabMenu"
                  MoreMenuOpen="moreMenuOpen"
                  OnToggleMore="ToggleMoreMenu"
-                 OnFabCreateWaypoint="FabCreateWaypoint"
-                 OnFabCreateNote="FabCreateNote"
-                 OnFabCreateRegion="FabCreateRegion" />
+                 OnFabCreateWaypoint="() => CreateAtChartCenter(CreateWaypoint)"
+                 OnFabCreateNote="() => CreateAtChartCenter(CreateNote)"
+                 OnFabCreateRegion="() => CreateAtChartCenter(CreateRegion)" />
 
     @if (shortcutsVisible)
     {
@@ -224,59 +223,7 @@
         <ColregsHelpOverlay OnDismiss="() => colregsHelpOpen = false" />
     }
 
-    @* First-run long-press hint. CSS gates on `@@media (pointer: coarse)`
-       so desktop users never see it. Dismisses on tap or after 6s; the
-       dismissal flag is stored in KV so it only shows once per device. *@
-    @if (touchCoachmarkVisible)
-    {
-        <div class="touch-coachmark" @onclick="DismissTouchCoachmark">
-            <HoldsChart />
-            <span>Tip: long-press the map for options</span>
-        </div>
-    }
-
-    @* First-visit welcome card: three concrete things the user should
-       do to get the app working. Shown once ever per device (KV flag);
-       dismissible via the Got it button. Shows instead of the touch
-       coachmark on first-ever visit since it covers the same ground
-       and more. *@
-    @if (welcomeVisible)
-    {
-        <HoldsChart />
-        <div class="welcome-backdrop" @onclick="DismissWelcome"></div>
-        <div class="welcome-card" @onclick:stopPropagation role="dialog"
-             aria-labelledby="welcome-title">
-            <h3 id="welcome-title">Welcome aboard</h3>
-            <p class="welcome-sub">Four things to get you sailing:</p>
-            <ol class="welcome-steps">
-                <li>
-                    <strong>Turn on a chart.</strong> Tap
-                    <span class="welcome-kbd">Layers</span> (bottom bar) to
-                    enable the charts your SignalK server provides.
-                </li>
-                <li>
-                    <strong>Set your depth alarm.</strong> Open
-                    <span class="welcome-kbd">Settings</span> and pick a
-                    threshold for your boat's draft.
-                </li>
-                <li>
-                    <strong>Long-press the map</strong> (or right-click) for
-                    options: Create Waypoint, Add Note, Add Region,
-                    Navigate Here.
-                </li>
-                <li>
-                    <strong>Check the <span class="welcome-kbd">More</span>
-                    button</strong> (leftmost on the bottom bar) for the
-                    symbol <em>Legend</em>, Night mode, and Harbor mode.
-                    A dot on the button means something in there is
-                    currently on.
-                </li>
-            </ol>
-            <button class="welcome-dismiss map-btn active" @onclick="DismissWelcome">
-                Got it
-            </button>
-        </div>
-    }
+    <FirstRunCards @ref="_firstRun" ShowWelcomeAgain="_welcomeAsked" />
 
     @if (_anchor.Panel is { } anchorPanel)
     {
@@ -404,9 +351,9 @@
             {
                 <button class="ctx-menu-item ctx-menu-primary" @onclick="StartRouteFromMenu">Start route here (WP @(start.Index + 1))</button>
             }
-            <button class="ctx-menu-item" @onclick="CreateWaypointHere">Create Waypoint</button>
-            <button class="ctx-menu-item" @onclick="CreateNoteHere">Add Note</button>
-            <button class="ctx-menu-item" @onclick="CreateRegionHere">Add Region</button>
+            <button class="ctx-menu-item" @onclick="() => CreateWaypoint(contextMenuLat, contextMenuLon)">Create Waypoint</button>
+            <button class="ctx-menu-item" @onclick="() => CreateNote(contextMenuLat, contextMenuLon)">Add Note</button>
+            <button class="ctx-menu-item" @onclick="() => CreateRegion(contextMenuLat, contextMenuLon)">Add Region</button>
             @* "Add Route" enters route-edit mode so the helm can plot from
                anywhere on the chart without first hunting for the button
                on the HUD. Seeding the first waypoint at the right-click
@@ -437,81 +384,13 @@
                    OnSave="SavePinAsync" OnCancel="CancelPinDialog" />
     }
 
-    @* === Region Dialog ===
-       Mode toggle at the top picks Circle or Polygon. Circle keeps the
-       fast path (radius preset + Save = done). Polygon hands off to the
-       on-map drawing flow - the dialog closes and polygon-edit mode
-       starts with what was entered here. *@
-    @if (regionDialogVisible)
+    @* Closes once the polygon edit starts, with what was entered here. *@
+    @if (_regionDraft is { } region)
     {
         <HoldsChart />
-        <div class="waypoint-dialog note-dialog">
-            <div class="hud-label" style="margin-bottom:8px;">Add Region</div>
-            <div class="region-mode-toggle" role="tablist" aria-label="Region shape">
-                <button class="map-btn @(newRegionMode == "circle" ? "active" : "")"
-                        role="tab" aria-selected="@(newRegionMode == "circle")"
-                        @onclick='() => SetRegionMode("circle")' type="button">Circle</button>
-                <button class="map-btn @(newRegionMode == "polygon" ? "active" : "")"
-                        role="tab" aria-selected="@(newRegionMode == "polygon")"
-                        @onclick='() => SetRegionMode("polygon")' type="button">Polygon</button>
-            </div>
-            @if (newRegionMode == "circle")
-            {
-                <input type="text" class="route-name-input" aria-label="Region title"
-                       placeholder="Title" @bind="newRegionTitle" @bind:event="oninput" />
-                <textarea class="route-name-input note-dialog-body" aria-label="Region description"
-                          placeholder="Description (optional)" rows="3"
-                          @bind="newRegionDescription" @bind:event="oninput"></textarea>
-                <div class="hud-label" style="margin-top:10px;">Radius</div>
-                <div class="region-radius-chips">
-                    @foreach (double m in RegionRadiusPresets)
-                    {
-                        <button class="map-btn @(newRegionRadiusMeters == m ? "active" : "")"
-                                @onclick="() => PickRegionRadius(m)" type="button">@RegionRadiusLabel(m)</button>
-                    }
-                </div>
-                @* Hazard toggle. Lives in the dialog rather than in
-                   PolygonEditPanel (which only appears AFTER the
-                   dialog closes) so the circle path can set it too. *@
-                <label class="route-edit-hazard" style="margin-top:10px;"
-                       title="Raise an alarm whenever own-ship is inside this region">
-                    <input type="checkbox" @bind="newRegionIsHazard" />
-                    <span>Hazard</span>
-                </label>
-                <div class="dialog-actions">
-                    <button class="map-btn active" @onclick="SaveRegion"
-                            disabled="@RegionSaves.InFlight">@(RegionSaves.InFlight ? "Saving..." : "Save")</button>
-                    <button class="map-btn" @onclick="CancelRegionDialog">Cancel</button>
-                </div>
-            }
-            else
-            {
-                @* Polygon path gets the same Title + Description +
-                   Hazard inputs as Circle. Title pre-fills the edit
-                   panel's name field so the user doesn't retype it,
-                   Description is kept by the edit for its save, and
-                   Hazard pre-seeds polygonEditIsHazard so the toggle
-                   in the post-save edit panel reflects the dialog's
-                   choice. Both branches ask the same questions up
-                   front so the helm doesn't discover halfway through
-                   that the flag is missing or hidden. *@
-                <input type="text" class="route-name-input" aria-label="Region title"
-                       placeholder="Title" @bind="newRegionTitle" @bind:event="oninput" />
-                <textarea class="route-name-input note-dialog-body" aria-label="Region description"
-                          placeholder="Description (optional)" rows="3"
-                          @bind="newRegionDescription" @bind:event="oninput"></textarea>
-                <label class="route-edit-hazard" style="margin-top:10px;"
-                       title="Raise an alarm whenever own-ship is inside this region">
-                    <input type="checkbox" @bind="newRegionIsHazard" />
-                    <span>Hazard</span>
-                </label>
-                <div class="dialog-actions">
-                    <button class="map-btn active" @onclick="StartPolygonFromDialog"
-                            disabled="@RegionSaves.InFlight">Start drawing</button>
-                    <button class="map-btn" @onclick="CancelRegionDialog">Cancel</button>
-                </div>
-            }
-        </div>
+        <RegionDialog @key="region" Draft="region" Saving="RegionSaves.InFlight"
+                      OnShapeChanged="DrawRegionDraft" OnSave="SaveRegion"
+                      OnStartDrawing="StartPolygonFromDialog" OnCancel="CancelRegionDialog" />
     }
 
     @* === Quick Chart Switcher ===
@@ -611,7 +490,7 @@
                      OnEditNote="OpenNoteEditDialog"
                      OnDeleteNote="(n) => DeleteNote(n.Id)"
                      LoadedRegions="_regions.Items"
-                     RegionsVisible="@(_resources?.RegionsVisible ?? true)"
+                     RegionsVisible="RegionsVisible"
                      OnFocusRegion="FocusRegion"
                      OnEditRegion="EditRegion"
                      OnDeleteRegion="(r) => DeleteRegion(r.Id)"
@@ -801,6 +680,7 @@
 
     protected override void OnInitialized()
     {
+        _welcomeAsked = MapDeepLink.AsksForWelcome(new Uri(Nav.Uri).Query);
         // Asked for now, so the server answers while the chart engine
         // starts; drawn once the chart can take it (DrawFirstChartsAsync).
         // Built before the page's first await, so DisposeAsync always
@@ -828,6 +708,9 @@
     // the controller draws the lists and shows or hides
     // each kind.
     private MapResourceController? _resources;
+    private FirstRunCards? _firstRun;
+    // Read once: the address loses the query while the card is still up.
+    private bool _welcomeAsked;
 
     private bool measureActive;
     private bool fabMenuOpen;
@@ -1024,9 +907,8 @@
     private async Task NavigateToNote(SignalkNote n)
     {
         if (n.Position is not { } at) return;
-        await Toasts.CommandAsync("Navigate",
-            () => SetOwnCourseAsync(() => Course.SetAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude))),
-            success: $"Navigating to {(string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title)}");
+        await NavigateCourseAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude),
+            to: string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title);
     }
 
     // The radar overlay's session state, the auto-toggle policy, and
@@ -1239,10 +1121,10 @@
     private Task<ApiResult> SetOwnCourseAsync(Func<Task<ApiResult>> command)
         => StopFlow.SupersedeWithAsync(command);
 
-    // First-visit welcome + touch coachmark state lives in
-    // Map.FirstRun.razor.cs so the onboarding overlays stay together.
-    // Fields referenced from the markup (welcomeVisible, touchCoachmarkVisible)
-    // are declared in that partial.
+    /// <summary>Every "Navigate": sets the course and says where to.</summary>
+    private Task NavigateCourseAsync(Func<ICourseApi, Task<ApiResult>> destination, string to) =>
+        Toasts.CommandAsync("Navigate", () => SetOwnCourseAsync(() => Course.SetAsync(destination)),
+            success: $"Navigating to {to}");
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -1582,12 +1464,7 @@
 
         await AttemptAsync("Set up the keyboard shortcuts", () => map.Layers.View.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys));
 
-        // Welcome card takes precedence over the touch coachmark on
-        // first-ever visit since it covers long-press explicitly.
-        // The card is surfaced from OnInitializedAsync so it can
-        // paint BEFORE the REST-fetch toasts; here we only chain the
-        // coachmark when the welcome wasn't shown.
-        if (!welcomeVisible) await MaybeShowTouchCoachmarkAsync();
+        await _firstRun!.ShowTipAsync();
 
         // Resolve any deep-link from /map?focus=<type>:<id> or
         // ?edit=<type>:<id> - set by the Resources page's View / Edit
@@ -1614,93 +1491,71 @@
         catch (JSException) when (_disposing) { }
     }
 
-    // Parse ?focus= or ?edit= from the URL and act on it. Silent no-op
-    // if absent or unparseable; an unknown id surfaces a toast so the
-    // user knows the target vanished (e.g. someone else deleted it on
-    // another plotter after they opened the Resources page).
+    // Act on the link the page was opened with, then drop it from the
+    // address, so a reload does not do it again. Silent no-op for a query
+    // that asks for nothing; an unknown id surfaces a toast so the user
+    // knows the target vanished (e.g. someone else deleted it on another
+    // plotter after they opened the Resources page).
     private async Task ApplyMapDeepLinkAsync()
     {
-        var uri = new Uri(Nav.Uri);
-        // Welcome-card deep link is a separate URL contract from the
-        // focus/edit deep links that MapDeepLink owns: it carries no
-        // target id, just a flag the welcome-card lifecycle picked up
-        // in OnInitializedAsync. We still need to drop the query
-        // string after consume so a page reload doesn't re-trigger
-        // the card. Strips ?welcome=1 cleanly whether or not a
-        // focus/edit deep link is also present.
-        if (Map.ShouldForceShowFromUri(Nav.Uri))
-        {
-            // forceLoad: false keeps the map alive across the
-            // navigation; replace: true rewrites history so the
-            // back button doesn't loop.
-            Nav.NavigateTo("map", forceLoad: false, replace: true);
-            return;
-        }
-        if (MapDeepLink.Parse(uri.Query) is not { } target) return;
-        string kind = target.Kind;
-        string id = target.Id;
-        bool editFlow = target.IsEdit;
+        string query = new Uri(Nav.Uri).Query;
+        if (MapDeepLink.Parse(query) is { } target) await ShowLinkTargetAsync(target);
+        // The welcome card was asked for alone: it is up already.
+        else if (!MapDeepLink.AsksForWelcome(query)) return;
 
+        // The helm can have gone to another page meanwhile.
+        if (_disposing) return;
+        // A relative path keeps the SignalK-webapp mount point (e.g.
+        // /signalk-onaplotter/); an absolute "/map" jumps off-mount.
+        Nav.NavigateTo("map", forceLoad: false, replace: true);
+    }
+
+    private async Task ShowLinkTargetAsync(MapDeepLink.Target target)
+    {
+        var (kind, id, editFlow) = target;
         switch (kind)
         {
-            case "route":
+            case ResourceKind.Route:
                 if (await DrawnAsync(kind, _routes, id) is not { } route) { NotThere(kind); break; }
                 if (editFlow) await EditRoute(route);
                 else await FocusRoute(route);
                 break;
-            case "waypoint":
+            case ResourceKind.Waypoint:
                 if (await DrawnAsync(kind, _waypoints, id) is not { } wp) { NotThere(kind); break; }
-                if (wp.Latitude is double lat && wp.Longitude is double lon
-                    && _map is not null)
-                {
-                    await DisableFollowAsync();
-                    _map.Layers.View.PanTo(lat, lon);
-                }
+                await FocusWaypoint(wp);
                 break;
-            case "note":
+            case ResourceKind.Note:
                 if (await DrawnAsync(kind, _notes, id) is not { } n) { NotThere(kind); break; }
                 await FocusNote(n);
                 break;
-            case "region":
+            case ResourceKind.Region:
                 if (await DrawnAsync(kind, _regions, id) is not { } reg) { NotThere(kind); break; }
                 if (editFlow) await EditRegion(reg);
                 else await FocusRegion(reg);
                 break;
         }
-
-        // The helm can have gone to another page meanwhile.
-        if (_disposing) return;
-        // Drop the query string once consumed so a page reload doesn't
-        // re-apply the deep-link every time, and the URL shows /map
-        // cleanly from the user's perspective. Use a relative path so
-        // the SignalK-webapp mount point (e.g. /signalk-onaplotter/)
-        // is preserved - an absolute "/map" jumps off-mount.
-        Nav.NavigateTo("map", forceLoad: false, replace: true);
     }
 
     /// <summary>The resource with this id, once it is on the chart. Right after
     /// the app's start the store may still be reading that list: waits for
     /// it. Null without such a resource, or once the page is left.</summary>
-    private async Task<T?> DrawnAsync<T>(string kind, ResourceMirror<T> mirror, string id) where T : class
+    private async Task<T?> DrawnAsync<T>(ResourceKind kind, ResourceMirror<T> mirror, string id) where T : class
     {
-        if (mirror.Find(id) is null) await ResourceStore.ReadOnceAsync(kind + "s");
+        if (mirror.Find(id) is null) await ResourceStore.ReadOnceAsync(kind.Names().ListName);
         // A batch that failed keeps nobody from what is drawn.
         await mirror.WhenChangedAsync().ConfigureAwait(
             ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         return _disposing ? null : mirror.Find(id);
     }
 
-    private void NotThere(string kind)
+    private void NotThere(ResourceKind kind)
     {
         if (_disposing) return;
-        Toasts.Warning(ResourceStore.FailedLoads.Contains(kind + "s")
-            ? $"The {kind}s could not be read from the server"
-            : $"{char.ToUpperInvariant(kind[0])}{kind[1..]} not found");
+        string list = kind.Names().ListName;
+        Toasts.Warning(ResourceStore.FailedLoads.Contains(list)
+            ? $"The {list} could not be read from the server"
+            : $"{kind} not found");
     }
-
-    // MaybeShowWelcomeAsync / DismissWelcome /
-    // MaybeShowTouchCoachmarkAsync / DismissTouchCoachmark live in the
-    // Map.FirstRun.razor.cs partial.
 
     // Fire-and-forget on the settings-changed event, which fires for
     // ANY setting (font size, night mode, harbor mode, ...). The
@@ -2289,10 +2144,7 @@
     // --- FAB (floating action button) --------------------------------
     // The FAB gives keyboard / mouse-only users a discoverable route
     // into the same actions the right-click / long-press context menu
-    // offers. The actions reuse the Create*Here handlers; before
-    // delegating, we ask the chart for its center and stash it in
-    // contextMenuLat/Lon so the existing handlers don't need to know
-    // whether they were invoked from a tap or the FAB.
+    // offers, at the chart's centre.
 
     private void ToggleFabMenu()
     {
@@ -2306,47 +2158,10 @@
         if (moreMenuOpen) CloseOtherFlyouts(BottomBarFlyout.More);
     }
 
-    private bool SetTargetToMapCenter()
-    {
-        if (_map?.Layers.View.GetMapCenter() is not { } center) return false;
-        contextMenuLat = center.Lat;
-        contextMenuLon = center.Lon;
-        return true;
-    }
-
-    private void FabCreateWaypoint()
+    private void CreateAtChartCenter(Action<double, double> create)
     {
         fabMenuOpen = false;
-        if (!SetTargetToMapCenter()) return;
-        CreateWaypointHere();
-    }
-
-    private void FabCreateNote()
-    {
-        fabMenuOpen = false;
-        if (!SetTargetToMapCenter()) return;
-        CreateNoteHere();
-    }
-
-    private void FabCreateRegion()
-    {
-        fabMenuOpen = false;
-        if (!SetTargetToMapCenter()) return;
-        CreateRegionHere();
-    }
-
-    // Called from the Add Region dialog when the user picks Polygon and
-    // clicks "Start drawing". Closes the dialog and hands what was entered
-    // there to the polygon edit: the name and the hazard flag show in its
-    // bar, the description goes along for the save.
-    private async Task StartPolygonFromDialog()
-    {
-        // While the helm keeps an edit that is open, the dialog stays too.
-        if (!await EnterEditAsync() || !regionDialogVisible) return;
-        regionDialogVisible = false;
-        StartPolygonEdit(
-            new NewRegion(_newRegionId, newRegionTitle.Trim(), newRegionDescription, newRegionIsHazard));
-        ClearCirclePreview();  // user picked polygon, kill the circle ghost
+        if (_map?.Layers.View.GetMapCenter() is { } center) create(center.Lat, center.Lon);
     }
 
     // Route + polygon edit methods live in Map.Editing.razor.cs,
@@ -2522,9 +2337,8 @@
         // effect. Failures surface as toasts so "Navigate Here" never
         // silently does nothing.
         double lat = contextMenuLat, lon = contextMenuLon;
-        await Toasts.CommandAsync("Navigate",
-            () => SetOwnCourseAsync(() => Course.SetAsync(course => course.SetDestinationPositionAsync(lat, lon))),
-            success: $"Navigating to {CoordinateText.Position(lat, lon, Settings.PositionFormat)}");
+        await NavigateCourseAsync(course => course.SetDestinationPositionAsync(lat, lon),
+            to: CoordinateText.Position(lat, lon, Settings.PositionFormat));
     }
 
     /// <summary>Position of the open "Forecast here" sheet; null when closed.</summary>
@@ -2622,9 +2436,7 @@
     private async Task NavigateToWaypoint(SignalkWaypoint wp)
     {
         if (wp.Latitude is null || wp.Longitude is null) return;
-        await Toasts.CommandAsync("Navigate",
-            () => SetOwnCourseAsync(() => Course.SetAsync(course => course.SetDestinationAsync(wp.Id))),
-            success: $"Navigating to {wp.Name ?? "waypoint"}");
+        await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.Name ?? "waypoint");
     }
 
     /// <summary>The &gt; button of the route HUD card.</summary>
@@ -2980,7 +2792,6 @@
         _forecasts?.Dispose();
         _weather?.Dispose();
         await _raceTimer.DisposeAsync();
-        if (touchCoachmarkTimer is not null) await touchCoachmarkTimer.DisposeAsync();
         // The engine clears the page's overlays (active route, course
         // line, laylines, current arrow, weather), unhooks the keyboard
         // shortcuts and releases its map.

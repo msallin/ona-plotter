@@ -95,7 +95,7 @@ public class MapEngineFactoryTests
         surfaces.Layers.View.PanTo(1, 2);
         surfaces.Layers.Ais.SetHarborMode(true);
         surfaces.Layers.Track.ClearServerTrack();
-        surfaces.Layers.NotesRegions.ClearNotes();
+        surfaces.Layers.NotesRegions.RemoveNoteMarker("n");
         surfaces.Layers.OwnShip.ClearCourseLine();
         surfaces.Layers.Anchor.ClearAnchor();
         surfaces.Layers.MarinePoi.SetMarinePoisVisible(false);

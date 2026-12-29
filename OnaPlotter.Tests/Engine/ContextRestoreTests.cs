@@ -310,7 +310,7 @@ public class ContextRestoreTests
             s.Layers.MarinePoi.SetMarinePois([]);
             s.Layers.Waypoints.RemoveWaypointMarker("wp");
             s.Layers.Waypoints.RemoveWaypointMarker("mob");
-            s.Layers.NotesRegions.ClearNotes();
+            s.Layers.NotesRegions.RemoveNoteMarker("note");
             s.Layers.View.ClearSearchPin();
             s.Layers.Edit.StopRouteEdit();
             s.Layers.Edit.StopPolygonEdit();

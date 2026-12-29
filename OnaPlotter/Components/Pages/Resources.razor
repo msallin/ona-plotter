@@ -166,9 +166,9 @@
                         <td class="text-end">
                             <div class="resource-actions" role="group" aria-label="Route actions">
                                 <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(TypeRoute, r.Id, edit: false)">View</button>
+                                        @onclick="() => OpenOnMap(ResourceKind.Route, r.Id, edit: false)">View</button>
                                 <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(TypeRoute, r.Id, edit: true)">Edit</button>
+                                        @onclick="() => OpenOnMap(ResourceKind.Route, r.Id, edit: true)">Edit</button>
                                 <button class="btn btn-sm btn-outline-secondary"
                                         @onclick="() => ExportRoute(r)"
                                         title="Export (asks GPX or GeoJSON)">Export</button>
@@ -195,7 +195,7 @@
                         <td class="text-end">
                             <div class="resource-actions" role="group" aria-label="Waypoint actions">
                                 <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(TypeWaypoint, w.Id, edit: false)">View</button>
+                                        @onclick="() => OpenOnMap(ResourceKind.Waypoint, w.Id, edit: false)">View</button>
                                 @* Edit hidden on MOB waypoints: the pin stays as
                                    raised, the record every plotter correlates with
                                    the MOB alarm. OpenOnMap and EditWaypointName
@@ -236,7 +236,7 @@
                         <td class="text-end">
                             <div class="resource-actions" role="group" aria-label="Note actions">
                                 <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(TypeNote, n.Id, edit: false)">View</button>
+                                        @onclick="() => OpenOnMap(ResourceKind.Note, n.Id, edit: false)">View</button>
                                 <button class="btn btn-sm btn-outline-secondary"
                                         @onclick="() => EditNoteTitle(n)">Edit</button>
                                 <button class="btn btn-sm btn-outline-secondary"
@@ -270,9 +270,9 @@
                         <td class="text-end">
                             <div class="resource-actions" role="group" aria-label="Region actions">
                                 <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(TypeRegion, r.Id, edit: false)">View</button>
+                                        @onclick="() => OpenOnMap(ResourceKind.Region, r.Id, edit: false)">View</button>
                                 <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(TypeRegion, r.Id, edit: true)">Edit</button>
+                                        @onclick="() => OpenOnMap(ResourceKind.Region, r.Id, edit: true)">Edit</button>
                                 <button class="btn btn-sm btn-outline-secondary"
                                         @onclick="() => ExportRegion(r)"
                                         title="Export as GeoJSON">Export</button>
@@ -296,16 +296,6 @@
     // tens-to-hundreds of entries and the math is trivial.
     private record TabDef(string Key, string Label, Func<int> Count);
     private List<TabDef> _tabs = [];
-
-    // Resource-kind tokens used when deep-linking into the Map page via
-    // /map?focus=<type>:<id> or ?edit=<type>:<id>. Defined as constants
-    // because the View/Edit buttons bind them in attribute values where
-    // escaping inline string literals inside `@onclick` lambdas is
-    // painful.
-    private const string TypeRoute = "route";
-    private const string TypeWaypoint = "waypoint";
-    private const string TypeNote = "note";
-    private const string TypeRegion = "region";
 
     private string activeTab = "routes";
     private bool loading = true;
@@ -990,9 +980,9 @@
     // Waypoint edit is handled inline on this page via EditWaypointName
     // rather than on the map - it's a rename-only operation with no
     // map affordance.
-    private void OpenOnMap(string type, string id, bool edit)
+    private void OpenOnMap(ResourceKind kind, string id, bool edit)
     {
-        Nav.NavigateTo(MapDeepLink.Href(type, id, edit));
+        Nav.NavigateTo(MapDeepLink.Href(kind, id, edit));
     }
 
     private async Task EditWaypointName(SignalkWaypoint wp)

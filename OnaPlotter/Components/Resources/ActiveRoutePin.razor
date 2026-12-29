@@ -30,7 +30,7 @@
             @if (_banner.Href is string href && SignalKUrls.ExtractRouteId(href) is { Length: > 0 } routeId)
             {
                 <button class="btn btn-sm btn-outline-secondary"
-                        @onclick='() => Nav.NavigateTo(MapDeepLink.Href("route", routeId, edit: false))'>
+                        @onclick='() => Nav.NavigateTo(MapDeepLink.Href(ResourceKind.Route, routeId, edit: false))'>
                     View on map
                 </button>
             }

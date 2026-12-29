@@ -103,14 +103,6 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
         MarkDirty();
     }
 
-    /// <summary>Takes every note off the chart in the next frame.</summary>
-    public void Clear()
-    {
-        if (_disposed || _notes.Count == 0) return;
-        foreach (var note in _notes) note.Listed = false;
-        MarkDirty();
-    }
-
     /// <summary>The key of the note shown as <paramref name="id"/>, one just
     /// added included; false for one not shown.</summary>
     public bool TryGetKey(string id, out long key)

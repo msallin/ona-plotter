@@ -1,7 +1,6 @@
 @* Polar plot of apparent wind angle vs speed from track history. *@
 
 @page "/wind"
-@using OnaPlotter.Services.Api
 @using OnaPlotter.Models
 @using OnaPlotter.Components.Wind
 @implements IDisposable
@@ -9,7 +8,6 @@
 @inject IPolarService Polar
 @inject IAppSettings Settings
 @inject INavigationAverages Avg
-@inject ITrackApi TrackApi
 @inject ILogger<WindRose> Logger
 @inject TimeProvider Time
 
@@ -185,11 +183,8 @@
                 <svg class="wind-rose-svg" viewBox="0 0 @WindRoseScale.Size @WindRoseScale.Size">
         <WindRoseDial />
 
-        @* Filtered to the unified window. The buffer is kept up to 24 h so
-           picking a shorter window (e.g. "10m") doesn't discard data that
-           a re-widening to "1h" would have to re-fetch. *@
-        <WindRoseDots Dots="_dots"
-                      Range="_dots.Visible(DateTime.UtcNow - TimeSpan.FromMinutes(windowMinutes), MaxRenderedRoseDots)" />
+        <WindRoseDots Samples="Avg.ApparentWind"
+                      Range="Avg.ApparentWind.Visible(TimeSpan.FromMinutes(windowMinutes), MaxRenderedRoseDots)" />
 
         @* Polar curve overlay (when polar loaded and TWS available) *@
         @if (Polar.HasPolar && SignalkClient.Data.WindSpeedTrue is not null)
@@ -410,21 +405,8 @@
 
     private string Speed(double? knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
 
-    // Polar-scatter samples for the rose. The page owns this buffer -
-    // historical samples come from the SignalK history API
-    // (SeedWindAsync) and live samples from SignalkClient.OnDataChanged
-    // throttled to 5s grain. The buffer retains up to PolarRetention
-    // (matches the longest unified window) so the helm can scrub
-    // 1m -> 24h -> 1m -> 24h without re-fetching every time the window
-    // shrinks. Render-side filtering trims to the current windowMinutes.
-    private readonly WindDotBuffer _dots = new();
     private (double Angle, double SpeedKn)? currentWind;
     private (double TwdRad, double TwsKn)? currentTrueWind;
-
-    /// <summary>Polar scatter buffer retention. Matches the longest
-    /// unified history-window choice (24 h) so shortening then
-    /// re-widening the window doesn't lose data the page already has.</summary>
-    private static readonly TimeSpan PolarRetention = TimeSpan.FromHours(24);
 
     /// <summary>Cap on rendered SVG circles in the rose.
     /// At a 24 h × 5 s grain the buffer holds 17 280 dots, more than
@@ -447,14 +429,6 @@
     /// Stats / axis / mean lines still use every sample, so only the
     /// drawn vertices are subsampled.</summary>
     private const int MaxRenderedChartPoints = 600;
-
-    /// <summary>Live-sample throttle. SignalkClient.OnDataChanged
-    /// fires 1-3 Hz; without a gate a long sit on the page would push
-    /// past 17 000 SVG circles at the 24 h ceiling. 5 s matches the
-    /// seed cadence so dot density is consistent across historical
-    /// and live regions.</summary>
-    private const int LiveSampleIntervalMs = 5_000;
-    private DateTime _lastLiveSampleUtc = DateTime.MinValue;
 
     // Wind reference selector: "apparent" routes the hero, the
     // history chart, and the variability chips to AWA / AWS;
@@ -541,7 +515,6 @@
     private bool HasAnyWind =>
         currentWind is not null
         || currentTrueWind is not null
-        || _dots.Count > 0
         || Avg.Twd.Count > 0
         || Avg.Tws.Count > 0
         || Avg.Awa.Count > 0
@@ -607,7 +580,7 @@
     /// </summary>
     private double? ShiftRate => SignalkClient.Data.WindDirectionTrue is null
         ? null
-        : Avg.Twd.ShiftRateDegPerMin(TimeSpan.FromMinutes(ShiftRateWindowMin), warmupRatio: 0);
+        : Avg.Twd.ShiftRateDegPerMin(TimeSpan.FromMinutes(ShiftRateWindowMin));
 
     /// <summary>The hero's wind speed (TWS or AWS, per <see cref="heroMode"/>)
     /// is live.</summary>
@@ -675,17 +648,15 @@
         // default window so the helm sees the recent shift trend +
         // variability chips immediately instead of after a 5-min stare.
         // Fire-and-forget: a transport failure here must not block the
-        // page rendering; live deltas still flow. Resolution 5 s
-        // preserves enough variance for gust/lull (30 s grain smooths
-        // sigma artificially low).
+        // page rendering; live deltas still flow.
         _ = ReseedAsync(windowMinutes);
     }
 
     /// <summary>Re-seed the shared wind buffers when the helm picks a
     /// larger window than what has already been fetched. Shrinking the
-    /// window is a render-side decision (the buffer is bounded by
-    /// <see cref="PolarRetention"/> so a 24 h → 1 m → 24 h shuffle
-    /// only ever costs the initial 24 h fetch, not three).</summary>
+    /// window is a render-side decision (the buffers keep 24 h, so a
+    /// 24 h → 1 m → 24 h shuffle only ever costs the initial 24 h fetch,
+    /// not three).</summary>
     private async Task OnWindowChangedAsync(int newMinutes)
     {
         if (newMinutes == windowMinutes) return;
@@ -708,25 +679,9 @@
         var ct = _seedCts.Token;
         try
         {
-            var seeded = await Avg.SeedWindAsync(
-                TrackApi,
-                window: TimeSpan.FromMinutes(windowMin),
-                resolution: TimeSpan.FromSeconds(5),
-                ct: ct);
-            if (seeded is null || ct.IsCancellationRequested) return;
+            if (!await Avg.SeedWindAsync(TimeSpan.FromMinutes(windowMin), ct) || ct.IsCancellationRequested) return;
 
             _seededMinutes = Math.Max(_seededMinutes, windowMin);
-
-            // The buffer takes only what is older than its first sample, so
-            // a re-seed for a larger window extends it backwards without
-            // duplicating the overlap region.
-            _dots.Prepend(
-                from pt in seeded
-                where pt is { WindAngleApparent: not null, WindSpeedApparent: not null }
-                select WindRoseScale.Dot(pt.Timestamp, pt.WindAngleApparent.GetValueOrDefault(),
-                    pt.WindSpeedApparent.GetValueOrDefault() * MsToKnots));
-            EvictStaleSamples();
-
             await InvokeAsync(StateHasChanged);
         }
         catch (OperationCanceledException) { }
@@ -755,16 +710,13 @@
     private void HandleSignalkDataThrottled() => _handleDataThrottle?.Request();
 
     /// <summary>SignalkClient.OnDataChanged handler (after throttle).
-    /// Refreshes the hero readouts, appends a polar dot if AWA + AWS
-    /// are both fresh AND the 5 s sample gate is open, then evicts
-    /// samples older than the polar's retention window before re-render.</summary>
+    /// Refreshes the hero readouts before the re-render; the samples are
+    /// <see cref="INavigationAverages"/>' own.</summary>
     private async void HandleSignalkData()
     {
         try
         {
             UpdateCurrentReadouts();
-            TryAppendLiveSample();
-            EvictStaleSamples();
             await InvokeAsync(StateHasChanged);
         }
         catch (ObjectDisposedException) { }
@@ -784,22 +736,6 @@
             ? (twd, tws * MsToKnots)
             : null;
     }
-
-    /// <summary>Appends an AWA / AWS sample to the polar list if the
-    /// 5 s throttle gate has elapsed since the last live add. Seeded
-    /// samples bypass this gate (they already arrive at 5 s grain).</summary>
-    private void TryAppendLiveSample()
-    {
-        var data = SignalkClient.Data;
-        if (data.WindAngleApparent is not double angle
-            || data.WindSpeedApparent is not double speedMs) return;
-        var now = DateTime.UtcNow;
-        if ((now - _lastLiveSampleUtc).TotalMilliseconds < LiveSampleIntervalMs) return;
-        _lastLiveSampleUtc = now;
-        _dots.Add(WindRoseScale.Dot(now, angle, speedMs * MsToKnots));
-    }
-
-    private void EvictStaleSamples() => _dots.EvictBefore(DateTime.UtcNow - PolarRetention);
 
     /// <summary>Uses a style fill rather than the fill attribute so callers
     /// can pass CSS var() tokens.</summary>
@@ -826,7 +762,7 @@
     private readonly record struct HistorySeriesKey(object Source, long Version, int WindowMinutes, long Second, Unit SpeedUnit);
 
     private HistorySeriesKey KeyFor(object source, long version)
-        => new(source, version, windowMinutes, Environment.TickCount64 / 1000, Units.Speed);
+        => new(source, version, windowMinutes, Time.GetUtcNow().Ticks / TimeSpan.TicksPerSecond, Units.Speed);
 
     private HistorySeriesKey _dirSeriesKey;
     private HistorySeriesKey _spdSeriesKey;

@@ -86,7 +86,7 @@ public class StartupWiringTests
         services.AddSingleton(sp => Uninit<RegionFlawNotices>(e, "regionflaws"));
         services.AddSingleton(sp => Uninit<UnusableResourceNotices>(e, "unusable"));
         services.AddSingleton(sp => Uninit<LastAnchorNotice>(e, "lastanchor"));
-        services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(TimeProvider.System); });
+        services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(new FakeSignalkClient(), new FakeTrackApi(), TimeProvider.System); });
         // The weather poller's first probe never answers, so it requests nothing more.
         var weatherApi = new FakeWeatherApi { Providers = () => throw new OperationCanceledException() };
         services.AddSingleton<OnaPlotter.Services.Api.IWeatherApi>(weatherApi);

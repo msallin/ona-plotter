@@ -54,6 +54,35 @@ public class MapPagePinDialogTests
         await Assert.That(page.Cut.FindAll(Dialog)).IsEmpty();
     }
 
+    // Picks an entry of the bar's Add menu.
+    private static async Task AddAsync(MapPageFixture page, string what)
+    {
+        await page.ClickAsync("Add waypoint / note / region / route at map centre");
+        await page.Cut.InvokeAsync(() => page.Cut.FindAll(".ctrl-btn-overflow .ctrl-more-item")
+            .Single(b => b.TextContent.Contains(what)).ClickAsync(new()));
+    }
+
+    [Test]
+    public async Task The_Add_Button_Creates_At_The_Charts_Center_And_Not_Where_The_Chart_Was_Pressed()
+    {
+        await using var page = await new MapPageFixture(keepsResources: true).RenderAsync();
+        await page.OpenContextMenuAsync();
+        var (lat, lon) = await page.Cut.InvokeAsync(() => page.Layers.View.GetMapCenter()!.Value);
+        await Assert.That((lat, lon)).IsNotEqualTo((47.0, 8.0));
+
+        await AddAsync(page, "Waypoint");
+        await page.ClickAsync("Save", Dialog);
+        await AddAsync(page, "Note");
+        await page.ClickAsync("Save", Dialog);
+        await AddAsync(page, "Region");
+
+        var at = page.Kept("waypoints").Server.Values.Single()["feature"]!["geometry"]!["coordinates"]!;
+        await Assert.That((at[1]!.GetValue<double>(), at[0]!.GetValue<double>())).IsEqualTo((lat, lon));
+        var note = page.Kept("notes").Server.Values.Single()["position"]!;
+        await Assert.That((note["latitude"]!.GetValue<double>(), note["longitude"]!.GetValue<double>())).IsEqualTo((lat, lon));
+        await Assert.That(page.LastCall("SetCirclePreview")!.Take(2)).IsEquivalentTo(new object?[] { lat, lon });
+    }
+
     [Test]
     public async Task A_Note_Asks_For_A_Title()
     {
@@ -100,6 +129,34 @@ public class MapPagePinDialogTests
         // A signalk-server takes no other id for a new resource.
         await Assert.That(Guid.Parse(first.Id).Version).IsEqualTo(4);
         await Assert.That(second.Body.ToJsonString()).IsEqualTo(first.Body.ToJsonString());
+    }
+
+    [Test]
+    public async Task A_Region_Dialog_Opens_Empty_At_250_M_With_The_Shape_Picked_Last()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Region");
+        await EnterAsync(page, "Region title", "Rock");
+        await EnterAsync(page, "Region description", "Steep");
+        await page.ClickAsync("500 m", Dialog);
+        await page.Cut.InvokeAsync(() => page.Cut.Find($"{Dialog} input[type=checkbox]").ChangeAsync(new() { Value = true }));
+
+        await page.ClickAsync("Polygon", Dialog);
+
+        await Assert.That(Entered(page, "Region title")).IsEqualTo("Rock");
+        await Assert.That(page.Cut.Find($"{Dialog} input[type=checkbox]").HasAttribute("checked")).IsTrue();
+        await Assert.That(page.Log.Last(c => c.Function.EndsWith("CirclePreview")).Function).IsEqualTo("ClearCirclePreview");
+        await page.ClickAsync("Cancel", Dialog);
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Region");
+
+        await Assert.That(page.Cut.Find($"{Dialog} [role=tab].active").TextContent).IsEqualTo("Polygon");
+        await page.ClickAsync("Circle", Dialog);
+        await Assert.That((Entered(page, "Region title"), Entered(page, "Region description"))).IsEqualTo(("", ""));
+        await Assert.That(page.Cut.Find($"{Dialog} input[type=checkbox]").HasAttribute("checked")).IsFalse();
+        await Assert.That(page.Cut.Find($"{Dialog} .region-radius-chips .active").TextContent).IsEqualTo("250 m");
+        await Assert.That(page.LastCall("SetCirclePreview")![^1]).IsEqualTo(250.0);
     }
 
     [Test]

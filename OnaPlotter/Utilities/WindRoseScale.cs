@@ -25,11 +25,12 @@ public static class WindRoseScale
     public static (double X, double Y) At(double angleRad, double radius)
         => Dial.PointRad(Center, Center, angleRad, radius);
 
-    /// <summary>One wind sample as the dot the rose draws for it.</summary>
-    public static WindDot Dot(DateTime time, double angleRad, double speedKn)
+    /// <summary>The dot the rose draws for a wind sample.</summary>
+    public static WindDot Dot(ApparentWindSample sample)
     {
-        var (x, y) = At(angleRad, RadiusOf(speedKn));
-        return new WindDot(time, x, y, SpeedColor(Math.Min(speedKn / MaxSpeedKn, 1.0)));
+        double speedKn = sample.SpeedMs * Format.MsToKnots;
+        var (x, y) = At(sample.AngleRad, RadiusOf(speedKn));
+        return new WindDot(x, y, SpeedColor(speedKn / MaxSpeedKn));
     }
 
     /// <summary>
@@ -71,5 +72,4 @@ public static class WindRoseScale
 }
 
 /// <summary>A wind sample in the rose's drawing space.</summary>
-/// <param name="Time">The sample's UTC time.</param>
-public readonly record struct WindDot(DateTime Time, double X, double Y, string Color);
+public readonly record struct WindDot(double X, double Y, string Color);

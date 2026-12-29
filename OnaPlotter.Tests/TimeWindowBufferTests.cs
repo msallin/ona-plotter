@@ -64,6 +64,28 @@ public class TimeWindowBufferTests
     }
 
     [Test]
+    public async Task ClockSetBack_TheNewSampleReplacesTheLaterOnes()
+    {
+        var (clock, series) = NewScalar();
+        for (int i = 0; i < 4; i++)
+        {
+            series.Add(i);
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        // To 30 s after the second sample.
+        clock.AdjustTime(clock.GetUtcNow() - TimeSpan.FromSeconds(150));
+        series.Add(9);
+
+        await Assert.That(series.SnapshotIn(Retention).Select(s => s.Value).SequenceEqual([0, 1, 9])).IsTrue();
+
+        clock.AdjustTime(clock.GetUtcNow() - TimeSpan.FromDays(1));
+        series.Add(5);
+
+        await Assert.That(series.SnapshotIn(Retention).Select(s => s.Value).SequenceEqual([5])).IsTrue();
+    }
+
+    [Test]
     public async Task Seed_AfterEvictionAdvancedTheHead_InsertsBeforeTheOldestLiveSample()
     {
         var (clock, series) = NewScalar();
@@ -84,11 +106,78 @@ public class TimeWindowBufferTests
             (oldestLive.AddSeconds(-15), 3.0),
             (oldestLive.AddSeconds(-10), 2.0),
             (oldestLive.AddSeconds(-5), 1.0),
-        ]);
+        ], TimeSpan.FromSeconds(5));
 
         var all = series.SnapshotIn(Retention);
         await Assert.That(all.Select(s => s.Value).ToArray()).IsEquivalentTo(new[] { 3.0, 2.0, 1.0, 1029.0 });
         await Assert.That(all.Zip(all.Skip(1), (a, b) => a.Time < b.Time).All(x => x)).IsTrue();
+    }
+
+    /// <summary>A minute sampled live every 5 s, three minutes asleep and
+    /// another minute live; live values are 1, the clock stands at the last
+    /// one.</summary>
+    private static (FakeTimeProvider clock, RollingScalarSeries series) NewWithAHole()
+    {
+        var (clock, series) = NewScalar();
+        void SampleAMinute()
+        {
+            for (int i = 0; i <= 12; i++)
+            {
+                if (i > 0) clock.Advance(TimeSpan.FromSeconds(5));
+                series.Add(1);
+            }
+        }
+        SampleAMinute();
+        clock.Advance(TimeSpan.FromMinutes(3));
+        SampleAMinute();
+        return (clock, series);
+    }
+
+    /// <summary>The last six minutes as the server recorded them, of value 2,
+    /// one every 5 s.</summary>
+    private static (DateTime, double)[] Recorded(FakeTimeProvider clock, TimeSpan shiftedBy = default)
+    {
+        var start = clock.GetUtcNow().UtcDateTime - TimeSpan.FromMinutes(6) + shiftedBy;
+        return [.. Enumerable.Range(0, 73).Select(i => (start.AddSeconds(5 * i), 2.0))];
+    }
+
+    [Test]
+    public async Task Seed_FillsTheTimeBeforeAndTheHoles_AndLeavesTheLiveStretches()
+    {
+        var (clock, series) = NewWithAHole();
+
+        series.Seed(Recorded(clock), TimeSpan.FromSeconds(5));
+
+        var all = series.SnapshotIn(Retention);
+        await Assert.That(all.Zip(all.Skip(1), (a, b) => b.Time - a.Time).All(gap => gap == TimeSpan.FromSeconds(5))).IsTrue();
+        // A minute before, a minute live, the hole, a minute live.
+        double[] expected = [.. Enumerable.Repeat(2.0, 12), .. Enumerable.Repeat(1.0, 13), .. Enumerable.Repeat(2.0, 35), .. Enumerable.Repeat(1.0, 13)];
+        await Assert.That(all.Select(s => s.Value).SequenceEqual(expected)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(2)]
+    [Arguments(-2)]
+    public async Task Seed_Again_AddsNothing_AlsoWithItsTimesMovedALittle(int seconds)
+    {
+        var (clock, series) = NewWithAHole();
+        series.Seed(Recorded(clock), TimeSpan.FromSeconds(5));
+        long version = series.Version;
+        int count = series.Count;
+
+        series.Seed(Recorded(clock, TimeSpan.FromSeconds(seconds)).Where(r => r.Item1 >= clock.GetUtcNow().UtcDateTime.AddMinutes(-6)),
+            TimeSpan.FromSeconds(5));
+
+        await Assert.That(series.Count).IsEqualTo(count);
+        await Assert.That(series.Version).IsEqualTo(version);
+    }
+
+    [Test]
+    public async Task Seed_WithoutAGap_Throws()
+    {
+        var (_, series) = NewScalar();
+        await Assert.That(() => series.Seed([], TimeSpan.Zero)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -99,7 +188,7 @@ public class TimeWindowBufferTests
         long before = series.Version;
         var now = clock.GetUtcNow().UtcDateTime;
 
-        series.Seed([(now - Retention - TimeSpan.FromMinutes(1), 1.0), (now + TimeSpan.FromMinutes(1), 2.0)]);
+        series.Seed([(now - Retention - TimeSpan.FromMinutes(1), 1.0), (now + TimeSpan.FromMinutes(1), 2.0)], TimeSpan.FromSeconds(5));
 
         await Assert.That(series.Version).IsEqualTo(before);
         await Assert.That(series.Count).IsEqualTo(1);
@@ -110,8 +199,8 @@ public class TimeWindowBufferTests
     {
         var (_, series) = NewScalar();
 
-        await Assert.That(() => series.Seed(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => new RollingDirectionSeries(Retention).Seed(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => series.Seed(null!, TimeSpan.FromSeconds(5))).Throws<ArgumentNullException>();
+        await Assert.That(() => new RollingDirectionSeries(Retention, TestClock.New()).Seed(null!, TimeSpan.FromSeconds(5))).Throws<ArgumentNullException>();
     }
 
     [Test]

@@ -407,10 +407,6 @@ public interface INotesRegionsLayer
     /// <summary>Takes a note marker off.</summary>
     void RemoveNoteMarker(string id);
 
-    /// <summary>Takes every note marker off, for the helm hides
-    /// them.</summary>
-    void ClearNotes();
-
     /// <summary>Opens the popup of a note.</summary>
     void OpenNotePopup(string id);
 

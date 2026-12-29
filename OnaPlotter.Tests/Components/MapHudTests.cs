@@ -28,10 +28,11 @@ public class MapHudTests
     /// assert.</summary>
     private sealed class StubNavigationAverages : INavigationAverages
     {
-        public RollingScalarSeries Tws { get; } = new(TimeSpan.FromMinutes(180));
-        public RollingScalarSeries Aws { get; } = new(TimeSpan.FromMinutes(180));
-        public RollingDirectionSeries Twd { get; } = new(TimeSpan.FromMinutes(180));
-        public RollingDirectionSeries Awa { get; } = new(TimeSpan.FromMinutes(5));
+        public RollingScalarSeries Tws { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
+        public RollingScalarSeries Aws { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
+        public RollingDirectionSeries Twd { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
+        public RollingDirectionSeries Awa { get; } = new(TimeSpan.FromMinutes(5), TimeProvider.System);
+        public ApparentWindBuffer ApparentWind { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
         public double? TwsMean1Min => null;
         public double? AwsMean1Min { get; init; }
         public double? SogMean30Sec => null;
@@ -44,14 +45,13 @@ public class MapHudTests
         public double? TwaMean30Sec => null;
 
         // HUD tests don't exercise the seed surface; satisfy the
-        // interface with a no-op that returns null (no data seeded).
-        public Task<OnaPlotter.Models.TrackPoint[]?> SeedWindAsync(
-            OnaPlotter.Services.Api.ITrackApi trackApi,
-            TimeSpan? window = null,
-            TimeSpan? resolution = null,
-            CancellationToken ct = default)
-            => Task.FromResult<OnaPlotter.Models.TrackPoint[]?>(null);
+        // interface with a no-op that returns false (no data seeded).
+        public Task<bool> SeedWindAsync(TimeSpan window, CancellationToken ct = default)
+            => Task.FromResult(false);
     }
+
+    private static NavigationAverages AveragesOf(NavigationData data, TimeProvider time) =>
+        new(new FakeSignalkClient { Data = data }, new FakeTrackApi(), time);
 
     private static IRenderedComponent<MapHud> Render(
         Bunit.BunitContext ctx, NavigationData data, TimeProvider? time = null, bool editing = false,
@@ -489,7 +489,7 @@ public class MapHudTests
         data.Apply("navigation.anchor.maxRadius", 40.0);
         data.Apply("navigation.anchor.currentRadius", 20.0);
         var cut = Render(ctx, data, time);
-        var avg = new NavigationAverages(time, data);
+        using var avg = AveragesOf(data, time);
         HudSnapshot.AnchorPart Part() =>
             HudSnapshot.From(data, avg, new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm, UnitSystem.NauticalMetric), TestClock.FixedUtcNow).Anchor;
 
@@ -561,7 +561,7 @@ public class MapHudTests
     {
         // 1.1 m north: a step of decimal degrees, none of decimal minutes.
         var (data, time) = LiveBoat();
-        var avg = new NavigationAverages(time, data);
+        using var avg = AveragesOf(data, time);
         HudSnapshot Shown(CoordinateFormat format) => HudSnapshot.From(data, avg,
             new HudLiveInputs(null, false, null, 0, false, null, format, UnitSystem.NauticalMetric), TestClock.FixedUtcNow);
         data.ApplyPosition(54.00001, 11);
@@ -591,7 +591,7 @@ public class MapHudTests
         // snapshot can tell the HUD to strike it through.
         var (data, time) = LiveBoat();
         var live = new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
-        var avg = new NavigationAverages(time, data);
+        using var avg = AveragesOf(data, time);
         var before = HudSnapshot.From(data, avg, live, TestClock.FixedUtcNow);
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
         data.Apply("navigation.speedOverGround", 3.0);
@@ -653,7 +653,7 @@ public class MapHudTests
     {
         // The direction decides whether the next waypoint's forecast shows.
         var data = new NavigationData(new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow));
-        var avg = new NavigationAverages(TimeProvider.System, data);
+        using var avg = AveragesOf(data, TimeProvider.System);
         data.ApplyBool("navigation.course.activeRoute.reverse", false);
         var before = HudSnapshot.From(data, avg, Live(), TestClock.FixedUtcNow);
 
@@ -1864,7 +1864,7 @@ public class MapHudTests
     public async Task ADepthThatShowsAnotherTenthOfAFoot_Repaints_AndAChangeOfUnitsDoes()
     {
         var (data, time) = LiveBoat();
-        var avg = new NavigationAverages(time, data);
+        using var avg = AveragesOf(data, time);
         HudSnapshot Shown(UnitSystem units) => HudSnapshot.From(data, avg, Live(units: units), TestClock.FixedUtcNow);
         data.Apply("environment.depth.belowKeel", 3.00);
         var (metres, feet) = (Shown(UnitSystem.NauticalMetric), Shown(UnitSystem.NauticalImperialUs));

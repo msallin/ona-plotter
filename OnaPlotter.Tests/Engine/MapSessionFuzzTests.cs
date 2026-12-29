@@ -413,13 +413,7 @@ public class MapSessionFuzzTests
         private void Note()
         {
             string id = Id("note");
-            if (_rng.Next(6) == 0)
-            {
-                Did("clear notes");
-                _world.Notes.Clear();
-                Session.Layers.NotesRegions.ClearNotes();
-            }
-            else if (_rng.Next(3) == 0)
+            if (_rng.Next(3) == 0)
             {
                 Did("remove note " + id);
                 _world.Notes.Remove(id);

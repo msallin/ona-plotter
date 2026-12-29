@@ -23,7 +23,6 @@ public class MapResourceControllerTests
         public List<string> WaypointRemoves { get; } = [];
         public List<string> Notes { get; } = [];
         public List<string> NoteRemoves { get; } = [];
-        public int NoteClears { get; private set; }
         public List<string> Regions { get; } = [];
         public List<string> RegionRemoves { get; } = [];
         public int RegionClears { get; private set; }
@@ -47,7 +46,6 @@ public class MapResourceControllerTests
         }
 
         public void RemoveNoteMarker(string id) => NoteRemoves.Add(id);
-        public void ClearNotes() => NoteClears++;
         public void OpenNotePopup(string id) { }
 
         /// <summary>The resource that cannot be drawn.</summary>
@@ -156,35 +154,6 @@ public class MapResourceControllerTests
     }
 
     [Test]
-    public async Task SetNotesVisible_True_Pushes_Markers()
-    {
-        var layers = new FakeLayers();
-        var ctrl = NewController(layers);
-        var notes = new[]
-        {
-            new SignalkNote { Id = "n1", Title = "A", Position = new NotePosition { Latitude = 1, Longitude = 2 } },
-            new SignalkNote { Id = "n2", Title = "B", Position = new NotePosition { Latitude = 3, Longitude = 4 } },
-        };
-
-        ctrl.SetNotesVisible(true, notes);
-
-        await Assert.That(layers.Notes.Count).IsEqualTo(2);
-        await Assert.That(ctrl.NotesVisible).IsTrue();
-    }
-
-    [Test]
-    public async Task SetNotesVisible_False_Calls_Clear()
-    {
-        var layers = new FakeLayers();
-        var ctrl = NewController(layers);
-
-        ctrl.SetNotesVisible(false, []);
-
-        await Assert.That(layers.NoteClears).IsEqualTo(1);
-        await Assert.That(ctrl.NotesVisible).IsFalse();
-    }
-
-    [Test]
     public async Task SetRegionsVisible_True_Pushes_Polygons()
     {
         var layers = new FakeLayers();
@@ -249,22 +218,6 @@ public class MapResourceControllerTests
 
         await Assert.That(layers.WaypointRemoves.Count).IsEqualTo(0);
         await Assert.That(layers.Waypoints.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task RedrawNote_HiddenLayer_IsSkipped()
-    {
-        // An edit while notes are hidden must not pop the marker back.
-        var layers = new FakeLayers();
-        var ctrl = NewController(layers);
-        ctrl.SetNotesVisible(false, []);
-
-        ctrl.RedrawNote(new SignalkNote
-        {
-            Id = "n1", Title = "T", Position = new NotePosition { Latitude = 1, Longitude = 2 },
-        });
-
-        await Assert.That(layers.Notes.Count).IsEqualTo(0);
     }
 
     [Test]

@@ -1,6 +1,6 @@
 // Writes the browser storage state every test starts from:
 //   - the first-run hints (welcome card, long-press coachmark) marked
-//     dismissed, as Map.FirstRun stores them, so no overlay appears
+//     dismissed, as FirstRunCards stores them, so no overlay appears
 //     late and swallows clicks on a slow runner;
 //   - when SK_USER and SK_PASSWORD are set, a SignalK session in the
 //     localStorage key TokenStore writes after a "Remember me" login. It

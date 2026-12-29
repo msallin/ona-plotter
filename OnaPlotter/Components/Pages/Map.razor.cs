@@ -1,3 +1,4 @@
+using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
@@ -10,9 +11,9 @@ namespace OnaPlotter.Components.Pages;
 
 /// <summary>
 /// Code-behind for the Map page: the lists of the waypoints, notes and
-/// regions, the actions of their popups, the region dialog, and the actions
-/// of the route popups. The dialog of the waypoints and notes is in
-/// <c>Map.PinEditing.razor.cs</c>.
+/// regions, the actions of their popups, the opening and saving of the region
+/// dialog, and the actions of the route popups. The dialog of the waypoints and
+/// notes is in <c>Map.PinEditing.razor.cs</c>.
 ///
 /// Razor source-generates the Map class from Map.razor; this partial
 /// composes into the same class. Fields declared here are visible
@@ -93,9 +94,7 @@ public partial class Map
         await ShareService.ShareTextAsync(title, SharedPin.Text(wp, lat, lon, ShareStamp.Now(SignalkClient, Time)));
     }
 
-    // ---- Note (delete, go, edit, share, focus, show/hide) ------------
-    private bool notesVisible = true;
-
+    // ---- Note (delete, go, edit, share, focus) -----------------------
     /// <summary>Invoked from the note popup's Delete button.</summary>
     public Task DeleteNote(string id)
     {
@@ -145,95 +144,55 @@ public partial class Map
     {
         if (_map is null || note.Position is null) return;
         chartPanelOpen = false;
-        // Un-hide first so the pin's popup actually has something to open -
-        // hidden notes have no marker on the chart and opening its popup
-        // would silently do nothing.
-        if (!notesVisible)
-        {
-            ToggleNotesVisible(true);
-        }
         await DisableFollowAsync();
         _map.Layers.View.PanTo(note.Position.Latitude, note.Position.Longitude);
         _map.Layers.NotesRegions.OpenNotePopup(note.Id);
     }
 
-    private void ToggleNotesVisible(bool visible)
-    {
-        notesVisible = visible;
-        _resources?.SetNotesVisible(visible, _notes.Items);
-    }
-
     // ---- Region (create, save, delete, focus, show/hide) -------------
-    private bool regionDialogVisible;
-    // "circle" - quick radius preset; "polygon" - freeform draw. Mode
-    // toggle lives inside the Add Region dialog; we keep the last choice
-    // as the default for next time so a user who mostly draws polygons
-    // doesn't re-pick every time.
-    private string newRegionMode = "circle";
-    private string newRegionTitle = "";
-    private string newRegionDescription = "";
-    private double newRegionRadiusMeters = 250;
-    // Where the dialog was opened: the context menu's position moves on with
-    // its next opening, which the dialog does not block.
-    private (double Lat, double Lon) _newRegionAt;
-    // The id of the region the dialog creates, one for each opening, however
-    // often its save is tried.
-    private string _newRegionId = "";
-    /// <summary>Hazard flag picked in the Add Region dialog. Applies
-    /// to both Circle and Polygon paths so the helm sets it once
-    /// up front for either shape. Defaults false; reset on every
-    /// dialog open.</summary>
-    private bool newRegionIsHazard;
-    private bool regionsVisible = true;
+    // The open dialog; null when there is none.
+    private RegionDraft? _regionDraft;
+    // The last pick opens the next dialog, so a helm who mostly draws polygons
+    // does not pick that every time.
+    private RegionShape _regionShape = RegionShape.Circle;
+    // The controller's to keep; the page starts with them shown.
+    private bool RegionsVisible => _resources?.RegionsVisible ?? true;
 
-    // Radius presets for circle-region creation. Covers typical
-    // anchorage / watch-area / no-go scales without a free-form input
-    // that would require validation. 1 nm = 1852 m.
-    private static readonly double[] RegionRadiusPresets = [100, 250, 500, 1_852, 3_704];
-
-    private void CreateRegionHere()
+    private void CreateRegion(double lat, double lon)
     {
         contextMenuVisible = false;
-        regionDialogVisible = true;
-        _newRegionAt = (contextMenuLat, contextMenuLon);
-        _newRegionId = ResourceId.New();
-        newRegionTitle = "";
-        newRegionDescription = "";
-        newRegionRadiusMeters = 250;
-        newRegionIsHazard = false;
-        // Default mode is the last pick (newRegionMode persists within the
-        // session); draw the preview immediately if circle is the choice
-        // so the user sees the real size before touching a radius chip.
-        if (newRegionMode == "circle") UpdateCirclePreview();
+        _regionDraft = new RegionDraft(lat, lon, _regionShape);
+        DrawRegionDraft();
     }
 
-    // Mode switch from the dialog toggle. Clears the preview when the
-    // user flips to Polygon because the polygon flow doesn't use it.
-    private void SetRegionMode(string mode)
+    // The chart shows the circle the dialog would save, so its size is seen
+    // before it is; a polygon has none.
+    private void DrawRegionDraft()
     {
-        newRegionMode = mode;
-        if (mode == "circle") UpdateCirclePreview();
+        if (_regionDraft is not { } draft) return;
+        _regionShape = draft.Shape;
+        if (draft.Shape == RegionShape.Circle)
+            _map?.Layers.NotesRegions.SetCirclePreview(draft.Lat, draft.Lon, draft.RadiusMeters);
         else ClearCirclePreview();
     }
 
-    // Radius chip click. Persist the pick via newRegionRadiusMeters and
-    // refresh the preview so the user can tune the size visually.
-    private void PickRegionRadius(double meters)
-    {
-        newRegionRadiusMeters = meters;
-        UpdateCirclePreview();
-    }
-
-    private void UpdateCirclePreview() =>
-        _map?.Layers.NotesRegions.SetCirclePreview(_newRegionAt.Lat, _newRegionAt.Lon, newRegionRadiusMeters);
-
     private void ClearCirclePreview() => _map?.Layers.NotesRegions.ClearCirclePreview();
 
-    // Cancel button path. Close the dialog AND clear the preview so we
-    // don't leave a ghost circle floating over the map.
     private void CancelRegionDialog()
     {
-        regionDialogVisible = false;
+        _regionDraft = null;
+        ClearCirclePreview();
+    }
+
+    // The name and the hazard flag show in the edit's bar, the description
+    // goes along for the save.
+    private async Task StartPolygonFromDialog()
+    {
+        if (_regionDraft is not { } draft) return;
+        // While the helm keeps an edit that is open, the dialog stays too.
+        if (!await EnterEditAsync() || _regionDraft != draft) return;
+        _regionDraft = null;
+        StartPolygonEdit(new NewRegion(draft.Id, draft.Title.Trim(), draft.Description, draft.IsHazard));
         ClearCirclePreview();
     }
 
@@ -243,8 +202,8 @@ public partial class Map
     // the dialog is still there with what the helm entered.
     private async Task SaveRegionInner(CancellationToken ct)
     {
-        string id = _newRegionId;
-        var entered = EnteredCircle();
+        if (_regionDraft is not { } draft) return;
+        var entered = draft.Entered;
         string title = string.IsNullOrWhiteSpace(entered.Title)
             ? $"Region {Time.GetLocalNow():HH:mm}"
             : entered.Title;
@@ -252,8 +211,8 @@ public partial class Map
         try
         {
             r = await ResourceStore.CreateCircleRegionAsync(
-                new NewRegion(id, title, entered.Description, entered.IsHazard),
-                _newRegionAt.Lat, _newRegionAt.Lon, entered.RadiusMeters, ct);
+                new NewRegion(draft.Id, title, entered.Description, entered.IsHazard),
+                draft.Lat, draft.Lon, entered.RadiusMeters, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -268,22 +227,19 @@ public partial class Map
         Toasts.Success($"Saved region '{title}'{RegionsHiddenNote}");
         // The helm may have closed the dialog meanwhile, and opened it anew.
         // Once the save was given up the dialog is the helm's again.
-        if (ct.IsCancellationRequested || !regionDialogVisible || _newRegionId != id) return;
-        if (EnteredCircle() == entered) CancelRegionDialog();
+        if (ct.IsCancellationRequested || _regionDraft != draft) return;
+        if (draft.Entered == entered) CancelRegionDialog();
         else
         {
             // The next save writes it over this one, at the same id.
-            if (newRegionTitle == entered.Title) newRegionTitle = title;
+            if (draft.Title == entered.Title) draft.Title = title;
             Toasts.Warning(ChangedWhileSaving("region"));
         }
     }
 
-    private (string Title, string Description, double RadiusMeters, bool IsHazard) EnteredCircle() =>
-        (newRegionTitle, newRegionDescription, newRegionRadiusMeters, newRegionIsHazard);
-
     /// <summary>For a region that was saved while the helm has the regions
     /// hidden: it is not on the chart, its hazard alarm is on.</summary>
-    private string RegionsHiddenNote => regionsVisible ? "" : "; regions are hidden on the chart";
+    private string RegionsHiddenNote => RegionsVisible ? "" : "; regions are hidden on the chart";
 
     public Task DeleteRegion(string id)
     {
@@ -438,7 +394,7 @@ public partial class Map
         // on a region row should still land them at it. Un-hide first
         // so the polygon is actually on the map when the bounds-fit
         // runs; otherwise Focus is a silent no-op which is confusing.
-        if (!regionsVisible)
+        if (!RegionsVisible)
         {
             ToggleRegionsVisible(true);
         }
@@ -466,7 +422,6 @@ public partial class Map
 
     private void ToggleRegionsVisible(bool visible)
     {
-        regionsVisible = visible;
         _resources?.SetRegionsVisible(visible, _regions.Items);
     }
 

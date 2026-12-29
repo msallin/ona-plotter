@@ -66,11 +66,6 @@ public sealed class NotesRegionsLayer : INotesRegionsLayer, IDisposable
         Notes.Remove(id);
     }
 
-    public void ClearNotes()
-    {
-        Notes.Clear();
-    }
-
     public void OpenNotePopup(string id)
     {
         if (Notes.TryGetKey(id, out long key)) NoteFocused?.Invoke(key);

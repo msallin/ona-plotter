@@ -29,7 +29,7 @@ public class MapHudNorthReferenceTests
     {
         ctx.Services.AddSingleton<IToastService, ToastService>();
         ctx.Services.AddSingleton(TimeProvider.System);
-        ctx.Services.AddSingleton<INavigationAverages>(new NavigationAverages(TimeProvider.System));
+        ctx.Services.AddSingleton<INavigationAverages>(new NavigationAverages(new FakeSignalkClient { Data = data }, new FakeTrackApi(), TimeProvider.System));
         return ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())

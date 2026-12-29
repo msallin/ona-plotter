@@ -109,7 +109,6 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void AddNoteMarker(string id, double lat, double lon, string? title, string? description,
         string? createdAtIso) { }
     public void RemoveNoteMarker(string id) { }
-    public void ClearNotes() { }
     public void OpenNotePopup(string id) { }
     public void AddRegion(RegionSpec region) { }
     public void RemoveRegion(string id) { }
