@@ -30,14 +30,16 @@ public static class ForecastLattice
 {
     /// <summary>The finest grid a forecast is asked for on, about 11 km: a
     /// weather model has little more to say in between.</summary>
-    public const double CellDegrees = 0.1;
+    public const double CellDegrees = 1.0 / CellsPerDegree;
+    private const int CellsPerDegree = 10;
 
     /// <summary>The most points of a view, which bounds the requests of one
     /// that was never seen.</summary>
     public const int MaxPoints = 48;
 
     // Rungs of the ladder: 0.1 deg * 2^-14 is less than a metre, * 2^10 is
-    // more than the world.
+    // over a quarter of the way round the world, where any view has a few
+    // points.
     private const int FinestRung = -14;
     private const int CoarsestRung = 10;
     // Up to here a step divides the 360 degrees, so the lattice goes on
@@ -98,11 +100,11 @@ public static class ForecastLattice
     public static (int Lat, int Lon) CellOf(in LatticePoint point)
     {
         int lon = Nearest(point.Lon);
-        return (Nearest(point.Lat), lon == 1800 ? -1800 : lon);
+        return (Nearest(point.Lat), lon == 180 * CellsPerDegree ? -180 * CellsPerDegree : lon);
     }
 
     /// <summary>The position of a cell.</summary>
-    public static (double Lat, double Lon) PositionOf((int Lat, int Lon) cell) => (cell.Lat / 10.0, cell.Lon / 10.0);
+    public static (double Lat, double Lon) PositionOf((int Lat, int Lon) cell) => (cell.Lat / (double)CellsPerDegree, cell.Lon / (double)CellsPerDegree);
 
     private static int Nearest(double degrees) => (int)Math.Round(degrees / CellDegrees, MidpointRounding.AwayFromZero);
 

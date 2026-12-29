@@ -236,7 +236,7 @@ internal static class ResourceHttp
     // What System.Text.Json throws for data it cannot read or write. Text that
     // is no valid Unicode, which a server may send and a stored resource may
     // have, is not told by a JsonException.
-    private static bool IsMalformed(Exception ex) =>
+    internal static bool IsMalformed(Exception ex) =>
         ex is JsonException or InvalidOperationException or ArgumentException;
 
     private static string Unwritable(Exception ex) => $"the request could not be made: {ex.Message}";

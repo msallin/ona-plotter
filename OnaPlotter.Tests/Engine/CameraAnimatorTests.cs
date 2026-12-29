@@ -61,13 +61,13 @@ public class CameraAnimatorTests
         }
 
         public void Press(int id, double x, double y) =>
-            Gestures.Process([(double)PointerEventType.Down, id, x, y, 0, 0, T, 1, (double)PointerKind.Touch]);
+            Gestures.Process([(double)PointerEventType.Down, id, x, y, 0, T, 1, (double)PointerKind.Touch]);
 
         public void Move(int id, double x, double y) =>
-            Gestures.Process([(double)PointerEventType.Move, id, x, y, 0, 0, T, 1, (double)PointerKind.Touch]);
+            Gestures.Process([(double)PointerEventType.Move, id, x, y, 0, T, 1, (double)PointerKind.Touch]);
 
         public void Lift(int id, double x, double y) =>
-            Gestures.Process([(double)PointerEventType.Up, id, x, y, 0, 0, T, 0, (double)PointerKind.Touch]);
+            Gestures.Process([(double)PointerEventType.Up, id, x, y, 0, T, 0, (double)PointerKind.Touch]);
     }
 
     private static double Px(ScreenPoint a, ScreenPoint b) => (a - b).Length;

@@ -79,7 +79,7 @@ public class RangeScaleLayerTests
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls[0]).IsEqualTo("show");
-        var pick = new RangeScale(Unit.NauticalMiles).ForCamera(camera);
+        var pick = new RangeScale(UnitSystem.NauticalMetric).ForCamera(camera);
         await Assert.That(rig.Chip.Reading).IsEqualTo((pick.Label, pick.WidthPx, 14.6));
         await Assert.That(rig.Chip.Calls.Count(c => c == "show")).IsEqualTo(1);
         await Assert.That(rig.Chip.Calls.Any(c => c.StartsWith("linger", StringComparison.Ordinal))).IsFalse();
@@ -172,7 +172,7 @@ public class RangeScaleLayerTests
         // Far north within the linger: the same zoom covers less ground.
         rig.Host.MoveCamera(static (cam, lat) => cam.JumpTo(Projection.ToWorld(lat, 24.95), cam.Zoom, 0), 70.0);
         rig.Bridge.Frame();
-        var pick = new RangeScale(Unit.NauticalMiles).ForCamera(rig.Host.Camera);
+        var pick = new RangeScale(UnitSystem.NauticalMetric).ForCamera(rig.Host.Camera);
         await Assert.That((rig.Chip.Reading.Label, rig.Chip.Reading.WidthPx)).IsEqualTo((pick.Label, pick.WidthPx));
         await Assert.That(pick.Label).IsNotEqualTo(equator);
 
@@ -189,7 +189,7 @@ public class RangeScaleLayerTests
         var rig = new Rig();
         rig.View.SetUnits(UnitSystem.Metric);
         rig.Bridge.Frame();
-        var pick = new RangeScale(Unit.Kilometers).ForCamera(rig.Host.Camera);
+        var pick = new RangeScale(UnitSystem.Metric).ForCamera(rig.Host.Camera);
         await Assert.That(rig.Chip.Calls).IsEquivalentTo([$"update {pick.Label} {pick.WidthPx} 14"]);
         await Assert.That(pick.Label).EndsWith(" km");
     }

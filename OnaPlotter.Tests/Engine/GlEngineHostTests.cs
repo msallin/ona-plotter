@@ -117,7 +117,7 @@ public class GlEngineHostTests
         host.Dispose();
         bridge.ClearLog();
         host.OnFrame(20);
-        host.OnPointer(0, 1, 1, 1, 0, 0, 20, 1, 1);
+        host.OnPointer(0, 1, 1, 1, 0, 20, 1, 1);
         host.RequestFrame();
         await Assert.That(bridge.Log).IsEmpty();
     }
@@ -134,8 +134,8 @@ public class GlEngineHostTests
         var kinds = new List<GestureKind>();
         rig.Host.Gesture += e => { if (e.Kind != GestureKind.Press) kinds.Add(e.Kind); };
         double down = rig.Bridge.Clock;
-        rig.Host.OnPointer(0, 7, 500, 400, 0, 0, down, 1, 1);
-        rig.Host.OnPointer(2, 7, 500, 400, 0, 0, down + 695, 0, 1);
+        rig.Host.OnPointer(0, 7, 500, 400, 0, down, 1, 1);
+        rig.Host.OnPointer(2, 7, 500, 400, 0, down + 695, 0, 1);
 
         rig.Host.OnFrame(down + 705);
 
@@ -157,8 +157,8 @@ public class GlEngineHostTests
             rig.Host.Scene.Set(track, default, new float[LineRecord.Floats]);
         }));
         rig.Host.Gesture += _ => rig.Bridge.Log.Add("gesture");
-        rig.Host.OnPointer(0, 3, 10, 10, 0, 0, rig.Bridge.Clock + 1, 1, 1);
-        rig.Host.OnPointer(2, 3, 10, 10, 0, 0, rig.Bridge.Clock + 2, 0, 1);
+        rig.Host.OnPointer(0, 3, 10, 10, 0, rig.Bridge.Clock + 1, 1, 1);
+        rig.Host.OnPointer(2, 3, 10, 10, 0, rig.Bridge.Clock + 2, 0, 1);
 
         rig.Bridge.Frame();
 

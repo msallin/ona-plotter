@@ -5,18 +5,11 @@ namespace OnaPlotter.Utilities;
 /// rings. Used by <see cref="OnaPlotter.Services.Api.RegionApi"/> to
 /// emit GeoJSON-compatible circle regions; any future rendering path
 /// that needs a circle-as-polyline reuses the same builder.
-/// <para>The geometry constants (metres-per-degree, default vertex
-/// count) live here alongside the algorithm so callers consume the
-/// pair as a coherent unit rather than reaching into RegionApi for
-/// numbers that have nothing to do with HTTP.</para>
+/// <para>The default vertex count lives here alongside the algorithm
+/// rather than in RegionApi, as it has nothing to do with HTTP.</para>
 /// </summary>
 public static class CircleGeometry
 {
-    /// <summary>Average metres per degree of latitude anywhere on the
-    /// sphere. Close enough for the few-km circle approximations we
-    /// emit; we're drawing a circle, not navigating by dead reckoning.</summary>
-    public const double MetersPerDegLatitude = 111_320.0;
-
     /// <summary>Default vertex count for circle approximation. 32 is
     /// visually indistinguishable from a true circle at chart zooms up
     /// to ~100 m/px and is 64 floats on the wire, trivially cheap.</summary>
@@ -44,8 +37,8 @@ public static class CircleGeometry
             throw new ArgumentOutOfRangeException(nameof(vertices), vertices,
                 "A circle ring needs at least 3 vertices.");
 
-        double cosLat = Math.Cos(lat * Math.PI / 180.0);
-        double metersPerDegLon = MetersPerDegLatitude * cosLat;
+        double cosLat = Math.Cos(lat * GeoMath.DegToRad);
+        double metersPerDegLon = GeoMath.MetersPerDegree * cosLat;
         // Pole safety: cos(lat) approaches 0 near the poles, so dividing
         // by metersPerDegLon would explode dLon. Floor at 1 m/deg means
         // the ring degenerates to a north-south line near the pole
@@ -56,7 +49,7 @@ public static class CircleGeometry
         for (int i = 0; i < vertices; i++)
         {
             double angle = 2 * Math.PI * i / vertices;
-            double dLat = (radiusMeters * Math.Cos(angle)) / MetersPerDegLatitude;
+            double dLat = (radiusMeters * Math.Cos(angle)) / GeoMath.MetersPerDegree;
             double dLon = (radiusMeters * Math.Sin(angle)) / metersPerDegLon;
             // Wrap longitude into [-180, 180). A circle whose centre is
             // within ~radiusMeters of the antimeridian (Pacific

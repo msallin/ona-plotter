@@ -134,20 +134,6 @@ public class RadarSpokeMathTests
     }
 
     [Test]
-    [Arguments(2.5, 3.0)]
-    [Arguments(-2.5, -2.0)]
-    [Arguments(0.5, 1.0)]
-    [Arguments(-0.5, 0.0)]
-    [Arguments(0.49999999999999994, 0.0)]   // floor(x + 0.5) would give 1
-    [Arguments(1.4999999999999998, 1.0)]
-    [Arguments(-7.396, -7.0)]
-    [Arguments(4503599627370497.0, 4503599627370497.0)]
-    public async Task RoundHalfUp_RoundsHalvesTowardsPlusInfinity(double x, double expected)
-    {
-        await Assert.That(RadarSpokeMath.RoundHalfUp(x)).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task HeadingToSpokeOffset_AHalfSpokeRoundsUp()
     {
         // 2.5 spokes of 2048: banker's rounding would give 2.

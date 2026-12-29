@@ -136,11 +136,14 @@ internal sealed class FakeKeyboardInput : IKeyboardInput
         return Task.CompletedTask;
     }
 
-    public Task DetachAsync()
+    /// <summary>Set to make <see cref="Detach"/> fail.</summary>
+    public bool DetachThrows { get; set; }
+
+    public void Detach()
     {
         Detaches++;
+        if (DetachThrows) throw new InvalidOperationException("the listener is gone");
         _onKey = null;
-        return Task.CompletedTask;
     }
 
     /// <summary>A key the listener hands over.</summary>

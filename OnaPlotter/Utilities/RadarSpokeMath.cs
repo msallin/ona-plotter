@@ -30,20 +30,8 @@ public static class RadarSpokeMath
         if (spokesPerRevolution <= 0 || !double.IsFinite(headingRad)) return 0;
         // Exact: the rounded value is an integral double, and fmod of
         // integral doubles is exact.
-        double offset = RoundHalfUp(headingRad * spokesPerRevolution / (2 * Math.PI)) % spokesPerRevolution;
+        double offset = Rounding.HalfUp(headingRad * spokesPerRevolution / (2 * Math.PI)) % spokesPerRevolution;
         return (int)(offset < 0 ? offset + spokesPerRevolution : offset);
-    }
-
-    /// <summary>
-    /// JS <c>Math.round</c>: the nearest integer, a half rounding toward
-    /// +∞ (2.5 -> 3, -2.5 -> -2). <c>x - floor(x)</c> is exact for every
-    /// double, so this is exact where <c>Math.Floor(x + 0.5)</c> is not
-    /// (0.49999999999999994 + 0.5 rounds up to 1 in binary).
-    /// </summary>
-    public static double RoundHalfUp(double x)
-    {
-        double floor = Math.Floor(x);
-        return x - floor >= 0.5 ? floor + 1 : floor;
     }
 
     /// <summary>
@@ -56,7 +44,7 @@ public static class RadarSpokeMath
     {
         if (spokesPerRevolution <= 0 || !double.IsFinite(degrees)) return 0;
         double clamped = Math.Clamp(degrees, -MaxBearingTrimDegrees, MaxBearingTrimDegrees);
-        return (int)RoundHalfUp(clamped * spokesPerRevolution / 360);
+        return (int)Rounding.HalfUp(clamped * spokesPerRevolution / 360);
     }
 
     /// <summary>

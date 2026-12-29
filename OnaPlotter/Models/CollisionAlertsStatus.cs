@@ -10,6 +10,18 @@ public enum CollisionAlertsPreset
     Offshore,
 }
 
+public static class CollisionAlertsPresetNames
+{
+    /// <summary>The plugin's sailing area as its settings page names it.</summary>
+    public static string DisplayName(this CollisionAlertsPreset preset) => preset switch
+    {
+        CollisionAlertsPreset.Harbour => "In harbour",
+        CollisionAlertsPreset.Coastal => "Along the coast",
+        CollisionAlertsPreset.Offshore => "Offshore",
+        _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
+    };
+}
+
 /// <summary>Why the Signal K Collision Alerts plugin is raising no alarms
 /// right now, as its status heartbeat reports it.</summary>
 public enum CollisionAlertsQuiet

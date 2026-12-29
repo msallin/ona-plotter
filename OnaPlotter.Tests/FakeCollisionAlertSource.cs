@@ -12,7 +12,18 @@ internal sealed class FakeCollisionAlertSource : ICollisionAlertSource
 
     public HashSet<string> Covered { get; } = new(StringComparer.Ordinal);
     public bool Enabled { get; set; } = true;
-    public CollisionAlertsPresence Presence { get; set; } = CollisionAlertsPresence.Absent;
+
+    private CollisionAlertsPresence _presence = CollisionAlertsPresence.Absent;
+
+    /// <summary>How often <see cref="Presence"/> was asked for.</summary>
+    public int PresenceReads { get; private set; }
+
+    public CollisionAlertsPresence Presence
+    {
+        get { PresenceReads++; return _presence; }
+        set => _presence = value;
+    }
+
     public CollisionAlertsQuiet Quiet { get; set; } = CollisionAlertsQuiet.None;
     public bool QuietIsStale { get; set; }
     public string? OtherCpaPublisher { get; set; }

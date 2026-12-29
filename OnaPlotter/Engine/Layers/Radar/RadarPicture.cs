@@ -66,9 +66,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// under the own ship's lines (100 and up).</summary>
     public const int RingsOrder = 50;
 
-    // Metres in a flat-earth degree, for the picture's square.
-    private const double MetresPerDegree = 111_320;
-
     private readonly RadarLayer _layer;
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
@@ -402,17 +399,17 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         var (sin, cos) = Math.SinCos(heading);
         double north = _antennaOffset.Forward * cos - _antennaOffset.Starboard * sin;
         double east = _antennaOffset.Forward * sin + _antennaOffset.Starboard * cos;
-        return (lat + north / MetresPerDegree, lon + east / MetresPerLongitudeDegree(lat));
+        return (lat + north / GeoMath.MetersPerDegree, lon + east / MetresPerLongitudeDegree(lat));
     }
 
     // At the latitude clamped to the Mercator limit: none is 0 m.
-    private static double MetresPerLongitudeDegree(double lat) => MetresPerDegree
-        * Math.Cos(Math.Clamp(lat, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180);
+    private static double MetresPerLongitudeDegree(double lat) => GeoMath.MetersPerDegree
+        * Math.Cos(Math.Clamp(lat, -Projection.MaxLatitude, Projection.MaxLatitude) * GeoMath.DegToRad);
 
     // A flat-earth square of side twice the range, projected.
     private static (WorldPoint NorthWest, WorldPoint SouthEast) SquareAbout(double lat, double lon, uint range)
     {
-        double dLat = range / MetresPerDegree;
+        double dLat = range / GeoMath.MetersPerDegree;
         double dLon = range / MetresPerLongitudeDegree(lat);
         return (Projection.ToWorld(lat + dLat, lon - dLon), Projection.ToWorld(lat - dLat, lon + dLon));
     }

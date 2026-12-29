@@ -69,7 +69,6 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton(chartApi);
         ctx.Services.AddSingleton(new ResourceStore(routes ?? new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
             new FakeRegionApi(), signalk, NullLogger<ResourceStore>.Instance));
-        ctx.Services.AddSingleton<ISignalKBaseUrl>(baseUrl);
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IConfirmationService>(new ConfirmationService());
@@ -352,6 +351,33 @@ public class HistoryMapLifecycleTests
 
         await Assert.That(cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim()))
             .IsEquivalentTo(["OpenStreetMap", "OpenSeaMap"]);
+    }
+
+    [Test]
+    public async Task The_Charts_In_View_And_Those_Switched_On_Are_Listed()
+    {
+        static SignalkChart Chart(string name, params double[]? bounds) => new()
+        {
+            Identifier = name, Name = name, TilemapUrl = $"https://charts/{name}/{{z}}/{{x}}/{{y}}.png", Bounds = bounds,
+        };
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), new OneTripApi(),
+            new FakeChartApi(Chart("fiji", 170, -25, -170, -10), Chart("solent", -2, 50, -1, 51), Chart("world", null)));
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Contains("Charts (")));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Contains("Charts (")).ClickAsync(new()));
+        IEnumerable<string> Listed() => cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim());
+        Task View(double south, double west, double north, double east) =>
+            cut.InvokeAsync(() => cut.Instance.OnHistoryViewportChanged(south, west, north, east));
+
+        await View(-19, 176, -17, 179);
+        await Assert.That(Listed()).IsEquivalentTo(["fiji", "world"]);
+
+        await cut.InvokeAsync(() => cut.FindAll(".history-charts-item input")[0].ChangeAsync(new() { Value = true }));
+        await View(50.2, -1.8, 50.8, -1.2);
+        await Assert.That(Listed()).IsEquivalentTo(["fiji", "solent", "world"]);
+
+        await cut.InvokeAsync(() => cut.FindAll(".history-charts-item input")[0].ChangeAsync(new() { Value = false }));
+        await Assert.That(Listed()).IsEquivalentTo(["solent", "world"]);
     }
 
     [Test]

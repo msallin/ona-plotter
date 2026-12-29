@@ -30,8 +30,9 @@
         <h1>SignalK data paths</h1>
         <p class="app-page-subtitle">
             What OnaPlotter reads from SignalK, the latest value for each path,
-            and the plugin that typically publishes it. A green check + value
-            means the path is live; a dash means not seen this session.
+            and the plugin that typically publishes it. A green check means
+            the path is live, a dash that there is no current value. This page
+            does not check the rows with a question mark.
         </p>
     </header>
 
@@ -58,16 +59,18 @@
             </div>
             @foreach (var p in group.Paths)
             {
-                string? value = p.GetValue?.Invoke(Data);
+                bool isCurrent = p.IsCurrent?.Invoke(Data) ?? true;
+                string? value = MarkLastReported(p.GetValue?.Invoke(Data), isCurrent);
                 var state = RowStateOf(value, p.IsWarning?.Invoke(Data) ?? false,
-                    p.IsLive?.Invoke(liveState) ?? false);
+                    p.IsLive?.Invoke(liveState) ?? false,
+                    isChecked: p.GetValue is not null || p.IsLive is not null, isCurrent);
                 <div class="paths-row @RowClass(state)" role="row">
                     <span class="paths-live" role="cell" title="@RowTitle(state)">
                         @RowGlyph(state)
                     </span>
                     <code class="paths-path" role="cell">@p.Path</code>
                     <span class="paths-value" role="cell">
-                        @(value ?? (state == PathRowState.Live ? "(present)" : "\u2013"))
+                        @(value ?? NoValueText(state))
                     </span>
                     <span class="paths-use" role="cell">@p.UsedFor</span>
                     <span class="paths-plugin" role="cell">@((MarkupString)p.Plugin)</span>
@@ -91,24 +94,29 @@
         // Returns a human-readable current value (already formatted
         // with units) or null when the path has no value yet. The
         // "Live" column derives from (value != null) for most paths;
-        // bulk-context / REST-only paths (AIS, charts, flags) fall
-        // back to IsLive against the seen-set.
+        // bulk paths (AIS, radar targets) fall back to IsLive against
+        // the seen-set. A row with neither is not checked.
         Func<NavigationData, string?>? GetValue = null,
         Func<HashSet<string>, bool>? IsLive = null,
         // True when the value text is a warning about a path that should
         // be set but is not (e.g. the anchor radius while not armed): the
         // row shows the text without claiming the path was published.
-        Func<NavigationData, bool>? IsWarning = null);
+        Func<NavigationData, bool>? IsWarning = null,
+        // False while the value is only the last one reported: the row
+        // says so and does not show it as live.
+        Func<NavigationData, bool>? IsCurrent = null);
 
     /// <summary>What the Live column says about a row.</summary>
-    public enum PathRowState { Live, Missing, Warning }
+    public enum PathRowState { Live, Missing, Warning, NotChecked }
 
     /// <summary>A warning wins over a value: its text explains a path
-    /// that was not published. Otherwise a value, or a bulk / REST path
+    /// that was not published. Otherwise a current value, or a bulk path
     /// in the seen-set, is live.</summary>
-    internal static PathRowState RowStateOf(string? value, bool warning, bool seen) =>
-        warning ? PathRowState.Warning
-        : value is not null || seen ? PathRowState.Live
+    internal static PathRowState RowStateOf(string? value, bool warning, bool seen,
+        bool isChecked = true, bool isCurrent = true) =>
+        !isChecked ? PathRowState.NotChecked
+        : warning ? PathRowState.Warning
+        : isCurrent && (value is not null || seen) ? PathRowState.Live
         : PathRowState.Missing;
 
     // Exhaustive over PathRowState: a new state must pick its class,
@@ -118,14 +126,16 @@
         PathRowState.Live => "paths-row-live",
         PathRowState.Missing => "paths-row-missing",
         PathRowState.Warning => "paths-row-warn",
+        PathRowState.NotChecked => "paths-row-unchecked",
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
     };
 
     internal static string RowTitle(PathRowState state) => state switch
     {
         PathRowState.Live => "Published",
-        PathRowState.Missing => "Not seen this session",
+        PathRowState.Missing => "No current value",
         PathRowState.Warning => "Not set - needs attention",
+        PathRowState.NotChecked => "Not checked here",
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
     };
 
@@ -134,7 +144,16 @@
         PathRowState.Live => "\u2713",
         PathRowState.Missing => "\u2013",
         PathRowState.Warning => "!",
+        PathRowState.NotChecked => "?",
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
+
+    // The value column of a row without a value.
+    private static string NoValueText(PathRowState state) => state switch
+    {
+        PathRowState.Live => "(present)",
+        PathRowState.NotChecked => RowTitle(state),
+        _ => "\u2013",
     };
 
     private record PathGroup(string Title, List<PathInfo> Paths)
@@ -151,16 +170,10 @@
     // Each returns null when the underlying value is null so the column
     // can render "-" rather than stale/zero data.
 
-    // An autopilot that sends only changes keeps its last word, marked:
-    // "auto (last reported)".
-    internal static string? LiveOrLastReportedPilotState(NavigationData d) =>
-        MarkLastReported(d.AutopilotStateReported, d.IsLive(InstrumentChannel.AutopilotState));
-
-    private static string? LiveOrLastReported(NavigationData d, InstrumentChannel channel) =>
-        MarkLastReported(DegFromRad(d.Reported(channel)), d.IsLive(channel));
-
-    private static string? MarkLastReported(string? value, bool live) =>
-        value is null || live ? value : $"{value} (last reported)";
+    // The GPS keeps its last fix, and an autopilot that sends only changes its
+    // last word: "auto (last reported)".
+    private static string? MarkLastReported(string? value, bool current) =>
+        value is null || current ? value : $"{value} (last reported)";
 
     private static string? DegFromRad(double? rad) =>
         rad is double v ? $"{v * GeoMath.RadToDeg:F1}°" : null;
@@ -171,6 +184,7 @@
     private string? Length(double? m, int decimals = 0) => In(Units.Length, m, decimals);
     private static string? In(Unit unit, double? si, int decimals) =>
         si is double v ? $"{unit.Text(v, decimals)} {unit.Symbol}" : null;
+    private static string? CachedCount(int n) => n > 0 ? $"{n} cached" : null;
     private static string? Utc(DateTime? t) =>
         t is DateTime d ? d.ToUniversalTime().ToString("HH:mm'Z'") : null;
     // In decimal degrees whatever the helm's format: this page is compared with
@@ -279,7 +293,7 @@
         if (status is null) return null;
         var parts = new List<string>(3) { status.Evaluating ? "evaluating" : "not evaluating" };
         if (status.Preset is { } preset)
-            parts.Add(OnaPlotter.Components.Settings.CollisionAlertsSourceToggle.PresetName(preset));
+            parts.Add(preset.DisplayName());
         if (status.Quiet != CollisionAlertsQuiet.None)
             parts.Add("quiet: " + status.Quiet.ToString().ToLowerInvariant());
         return string.Join(", ", parts);
@@ -308,11 +322,11 @@
     protected override void OnInitialized()
     {
         _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(300), RequestRender, Time);
-        SignalkClient.OnDataChanged += HandleDataChanged;
+        SignalkClient.OnDataChanged += RequestThrottledRender;
         // Radar control values don't raise OnDataChanged; the radar rows
         // and the radar group title follow them through the same throttle.
-        RadarState.OnChanged += HandleDataChanged;
-        RadarOverlay.OnChanged += HandleDataChanged;
+        RadarState.OnChanged += RequestThrottledRender;
+        RadarOverlay.OnChanged += RequestThrottledRender;
         // Resource deltas don't fire OnDataChanged (those are for
         // navigation paths). Re-render on every per-type change so
         // the cached-count column stays current as routes / waypoints
@@ -325,7 +339,7 @@
         ResourceStore.OnNoteRemoved += HandleResourceChanged;
         ResourceStore.OnRegionChanged += HandleResourceChanged;
         ResourceStore.OnRegionRemoved += HandleResourceChanged;
-        ResourceStore.OnReloaded += HandleResourceReloaded;
+        ResourceStore.OnReloaded += RequestThrottledRender;
         Weather.Changed += HandleWeatherChanged;
 
         groups =
@@ -334,7 +348,8 @@
             [
                 new("navigation.position", "Own-boat marker, track, chart centring",
                     "GPS via <code>signalk-serial</code> / <code>signalk-n2k</code>",
-                    GetValue: d => LatLon(d.Latitude, d.Longitude)),
+                    GetValue: d => LatLon(d.Latitude, d.Longitude),
+                    IsCurrent: d => !d.IsPositionStale),
                 new("navigation.speedOverGround", "SOG HUD, auto night, CPA projection",
                     "GPS (SOG NMEA RMC / PGN 129026)",
                     GetValue: d => Speed(d.SpeedOverGround)),
@@ -447,7 +462,7 @@
             new PathGroup("Design (vessel spec)",
             [
                 new("design.draft.current / .maximum",
-                    "Anchor-tide alarm, auto-fill Settings draft",
+                    "Anchor-tide alarm, depth HUD",
                     "Hard-coded in server <code>vessel.json</code> OR <code>signalk-load-data</code>",
                     GetValue: d => Length(d.DraftFromSignalK, 2)),
             ]),
@@ -469,7 +484,7 @@
                 new("navigation.course.calcValues.velocityMadeGood", "VMG HUD",
                     "<code>course-provider-plugin</code>",
                     GetValue: d => Speed(d.CourseNextPointVmg)),
-                new("navigation.course.calcValues.crossTrackError", "XTE HUD, course-deviation alarm",
+                new("navigation.course.calcValues.crossTrackError", "XTE HUD; on a server that moves routes on, tells an arrival",
                     "<code>course-provider-plugin</code>",
                     GetValue: d => Length(d.CrossTrackError)),
                 new("navigation.course.calcValues.route.distance", "Route-total distance-to-go",
@@ -486,16 +501,20 @@
             [
                 new("steering.autopilot.state", "AP state HUD (auto / wind / route / standby)",
                     "<code>signalk-autopilot</code> or N2K PGN 65360",
-                    GetValue: LiveOrLastReportedPilotState),
+                    GetValue: d => d.AutopilotStateReported,
+                    IsCurrent: d => d.IsLive(InstrumentChannel.AutopilotState)),
                 new("steering.autopilot.target.headingTrue", "AP target-heading row (true) in extended HDG HUD",
                     "<code>signalk-autopilot</code>",
-                    GetValue: d => LiveOrLastReported(d, InstrumentChannel.AutopilotTargetHeadingTrue)),
+                    GetValue: d => DegFromRad(d.Reported(InstrumentChannel.AutopilotTargetHeadingTrue)),
+                    IsCurrent: d => d.IsLive(InstrumentChannel.AutopilotTargetHeadingTrue)),
                 new("steering.autopilot.target.headingMagnetic", "AP target-heading row (magnetic) in extended HDG HUD",
                     "<code>signalk-autopilot</code> (AP heads steering in magnetic)",
-                    GetValue: d => LiveOrLastReported(d, InstrumentChannel.AutopilotTargetHeadingMagnetic)),
+                    GetValue: d => DegFromRad(d.Reported(InstrumentChannel.AutopilotTargetHeadingMagnetic)),
+                    IsCurrent: d => d.IsLive(InstrumentChannel.AutopilotTargetHeadingMagnetic)),
                 new("steering.autopilot.target.windAngleApparent", "AP target-TWA HUD (wind mode)",
                     "<code>signalk-autopilot</code> (wind-steering pilots)",
-                    GetValue: d => LiveOrLastReported(d, InstrumentChannel.AutopilotTargetWindAngle)),
+                    GetValue: d => DegFromRad(d.Reported(InstrumentChannel.AutopilotTargetWindAngle)),
+                    IsCurrent: d => d.IsLive(InstrumentChannel.AutopilotTargetWindAngle)),
                 new("steering.rudderAngle", "Rudder indicator in extended HDG HUD",
                     "Rudder sensor via NMEA 0183 RSA / PGN 127245, or AP plugin",
                     GetValue: d => DegFromRad(d.RudderAngle)),
@@ -540,14 +559,12 @@
                 // Resources served over REST: initial fetch + reconcile
                 // on WS reconnect via ResourceStore. The four typed rows
                 // below cover the WS delta side; this row stays as a
-                // pointer to the matching REST endpoint family (helm-
-                // facing diagnostic for "is the SK server reachable at
-                // all").
+                // pointer to the matching REST endpoint family, which
+                // nothing here probes.
                 new("/signalk/v1|v2/api/resources/* (REST)",
                     "Routes, waypoints, notes, regions, charts, flags (initial load + reconnect-reconcile)",
                     "<code>signalk-server</code> core + <code>signalk-charts-plugin</code>, "
-                    + "<code>signalk-flags</code>",
-                    IsLive: _ => true),
+                    + "<code>signalk-flags</code>"),
             ]),
             // Resources delivered as SK deltas via the WebSocket stream.
             // The signalk-server emits resources.<type>.<id> deltas on
@@ -563,45 +580,27 @@
                 // rather than from the path-availability probe - the
                 // SK server doesn't expose resources.* under
                 // /paths, so we read straight from ResourceStore.
-                // n > 0 -> live, n == 0 -> not seen this session.
                 new("resources.routes.*",
                     "Saved routes - multi-plotter live polyline sync",
                     "<code>signalk-server</code> core (resources API)",
-                    GetValue: _ =>
-                    {
-                        int n = ResourceStore.Routes.Count;
-                        return n > 0 ? $"{n} cached" : null;
-                    }),
+                    GetValue: _ => CachedCount(ResourceStore.Routes.Count)),
                 new("resources.waypoints.*",
                     "Saved waypoints - multi-plotter live marker sync",
                     "<code>signalk-server</code> core (resources API)",
-                    GetValue: _ =>
-                    {
-                        int n = ResourceStore.Waypoints.Count;
-                        return n > 0 ? $"{n} cached" : null;
-                    }),
+                    GetValue: _ => CachedCount(ResourceStore.Waypoints.Count)),
                 new("resources.notes.*",
                     "Saved chart notes - multi-plotter live marker sync",
                     "<code>signalk-server</code> core (resources API)",
-                    GetValue: _ =>
-                    {
-                        int n = ResourceStore.Notes.Count;
-                        return n > 0 ? $"{n} cached" : null;
-                    }),
+                    GetValue: _ => CachedCount(ResourceStore.Notes.Count)),
                 new("resources.regions.*",
                     "Saved regions / hazard zones - multi-plotter live polygon sync; HazardousRegionAlarmRule",
                     "<code>signalk-server</code> core (resources API)",
-                    GetValue: _ =>
-                    {
-                        int n = ResourceStore.Regions.Count;
-                        return n > 0 ? $"{n} cached" : null;
-                    }),
+                    GetValue: _ => CachedCount(ResourceStore.Regions.Count)),
             ]),
             // History + Radar are first-class APIs but ride REST, not
             // the delta stream, so they go in their own group rather
-            // than padding the AIS/resources block. Same "no per-path
-            // value" shape as the resources row - the helm just wants
-            // to see the endpoint URL + which plugin publishes it.
+            // than padding the AIS/resources block. Not checked: the
+            // helm sees the endpoint URL + which plugin publishes it.
             new PathGroup("History API (REST)",
             [
                 new("/signalk/v2/api/history/values",
@@ -612,12 +611,10 @@
                     + "AWS gust/lull/mean chips), saved-trip route export",
                     "<code>signalk-parquet</code> or <code>signalk-to-influxdb2</code> "
                     + "(install one to populate the History / Stats / WindRose pages; "
-                    + "wind paths must be in the configured recording set)",
-                    IsLive: _ => true),
+                    + "wind paths must be in the configured recording set)"),
                 new("/signalk/v2/api/history/_providers",
                     "Plugin discovery - which provider serves history queries",
-                    "<code>signalk-server</code> core (provider registry)",
-                    IsLive: _ => true),
+                    "<code>signalk-server</code> core (provider registry)"),
             ]),
             new PathGroup("Weather (SignalK Weather API, provider plugin REQUIRED)",
             [
@@ -674,21 +671,17 @@
                                          && p.Contains(".targets.", StringComparison.Ordinal))),
                 new("/signalk/v2/api/vessels/self/radars",
                     $"Radar list (its version must be {RadarApiVersion.Minimum}+ for the overlay) + power / range writes",
-                    RadarServer,
-                    IsLive: _ => true),
+                    RadarServer),
                 new("/signalk/v2/api/vessels/self/radars/{id}/capabilities",
                     "Spoke geometry, colour legend and range list; the overlay never opens without them",
-                    RadarServer,
-                    IsLive: _ => true),
+                    RadarServer),
                 new("/signalk/v2/api/vessels/self/radars/{id}/state",
                     "Status, range and antenna offset when the radar is listed, and every 10 s for a radar the stream doesn't follow",
-                    RadarServer,
-                    IsLive: _ => true),
+                    RadarServer),
                 new("/signalk/v2/api/vessels/self/radars/{id}/spokes",
                     "Spoke stream painted on the chart: north-up, needs a true heading "
                     + "(NO HDG otherwise); cleared after 5 s without spokes (NO DATA)",
-                    RadarServer,
-                    IsLive: _ => true),
+                    RadarServer),
             ])
             {
                 LiveTitle = () => RadarGroupTitle(RadarOverlay.IsServerUnsupported, RadarOverlay.ServerVersion),
@@ -710,37 +703,31 @@
 
     private async Task RefreshLiveStateAsync()
     {
-        // Poke the paths endpoint once so the bulk-path rows (AIS, charts)
+        // Poke the paths endpoint once so the bulk-path rows (AIS, radar targets)
         // know whether anything is actually published. For the rest we
         // rely on NavigationData's null-vs-not-null state.
         liveState.Clear();
         // Empty when the server cannot be reached: everything shows as missing.
         foreach (var p in await PathApi.GetAvailablePathsAsync()) liveState.Add(p);
 
-        // Best-effort plugin detection: these are derived flags, not
-        // path names, but using the set as a tag bag avoids a second
-        // state dictionary.
+        // One tag for "any vessel", so the AIS row needs no scan per render.
         if (liveState.Any(p => p.StartsWith("vessels.", StringComparison.Ordinal)))
             liveState.Add("vessels.*");
-
-        // Flags / charts plugin heuristic: probe the endpoint.
-        liveState.Add("flags.plugin"); // too expensive to HEAD; assume unknown and let the popup fail gracefully
-        liveState.Add("charts.plugin"); // same reasoning
 
         await InvokeAsync(StateHasChanged);
     }
 
     /// <summary>The value column is a live readout, not a steering aid:
     /// ~3 Hz keeps it current without re-rendering the whole path table
-    /// on each of the 25-35 self deltas per second.</summary>
+    /// on each of the 25-35 self deltas per second, or on each resource of
+    /// a list that loads.</summary>
     private RenderThrottle? _renderThrottle;
 
-    private void HandleDataChanged() => _renderThrottle?.Request();
+    private void RequestThrottledRender() => _renderThrottle?.Request();
+    private void HandleResourceChanged(string _) => RequestThrottledRender();
 
     private async void RequestRender() => await SafeStateHasChanged();
 
-    private async void HandleResourceChanged(string _) => await SafeStateHasChanged();
-    private async void HandleResourceReloaded() => await SafeStateHasChanged();
     private async void HandleWeatherChanged() => await SafeStateHasChanged();
 
     private async Task SafeStateHasChanged()
@@ -770,9 +757,9 @@
 
     public void Dispose()
     {
-        SignalkClient.OnDataChanged -= HandleDataChanged;
-        RadarState.OnChanged -= HandleDataChanged;
-        RadarOverlay.OnChanged -= HandleDataChanged;
+        SignalkClient.OnDataChanged -= RequestThrottledRender;
+        RadarState.OnChanged -= RequestThrottledRender;
+        RadarOverlay.OnChanged -= RequestThrottledRender;
         _renderThrottle?.Dispose();
         ResourceStore.OnRouteChanged -= HandleResourceChanged;
         ResourceStore.OnRouteRemoved -= HandleResourceChanged;
@@ -782,7 +769,7 @@
         ResourceStore.OnNoteRemoved -= HandleResourceChanged;
         ResourceStore.OnRegionChanged -= HandleResourceChanged;
         ResourceStore.OnRegionRemoved -= HandleResourceChanged;
-        ResourceStore.OnReloaded -= HandleResourceReloaded;
+        ResourceStore.OnReloaded -= RequestThrottledRender;
         Weather.Changed -= HandleWeatherChanged;
     }
 }

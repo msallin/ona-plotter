@@ -127,6 +127,7 @@ public class ForecastLatticeTests
     [Arguments(-33.86, -0.01, -339, 0)]
     [Arguments(0.0, 179.99, 0, -1800)]
     [Arguments(0.0, -180.0, 0, -1800)]
+    [Arguments(0.0, 180.0, 0, -1800)]
     public async Task A_Point_Shows_The_Forecast_Of_Its_Cell(double lat, double lon, int cellLat, int cellLon)
     {
         var cell = ForecastLattice.CellOf(new LatticePoint(lat, lon, 0));

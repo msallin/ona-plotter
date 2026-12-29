@@ -82,6 +82,12 @@ public static class Cpa
         BowCrossing? Bow, bool OwnStationary,
         double TargetEastM, double TargetNorthM);
 
+    /// <summary>A round degree of latitude, not
+    /// <see cref="GeoMath.MetersPerDegree"/>: the alarm thresholds' tests are
+    /// tuned on it, and the 0.1 % between them is well within the patch's own
+    /// error.</summary>
+    private const double MetresPerDegLat = 111_320.0;
+
     /// <summary>Below this relative speed (m/s) the target crosses own
     /// course line so slowly (or not at all) that no crossing is
     /// reported.</summary>
@@ -123,7 +129,6 @@ public static class Cpa
 
         // Project to metres using an equirectangular patch at the midpoint:
         // within 1 % of a haversine at the ranges a CPA matters at.
-        const double MetresPerDegLat = 111_320.0;
         double midLatRad = (own.Lat + lat2) * 0.5 * Math.PI / 180.0;
         double metresPerDegLon = MetresPerDegLat * Math.Cos(midLatRad);
 

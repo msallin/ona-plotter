@@ -62,7 +62,8 @@ public interface IHistoryMap : IDisposable
     void SetBoatMarker(double lat, double lon, string color);
 
     /// <summary><paramref name="bounds"/> is <c>[west, south, east, north]</c>
-    /// as the charts API gives them, null for unclipped.</summary>
+    /// as the charts API gives them, null for unclipped; a zoom is 0 when
+    /// not told.</summary>
     void AddChartLayer(string id, string url, int minZoom, int maxZoom,
         double opacity, double[]? bounds);
 

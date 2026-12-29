@@ -12,11 +12,11 @@ public enum PointerEventType
     /// every tracked pointer on <c>lostpointercapture</c>, window
     /// <c>blur</c> and <c>visibilitychange</c> to hidden.</summary>
     Cancel = 3,
-    /// <summary>A <c>wheel</c> event; see <see cref="PointerBatch.Dy"/>.</summary>
+    /// <summary>A <c>wheel</c> event; see <see cref="PointerBatch.WheelDelta"/>.</summary>
     Wheel = 4,
 }
 
-/// <summary>DOM <c>pointerType</c>, field 8 of a packed pointer record.</summary>
+/// <summary>DOM <c>pointerType</c>, field 7 of a packed pointer record.</summary>
 public enum PointerKind
 {
     Mouse = 0,
@@ -29,7 +29,7 @@ public enum PointerKind
 /// doubles per DOM event, in event order. <c>glInput.js</c> sends each event
 /// as it comes and <see cref="GlEngineHost.OnPointer"/> packs it.
 /// Example, a touch at (120, 80) at t = 1500 ms followed by a move:
-/// <c>[0, 7, 120, 80, 0, 0, 1500, 1, 1,  1, 7, 124, 83, 4, 3, 1516, 1, 1]</c>.
+/// <c>[0, 7, 120, 80, 0, 1500, 1, 1,  1, 7, 124, 83, 0, 1516, 1, 1]</c>.
 ///
 /// <para><b>Obligations of the caller</b> (the recognizer cannot see these events itself):
 /// <list type="bullet">
@@ -48,32 +48,30 @@ public enum PointerKind
 /// </summary>
 public static class PointerBatch
 {
-    /// <summary>Doubles per event: type, pointerId, x, y, dx, dy, t,
+    /// <summary>Doubles per event: type, pointerId, x, y, wheelDelta, t,
     /// buttons, pointerKind.</summary>
-    public const int Stride = 9;
+    public const int Stride = 8;
 
     public const int Type = 0;
     public const int PointerId = 1;
     /// <summary>Position in CSS pixels relative to the map canvas.</summary>
     public const int X = 2;
     public const int Y = 3;
-    /// <summary>Movement since the previous event of the pointer (unused
-    /// by the recognizer, kept for the display-prediction hedge).</summary>
-    public const int Dx = 4;
-    /// <summary>For <see cref="PointerEventType.Wheel"/>: the zoom delta in
-    /// CSS pixels with the DOM sign (positive zooms out). JS applies the device
-    /// scaling: pixel mode divided by a factor (2 x DPR on
-    /// Windows Chrome, DPR on Firefox, else 1), line mode x 20, page mode
-    /// x 60, horizontal-only events 0. <see cref="GestureRecognizer.WheelPxPerZoomLevel"/>
-    /// assumes those units.</summary>
-    public const int Dy = 5;
+    /// <summary>For <see cref="PointerEventType.Wheel"/>, else 0: the zoom
+    /// delta in CSS pixels with the DOM sign (positive zooms out). JS applies
+    /// the device scaling: pixel mode divided by a factor (2 x DPR on Windows
+    /// Chrome, DPR on Firefox, else 1), line mode x 20, page mode x 60,
+    /// horizontal-only events 0.
+    /// <see cref="GestureRecognizer.WheelPxPerZoomLevel"/> assumes those
+    /// units.</summary>
+    public const int WheelDelta = 4;
     /// <summary>Event timestamp in milliseconds on the
     /// <c>performance.now()</c> clock, the same clock as <c>Tick(t)</c>.</summary>
-    public const int Time = 6;
+    public const int Time = 5;
     /// <summary>DOM <c>buttons</c> bitmask; bit 0 is the primary button.</summary>
-    public const int Buttons = 7;
+    public const int Buttons = 6;
     /// <summary><see cref="PointerKind"/> as a number.</summary>
-    public const int Kind = 8;
+    public const int Kind = 7;
 }
 
 /// <summary>Discrete gestures reported to the page; camera motion is
@@ -170,13 +168,13 @@ public readonly record struct GestureEvent(GestureKind Kind, ScreenPoint Positio
 /// finished long-press, or when it has been silent for
 /// <see cref="StalePointerMs"/>.</para>
 ///
-/// <para><b>Constants.</b> The long-press, wheel and inertia values are the
+/// <para><b>Constants.</b> The long-press and wheel values are the
 /// ones the helm's hands know: change none without a trial on the
 /// water.</para>
 ///
 /// <para>Per-event and per-tick paths allocate nothing: at most two
-/// pointers are tracked in a fixed array and pan samples live in a ring
-/// buffer.</para>
+/// pointers are tracked in a fixed array, and <see cref="Fling"/> keeps the
+/// coast.</para>
 /// </summary>
 public sealed class GestureRecognizer
 {
@@ -205,27 +203,12 @@ public sealed class GestureRecognizer
     public const double DoubleTapMaxPx = 40;
 
     /// <summary>Wheel pixels per zoom level (one Linux mouse notch is one
-    /// level), in the units of <see cref="PointerBatch.Dy"/>.</summary>
+    /// level), in the units of <see cref="PointerBatch.WheelDelta"/>.</summary>
     public const double WheelPxPerZoomLevel = 100;
 
     /// <summary>Wheel events within this window after the first one zoom as
     /// one step.</summary>
     public const double WheelDebounceMs = 40;
-
-    /// <summary>Pan samples older than this before the newest event are
-    /// dropped; at least one is kept.</summary>
-    public const double InertiaWindowMs = 50;
-
-    /// <summary>How fast a coast slows, px/s^2.</summary>
-    public const double InertiaDeceleration = 3400;
-
-    /// <summary>The coast's shape: it follows
-    /// <c>1 - (1 - t)^(1 / easeLinearity)</c>.</summary>
-    public const double EaseLinearity = 0.2;
-
-    /// <summary>Cap on the fling speed, px/s. It bounds a coast computed from
-    /// two samples a fraction of a millisecond apart.</summary>
-    public const double InertiaMaxSpeed = 8000;
 
     /// <summary>Finger distance below which a pinch does not scale (two
     /// contacts reported at one point would divide by zero).</summary>
@@ -234,10 +217,6 @@ public sealed class GestureRecognizer
     /// <summary>A tracked pointer silent (no down or move) for longer than
     /// this when a new press arrives is taken as a lost lift and dropped.</summary>
     public const double StalePointerMs = 5000;
-
-    // Ring buffer size for pan samples; far more than a 50 ms window holds
-    // at any input rate a browser delivers.
-    private const int SampleCapacity = 64;
 
     private enum Phase
     {
@@ -275,10 +254,7 @@ public sealed class GestureRecognizer
     private bool _interacting;
     private double _lastT;
 
-    private readonly double[] _sampleT = new double[SampleCapacity];
-    private readonly ScreenPoint[] _sampleP = new ScreenPoint[SampleCapacity];
-    private int _sampleStart;
-    private int _sampleCount;
+    private readonly Fling _fling = new();
 
     private double? _longPressDeadline;
     private ScreenPoint _panLast;
@@ -298,10 +274,6 @@ public sealed class GestureRecognizer
     private double _wheelDelta;
     private ScreenPoint _wheelPivot;
 
-    private double _inertiaStartT;
-    private double _inertiaDurationMs;
-    private ScreenPoint _inertiaOffset;
-    private double _inertiaApplied;
     // The kind of pointer behind the events now raised: set by each press
     // and wheel, so a tap, a long-press and the interaction they start or
     // end carry the hand that made them.
@@ -411,7 +383,7 @@ public sealed class GestureRecognizer
             _wheelDelta = 0;
             _lastTap = null;
             _doubleTapCandidate = false;
-            ClearSamples();
+            _fling.Clear();
             _phase = Phase.Idle;
             EndInteractionIfIdle(t);
         }
@@ -424,7 +396,7 @@ public sealed class GestureRecognizer
     public void CancelMotion()
     {
         // A finger still panning coasts only on what it does from here.
-        ClearSamples();
+        _fling.Clear();
         if (_phase != Phase.Inertia) return;
         _phase = Phase.Idle;
         EndInteractionIfIdle(_lastT);
@@ -443,7 +415,7 @@ public sealed class GestureRecognizer
         try { AdvanceTimers(t); }
         finally
         {
-            try { Apply(type, id, kind, pos, t, buttons, e[PointerBatch.Dy]); }
+            try { Apply(type, id, kind, pos, t, buttons, e[PointerBatch.WheelDelta]); }
             finally { EndInteractionIfIdle(t); }
         }
     }
@@ -541,7 +513,7 @@ public sealed class GestureRecognizer
             _longPressDeadline = null;
             _lastTap = null;
             _doubleTapCandidate = false;
-            ClearSamples();
+            _fling.Clear();
             _phase = Phase.Pinching;
             double distance;
             (_pinchCentroid, distance) = PinchGeometry();
@@ -607,10 +579,9 @@ public sealed class GestureRecognizer
                 var d = pos - p.Start;
                 _camera.PanByScreen(d.X, d.Y);
                 _panLast = pos;
-                ClearSamples();
-                AddSample(p.DownT, p.Start);
-                AddSample(t, pos);
-                PruneSamples(t);
+                _fling.Clear();
+                _fling.Add(p.DownT, p.Start);
+                _fling.Add(t, pos);
                 return;
             }
             case Phase.Panning:
@@ -618,8 +589,7 @@ public sealed class GestureRecognizer
                 var d = pos - _panLast;
                 _camera.PanByScreen(d.X, d.Y);
                 _panLast = pos;
-                AddSample(t, pos);
-                PruneSamples(t);
+                _fling.Add(t, pos);
                 return;
             }
             case Phase.Pinching:
@@ -691,8 +661,8 @@ public sealed class GestureRecognizer
                 return;
             case Phase.Panning:
                 _phase = Phase.Idle;
-                if (!cancelled) StartInertia(t);
-                ClearSamples();
+                if (!cancelled && _fling.TryStart(t)) _phase = Phase.Inertia;
+                _fling.Clear();
                 return;
             case Phase.Pinching:
                 // The zoom is free while the fingers move and lands on the
@@ -754,7 +724,12 @@ public sealed class GestureRecognizer
             Emit(GestureKind.LongPress, _pointers[0].Start, lp);
         }
         if (_wheelDeadline is { } wd && t >= wd) ApplyWheel(wd);
-        if (_phase == Phase.Inertia) StepInertia(t);
+        if (_phase == Phase.Inertia)
+        {
+            bool coasting = _fling.Step(t, out var by);
+            _camera.PanByScreen(by.X, by.Y);
+            if (!coasting) _phase = Phase.Idle;
+        }
     }
 
     // The wheel curve: the accumulated pixels map to a zoom change
@@ -776,79 +751,6 @@ public sealed class GestureRecognizer
         if (Math.Clamp(target, _camera.MinZoom, _camera.MaxZoom) == _camera.Zoom) return;
         StartInteraction(t);
         _camera.ZoomAround(_wheelPivot, target);
-    }
-
-    private void ClearSamples()
-    {
-        _sampleStart = 0;
-        _sampleCount = 0;
-    }
-
-    private void AddSample(double t, ScreenPoint p)
-    {
-        if (_sampleCount == SampleCapacity)
-        {
-            _sampleStart = (_sampleStart + 1) % SampleCapacity;
-            _sampleCount--;
-        }
-        int i = (_sampleStart + _sampleCount) % SampleCapacity;
-        _sampleT[i] = t;
-        _sampleP[i] = p;
-        _sampleCount++;
-    }
-
-    // Drops samples more than the window older than `t`, keeping at least
-    // one.
-    private void PruneSamples(double t)
-    {
-        while (_sampleCount > 1 && t - _sampleT[_sampleStart] > InertiaWindowMs)
-        {
-            _sampleStart = (_sampleStart + 1) % SampleCapacity;
-            _sampleCount--;
-        }
-    }
-
-    // The coast after a drag: samples pruned at release, speed
-    // from the first to the last remaining sample, scaled by
-    // easeLinearity; the coast lasts speed / (deceleration * easeLinearity)
-    // and travels half of speed * duration along an ease-out curve. A
-    // finger that stopped more than the window before lifting leaves one
-    // sample and no coast.
-    private void StartInertia(double t)
-    {
-        PruneSamples(t);
-        if (_sampleCount < 2) return;
-        int first = _sampleStart;
-        int last = (_sampleStart + _sampleCount - 1) % SampleCapacity;
-        double durationS = (_sampleT[last] - _sampleT[first]) / 1000.0;
-        if (durationS <= 0) return;
-        var dir = _sampleP[last] - _sampleP[first];
-        double sx = dir.X * EaseLinearity / durationS;
-        double sy = dir.Y * EaseLinearity / durationS;
-        double speed = Math.Sqrt(sx * sx + sy * sy);
-        if (speed <= 0) return;
-        // `speed` is already scaled by easeLinearity, so is the cap.
-        double limited = Math.Min(speed, InertiaMaxSpeed * EaseLinearity);
-        sx *= limited / speed;
-        sy *= limited / speed;
-        double decelS = limited / (InertiaDeceleration * EaseLinearity);
-        var offset = new ScreenPoint(sx * decelS / 2, sy * decelS / 2);
-        if (Math.Round(offset.X) == 0 && Math.Round(offset.Y) == 0) return;
-        _phase = Phase.Inertia;
-        _inertiaStartT = t;
-        _inertiaDurationMs = decelS * 1000.0;
-        _inertiaOffset = offset;
-        _inertiaApplied = 0;
-    }
-
-    private void StepInertia(double t)
-    {
-        double tau = Math.Clamp((t - _inertiaStartT) / _inertiaDurationMs, 0, 1);
-        double eased = 1 - Math.Pow(1 - tau, 1 / EaseLinearity);
-        double step = eased - _inertiaApplied;
-        _inertiaApplied = eased;
-        if (step > 0) _camera.PanByScreen(_inertiaOffset.X * step, _inertiaOffset.Y * step);
-        if (tau >= 1) _phase = Phase.Idle;
     }
 
     private (ScreenPoint Centroid, double Distance) PinchGeometry()

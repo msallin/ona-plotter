@@ -1,5 +1,6 @@
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Settings;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -25,7 +26,27 @@ public class CollisionAlertsSourceToggleTests
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<ICollisionAlertSource>(source);
         ctx.Services.AddSingleton<ISignalkClient>(client);
+        ctx.Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
         return (ctx.Render<CollisionAlertsSourceToggle>(), settings, source, client);
+    }
+
+    private static readonly IReadOnlySet<string> NoneOff = new HashSet<string>();
+
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task SwitchedOff_PromisesThePluginsAlarmsOnlyWhileTheyShow(bool hidden, bool promised)
+    {
+        using var ctx = new BunitContext();
+        var (cut, settings, _, _) = Render(ctx, enabled: false);
+        if (hidden)
+        {
+            settings.DisabledAlarmRulesSet.Add("CPA SERVER");
+            settings.InvokeOnSettingsChanged();
+        }
+
+        await Assert.That(cut.Find(".collision-alerts-source").TextContent.Contains("plugin's alarms still show"))
+            .IsEqualTo(promised);
     }
 
     [Test]
@@ -64,8 +85,8 @@ public class CollisionAlertsSourceToggleTests
     {
         foreach (var p in Enum.GetValues<CollisionAlertsPresence>())
         {
-            await Assert.That(CollisionAlertsSourceToggle.StatusText(true, p, CollisionAlertsQuiet.None)).IsNotEmpty();
-            await Assert.That(CollisionAlertsSourceToggle.StatusText(false, p, CollisionAlertsQuiet.None)).StartsWith("Off:");
+            await Assert.That(CollisionAlertsSourceToggle.StatusText(true, p, CollisionAlertsQuiet.None, NoneOff)).IsNotEmpty();
+            await Assert.That(CollisionAlertsSourceToggle.StatusText(false, p, CollisionAlertsQuiet.None, NoneOff)).StartsWith("Off:");
         }
     }
 
@@ -77,7 +98,7 @@ public class CollisionAlertsSourceToggleTests
     [Arguments(CollisionAlertsQuiet.Other, "Collision Alerts plugin quiet — this plotter's CPA alarm is active.")]
     public async Task StatusText_QuietReasons(CollisionAlertsQuiet quiet, string expected)
     {
-        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Quiet, quiet))
+        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Quiet, quiet, NoneOff))
             .IsEqualTo(expected);
     }
 
@@ -96,6 +117,40 @@ public class CollisionAlertsSourceToggleTests
         source.Presence = CollisionAlertsPresence.Absent;
         client.RaiseDataChanged();
         await Assert.That(cut.Find(".collision-alerts-source").TextContent).StartsWith("Collision Alerts plugin paused");
+    }
+
+    private static FakeTimeProvider Clock(BunitContext ctx) =>
+        (FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>();
+
+    [Test]
+    public async Task ManyValuesWithinASecond_ReadThePluginAtTheStartAndAtTheEnd()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, source, client) = Render(ctx);
+        int reads = source.PresenceReads;
+
+        for (int i = 0; i < 50; i++) client.RaiseDataChanged();
+        await Assert.That(source.PresenceReads).IsEqualTo(reads + 1);
+
+        source.Presence = CollisionAlertsPresence.Stale;
+        client.RaiseDataChanged();
+        Clock(ctx).Advance(TimeSpan.FromSeconds(1));
+        cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent.StartsWith("Plugin found"));
+        await Assert.That(source.PresenceReads).IsEqualTo(reads + 2);
+    }
+
+    [Test]
+    public async Task ALostConnection_ShowsAtOnce()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, source, client) = Render(ctx);
+        client.Connect();
+        client.RaiseDataChanged();
+
+        source.Presence = CollisionAlertsPresence.Stale;
+        client.Disconnect();
+
+        cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent.StartsWith("Plugin found"));
     }
 
     [Test]
@@ -134,7 +189,7 @@ public class CollisionAlertsSourceToggleTests
     {
         // Named as on the plugin's own settings page.
         await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Active,
-                CollisionAlertsQuiet.None, preset))
+                CollisionAlertsQuiet.None, NoneOff, preset))
             .EndsWith($" Sailing area: {name}.");
     }
 
@@ -143,7 +198,7 @@ public class CollisionAlertsSourceToggleTests
     {
         // Plugin 0.10.1 sends no status heartbeat.
         await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Active,
-                CollisionAlertsQuiet.None, null))
+                CollisionAlertsQuiet.None, NoneOff))
             .DoesNotContain("Sailing area");
     }
 
@@ -151,10 +206,10 @@ public class CollisionAlertsSourceToggleTests
     public async Task StatusText_OffOrAbsent_NoSailingArea()
     {
         await Assert.That(CollisionAlertsSourceToggle.StatusText(false, CollisionAlertsPresence.Active,
-                CollisionAlertsQuiet.None, CollisionAlertsPreset.Coastal))
+                CollisionAlertsQuiet.None, NoneOff, CollisionAlertsPreset.Coastal))
             .DoesNotContain("Sailing area");
         await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Absent,
-                CollisionAlertsQuiet.None, CollisionAlertsPreset.Coastal))
+                CollisionAlertsQuiet.None, NoneOff, CollisionAlertsPreset.Coastal))
             .DoesNotContain("Sailing area");
     }
 
@@ -195,6 +250,7 @@ public class CollisionAlertsSourceToggleTests
             "SK Derived Data is also raising CPA alarms; turn its CPA notifications off to avoid duplicates.");
 
         source.OtherCpaPublisher = null;
+        Clock(ctx).Advance(TimeSpan.FromSeconds(1));
         client.RaiseDataChanged();
         await Assert.That(cut.FindAll(".collision-alerts-other-publisher")).IsEmpty();
     }

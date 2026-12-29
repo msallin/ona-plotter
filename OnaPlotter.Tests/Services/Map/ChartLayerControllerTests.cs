@@ -9,8 +9,8 @@ namespace OnaPlotter.Tests.Services.Map;
 /// <summary>
 /// Pins the chart enable / restore / quick-bar / reorder lifecycle.
 /// The restore tests guard the helm's saved choice across a boot with
-/// the Signal K server offline and across reloads; the reorder +
-/// ApplyOrder bits guard the up/down arrows against a stale order.
+/// the Signal K server offline and across reloads; the move and
+/// ApplyOrder tests guard the up/down arrows against a stale order.
 /// </summary>
 public class ChartLayerControllerTests
 {
@@ -51,9 +51,8 @@ public class ChartLayerControllerTests
         /// <summary>The tile URL of every add, in call order.</summary>
         public List<string> TileUrlCalls { get; } = [];
 
-        /// <summary>Records min / max zoom and bounds. Lets tests pin
-        /// the controller's positive-int guard for hostile MaxZoom
-        /// values and bounds forwarding.</summary>
+        /// <summary>The zooms, bounds and look of every add, in call
+        /// order.</summary>
         public List<int> MinZoomCalls { get; } = [];
         public List<int> MaxZoomCalls { get; } = [];
         public List<double[]?> BoundsCalls { get; } = [];
@@ -178,105 +177,6 @@ public class ChartLayerControllerTests
         }
     }
 
-    /// <summary>Minimal IMapDisplaySettings stub. The controller only
-    /// consults ChartUpscaleEnabled / ChartUpscaleLevels; everything
-    /// else returns sensible defaults.</summary>
-    private sealed class DisplayFakeSettings : OnaPlotter.Services.Settings.IMapDisplaySettings
-    {
-        public bool ChartUpscaleEnabled { get; set; }
-        public int ChartUpscaleLevels { get; set; } = 2;
-        public string MapOrientation => "north";
-        public string ShipOrientationSource => "headingTrue";
-        public bool FollowBoat => true;
-        public int FollowLookAheadPercent => 25;
-        public int FollowResumeSeconds => 0;
-        public bool LaylinesVisible => false;
-        public bool ShipLinesVisible => true;
-        public bool LocalTrackVisible => true;
-        public bool ServerTrackVisible => true;
-        public string ServerTrackDuration => "all";
-        public string ServerTrackResolution => "15m";
-        public bool ServerTrackWithinBounds => true;
-        public bool RadarRangeRingsEnabled => true;
-        public int RadarRangeRingsCount => 4;
-        public bool DistanceRingsEnabled => false;
-        public double DistanceRingsBaseNm => 0.5;
-        public int DistanceRingsCount => 4;
-        public bool RadarUseWireBearing => false;
-        public bool RadarClutterFilter => false;
-        public double RadarBearingCorrectionDeg => 0.0;
-        public bool TideVisible => true;
-        public bool AtonsVisible => true;
-        public bool AisLabelsVisible => true;
-        public double WeatherOverlayOpacity => 0.5;
-        public int ChartContrastPercent => 100;
-        public int ChartSaturationPercent => 100;
-        public int ChartBrightnessPercent => 100;
-        public bool HarborMode => false;
-        public bool BigType => false;
-        public CoordinateFormat PositionFormat { get; set; }
-        public UnitChoice Units { get; set; }
-        public bool ExpandAllHud => false;
-        public bool ShowAutopilotHud => false;
-        public bool ShowRadarHud => false;
-        public bool ShowWeatherHud => true;
-        public bool RouteForecastLabels => true;
-        public bool WindForecastVisible => false;
-        public bool TidalCurrentVisible => false;
-        public bool ShowDefaultHud => true;
-        public double OwnCogVectorMinutes => 10.0;
-        public double AisCogVectorMinutes => 10.0;
-        public double AisInactiveMinutes => 5.0;
-        public double AisRemoveMinutes => 10.0;
-        public Task SetMapOrientationAsync(string v) => Task.CompletedTask;
-        public Task SetShipOrientationSourceAsync(string v) => Task.CompletedTask;
-        public Task SetFollowBoatAsync(bool v) => Task.CompletedTask;
-        public Task SetFollowLookAheadPercentAsync(int v) => Task.CompletedTask;
-        public Task SetFollowResumeSecondsAsync(int v) => Task.CompletedTask;
-        public Task SetLaylinesVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetShipLinesVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetLocalTrackVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetServerTrackVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetServerTrackDurationAsync(string v) => Task.CompletedTask;
-        public Task SetServerTrackResolutionAsync(string v) => Task.CompletedTask;
-        public Task SetServerTrackWithinBoundsAsync(bool v) => Task.CompletedTask;
-        public Task SetRadarRangeRingsEnabledAsync(bool v) => Task.CompletedTask;
-        public Task SetRadarRangeRingsCountAsync(int v) => Task.CompletedTask;
-        public Task SetDistanceRingsEnabledAsync(bool v) => Task.CompletedTask;
-        public Task SetDistanceRingsBaseNmAsync(double v) => Task.CompletedTask;
-        public Task SetDistanceRingsCountAsync(int v) => Task.CompletedTask;
-        public Task SetRadarUseWireBearingAsync(bool v) => Task.CompletedTask;
-        public Task SetRadarClutterFilterAsync(bool v) => Task.CompletedTask;
-        public Task SetRadarBearingCorrectionDegAsync(double v) => Task.CompletedTask;
-        public Task SetTideVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetAtonsVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetAisLabelsVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetWeatherOverlayOpacityAsync(double v) => Task.CompletedTask;
-        public Task SetChartContrastPercentAsync(int v) => Task.CompletedTask;
-        public Task SetChartSaturationPercentAsync(int v) => Task.CompletedTask;
-        public Task SetChartBrightnessPercentAsync(int v) => Task.CompletedTask;
-        public Task SetChartUpscaleEnabledAsync(bool v) { ChartUpscaleEnabled = v; return Task.CompletedTask; }
-        public Task SetChartUpscaleLevelsAsync(int v) { ChartUpscaleLevels = v; return Task.CompletedTask; }
-        public Task SetHarborModeAsync(bool v) => Task.CompletedTask;
-        public Task SetBigTypeAsync(bool v) => Task.CompletedTask;
-        public ChartThemeChoice ChartTheme => ChartThemeChoice.SameAsApp;
-        public Task SetChartThemeAsync(ChartThemeChoice v) => Task.CompletedTask;
-        public Task SetPositionFormatAsync(CoordinateFormat value) => Task.CompletedTask;
-        public Task SetUnitsAsync(UnitChoice value) => Task.CompletedTask;
-        public Task SetExpandAllHudAsync(bool v) => Task.CompletedTask;
-        public Task SetShowAutopilotHudAsync(bool v) => Task.CompletedTask;
-        public Task SetShowRadarHudAsync(bool v) => Task.CompletedTask;
-        public Task SetShowWeatherHudAsync(bool v) => Task.CompletedTask;
-        public Task SetRouteForecastLabelsAsync(bool v) => Task.CompletedTask;
-        public Task SetWindForecastVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetTidalCurrentVisibleAsync(bool v) => Task.CompletedTask;
-        public Task SetShowDefaultHudAsync(bool v) => Task.CompletedTask;
-        public Task SetOwnCogVectorMinutesAsync(double v) => Task.CompletedTask;
-        public Task SetAisCogVectorMinutesAsync(double v) => Task.CompletedTask;
-        public Task SetAisInactiveMinutesAsync(double v) => Task.CompletedTask;
-        public Task SetAisRemoveMinutesAsync(double v) => Task.CompletedTask;
-    }
-
     /// <summary>Info toasts and log entries of the controller under test.</summary>
     private readonly List<(string name, string msg)> _infos = [];
     private readonly RecordingLogger<ChartLayerController> _log = new();
@@ -285,12 +185,12 @@ public class ChartLayerControllerTests
 
     private const string AddFailed = "could not enable (no source); tap the chip to try again";
 
-    private (ChartLayerController ctrl, FakeCharts layers, ChartFakeSettings settings, DisplayFakeSettings display, List<(string name, string msg)> errors)
+    private (ChartLayerController ctrl, FakeCharts layers, ChartFakeSettings settings, FakeSettings display, List<(string name, string msg)> errors)
         New(ChartFakeSettings? saved = null)
     {
         var layers = new FakeCharts();
         var settings = saved ?? new ChartFakeSettings();
-        var display = new DisplayFakeSettings();
+        var display = new FakeSettings();
         var errors = new List<(string, string)>();
         var ctrl = new ChartLayerController(
             new FakeMapLayers(MapLayers.Silent with { Charts = layers }), settings, display, _log,
@@ -387,22 +287,15 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    [Arguments(null, null, 1, 18)]
-    [Arguments(0, 0, 1, 18)]
-    [Arguments(-5, -1, 1, 18)] // a negative minimum is no zoom
-    [Arguments(2, 15, 2, 15)]
-    [Arguments(2, 22, 2, 22)] // the map caps it anyway
-    public async Task Toggle_On_ZoomsThatAreNone_GetTheDefaults(int? min, int? max, int expectedMin, int expectedMax)
+    public async Task Toggle_On_Leaves_Zooms_The_Server_Does_Not_Tell_To_The_Tile_Source()
     {
         var (ctrl, layers, _, _, _) = New();
         var chart = Chart("c1");
-        chart.MinZoom = min;
-        chart.MaxZoom = max;
+        (chart.MinZoom, chart.MaxZoom) = (null, null);
 
         await ctrl.ToggleAsync(chart, true);
 
-        await Assert.That(layers.MinZoomCalls[0]).IsEqualTo(expectedMin);
-        await Assert.That(layers.MaxZoomCalls[0]).IsEqualTo(expectedMax);
+        await Assert.That((layers.MinZoomCalls[0], layers.MaxZoomCalls[0])).IsEqualTo((0, 0));
     }
 
     [Test]
@@ -490,93 +383,66 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Reorder_Up_Swaps_With_Previous()
+    // The neighbour's place in the order counts, not how many lie between.
+    [Arguments("a", "b", true, "b,a,c")]
+    [Arguments("a", "c", true, "b,c,a")]
+    [Arguments("c", "b", false, "a,c,b")]
+    [Arguments("c", "a", false, "c,a,b")]
+    // Nothing to move past, or nothing to move.
+    [Arguments("a", "a", true, null)]
+    [Arguments("a", "unknown", true, null)]
+    [Arguments("unknown", "a", true, null)]
+    public async Task Move_Puts_A_Chart_Directly_Beside_Its_Neighbour(string id, string neighbour, bool inFront, string? expected)
     {
-        // Three charts in order [a, b, c]; reorder b up (-1) yields
-        // [b, a, c]. Pushed to the chart so the z-stack matches.
-        var (ctrl, layers, settings, _, _) = New();
-        await ctrl.ToggleAsync(Chart("a"), true);
-        await ctrl.ToggleAsync(Chart("b"), true);
-        await ctrl.ToggleAsync(Chart("c"), true);
+        var (ctrl, layers, settings, _, _) = New(new ChartFakeSettings(enabled: ["a", "b", "c"], order: ["a", "b", "c"]));
+        await ctrl.RestoreAsync([Chart("a"), Chart("b"), Chart("c")]);
+        layers.OrderPushes.Clear();
 
-        await ctrl.ReorderAsync(Chart("b"), -1);
+        await ctrl.MoveAsync(id, neighbour, inFront);
 
-        await Assert.That(settings.ChartOrder).IsEquivalentTo(["b", "a", "c"]);
-        await Assert.That(layers.OrderPushes[^1]).IsEquivalentTo(
-            new[] { "b", "a", "c" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo(expected ?? "a,b,c");
+        await Assert.That(settings.OrderWrites).IsEqualTo(expected is null ? 0 : 1);
+        await Assert.That(layers.OrderPushes.Select(o => string.Join(",", o)))
+            .IsEquivalentTo(expected is null ? Array.Empty<string>() : [expected]);
     }
 
     [Test]
-    public async Task Reorder_Down_Swaps_With_Next()
+    public async Task One_Move_Passes_The_Neighbour_Whatever_Lies_Between_And_Keeps_It_Saved()
     {
-        var (ctrl, layers, settings, _, _) = New();
-        await ctrl.ToggleAsync(Chart("a"), true);
-        await ctrl.ToggleAsync(Chart("b"), true);
-        await ctrl.ToggleAsync(Chart("c"), true);
+        // Charts deleted from the server stay in the order, as does one
+        // switched off: the panel shows b next to a.
+        var (ctrl, _, settings, _, _) = New(new ChartFakeSettings(
+            enabled: ["a", "b"], order: ["a", "deleted-1", "off", "deleted-2", "b"]));
+        await ctrl.RestoreAsync([Chart("a"), Chart("off"), Chart("b")]);
 
-        await ctrl.ReorderAsync(Chart("a"), +1);
+        await ctrl.MoveAsync("a", "b", inFront: true);
 
-        await Assert.That(settings.ChartOrder).IsEquivalentTo(["b", "a", "c"]);
+        await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo("deleted-1,off,deleted-2,b,a");
     }
 
     [Test]
-    public async Task Reorder_At_Top_Edge_Is_No_Op()
+    public async Task Move_Gives_Drawn_Charts_Missing_In_The_Order_A_Place()
     {
-        var (ctrl, layers, settings, _, _) = New();
-        await ctrl.ToggleAsync(Chart("a"), true);
-        await ctrl.ToggleAsync(Chart("b"), true);
+        var (ctrl, _, settings, _, _) = New(new ChartFakeSettings(enabled: ["a", "b", "c"]));
+        await ctrl.RestoreAsync([Chart("a"), Chart("b"), Chart("c")]);
+        await settings.SetChartOrderAsync(["a"]);
 
-        int pushesBefore = layers.OrderPushes.Count;
-        await ctrl.ReorderAsync(Chart("a"), -1);
+        await ctrl.MoveAsync("c", "b", inFront: false);
 
-        await Assert.That(layers.OrderPushes.Count).IsEqualTo(pushesBefore);
-        await Assert.That(settings.ChartOrder).IsEquivalentTo(["a", "b"]);
+        await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo("a,c,b");
     }
 
     [Test]
-    public async Task Reorder_Pads_Order_With_Missing_Enabled_Charts()
-    {
-        // Defensive: a stale ChartOrder list missing some currently-
-        // enabled ids must NOT silently break the reorder. The
-        // controller pads the list before the swap.
-        var (ctrl, layers, settings, _, _) = New();
-        await ctrl.ToggleAsync(Chart("a"), true);
-        await ctrl.ToggleAsync(Chart("b"), true);
-        // Simulate a stale state: persisted order has only "a".
-        await settings.SetChartOrderAsync(new[] { "a" });
-
-        await ctrl.ReorderAsync(Chart("b"), -1);
-
-        await Assert.That(settings.ChartOrder).Contains("b");
-        await Assert.That(settings.ChartOrder.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task Apply_Order_Sorts_Charts_By_Persisted_Index()
+    public async Task Apply_Order_Lists_Front_To_Back_Overlays_First()
     {
         var (ctrl, _, settings, _, _) = New();
-        await settings.SetChartOrderAsync(new[] { "c", "a", "b" });
-        var charts = new[] { Chart("a", "Alpha"), Chart("b", "Bravo"), Chart("c", "Charlie") };
+        await settings.SetChartOrderAsync(["low-overlay", "low", "gone", "high", "high-overlay"]);
 
-        var sorted = ctrl.ApplyOrder(charts);
+        var sorted = ctrl.ApplyOrder([Chart("new-1"), Chart("low"), Chart("new-overlay"), Chart("high"),
+            Chart("low-overlay"), Chart("new-2"), Chart("high-overlay")]);
 
-        await Assert.That(sorted.Select(c => c.Identifier).ToList())
-            .IsEquivalentTo(new[] { "c", "a", "b" });
-    }
-
-    [Test]
-    public async Task Apply_Order_Appends_Unseen_Charts()
-    {
-        // A chart that's not in the persisted order falls to the end
-        // (preserves server-provided order among the unseen).
-        var (ctrl, _, settings, _, _) = New();
-        await settings.SetChartOrderAsync(new[] { "a" });
-        var charts = new[] { Chart("a"), Chart("b"), Chart("c") };
-
-        var sorted = ctrl.ApplyOrder(charts);
-
-        await Assert.That(sorted.Select(c => c.Identifier).ToList())
-            .IsEquivalentTo(new[] { "a", "b", "c" });
+        await Assert.That(string.Join(",", sorted.Select(c => c.Identifier)))
+            .IsEqualTo("high-overlay,low-overlay,new-overlay,high,low,new-1,new-2");
     }
 
     [Test]
@@ -590,7 +456,7 @@ public class ChartLayerControllerTests
         bool fired = false;
         ctrl.OnChartOrderChanged = () => fired = true;
 
-        await ctrl.ReorderAsync(Chart("b"), -1);
+        await ctrl.MoveAsync("b", "a", inFront: false);
 
         await Assert.That(fired).IsTrue();
     }
@@ -1011,12 +877,12 @@ public class ChartLayerControllerTests
         await Assert.That(layers.OrderPushAttempts).IsEqualTo(1);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "sk-b"]);
 
-        await ctrl.ReorderAsync(Chart("sk-b"), -1);
+        await ctrl.MoveAsync("sk-b", "sk-a", inFront: false);
         await Assert.That(layers.OrderPushes.Single()).IsEquivalentTo(
             ["sk-b", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
 
         layers.FailOrderPushes = 1;
-        await ctrl.ReorderAsync(Chart("sk-b"), +1);
+        await ctrl.MoveAsync("sk-b", "sk-a", inFront: true);
         await Assert.That(errors.Count).IsEqualTo(2);
     }
 
@@ -1070,7 +936,7 @@ public class ChartLayerControllerTests
         // The helm leaves the chart while a tap is being saved: the closed
         // chart takes calls silently by then. The tap goes no further, and
         // calls made afterwards change and write nothing.
-        var (ctrl, layers, settings, _, _) = New();
+        var (ctrl, layers, settings, _, _) = New(new ChartFakeSettings(order: ["sk-a", "sk-c"]));
         var write = new TaskCompletionSource();
         settings.NextEnabledWriteGate = write;
 
@@ -1081,7 +947,7 @@ public class ChartLayerControllerTests
         await ctrl.ToggleQuickBarAsync(Chart("sk-c"), true);
         await ctrl.ToggleAsync(Chart("sk-a"), false);
         await ctrl.SeedDefaultsOnceAsync(OfflineList());
-        await ctrl.ReorderAsync(Chart("sk-a"), +1);
+        await ctrl.MoveAsync("sk-a", "sk-c", inFront: true);
 
         await Assert.That(settings.EnabledWrites).IsEqualTo(1);
         await Assert.That(settings.OrderWrites).IsEqualTo(0);
@@ -1422,8 +1288,8 @@ public class ChartLayerControllerTests
     [Test]
     public async Task A_Failed_Order_Push_Reaches_The_Chart_With_The_Next_Save()
     {
-        // Saved order a, b, x, c with a, b and c drawn. Moving b up is
-        // fails, so the map keeps a, b, c. Moving a down across x leaves
+        // Saved order a, b, x, c with a, b and c drawn. Moving b behind a
+        // fails, so the map keeps a, b, c. Moving a in front of x leaves
         // the drawn charts ranked b, a, c, which is what the failed push
         // asked for; it must still reach the chart.
         var saved = new ChartFakeSettings(
@@ -1433,8 +1299,8 @@ public class ChartLayerControllerTests
         layers.OrderPushes.Clear();
         layers.FailOrderPushes = 1;
 
-        await ctrl.ReorderAsync(Chart("sk-b"), -1);
-        await ctrl.ReorderAsync(Chart("sk-a"), +1);
+        await ctrl.MoveAsync("sk-b", "sk-a", inFront: false);
+        await ctrl.MoveAsync("sk-a", "sk-x", inFront: true);
 
         await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
         await Assert.That(layers.OrderPushes.Count).IsEqualTo(1);

@@ -1,6 +1,7 @@
 @* History playback: replay past track data on the map. *@
 
 @page "/history"
+@using OnaPlotter.Engine
 @using OnaPlotter.Models
 @using System.Globalization
 @implements IAsyncDisposable
@@ -9,7 +10,6 @@
 @inject ITrackApi TrackApi
 @inject IChartApi ChartApi
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
-@inject ISignalKBaseUrl SkBaseUrl
 @inject SignalkClient SignalkClient
 @inject IJSRuntime JS
 @inject NavigationManager Nav
@@ -295,8 +295,8 @@
                 </button>
                 @* Charts toggle. Minimal version of the Map page's
                    LayersPanel: just a flat list of available charts
-                   with a checkbox each. The list is bbox-filtered to
-                   the current viewport so the picker doesn't drown
+                   with a checkbox each. The list holds those in view
+                   and those switched on, so the picker doesn't drown
                    the helm in irrelevant chart entries on a passage
                    review (a 10-NM Solent zoom doesn't need to list
                    the helm's Med-coast offline tiles).
@@ -325,7 +325,8 @@
                         bool renderable = chart.IsRenderable;
                         string? badge = OnaPlotter.Models.ChartRenderKindText.Badge(chart, kind);
                         string? refusal = OnaPlotter.Models.ChartRenderKindText.Refusal(chart);
-                        <label class="@(renderable ? "d-flex align-items-center gap-2 history-charts-item" : "d-flex align-items-center gap-2 history-charts-item chart-item-unsupported")"
+                        <label @key="chart.Identifier"
+                               class="@(renderable ? "d-flex align-items-center gap-2 history-charts-item" : "d-flex align-items-center gap-2 history-charts-item chart-item-unsupported")"
                                title="@refusal">
                             <input type="checkbox"
                                    checked="@enabledChartIds.Contains(chart.Identifier)"
@@ -487,10 +488,10 @@
     /// <c>segments</c> array (not the visible-segments filter).
     /// Null when no detail panel is open.</summary>
     private int? tripDetailIdx;
-    /// <summary>Last-seen viewport bounds (south, west, north, east),
-    /// updated when the map settles so the chart-picker can re-filter
-    /// without asking the map every render.</summary>
-    private double[]? viewportBounds;
+    /// <summary>Last-seen viewport bounds, updated when the map settles so
+    /// the chart-picker can re-filter without asking the map every render.
+    /// Null until known.</summary>
+    private GeoBounds? viewportBounds;
 
     /// <summary>Surface the current scrub timestamp rather than a
     /// "Point N / total" placeholder. Helms reading the
@@ -785,45 +786,14 @@
     private void RefreshViewportBounds()
     {
         if (_map is null) return;
-        var raw = _map.GetViewportBounds();
-        if (raw is not null) viewportBounds = raw;
+        if (_map.GetViewportBounds() is [var south, var west, var north, var east])
+            viewportBounds = new(south, west, north, east);
     }
 
-    /// <summary>Charts whose declared bounds intersect (or are
-    /// world-spanning over) the current viewport. Built-in charts
-    /// (OSM / OpenSeaMap) ship null bounds and always pass through.
-    /// SK-served charts with a [west, south, east, north] tuple
-    /// pass through when their bbox overlaps viewport. Charts with
-    /// no bounds we don't have evidence to drop, so they pass too.
-    /// Empty viewport (panel opened before map ready) = unfiltered.</summary>
-    private IEnumerable<OnaPlotter.Models.SignalkChart> VisibleCharts()
-    {
-        if (availableCharts is null) yield break;
-        if (viewportBounds is not { Length: 4 })
-        {
-            foreach (var c in availableCharts) yield return c;
-            yield break;
-        }
-        double vS = viewportBounds[0], vW = viewportBounds[1];
-        double vN = viewportBounds[2], vE = viewportBounds[3];
-        foreach (var c in availableCharts)
-        {
-            if (c.Bounds is not { Length: 4 })
-            {
-                // Unbounded -> world-covering by convention.
-                yield return c;
-                continue;
-            }
-            // Bounds shape: [west, south, east, north].
-            double cW = c.Bounds[0], cS = c.Bounds[1];
-            double cE = c.Bounds[2], cN = c.Bounds[3];
-            // Reject only if there's no overlap on either axis.
-            // (cE < vW) means chart entirely west of viewport.
-            // Standard AABB intersection.
-            if (cE < vW || cW > vE || cN < vS || cS > vN) continue;
-            yield return c;
-        }
-    }
+    /// <summary>The charts to offer: those in view, and those switched on
+    /// wherever they are, or nothing could switch them off.</summary>
+    private IEnumerable<SignalkChart> VisibleCharts() => (availableCharts ?? [])
+        .Where(c => enabledChartIds.Contains(c.Identifier) || LayerLists.IsInView(c, viewportBounds));
 
     /// <summary>Filter segments according to the table's current
     /// stationary toggle. Used by both the row count and the table
@@ -1058,13 +1028,8 @@
         OnaPlotter.Models.SignalkChart chart, string tileUrl)
     {
         if (_map is null) return;
-        // Relative tile URLs resolve against the SK server, matching what
-        // the Map page does for the same chart resource.
-        var resolved = tileUrl.StartsWith("http://") || tileUrl.StartsWith("https://")
-            ? tileUrl
-            : new Uri(new Uri(SkBaseUrl.BaseUrl + "/"), tileUrl.TrimStart('/')).ToString();
-        _map.AddChartLayer(chart.Identifier, resolved,
-            chart.MinZoom ?? 1, chart.MaxZoom ?? 18, 0.85,
+        _map.AddChartLayer(chart.Identifier, tileUrl,
+            chart.MinZoom ?? 0, chart.MaxZoom ?? 0, 0.85,
             chart.Bounds);
     }
 
@@ -1323,7 +1288,7 @@
     /// of the helm. Cheap; doesn't refetch chart metadata.</summary>
     public void OnHistoryViewportChanged(double south, double west, double north, double east)
     {
-        viewportBounds = [south, west, north, east];
+        viewportBounds = new(south, west, north, east);
         // Only fire StateHasChanged when the chart panel is actually
         // visible - otherwise every pan would re-render the page
         // for no UX win.

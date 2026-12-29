@@ -64,7 +64,7 @@ public class ViewLayerTests
             int buttons = 1) => Bridge.Pointer(type, id, x, y, kind, type is PointerEventType.Up ? 0 : buttons);
 
         public void Wheel(double x, double y, double dy) =>
-            Host.OnPointer((double)PointerEventType.Wheel, 0, x, y, 0, dy, Bridge.Clock, 0, (double)PointerKind.Mouse);
+            Host.OnPointer((double)PointerEventType.Wheel, 0, x, y, dy, Bridge.Clock, 0, (double)PointerKind.Mouse);
 
         /// <summary>Runs <paramref name="ms"/> of requested frames.</summary>
         public void Frames(double ms)
@@ -1501,11 +1501,7 @@ public class ViewLayerTests
             Attached = true;
         }
 
-        public Task DetachAsync()
-        {
-            Attached = false;
-            return Task.CompletedTask;
-        }
+        public void Detach() => Attached = false;
     }
 
     [Test]
@@ -1520,6 +1516,21 @@ public class ViewLayerTests
         var none = new Rig(keyboard: false);
         await none.View.EnableKeyboardShortcutsAsync(["f"]);
         none.View.Dispose();
+    }
+
+    [Test]
+    public async Task A_Keyboard_That_Fails_To_Detach_Is_Logged_Not_Thrown()
+    {
+        var r = new Rig(keyboard: false);
+        var log = new RecordingLogger<ViewLayerTests>();
+        var input = new FakeKeyboardInput { DetachThrows = true };
+        var view = new ViewLayer(r.Host, r.Page, log, r.Edits, input);
+        await view.EnableKeyboardShortcutsAsync(["f"]);
+
+        view.Dispose();
+
+        await Assert.That(input.Detaches).IsEqualTo(1);
+        await Assert.That(log.Entries.Count).IsEqualTo(1);
     }
 
     // --- The test handle's camera read ----------------------------------------------------------

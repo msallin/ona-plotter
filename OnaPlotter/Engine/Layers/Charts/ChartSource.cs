@@ -6,8 +6,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <param name="Id">The chart's id.</param>
 /// <param name="TileUrl">The tiles' URL with <c>{z}</c>, <c>{x}</c> and
 /// <c>{y}</c>.</param>
-/// <param name="MinZoom">The first zoom with tiles.</param>
-/// <param name="MaxZoom">The last zoom with tiles.</param>
+/// <param name="MinZoom">The first zoom with tiles; 0 when not told.</param>
+/// <param name="MaxZoom">The last zoom with tiles; 0 when not told, as
+/// <see cref="Tiles.ChartTileSource"/> takes both.</param>
 /// <param name="Bounds"><c>[west, south, east, north]</c>, or null for the
 /// whole world.</param>
 /// <param name="UpscaleLevels">How many zooms past <paramref name="MaxZoom"/>

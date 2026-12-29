@@ -1,12 +1,16 @@
 using OnaPlotter.Engine.Facades;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 
@@ -1160,5 +1164,73 @@ public class ChartLayersTests
         rig.Settle();
         await Assert.That(rig.Charts.Count).IsEqualTo(0);
         await Assert.That(rig.Warnings).IsEqualTo(1);
+    }
+
+    // --- Under the app's controller --------------------------------------------------------------
+
+    private static SignalkChart Listed(string id) => new()
+    {
+        Identifier = id,
+        Name = id,
+        TilemapUrl = $"/signalk/chart-tiles/{id}/{{z}}/{{x}}/{{y}}",
+        MinZoom = 12,
+        MaxZoom = 16,
+    };
+
+    /// <summary>The page's charts end to end: the app's reconciler driving
+    /// <see cref="MapSession"/>, with the charts drawn in the order given, the
+    /// lowest first.</summary>
+    private static async Task<(FakeGlBridge Bridge, MapSession Session, ChartLayerController Controller)> OnThePage(SignalkChart[] listed)
+    {
+        var bridge = new FakeGlBridge();
+        var session = new MapSession(bridge, new RecordingLogger<ChartLayersTests>(), new RadarOverlayHost(),
+            _ => { }, gridPhaseMs: 0);
+        session.Start(TestMapInit.At(43.2, -7.6));
+        var settings = new FakeSettings();
+        var controller = new ChartLayerController(session, settings, settings,
+            NullLogger<ChartLayerController>.Instance, (_, _) => { }, (_, _) => { }, _ => { });
+        await controller.RestoreAsync(listed);
+        await controller.EnableAsync(listed);
+        bridge.Settle();
+        return (bridge, session, controller);
+    }
+
+    [Test]
+    public async Task Charts_Toggled_Through_The_Controller_Stack_In_Order()
+    {
+        SignalkChart[] listed = [Listed("a"), Listed("b")];
+        var (bridge, session, controller) = await OnThePage(listed);
+        using var _ = session;
+        var charts = (ChartLayers)session.Layers.Charts;
+
+        await Assert.That(charts.Count).IsEqualTo(2);
+        await Assert.That(session.Host!.Tiles.Find(charts.BatchOf("a"))!.Opacity).IsEqualTo(1.0);
+        await Assert.That(session.Host.Tiles.Find(charts.BatchOf("b"))!.Opacity).IsEqualTo(ChartStack.TopOpacity).Within(1e-12);
+
+        await controller.ToggleAsync(listed[0], enabled: false);
+        bridge.Settle();
+        await Assert.That(charts.BatchOf("a").IsNone).IsTrue();
+        await Assert.That(session.Host.Tiles.Find(charts.BatchOf("b"))!.Opacity).IsEqualTo(1.0);
+    }
+
+    [Test]
+    public async Task The_Panel_Lists_The_Chart_In_Front_First_And_Up_Brings_One_Forward()
+    {
+        SignalkChart[] listed = [Listed("a"), Listed("sea-overlay"), Listed("b"), Listed("c")];
+        var (bridge, session, controller) = await OnThePage(listed);
+        using var _ = session;
+        var charts = (ChartLayers)session.Layers.Charts;
+        string Panel() => string.Join(",", controller.ApplyOrder(listed).Select(c => c.Identifier));
+        string FrontToBack() => string.Join(",", listed.Select(c => c.Identifier)
+            .OrderByDescending(id => Array.IndexOf(bridge.DrawOrder, charts.BatchOf(id).Value)));
+
+        await Assert.That(FrontToBack()).IsEqualTo("sea-overlay,c,b,a");
+        await Assert.That(Panel()).IsEqualTo("sea-overlay,c,b,a");
+
+        await controller.MoveAsync("a", "b", inFront: true);
+        bridge.Settle();
+
+        await Assert.That(FrontToBack()).IsEqualTo("sea-overlay,c,a,b");
+        await Assert.That(Panel()).IsEqualTo("sea-overlay,c,a,b");
     }
 }

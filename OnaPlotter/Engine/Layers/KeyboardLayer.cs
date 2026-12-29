@@ -17,7 +17,7 @@ public interface IKeyboardInput
     Task AttachAsync(string[] keys, Action<string, bool> onKey);
 
     /// <summary>Stops listening; a no-op when not attached.</summary>
-    Task DetachAsync();
+    void Detach();
 }
 
 /// <summary>
@@ -77,7 +77,7 @@ public sealed class KeyboardLayer : IDisposable
         {
             await _input.AttachAsync(_keys, _onKey);
             // A teardown while the listener loaded wins.
-            if (_disposed) await _input.DetachAsync();
+            if (_disposed) _input.Detach();
             else _attached = true;
         }
         catch (Exception ex) { _logger.LogHandledError("[map] the keyboard shortcuts failed to attach", ex); }
@@ -108,12 +108,7 @@ public sealed class KeyboardLayer : IDisposable
         _disposed = true;
         if (_input is null || !_attached) return;
         _attached = false;
-        _ = DetachQuietly(_input, _logger);
-    }
-
-    private static async Task DetachQuietly(IKeyboardInput input, ILogger logger)
-    {
-        try { await input.DetachAsync(); }
-        catch (Exception ex) { logger.LogHandledError("[map] the keyboard shortcuts failed to detach", ex); }
+        try { _input.Detach(); }
+        catch (Exception ex) { _logger.LogHandledError("[map] the keyboard shortcuts failed to detach", ex); }
     }
 }

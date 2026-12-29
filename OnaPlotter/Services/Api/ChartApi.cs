@@ -1,4 +1,6 @@
+using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -43,19 +45,18 @@ public sealed class ChartApi : IChartApi
     /// the helm has a basemap available even on a failed first boot.
     /// An SK-server failure (transport, timeout, non-2xx, malformed
     /// body) is logged and yields just the built-ins; only a caller
-    /// cancellation propagates.
+    /// cancellation propagates. A chart that cannot be read, or has no tile
+    /// address, is left out and the others stay. Every address handed out is
+    /// absolute.
     /// </summary>
     public async Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
     {
         var url = _baseUrl.Combine(SignalKUrls.ChartsPath);
         var result = await ResourceHttp.GetJsonAsync(
-            _http, url, _logger, Json.SignalkWebJsonContext.Default.DictionaryStringSignalkChart, ct);
+            _http, url, _logger, SignalkJsonContext.Default.DictionaryStringJsonElement, ct);
 
-        // Built-ins go first so they show up at the top of the Layers
-        // panel and the quick-bar, matching the visual convention of
-        // "basemap stays under everything" (chart order is render
-        // order, with the first-listed chart drawn lowest in the
-        // z-stack - ChartLayerController.ApplyOrder controls this).
+        // Built-ins go first: charts switched on together are drawn in this
+        // order from the lowest up, and a basemap belongs under the others.
         // Read after the answer: they may have changed during the wait.
         var builtIns = BuiltIns;
         var charts = new List<SignalkChart>(builtIns.Count + 8);
@@ -74,26 +75,49 @@ public sealed class ChartApi : IChartApi
         }
         if (result.Value is null) return charts;
 
-        foreach (var (key, chart) in result.Value)
+        // Each id is listed once, and a built-in owns its own: a server chart
+        // under it could pass for the basemap the helm switched on.
+        var listed = new HashSet<string>(charts.Select(c => c.Identifier), StringComparer.Ordinal);
+        foreach (var (key, entry) in result.Value)
         {
-            if (string.IsNullOrEmpty(chart.Identifier)) chart.Identifier = key;
-
-            // A built-in owns its id: a server chart under it would be
-            // listed twice and could pass for the basemap the helm switched
-            // on.
-            if (BuiltInCharts.IsBuiltIn(chart.Identifier))
+            if (Read(key, entry) is not { } chart) continue;
+            if (chart.GetTileUrl() is not { Length: > 0 } tileUrl) continue;
+            if (!listed.Add(chart.Identifier))
             {
-                _logger.LogWarning("Chart list: ignoring server chart {Id}, the id of a built-in chart", chart.Identifier);
+                _logger.LogWarning("Chart list: ignoring server chart {Key}, its id {Id} is taken", key, chart.Identifier);
                 continue;
             }
-
-            // Resolve relative tile URLs against the SignalK server origin.
-            var tileUrl = chart.GetTileUrl();
-            if (tileUrl is not null && tileUrl.StartsWith('/'))
-                chart.TilemapUrl = _baseUrl.BaseUrl + tileUrl;
-
-            if (chart.GetTileUrl() is not null) charts.Add(chart);
+            chart.TilemapUrl = Absolute(tileUrl);
+            charts.Add(chart);
         }
         return charts;
     }
+
+    // One chart that cannot be read must not hide the others.
+    private SignalkChart? Read(string key, JsonElement entry)
+    {
+        try
+        {
+            if (entry.Deserialize(SignalkWebJsonContext.Default.SignalkChart) is { } chart)
+            {
+                if (string.IsNullOrEmpty(chart.Identifier)) chart.Identifier = key;
+                // A null in the answer is written over the default.
+                chart.Name ??= "";
+                return chart;
+            }
+            _logger.LogWarning("Chart list: ignoring server chart {Key}, it is empty", key);
+        }
+        catch (Exception ex) when (ResourceHttp.IsMalformed(ex))
+        {
+            _logger.LogWarning(ex, "Chart list: ignoring server chart {Key}: {Reason}", key, ex.Message);
+        }
+        return null;
+    }
+
+    // "/charts/{z}/{x}/{y}" and "charts/{z}/{x}/{y}" are the server's own.
+    private string Absolute(string tileUrl) =>
+        tileUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+        || tileUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? tileUrl
+            : _baseUrl.Combine("/" + tileUrl.TrimStart('/'));
 }

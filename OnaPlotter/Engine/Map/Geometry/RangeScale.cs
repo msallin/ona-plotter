@@ -11,88 +11,92 @@ namespace OnaPlotter.Engine.Map.Geometry;
 public readonly record struct RangeScalePick(string Label, double WidthPx);
 
 /// <summary>
-/// The range-scale chip's "nice round" distance picker, in the helm's
-/// <see cref="UnitSystem.Distance"/> unit, and the ground distance it picks
-/// for. It runs on every zoom animation frame, so a pick allocates nothing: the
-/// labels are built with it, one per ladder step.
+/// The range-scale chip's "nice round" distance picker, in the helm's units,
+/// and the ground distance it picks for. Short of the smallest step in
+/// <see cref="UnitSystem.Distance"/> (a marina, an anchorage) it counts in
+/// <see cref="UnitSystem.Length"/>. Steps are at most 2.5 apart, so the bar
+/// spans from two fifths of the sample to all of it, and names exactly what it
+/// spans; only past the top step it gets shorter. It runs on every zoom
+/// animation frame, so a pick allocates nothing: the labels are built with it,
+/// one per ladder step.
 /// </summary>
-/// <param name="unit">The unit of the ladder.</param>
-public sealed class RangeScale(Unit unit)
+public sealed class RangeScale
 {
     /// <summary>Pixels each side of the viewport centre the chart samples.</summary>
     public const double SampleHalfPx = 100.0;
 
-    /// <summary>Narrowest bar, so it stays visible at very wide zooms.</summary>
+    /// <summary>The bar of a sample there is no step for.</summary>
     public const double MinPx = 8.0;
 
-    // The "nice round" values a dedicated chartplotter's range scale
-    // uses, ascending. A static array: a span property over a collection
-    // expression of doubles builds a new array on every read.
-    private static readonly double[] Ladder = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+    // The "nice round" values a dedicated chartplotter's range scale uses,
+    // ascending: in the length unit up to where the distance unit takes over,
+    // then in that one.
+    private static readonly double[] LengthLadder = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100];
+    private static readonly double[] DistanceLadder =
+        [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
 
-    private readonly string[] _labels = Array.ConvertAll(Ladder, step => Label(step, unit));
+    private readonly (double Meters, string Label)[] _steps;
 
-    /// <summary>The unit of the ladder.</summary>
-    public Unit Unit => unit;
+    /// <param name="units">The helm's units.</param>
+    public RangeScale(UnitSystem units)
+    {
+        Units = units;
+        double takesOver = units.Distance.ToSi(DistanceLadder[0]);
+        _steps =
+        [
+            .. LengthLadder.Where(step => units.Length.ToSi(step) < takesOver).Select(step => Step(step, units.Length)),
+            .. DistanceLadder.Select(step => Step(step, units.Distance)),
+        ];
+    }
+
+    /// <summary>The units of the ladder.</summary>
+    public UnitSystem Units { get; }
 
     /// <summary>
-    /// Picks the largest ladder value at or below the sampled ground
-    /// distance and the width that value spans. The bar is clamped to the
-    /// sample width (it may never claim more distance than the sample it
-    /// represents) and floored at <paramref name="minPx"/>. A sample that
-    /// is not positive and finite shows the first step at
-    /// <paramref name="minPx"/> instead of a NaN width.
-    /// Example, in nm: Pick(3148.4, 200, 8) (1.7 nm) -> "1 nm", 118 px.
+    /// Picks the largest ladder step at or below the sampled ground distance
+    /// and the width that step spans. A sample that is not positive and finite,
+    /// or below the first step, shows the first step at <see cref="MinPx"/>.
+    /// Example, in nm: Pick(3148.4, 200) (1.7 nm) -> "1 nm", 118 px.
     /// </summary>
     /// <param name="sampleMeters">Ground distance the sample covers.</param>
     /// <param name="sampleWidthPx">Pixels the sample spans.</param>
-    /// <param name="minPx">Floor for the bar width.</param>
-    public RangeScalePick Pick(double sampleMeters, double sampleWidthPx, double minPx)
+    public RangeScalePick Pick(double sampleMeters, double sampleWidthPx)
     {
-        var ladder = Ladder;
-        double sample = unit.FromSi(sampleMeters);
-        if (!(sample > 0) || !double.IsFinite(sample)) return new RangeScalePick(_labels[0], minPx);
+        var steps = _steps;
+        if (!(sampleMeters >= steps[0].Meters) || !double.IsFinite(sampleMeters))
+            return new RangeScalePick(steps[0].Label, MinPx);
         int step = 0;
-        for (int i = 1; i < ladder.Length && ladder[i] <= sample; i++) step = i;
-        double nice = ladder[step];
-        double rawWidth = JsRound(sampleWidthPx * (nice / sample));
-        return new RangeScalePick(_labels[step], Math.Min(sampleWidthPx, Math.Max(minPx, rawWidth)));
+        for (int i = 1; i < steps.Length && steps[i].Meters <= sampleMeters; i++) step = i;
+        return new RangeScalePick(steps[step].Label,
+            Rounding.HalfUp(sampleWidthPx * (steps[step].Meters / sampleMeters)));
     }
 
     /// <summary>
     /// The chip's reading for the camera: the ground distance across
-    /// <see cref="SampleHalfPx"/> either side of the viewport centre,
-    /// floored at <see cref="MinPx"/>. It depends only on the centre and
-    /// the scale, so a caller reads it again only when
-    /// <see cref="MapCamera.Version"/> moved.
+    /// <see cref="SampleHalfPx"/> either side of the viewport centre. It
+    /// depends only on the centre and the scale, so a caller reads it again
+    /// only when <see cref="MapCamera.Version"/> moved.
     /// </summary>
     public RangeScalePick ForCamera(MapCamera camera)
     {
         ArgumentNullException.ThrowIfNull(camera);
-        return Pick(SampleMeters(camera.Center, camera.Scale, SampleHalfPx), 2 * SampleHalfPx, MinPx);
+        return Pick(SampleMeters(camera.Center, camera.Scale, SampleHalfPx), 2 * SampleHalfPx);
     }
 
     /// <summary>
-    /// Great-circle distance (m) between the points
-    /// <paramref name="halfWidthPx"/> west and east of
+    /// The ground length (m) of <paramref name="halfWidthPx"/> either side of
     /// <paramref name="center"/> along its parallel, at
-    /// <paramref name="scale"/> CSS pixels per world unit: east on the map,
-    /// whatever its rotation.
+    /// <paramref name="scale"/> CSS pixels per world unit: what a level bar
+    /// spans, east on the map, whatever its rotation. Zoomed far out this is
+    /// much longer than the great circle between its ends.
     /// </summary>
     public static double SampleMeters(WorldPoint center, double scale, double halfWidthPx)
     {
-        var (lat, lon) = Projection.ToLatLon(center);
-        double halfLonDeg = halfWidthPx / scale * 360.0;
-        return GeoMath.HaversineMeters(lat, lon - halfLonDeg, lat, lon + halfLonDeg);
+        var (lat, _) = Projection.ToLatLon(center);
+        return 2 * halfWidthPx / scale * Projection.MetersPerWorldUnit(lat);
     }
 
-    // JS Math.round: the nearest integer, ties towards +infinity (so
-    // -2.5 -> -2). x - floor(x) is exact for a double.
-    private static double JsRound(double x)
-    {
-        double floor = Math.Floor(x);
-        return x - floor >= 0.5 ? floor + 1 : floor;
-    }
+    private static (double Meters, string Label) Step(double step, Unit unit) => (unit.ToSi(step), Label(step, unit));
 
     // Steps of 1 and above are integers; below 1
     // trailing zeros and an orphaned dot go ("0.50" reads as false

@@ -129,8 +129,9 @@ Three clocks, never mixed (AGENTS.md, "Time"):
 ### 3.1 Pointer records
 
 - JS recognises nothing. `glInput.js` sends one `OnPointer` call per DOM
-  pointer or wheel event, with the fields of `PointerBatch`, in canvas CSS
-  px; the gesture recognizer reads no clock, every record carries its time.
+  pointer or wheel event, with the fields of `PointerBatch` (positions, and a
+  delta for the wheel only), in canvas CSS px; the gesture recognizer reads no
+  clock, every record carries its time.
 - The host buffers the records and feeds them to the gestures at the next
   frame, Process before Tick (`GestureRecognizer` says why).
 - A page call that reads or sets what a drag moves starts with

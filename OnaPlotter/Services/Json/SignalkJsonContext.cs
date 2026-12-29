@@ -37,10 +37,10 @@ internal sealed partial class SignalkJsonContext : JsonSerializerContext;
 /// <summary>
 /// For the reads that also take a number written as text
 /// (<c>"minzoom": "3"</c>), which the web defaults allow and
-/// <see cref="SignalkJsonContext"/> does not: the chart list, and a route
+/// <see cref="SignalkJsonContext"/> does not: a chart of the list, and a route
 /// followed by its href. The list of routes refuses such a route.
 /// </summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
-[JsonSerializable(typeof(Dictionary<string, SignalkChart>))]
+[JsonSerializable(typeof(SignalkChart))]
 [JsonSerializable(typeof(SignalkRoute))]
 internal sealed partial class SignalkWebJsonContext : JsonSerializerContext;

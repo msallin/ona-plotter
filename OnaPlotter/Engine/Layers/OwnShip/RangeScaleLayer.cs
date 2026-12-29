@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Map.Geometry;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.OwnShip;
 
@@ -103,7 +104,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
         _zoom = host.Camera.Zoom;
         _cameraVersion = host.Camera.Version;
         _hidden = view.RangeScaleHidden;
-        _scale = new RangeScale(view.Units.Distance);
+        _scale = new RangeScale(view.Units);
         if (_hidden) chip.SetHidden(true);
         // The reading is there before the first zoom.
         Send(exact: true);
@@ -119,9 +120,9 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
             _hidden = _view.RangeScaleHidden;
             _chip.SetHidden(_hidden);
         }
-        if (_view.Units.Distance != _scale.Unit)
+        if (_view.Units != _scale.Units)
         {
-            _scale = new RangeScale(_view.Units.Distance);
+            _scale = new RangeScale(_view.Units);
             Send(exact: false);
         }
         if (_lingering && t >= _fadedMs) _shown = _lingering = false;
@@ -166,16 +167,14 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
     {
         var pick = _scale.ForCamera(_host.Camera);
         double zoom = _host.Camera.Zoom;
+        // The chip shows the zoom rounded half up (Math.round in glRangeScale.js).
         if (ReferenceEquals(pick.Label, _label) && pick.WidthPx == _widthPx
-            && (exact ? zoom == _zoomSent : WholeZoom(zoom) == WholeZoom(_zoomSent))) return;
+            && (exact ? zoom == _zoomSent : Rounding.HalfUp(zoom) == Rounding.HalfUp(_zoomSent))) return;
         _label = pick.Label;
         _widthPx = pick.WidthPx;
         _zoomSent = zoom;
         _chip.Update(pick.Label, pick.WidthPx, zoom);
     }
-
-    // The zoom as the chip shows it (Math.round in glRangeScale.js).
-    private static double WholeZoom(double zoom) => Math.Floor(zoom + 0.5);
 
     /// <summary>Takes the stage off the engine and the chip off the page.
     /// Idempotent.</summary>

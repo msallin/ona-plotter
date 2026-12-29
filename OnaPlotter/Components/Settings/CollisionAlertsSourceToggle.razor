@@ -6,10 +6,12 @@
 
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Alarms
+@using OnaPlotter.Utilities
 @implements IDisposable
 @inject IAppSettings AppSettings
 @inject ICollisionAlertSource Source
 @inject ISignalkClient Client
+@inject TimeProvider Time
 
 <div class="form-check form-switch mt-3">
     <input class="form-check-input" type="checkbox" role="switch"
@@ -35,23 +37,30 @@
     private string? _cpaSwitchNote;
     private string? _otherPublisherNote;
 
+    /// <summary>Own-ship data comes per value, many times a second, and
+    /// without the plugin a refresh walks all AIS targets.</summary>
+    private RenderThrottle? _dataThrottle;
+
     protected override void OnInitialized()
     {
+        _dataThrottle = new RenderThrottle(TimeSpan.FromSeconds(1), HandleChange, Time);
         Refresh();
-        Client.OnDataChanged += HandleChange;
+        Client.OnDataChanged += HandleData;
         Client.OnConnectionChanged += HandleChange;
         AppSettings.OnSettingsChanged += HandleChange;
     }
 
     public void Dispose()
     {
-        Client.OnDataChanged -= HandleChange;
+        Client.OnDataChanged -= HandleData;
+        _dataThrottle?.Dispose();
         Client.OnConnectionChanged -= HandleChange;
         AppSettings.OnSettingsChanged -= HandleChange;
     }
 
-    /// <summary>Own-ship data arrives about once a second; re-render only
-    /// when one of the lines actually changes.</summary>
+    private void HandleData() => _dataThrottle?.Request();
+
+    /// <summary>Re-renders only when one of the lines actually changes.</summary>
     private void HandleChange()
     {
         _ = InvokeAsync(() =>
@@ -63,7 +72,7 @@
     private bool Refresh()
     {
         var status = StatusText(AppSettings.UseServerCollisionAlerts, Source.Presence, Source.Quiet,
-            Client.Data.CollisionAlertsStatus?.Preset);
+            AppSettings.DisabledAlarmRules, Client.Data.CollisionAlertsStatus?.Preset);
         var note = CpaSwitchNote(AppSettings.DisabledAlarmRules);
         var other = OtherPublisherNote(Source.OtherCpaPublisher);
         bool changed = status != _status || note != _cpaSwitchNote || other != _otherPublisherNote;
@@ -76,11 +85,13 @@
     /// <summary>One line on where CPA alarms come from right now, with the
     /// plugin's sailing area when its status heartbeat reports one.</summary>
     internal static string StatusText(bool enabled, CollisionAlertsPresence presence, CollisionAlertsQuiet quiet,
-        CollisionAlertsPreset? preset = null)
+        IReadOnlySet<string> disabledKeys, CollisionAlertsPreset? preset = null)
     {
         if (!enabled)
-            return "Off: this plotter judges every boat with its own settings. "
-                 + "The plugin's alarms still show.";
+        {
+            const string off = "Off: this plotter judges every boat with its own settings.";
+            return AlarmRuleId.CollisionAlerts.IsDisabledIn(disabledKeys) ? off : $"{off} The plugin's alarms still show.";
+        }
         string line = presence switch
         {
             CollisionAlertsPresence.Active =>
@@ -94,18 +105,9 @@
             _ => throw new ArgumentOutOfRangeException(nameof(presence), presence, null),
         };
         return presence != CollisionAlertsPresence.Absent && preset is { } p
-            ? $"{line} Sailing area: {PresetName(p)}."
+            ? $"{line} Sailing area: {p.DisplayName()}."
             : line;
     }
-
-    /// <summary>The plugin's sailing area as its settings page names it.</summary>
-    internal static string PresetName(CollisionAlertsPreset preset) => preset switch
-    {
-        CollisionAlertsPreset.Harbour => "In harbour",
-        CollisionAlertsPreset.Coastal => "Along the coast",
-        CollisionAlertsPreset.Offshore => "Offshore",
-        _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
-    };
 
     private static string QuietText(CollisionAlertsQuiet quiet) => quiet switch
     {

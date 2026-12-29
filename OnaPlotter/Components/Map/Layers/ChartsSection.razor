@@ -1,4 +1,5 @@
 @using OnaPlotter.Engine.Facades
+@using OnaPlotter.Engine.Tiles
 @using OnaPlotter.Models
 @using OnaPlotter.Utilities
 
@@ -20,7 +21,8 @@
     <div class="chart-section-hint">
         Tick to add to the on-map quick-switch bar. Tap the chip there to
         show / hide the chart. Rendering charts get up/down arrows to
-        order the draw stack (top of the stack = in front).
+        order the draw stack (top of the stack = in front). An overlay, such as
+        sea marks, is always in front of the other charts.
     </div>
     @* Bbox-filter override. By default the list mirrors what's visible
        in the current viewport so the helm only sees charts they could
@@ -68,15 +70,12 @@
        rendering chart shows a green dot next to its name, not a
        row highlight, which would compete with the quick-bar's own
        active chip. *@
-    @* up / down enablement is based on the visible LIST position
-       (what the user sees), not the z-stack position. Users expect
-       "up arrow = move visually up in the panel" which matches
-       "earlier in the Charts iteration". Charts displays enabled +
-       disabled together; only enabled charts can be reordered, so
-       limit the checks to enabled neighbours. *@
+    @* An arrow moves a chart past the next drawn one in this list,
+       whatever lies between the two in the saved order. *@
     var enabledInOrder = Charts.Where(c => Enabled.Contains(c.Identifier)).ToList();
     @* The legend of the depths, once: under the first electronic chart that is on. *@
     var legendUnder = DepthShades.Count > 0 ? enabledInOrder.FirstOrDefault(c => c.IsS57) : null;
+    int drawnAbove = 0;
     @foreach (var chart in Charts)
     {
         @* A chart Ona cannot draw (vector without a style of Ona's,
@@ -97,9 +96,13 @@
             ? ChartRenderKindText.MissingTiles(chart) : null;
         bool inQuickBar = renderable && QuickBarCharts.Contains(chart.Identifier);
         bool rendering = Enabled.Contains(chart.Identifier);
-        int listIdx = rendering ? enabledInOrder.FindIndex(c => c.Identifier == chart.Identifier) : -1;
-        bool upEnabled = listIdx > 0;
-        bool downEnabled = listIdx >= 0 && listIdx < enabledInOrder.Count - 1;
+        SignalkChart? above = null, below = null;
+        if (rendering)
+        {
+            above = SameKindAt(enabledInOrder, drawnAbove - 1, chart);
+            below = SameKindAt(enabledInOrder, drawnAbove + 1, chart);
+            drawnAbove++;
+        }
         <label @key="chart.Identifier"
                class="@(renderable ? "chart-item" : "chart-item chart-item-unsupported")"
                title="@(refusal is null ? null : $"{chart.Name}: {refusal}")">
@@ -136,23 +139,23 @@
                 }
                 @if (chart.MinZoom is not null || chart.MaxZoom is not null)
                 {
-                    <div class="chart-desc">z@(chart.MinZoom ?? 1)-@(chart.MaxZoom ?? 18)</div>
+                    <div class="chart-desc">z@(chart.MinZoom ?? ChartTileSource.FallbackMinZoom)-@(chart.MaxZoom ?? ChartTileSource.FallbackMaxNativeZoom)</div>
                 }
             </div>
             <span class="chart-active-actions" @onclick:stopPropagation
                   @onclick:preventDefault>
                 <button class="chart-reorder-btn"
                         type="button"
-                        disabled="@(!upEnabled)"
+                        disabled="@(above is null)"
                         title="Move up in list"
                         aria-label="Move @chart.Name up"
-                        @onclick="() => OnReorder.InvokeAsync((chart, -1))">&#9650;</button>
+                        @onclick="() => OnReorder.InvokeAsync((chart, above!, true))">&#9650;</button>
                 <button class="chart-reorder-btn"
                         type="button"
-                        disabled="@(!downEnabled)"
+                        disabled="@(below is null)"
                         title="Move down in list"
                         aria-label="Move @chart.Name down"
-                        @onclick="() => OnReorder.InvokeAsync((chart, 1))">&#9660;</button>
+                        @onclick="() => OnReorder.InvokeAsync((chart, below!, false))">&#9660;</button>
             </span>
         </label>
         @* Outside the row's label: a tap on it must not tick the chart. *@
@@ -258,6 +261,7 @@
 }
 
 @code {
+    /// <summary>The charts to list, front to back.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<SignalkChart> Charts { get; set; } = [];
 
     /// <summary>Charts currently rendered on the map. Drives the
@@ -282,9 +286,9 @@
     /// of EnabledChartIds on untick so a removed chart stops rendering.</summary>
     [Parameter] public EventCallback<(SignalkChart chart, bool inQuickBar)> OnToggleQuickBar { get; set; }
 
-    /// <summary>Reorder callback. Second tuple value is direction:
-    /// -1 = move up (toward top of stack), +1 = move down.</summary>
-    [Parameter] public EventCallback<(SignalkChart chart, int direction)> OnReorder { get; set; }
+    /// <summary>Fired to move a chart directly in front of, or behind, the
+    /// neighbour the list shows; the first row is in front.</summary>
+    [Parameter] public EventCallback<(SignalkChart chart, SignalkChart neighbour, bool inFront)> OnReorder { get; set; }
 
     /// <summary>Saved chart choices that can't be drawn now
     /// (<see cref="ChartLayerController.SavedNotDrawn"/>), each with a
@@ -343,9 +347,10 @@
     // expands only the sections they need.
     private bool expanded = false;
 
-    // Enablement reads directly from the iteration order above, with no
-    // separate "active stack" projection: the z-stack and a visible-list
-    // kept as separate state would drift and break the reorder arrows.
+    // The drawn chart to move past; null at an end of the stack, and where
+    // overlays and base charts meet: no order puts one past the other.
+    private static SignalkChart? SameKindAt(List<SignalkChart> drawn, int index, SignalkChart chart) =>
+        index >= 0 && index < drawn.Count && drawn[index].IsOverlay == chart.IsOverlay ? drawn[index] : null;
 
     // ---- Slider local-display state -------------------------------------
     // Why this exists: the slider uses the @oninput / @onchange split so

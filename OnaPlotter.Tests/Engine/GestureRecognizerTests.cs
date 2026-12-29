@@ -41,8 +41,8 @@ public class GestureRecognizerTests
         public List<GestureKind> Kinds => Events.Select(e => e.Kind).ToList();
 
         public void Send(PointerEventType type, int id, double x, double y, double t,
-            PointerKind kind = PointerKind.Touch, int buttons = 1, double dx = 0, double dy = 0) =>
-            G.Process([(double)type, id, x, y, dx, dy, t, buttons, (double)kind]);
+            PointerKind kind = PointerKind.Touch, int buttons = 1, double wheelDelta = 0) =>
+            G.Process([(double)type, id, x, y, wheelDelta, t, buttons, (double)kind]);
 
         public void Down(int id, double x, double y, double t, PointerKind kind = PointerKind.Touch, int buttons = 1) =>
             Send(PointerEventType.Down, id, x, y, t, kind, buttons);
@@ -53,7 +53,7 @@ public class GestureRecognizerTests
         public void Cancel(int id, double x, double y, double t) =>
             Send(PointerEventType.Cancel, id, x, y, t);
         public void Wheel(double x, double y, double deltaY, double t) =>
-            Send(PointerEventType.Wheel, 0, x, y, t, PointerKind.Mouse, buttons: 0, dy: deltaY);
+            Send(PointerEventType.Wheel, 0, x, y, t, PointerKind.Mouse, buttons: 0, wheelDelta: deltaY);
     }
 
     private static double Px(ScreenPoint a, ScreenPoint b) => (a - b).Length;
@@ -635,9 +635,9 @@ public class GestureRecognizerTests
         var r = new Rig();
         double[] batch =
         [
-            0, 7, 120, 80, 0, 0, 1500, 1, 1,
-            1, 7, 124, 83, 4, 3, 1516, 1, 1,
-            2, 7, 124, 83, 0, 0, 1550, 0, 1,
+            0, 7, 120, 80, 0, 1500, 1, 1,
+            1, 7, 124, 83, 0, 1516, 1, 1,
+            2, 7, 124, 83, 0, 1550, 0, 1,
         ];
         r.G.Process(batch);
         await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.Tap], CollectionOrdering.Matching);
@@ -667,15 +667,15 @@ public class GestureRecognizerTests
         var r = new Rig();
         double[] batch =
         [
-            0, 7, 120, 80, 0, 0, 1500, 1, 1,                 // down
-            double.NaN, 7, 120, 80, 0, 0, 1510, 1, 1,        // NaN type
-            9, 7, 120, 80, 0, 0, 1511, 1, 1,                 // unknown type
-            1.5, 7, 120, 80, 0, 0, 1512, 1, 1,               // fractional type
-            1, 7, 120, 80, 0, 0, 1513, 1, 7,                 // unknown kind
-            1, 7, double.NaN, 80, 0, 0, 1514, 1, 1,          // NaN position
-            1, 7, 120, 80, 0, 0, double.PositiveInfinity, 1, 1, // infinite time
-            1, 1e12, 120, 80, 0, 0, 1515, 1, 1,              // id out of int range
-            2, 7, 120, 80, 0, 0, 1550, 0, 1,                 // up
+            0, 7, 120, 80, 0, 1500, 1, 1,                 // down
+            double.NaN, 7, 120, 80, 0, 1510, 1, 1,        // NaN type
+            9, 7, 120, 80, 0, 1511, 1, 1,                 // unknown type
+            1.5, 7, 120, 80, 0, 1512, 1, 1,               // fractional type
+            1, 7, 120, 80, 0, 1513, 1, 7,                 // unknown kind
+            1, 7, double.NaN, 80, 0, 1514, 1, 1,          // NaN position
+            1, 7, 120, 80, 0, double.PositiveInfinity, 1, 1, // infinite time
+            1, 1e12, 120, 80, 0, 1515, 1, 1,              // id out of int range
+            2, 7, 120, 80, 0, 1550, 0, 1,                 // up
         ];
         r.G.Process(batch);
         await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.Tap], CollectionOrdering.Matching);
@@ -990,14 +990,13 @@ public class GestureRecognizerTests
         double now = 0;
 
         void Send(PointerEventType type, int id, double x, double y, int buttons,
-            PointerKind kind = PointerKind.Touch, double dy = 0)
+            PointerKind kind = PointerKind.Touch, double wheelDelta = 0)
         {
             rec[PointerBatch.Type] = (double)type;
             rec[PointerBatch.PointerId] = id;
             rec[PointerBatch.X] = x;
             rec[PointerBatch.Y] = y;
-            rec[PointerBatch.Dx] = 0;
-            rec[PointerBatch.Dy] = dy;
+            rec[PointerBatch.WheelDelta] = wheelDelta;
             rec[PointerBatch.Time] = now;
             rec[PointerBatch.Buttons] = buttons;
             rec[PointerBatch.Kind] = (double)kind;
@@ -1027,7 +1026,7 @@ public class GestureRecognizerTests
         Send(PointerEventType.Up, 2, 550, 400, 0);
         Frames(600);
         // Wheel: one notch in, settled after the debounce.
-        Send(PointerEventType.Wheel, 0, 500, 400, 0, PointerKind.Mouse, dy: -100);
+        Send(PointerEventType.Wheel, 0, 500, 400, 0, PointerKind.Mouse, wheelDelta: -100);
         Frames(600);
         // Double-tap.
         Send(PointerEventType.Down, 1, 300, 200, 1);
@@ -1288,8 +1287,8 @@ public class GestureRecognizerTests
         // The move and the lift of one frame, both failing: the first is told.
         await Assert.That(() => r.G.Process(
         [
-            (double)PointerEventType.Move, 1, 370, 300, 0, 0, 20, 1, (double)PointerKind.Touch,
-            (double)PointerEventType.Up, 1, 370, 300, 0, 0, 30, 0, (double)PointerKind.Touch,
+            (double)PointerEventType.Move, 1, 370, 300, 0, 20, 1, (double)PointerKind.Touch,
+            (double)PointerEventType.Up, 1, 370, 300, 0, 30, 0, (double)PointerKind.Touch,
         ])).Throws<InvalidOperationException>().WithMessage(nameof(GestureKind.DragMove));
 
         await Assert.That(r.G.IsIdle).IsTrue();

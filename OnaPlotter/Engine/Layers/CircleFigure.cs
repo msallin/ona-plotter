@@ -69,12 +69,10 @@ internal sealed class CircleFigure : IDisposable
     }
 
     /// <summary>A radius in metres as world units on the Mercator plane at
-    /// <paramref name="latDeg"/>, on the mean earth radius the alarm look's
-    /// distance (<see cref="Utilities.GeoMath.HaversineMeters"/>) uses too,
-    /// so the anchor circle's edge is where its colour turns.</summary>
-    public static double RadiusWorld(double meters, double latDeg) =>
-        meters / (2 * Math.PI * Utilities.GeoMath.EarthRadiusMeters
-            * Math.Cos(Math.Clamp(latDeg, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180));
+    /// <paramref name="latDeg"/>. It is the earth of the alarm look's
+    /// distance (<see cref="Utilities.GeoMath.HaversineMeters"/>), so the
+    /// anchor circle's edge is where its colour turns.</summary>
+    public static double RadiusWorld(double meters, double latDeg) => meters / Projection.MetersPerWorldUnit(latDeg);
 
     /// <summary>The circle of <paramref name="radiusWorld"/> world units in
     /// <paramref name="segments"/> chords round <paramref name="center"/> in

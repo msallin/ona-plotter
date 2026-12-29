@@ -790,7 +790,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _health.RaiseFailed(MapEngineFailure.Stopped);
     }
 
-    public void OnPointer(double type, double pointerId, double x, double y, double dx, double dy,
+    public void OnPointer(double type, double pointerId, double x, double y, double wheelDelta,
         double timeMs, double buttons, double kind)
     {
         if (!_mounted || _lost || _disposed) return;
@@ -800,8 +800,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         r[PointerBatch.PointerId] = pointerId;
         r[PointerBatch.X] = x;
         r[PointerBatch.Y] = y;
-        r[PointerBatch.Dx] = dx;
-        r[PointerBatch.Dy] = dy;
+        r[PointerBatch.WheelDelta] = wheelDelta;
         r[PointerBatch.Time] = timeMs;
         r[PointerBatch.Buttons] = buttons;
         r[PointerBatch.Kind] = kind;

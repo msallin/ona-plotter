@@ -1,4 +1,5 @@
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
@@ -25,7 +26,7 @@ internal sealed class LayerLists(ResourceStore store)
 
     /// <summary>Makes the lists again when something they depend on
     /// changed.</summary>
-    /// <param name="charts">All charts, in the order they are drawn.</param>
+    /// <param name="charts">All charts, front to back, as they are listed.</param>
     /// <param name="view">What the chart shows; null when not known yet.</param>
     /// <param name="filter">The text to look for, empty for none.</param>
     /// <param name="allCharts">Also lists the charts out of view.</param>
@@ -39,7 +40,7 @@ internal sealed class LayerLists(ResourceStore store)
         _madeFrom = from;
 
         string? activeRouteId = activeRouteHref is null ? null : SignalKUrls.ExtractRouteId(activeRouteHref);
-        Charts = [.. charts.Where(c => HasText(c.Name) && (allCharts || IsInView(c.Bounds)))];
+        Charts = [.. charts.Where(c => HasText(c.Name) && (allCharts || IsInView(c, view)))];
         Routes = [.. store.Routes.Where(r => HasText(r.Name ?? r.Id) && (!r.IsTemporary || r.Id == activeRouteId)
             && (RouteShape.Of(r).Bounds is not { } b || Overlaps(b.West, b.South, b.East, b.North)))];
         Waypoints = [.. store.Waypoints.Where(w => (HasText(w.Name) || HasText(w.Id))
@@ -50,14 +51,14 @@ internal sealed class LayerLists(ResourceStore store)
         bool HasText(string? text) =>
             filter.Length == 0 || text?.Contains(filter, StringComparison.OrdinalIgnoreCase) == true;
 
-        bool IsInView(double[]? bounds) =>
-            bounds is not [var west, var south, var east, var north, ..] || Overlaps(west, south, east, north);
-
-        // Either box may lie across the antimeridian.
         bool Overlaps(double west, double south, double east, double north) =>
-            view is not { } v || (north >= v.South && south <= v.North
-                && ChartPosition.LongitudesOverlap(v.West, v.East, west, east));
+            view is not { } v || ChartPosition.BoxesOverlap(v, new(south, west, north, east));
     }
+
+    /// <summary>Whether a chart covers some of the view: also one whose bounds
+    /// are not known, and any while the view is not.</summary>
+    public static bool IsInView(SignalkChart chart, GeoBounds? view) =>
+        view is not { } v || ChartLayers.BoundsOf(chart.Bounds) is not { } bounds || ChartPosition.BoxesOverlap(v, bounds);
 
     // A pan of a few metres changes no list worth making again.
     private static GeoBounds? Rounded(GeoBounds? view) => view is { } v

@@ -149,9 +149,9 @@ public class RadarLayerTests
         rig.Socket.Frame(Spoke(0));
         rig.Bridge.Settle();
 
-        // The square: lat +- range / 111320, lon +- that over cos(lat),
-        // projected.
-        double dLat = Range / 111_320.0, dLon = Range / (111_320.0 * Math.Cos(Lat * Math.PI / 180));
+        // The square: lat +- range over the length of a degree, lon +- that
+        // over cos(lat), projected.
+        double dLat = Range / MetresPerDegree, dLon = dLat / Math.Cos(Lat * Math.PI / 180);
         var nw = Projection.ToWorld(Lat + dLat, Lon - dLon);
         var se = Projection.ToWorld(Lat - dLat, Lon + dLon);
         var b = rig.Bridge.Batches[p.Picture.Value];
@@ -536,12 +536,15 @@ public class RadarLayerTests
         await Assert.That(p.LabelVersion).IsGreaterThan(labels);
     }
 
-    private static double MetresEast(double metres) => metres / (111_320 * Math.Cos(Lat * Math.PI / 180));
+    // A degree on the sphere of 6 371 km.
+    private const double MetresPerDegree = 6_371_000.0 * Math.PI / 180;
+
+    private static double MetresEast(double metres) => metres / (MetresPerDegree * Math.Cos(Lat * Math.PI / 180));
 
     // The picture's centre lies so many metres north and east of the fix.
     private static async Task AssertCentre(Rig rig, RadarPicture p, double north, double east)
     {
-        var want = Projection.ToWorld(Lat + north / 111_320, Lon + east / (111_320 * Math.Cos(Lat * Math.PI / 180)));
+        var want = Projection.ToWorld(Lat + north / MetresPerDegree, Lon + east / (MetresPerDegree * Math.Cos(Lat * Math.PI / 180)));
         var origin = rig.Bridge.Batches[p.Picture.Value].Origin;
         await Assert.That(origin.X).IsEqualTo(want.X).Within(1e-12);
         await Assert.That(origin.Y).IsEqualTo(want.Y).Within(1e-12);
@@ -550,7 +553,7 @@ public class RadarLayerTests
 
     // --- True motion: an echo stays where it was when its spoke came in -------------------------
 
-    private const double DegreesPerCell = Range / 111_320.0 / Cells;
+    private const double DegreesPerCell = Range / MetresPerDegree / Cells;
     private static readonly double LonPerCell = DegreesPerCell / Math.Cos(Lat * Math.PI / 180);
 
     // Where a 64-cell picture painted at (lat, lon) has the middle of its
@@ -605,7 +608,7 @@ public class RadarLayerTests
             rig.Socket.Frame(Spoke((8190 + k) % 8192));
             rig.Socket.Frame(Spoke(6142 + k, value: 12));
         }
-        double cell = Range / 111_320.0 / p.Image.CellsPerSpoke;
+        double cell = Range / MetresPerDegree / p.Image.CellsPerSpoke;
         WorldPoint At(double eastCells, double northCells) => Projection.ToWorld(Lat + northCells * cell,
             Lon + eastCells * cell / Math.Cos(Lat * Math.PI / 180));
         double echo = 100 * p.Image.CellsPerSpoke / SpokeLength + 0.5;
@@ -939,6 +942,20 @@ public class RadarLayerTests
         rig.Bridge.Settle();
         await Assert.That(lut.Bytes[2 * 4 + 3]).IsEqualTo((byte)0);
         await Assert.That(p.Image.Row(0)[25]).IsEqualTo((byte)2);
+    }
+
+    [Test]
+    public async Task The_Picture_Reaches_As_Far_North_As_The_Outer_Ring()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        var picture = rig.Bridge.Batches[p.Picture.Value];
+        var rings = rig.Bridge.Batches[p.Rings.Value];
+        double outerTop = rings.Origin.Y + rings.Records[^LineRecord.Floats..][LineRecord.Y1];
+        await Assert.That(picture.Origin.Y + picture.Records[RadarRecord.Y0]).IsEqualTo(outerTop).Within(1e-9);
     }
 
     [Test]

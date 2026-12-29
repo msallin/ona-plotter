@@ -1075,10 +1075,10 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private Task OnReorderChartCallback((SignalkChart chart, int direction) t)
+    private Task OnReorderChartCallback((SignalkChart chart, SignalkChart neighbour, bool inFront) t)
     {
         if (_charts is null) return Task.CompletedTask;
-        return _charts.ReorderAsync(t.chart, t.direction);
+        return _charts.MoveAsync(t.chart.Identifier, t.neighbour.Identifier, t.inFront);
     }
 
     // The Layers panel's remove on a "saved, not drawn" row: forgets a
