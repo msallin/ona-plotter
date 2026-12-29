@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Tests.Engine.Map;
 using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Engine;
@@ -19,10 +21,10 @@ public class GlEngineHostTests
 {
     private sealed class Rig
     {
-        public Rig(bool withLayer = true, int cacheTiles = 400)
+        public Rig(bool withLayer = true, int cacheTiles = 400, ILabelMetrics? labels = null)
         {
             Host = new GlEngineHost(Bridge, Health, new TileBudget(cacheTiles * TileBudget.StandardTileBytes, 1.0, 1),
-                Logger, 0, 20);
+                Logger, 0, 20, labelMetrics: labels);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(54.3233, 10.1394), 12, 0);
             if (withLayer) Layer = Host.Tiles.Add("osm/{z}/{x}/{y}.png", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1.0);
@@ -456,6 +458,22 @@ public class GlEngineHostTests
         rig.Bridge.StrayFrame(5000);
 
         await Assert.That(rig.Bridge.Log.Count(e => e == "health stalled")).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Context_Lost_Inside_A_Frame_Keeps_Its_Restore_Deadline(bool byTheStall)
+    {
+        var rig = new Rig();
+        rig.Bridge.Frame();
+        if (byTheStall) rig.Health.TilesStalled += () => rig.Bridge.LoseContext();
+        else rig.Host.AddStage(FramePhase.Layers, new ActionStage(_ => rig.Bridge.LoseContext()));
+        rig.Bridge.FireWake();
+        rig.Bridge.Frame(0);
+
+        await Assert.That(rig.Host.IsContextLost).IsTrue();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.ContextRestoreTimeoutMs);
     }
 
     [Test]
@@ -1286,6 +1304,68 @@ public class GlEngineHostTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Draw_That_Failed_Is_Made_Again_By_Itself_With_The_Camera(bool atTheCamera)
+    {
+        var rig = new Rig();
+        rig.Settle();
+        int draws = rig.Bridge.Draws;
+        rig.Host.MoveCamera(static (c, d) => c.PanByScreen(d, 0), 5.0);
+        rig.Bridge.ThrowOnDraw = !atTheCamera;
+        rig.Bridge.ThrowOnSetCamera = atTheCamera;
+        await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnDraw = rig.Bridge.ThrowOnSetCamera = false;
+        rig.Bridge.ClearLog();
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.Log).Contains("camera");
+        await Assert.That(rig.Bridge.Draws).IsEqualTo(draws + 1);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
+    public async Task What_A_Failed_Gesture_Handler_Kept_From_Its_Frame_Is_Drawn_In_The_Next()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        int draws = rig.Bridge.Draws;
+        rig.Host.Gesture += e => { if (e.Kind == GestureKind.Tap) throw new InvalidOperationException("tap"); };
+        rig.Host.MoveCamera(static (c, d) => c.PanByScreen(d, 0), 5.0);
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 300, 300);
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 300, 300, buttons: 0, atMs: 5);
+        await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        await Assert.That(rig.Bridge.Draws).IsEqualTo(draws);
+
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Bridge.Draws).IsGreaterThan(draws);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
+    public async Task Draws_That_Keep_Failing_At_Rest_Report_The_Engine_Failed_Once_And_Do_Not_Spin()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        int failed = 0;
+        rig.Health.Failed += () => failed++;
+        rig.Bridge.ThrowOnDraw = true;
+        rig.Host.Redraw();
+
+        for (int i = 0; i < GlEngineHost.MaxFailedFrames; i++)
+        {
+            await Assert.That(failed).IsEqualTo(0);
+            await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        }
+
+        await Assert.That(failed).IsEqualTo(1);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
     public async Task An_Engine_Whose_Frames_Draw_Again_Recovers_By_Itself_After_One_Event()
     {
         var rig = new Rig();
@@ -1352,6 +1432,35 @@ public class GlEngineHostTests
         }
 
         await Assert.That(failed).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Label_That_Cannot_Be_Placed_Is_Logged_Once_Until_The_Labels_Are_Right_Again()
+    {
+        var rig = new Rig(labels: new FakeLabelMetrics());
+        var good = LabelTestSupport.At(rig.Host.Camera, 1, LabelPriority.Danger, 300, 300);
+        var bad = good with { Anchor = new WorldPoint(double.NaN, 0.5) };
+        var source = new FakeLabelSource(bad);
+        rig.Host.AddLabelSource(source);
+        int Warnings() => rig.Logger.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("label", StringComparison.Ordinal));
+
+        void PanFrames()
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                rig.Host.MoveCamera(static (c, d) => c.PanByScreen(d, 0), 5.0);
+                rig.Bridge.Frame();
+            }
+        }
+        PanFrames();
+        await Assert.That(Warnings()).IsEqualTo(1);
+
+        source.Set(good);
+        PanFrames();
+        await Assert.That(Warnings()).IsEqualTo(1);
+        source.Set(bad);
+        PanFrames();
+        await Assert.That(Warnings()).IsEqualTo(2);
     }
 
     // --- Context loss mid-gesture, resize, camera steps -----------------------------------
@@ -1569,6 +1678,18 @@ public class GlEngineHostTests
         host.Dispose();
 
         await Assert.That(bridge.Log).IsEquivalentTo(["connect", "clearWake", "disconnect", "unmount"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Dispose_Releases_The_Renderer_Although_Its_Timer_Does_Not_Clear()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        rig.Bridge.ThrowOnClearWake = true;
+
+        await Assert.That(rig.Host.Dispose).Throws<InvalidOperationException>();
+
+        await Assert.That(rig.Bridge.Log).IsEquivalentTo(["disconnect", "unmount"], CollectionOrdering.Matching);
     }
 
     [Test]

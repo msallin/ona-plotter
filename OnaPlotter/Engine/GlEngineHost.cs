@@ -126,20 +126,18 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private readonly HitTester _hits = new();
     private readonly Render.SlotColorChains _colorChains = new();
     private LogGate _hitFailure = LogGate.UntilRecovered();
+    private LogGate _invalidLabels = LogGate.UntilRecovered();
     private int[] _drawOrder = new int[64];
     private int _pointerLength;
     // The records before this offset no longer hover: the pointer left after them.
     private int _hoverFrom;
     private double _clockMs;
-    // When a frame is next wanted though nothing asks for one, and what the
-    // timer is set to: never later, and earlier when the deadline moved away
-    // since (the timer is then set again when it fires, without a frame).
-    private double? _wakeDueMs;
-    private double? _armedWakeMs;
+    // When a frame is next wanted though nothing asks for one; while the
+    // context is lost, its restore deadline.
+    private readonly WakeTimer _wake;
     // When a pulse on screen takes its next step: asked for anew in each frame.
     private double? _pulseDueMs;
-    private double _progressMs;
-    private bool _stallReported;
+    private readonly StallWatch _tileStall = new(StallTimeoutMs);
     private ScreenPoint? _hover;
     private bool _hoverChanged;
 
@@ -158,9 +156,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private int _failedFrames;
     // Drawn in a row by an engine that failed (RecoveryDraws).
     private int _recoveryDraws;
-    // The lost context's restore deadline (frame time), and whether the
-    // one restore attempt was made.
-    private double? _restoreDueMs;
+    // The lost context's one restore request was made.
     private bool _restoreAttempted;
     private bool _pageHidden;
     private readonly CameraExporter _cameraExport;
@@ -189,6 +185,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
         _health = health ?? throw new ArgumentNullException(nameof(health));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _wake = new WakeTimer(bridge);
         ArgumentNullException.ThrowIfNull(budget);
         Camera = new MapCamera(0, 0, 1, minZoom, maxZoom);
         Gestures = new GestureRecognizer(Camera);
@@ -345,10 +342,11 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private double? StageWake(double t, double? labelsAt)
     {
         double? due = labelsAt > t ? labelsAt : null;
-        if (_pulseDueMs is { } p && p > t) due = due is { } l ? Math.Min(l, p) : p;
+        if (_pulseDueMs > t) due = Earliest(due, _pulseDueMs);
         for (int i = 0; i < _wakeSources.Count; i++)
         {
-            if (_wakeSources[i].NextWakeMs is { } w && w > t) due = due is { } d ? Math.Min(d, w) : w;
+            double? wake = _wakeSources[i].NextWakeMs;
+            if (wake > t) due = Earliest(due, wake);
         }
         return due;
     }
@@ -503,7 +501,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         _frameRequested = false;
         if (!_mounted || _lost || _disposed) return;
-        if (double.IsFinite(nowMs) && nowMs > _clockMs) _clockMs = nowMs;
+        AdvanceClock(nowMs);
         double t = _clockMs;
         _pulseDueMs = null;
         try
@@ -514,6 +512,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         catch
         {
             _recoveryDraws = 0;
+            // The renderer may not have this frame's camera.
+            _cameraExport.Invalidate();
             if (++_failedFrames == MaxFailedFrames) _health.RaiseFailed(MapEngineFailure.Stopped);
             throw;
         }
@@ -527,10 +527,17 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             // Not once the frames keep failing: an atlas that will not build
             // would otherwise spin at 60 fps. The next event, reply or wake
             // tries again. A handler that disposed the host (health, a
-            // gesture) left nothing to run for.
+            // gesture) left nothing to run for, and a context lost on the way
+            // keeps the timer for its restore deadline.
             _drawAhead = false;
-            if (!_disposed) ScheduleNext(t);
+            if (!_disposed && !_lost) ScheduleNext(t);
         }
+    }
+
+    // The latest time seen: the frame's clock never runs backwards.
+    private void AdvanceClock(double nowMs)
+    {
+        if (double.IsFinite(nowMs) && nowMs > _clockMs) _clockMs = nowMs;
     }
 
     private void OnThemeChanged()
@@ -545,12 +552,19 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         double? labelsAt = Labels?.NextWorkMs(t);
         bool swapFrame = _swapFrame;
         _swapFrame = false;
-        // Dirty after a frame that threw: a stage's Redraw() whose draw never came.
+        // After a frame that threw: what it left undone, its draw at the least.
         bool next = _failedFrames < MaxFailedFrames
-            && (swapFrame || (_dirty && _failedFrames > 0) || !Gestures.IsIdle || Atlas.NeedsBuild(Camera.PixelRatioVersion) || labelsAt <= t);
-        ArmWake(t, next ? null : StageWake(t, labelsAt));
+            && (swapFrame || _failedFrames > 0 || !Gestures.IsIdle || Atlas.NeedsBuild(Camera.PixelRatioVersion) || labelsAt <= t);
+        double? stallAt = _tileStall.Check(t, waiting: Frame.InFlightTiles > 0 && !_pageHidden, out bool stalled);
+        if (Earliest(Frame.NextWakeMs, Earliest(stallAt, next ? null : StageWake(t, labelsAt))) is { } due) _wake.ArmFor(due);
+        else _wake.Clear();
         if (next) RequestFrame();
+        // Last: its handler may lose the context, whose deadline then takes
+        // the timer, or dispose the host.
+        if (stalled) _health.RaiseTilesStalled();
     }
+
+    private static double? Earliest(double? a, double? b) => a <= b || b is null ? a : b;
 
     // The phases of the frame (FramePhase), the host's work then the stages.
     private void RunFrame(double t)
@@ -574,7 +588,13 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _stages.Run(FramePhase.Glyphs, t);
 
         // Labels.
-        Labels?.Tick(t);
+        if (Labels is { } labels)
+        {
+            labels.Tick(t);
+            if (labels.InvalidCount == 0) _invalidLabels.Recover();
+            else if (_invalidLabels.ShouldLog())
+                _logger.LogWarning("[gl] {Count} labels are not shown: a layer offers them with values that cannot be placed", labels.InvalidCount);
+        }
         _stages.Run(FramePhase.Labels, t);
 
         // Tiles (sink callbacks below), then directly the camera export. The stall
@@ -584,7 +604,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         bool cameraBusy = IsCameraBusy;
         // Tiles being decoded are in flight, but not stalled.
         bool decoding = VectorTiles.Run(Tiles, t, cameraBusy);
-        if (decoding || Frame.InFlightTiles == 0) _progressMs = t;
+        if (decoding || Frame.InFlightTiles == 0) _tileStall.Progress(t);
         Frame.Tick(t, cameraBusy);
         // A swap that took over or stalled in this tick: the Layers stages
         // that staged it see it in the next frame, which nothing else may
@@ -596,8 +616,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         }
         if (_cameraExport.TryExport(out var export))
         {
-            _bridge.SetCamera(export);
             _dirty = true;
+            _bridge.SetCamera(export);
         }
 
         // Upload.
@@ -610,8 +630,9 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         // really drawn proves that it draws again.
         bool failed = _health.HasFailed;
         if (!_dirty && !failed) return;
-        _dirty = false;
         _bridge.Draw();
+        // Only now: a draw that threw is still to be made.
+        _dirty = false;
         DrawCount++;
         _health.RaiseFirstFrame();
         if (failed) CountRecoveryDraw();
@@ -632,8 +653,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// instead of in the next one. A page call that reads or sets what a
     /// drag moves asks for it first: the helm's drag came before the call,
     /// and would otherwise be missing from it or be played over it. A gesture
-    /// handler that throws is logged: the call goes on with what the input
-    /// did until then.</summary>
+    /// handler that throws is logged: the call goes on with the rest of the
+    /// input taken.</summary>
     public void TakeInput()
     {
         try { ProcessInput(); }
@@ -729,105 +750,42 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         return true;
     }
 
-    /// <summary>Arms the one wake timer for the earliest of the frame's
-    /// <see cref="MapFrame.NextWakeMs"/>, the stages' due work and the tile
-    /// stall deadline (raising <see cref="IMapEngineHealth.TilesStalled"/>
-    /// once it has passed). The timer is set only for a deadline earlier than
-    /// the one it is armed for, from <see cref="IGlBridge.Now"/>, never with a
-    /// zero delay; one that fires early is set again for the rest, without a
-    /// frame (<see cref="OnWake"/>). No deadline clears it.</summary>
-    private void ArmWake(double t, double? stagesAt)
-    {
-        double? wake = Frame.NextWakeMs;
-        if (stagesAt is { } l) wake = wake is { } f ? Math.Min(f, l) : l;
-        if (Frame.InFlightTiles == 0 || _pageHidden)
-        {
-            _progressMs = t;
-            _stallReported = false;
-        }
-        else if (!_stallReported)
-        {
-            double stallAt = _progressMs + StallTimeoutMs;
-            if (t >= stallAt)
-            {
-                _stallReported = true;
-                _health.RaiseTilesStalled();
-            }
-            else wake = wake is { } w ? Math.Min(w, stallAt) : stallAt;
-        }
-        _wakeDueMs = wake;
-        if (wake is { } due)
-        {
-            if (!(_armedWakeMs <= due)) SetTimer(due);
-        }
-        else if (_armedWakeMs is not null)
-        {
-            _armedWakeMs = null;
-            _bridge.ClearWake();
-        }
-    }
-
     /// <summary>The deadline the last frame left; the timer may fire
     /// before it (tests).</summary>
-    internal double? WakeDueMs => _wakeDueMs;
+    internal double? WakeDueMs => _wake.DueMs;
 
-    // From the clock now, not a frame's timestamp, which trails it by up to
-    // a frame. Never zero: a deadline the tick just served must not spin.
-    private void SetTimer(double due)
-    {
-        _armedWakeMs = due;
-        _bridge.ArmWake(Math.Max(1, due - _bridge.Now()));
-    }
-
-    /// <summary>The wake timer fired: a frame is wanted, or, before the
-    /// deadline (it moved away since, or the browser ran the timer early),
-    /// the timer again for the rest.</summary>
+    /// <summary>The wake timer fired: once due, a frame is wanted, or a lost
+    /// context is at its restore deadline.</summary>
     public void OnWake(double nowMs)
     {
         if (_disposed) return;
-        _armedWakeMs = null;
-        if (double.IsFinite(nowMs) && nowMs > _clockMs) _clockMs = nowMs;
-        if (_lost)
-        {
-            OnRestoreDeadline(_clockMs);
-            return;
-        }
-        if (_wakeDueMs is { } due && _clockMs < due) SetTimer(due);
+        AdvanceClock(nowMs);
+        if (!_wake.Fired(_clockMs)) return;
+        if (_lost) OnRestoreDeadline();
         else RequestFrame();
     }
 
-    // The one wake a lost context keeps: its restore deadline.
-    private void ArmRestoreDeadline(double t)
-    {
-        _restoreDueMs = t + ContextRestoreTimeoutMs;
-        _armedWakeMs = _restoreDueMs;
-        _bridge.ArmWake(ContextRestoreTimeoutMs);
-    }
+    // The one wake a lost context keeps, in the place of a frame's.
+    private void ArmRestoreDeadline() => _wake.Restart(_clockMs + ContextRestoreTimeoutMs);
 
     // Still lost at the deadline: ask the renderer to restore once, then,
     // a deadline later, give up (the page says so and keeps its instruments).
-    private void OnRestoreDeadline(double t)
+    private void OnRestoreDeadline()
     {
         // Hidden, the browser may hold the restore back: SetPageHidden
-        // starts the deadline again when the page shows.
-        if (_pageHidden || _restoreDueMs is not { } due) return;
-        if (t < due)
-        {
-            // A timer the browser ran early.
-            _armedWakeMs = due;
-            _bridge.ArmWake(Math.Max(1, due - t));
-            return;
-        }
+        // starts the deadline again when the page shows. None is left once
+        // the engine gave up.
+        if (_pageHidden || _wake.DueMs is null) return;
         if (!_restoreAttempted)
         {
             _restoreAttempted = true;
             _logger.LogWarning("[gl] the WebGL context is still lost after {TimeoutMs} ms; asking for a restore", ContextRestoreTimeoutMs);
             try { _bridge.RestoreContext(); }
             catch (Exception ex) { _logger.LogHandledError("[gl] asking for a context restore failed", ex); }
-            if (_lost && !_disposed) ArmRestoreDeadline(t);
+            if (_lost && !_disposed) ArmRestoreDeadline();
             return;
         }
-        _restoreDueMs = null;
+        _wake.Clear();
         _logger.LogHandledError($"[gl] the WebGL context did not come back in {2 * ContextRestoreTimeoutMs:F0} ms");
         _health.RaiseFailed(MapEngineFailure.Stopped);
     }
@@ -911,23 +869,22 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         if (_lost || _disposed) return;
         Frame.OnTileLoaded(id, widthPx, heightPx, page, pageLayers, nowMs);
-        _progressMs = Math.Max(_progressMs, nowMs);
+        _tileStall.Progress(nowMs);
         RequestFrame();
     }
 
     public void OnTileFailed(int id, int httpStatus, double nowMs)
     {
         if (_lost || _disposed) return;
-        // From the renderer it means one thing. Once per tile: it is not
-        // asked for again.
+        // Once per tile: it is not asked for again.
         if (httpStatus == TileReply.Unusable)
         {
-            if (Frame.TryGetRequested(id, out _)) _logger.LogWarning("[gl] a tile of data over {MaxBytes} bytes is left out", DecodeLimits.MaxBytes);
+            if (Frame.TryGetRequested(id, out _)) _logger.LogWarning("[gl] a tile is left out: damaged, or over {MaxBytes} bytes", DecodeLimits.MaxBytes);
         }
         else if (httpStatus == 404 && Tiles.HasVector && Frame.TryGetRequested(id, out var key) && Tiles.OfSource(key.Source) is { Style: { } style })
             VectorTiles.OnNotFound(key, style, nowMs);
         Frame.OnTileFailed(id, httpStatus, nowMs);
-        _progressMs = Math.Max(_progressMs, nowMs);
+        _tileStall.Progress(nowMs);
         RequestFrame();
     }
 
@@ -951,7 +908,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
                 Vectors.Return(bytes);
                 Frame.OnTileFailed(id, 0, nowMs);
             }
-            _progressMs = Math.Max(_progressMs, nowMs);
+            _tileStall.Progress(nowMs);
             RequestFrame();
         }
         if (!taken) return;
@@ -983,15 +940,14 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         if (_disposed || hidden == _pageHidden) return;
         _pageHidden = hidden;
         if (hidden) return;
-        _clockMs = Math.Max(_clockMs, _bridge.Now());
+        AdvanceClock(_bridge.Now());
         if (_lost)
         {
             _restoreAttempted = false;
-            ArmRestoreDeadline(_clockMs);
+            ArmRestoreDeadline();
             return;
         }
-        _progressMs = _clockMs;
-        _stallReported = false;
+        _tileStall.Restart(_clockMs);
         OnNetworkOnline(_clockMs);
     }
 
@@ -1016,8 +972,9 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _frameRequested = false;
         _logger.LogWarning("[gl] WebGL context lost at {NowMs} ms; the chart is blank until it is restored", nowMs);
         // Before any handler: one that throws must not cost the chart its
-        // way back. It takes the place of the wake armed for a frame.
-        ArmRestoreDeadline(Math.Max(_clockMs, double.IsFinite(nowMs) ? nowMs : _clockMs));
+        // way back.
+        AdvanceClock(nowMs);
+        ArmRestoreDeadline();
         Exception? gestureFailure = null;
         try
         {
@@ -1059,14 +1016,9 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         if (!_lost || _disposed) return;
         _lost = false;
-        if (_restoreDueMs is not null)
-        {
-            _restoreDueMs = null;
-            _armedWakeMs = null;
-            _bridge.ClearWake();
-        }
+        _wake.Clear();
         _restoreAttempted = false;
-        if (double.IsFinite(nowMs) && nowMs > _clockMs) _clockMs = nowMs;
+        AdvanceClock(nowMs);
         Atlas.Invalidate();
         Scene.MarkAllDirty();
         Frame.Invalidate();
@@ -1192,8 +1144,12 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Camera.BoundsChanged -= OnBoundsChanged;
         _mounted = false;
         if (!_mountAttempted) return;
-        _bridge.ClearWake();
-        _bridge.Disconnect();
-        _bridge.Unmount();
+        try { _bridge.ClearWake(); }
+        finally
+        {
+            // Whatever failed: a renderer not let go keeps its WebGL context.
+            _bridge.Disconnect();
+            _bridge.Unmount();
+        }
     }
 }

@@ -28,7 +28,7 @@ public sealed class NoteApi : INoteApi
         _logger = logger;
     }
 
-    public Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default) =>
+    public Task<ResourceList<SignalkNote>> GetAllAsync(CancellationToken ct = default) =>
         ResourceHttp.GetResourcesAsync<SignalkNote>(
             _http, _baseUrl.Combine(SignalKUrls.NotesPath), _logger, ResourceNormalizer.ReadNote, ResourceNormalizer.Note, ct);
 

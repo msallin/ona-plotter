@@ -793,6 +793,53 @@ public class OwnShipLayerTests
             .IsEqualTo(1);
     }
 
+    private sealed class Listener(bool throws) : IOwnFrameListener, IOwnPositionListener
+    {
+        public int Frames { get; private set; }
+        public List<(double? Lat, double? Lon)> Fixes { get; } = [];
+
+        public void ApplyFrame(FramePayload frame)
+        {
+            Frames++;
+            if (throws) throw new InvalidOperationException("frame");
+        }
+
+        public void SetBoatPosition(double? lat, double? lon)
+        {
+            Fixes.Add((lat, lon));
+            if (throws) throw new InvalidOperationException("fix");
+        }
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Listener_That_Throws_Keeps_Neither_The_Next_One_Nor_The_Boat_From_The_Frame(bool frameListener)
+    {
+        const double lat = Marks.MarkRig.Lat, lon = Marks.MarkRig.Lon;
+        var rig = new Marks.MarkRig();
+        var log = new RecordingLogger<OwnShipLayerTests>();
+        var broken = new Listener(throws: true);
+        var next = new Listener(throws: false);
+        using var track = new OwnTrackLayer(rig.Host, log);
+        using var layer = new OwnShipLayer(rig.Host, rig.Glyphs, track, log,
+            frameListeners: frameListener ? [broken, next] : [next], listeners: frameListener ? [next] : [broken, next]);
+
+        layer.ApplyFrame(Frame(lat, lon));
+        rig.Bridge.Settle();
+        layer.ApplyFrame(Frame(lat + 0.001, lon));
+        rig.Bridge.Settle();
+
+        var moved = rig.Camera.WorldToScreen(Projection.ToWorld(lat + 0.001, lon));
+        await IsAt(rig.QuadAt(layer.Markers.Boat), moved);
+        await IsAt(rig.LineStart(layer.Lines.Vector), moved);
+        layer.ApplyFrame(Frame(lat + 0.001, lon, cog: null, sog: null, stale: true));
+        await Assert.That(next.Frames).IsEqualTo(3);
+        await Assert.That(next.Fixes).IsEquivalentTo([(lat, lon), (lat + 0.001, lon), ((double?)null, (double?)null)], CollectionOrdering.Matching);
+        // Once until it succeeds again.
+        await Assert.That(log.Entries.Single().Message).Contains(nameof(Listener));
+    }
+
     /// <summary>A boat close-hauled to a waypoint with a current, every
     /// instrument live, through the page's own frame builder.</summary>
     private sealed class FreshBoat

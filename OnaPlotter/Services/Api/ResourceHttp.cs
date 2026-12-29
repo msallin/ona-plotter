@@ -36,7 +36,7 @@ internal static class ResourceHttp
     /// empty list would say the server has none, and take every hazard area
     /// and MOB mark off the chart.
     /// </summary>
-    public static async Task<List<T>> GetResourcesAsync<T>(
+    public static async Task<ResourceList<T>> GetResourcesAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, Func<string, T, T?> normalize,
         CancellationToken ct = default) where T : class, Models.IStoredResource
     {
@@ -52,7 +52,7 @@ internal static class ResourceHttp
                 else
                     resources.Unusable.Add(id);
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+            catch (Exception ex) when (IsMalformed(ex))
             {
                 resources.Unusable.Add(id);
                 logger.LogWarning(ex, "[resources] dropping '{Id}' from {Url}: {Reason}", id, url, ex.Message);
@@ -113,8 +113,8 @@ internal static class ResourceHttp
     /// for bodies whose shape needs hand parsing (multi-shape payloads,
     /// positional history rows). <paramref name="parse"/> runs against
     /// the root element of a document that is disposed afterwards, so
-    /// it must not let the element escape. A <see cref="JsonException"/>
-    /// thrown by <paramref name="parse"/> is treated as a malformed body.
+    /// it must not let the element escape. What it throws for data it
+    /// cannot read (<see cref="IsMalformed"/>) is a malformed body.
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T> parse,
@@ -162,18 +162,21 @@ internal static class ResourceHttp
                 return ApiResult<T>.Fail(
                     await ReadErrorAsync(response, token) ?? $"HTTP {status}", status);
             }
-            var value = await read(response.Content, state, token);
-            return new ApiResult<T>(true, value);
+            // Only the body: what the request itself throws is no malformed answer.
+            try
+            {
+                return new ApiResult<T>(true, await read(response.Content, state, token));
+            }
+            catch (Exception ex) when (IsMalformed(ex))
+            {
+                logger.LogWarning("GET {Url} returned a malformed body: {Message}", url, ex.Message);
+                return ApiResult<T>.Fail("malformed response");
+            }
         }
         catch (HttpRequestException ex)
         {
             logger.LogWarning("GET {Url} failed: {Message}", url, ex.Message);
             return ApiResult<T>.Fail(ex.Message);
-        }
-        catch (JsonException ex)
-        {
-            logger.LogWarning("GET {Url} returned a malformed body: {Message}", url, ex.Message);
-            return ApiResult<T>.Fail("malformed response");
         }
         // A timeout (no caller cancel) is a failure the UI can render; a
         // caller cancel propagates.
@@ -227,13 +230,14 @@ internal static class ResourceHttp
         catch (HttpRequestException ex) { return fail(ex.Message, null); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { return fail(TimedOut(timeout), null); }
-        catch (Exception ex) when (IsUnwritable(ex)) { return fail(Unwritable(ex), null); }
+        catch (Exception ex) when (IsMalformed(ex)) { return fail(Unwritable(ex), null); }
     }
 
-    // A stored resource may have text that is no valid Unicode, which a body
-    // made from it cannot be written with.
-    private static bool IsUnwritable(Exception ex) =>
-        ex is InvalidOperationException or JsonException or ArgumentException;
+    // What System.Text.Json throws for data it cannot read or write. Text that
+    // is no valid Unicode, which a server may send and a stored resource may
+    // have, is not told by a JsonException.
+    private static bool IsMalformed(Exception ex) =>
+        ex is JsonException or InvalidOperationException or ArgumentException;
 
     private static string Unwritable(Exception ex) => $"the request could not be made: {ex.Message}";
 
@@ -242,7 +246,7 @@ internal static class ResourceHttp
     public static ApiResult<JsonElement> Body(JsonObject body)
     {
         try { return ApiResult<JsonElement>.Ok(JsonSerializer.SerializeToElement(body, SignalkJsonContext.Default.JsonObject)); }
-        catch (Exception ex) when (IsUnwritable(ex)) { return ApiResult<JsonElement>.Fail(Unwritable(ex)); }
+        catch (Exception ex) when (IsMalformed(ex)) { return ApiResult<JsonElement>.Fail(Unwritable(ex)); }
     }
 
     private static Task<ApiResult> SendAsync(
@@ -279,7 +283,7 @@ internal static class ResourceHttp
         => SendAsync(token => http.PutAsJsonAsync(url, body, type, token), ct);
 
     /// <summary>GETs one resource. <paramref name="read"/> makes it of the
-    /// answer; null, or a <see cref="JsonException"/>, when it cannot be one.
+    /// answer; null, or what <see cref="IsMalformed"/> knows, when it cannot be one.
     /// Failure policy is
     /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>'s.</summary>
     public static async Task<ApiResult<T>> GetResourceAsync<T>(
@@ -289,7 +293,7 @@ internal static class ResourceHttp
         if (!r.Success) return ApiResult<T>.Fail(r.Error, r.StatusCode);
         T? resource = null;
         try { resource = read(r.Value); }
-        catch (JsonException ex) { logger.LogWarning(ex, "[resources] malformed {Url}", url); }
+        catch (Exception ex) when (IsMalformed(ex)) { logger.LogWarning(ex, "[resources] malformed {Url}", url); }
         return resource is null ? ApiResult<T>.Fail("malformed response", (int)System.Net.HttpStatusCode.OK) : ApiResult<T>.Ok(resource);
     }
 
@@ -326,10 +330,8 @@ internal static class ResourceHttp
 
     /// <summary>
     /// POSTs a resource-create body and returns the new resource id
-    /// in <c>Value</c>. Handles both SK response shapes via
-    /// <see cref="ParseCreatedId"/>; a 2xx response with an
-    /// unparseable body is a failure because the caller has no id to
-    /// do anything with.
+    /// in <c>Value</c>. A 2xx answer without an id is a failure: the caller
+    /// has nothing to reach the resource by.
     /// </summary>
     public static Task<ApiResult<string>> PostCreateAsync(
         HttpClient http, string url, JsonObject body, CancellationToken ct = default, TimeSpan? timeout = null)
@@ -360,84 +362,66 @@ internal static class ResourceHttp
     /// </summary>
     private static async Task<string?> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
     {
-        try
-        {
-            var body = await response.Content.ReadAsStringAsync(ct);
-            if (string.IsNullOrWhiteSpace(body)) return null;
-            try
-            {
-                using var doc = JsonDocument.Parse(body);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                {
-                    if (doc.RootElement.TryGetProperty("error", out var e) &&
-                        e.ValueKind == JsonValueKind.String)
-                    {
-                        return e.GetString();
-                    }
-                    // SK v2 standard error envelope: try `message`
-                    // when `error` isn't present.
-                    if (doc.RootElement.TryGetProperty("message", out var m) &&
-                        m.ValueKind == JsonValueKind.String)
-                    {
-                        return m.GetString();
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                // Non-JSON body - trim and cap to keep a wild 4k
-                // HTML error page from blowing a toast popover.
-                return body.Length > 200 ? body[..200] : body;
-            }
-        }
-        // Narrow to the genuine network / IO failure modes so an
-        // unrelated bug still surfaces. The caller already has the
-        // status code, which becomes the error text when the body
-        // can't be read.
-        catch (HttpRequestException) { }
-        catch (System.IO.IOException) { }
-        catch (OperationCanceledException) { }
-        return null;
-    }
-
-    /// <summary>
-    /// Parses the id of a just-created resource from the POST response
-    /// body. SignalK servers use two historical shapes, picked per
-    /// version/plugin combination, and our clients have to tolerate
-    /// both:
-    ///
-    /// <list type="bullet">
-    ///   <item><description>Bare JSON string: <c>"abc-123"</c> -
-    ///     older SK core.</description></item>
-    ///   <item><description>Status envelope: <c>{"state":"COMPLETED",
-    ///     "statusCode":201,"id":"abc-123"}</c> - newer SK / v2 REST.
-    ///     </description></item>
-    /// </list>
-    ///
-    /// A plain <c>body.Trim('"')</c> handles the first shape but yields
-    /// the ENTIRE envelope as an "id" for the second, which breaks
-    /// Delete (URL-encoded JSON in the path) and hides newly-saved
-    /// resources from the Layers UI (the diff against prevIds matches
-    /// nothing).
-    /// </summary>
-    public static string? ParseCreatedId(string body)
-    {
+        // HttpClient has the body by now: a cancel, a timeout or a lost
+        // connection while it came in has ended the request before this.
+        string body;
+        try { body = await response.Content.ReadAsStringAsync(ct); }
+        // A charset nobody knows: the status still tells.
+        catch (InvalidOperationException) { return null; }
         if (string.IsNullOrWhiteSpace(body)) return null;
         try
         {
             using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                if (doc.RootElement.TryGetProperty("error", out var e) &&
+                    e.ValueKind == JsonValueKind.String)
+                {
+                    return e.GetString();
+                }
+                // SK v2 standard error envelope: try `message`
+                // when `error` isn't present.
+                if (doc.RootElement.TryGetProperty("message", out var m) &&
+                    m.ValueKind == JsonValueKind.String)
+                {
+                    return m.GetString();
+                }
+            }
+        }
+        catch (Exception ex) when (IsMalformed(ex))
+        {
+            // Non-JSON body - trim and cap to keep a wild 4k
+            // HTML error page from blowing a toast popover.
+            return body.Length > 200 ? body[..200] : body;
+        }
+        return null;
+    }
+
+    // Servers answer a create with the id as a JSON string, as the "id" of a
+    // status object, or as bare text. JSON of any other kind names nothing: its
+    // text taken for an id would name a resource that no request can reach.
+    private static string? ParseCreatedId(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            if (root.ValueKind == JsonValueKind.String)
-                return root.GetString();
-            if (root.ValueKind == JsonValueKind.Object &&
-                root.TryGetProperty("id", out var idEl) &&
-                idEl.ValueKind == JsonValueKind.String)
-                return idEl.GetString();
+            return root.ValueKind switch
+            {
+                JsonValueKind.String => root.GetString(),
+                JsonValueKind.Object when root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                    => id.GetString(),
+                _ => null,
+            };
         }
         catch (JsonException)
         {
-            // Fall through to bare-string trim below.
+            return body.Trim();
         }
-        return body.Trim().Trim('"');
+        // An id that is no valid Unicode.
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 }

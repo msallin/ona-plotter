@@ -7,7 +7,7 @@ public interface IWaypointApi
 {
     /// <summary>All the server has. Throws <see cref="HttpRequestException"/>
     /// when they cannot be got.</summary>
-    Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default);
+    Task<ResourceList<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>Fetches one waypoint as the server holds it now. Fails
     /// with <see cref="ApiResult{T}.StatusCode"/> 404 when it does not

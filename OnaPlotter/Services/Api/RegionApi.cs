@@ -31,7 +31,7 @@ public sealed class RegionApi : IRegionApi
 
     // A region that cannot be read, or only in part, is in the list too,
     // without the outlines that are not valid (ResourceNormalizer.Region).
-    public Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default) =>
+    public Task<ResourceList<SignalkRegion>> GetAllAsync(CancellationToken ct = default) =>
         ResourceHttp.GetResourcesAsync<SignalkRegion>(
             _http, _baseUrl.Combine(SignalKUrls.RegionsPath), _logger,
             ResourceNormalizer.ReadRegion, ResourceNormalizer.Region, ct);

@@ -76,8 +76,8 @@ public class ActiveRouteControllerTests
         /// transport-failure path in SyncAsync.</summary>
         public Func<Exception>? ThrowOnFetch { get; set; }
 
-        public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default) =>
-            Task.FromResult(new List<SignalkRoute>());
+        public Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default) =>
+            Task.FromResult(new ResourceList<SignalkRoute>());
 
         /// <summary>Hrefs the server says it does not have.</summary>
         public HashSet<string> Missing { get; } = [];

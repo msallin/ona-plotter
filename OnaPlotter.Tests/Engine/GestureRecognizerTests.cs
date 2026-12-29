@@ -1244,7 +1244,9 @@ public class GestureRecognizerTests
     }
 
     [Test]
-    public async Task CancelAll_Settles_And_Ends_The_Interaction_When_The_Drag_End_Handler_Throws()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Drag_End_Handler_That_Throws_Still_Settles_And_Ends_The_Interaction(bool lifted)
     {
         var (r, _) = Fling();
         r.G.Tick(116);
@@ -1260,11 +1262,68 @@ public class GestureRecognizerTests
         await Assert.That(r.Kinds).DoesNotContain(GestureKind.InteractionEnd);
         await Assert.That(r.BoundsChanges).IsEqualTo(0);
 
-        await Assert.That(() => r.G.CancelAll(140)).Throws<InvalidOperationException>();
+        await Assert.That(() =>
+        {
+            if (lifted) r.Up(2, 360, 300, 140);
+            else r.G.CancelAll(140);
+        }).Throws<InvalidOperationException>();
 
         await Assert.That(r.G.IsIdle).IsTrue();
         await Assert.That(r.BoundsChanges).IsEqualTo(1);
         await Assert.That(r.Kinds.Count(k => k == GestureKind.InteractionEnd)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Handler_That_Throws_Costs_No_Record_After_Its_Own()
+    {
+        var r = new Rig();
+        r.G.Recognized += e =>
+        {
+            if (e.Kind == GestureKind.Press) r.G.TryCapture(e.PointerId);
+            if (e.Kind is GestureKind.DragMove or GestureKind.DragEnd) throw new InvalidOperationException($"{e.Kind}");
+        };
+        r.Down(1, 300, 300, 0);
+        r.Move(1, 360, 300, 10);
+
+        // The move and the lift of one frame, both failing: the first is told.
+        await Assert.That(() => r.G.Process(
+        [
+            (double)PointerEventType.Move, 1, 370, 300, 0, 0, 20, 1, (double)PointerKind.Touch,
+            (double)PointerEventType.Up, 1, 370, 300, 0, 0, 30, 0, (double)PointerKind.Touch,
+        ])).Throws<InvalidOperationException>().WithMessage(nameof(GestureKind.DragMove));
+
+        await Assert.That(r.G.IsIdle).IsTrue();
+        r.Down(2, 100, 100, 40);
+        await Assert.That(r.All.Count(e => e.Kind == GestureKind.Press)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Long_Press_Handler_That_Throws_Does_Not_Cost_The_Lift_That_Came_After_It()
+    {
+        var r = new Rig();
+        r.G.Recognized += e => { if (e.Kind == GestureKind.LongPress) throw new InvalidOperationException("menu"); };
+        r.Down(1, 300, 300, 0);
+
+        await Assert.That(() => r.Up(1, 300, 300, 900)).Throws<InvalidOperationException>();
+
+        await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.LongPress], CollectionOrdering.Matching);
+        await Assert.That(r.G.IsIdle).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Chart_Stays_Under_The_Finger_After_A_Handler_Of_The_Pan_Start_Threw()
+    {
+        var r = new Rig();
+        var held = r.Cam.ScreenToWorld(new ScreenPoint(300, 300));
+        r.G.Recognized += e => { if (e.Kind == GestureKind.InteractionStart) throw new InvalidOperationException("start"); };
+        r.Down(1, 300, 300, 0);
+        await Assert.That(() => r.Move(1, 320, 300, 10)).Throws<InvalidOperationException>();
+
+        r.Move(1, 340, 310, 20);
+
+        var at = r.Cam.WorldToScreen(held);
+        await Assert.That(at.X).IsEqualTo(340).Within(1e-6);
+        await Assert.That(at.Y).IsEqualTo(310).Within(1e-6);
     }
 
     [Test]

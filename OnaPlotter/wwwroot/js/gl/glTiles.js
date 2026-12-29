@@ -13,6 +13,8 @@
 //            aborts the fetch and replies failed with status 0; a source
 //            it does not know (C# added none, or removed it) fails with
 //            status 0 on a later task, never inside the call;
+//   decode   an image that does not decode (damaged, or empty) fails as
+//            TILE_UNUSABLE;
 //   upload   a burst of tiles (a warm cache) must not stall a gesture, so
 //            decoded tiles queue and each frame uploads a few of them;
 //   bytes    a file of data is held until C# takes it (takeBytes), which it
@@ -235,7 +237,8 @@ export function createTileLoader(deps) {
         try {
             bitmap = await deps.decode(entry.file);
         } catch {
-            fail(entry, 0);
+            // The server answered: the file is no image, or empty.
+            fail(entry, TILE_UNUSABLE);
         }
         entry.file = null;
         if (bitmap !== null && inflight.get(entry.id) === entry) {

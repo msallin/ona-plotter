@@ -22,7 +22,7 @@ public class RouteForecastServiceTests
     {
         public Dictionary<string, double[][]?> ByHref { get; } = [];
         public int Fetches { get; private set; }
-        public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(new List<SignalkRoute>());
+        public Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(new ResourceList<SignalkRoute>());
         public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
         {
             Fetches++;

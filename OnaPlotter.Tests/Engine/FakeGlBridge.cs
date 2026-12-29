@@ -152,8 +152,10 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool ThrowOnRemove { get; set; }
     public bool ThrowOnDrawOrder { get; set; }
     public bool ThrowOnDraw { get; set; }
+    public bool ThrowOnSetCamera { get; set; }
     public bool ThrowOnMount { get; set; }
     public bool ThrowOnUnmount { get; set; }
+    public bool ThrowOnClearWake { get; set; }
     public bool ThrowOnRestoreContext { get; set; }
     public bool ThrowOnResolveColor { get; set; }
     public bool ThrowOnRequestFrame { get; set; }
@@ -205,6 +207,7 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public void SetCamera(ReadOnlySpan<double> export)
     {
+        if (ThrowOnSetCamera) throw new InvalidOperationException("setCamera failed");
         export.CopyTo(Camera);
         CameraSets++;
         Log.Add("camera");
@@ -287,6 +290,7 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public void ClearWake()
     {
+        if (ThrowOnClearWake) throw new InvalidOperationException("clearWake failed");
         WakeDelayMs = null;
         WakeDueAt = null;
         Log.Add("clearWake");

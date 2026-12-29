@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+
 namespace OnaPlotter.Engine;
 
 /// <summary>DOM pointer event type, field 0 of a packed pointer record.</summary>
@@ -353,7 +355,10 @@ public sealed class GestureRecognizer
     /// <summary>Feeds one packed batch (see <see cref="PointerBatch"/>).
     /// Never throws for bad input: a malformed record is skipped and the
     /// rest of the batch still applies; a batch of the wrong length is
-    /// dropped whole, since its records cannot be told apart.</summary>
+    /// dropped whole, since its records cannot be told apart. A handler of
+    /// <see cref="Recognized"/> that throws costs no other record either, or
+    /// a lifted finger would stay down: the first record's failure is thrown
+    /// after the last one.</summary>
     public void Process(ReadOnlySpan<double> batch)
     {
         if (batch.Length % PointerBatch.Stride != 0)
@@ -361,8 +366,13 @@ public sealed class GestureRecognizer
             MalformedRecords += (batch.Length + PointerBatch.Stride - 1) / PointerBatch.Stride;
             return;
         }
+        ExceptionDispatchInfo? failure = null;
         for (int i = 0; i < batch.Length; i += PointerBatch.Stride)
-            ProcessOne(batch.Slice(i, PointerBatch.Stride));
+        {
+            try { ProcessOne(batch.Slice(i, PointerBatch.Stride)); }
+            catch (Exception ex) { failure ??= ExceptionDispatchInfo.Capture(ex); }
+        }
+        failure?.Throw();
     }
 
     /// <summary>Advances timers to frame time <paramref name="tMs"/>:
@@ -428,7 +438,18 @@ public sealed class GestureRecognizer
             return;
         }
         _lastT = Math.Max(_lastT, t);
-        AdvanceTimers(t);
+        // A long press due before a lift comes first, but its handler must
+        // not cost the lift, nor the lift's the end of the interaction.
+        try { AdvanceTimers(t); }
+        finally
+        {
+            try { Apply(type, id, kind, pos, t, buttons, e[PointerBatch.Dy]); }
+            finally { EndInteractionIfIdle(t); }
+        }
+    }
+
+    private void Apply(PointerEventType type, int id, PointerKind kind, ScreenPoint pos, double t, int buttons, double wheelDelta)
+    {
         switch (type)
         {
             case PointerEventType.Down: OnDown(id, kind, buttons, pos, t); break;
@@ -440,9 +461,8 @@ public sealed class GestureRecognizer
                 break;
             case PointerEventType.Up: OnUp(id, pos, t, cancelled: false); break;
             case PointerEventType.Cancel: OnUp(id, pos, t, cancelled: true); break;
-            case PointerEventType.Wheel: OnWheel(pos, e[PointerBatch.Dy], t); break;
+            case PointerEventType.Wheel: OnWheel(pos, wheelDelta, t); break;
         }
-        EndInteractionIfIdle(t);
     }
 
     private static bool TryParse(ReadOnlySpan<double> e, out PointerEventType type, out int id, out PointerKind kind,
@@ -578,6 +598,9 @@ public sealed class GestureRecognizer
                     return;
                 }
                 _phase = Phase.Panning;
+                // Before the start is told: should a handler throw, the next
+                // move pans from here.
+                _panLast = p.Start;
                 StartInteraction(t);
                 // Apply the whole movement since the press so the chart
                 // point under the finger stays under it.

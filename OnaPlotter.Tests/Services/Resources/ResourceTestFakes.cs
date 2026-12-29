@@ -22,11 +22,11 @@ internal sealed class FakeRouteApi : IRouteApi
     /// task on a TaskCompletionSource (lets us drive coalesce-during-flight
     /// + dispose-during-flight scenarios deterministically).</summary>
     public Func<Task>? LoadHook { get; set; }
-    public async Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
+    public async Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
     {
         LoadCount++;
         if (LoadHook is { } hook) await hook();
-        return Routes.ToList();
+        return [.. Routes];
     }
     /// <summary>Runs before a geometry is answered.</summary>
     public Func<Task>? GeometryHook { get; set; }
@@ -73,11 +73,11 @@ internal sealed class FakeWaypointApi : IWaypointApi
     /// <summary>Runs before a list is answered, with what is on the server by
     /// then.</summary>
     public Func<Task>? LoadHook { get; set; }
-    public async Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
+    public async Task<ResourceList<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default)
     {
         LoadCount++;
         if (LoadHook is { } hook) await hook();
-        return Waypoints.ToList();
+        return [.. Waypoints];
     }
     public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
         => Task.FromResult(Waypoints.Find(w => w.Id == id) is { } waypoint
@@ -109,10 +109,10 @@ internal sealed class FakeNoteApi : INoteApi
 {
     public List<SignalkNote> Notes { get; } = [];
     public Func<Task>? LoadHook { get; set; }
-    public async Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default)
+    public async Task<ResourceList<SignalkNote>> GetAllAsync(CancellationToken ct = default)
     {
         if (LoadHook is { } hook) await hook();
-        return Notes.ToList();
+        return [.. Notes];
     }
     public Task<ApiResult<SignalkNote>> GetAsync(string id, CancellationToken ct = default)
         => Task.FromResult(Notes.Find(n => n.Id == id) is { } note
@@ -135,10 +135,10 @@ internal sealed class FakeRegionApi : IRegionApi
 {
     public List<SignalkRegion> Regions { get; } = [];
     public Func<Task>? LoadHook { get; set; }
-    public async Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default)
+    public async Task<ResourceList<SignalkRegion>> GetAllAsync(CancellationToken ct = default)
     {
         if (LoadHook is { } hook) await hook();
-        return Regions.ToList();
+        return [.. Regions];
     }
     public Task<ApiResult<SignalkRegion>> GetAsync(string id, CancellationToken ct = default)
         => Task.FromResult(Regions.Find(r => r.Id == id) is { } region
@@ -161,7 +161,7 @@ internal sealed class FakeRegionApi : IRegionApi
 /// success so per-type degradation is visible.</summary>
 internal sealed class ThrowingRouteApi : IRouteApi
 {
-    public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
+    public Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
         => throw new HttpRequestException("simulated server outage");
     public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
         => Task.FromResult(ApiResult<RouteGeometry>.Fail("no geometry"));

@@ -25,7 +25,7 @@ public sealed class WaypointApi : IWaypointApi
         _logger = logger;
     }
 
-    public Task<List<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) =>
+    public Task<ResourceList<SignalkWaypoint>> GetAllAsync(CancellationToken ct = default) =>
         ResourceHttp.GetResourcesAsync<SignalkWaypoint>(
             _http, _baseUrl.Combine(SignalKUrls.WaypointsPath), _logger, ResourceNormalizer.ReadWaypoint, ResourceNormalizer.Waypoint, ct);
 

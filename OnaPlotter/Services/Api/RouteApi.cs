@@ -26,7 +26,7 @@ public sealed class RouteApi : IRouteApi
         _logger = logger;
     }
 
-    public Task<List<SignalkRoute>> GetAllAsync(CancellationToken ct = default) =>
+    public Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default) =>
         ResourceHttp.GetResourcesAsync<SignalkRoute>(
             _http, _baseUrl.Combine(SignalKUrls.RoutesPath), _logger, ResourceNormalizer.ReadRoute, ResourceNormalizer.Route, ct);
 

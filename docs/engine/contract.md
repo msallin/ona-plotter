@@ -88,7 +88,8 @@ design and review, not by test.
 ### 2.2 Failures
 
 - A frame that throws is logged through the bridge's `FailureLog` and stops
-  nothing else: retries, inertia and a requested redraw go on.
+  nothing else: retries and inertia go on, and the next frame, asked for at
+  once, makes up for it, its draw and camera too.
 - `MaxFailedFrames` in a row raise `IMapEngineHealth.Failed`;
   `RecoveryDraws` drawn frames in a row raise `Recovered` (`GlEngineHost`).
   From then on the host asks for no frame by itself (an atlas that never
@@ -108,7 +109,7 @@ design and review, not by test.
   deadline and, when no frame follows, the stages' due work
   (`GlEngineHost.NextStageWakeMs`: the placer's held-back pass, §6.2, a
   pulse's next step, every `IWakeSource` such as the label atlas's, §5.3).
-  The rules for arming it are on `GlEngineHost.ArmWake`.
+  The rules for arming it are on `WakeTimer`.
 
 ### 2.4 Clocks
 
@@ -559,8 +560,8 @@ binds units 3 to 8 sets 1 active again before the next batch.
   `LabelCandidates` (most important first) and `DangerCount`, the length of
   the **Danger prefix**. The prefix holds every Distress and Danger candidate
   and every candidate whose symbol is protected; one after it is not placed
-  (`LabelPlacer.InvalidCount`). The rules are on `ILabelSource` and
-  `LabelCandidate`.
+  (`LabelPlacer.InvalidCount`, which the host logs). The rules are on
+  `ILabelSource` and `LabelCandidate`.
 - The layer that owns a source brings it up to date before the placer runs;
   the placer never asks a source to rebuild.
 

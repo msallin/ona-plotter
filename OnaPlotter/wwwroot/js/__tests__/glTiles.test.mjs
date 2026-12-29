@@ -4,9 +4,9 @@
 // unknown sources (a failure on a later task), cancel (abort, no reply, a
 // decode that finishes later dropped), the fetch timeout (abort and
 // status 0), the bound of fetches under way per origin and the queue
-// behind it, HTTP failures (status, body cancelled, no Error), a failing
-// upload, free, and reset on context loss; and tiles of data, held until C#
-// takes them. Fetch, decode and timers are
+// behind it, HTTP failures (status, body cancelled, no Error), an image that
+// does not decode, a failing upload, free, and reset on context loss; and
+// tiles of data, held until C# takes them. Fetch, decode and timers are
 // fakes the test resolves.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glTiles.test.mjs
 
@@ -28,7 +28,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 // The pool page the fake upload reports.
 const PAGE = { id: 4, layers: 64 };
 
-function rig({ uploadThrows = false, uploadMs = 0, size = 256, noContext = false, decoding = null } = {}) {
+function rig({ uploadThrows = false, uploadMs = 0, size = 256, noContext = false, decoding = null, decodable = () => true } = {}) {
     const fetches = [];
     const timers = new Map();
     let nextTimer = 1;
@@ -46,7 +46,12 @@ function rig({ uploadThrows = false, uploadMs = 0, size = 256, noContext = false
             fetches.push({ url, init, ...d });
             return d.promise;
         },
-        decode: async () => { decodes++; await decoding; return { width: size, height: size, close() { closed.push(this); } }; },
+        decode: async (file) => {
+            decodes++;
+            await decoding;
+            if (!decodable(file)) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+            return { width: size, height: size, close() { closed.push(this); } };
+        },
         upload: (id, bitmap) => {
             if (uploadThrows) throw new Error('out of memory');
             if (noContext) return null;
@@ -318,6 +323,27 @@ test('an upload that throws is a failure with status 0', async () => {
     assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 5, 0]]);
     assert.equal(r.loader.inflight, 0);
     assert.equal(r.closed.length, 1);
+});
+
+test('an image that does not decode is no use, not a server out of reach, and the next one is decoded', async () => {
+    const r = rig({ decodable: (file) => file.size > 0 });
+    // More than may be decoded at a time: each failure gives its place back.
+    const n = MAX_DECODED + 1;
+    r.request(...Array.from({ length: n + 1 }, (_, i) => [i + 1, 1, 9, i, 0]));
+    // Empty files, as of a provider that answers 204 for a tile it has not.
+    for (let i = 0; i < n; i++) {
+        r.fetches[i].resolve({ ok: true, status: 204, blob: async () => ({ size: 0 }) });
+        await flush();
+    }
+    r.fetches[n].resolve({ ok: true, status: 200, blob: async () => ({ size: 9 }) });
+    await flush();
+    r.loader.uploadReady(120);
+
+    assert.deepEqual(r.replies, [
+        ...Array.from({ length: n }, (_, i) => ['failed', i + 1, TILE_UNUSABLE, 100]),
+        ['loaded', n + 1, 256, 256, PAGE, 120],
+    ]);
+    assert.equal(r.loader.inflight, 0);
 });
 
 test('one frame uploads tiles in order up to its share of bytes and says that more wait', async () => {

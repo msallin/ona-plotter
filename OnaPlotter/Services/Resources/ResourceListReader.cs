@@ -30,7 +30,7 @@ internal enum ListAge
 internal sealed class ResourceListReader<T>(
     string label,
     ResourceTypeCache<T> cache,
-    Func<CancellationToken, Task<List<T>>> fetch,
+    Func<CancellationToken, Task<Api.ResourceList<T>>> fetch,
     Func<T, string?> idSelector,
     HashSet<string> failedLoads,
     Action<string> onFailedLoadsUpdated,
@@ -115,7 +115,7 @@ internal sealed class ResourceListReader<T>(
         try
         {
             var list = await fetch(_disposed.Token);
-            var counts = cache.Replace(list, idSelector, (list as Api.ResourceList<T>)?.Unusable);
+            var counts = cache.Replace(list, idSelector, list.Unusable);
             HasBeenRead = true;
             if (failedLoads.Remove(label)) onFailedLoadsUpdated(label);
             if (counts.IsUncertain) RequestReRead();

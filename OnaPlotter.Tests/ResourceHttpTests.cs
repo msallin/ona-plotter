@@ -208,6 +208,61 @@ public partial class ResourceHttpTests
         await Assert.That(r.Error).IsEqualTo("malformed response");
     }
 
+    // What JsonElement.GetString throws for text that is no valid Unicode.
+    private static int Unreadable(JsonElement _) => throw new InvalidOperationException("lone surrogate");
+
+    [Test]
+    public async Task GetJsonParse_ParserCannotReadText_IsMalformed()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => "{}");
+
+        var r = await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, Unreadable);
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.Error).IsEqualTo("malformed response");
+    }
+
+    [Test]
+    public async Task GetResource_UnreadableText_IsMalformed()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => "{}");
+
+        var r = await ResourceHttp.GetResourceAsync<string>(http, Url, NullLogger.Instance,
+            static json => Unreadable(json).ToString(), CancellationToken.None);
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.Error).IsEqualTo("malformed response");
+        await Assert.That(r.StatusCode).IsEqualTo(200);
+    }
+
+    [Test]
+    public async Task GetText_ErrorTextThatIsNoValidUnicode_IsGivenAsItCame()
+    {
+        const string body = """{"message":"\ud800"}""";
+        var http = ApiTestHelpers.JsonClient(_ => body, HttpStatusCode.BadRequest);
+
+        var r = await ResourceHttp.GetTextAsync(http, Url, NullLogger.Instance);
+
+        await Assert.That(r.Error).IsEqualTo(body);
+        await Assert.That(r.StatusCode).IsEqualTo(400);
+    }
+
+    [Test]
+    public async Task GetText_ErrorOfAnUnknownCharset_IsToldByItsStatus()
+    {
+        var http = ApiTestHelpers.MockClient(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new ByteArrayContent("down"u8.ToArray()) };
+            response.Content.Headers.TryAddWithoutValidation("Content-Type", "text/plain; charset=nonsense");
+            return response;
+        });
+
+        var r = await ResourceHttp.GetTextAsync(http, Url, NullLogger.Instance);
+
+        await Assert.That(r.Error).IsEqualTo("HTTP 502");
+        await Assert.That(r.StatusCode).IsEqualTo(502);
+    }
+
     [Test]
     public async Task GetJsonParse_EmptyBody_IsMalformed()
     {
@@ -471,6 +526,50 @@ public partial class ResourceHttpTests
             .Throws<OperationCanceledException>();
     }
 
+    /// <summary>A body that never comes; <paramref name="onRead"/> runs when
+    /// it is waited for. The bounded wait fails the test instead of hanging
+    /// it.</summary>
+    private sealed class HangingContent(Action onRead) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            throw new NotSupportedException();
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken ct)
+        {
+            onRead();
+            return Task.Delay(Timeout.InfiniteTimeSpan, ct).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private static HttpClient HangingErrorClient(Action onRead) => ApiTestHelpers.MockClient(
+        _ => new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new HangingContent(onRead) });
+
+    [Test]
+    public async Task A_Cancel_While_An_Error_Text_Is_Awaited_Propagates()
+    {
+        using var cts = new CancellationTokenSource();
+        var http = HangingErrorClient(cts.Cancel);
+
+        await Assert.That(async () => await ResourceHttp.DeleteAsync(http, Url, cts.Token))
+            .Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task An_Error_Text_That_Does_Not_Come_Is_A_Timeout()
+    {
+        var r = await ResourceHttp.DeleteAsync(HangingErrorClient(static () => { }), Url,
+            timeout: TimeSpan.FromMilliseconds(20));
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.Error).StartsWith("request timed out after");
+    }
+
     // --- PostCreateAsync -------------------------------------------------
 
     [Test]
@@ -491,6 +590,38 @@ public partial class ResourceHttpTests
         var http = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.Created));
 
         var r = await ResourceHttp.PostCreateAsync(http, Url, new() { ["a"] = 1 });
+
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.Error).IsEqualTo("server accepted the create but returned no id");
+    }
+
+    private static Task<ApiResult<string>> Created(string answer)
+    {
+        var http = ApiTestHelpers.JsonClient(_ => answer, HttpStatusCode.Created);
+        return ResourceHttp.PostCreateAsync(http, Url, new() { ["a"] = 1 });
+    }
+
+    [Test]
+    [Arguments("\"a\"")]
+    [Arguments("a")]
+    [Arguments(" a\n")]
+    public async Task PostCreate_TheIdAloneIsTheId(string answer)
+    {
+        await Assert.That((await Created(answer)).Value).IsEqualTo("a");
+    }
+
+    [Test]
+    [Arguments("{}")]
+    [Arguments("[]")]
+    [Arguments("null")]
+    [Arguments("\"\"")]
+    [Arguments("{\"id\":1}")]
+    [Arguments("{\"id\":\"\"}")]
+    [Arguments("{\"id\":\"\\ud800\"}")]
+    [Arguments("{\"state\":\"COMPLETED\"}")]
+    public async Task PostCreate_JsonWithoutAnId_Fails(string answer)
+    {
+        var r = await Created(answer);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("server accepted the create but returned no id");

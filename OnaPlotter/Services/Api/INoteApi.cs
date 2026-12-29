@@ -8,7 +8,7 @@ public interface INoteApi
 {
     /// <summary>All the server has. Throws <see cref="HttpRequestException"/>
     /// when they cannot be got.</summary>
-    Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default);
+    Task<ResourceList<SignalkNote>> GetAllAsync(CancellationToken ct = default);
 
     /// <summary>One note as the server has it now. Status 404 when it has
     /// none by that id.</summary>
