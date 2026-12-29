@@ -10,6 +10,10 @@ public interface IPolarService
     event Action? OnPolarChanged;
 
     Task InitializeAsync();
+
+    /// <summary>Stores the file and takes it into use. A faulty one throws a
+    /// <see cref="FormatException"/> that says where (<see cref="PolarTable.Parse"/>);
+    /// then, as when storing fails, the former polar stays.</summary>
     Task ImportAsync(string csv);
     Task ClearAsync();
 
@@ -18,17 +22,16 @@ public interface IPolarService
     (double Twa, double Speed)[] GetPolarCurve(double twsKn);
 
     /// <summary>
-    /// Optimal TWA for max upwind VMG at the given TWS. VMG = BSP * cos(TWA).
-    /// Searches the polar for the TWA in [0, 90] deg that maximises VMG.
-    /// Returns null if the polar isn't loaded or every candidate has zero speed.
+    /// The TWA of the best speed made good to windward, BSP * cos(TWA), at the
+    /// given TWS. Only angles the table covers, between 20 and 90 degrees.
+    /// Null if no polar is loaded, or the table has no speed in that range.
     /// </summary>
     OptimalPoint? GetOptimalUpwind(double twsKn);
 
     /// <summary>
-    /// Optimal TWA for max downwind VMG at the given TWS. VMG magnitude
-    /// is BSP * |cos(TWA)| on the downwind side (TWA in [90, 180]).
-    /// Returns null if the polar isn't loaded or every candidate has
-    /// zero speed.
+    /// The TWA of the best speed made good to leeward, BSP * |cos(TWA)|, at the
+    /// given TWS. Only angles the table covers, between 90 and 170 degrees.
+    /// Null if no polar is loaded, or the table has no speed in that range.
     /// </summary>
     OptimalPoint? GetOptimalDownwind(double twsKn);
 }

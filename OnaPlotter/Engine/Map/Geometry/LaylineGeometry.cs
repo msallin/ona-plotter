@@ -21,14 +21,11 @@ public enum LaylineChanges
 /// the waypoint, so the helm sees where each tack would carry the boat
 /// and where it meets the waypoint's layline.
 ///
-/// <para><b>Bearings.</b> TWD is where the wind comes from, and the
-/// close-hauled tacks lie TWA either side of it: starboard tack (wind on
-/// the starboard bow) heads TWD - TWA, port tack TWD + TWA. Wind from
-/// north with TWA 45 degrees: starboard tack heads 315, port tack 045.
-/// The waypoint's lines run the reciprocal bearings, from the waypoint
-/// downwind towards the boat's side. Every line is
-/// <see cref="LengthMeters"/> long, straight on the Mercator plane between
-/// the start and its great-circle destination.</para>
+/// <para><b>Bearings.</b> The boat's lines run along the
+/// <see cref="TackHeadings"/> of the wind. The waypoint's lines run the
+/// reciprocal bearings, from the waypoint downwind towards the boat's side.
+/// Every line is <see cref="LengthMeters"/> long, straight on the Mercator
+/// plane between the start and its great-circle destination.</para>
 ///
 /// <para><b>Diffing.</b> The boat pair depends on the boat and the two
 /// bearings, the waypoint pair on the waypoint and the two bearings, so
@@ -51,8 +48,7 @@ public sealed class LaylineGeometry
     public const double LengthMeters = 5 * Format.MetersPerNm;
 
     private GeoPosition _boat;
-    private double _starboardRad;
-    private double _portRad;
+    private TackHeadings _tacksRad;
     private double _wpLat;
     private double _wpLon;
     // The waypoint as projected, before moving it next to the boat.
@@ -107,23 +103,22 @@ public sealed class LaylineGeometry
         if (laylines.WpLat is double checkLat) VectorGeometry.ThrowIfNotFinite(checkLat, nameof(laylines));
         if (laylines.WpLon is double checkLon) VectorGeometry.ThrowIfNotFinite(checkLon, nameof(laylines));
 
-        double starboard = laylines.TwdRad - laylines.TwaRad;
-        double port = laylines.TwdRad + laylines.TwaRad;
+        var tacks = TackHeadings.From(laylines.TwdRad, laylines.TwaRad);
         bool first = !IsDrawn;
-        bool bearingsChanged = first || !starboard.Equals(_starboardRad) || !port.Equals(_portRad);
+        bool bearingsChanged = first || tacks != _tacksRad;
         bool boatMoved = first || !boat.Equals(_boat);
 
         var changes = LaylineChanges.None;
         if (boatMoved || bearingsChanged)
         {
             var start = boat.World;
-            BoatStarboard = new WorldSegment(start, VectorGeometry.Destination(boat.Lat, boat.Lon, starboard, LengthMeters));
-            BoatPort = new WorldSegment(start, VectorGeometry.Destination(boat.Lat, boat.Lon, port, LengthMeters));
+            BoatStarboard = new WorldSegment(start, VectorGeometry.Destination(boat.Lat, boat.Lon, tacks.Starboard, LengthMeters));
+            BoatPort = new WorldSegment(start, VectorGeometry.Destination(boat.Lat, boat.Lon, tacks.Port, LengthMeters));
             changes |= LaylineChanges.Boat;
         }
         if (laylines.WpLat is double wpLat && laylines.WpLon is double wpLon)
         {
-            if (UpdateWaypointLines(boat, wpLat, wpLon, starboard, port, bearingsChanged))
+            if (UpdateWaypointLines(boat, wpLat, wpLon, tacks, bearingsChanged))
                 changes |= LaylineChanges.Waypoint;
         }
         else if (HasWaypointLines)
@@ -134,8 +129,7 @@ public sealed class LaylineGeometry
 
         IsDrawn = true;
         _boat = boat;
-        _starboardRad = starboard;
-        _portRad = port;
+        _tacksRad = tacks;
         return changes;
     }
 
@@ -148,7 +142,7 @@ public sealed class LaylineGeometry
     }
 
     private bool UpdateWaypointLines(in GeoPosition boat, double wpLat, double wpLon,
-        double starboard, double port, bool bearingsChanged)
+        in TackHeadings tacks, bool bearingsChanged)
     {
         bool wpMoved = !HasWaypointLines || !wpLat.Equals(_wpLat) || !wpLon.Equals(_wpLon);
         var wpWorld = wpMoved ? Projection.ToWorld(wpLat, wpLon) : _wpWorld;
@@ -156,8 +150,8 @@ public sealed class LaylineGeometry
         if (!wpMoved && !bearingsChanged && shift == _wpWorldShift) return false;
 
         var start = new WorldPoint(wpWorld.X - shift, wpWorld.Y);
-        var starboardEnd = VectorGeometry.Destination(wpLat, wpLon, starboard + Math.PI, LengthMeters);
-        var portEnd = VectorGeometry.Destination(wpLat, wpLon, port + Math.PI, LengthMeters);
+        var starboardEnd = VectorGeometry.Destination(wpLat, wpLon, tacks.Starboard + Math.PI, LengthMeters);
+        var portEnd = VectorGeometry.Destination(wpLat, wpLon, tacks.Port + Math.PI, LengthMeters);
         WaypointStarboard = new WorldSegment(start, new WorldPoint(starboardEnd.X - shift, starboardEnd.Y));
         WaypointPort = new WorldSegment(start, new WorldPoint(portEnd.X - shift, portEnd.Y));
         HasWaypointLines = true;

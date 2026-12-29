@@ -36,10 +36,14 @@ public class SailSteerLabelTests
         "45,4.0,5.0,5.5,5.8\n" +
         "60,4.5,5.5,6.0,6.3\n" +
         "90,5.0,6.0,6.5,6.8\n" +
-        "135,4.8,5.8,6.2,6.5";
+        "135,4.8,5.8,6.2,6.5\n" +
+        "170,4.8,5.8,6.2,6.5";
 
     private static readonly string[] CardLabels =
         ["N", "30", "60", "E", "120", "150", "S", "210", "240", "W", "300", "330"];
+
+    /// <summary>True wind speed of every scene, in knots.</summary>
+    private const double Tws = 8;
 
     private static double Rad(double deg) => deg * Math.PI / 180.0;
 
@@ -61,7 +65,7 @@ public class SailSteerLabelTests
         double twd = twdDeg ?? (((headingDeg ?? HeadingDeg) + twaDeg + twdOffsetDeg) % 360 + 360) % 360;
         data.Apply("environment.wind.directionTrue", Rad(twd));
         data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
-        data.Apply("environment.wind.speedTrue", 8 / Format.MsToKnots);
+        data.Apply("environment.wind.speedTrue", Tws / Format.MsToKnots);
         data.Apply("environment.wind.angleApparent", Rad(awaDeg));
         data.Apply("navigation.speedOverGround", 5 / Format.MsToKnots);
         if (staleReadouts)
@@ -89,7 +93,7 @@ public class SailSteerLabelTests
             atons: new AtonStore(),
             radarState: new RadarStateStore(time, new FakeBaseUrl()),
             time: time);
-        var polar = new PolarService(new InMemoryKv());
+        var polar = new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance);
         await polar.ImportAsync(PolarCsv);
 
         ctx.Services.AddSingleton(signalk);
@@ -172,16 +176,80 @@ public class SailSteerLabelTests
         await Assert.That(AngleGap(ScreenDeg(Anchor(Label(cut, "TWD"))), TwaDeg)).IsLessThan(0.1);
         // AWD is boat-relative: the apparent angle itself.
         await Assert.That(AngleGap(ScreenDeg(Anchor(Label(cut, "AWD"))), AwaDeg)).IsLessThan(0.1);
-        // Laylines: TWD + 180 -/+ |TWA| on the card.
-        double stbd = TwdDeg + 180 - Math.Abs(TwaDeg) - HeadingDeg;
-        double port = TwdDeg + 180 + Math.Abs(TwaDeg) - HeadingDeg;
-        var layline = cut.FindAll("svg.sailsteer-dial text")
-            .Where(t => t.TextContent is "S" or "P" && !t.HasAttribute("class")).ToList();
-        await Assert.That(layline.Count).IsEqualTo(2);
-        await Assert.That(AngleGap(ScreenDeg(Anchor(layline.Single(t => t.TextContent == "S"))), stbd)).IsLessThan(0.1);
-        await Assert.That(AngleGap(ScreenDeg(Anchor(layline.Single(t => t.TextContent == "P"))), port)).IsLessThan(0.1);
+        // On port tack a tack goes through 90 degrees to port, onto S.
+        await Assert.That(AngleGap(ScreenDeg(Centre(Outside(cut, "S"))), 270)).IsLessThan(0.1);
+        // P is at the bow, where the HDG pill moves its label aside.
+        await Assert.That(Outside(cut, "P").Left).IsGreaterThan(Pill(cut).Right);
         // The polar's upwind target puts two tgt labels on the dial.
         await Assert.That(cut.FindAll("svg.sailsteer-dial text").Count(t => t.TextContent == "tgt")).IsEqualTo(2);
+    }
+
+    /// <summary>Card angle of the tick whose tooltip starts with
+    /// <paramref name="title"/>.</summary>
+    private static double TickDeg(IRenderedComponent<SailSteer> cut, string title)
+    {
+        string transform = cut.FindAll("g.sailsteer-compass g > title")
+            .Single(t => t.TextContent.StartsWith(title, StringComparison.Ordinal))
+            .ParentElement!.GetAttribute("transform")!;
+        return double.Parse(transform["rotate(".Length..transform.IndexOf(',')], CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The tick of the tack sailed is at the bow, and the other
+    /// one where the boat heads after the tack or gybe; the target ticks
+    /// are at the polar's angle either side of the wind.</summary>
+    [Test]
+    [Arguments(0.0, 45.0, 315.0, 0.0, 90.0)]       // close-hauled on starboard tack
+    [Arguments(0.0, -45.0, 45.0, -90.0, 0.0)]      // and on port tack
+    [Arguments(350.0, 135.0, 215.0, 0.0, 270.0)]   // broad reach on starboard tack
+    public async Task Ticks_StandOnTheHeadingsOfTheirTacks(double twd, double twa, double heading,
+        double starboardOnScreen, double portOnScreen)
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, heading, twa, twa * 0.7, twdDeg: twd);
+
+        await Assert.That(AngleGap(TickDeg(cut, "Starboard layline") - heading, starboardOnScreen)).IsLessThan(0.1);
+        await Assert.That(AngleGap(TickDeg(cut, "Port layline") - heading, portOnScreen)).IsLessThan(0.1);
+        var polar = ctx.Services.GetRequiredService<IPolarService>();
+        double target = (Math.Abs(twa) < 90 ? polar.GetOptimalUpwind(Tws) : polar.GetOptimalDownwind(Tws))!.Value.TwaDeg;
+        await Assert.That(AngleGap(TickDeg(cut, "Starboard polar-target"), twd - target)).IsLessThan(0.1);
+        await Assert.That(AngleGap(TickDeg(cut, "Port polar-target"), twd + target)).IsLessThan(0.1);
+    }
+
+    /// <summary>Wind from north: the green half of the no-go band runs from
+    /// the starboard tack's closest heading to the wind, the red one on to
+    /// the port tack's.</summary>
+    [Test]
+    [Arguments("var(--sev-ok)", -1, 0)]
+    [Arguments("var(--sev-danger)", 0, 1)]
+    public async Task NoGoBand_HasEachColourOnTheSideOfItsTack(string colour, int from, int to)
+    {
+        using var ctx = new BunitContext();
+        var cut = await RenderAsync(ctx, 315, 45, 30, twdDeg: 0);
+
+        double half = ctx.Services.GetRequiredService<IPolarService>().GetOptimalUpwind(Tws)!.Value.TwaDeg;
+        // "M x y A r r 0 0 1 x y L ...": the outer arc's two ends.
+        string[] d = cut.FindAll("g.sailsteer-compass path")
+            .Single(p => p.GetAttribute("style")!.Contains(colour, StringComparison.Ordinal))
+            .GetAttribute("d")!.Split(' ');
+        double N(int i) => double.Parse(d[i], CultureInfo.InvariantCulture);
+        await Assert.That(AngleGap(ScreenDeg((N(1), N(2))), from * half)).IsLessThan(0.1);
+        await Assert.That(AngleGap(ScreenDeg((N(9), N(10))), to * half)).IsLessThan(0.1);
+    }
+
+    /// <summary>The label of the tack sailed stays on one side of the HDG
+    /// pill while the heading swings about the tick.</summary>
+    [Test]
+    [Arguments(45.0, "S")]
+    [Arguments(-45.0, "P")]
+    public async Task LabelAtTheBow_KeepsItsSideOfThePill(double twa, string label)
+    {
+        foreach (double swing in (double[])[-0.5, 0.5])
+        {
+            using var ctx = new BunitContext();
+            var cut = await RenderAsync(ctx, 100 + swing, twa, twa * 0.7, twdDeg: 100 + twa);
+            var (box, pill) = (Outside(cut, label), Pill(cut));
+            await Assert.That(label == "S" ? box.Right < pill.Left : box.Left > pill.Right).IsTrue();
+        }
     }
 
     /// <summary>The HDG pill as the page draws it.</summary>
@@ -266,9 +334,11 @@ public class SailSteerLabelTests
         return failures;
     }
 
+    private static (double X, double Y) Centre(Box box) => ((box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2);
+
     /// <summary>With no heading the card shows north-up while TWD keeps
-    /// its compass bearing, so TWD and both layline labels can share any
-    /// ray, at the top under the HDG pill or at the dial's side where an
+    /// its compass bearing, so head to wind TWD and both layline labels can
+    /// share any ray, at the top under the HDG pill or at the dial's side where an
     /// outward stack would leave the SVG. Every combination still keeps
     /// every label clear and inside.</summary>
     [Test]
@@ -299,34 +369,34 @@ public class SailSteerLabelTests
         return BoxAt(x, y, text, double.Parse(t.GetAttribute("font-size")!, CultureInfo.InvariantCulture), bold: true);
     }
 
-    /// <summary>Dead run with no heading, all three on the right or left
+    /// <summary>Head to wind with no heading, all three on the right or left
     /// ray: S and P line up beside each other and the TWD arrow, and TWD,
     /// which would leave the SVG beside them, moves along the ring above or
     /// below them.</summary>
     [Test]
     [Arguments(90.0)]
     [Arguments(270.0)]
-    public async Task DeadRun_NoHeading_AtTheSide_TwdMovesAlongTheRing(double twd)
+    public async Task HeadToWind_NoHeading_AtTheSide_TwdMovesAlongTheRing(double twd)
     {
         using var ctx = new BunitContext();
-        var cut = await RenderAsync(ctx, headingDeg: null, 180, 175, twdDeg: twd);
+        var cut = await RenderAsync(ctx, headingDeg: null, 0, 0, twdDeg: twd);
 
-        await Assert.That(Overlaps(cut, $"dead run TWD {twd}")).IsEmpty();
+        await Assert.That(Overlaps(cut, $"head to wind TWD {twd}")).IsEmpty();
         var t = Outside(cut, "TWD");
         foreach (var b in (Box[])[Outside(cut, "S"), Outside(cut, "P")])
             await Assert.That(t.Top >= b.Bottom + ClearanceGap || t.Bottom <= b.Top - ClearanceGap).IsTrue();
     }
 
-    /// <summary>Dead run with no heading, all three on the top ray: each
+    /// <summary>Head to wind with no heading, all three on the top ray: each
     /// moves sideways beside the HDG pill, at the pill's height, rather than
     /// under it or down the dial.</summary>
     [Test]
-    public async Task DeadRun_NoHeading_UnderThePill_LinesUpBesideIt()
+    public async Task HeadToWind_NoHeading_UnderThePill_LinesUpBesideIt()
     {
         using var ctx = new BunitContext();
-        var cut = await RenderAsync(ctx, headingDeg: null, 180, 175, twdDeg: 0);
+        var cut = await RenderAsync(ctx, headingDeg: null, 0, 0, twdDeg: 0);
 
-        await Assert.That(Overlaps(cut, "dead run TWD 0")).IsEmpty();
+        await Assert.That(Overlaps(cut, "head to wind TWD 0")).IsEmpty();
         var pill = Pill(cut);
         foreach (string text in (string[])["S", "P", "TWD"])
         {
@@ -336,19 +406,22 @@ public class SailSteerLabelTests
         }
     }
 
-    /// <summary>With a heading, a dead run puts S, P and TWD at the bottom:
-    /// S and P keep off the TWD arrow there.</summary>
+    /// <summary>Head to wind, S, P and TWD share the bow: S and P keep off
+    /// the TWD arrow there, S to port of the HDG pill and P to
+    /// starboard.</summary>
     [Test]
-    public async Task DeadRun_LaylineLabels_KeepOffTheTwdArrow()
+    public async Task HeadToWind_LaylineLabels_KeepOffTheTwdArrow()
     {
         using var ctx = new BunitContext();
-        var cut = await RenderAsync(ctx, HeadingDeg, 179, 176);
+        var cut = await RenderAsync(ctx, HeadingDeg, 1, 1);
 
         // TWD's screen angle is the TWA.
-        var arrow = RayBox(Cx, Cy, 179, SailSteer.TwdArrowInnerR, SailSteer.TwdArrowOuterR, SailSteer.TwdArrowHalfWidth);
-        await Assert.That(Overlaps(cut, "dead run")).IsEmpty();
+        var arrow = RayBox(Cx, Cy, 1, SailSteer.TwdArrowInnerR, SailSteer.TwdArrowOuterR, SailSteer.TwdArrowHalfWidth);
+        await Assert.That(Overlaps(cut, "head to wind")).IsEmpty();
         await Assert.That(Outside(cut, "S").Intersects(arrow, 0)).IsFalse();
         await Assert.That(Outside(cut, "P").Intersects(arrow, 0)).IsFalse();
+        await Assert.That(Outside(cut, "S").Right).IsLessThan(Pill(cut).Left);
+        await Assert.That(Outside(cut, "P").Left).IsGreaterThan(Pill(cut).Right);
     }
 
     /// <summary>A magnetic heading against a true TWD (the helm's
@@ -375,13 +448,14 @@ public class SailSteerLabelTests
         await Assert.That(failures).IsEmpty();
     }
 
-    /// <summary>On a broad reach the downwind target tick lies under the
-    /// AWD arrow, which reaches in across the card labels: the tgt
-    /// label, whose own spot would meet the arrow, steps inward along its
-    /// ray until it is clear of it. The AWD label is not in its way here.</summary>
+    /// <summary>Sailed deeper than the best upwind angle, the target tick of the
+    /// tack sailed lies between the bow and the wind, where the apparent wind
+    /// can put the AWD arrow over it, which reaches in across the card labels:
+    /// the tgt label, whose own spot would meet the arrow, steps inward along
+    /// its ray until it is clear of it. The AWD label is not in its way here.</summary>
     [Test]
-    [Arguments(-130.0, -117.0)] // port broad reach
-    [Arguments(130.0, 117.0)]   // starboard broad reach
+    [Arguments(-70.0, -28.0)] // port tack
+    [Arguments(70.0, 28.0)]   // starboard tack
     public async Task Tgt_StepsInwardOffTheAwdArrow_WhereTheyMeet(double twa, double awa)
     {
         using var ctx = new BunitContext();
@@ -464,9 +538,9 @@ public class SailSteerLabelTests
     /// readouts alike) and no ring label sits under the HDG pill: that
     /// covers close-hauled (AWD over "60"), TWD beside the "TWS knots" /
     /// "AWS knots" rows in the upwind groove, broad reaches where a downwind
-    /// tgt meets AWD, beam reaches where a layline label reaches the pill,
-    /// deep runs whose S / P / TWD stack nears the VMG meter, and the dead
-    /// run where TWD, S and P share one angle. Each tgt label sits just
+    /// tgt meets AWD, the label of the tack sailed beside the pill, deep
+    /// runs where TWD nears the VMG meter and S and P close in at the bow,
+    /// and head to wind, where TWD, S and P share one angle. Each tgt label sits just
     /// inside its tick (box edge on <see cref="SailSteer.TgtLabelEdge"/>)
     /// unless a card label, the AWD label or the AWD arrow is in the way,
     /// and then on the same ray, further in, clear of all of them. Both

@@ -50,6 +50,16 @@ public static class DialLabel
     /// stacked labels need about 40 px.</summary>
     private const int MaxDodgeSteps = 64;
 
+    /// <summary>Which side of an obstacle a label moves to: the one it is
+    /// nearer to, or one of its own while it is within
+    /// <see cref="OwnSideWithin"/> of the obstacle's middle. There the nearer
+    /// side changes with the noise of the instruments, and the label would
+    /// jump from one side to the other.</summary>
+    public enum Side { Nearer, Left, Right }
+
+    /// <summary>See <see cref="Side"/>.</summary>
+    private const double OwnSideWithin = 15;
+
     /// <summary>Axis-aligned text box in SVG user units.</summary>
     public readonly record struct Box(double Left, double Top, double Right, double Bottom)
     {
@@ -58,6 +68,17 @@ public static class DialLabel
             Left < other.Right + gap && other.Left < Right + gap
             && Top < other.Bottom + gap && other.Top < Bottom + gap;
     }
+
+    private static Box Centred(double x, double y, double halfWidth, double halfHeight) =>
+        new(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
+
+    private static (double Width, double Height) HalfExtent(string text, double fontSize, bool bold) =>
+        (WidthEm(text, bold) * fontSize / 2, fontSize * HalfCapHeightEm);
+
+    /// <summary>The box's extent from its centre along a ray, its support
+    /// distance (see the class).</summary>
+    private static double Support(double sin, double cos, double halfWidth, double halfHeight) =>
+        Math.Abs(sin) * halfWidth + Math.Abs(cos) * halfHeight;
 
     /// <summary>Centre for <paramref name="text"/> drawn at
     /// <paramref name="fontSize"/> px (<paramref name="bold"/> for weight
@@ -81,12 +102,11 @@ public static class DialLabel
         double rad = screenDeg * Math.PI / 180.0;
         double sin = Math.Sin(rad);
         double cos = Math.Cos(rad);
-        double halfWidth = WidthEm(text, bold) * fontSize / 2;
-        double halfHeight = fontSize * HalfCapHeightEm;
-        double extent = Math.Abs(sin) * halfWidth + Math.Abs(cos) * halfHeight;
+        var (halfWidth, halfHeight) = HalfExtent(text, fontSize, bold);
+        double extent = Support(sin, cos, halfWidth, halfHeight);
         double step = inside ? -DodgeStep : DodgeStep;
         double r = inside ? edgeRadius - extent : edgeRadius + extent;
-        for (int i = 0; i < MaxDodgeSteps && HitsAny(cx + sin * r, cy - cos * r, halfWidth, halfHeight, avoid); i++)
+        for (int i = 0; i < MaxDodgeSteps && HitsAny(Centred(cx + sin * r, cy - cos * r, halfWidth, halfHeight), avoid); i++)
             r += step;
         return (cx + sin * r, cy - cos * r);
     }
@@ -95,9 +115,8 @@ public static class DialLabel
     /// (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public static Box BoxAt(double x, double y, string text, double fontSize, bool bold)
     {
-        double halfWidth = WidthEm(text, bold) * fontSize / 2;
-        double halfHeight = fontSize * HalfCapHeightEm;
-        return new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
+        var (halfWidth, halfHeight) = HalfExtent(text, fontSize, bold);
+        return Centred(x, y, halfWidth, halfHeight);
     }
 
     /// <summary>The box of <paramref name="text"/> drawn centred on
@@ -115,32 +134,35 @@ public static class DialLabel
     /// <summary>The x of a label centred on (<paramref name="x"/>,
     /// <paramref name="y"/>) moved sideways: for each box in
     /// <paramref name="obstacles"/>, in order, that the label comes within
-    /// <see cref="ClearanceGap"/> of, it goes to that box's nearer side. The
-    /// caller checks that clearing one did not land it on another.</summary>
+    /// <see cref="ClearanceGap"/> of, it goes to the box's side that
+    /// <paramref name="side"/> says. The caller checks that clearing one did
+    /// not land it on another.</summary>
     private static double ShiftSideways(double x, double y, double halfWidth, double halfHeight,
-        ReadOnlySpan<Box> obstacles)
+        ReadOnlySpan<Box> obstacles, Side side)
     {
         foreach (ref readonly var obstacle in obstacles)
         {
-            var box = new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
-            if (!box.Intersects(obstacle, ClearanceGap)) continue;
-            x = x < (obstacle.Left + obstacle.Right) / 2
+            if (!Centred(x, y, halfWidth, halfHeight).Intersects(obstacle, ClearanceGap)) continue;
+            double fromMiddle = x - (obstacle.Left + obstacle.Right) / 2;
+            bool left = side == Side.Nearer || Math.Abs(fromMiddle) > OwnSideWithin
+                ? fromMiddle < 0
+                : side == Side.Left;
+            x = left
                 ? obstacle.Left - ClearanceGap - ShiftMargin - halfWidth
                 : obstacle.Right + ClearanceGap + ShiftMargin + halfWidth;
         }
         return x;
     }
 
-    private static bool Fits(double x, double y, double halfWidth, double halfHeight, double cx, double cy,
+    private static bool Fits(in Box box, double cx, double cy,
         ReadOnlySpan<Box> chrome, ReadOnlySpan<Box> placed, in Box viewport, double minRadius)
     {
-        var box = new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
         if (!Within(box, viewport)) return false;
         // Nearest point of the box to the centre.
         double dx = Math.Max(Math.Max(box.Left - cx, cx - box.Right), 0);
         double dy = Math.Max(Math.Max(box.Top - cy, cy - box.Bottom), 0);
         if (dx * dx + dy * dy < minRadius * minRadius) return false;
-        return !HitsAny(x, y, halfWidth, halfHeight, chrome) && !HitsAny(x, y, halfWidth, halfHeight, placed);
+        return !HitsAny(box, chrome) && !HitsAny(box, placed);
     }
 
     private static bool Within(in Box box, in Box viewport) =>
@@ -155,23 +177,23 @@ public static class DialLabel
     /// <paramref name="minRadius"/> (the ring). Candidates, first fit wins:
     /// the touching position (<see cref="Place(double, double, double, double, string, double, bool, bool)"/>),
     /// then one step further out at a time; each candidate first moves
-    /// sideways off any chrome and then off any placed label it meets (a
-    /// label at the top moves beside the pill rather than under it). When
-    /// the outward stack leaves the viewport (three labels on one ray at the
-    /// dial's side), it walks along the tangent from the touching position,
-    /// alternating sides. If nothing fits, the touching position is
-    /// returned.
+    /// sideways, to the side that <paramref name="side"/> says, off any
+    /// chrome and then off any placed label it meets (a label at the top
+    /// moves beside the pill rather than under it). When the outward
+    /// stack leaves the viewport (three labels on one ray at the dial's side),
+    /// it walks along the tangent from the touching position, alternating
+    /// sides. If nothing fits, the touching position is returned.
     /// </summary>
     public static (double X, double Y) PlaceOutside(double cx, double cy, double screenDeg,
         double edgeRadius, string text, double fontSize, bool bold,
-        ReadOnlySpan<Box> chrome, ReadOnlySpan<Box> placed, in Box viewport, double minRadius)
+        ReadOnlySpan<Box> chrome, ReadOnlySpan<Box> placed, in Box viewport, double minRadius,
+        Side side = Side.Nearer)
     {
         double rad = screenDeg * Math.PI / 180.0;
         double sin = Math.Sin(rad);
         double cos = Math.Cos(rad);
-        double halfWidth = WidthEm(text, bold) * fontSize / 2;
-        double halfHeight = fontSize * HalfCapHeightEm;
-        double r0 = edgeRadius + Math.Abs(sin) * halfWidth + Math.Abs(cos) * halfHeight;
+        var (halfWidth, halfHeight) = HalfExtent(text, fontSize, bold);
+        double r0 = edgeRadius + Support(sin, cos, halfWidth, halfHeight);
         double baseX = cx + sin * r0;
         double baseY = cy - cos * r0;
 
@@ -180,25 +202,28 @@ public static class DialLabel
             double r = r0 + i * DodgeStep;
             double x = cx + sin * r;
             double y = cy - cos * r;
-            if (!Within(new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight), viewport))
+            if (!Within(Centred(x, y, halfWidth, halfHeight), viewport))
                 break;
-            double moved = ShiftSideways(ShiftSideways(x, y, halfWidth, halfHeight, chrome), y, halfWidth, halfHeight, placed);
-            if (Fits(moved, y, halfWidth, halfHeight, cx, cy, chrome, placed, viewport, minRadius))
+            double moved = Beside(x, y, chrome, placed);
+            if (Fits(Centred(moved, y, halfWidth, halfHeight), cx, cy, chrome, placed, viewport, minRadius))
                 return (moved, y);
         }
         // Tangent at the touching position, clockwise: (cos, sin).
         for (int d = 1; d <= MaxDodgeSteps; d++)
         {
-            for (int side = 1; side >= -1; side -= 2)
+            for (int turn = 1; turn >= -1; turn -= 2)
             {
-                double x = baseX + cos * d * side;
-                double y = baseY + sin * d * side;
-                double moved = ShiftSideways(ShiftSideways(x, y, halfWidth, halfHeight, chrome), y, halfWidth, halfHeight, placed);
-                if (Fits(moved, y, halfWidth, halfHeight, cx, cy, chrome, placed, viewport, minRadius))
+                double x = baseX + cos * d * turn;
+                double y = baseY + sin * d * turn;
+                double moved = Beside(x, y, chrome, placed);
+                if (Fits(Centred(moved, y, halfWidth, halfHeight), cx, cy, chrome, placed, viewport, minRadius))
                     return (moved, y);
             }
         }
         return (baseX, baseY);
+
+        double Beside(double x, double y, ReadOnlySpan<Box> chrome, ReadOnlySpan<Box> placed) =>
+            ShiftSideways(ShiftSideways(x, y, halfWidth, halfHeight, chrome, side), y, halfWidth, halfHeight, placed, side);
     }
 
     /// <summary>Axis-aligned bounds of a mark drawn along the ray at
@@ -228,9 +253,8 @@ public static class DialLabel
         return em;
     }
 
-    private static bool HitsAny(double x, double y, double halfWidth, double halfHeight, ReadOnlySpan<Box> avoid)
+    private static bool HitsAny(in Box box, ReadOnlySpan<Box> avoid)
     {
-        var box = new Box(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight);
         foreach (ref readonly var other in avoid)
             if (box.Intersects(other, ClearanceGap)) return true;
         return false;
