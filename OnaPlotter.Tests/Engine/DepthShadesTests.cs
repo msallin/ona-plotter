@@ -93,4 +93,21 @@ public class DepthShadesTests
         rig.Host.Theme.SetNight(true);
         await Assert.That(rig.Charts.DepthShades[4].Color).IsNotEqualTo(dimmed[4].Color);
     }
+
+    // An electronic chart laid over the vector base map: that brings the look's
+    // palette under the filter, and with it other limits.
+    [Test]
+    public async Task The_List_Is_Made_Again_When_The_Limits_Of_The_Filter_Change()
+    {
+        var rig = new S57Rig(chart: false);
+        rig.Bridge.LightTheme = true;
+        rig.Host.Theme.Refresh();
+        rig.Charts.SetChartFilter(new ChartFilter(50, 100, 100));
+        rig.Charts.AddChartLayer(new ChartSource("enc", "https://enc/{z}/{x}/{y}", 9, 13, null, 0, "", true, S57Style.Id));
+        var alone = rig.Charts.DepthShades;
+
+        rig.Add("base", OsmBaseStyle.Id);
+
+        await Assert.That(rig.Charts.DepthShades[4].Color).IsNotEqualTo(alone[4].Color);
+    }
 }
