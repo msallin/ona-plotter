@@ -19,6 +19,7 @@
 @inject IPageVisibility PageVisibility
 @inject OnaPlotter.Services.Map.IMapSessionHolder OpenMap
 @inject OnaPlotter.Services.Map.PageTheme PageTheme
+@inject TimeProvider Time
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -39,7 +40,7 @@
            priority rules in app.css: the zoom pair yields its seat when
            the status chips (Retry / Update / Not logged in) or the
            expanded search need the width. *@
-        <div class="top-row px-4 @(_searchExpanded && IsMapRoute ? "topbar-search-active" : "")"
+        <div class="top-row px-4 @(_searchExpanded ? "topbar-search-active" : "")"
              data-status-chips="@StatusChipCount">
             @* Compact devices only (CSS): opens the navigation drawer
                that replaces the sidebar rail on phones. *@
@@ -303,6 +304,7 @@
                                it would stand in for the alarm's text, for
                                a screen reader and the live region. *@
                             <div class="alarm-body alarm-body-hold @(HoldingAlarmKey == AlarmKeyOf(a) ? "alarm-holding" : "")"
+                                 style="@OnaPlotter.Utilities.HoldToConfirm.Style"
                                  role="button" tabindex="0"
                                  @onpointerdown="() => StartAlarmHold(a)"
                                  @onpointerup="EndAlarmHold"
@@ -482,6 +484,7 @@
                                                via the .alarm-holding class; we reuse it
                                                here so the gesture is identical. *@
                                             <button class="alarm-action alarm-action-danger @(HoldingAlarmKey == AlarmKeyOf(a) ? "alarm-holding" : "")"
+                                                    style="@OnaPlotter.Utilities.HoldToConfirm.Style"
                                                     @onpointerdown="() => StartAlarmHold(a)"
                                                     @onpointerup="EndAlarmHold"
                                                     @onpointerleave="EndAlarmHold"
@@ -752,10 +755,8 @@
     {
         try
         {
-            // Live-apply the wake-lock toggle so a user flipping
-            // "Keep screen awake" in Settings sees the lock engage /
-            // release immediately, without a page reload.
-            await wakeLockModule.InvokeVoidQuietAsync("setWakeLock", Settings.KeepScreenAwake);
+            // "Keep screen awake" takes effect at once, without a reload.
+            await ApplyWakeLockAsync();
             await ApplyThemeIfChangedAsync();
             await InvokeAsync(StateHasChanged);
         }
@@ -884,8 +885,8 @@
     /// (EffectiveTheme, NightMode, and the OS scheme while the theme is
     /// "system"), so a settings change and an OS dark / light flip go
     /// through this one gate and refresh once per real change. With no map
-    /// up the next Map page reads the palette fresh in its init. The
-    /// controls wrapper logs a JS failure, never throws.
+    /// up the next Map page reads the palette fresh in its init. A JS
+    /// failure is logged, never thrown: a caller is an upcall from JS.
     /// </summary>
     private async Task ApplyThemeIfChangedAsync()
     {
@@ -897,8 +898,12 @@
         _appliedTheme = theme;
         _appliedNight = night;
         _appliedSystemDark = systemDark;
-        await themeModule.InvokeVoidQuietAsync("setTheme", theme);
-        await themeModule.InvokeVoidQuietAsync("setNightMode", night);
+        try
+        {
+            await themeModule.InvokeVoidQuietAsync("setTheme", theme);
+            await themeModule.InvokeVoidQuietAsync("setNightMode", night);
+        }
+        catch (JSException ex) { Logger.LogWarning(ex, "[layout] the page did not take the theme"); }
         AnnounceTheme();
     }
 
@@ -987,8 +992,8 @@
         OpenMap.Current?.Layers.View.ClearSearchPin();
 
     /// <summary>Phone-width place search is expanded over the topbar's
-    /// secondary icon buttons. Only honoured on the Map route, where the
-    /// SearchBox is mounted.</summary>
+    /// secondary icon buttons. The SearchBox leaves with the Map route
+    /// and comes back folded.</summary>
     private bool _searchExpanded;
 
     private void HandleSearchExpandedChanged(bool expanded) => _searchExpanded = expanded;
@@ -1038,6 +1043,7 @@
         // Picking a page in the drawer closes it.
         _navDrawerOpen = false;
         RefreshIsMapRoute();
+        if (!_isMapRoute) _searchExpanded = false;
         Rerender();
     }
 
@@ -1219,12 +1225,9 @@
                 try
                 {
                     wakeLockModule = await JS.ImportModuleAsync("./js/platform/wakeLock.js");
-                    if (Settings.KeepScreenAwake)
-                    {
-                        await wakeLockModule.InvokeVoidAsync("setWakeLock", true);
-                    }
                 }
                 catch (JSException ex) { WarnWiringFailed("Keep screen awake", ex); }
+                await ApplyWakeLockAsync();
 
                 // Publishes the banner stack's height (--alarm-banner-h)
                 // so phone toasts clear a banner under the topbar. Layout
@@ -1263,6 +1266,24 @@
 
     // Keep the wake-lock module reference alive for the app's lifetime.
     private IJSObjectReference? wakeLockModule;
+    // What wakeLock.js was last told (it starts released); null after a
+    // call that failed.
+    private bool? _wakeLockSent = false;
+
+    private async Task ApplyWakeLockAsync()
+    {
+        bool wanted = Settings.KeepScreenAwake;
+        if (wakeLockModule is null || wanted == _wakeLockSent) return;
+        // Noted before the call: a change made while it runs is sent too.
+        _wakeLockSent = wanted;
+        try { await wakeLockModule.InvokeVoidAsync("setWakeLock", wanted); }
+        catch (JSDisconnectedException) { }
+        catch (JSException ex)
+        {
+            _wakeLockSent = null;
+            WarnWiringFailed("Keep screen awake", ex);
+        }
+    }
 
     // Viewport-shape check at first render + the alarm-log focus trap.
     private IJSObjectReference? viewportModule;
@@ -1298,11 +1319,7 @@
     private async Task UnsnoozeOne(string targetKey) => await Alarms.UnsnoozeAsync(targetKey);
 
     // --- Hold-to-dismiss for Danger alarms ---
-    // 600 ms matches the autopilot engage hold: long enough to defeat a
-    // pocket brush, short enough that a deliberate press feels snappy.
-    // The .alarm-holding class drives a fill animation during the wait;
-    // both this value and the CSS animation duration must stay in sync.
-    private const int AlarmHoldMs = 600;
+    // The .alarm-holding class draws the bar during the wait.
     private string? HoldingAlarmKey;
     private CancellationTokenSource? _alarmHoldCts;
 
@@ -1336,7 +1353,7 @@
     {
         try
         {
-            await Task.Delay(AlarmHoldMs, ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(OnaPlotter.Utilities.HoldToConfirm.Ms), Time, ct);
             if (ct.IsCancellationRequested) return;
             HoldingAlarmKey = null;
             await Alarms.DismissAsync(a);
@@ -1363,7 +1380,7 @@
     // Keyboard parity for Danger-alarm dismissal. Space or Enter held
     // for the same duration as a mouse press-and-hold dismisses the
     // alarm; key-repeat is suppressed so the hold starts on the first
-    // fire only. Keyup ends the hold (cancels if < 1 s).
+    // fire only. Keyup ends the hold, cancelling one that is too short.
     private void OnAlarmKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, AlarmInfo a)
     {
         if (e.Repeat) return;

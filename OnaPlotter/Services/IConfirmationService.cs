@@ -61,81 +61,10 @@ public interface IConfirmationService
         IReadOnlyCollection<string> defaults,
         string? confirmLabel = null);
 
-    /// <summary>True when the pending prompt is a text-input prompt;
-    /// the dialog renders an <c>&lt;input&gt;</c> in that mode.
-    /// False for a yes/no confirmation.</summary>
-    bool IsTextPrompt { get; }
-
-    /// <summary>True when the pending prompt is an N-option chooser;
-    /// the dialog renders one button per <see cref="Options"/> entry
-    /// + a Cancel. Mutually exclusive with <see cref="IsTextPrompt"/>.</summary>
-    bool IsChoice { get; }
-
-    /// <summary>True when the pending prompt is a multi-select chooser
-    /// (<see cref="MultiChooseAsync"/>); the dialog renders a checkbox
-    /// per <see cref="Options"/> entry, pre-checked per
-    /// <see cref="MultiChoiceSelected"/>, plus a confirm + Cancel
-    /// button. Mutually exclusive with <see cref="IsTextPrompt"/> and
-    /// <see cref="IsChoice"/>.</summary>
-    bool IsMultiChoice { get; }
-
-    /// <summary>The choices for an in-flight chooser prompt; empty
-    /// when no chooser is pending. The dialog host iterates this to
-    /// render one button per option and calls <see cref="Pick"/>
-    /// when the user clicks one.</summary>
-    IReadOnlyList<string> Options { get; }
-
-    /// <summary>Currently-checked entries for an in-flight multi-choose
-    /// prompt. The dialog two-way binds checkbox state through
-    /// <see cref="ToggleMultiChoice"/>; on Resolve(true) the set is
-    /// returned to the awaiting MultiChooseAsync caller.</summary>
-    IReadOnlySet<string> MultiChoiceSelected { get; }
-
-    /// <summary>Toggle (or set) one option's check state during a
-    /// pending <see cref="MultiChooseAsync"/> prompt. Pass <paramref
-    /// name="value"/> = true to check, false to uncheck. No-op when
-    /// no multi-choose is pending OR the option is not in
-    /// <see cref="Options"/>.</summary>
-    void ToggleMultiChoice(string option, bool value);
-
-    /// <summary>Called by the modal host when the user clicks one of
-    /// the chooser buttons. Resolves the pending
-    /// <see cref="ChooseAsync"/> with the picked label.</summary>
-    void Pick(string option);
-
-    /// <summary>Current text-input value. The dialog two-way binds
-    /// to this; on Resolve the committed value is returned to the
-    /// awaiting PromptAsync caller.</summary>
-    string TextValue { get; set; }
-
-    /// <summary>Fires whenever the pending state changes so the modal
-    /// host component can re-render. Irrelevant to non-UI callers.</summary>
-    event Action? OnChanged;
-
-    /// <summary>Current prompt text if a prompt is pending; empty
-    /// when none.</summary>
-    string Message { get; }
-
-    /// <summary>Whether the pending prompt is for a destructive
-    /// action; the host renders the confirm button in the danger
-    /// palette when set.</summary>
-    bool Destructive { get; }
-
-    /// <summary>Label for the confirm button. Null/empty means use
-    /// the default based on <see cref="Destructive"/>.</summary>
-    string? ConfirmLabel { get; }
-
-    /// <summary>Label for the cancel button. Null/empty means the
-    /// default "Cancel".</summary>
-    string? CancelLabel { get; }
-
-    /// <summary>Whether a prompt is currently awaiting the user's
-    /// answer. The host component gates its render on this.</summary>
+    /// <summary>Whether a question waits for its answer.</summary>
     bool IsPending { get; }
 
-    /// <summary>Called by the modal host when the user picks a
-    /// button; resolves the pending ConfirmAsync / PromptAsync task.
-    /// For text prompts, <paramref name="ok"/>=true returns the
-    /// current <see cref="TextValue"/>; false returns null.</summary>
+    /// <summary>Answers a pending question as its primary button
+    /// (<paramref name="ok"/>) or Cancel would; nothing without one.</summary>
     void Resolve(bool ok);
 }

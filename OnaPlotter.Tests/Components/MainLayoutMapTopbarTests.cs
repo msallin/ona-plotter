@@ -86,6 +86,8 @@ public class MainLayoutMapTopbarTests
         /// a rig made with a map; otherwise nothing may reach it.</summary>
         public required ChartCallRecorder Map { get; init; }
         public required BunitJSModuleInterop Theme { get; init; }
+        public required BunitJSModuleInterop WakeLock { get; init; }
+        public required RecordingLogger<MainLayout> Log { get; init; }
         public required SignalkClient Signalk { get; init; }
         public required ServerNotificationStore Notifications { get; init; }
         public required AlarmManager Alarms { get; init; }
@@ -107,7 +109,7 @@ public class MainLayoutMapTopbarTests
     }
 
     private static async Task<Rig> MakeAsync(bool withMap, string theme = "dark", bool osDark = false,
-        bool observeThrows = false, bool hidden = false)
+        bool observeThrows = false, bool hidden = false, bool keepAwake = false, Action<BunitJSModuleInterop>? wakeLockSetup = null)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -119,12 +121,16 @@ public class MainLayoutMapTopbarTests
         var observe = themeModule.Setup<bool>("observeSystemScheme", _ => true);
         if (observeThrows) observe.SetException(new JSException("matchMedia unavailable"));
         else observe.SetResult(osDark);
+        var wakeLock = ctx.JSInterop.SetupModule("./js/platform/wakeLock.js");
+        wakeLock.Mode = JSRuntimeMode.Loose;
+        wakeLockSetup?.Invoke(wakeLock);
+        var log = new RecordingLogger<MainLayout>();
         ctx.ComponentFactories.AddStub<NavMenu>();
         ctx.ComponentFactories.AddStub<SearchBox>();
         ctx.ComponentFactories.AddStub<ConfirmationDialog>();
 
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var settings = new FakeSettings { Theme = theme };
+        var settings = new FakeSettings { Theme = theme, KeepScreenAwake = keepAwake };
         var toasts = new FakeToastService();
         var course = new FakeCourseApi();
         var notifications = new ServerNotificationStore();
@@ -140,6 +146,7 @@ public class MainLayoutMapTopbarTests
         var page = new FakePageVisibility { Initially = hidden };
         var map = new ChartCallRecorder();
 
+        ctx.Services.AddSingleton<TimeProvider>(time);
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<IToastService>(toasts);
@@ -151,7 +158,7 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton(new StaleDataMonitor(signalk, time));
         ctx.Services.AddSingleton(new LoginStatusPoller(auth, baseUrl, time, NullLogger<LoginStatusPoller>.Instance));
         ctx.Services.AddSingleton<ISignalKBaseUrl>(baseUrl);
-        ctx.Services.AddSingleton<ILogger<MainLayout>>(NullLogger<MainLayout>.Instance);
+        ctx.Services.AddSingleton<ILogger<MainLayout>>(log);
         ctx.Services.AddSingleton(new DeadmanTracker(time));
         ctx.Services.AddSingleton(new MapChromeState());
         ctx.Services.AddSingleton<ChartHold>();
@@ -180,7 +187,7 @@ public class MainLayoutMapTopbarTests
         return new Rig
         {
             Ctx = ctx, Settings = settings, Cut = cut,
-            Map = map, Theme = themeModule,
+            Map = map, Theme = themeModule, WakeLock = wakeLock, Log = log,
             Signalk = signalk, Notifications = notifications, Alarms = alarms, Time = time, Course = course, Page = page, Announced = announced,
             Auth = auth,
         };
@@ -302,6 +309,26 @@ public class MainLayoutMapTopbarTests
 
         await rig.Cut.InvokeAsync(() => rig.Alarms.DismissAsync(rig.Alarms.ActiveAlarms.Single()));
         await Assert.That(rig.Cut.Find(".alarm-log-recent .alarm-log-msg").TextContent.Trim()).IsEqualTo(text);
+    }
+
+    [Test]
+    [Arguments(".alarm-body-hold")]
+    [Arguments(".alarm-action-danger")]
+    public async Task A_Danger_Alarm_Is_Dismissed_By_A_Hold_As_Long_As_Its_Bar(string holds)
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        await rig.Cut.InvokeAsync(() => rig.Notifications.Apply("notifications.electrical.bilge", "alarm", "Highwater"));
+        await rig.Cut.Find("button.alarm-log-btn").ClickAsync(new());
+        await Assert.That(rig.Cut.Find(holds).GetAttribute("style")).IsEqualTo("--hold-ms: 600ms");
+
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(holds).PointerDownAsync(new()));
+        rig.Time.Advance(TimeSpan.FromMilliseconds(599));
+        await rig.Cut.InvokeAsync(() => { });
+        await Assert.That(rig.Alarms.ActiveAlarms).Count().IsEqualTo(1);
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await rig.Cut.InvokeAsync(() => { });
+        await Assert.That(rig.Alarms.ActiveAlarms).IsEmpty();
     }
 
     [Test]
@@ -432,6 +459,40 @@ public class MainLayoutMapTopbarTests
         await Assert.That(rig.ThemeCalls("setNightMode")).IsEqualTo(1);
     }
 
+    private static bool[] WakeLockCalls(Rig rig)
+        => [.. rig.WakeLock.Invocations["setWakeLock"].Select(call => (bool)call.Arguments[0]!)];
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_Wake_Lock_Is_Told_Only_Of_A_Change(bool keptAwake)
+    {
+        await using var rig = await MakeAsync(withMap: false, keepAwake: keptAwake);
+        bool[] atStart = keptAwake ? [true] : [];
+        await Assert.That(WakeLockCalls(rig)).IsEquivalentTo(atStart, CollectionOrdering.Matching);
+
+        rig.Settings.NightMode = true;
+        await RaiseSettingsChangedAsync(rig);
+        await Assert.That(WakeLockCalls(rig)).IsEquivalentTo(atStart, CollectionOrdering.Matching);
+
+        rig.Settings.KeepScreenAwake = !keptAwake;
+        await RaiseSettingsChangedAsync(rig);
+        await RaiseSettingsChangedAsync(rig);
+        await Assert.That(WakeLockCalls(rig)).IsEquivalentTo(atStart.Append(!keptAwake), CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Wake_Lock_Call_That_Failed_Is_Made_Again()
+    {
+        await using var rig = await MakeAsync(withMap: false, keepAwake: true,
+            wakeLockSetup: module => module.SetupVoid("setWakeLock", _ => true).SetException(new JSException("no lock")));
+
+        await RaiseSettingsChangedAsync(rig);
+
+        await Assert.That(WakeLockCalls(rig)).IsEquivalentTo([true, true]);
+        await Assert.That(rig.Log.Entries.Select(e => e.Level)).IsEquivalentTo([LogLevel.Warning, LogLevel.Warning]);
+    }
+
     [Test]
     public async Task Theme_Change_Without_A_Map_Restyles_The_Page_And_Calls_No_Map()
     {
@@ -459,6 +520,23 @@ public class MainLayoutMapTopbarTests
         await Assert.That(rig.MapCalls("RefreshPalette").Count()).IsEqualTo(2);
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(3);
         await Assert.That(rig.Theme.Invocations["setTheme"][^1].Arguments[0]).IsEqualTo("system");
+    }
+
+    [Test]
+    public async Task A_Theme_The_Page_Cannot_Take_Is_Logged()
+    {
+        // The OS listener calls in from JS: nothing may come back thrown.
+        await using var rig = await MakeAsync(withMap: false, theme: "system");
+        var failure = new JSException("no document");
+        rig.Theme.SetupVoid("setNightMode", _ => true).SetException(failure);
+        rig.Settings.NightMode = true;
+
+        await FlipOsSchemeAsync(rig, true);
+
+        var warning = rig.Log.Entries.Single();
+        await Assert.That((warning.Level, warning.Exception)).IsEqualTo((LogLevel.Warning, (Exception?)failure));
+        // The map still reads its palette.
+        await Assert.That(rig.Announced.Count).IsEqualTo(2);
     }
 
     [Test]
@@ -538,6 +616,25 @@ public class MainLayoutMapTopbarTests
         await Assert.That(fly.Arguments).IsEquivalentTo(new object?[] { 59.82, 22.97, null },
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.MapCalls("ClearSearchPin").Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Search_Left_Open_Does_Not_Keep_The_Chips_Hidden_On_The_Way_Back()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        var nav = rig.Ctx.Services.GetRequiredService<NavigationManager>();
+        var search = rig.Cut.FindComponent<Stub<SearchBox>>();
+        await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnExpandedChanged).InvokeAsync(true));
+        await Assert.That(rig.Cut.FindAll(".topbar-search-active")).Count().IsEqualTo(1);
+
+        // The map page's own query leaves it open.
+        await rig.Cut.InvokeAsync(() => nav.NavigateTo("map?focus=route:r1"));
+        await Assert.That(rig.Cut.FindAll(".topbar-search-active")).Count().IsEqualTo(1);
+
+        await rig.Cut.InvokeAsync(() => nav.NavigateTo("settings"));
+        await Assert.That(rig.Cut.FindAll(".topbar-search-active")).IsEmpty();
+        await rig.Cut.InvokeAsync(() => nav.NavigateTo("map"));
+        await Assert.That(rig.Cut.FindAll(".topbar-search-active")).IsEmpty();
     }
 
     [Test]

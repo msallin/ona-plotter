@@ -4,7 +4,7 @@
 // panels, navigation) that don't need live data to open/close.
 
 import { test, expect } from './fixtures.js';
-import { waitForMapReady } from './helpers.js';
+import { fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
 
 /** Right-clicks the middle of the chart and waits for the context menu.
  * A right-click before the chart attached its input handlers lands on a
@@ -84,6 +84,35 @@ test('Add Region dialog shows radius preset chips', async ({ page }) => {
     }
 
     await dialog.locator('.map-btn:has-text("Cancel")').click();
+});
+
+test('Enter on the focused Cancel of a delete question deletes nothing', async ({ page }) => {
+    const deletes = [];
+    await stubEmptyServer(page);
+    await page.route(/\/signalk\/v2\/api\/resources\/waypoints(\/[\w-]+)?$/, route => {
+        if (route.request().method() === 'DELETE') deletes.push(route.request().url());
+        return fulfillJson(route, 200, {
+            w1: { name: 'Anchorage', feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [7.85, 48] } } },
+        });
+    });
+    await page.goto('resources');
+    await page.getByRole('tab', { name: /Waypoints/ }).click();
+    await page.getByRole('button', { name: 'Delete', exact: true }).click();
+
+    const question = page.getByRole('alertdialog');
+    const cancel = question.getByRole('button', { name: 'Cancel' });
+    await expect(cancel).toBeFocused();
+    // Tab stays inside the question.
+    await page.keyboard.press('Tab');
+    await expect(question.getByRole('button', { name: 'Confirm' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(cancel).toBeFocused();
+
+    await page.keyboard.press('Enter');
+
+    await expect(question).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
+    expect(deletes).toEqual([]);
 });
 
 test('settings page persists the depth-alarm threshold across reload', async ({ page }) => {

@@ -555,7 +555,7 @@ public class HistoryMapLifecycleTests
         await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi(), routes: routes);
         var files = ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
         files.Mode = JSRuntimeMode.Loose;
-        var asked = ctx.Services.GetRequiredService<IConfirmationService>();
+        var asked = (ConfirmationService)ctx.Services.GetRequiredService<IConfirmationService>();
         ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
         var cut = ctx.Render<History>();
         await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
@@ -563,7 +563,7 @@ public class HistoryMapLifecycleTests
         var done = cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Single(b => b.TextContent == action).ClickAsync(new()));
         api.StartLatitude = 50;
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
-        if (asked.IsChoice) asked.Pick("GeoJSON");
+        if (asked.Pending is ChoiceQuestion) asked.Pick("GeoJSON");
         else asked.Resolve(true);
         await done;
 

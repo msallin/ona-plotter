@@ -1,18 +1,21 @@
-@inject IConfirmationService Confirm
+@using OnaPlotter.Services.Js
+@inject IPendingQuestion Questions
 @inject NavigationManager Navigation
-@implements IDisposable
+@inject IJSRuntime JS
+@inject ILogger<ConfirmationDialog> Logger
+@implements IAsyncDisposable
 
 @* Global confirmation modal. Hosted once from MainLayout so every
    call site (Map.razor, Settings, Resources, RoutesSection, ...) that
    does `await Confirmations.ConfirmAsync(...)` / `PromptAsync(...)` /
-   `ChooseAsync(...)` is shown through this one dialog. Gated on
-   Confirm.IsPending so the DOM footprint is zero when idle.
+   `ChooseAsync(...)` is shown through this one dialog. Nothing is in the
+   DOM while no question is pending.
 
    Four modes:
      - ConfirmAsync:      yes/no question; no input shown.
      - PromptAsync:       message + text input (editable, pre-filled
-                          with the caller's initial value). Enter
-                          commits, Esc cancels.
+                          with the caller's initial value). Enter in
+                          the input commits, Esc cancels.
      - ChooseAsync:       message + one button per option + Cancel.
                           Esc cancels. No primary palette since none
                           of the N options is the default; helm picks
@@ -22,51 +25,47 @@
                           on Export; null on Cancel/Esc.
    Enter-to-submit on the input lets the helm rename things without
    reaching for the OK button, same muscle memory as window.prompt.
+   Everywhere else Enter is the focused button's own, so each question
+   starts on Cancel (on the input for a prompt) and keeps Tab inside.
 
    A question goes with the page that asked it, as if cancelled: answered on
    another page it would change what the helm no longer sees. *@
 
-@if (Confirm.IsPending)
+@if (Questions.Pending is { } question)
 {
     <HoldsChart />
     <div class="confirm-backdrop" @onclick="OnCancel"></div>
     <div class="confirm-dialog"
+         @ref="_panelRef"
          role="alertdialog"
          aria-modal="true"
          aria-labelledby="confirm-msg"
          @onkeydown="OnKeyDown"
          tabindex="-1">
-        <div class="confirm-msg" id="confirm-msg">@Confirm.Message</div>
-        @if (Confirm.IsTextPrompt)
+        <div class="confirm-msg" id="confirm-msg">@question.Message</div>
+        @if (question is TextQuestion prompt)
         {
-            @* autofocus on the input (not on Cancel) so the user can
-               start typing immediately - matches window.prompt. *@
             <input type="text"
                    class="confirm-input"
                    @ref="_inputRef"
-                   value="@Confirm.TextValue"
-                   @oninput="OnInput"
-                   @onkeydown="OnKeyDown"
+                   value="@prompt.Text"
+                   @oninput='e => prompt.Text = e.Value?.ToString() ?? ""'
+                   @onkeydown="OnInputKeyDown"
                    autocomplete="off"
                    spellcheck="false"
                    aria-label="Prompt value" />
         }
-        @if (Confirm.IsMultiChoice)
+        @if (question is MultiChoiceQuestion multi)
         {
-            @* One checkbox per option. Two-way binds through the
-               service's ToggleMultiChoice so the dialog stays
-               stateless and a re-render reflects the seeded
-               defaults. *@
             <div class="confirm-multichoice"
                  role="group"
-                 aria-label="Export options">
-                @foreach (var opt in Confirm.Options)
+                 aria-labelledby="confirm-msg">
+                @foreach (var opt in multi.Options)
                 {
-                    var isChecked = Confirm.MultiChoiceSelected.Contains(opt);
                     <label class="confirm-multichoice-item">
                         <input type="checkbox"
-                               checked="@isChecked"
-                               @onchange="(e) => Confirm.ToggleMultiChoice(opt, (bool)(e.Value ?? false))" />
+                               checked="@multi.Selected.Contains(opt)"
+                               @onchange="e => multi.Select(opt, (bool)(e.Value ?? false))" />
                         <span>@opt</span>
                     </label>
                 }
@@ -75,38 +74,32 @@
         <div class="confirm-actions">
             <button type="button"
                     class="btn confirm-btn confirm-btn-cancel"
-                    @onclick="OnCancel"
-                    autofocus="@(!Confirm.IsTextPrompt && !Confirm.IsChoice && !Confirm.IsMultiChoice)">
-                @(string.IsNullOrEmpty(Confirm.CancelLabel) ? "Cancel" : Confirm.CancelLabel)
+                    @ref="_cancelRef"
+                    @onclick="OnCancel">
+                @question.CancelLabel
             </button>
-            @if (Confirm.IsChoice)
+            @if (question is ChoiceQuestion choice)
             {
                 @* One button per option. No primary palette: each
                    option is an equally valid pick, so making the
                    first one "primary" would steer the helm toward
                    whichever order the caller listed. Outline-style
                    keeps them visually equal. *@
-                @foreach (var opt in Confirm.Options)
+                @foreach (var opt in choice.Options)
                 {
                     <button type="button"
                             class="btn confirm-btn confirm-btn-primary"
-                            @onclick="() => OnPick(opt)">
+                            @onclick="() => Questions.Pick(opt)">
                         @opt
                     </button>
                 }
             }
-            else
+            else if (question is OkQuestion ok)
             {
-                @* Confirm / Prompt / MultiChoose all share the same
-                   primary action button. MultiChoose drives its
-                   payload through Confirm.MultiChoiceSelected which
-                   is captured at Resolve(true) time. *@
                 <button type="button"
-                        class="btn confirm-btn @(Confirm.Destructive ? "confirm-btn-danger" : "confirm-btn-primary")"
+                        class="btn confirm-btn @(ok.Destructive ? "confirm-btn-danger" : "confirm-btn-primary")"
                         @onclick="OnOk">
-                    @(!string.IsNullOrEmpty(Confirm.ConfirmLabel)
-                        ? Confirm.ConfirmLabel
-                        : Confirm.Destructive ? "Confirm" : "OK")
+                    @ok.ConfirmLabel
                 </button>
             }
         </div>
@@ -114,12 +107,12 @@
 }
 
 @code {
-    // Input element ref so we can .FocusAsync() it after the dialog
-    // renders. Blazor's `autofocus` attribute isn't reliable inside
-    // a conditionally-rendered modal - the attribute only has an
-    // effect at document load, not on subsequent DOM insertions.
+    private ElementReference _panelRef;
     private ElementReference _inputRef;
-    private bool _needsFocus;
+    private ElementReference _cancelRef;
+    private IJSObjectReference? _viewport;
+    // The question the focus was last moved to.
+    private Question? _focused;
 
     // The page shown, without its query, which a page changes for itself.
     private string _page = "";
@@ -127,14 +120,15 @@
     protected override void OnInitialized()
     {
         _page = PageOf(Navigation.Uri);
-        Confirm.OnChanged += OnStateChanged;
+        Questions.OnChanged += OnStateChanged;
         Navigation.LocationChanged += OnLocationChanged;
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
-        Confirm.OnChanged -= OnStateChanged;
+        Questions.OnChanged -= OnStateChanged;
         Navigation.LocationChanged -= OnLocationChanged;
+        await _viewport.DisposeQuietlyAsync();
     }
 
     private static string PageOf(string uri) => new Uri(uri).AbsolutePath;
@@ -144,46 +138,37 @@
         string page = PageOf(e.Location);
         if (page == _page) return;
         _page = page;
-        if (Confirm.IsPending) Confirm.Resolve(false);
+        Questions.Resolve(false);
     }
 
-    private void OnStateChanged()
-    {
-        // Schedule a focus pass for the next render cycle iff a text
-        // prompt just opened. StateHasChanged is invoked after; the
-        // actual focus happens in OnAfterRenderAsync.
-        if (Confirm.IsPending && Confirm.IsTextPrompt) _needsFocus = true;
-        InvokeAsync(StateHasChanged);
-    }
+    private void OnStateChanged() => InvokeAsync(StateHasChanged);
 
+    // The `autofocus` attribute only works as a document loads, so each
+    // question is focused here, also one that replaced another in place.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_needsFocus && Confirm.IsPending && Confirm.IsTextPrompt)
+        if (Questions.Pending is not { } question || question == _focused) return;
+        _focused = question;
+        try
         {
-            _needsFocus = false;
-            try { await _inputRef.FocusAsync(); }
-            catch { /* pre-rendered or unmounted; harmless */ }
+            await (question is TextQuestion ? _inputRef : _cancelRef).FocusAsync();
+            _viewport ??= await JS.ImportModuleAsync("./js/platform/viewport.js");
+            await _viewport.InvokeVoidAsync("attachFocusTrap", _panelRef);
         }
+        catch (JSDisconnectedException) { }
+        catch (JSException ex) { Logger.LogWarning(ex, "[dialog] moving the focus into the question failed"); }
     }
 
-    private void OnInput(ChangeEventArgs e)
-    {
-        // Two-way binding via service state so the dialog component
-        // stays stateless. Resolve(true) reads this on OK.
-        Confirm.TextValue = e.Value?.ToString() ?? "";
-    }
+    private void OnOk() => Questions.Resolve(true);
+    private void OnCancel() => Questions.Resolve(false);
 
-    private void OnOk() => Confirm.Resolve(true);
-    private void OnCancel() => Confirm.Resolve(false);
-    private void OnPick(string option) => Confirm.Pick(option);
-
-    private void OnKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
+    private void OnKeyDown(KeyboardEventArgs e)
     {
-        // Esc cancels in every mode. Enter commits OK on confirm /
-        // prompt; for chooser there's no "default" option to commit
-        // (that's why the chooser exists), so Enter is a no-op there
-        // - the helm clicks / taps the button they want.
         if (e.Key == "Escape") OnCancel();
-        else if (e.Key == "Enter" && !Confirm.IsChoice) OnOk();
+    }
+
+    private void OnInputKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") OnOk();
     }
 }

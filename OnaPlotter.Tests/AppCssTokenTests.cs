@@ -30,9 +30,10 @@ public class AppCssTokenTests
     // height alarmBannerLayout.js publishes on the document root
     // (--alarm-banner-h), and the context-menu room ContextMenuPlacement
     // writes inline (--ctx-room), and the popup tip's x glPopup.js writes
-    // on each GL popup (--ona-popup-tip-x).
+    // on each GL popup (--ona-popup-tip-x), and the hold time the elements
+    // held to confirm carry inline (HoldToConfirm.Style).
     private static readonly Regex ExternallyDefined = new(
-        @"^--(bs-|map-rot$|map-overscan-[xy]$|b[cr]-stack-h$|(br|bl|tl)-stack-w$|edit-bar-h$|safety-strip-h$|layers-btn-right$|alarm-banner-h$|ctx-room$|ona-popup-tip-x$)", RegexOptions.Compiled);
+        @"^--(bs-|map-rot$|map-overscan-[xy]$|b[cr]-stack-h$|(br|bl|tl)-stack-w$|edit-bar-h$|safety-strip-h$|layers-btn-right$|alarm-banner-h$|hold-ms$|ctx-room$|ona-popup-tip-x$)", RegexOptions.Compiled);
 
     // "/* ... */" comments, including multi-line ones.
     private static readonly Regex Comment = new(@"/\*.*?\*/", RegexOptions.Singleline | RegexOptions.Compiled);

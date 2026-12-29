@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using OnaPlotter.Services;
@@ -140,6 +141,47 @@ public class AppUpdateServiceTests
         var polls = module.Invocations["poll"];
         await Assert.That(polls.Count).IsEqualTo(1);
         await Assert.That(polls[0].Arguments[0]).IsEqualTo(newBuild);
+    }
+
+    [Test]
+    public async Task A_Failed_Storage_Request_Keeps_The_Update_Watch()
+    {
+        using var ctx = new BunitContext();
+        var module = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
+        module.Setup<bool>("watchForUpdate", _ => true).SetResult(true);
+        module.Setup<string>("requestPersistentStorage").SetException(new JSException("storage refused"));
+        module.SetupVoid("poll", _ => true).SetVoidResult();
+        var log = new RecordingLogger<AppUpdateService>();
+        var service = new AppUpdateService(ctx.JSInterop.JSRuntime, log);
+        int changes = 0;
+        service.OnChanged += () => changes++;
+
+        await service.StartAsync();
+        await service.PollAsync("abc1234");
+
+        await Assert.That((service.HasServiceWorker, service.StoragePersistence, changes))
+            .IsEqualTo((true, StoragePersistence.Unknown, 1));
+        await Assert.That(module.Invocations["poll"].Count).IsEqualTo(1);
+        await Assert.That(log.Entries.Single().Level).IsEqualTo(LogLevel.Warning);
+    }
+
+    [Test]
+    public async Task A_Failed_Poll_Is_Logged_And_Not_Thrown()
+    {
+        using var ctx = new BunitContext();
+        var module = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
+        module.Setup<bool>("watchForUpdate", _ => true).SetResult(true);
+        module.Setup<string>("requestPersistentStorage").SetResult("persistent");
+        var failure = new JSException("registration gone");
+        module.SetupVoid("poll", _ => true).SetException(failure);
+        var log = new RecordingLogger<AppUpdateService>();
+        var service = new AppUpdateService(ctx.JSInterop.JSRuntime, log);
+        await service.StartAsync();
+
+        await service.PollAsync(null);
+
+        var warning = log.Entries.Single(e => e.Level == LogLevel.Warning);
+        await Assert.That(warning.Exception).IsSameReferenceAs(failure);
     }
 
     [Test]
