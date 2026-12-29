@@ -567,7 +567,7 @@ public class ResourceExporterTests
             DistanceMetres: 1234.0,
             SogAvgMs: 3.25, SogMaxMs: 3.5, SogMinMs: 3.0,
             WindSpeedAvgMs: 5.5,
-            PointCount: 2,
+            FirstPoint: 0, PointCount: 2,
             IsStationary: false);
 
         var json = ResourceExporter.TripGeoJson("Trip A", seg, pts);
@@ -596,7 +596,7 @@ public class ResourceExporterTests
             StartLat: 0, StartLon: 0, EndLat: 0, EndLon: 0,
             DistanceMetres: 0,
             SogAvgMs: null, SogMaxMs: null, SogMinMs: null,
-            WindSpeedAvgMs: null, PointCount: 1, IsStationary: true);
+            WindSpeedAvgMs: null, FirstPoint: 0, PointCount: 1, IsStationary: true);
         await Assert.That(ResourceExporter.TripGeoJson("X", seg, [])).IsNull();
         await Assert.That(ResourceExporter.TripGeoJson("X", seg, [
             new TrackPoint(t0, 0, 0, null, null, null, null, null, null)

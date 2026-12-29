@@ -202,7 +202,7 @@ public class TrackApiTests
             """;
         }), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
 
-        var trip = TrackSegmenter.Segment((await LastHourAsync(api)).Value!).Single();
+        var trip = TrackSegmenter.Segment((await LastHourAsync(api)).Value!, TimeSpan.FromMinutes(5)).Single();
 
         await Assert.That((trip.WindSpeedApparentAvgMs, trip.WindSpeedApparentMaxMs)).IsEqualTo((7, 11));
         await Assert.That(trip.WindDirectionTrueAvgRad!.Value).IsEqualTo(1.5).Within(1e-9);

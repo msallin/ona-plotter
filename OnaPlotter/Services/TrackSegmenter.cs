@@ -4,30 +4,12 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// Splits a chronological <see cref="TrackPoint"/> array into
-/// "stationary" and "moving" segments. Used by the History page to
-/// render dwell vs passage distinctly, by the future stats page for
-/// totals over a date range, and by the table view for trip listing.
-/// <para>
-/// Algorithm:
-/// </para>
-/// <list type="number">
-///   <item>For each sample, classify as <c>moving</c> if its SOG (or
-///   the inter-sample speed when SOG is missing) exceeds
-///   <see cref="MovingThresholdMs"/>; otherwise <c>stationary</c>.</item>
-///   <item>Run a debounce: a state flip requires
-///   <see cref="DebounceWindow"/> of consistent classification before
-///   we commit, so a single slow tack doesn't fragment a passage and
-///   a momentary GPS fix glitch doesn't manufacture a "trip".</item>
-///   <item>Within each committed run of same-classification samples,
-///   compute distance + SOG / TWS aggregates and emit a
-///   <see cref="TrackSegment"/>.</item>
-/// </list>
-/// <para>
-/// Pure function: deterministic given the same inputs and constants.
-/// No DI, no clock, no IO - the segmenter takes points in and
-/// segments out. Tests drive it directly.
-/// </para>
+/// Splits a recorded track into stays and trips, for the History and Stats
+/// pages. A point is moving above <see cref="MovingThresholdMs"/>, and the
+/// boat has changed from one to the other once the points say so for
+/// <see cref="DebounceWindow"/>: a slow tack ends no passage, a jump of the
+/// GPS or a push on the throttle at the berth makes no trip. Points at the start,
+/// or after a gap, that do not last that long belong to what follows them.
 /// </summary>
 public static class TrackSegmenter
 {
@@ -38,334 +20,150 @@ public static class TrackSegmenter
     /// motion, so any "track" you draw is noise.</summary>
     public const double MovingThresholdMs = 0.257;
 
-    /// <summary>Minimum dwell time on a new state before we commit
-    /// to it. Three minutes captures a tack or a brief drift without
-    /// turning either into a fake "stationary" / "moving" segment;
-    /// shorter (e.g. 30 s) fragments passage tracks unhelpfully.</summary>
+    /// <summary>How long another state must last to be one. Shorter cuts a
+    /// passage at every tack.</summary>
     public static readonly TimeSpan DebounceWindow = TimeSpan.FromMinutes(3);
 
-    /// <summary>Floor on segment duration. Anything shorter is folded
-    /// into the adjacent segment so the table view doesn't list a
-    /// 14-second "moving" trip the helm caused by stepping on the
-    /// throttle while berthing. Different from the debounce above:
-    /// debounce is "how long do we wait before flipping state",
-    /// merge-floor is "drop sub-trivial segments after the fact".</summary>
-    public static readonly TimeSpan MinSegmentDuration = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan ShortestGap = TimeSpan.FromMinutes(10);
 
-    /// <summary>Run the segmenter on a chronologically-sorted point
-    /// array. Returns an empty array when the input has fewer than
-    /// two points (no segment can be defined from a single fix). The
-    /// caller is responsible for ordering: this method does NOT
-    /// re-sort, because the SignalK History API already returns
-    /// time-ordered samples and re-sorting an already-sorted array
-    /// is wasted work on the WASM hot path.</summary>
-    public static TrackSegment[] Segment(IReadOnlyList<TrackPoint> points)
+    /// <summary>The segments of a track in order of time, the order the History
+    /// API gives its points in.</summary>
+    /// <param name="points">The track.</param>
+    /// <param name="samplingStep">The time between two points that was asked
+    /// for. The server leaves out a step it has nothing for, so a longer one is
+    /// time nobody knows about: it is in no segment, nor is the way across it.
+    /// A single point between two such gaps has no duration and is in none
+    /// either.</param>
+    public static TrackSegment[] Segment(IReadOnlyList<TrackPoint> points, TimeSpan samplingStep)
     {
-        if (points is null || points.Count < 2) return [];
-
-        // Pass 1: classify each point. Use SOG when the sample carries
-        // it; fall back to inter-sample speed (haversine / dt) when
-        // SOG is absent, which can happen on AIS-only feeds or when
-        // the SignalK History API was queried for position only.
-        var classifications = new bool[points.Count];   // true = moving
-        for (int i = 0; i < points.Count; i++)
+        var longestStep = LongestStep(samplingStep);
+        var segments = new List<TrackSegment>();
+        for (int first = 0, last; first < points.Count; first = last + 1)
         {
-            classifications[i] = ClassifyPoint(points, i);
+            last = first;
+            while (last + 1 < points.Count && points[last + 1].Timestamp - points[last].Timestamp <= longestStep) last++;
+            if (last > first) SegmentRun(points, first, last, segments);
         }
-
-        // Pass 2: state machine. Walk forward, accumulating same-
-        // classification points into a candidate run. When the
-        // classification changes, only commit the new state if the
-        // change persists for DebounceWindow; otherwise the candidate
-        // gets folded back into the prior run.
-        var rawSegments = BuildRawSegments(points, classifications);
-
-        // Pass 3: absorb sub-MinSegmentDuration segments into the
-        // adjacent run. The merge needs the points array (to read
-        // segment timestamps); an index-only helper would catch only
-        // one-point segments and miss sub-2-minute multi-point ones (e.g. a 90 s moving
-        // blip with 4 SOG-elevated samples - exactly the "14-second
-        // moving trip the helm caused by stepping on the throttle
-        // while berthing" case the constant comment warns about).
-        var merged = MergeShortSegments(rawSegments, points);
-
-        // Pass 4: materialise stats for each surviving segment.
-        var output = new TrackSegment[merged.Count];
-        for (int s = 0; s < merged.Count; s++)
-        {
-            var (startIdx, endIdx, isStat) = merged[s];
-            output[s] = BuildSegment(points, startIdx, endIdx, isStat);
-        }
-        return output;
+        return [.. segments];
     }
 
-    private static bool ClassifyPoint(IReadOnlyList<TrackPoint> points, int i)
+    /// <summary>The longest time between two points that is no gap: a few
+    /// missing rows are normal, and so are some minutes without a fix.</summary>
+    private static TimeSpan LongestStep(TimeSpan samplingStep)
+    {
+        var steps = 3 * samplingStep;
+        return steps > ShortestGap ? steps : ShortestGap;
+    }
+
+    /// <summary>Adds the segments of the points from <paramref name="first"/> to
+    /// <paramref name="last"/>, which have no gap between them.</summary>
+    private static void SegmentRun(IReadOnlyList<TrackPoint> points, int first, int last, List<TrackSegment> segments)
+    {
+        int start = first;
+        bool moving = IsMoving(points, first, first, last);
+        int? change = null;     // the first of the points that say otherwise
+        for (int i = first + 1; i <= last; i++)
+        {
+            if (IsMoving(points, i, first, last) == moving)
+            {
+                change = null;
+                continue;
+            }
+            int next = change ??= i;
+            if (points[i].Timestamp - points[next].Timestamp < DebounceWindow) continue;
+
+            if (start > first || points[next - 1].Timestamp - points[first].Timestamp >= DebounceWindow)
+            {
+                segments.Add(BuildSegment(points, start, next - 1, moving, first, last));
+                start = next;
+            }
+            moving = !moving;
+            change = null;
+        }
+        segments.Add(BuildSegment(points, start, last, moving, first, last));
+    }
+
+    /// <summary>Whether the boat moves at a point: by its SOG, or without one by
+    /// the way from the point before it, the first one by the way to the point
+    /// after it.</summary>
+    private static bool IsMoving(IReadOnlyList<TrackPoint> points, int i, int first, int last)
     {
         var p = points[i];
         if (p.SpeedOverGround is double sog) return sog > MovingThresholdMs;
-        // SOG missing: estimate inter-sample speed from a neighbour
-        // with a strictly different timestamp. SignalK providers that
-        // batch several paths into one delta can publish two adjacent
-        // points with identical Timestamps; using a 0-dt neighbour
-        // makes ClassifyPoint return 'stationary' on the head of an
-        // otherwise-moving run, which the merge floor then preserves
-        // as a degenerate stationary head segment that didn't happen.
-        // Walk the obvious direction first (forward for i==0,
-        // backward otherwise) and step further if dt collapses.
-        TrackPoint? other = null;
-        if (i == 0)
+        // Some points share their time with the next one: a speed needs two times.
+        int other = i;
+        while (other >= first && points[other].Timestamp == p.Timestamp) other--;
+        if (other < first)
         {
-            for (int j = 1; j < points.Count; j++)
-            {
-                if (points[j].Timestamp != p.Timestamp) { other = points[j]; break; }
-            }
+            other = i;
+            while (other <= last && points[other].Timestamp == p.Timestamp) other++;
+            if (other > last) return false;
         }
-        else
-        {
-            for (int j = i - 1; j >= 0; j--)
-            {
-                if (points[j].Timestamp != p.Timestamp) { other = points[j]; break; }
-            }
-            // No earlier point with a different timestamp - look
-            // forward instead.
-            if (other is null)
-            {
-                for (int j = i + 1; j < points.Count; j++)
-                {
-                    if (points[j].Timestamp != p.Timestamp) { other = points[j]; break; }
-                }
-            }
-        }
-        if (other is null) return false;
-        var dt = Math.Abs((p.Timestamp - other.Timestamp).TotalSeconds);
-        if (dt <= 0) return false;     // belt-and-braces; the loop already filters
-        var dm = GeoMath.HaversineMeters(
-            other.Latitude, other.Longitude, p.Latitude, p.Longitude);
-        return (dm / dt) > MovingThresholdMs;
+        var o = points[other];
+        double metres = GeoMath.HaversineMeters(o.Latitude, o.Longitude, p.Latitude, p.Longitude);
+        return metres / Math.Abs((p.Timestamp - o.Timestamp).TotalSeconds) > MovingThresholdMs;
     }
 
-    /// <summary>Segment indices: (startInclusive, endInclusive, isStationary).</summary>
-    private static List<(int start, int end, bool isStationary)> BuildRawSegments(
-        IReadOnlyList<TrackPoint> points, bool[] moving)
-    {
-        var segments = new List<(int, int, bool)>();
-        int runStart = 0;
-        bool runState = !moving[0];     // !moving == stationary
-        int candStart = -1;
-        bool candState = false;
-
-        for (int i = 1; i < points.Count; i++)
-        {
-            bool currentState = !moving[i];
-            if (currentState == runState)
-            {
-                // Same classification as the committed run. If a
-                // candidate had started, abandon it - the state
-                // didn't persist long enough.
-                candStart = -1;
-                continue;
-            }
-            // State differs from the committed run. Either we're
-            // already tracking a candidate flip, or we just spotted one.
-            if (candStart < 0)
-            {
-                candStart = i;
-                candState = currentState;
-                continue;
-            }
-            // We're still tracking a candidate of the same flipped
-            // state. Has it persisted long enough to commit?
-            var elapsed = points[i].Timestamp - points[candStart].Timestamp;
-            if (elapsed >= DebounceWindow)
-            {
-                // Commit the prior run up to candStart-1, then start a
-                // new run from candStart in the new state.
-                segments.Add((runStart, candStart - 1, runState));
-                runStart = candStart;
-                runState = candState;
-                candStart = -1;
-            }
-            // Else: keep accumulating the candidate; don't commit yet.
-        }
-
-        // Tail: emit whatever's left, including a still-candidate state
-        // change if it actually consumed enough wall-clock time. If a
-        // tail-candidate didn't make it past debounce, the prior run
-        // absorbs it.
-        int tailEnd = points.Count - 1;
-        if (candStart > 0)
-        {
-            var tailElapsed = points[tailEnd].Timestamp - points[candStart].Timestamp;
-            if (tailElapsed >= DebounceWindow)
-            {
-                segments.Add((runStart, candStart - 1, runState));
-                segments.Add((candStart, tailEnd, candState));
-                return segments;
-            }
-        }
-        segments.Add((runStart, tailEnd, runState));
-        return segments;
-    }
-
-    private static List<(int start, int end, bool isStationary)> MergeShortSegments(
-        List<(int start, int end, bool isStationary)> segments,
-        IReadOnlyList<TrackPoint> points)
-    {
-        // Single-pass left-to-right merge. Two flavours of "too
-        // short" both get absorbed into the left neighbour:
-        //
-        //   1. One-point segments. These are emitted at the head
-        //      when the very first sample's classification differs
-        //      from the run that follows; they're degenerate by
-        //      construction.
-        //
-        //   2. Sub-MinSegmentDuration segments. A 90-second moving
-        //      blip with four SOG-elevated samples (e.g. the helm
-        //      stepping on the throttle while berthing, then easing
-        //      back) survives the debounce because the candidate
-        //      ran past the 3-min window before reverting -
-        //      MERGE catches it.
-        //
-        // The first segment is exempt from absorption: it has no
-        // left neighbour. A short HEAD segment instead absorbs the
-        // SECOND segment (if needed) into itself - the head's
-        // classification wins because the head sample is what we
-        // start with.
-        if (segments.Count <= 1) return segments;
-        var output = new List<(int start, int end, bool isStationary)> { segments[0] };
-        for (int i = 1; i < segments.Count; i++)
-        {
-            var current = segments[i];
-            var prev = output[^1];
-            bool tooShort = IsTooShort(current, points);
-            if (tooShort)
-            {
-                // Absorb into prev, keeping prev's classification.
-                output[^1] = (prev.start, current.end, prev.isStationary);
-                continue;
-            }
-            output.Add(current);
-        }
-        return output;
-    }
-
-    private static bool IsTooShort(
-        (int start, int end, bool isStationary) seg, IReadOnlyList<TrackPoint> points)
-    {
-        int span = seg.end - seg.start + 1;
-        if (span < 2) return true;
-        var duration = points[seg.end].Timestamp - points[seg.start].Timestamp;
-        return duration < MinSegmentDuration;
-    }
-
+    /// <summary>The segment of the points from <paramref name="start"/> to
+    /// <paramref name="end"/>, in a run from <paramref name="first"/> to
+    /// <paramref name="last"/>. The steps to and from a stay belong to the trip:
+    /// its line, time and distance go from the last point of the stay before it
+    /// to the first of the stay after it, its averages and extremes do not.</summary>
     private static TrackSegment BuildSegment(
-        IReadOnlyList<TrackPoint> points, int startIdx, int endIdx, bool isStationary)
+        IReadOnlyList<TrackPoint> points, int start, int end, bool moving, int first, int last)
     {
-        var first = points[startIdx];
-        var last = points[endIdx];
-
-        // Distance: sum haversine across consecutive points within the
-        // segment. For a stationary segment this captures GPS jitter
-        // accumulation; for a passage segment this is the actual
-        // distance travelled (close to great-circle for short hops,
-        // close to rhumb-line in aggregate for ocean passages).
-        double distance = 0.0;
-        for (int i = startIdx + 1; i <= endIdx; i++)
+        int from = moving ? Math.Max(start - 1, first) : start, to = moving ? Math.Min(end + 1, last) : end;
+        double distance = 0;
+        for (int i = from + 1; i <= to; i++)
         {
             distance += GeoMath.HaversineMeters(
                 points[i - 1].Latitude, points[i - 1].Longitude,
                 points[i].Latitude, points[i].Longitude);
         }
 
-        // Aggregate SOG + TWS + AWS + TWD + depth over samples that
-        // carry the value. A null aggregate means "no samples in this
-        // segment had it" - the UI renders that as "—" rather than "0".
-        // TWD uses circular (sin/cos) mean so the 350°/10° wrap doesn't
-        // produce a 180°-off midpoint. Lowest and highest come from the
-        // extremes alone: a sample's own value is a mean over up to hours,
-        // which hides a shoal and a gust.
-        double sogSum = 0; int sogCount = 0;
-        double twsSum = 0; int twsCount = 0;
-        double awsSum = 0; int awsCount = 0;
-        double twdSinSum = 0, twdCosSum = 0; int twdCount = 0;
-        double depthSum = 0; int depthCount = 0;
+        // Lowest and highest come from the extremes alone: a sample's own value
+        // is a mean over up to hours, which hides a shoal and a gust.
+        RunningMean sog = default, tws = default, aws = default, depth = default;
+        RunningDirection twd = default;
         double? sogMin = null, sogMax = null, twsMax = null, awsMax = null, depthMin = null, depthMax = null;
-        for (int i = startIdx; i <= endIdx; i++)
+        for (int i = start; i <= end; i++)
         {
             var p = points[i];
-            if (p.SpeedOverGround is double sog)
-            {
-                sogSum += sog;
-                sogCount++;
-            }
-            if (p.WindSpeedTrue is double tws)
-            {
-                twsSum += tws;
-                twsCount++;
-            }
-            if (p.WindSpeedApparent is double aws)
-            {
-                awsSum += aws;
-                awsCount++;
-            }
-            if (p.WindDirectionTrue is double twd)
-            {
-                twdSinSum += Math.Sin(twd);
-                twdCosSum += Math.Cos(twd);
-                twdCount++;
-            }
-            if (p.Depth is double depth)
-            {
-                depthSum += depth;
-                depthCount++;
-            }
-            if (p.Extremes is { } extremes)
-            {
-                sogMin = Lower(sogMin, extremes.SpeedOverGroundMin);
-                sogMax = Higher(sogMax, extremes.SpeedOverGroundMax);
-                twsMax = Higher(twsMax, extremes.WindSpeedTrueMax);
-                awsMax = Higher(awsMax, extremes.WindSpeedApparentMax);
-                depthMin = Lower(depthMin, extremes.DepthMin);
-                depthMax = Higher(depthMax, extremes.DepthMax);
-            }
+            sog.Add(p.SpeedOverGround);
+            tws.Add(p.WindSpeedTrue);
+            aws.Add(p.WindSpeedApparent);
+            twd.Add(p.WindDirectionTrue);
+            depth.Add(p.Depth);
+            if (p.Extremes is not { } extremes) continue;
+            sogMin = Readings.MinOf(sogMin, extremes.SpeedOverGroundMin);
+            sogMax = Readings.MaxOf(sogMax, extremes.SpeedOverGroundMax);
+            twsMax = Readings.MaxOf(twsMax, extremes.WindSpeedTrueMax);
+            awsMax = Readings.MaxOf(awsMax, extremes.WindSpeedApparentMax);
+            depthMin = Readings.MinOf(depthMin, extremes.DepthMin);
+            depthMax = Readings.MaxOf(depthMax, extremes.DepthMax);
         }
-
-        double? sogAvg = sogCount > 0 ? sogSum / sogCount : null;
-        double? twsAvg = twsCount > 0 ? twsSum / twsCount : null;
-        double? awsAvg = awsCount > 0 ? awsSum / awsCount : null;
-        // Circular mean: atan2(sum sin, sum cos), normalised to [0, 2π).
-        double? twdAvg = null;
-        if (twdCount > 0)
-        {
-            double rad = Math.Atan2(twdSinSum / twdCount, twdCosSum / twdCount);
-            if (rad < 0) rad += 2 * Math.PI;
-            twdAvg = rad;
-        }
-        double? depthAvg = depthCount > 0 ? depthSum / depthCount : null;
 
         return new TrackSegment(
-            StartUtc: first.Timestamp,
-            EndUtc: last.Timestamp,
-            StartLat: first.Latitude,
-            StartLon: first.Longitude,
-            EndLat: last.Latitude,
-            EndLon: last.Longitude,
+            StartUtc: points[from].Timestamp,
+            EndUtc: points[to].Timestamp,
+            StartLat: points[from].Latitude,
+            StartLon: points[from].Longitude,
+            EndLat: points[to].Latitude,
+            EndLon: points[to].Longitude,
             DistanceMetres: distance,
-            SogAvgMs: sogAvg,
+            SogAvgMs: sog.Value,
             SogMaxMs: sogMax,
             SogMinMs: sogMin,
-            WindSpeedAvgMs: twsAvg,
-            IsStationary: isStationary,
-            PointCount: endIdx - startIdx + 1,
-            DepthAvgM: depthAvg,
+            WindSpeedAvgMs: tws.Value,
+            IsStationary: !moving,
+            FirstPoint: from,
+            PointCount: to - from + 1,
+            DepthAvgM: depth.Value,
             DepthMaxM: depthMax,
             DepthMinM: depthMin,
             WindSpeedTrueMaxMs: twsMax,
-            WindSpeedApparentAvgMs: awsAvg,
+            WindSpeedApparentAvgMs: aws.Value,
             WindSpeedApparentMaxMs: awsMax,
-            WindDirectionTrueAvgRad: twdAvg);
+            WindDirectionTrueAvgRad: twd.Value);
     }
-
-    private static double? Lower(double? a, double? b) => b is null || a <= b ? a : b;
-    private static double? Higher(double? a, double? b) => b is null || a >= b ? a : b;
 }

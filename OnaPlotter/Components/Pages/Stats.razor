@@ -237,7 +237,7 @@
                         <div class="metric-lg">
                             @(t.Best24hMetres is null ? "--" : Units.Distance.Text(t.Best24hMetres))<span class="dash-unit">@Units.Distance.Symbol</span>
                         </div>
-                        <small class="text-muted">most underway distance in any rolling 24-hour window</small>
+                        <small class="text-muted">most distance underway within 24 hours, also inside a longer trip</small>
                     </div>
                 </div>
             </div>
@@ -395,7 +395,7 @@
            the common question; the daily table is for liveaboards /
            ocean voyagers who want the log entry per day. Toggle keeps
            the page from looking dense on a quick "last 7 days" check.
-           Sorted descending (most recent first) by AggregateDaily.
+           Sorted descending (most recent first) by StatsAggregator.
            -
            The toggle is an outline-secondary card-spanning button
            rather than a link-style one so it reads as a real
@@ -419,7 +419,7 @@
                         <thead>
                             <tr>
                                 <th>Date</th>
-                                <th class="text-end">Trips</th>
+                                <th class="text-end">Trips started</th>
                                 <th class="text-end">Distance</th>
                                 <th class="text-end">Avg SOG</th>
                                 <th class="text-end">Max SOG</th>
@@ -632,16 +632,16 @@
 
             // Every fix in the window, wherever it was sailed: a segment
             // left out would silently under-count the nautical miles.
+            var samplingStep = TrackChoices.SpanOf(resolution, fallback: TimeSpan.FromMinutes(5));
             var answer = await TrackApi.GetServerTrackPointsAsync(
                 from: fromUtc, to: toUtc, window: window,
-                resolution: TrackChoices.SpanOf(resolution, fallback: TimeSpan.FromMinutes(5)), pathSet: TrackFetchPathSet.Stats, ct: cts.Token);
+                resolution: samplingStep, pathSet: TrackFetchPathSet.Stats, ct: cts.Token);
 
             if (!answer.Success) failure = ApiResult.Fail(answer.Error, answer.StatusCode);
             if (answer.Value is not { Length: >= 2 } points) return;
 
-            var segments = TrackSegmenter.Segment(points);
-            totals = StatsAggregator.Aggregate(windowFrom, windowTo, segments);
-            daily = StatsAggregator.AggregateDaily(segments);
+            var segments = TrackSegmenter.Segment(points, samplingStep);
+            (totals, daily) = StatsAggregator.Aggregate(windowFrom, windowTo, points, segments, Time.LocalTimeZone);
             // Snapshot eagerly: a forced reload (UpdateChecker chip)
             // mid-Compute would otherwise drop the freshly computed
             // result. Dispose's save catches the slow path.

@@ -48,10 +48,8 @@ namespace OnaPlotter.Models;
 /// <param name="Best24hMetres">Best 24-hour run - the single rolling
 /// 24 h window with the most underway distance. The classic
 /// "noon-to-noon" bragging-rights number for ocean voyagers; relevant
-/// for any helm comparing "what was my biggest day?". A moving segment
-/// is counted in full when its start falls inside a candidate window
-/// (over-counts segments longer than 24 h, which are rare in practice;
-/// would need clipping otherwise). Null when no moving segments.</param>
+/// for any helm comparing "what was my biggest day?". The window may start
+/// and end anywhere within a segment. Null when no moving segments.</param>
 /// <param name="AvgTwsMs">Average true wind speed across moving
 /// segments, weighted by segment duration so a 6 h passage counts
 /// more than a 1 h harbour hop. Null when no segment carried TWS

@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests;
 
@@ -7,8 +8,7 @@ namespace OnaPlotter.Tests;
 /// Pins the History-page segment payload + tooltip formatter. Covers
 /// the empty-aggregate cases (no SOG, no wind) where rendering "0.0"
 /// would mislead the helm, the moving / stationary tooltip lead text,
-/// and the slice consistency between point arrays and segment time
-/// windows.
+/// and the points each segment is drawn with.
 /// </summary>
 public class HistorySegmentRenderTests
 {
@@ -18,6 +18,11 @@ public class HistorySegmentRenderTests
     private static TrackPoint Pt(TimeSpan offset, double lat, double lon,
         double? sog = null, double? tws = null)
         => new(T0 + offset, lat, lon, sog, null, null, null, null, tws);
+
+    /// <summary>The segment of <paramref name="track"/> from one point to
+    /// another, both included.</summary>
+    private static TrackSegment Part(TrackPoint[] track, int first, int last, bool stationary) =>
+        Seg(track[first].Timestamp, track[last].Timestamp, stationary, pts: last - first + 1) with { FirstPoint = first };
 
     private static TrackSegment Seg(
         DateTime start, DateTime end, bool stationary,
@@ -31,6 +36,7 @@ public class HistorySegmentRenderTests
             SogAvgMs: sogAvg, SogMaxMs: sogMax, SogMinMs: sogMin,
             WindSpeedAvgMs: twsAvg,
             IsStationary: stationary,
+            FirstPoint: 0,
             PointCount: pts);
 
     [Test]
@@ -117,14 +123,14 @@ public class HistorySegmentRenderTests
 
         var segs = new[]
         {
-            Seg(pts[0].Timestamp,  pts[9].Timestamp,  stationary: true,  pts: 10),
-            Seg(pts[10].Timestamp, pts[19].Timestamp, stationary: false, pts: 10),
-            Seg(pts[20].Timestamp, pts[29].Timestamp, stationary: true,  pts: 10),
+            Part(pts, 0, 9, stationary: true),
+            Part(pts, 10, 19, stationary: false),
+            Part(pts, 20, 29, stationary: true),
         };
 
         var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
 
-        await Assert.That(payloads.Count).IsEqualTo(3);
+        await Assert.That(payloads.Select(p => p.Index)).IsEquivalentTo([0, 1, 2], CollectionOrdering.Matching);
         await Assert.That(payloads[0].Coords.Length).IsEqualTo(10);
         await Assert.That(payloads[1].Coords.Length).IsEqualTo(10);
         await Assert.That(payloads[2].Coords.Length).IsEqualTo(10);
@@ -176,7 +182,7 @@ public class HistorySegmentRenderTests
         };
         var segs = new[]
         {
-            Seg(pts[0].Timestamp, pts[1].Timestamp, stationary: false, pts: 2)
+            Part(pts, 0, 1, stationary: false)
         };
 
         var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric, TimeZoneInfo.Utc);
@@ -185,30 +191,6 @@ public class HistorySegmentRenderTests
         // T0 is 2024-06-01 12:00 UTC; tooltip rendered in UTC is
         // deterministic.
         await Assert.That(payloads[0].Tooltip).Contains("2024-06-01 12:00");
-    }
-
-    [Test]
-    public async Task BuildSegmentPayload_DropsSinglePointSegments()
-    {
-        // Defensive: even though the segmenter merges single-point
-        // segments, a downstream caller that hand-constructs segments
-        // (e.g. a future stats-page feature) might pass a one-point
-        // window. The slicer drops it because a one-coord polyline
-        // doesn't render.
-        var pts = new TrackPoint[]
-        {
-            Pt(TimeSpan.FromMinutes(0), 47.4, 8.5),
-            Pt(TimeSpan.FromMinutes(1), 47.5, 8.5),
-        };
-        var segs = new[]
-        {
-            Seg(pts[0].Timestamp, pts[0].Timestamp, stationary: true, pts: 1),
-            Seg(pts[1].Timestamp, pts[1].Timestamp, stationary: true, pts: 1),
-        };
-
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
-
-        await Assert.That(payloads.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -223,33 +205,13 @@ public class HistorySegmentRenderTests
             Pt(TimeSpan.FromMinutes(1), 47.5, 8.6),
         };
         var segs = new[] {
-            Seg(pts[0].Timestamp, pts[1].Timestamp, stationary: false, pts: 2)
+            Part(pts, 0, 1, stationary: false)
         };
 
         var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
 
         await Assert.That(payloads[0].Coords[0][0]).IsEqualTo(47.4);   // lat
         await Assert.That(payloads[0].Coords[0][1]).IsEqualTo(8.5);    // lon
-    }
-
-    [Test]
-    public async Task BuildSegmentPayload_IndexPointsIntoFullSegmentsArray()
-    {
-        // A dropped one-point segment must not shift the index the map
-        // click reports back: OpenTripDetailFromMap(idx) indexes the
-        // full segments array, not the payload list.
-        var pts = new TrackPoint[4];
-        for (int i = 0; i < 4; i++) pts[i] = Pt(TimeSpan.FromMinutes(i), 47.4 + i * 0.001, 8.5);
-        var segs = new[]
-        {
-            Seg(pts[0].Timestamp, pts[0].Timestamp, stationary: true, pts: 1),
-            Seg(pts[1].Timestamp, pts[3].Timestamp, stationary: false, pts: 3),
-        };
-
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
-
-        await Assert.That(payloads.Count).IsEqualTo(1);
-        await Assert.That(payloads[0].Index).IsEqualTo(1);
     }
 
     [Test]
@@ -265,8 +227,8 @@ public class HistorySegmentRenderTests
         var segs = new List<TrackSegment>();
         for (int t = 0; t < trips; t++)
         {
-            segs.Add(Seg(pts[t * 4].Timestamp, pts[t * 4 + 1].Timestamp, stationary: true));
-            segs.Add(Seg(pts[t * 4 + 2].Timestamp, pts[t * 4 + 3].Timestamp, stationary: false));
+            segs.Add(Part(pts, t * 4, t * 4 + 1, stationary: true));
+            segs.Add(Part(pts, t * 4 + 2, t * 4 + 3, stationary: false));
         }
 
         var payloads = HistorySegmentRender.BuildSegmentPayload(pts, [.. segs], UnitSystem.NauticalMetric);
@@ -291,7 +253,7 @@ public class HistorySegmentRenderTests
             Pt(TimeSpan.FromMinutes(0), 47.4, 8.5),
             Pt(TimeSpan.FromMinutes(1), 47.4, 8.5),
         };
-        var segs = new[] { Seg(pts[0].Timestamp, pts[1].Timestamp, stationary: true) };
+        var segs = new[] { Part(pts, 0, 1, stationary: true) };
 
         var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric, stationaryAsDot: asDot);
 

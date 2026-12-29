@@ -45,10 +45,8 @@ public static class HistorySegmentRender
     ];
 
     /// <summary>One segment as the History map draws it.
-    /// <para><c>Index</c> is the segment's position in the full segments
-    /// array, reported back on a map click so the trip-detail panel opens
-    /// the right segment even when one-point segments were dropped from
-    /// the payload.</para>
+    /// <para><c>Index</c> is the segment's position in the segments array,
+    /// reported back on a map click so that the trip panel opens for it.</para>
     /// <para><c>Coords</c> is <c>[[lat, lon], ...]</c>. <c>Tooltip</c> is
     /// rendered as HTML, so the formatter only emits plain text plus
     /// <c>&lt;br&gt;</c> / <c>&lt;b&gt;</c>.</para>
@@ -66,12 +64,9 @@ public static class HistorySegmentRender
         double?[]? Depths,
         Unit DepthUnit);
 
-    /// <summary>Slice each segment's points out of the chronological
-    /// <paramref name="points"/> array and pair them with style, colour
-    /// and tooltip. Single-pass O(n) walk; the cursor never rewinds
-    /// because segments arrive in chronological order from
-    /// <c>TrackSegmenter.Segment</c>. Segments with fewer than two points
-    /// are dropped (no renderable line, unpredictable bounds).
+    /// <summary>The <paramref name="segments"/> of the track
+    /// <paramref name="points"/>, each with its coordinates, style, colour and
+    /// tooltip.
     /// <para>
     /// <paramref name="tooltipTimeZone"/> defaults to the host's local
     /// timezone (the helm reads the helm clock, not UTC); tests pass
@@ -84,22 +79,17 @@ public static class HistorySegmentRender
     {
         var tz = tooltipTimeZone ?? TimeZoneInfo.Local;
         var output = new List<SegmentPayload>(segments.Length);
-        int cursor = 0;
         int movingCount = 0;
         for (int segIdx = 0; segIdx < segments.Length; segIdx++)
         {
             var s = segments[segIdx];
-            while (cursor < points.Length && points[cursor].Timestamp < s.StartUtc) cursor++;
-            int start = cursor;
-            while (cursor < points.Length && points[cursor].Timestamp <= s.EndUtc) cursor++;
-            int end = cursor;     // exclusive
-            if (end - start < 2) continue;
-            var coords = new double[end - start][];
-            double?[]? depths = s.DepthAvgM is null ? null : new double?[end - start];
-            for (int i = start; i < end; i++)
+            var slice = s.PointsIn(points);
+            var coords = new double[slice.Count][];
+            double?[]? depths = s.DepthAvgM is null ? null : new double?[slice.Count];
+            for (int i = 0; i < slice.Count; i++)
             {
-                coords[i - start] = [points[i].Latitude, points[i].Longitude];
-                if (depths is not null) depths[i - start] = points[i].Depth;
+                coords[i] = [slice[i].Latitude, slice[i].Longitude];
+                if (depths is not null) depths[i] = slice[i].Depth;
             }
             string style, color;
             if (s.IsStationary)

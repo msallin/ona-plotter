@@ -39,10 +39,15 @@ internal sealed class FakeRouteApi : IRouteApi
     }
     /// <summary>The server's answer to a create, by id and name.</summary>
     public Func<string, string, ResourceWriteResult<SignalkRoute>>? CreateHook { get; set; }
+    /// <summary>The line of the last route created.</summary>
+    public double[][] CreatedLatLon { get; private set; } = [];
     public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
-        Task.FromResult(CreateHook?.Invoke(id, name)
+        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default)
+    {
+        CreatedLatLon = coordsLatLon;
+        return Task.FromResult(CreateHook?.Invoke(id, name)
             ?? ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
+    }
     public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, JsonObject body, CancellationToken ct = default) =>
         throw new NotSupportedException();
     public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>

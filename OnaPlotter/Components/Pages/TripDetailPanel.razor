@@ -208,7 +208,7 @@
     /// Used by the heading-distribution histogram. Empty list is
     /// fine - the histogram simply doesn't render.</summary>
     [Parameter, EditorRequired]
-    public IReadOnlyList<TrackPoint> Points { get; set; } = [];
+    public ArraySegment<TrackPoint> Points { get; set; } = ArraySegment<TrackPoint>.Empty;
 
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnOpenOnMap { get; set; }
@@ -245,7 +245,7 @@
     private (double Lat, double Lon)? _averagePosition;
 
     /// <summary>The points the two cached figures come from.</summary>
-    private IReadOnlyList<TrackPoint>? _figuresOf;
+    private ArraySegment<TrackPoint> _figuresOf;
 
     protected override void OnParametersSet()
     {
@@ -254,7 +254,7 @@
         // The page also re-renders the panel on every playback step
         // with the same trip; the figures hold for those. The ??
         // assignments in the properties handle re-build lazily.
-        if (ReferenceEquals(_figuresOf, Points)) return;
+        if (_figuresOf == Points) return;
         _figuresOf = Points;
         _headingBuckets = null;
         _averagePosition = null;

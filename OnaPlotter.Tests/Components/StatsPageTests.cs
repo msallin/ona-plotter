@@ -6,6 +6,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.State;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -95,6 +96,44 @@ public sealed class StatsPageTests
         await Assert.That(Tile(cut, "Window length")).IsEqualTo("7.0\u00a0d");
         await Assert.That(Tile(cut, "Trips")).IsEqualTo("1");
         await Assert.That(Tile(cut, "Peak speed")).StartsWith("11.7");
+    }
+
+    [Test]
+    public async Task Time_Without_Data_Is_Unknown_But_Not_A_Few_Missing_Rows()
+    {
+        await using var ctx = NewContext();
+        // Under way for two hours, the server off for 15 hours, two hours more.
+        // At a resolution of 15 minutes a step of half an hour is no gap.
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok(
+            [.. new[] { 0, 30, 60, 90, 120, 1020, 1050, 1080, 1110, 1140 }.Select(minute => new TrackPoint(
+                TestClock.FixedUtcNow.AddMinutes(minute - 1200), 47 + minute * 0.001, 8, 4, null, null, null, null, null))]));
+        var state = ctx.Services.GetRequiredService<StatsPageState>();
+        (state.Resolution, state.SelectedTimespan) = ("15m", "1d");
+        var cut = ctx.Render<Stats>();
+
+        await ComputeAsync(cut);
+
+        await Assert.That(Tile(cut, "Time underway")).IsEqualTo("4.0\u00a0h");
+        await Assert.That(cut.Markup).Contains("20.0\u00a0h unknown");
+    }
+
+    [Test]
+    public async Task The_Days_Are_Those_Of_The_Helms_Clock()
+    {
+        await using var ctx = NewContext();
+        // At rest from 10:30 to 11:30 UTC: midnight at the helm is at 11:00.
+        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("helm", TimeSpan.FromHours(13), "helm", "helm"));
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok(
+            [.. Enumerable.Range(0, 7).Select(i => new TrackPoint(
+                TestClock.FixedUtcNow.AddMinutes(i * 10 - 90), 47, 8, 0, null, null, null, null, null))]));
+        var cut = ctx.Render<Stats>();
+        await ComputeAsync(cut);
+
+        await cut.Find("[aria-expanded]").ClickAsync(new());
+
+        var rows = cut.FindAll("tbody tr").Select(row => row.QuerySelectorAll("td"));
+        await Assert.That(rows.Select(cells => (cells[0].TextContent[^10..], cells[^1].TextContent)))
+            .IsEquivalentTo([("2025-01-02", "0.5\u00a0h"), ("2025-01-01", "0.5\u00a0h")], CollectionOrdering.Matching);
     }
 
     [Test]
