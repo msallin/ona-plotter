@@ -1025,7 +1025,7 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(dd.Source).IsEqualTo("derived-data");
         await Assert.That(dd.TargetRef).IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
         await Assert.That(dd.Collision).IsNull();
-        await Assert.That(r.Notifications.AnyWithPrefix(CollisionAlertData.NotificationPathPrefix)).IsTrue();
+        await Assert.That(r.Notifications.AnyWithPrefix(CollisionAlertPaths.Prefix)).IsTrue();
     }
 
     [Test]
@@ -1035,7 +1035,7 @@ public class SignalkSelfDeltaRoutingTests
         r.Self(CaPath, DerivedData, "derived-data");
 
         await Assert.That(r.Notifications.Contains(CaPath)).IsFalse();
-        await Assert.That(r.Notifications.AnyWithPrefix(CollisionAlertData.NotificationPathPrefix)).IsFalse();
+        await Assert.That(r.Notifications.AnyWithPrefix(CollisionAlertPaths.Prefix)).IsFalse();
         await Assert.That(r.Notifications.Contains(DdKey)).IsTrue();
     }
 

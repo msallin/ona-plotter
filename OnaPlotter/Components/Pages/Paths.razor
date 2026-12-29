@@ -313,7 +313,7 @@
     {
         int n = 0;
         foreach (var notification in active)
-            if (OnaPlotter.Services.Alarms.CollisionAlertsAlarmRule.Owns(notification.Path)) n++;
+            if (OnaPlotter.Services.ServerNotifications.CollisionAlertPaths.Owns(notification.Path)) n++;
         return n > 0 ? $"{n} active" : null;
     }
 

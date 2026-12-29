@@ -73,8 +73,10 @@ public class RadarWireTests
     [Arguments(null)]
     [Arguments("")]
     [Arguments("1 852")]
-    public async Task ParseRangeMetres_UnparseableString_IsNull(string? text)
+    [Arguments("NaN")]
+    [Arguments("Infinity")]
+    public async Task ReadNumber_UnparseableString_IsNull(string? text)
     {
-        await Assert.That(RadarWire.ParseRangeMetres(text)).IsNull();
+        await Assert.That(RadarWire.ReadNumber(text)).IsNull();
     }
 }

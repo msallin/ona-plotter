@@ -20,7 +20,7 @@ public class CollisionAlertSourceTests
 {
     private const string Mmsi = "urn:mrn:imo:mmsi:211234567";
     private const string Context = "vessels." + Mmsi;
-    private const string PluginPath = CollisionAlertData.NotificationPathPrefix + Mmsi;
+    private const string PluginPath = CollisionAlertPaths.Prefix + Mmsi;
 
     private sealed class Rig
     {
@@ -205,7 +205,7 @@ public class CollisionAlertSourceTests
         // the more urgent alarms clear.
         var r = new Rig();
         var v = r.Target();
-        var other = CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:999999999";
+        var other = CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:999999999";
         r.Store.Apply(other, "alarm", "m");
         r.Store.Clear(other);
 
@@ -234,7 +234,7 @@ public class CollisionAlertSourceTests
         // reports goes back to the local rule.
         var r = new Rig();
         var v = r.Target(reportedAt: r.Now);
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
+        r.Store.Apply(CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
             status: new NotificationStatus(false, true, true, true));
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
     }
@@ -332,20 +332,8 @@ public class CollisionAlertSourceTests
         // to the plugin.
         var r = new Rig();
         var v = r.Target("radar.nav1034A.17");
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "radar:nav1034A-17", "alarm", "m");
+        r.Store.Apply(CollisionAlertPaths.Prefix + "radar:nav1034A-17", "alarm", "m");
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
-    }
-
-    [Test]
-    [Arguments("vessels.urn:mrn:imo:mmsi:1", "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:1")]
-    [Arguments("radar.nav1034A.17", "notifications.navigation.closestApproach.radar:nav1034A-17")]
-    [Arguments("radar.nav-1.3", "notifications.navigation.closestApproach.radar:nav-1-3")]
-    [Arguments("radar.192.168.1.42.17", null)]
-    [Arguments("radar.r1.T001", null)]
-    [Arguments("atons.x", null)]
-    public async Task PluginPathFor_Maps(string context, string? expected)
-    {
-        await Assert.That(CollisionAlertSource.PluginPathFor(context)).IsEqualTo(expected);
     }
 
     // --- never covered ------------------------------------------------
@@ -411,6 +399,15 @@ public class CollisionAlertSourceTests
     {
         var r = new Rig();
         r.Target();
+        await Assert.That(r.Source.Presence).IsEqualTo(CollisionAlertsPresence.Absent);
+    }
+
+    [Test]
+    public async Task Presence_ReportButPluginNeverSeen_Absent()
+    {
+        var r = new Rig();
+        r.Data.ForgetCollisionAlertsSeen();
+        r.Target(reportedAt: r.Now);
         await Assert.That(r.Source.Presence).IsEqualTo(CollisionAlertsPresence.Absent);
     }
 

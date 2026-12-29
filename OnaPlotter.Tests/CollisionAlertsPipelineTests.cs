@@ -67,7 +67,7 @@ public class CollisionAlertsPipelineTests
                 JsonSerializer.SerializeToElement(new { distance = 10.0, timeTo = 60.0 }));
 
         public void PluginAlarms(string state = "alarm") =>
-            Store.Apply(CollisionAlertData.NotificationPathPrefix + Key, state, "Collision risk: ALPHA, CPA 0.01 NM in 1 min",
+            Store.Apply(CollisionAlertPaths.Prefix + Key, state, "Collision risk: ALPHA, CPA 0.01 NM in 1 min",
                 collision: new CollisionAlertData(Context, "ais", 10, 60, 600, Math.PI, 5));
 
         public IReadOnlyList<AlarmInfo> Evaluate()
@@ -166,7 +166,7 @@ public class CollisionAlertsPipelineTests
                 JsonSerializer.SerializeToElement(new { latitude = 25.02, longitude = -77.0 }));
             r.Ais.Apply("vessels." + key, "navigation.closestApproach",
                 JsonSerializer.SerializeToElement(new { distance = 10.0, timeTo = 200.0 }));
-            r.Store.Apply(CollisionAlertData.NotificationPathPrefix + key, "alarm", "m",
+            r.Store.Apply(CollisionAlertPaths.Prefix + key, "alarm", "m",
                 collision: new CollisionAlertData("vessels." + key, "ais", 10, 200, 2000, Math.PI, 5));
         }
         r.PluginReports();
@@ -204,13 +204,13 @@ public class CollisionAlertsPipelineTests
         var r = new Rig();
         r.PluginReports();
         var acked = new NotificationStatus(false, true, true, true);
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + Key, "warn", "m", id: "n1", status: acked,
+        r.Store.Apply(CollisionAlertPaths.Prefix + Key, "warn", "m", id: "n1", status: acked,
             methodIncludesSound: false, collision: new CollisionAlertData(Context, "ais", 300, 300, 600, Math.PI, 5));
         await Assert.That(r.Evaluate()).IsEmpty();
         r.Time.Advance(TimeSpan.FromMinutes(14));
         await Assert.That(r.Evaluate()).IsEmpty();
 
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + Key, "alarm", "m", id: "n1",
+        r.Store.Apply(CollisionAlertPaths.Prefix + Key, "alarm", "m", id: "n1",
             status: acked with { Acknowledged = false }, methodIncludesSound: false,
             collision: new CollisionAlertData(Context, "ais", 10, 60, 600, Math.PI, 5));
         var a = r.Evaluate().Single();
@@ -226,7 +226,7 @@ public class CollisionAlertsPipelineTests
         // Acknowledged in Freeboard: no local dismiss cooldown here, so
         // after the acknowledged coverage ends the local rule alarms.
         var r = new Rig();
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + Key, "warn", "m", id: "n1",
+        r.Store.Apply(CollisionAlertPaths.Prefix + Key, "warn", "m", id: "n1",
             status: new NotificationStatus(false, true, true, true),
             collision: new CollisionAlertData(Context, "ais", 300, 300, 600, Math.PI, 5));
         await Assert.That(r.Evaluate()).IsEmpty();

@@ -106,7 +106,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             if (_publishedTracker.IsOwnedPath(n.Path)) continue;
             // The Collision Alerts plugin's per-target alarms have their
             // own rule, which shows them in the CPA format.
-            if (CollisionAlertsAlarmRule.Owns(n.Path)) continue;
+            if (CollisionAlertPaths.Owns(n.Path)) continue;
             // Another plotter's own CPA alarm for a boat the plugin is
             // alarming on right here: the same boat twice.
             if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin) && plugin >= n.Severity) continue;
@@ -145,11 +145,11 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         Dictionary<string, AlarmSeverity>? shadowed = null;
         foreach (var n in active)
         {
-            if (!CollisionAlertsAlarmRule.Owns(n.Path) || n.HiddenByAcknowledge) continue;
-            string key = CollisionAlertsAlarmRule.TargetKeyOf(n);
+            if (!CollisionAlertPaths.Owns(n.Path) || n.HiddenByAcknowledge) continue;
+            string key = CollisionAlertPaths.TargetKeyOf(n);
             if (IsSnoozed(n, key, ctx)) continue;
             shadowed ??= new Dictionary<string, AlarmSeverity>(StringComparer.Ordinal);
-            string path = CpaAlarmRule.SanitisePerTargetPath(CpaAlarmRule.PublishPathPrefix, key);
+            string path = CpaAlarmRule.PublishPathFor(key);
             if (!shadowed.TryGetValue(path, out var prior) || n.Severity > prior)
                 shadowed[path] = n.Severity;
         }
@@ -206,10 +206,10 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
 
     /// <summary>This plotter's key for the boat of another plugin's CPA
     /// alarm: its <c>other</c> field, else the target id in its path, as for
-    /// the Collision Alerts plugin's (<see cref="CollisionAlertsAlarmRule.LocalTargetKey"/>).</summary>
+    /// the Collision Alerts plugin's (<see cref="CollisionAlertPaths.LocalTargetKey"/>).</summary>
     internal static string OtherServerCpaTargetKey(ServerNotification n)
-        => CollisionAlertsAlarmRule.LocalTargetKey(
-            n.TargetRef ?? CollisionAlertsAlarmRule.TargetRefFromPath(ClosestApproachPublishers.PathOfOtherPublisherKey(n.Path)));
+        => CollisionAlertPaths.LocalTargetKey(
+            n.TargetRef ?? CollisionAlertPaths.TargetRefFromPath(ClosestApproachPublishers.PathOfOtherPublisherKey(n.Path)));
 
     /// <summary>Builds the banner-facing AlarmInfo. The path becomes
     /// the <see cref="AlarmInfo.TargetKey"/> so two notifications under
@@ -245,7 +245,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         }
         // SignalK vessel contexts come through the path as
         // urn_mrn_imo_mmsi_<digits> (the v2 publisher's
-        // SanitisePerTargetPath scrubs colons to underscores so the
+        // NotificationPaths.ForTarget scrubs colons to underscores so the
         // suffix can't extend the path namespace). The humanised
         // default-message fallback or a server-published message
         // that re-uses the same id leaves that URN fragment in the

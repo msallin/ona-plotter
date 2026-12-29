@@ -46,7 +46,7 @@ public class AlarmPublisherTests
             {
                 "SHALLOW" => "notifications.environment.depth.belowSurface",
                 "CPA" when !string.IsNullOrEmpty(a.TargetKey)
-                    => $"notifications.security.collision.{Sanitise(a.TargetKey!)}",
+                    => CpaAlarmRule.PublishPathFor(a.TargetKey!),
                 "WIND SHIFT" => "notifications.environment.wind.shift",
                 "ANCHOR DRAG" => "notifications.navigation.anchor.dragging",
                 "ANCHOR TIDE" => "notifications.navigation.anchor.tide",
@@ -54,16 +54,6 @@ public class AlarmPublisherTests
                 _ => null,
             };
             return new PassThroughRule(path);
-
-            static string Sanitise(string targetKey)
-            {
-                var suffix = targetKey.StartsWith("vessels.", StringComparison.Ordinal)
-                    ? targetKey["vessels.".Length..] : targetKey;
-                var sb = new System.Text.StringBuilder(suffix.Length);
-                foreach (var c in suffix)
-                    sb.Append(char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
-                return sb.ToString();
-            }
         }
 
         public AlarmInfo? ActiveAlarm => _active.Count > 0 ? _active[0] : null;

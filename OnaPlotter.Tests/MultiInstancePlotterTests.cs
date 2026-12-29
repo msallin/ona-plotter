@@ -147,23 +147,13 @@ public class MultiInstancePlotterTests
             {
                 "SHALLOW" => "notifications.environment.depth.belowSurface",
                 "CPA" when !string.IsNullOrEmpty(alarm.TargetKey)
-                    => $"notifications.security.collision.{Sanitise(alarm.TargetKey!)}",
+                    => CpaAlarmRule.PublishPathFor(alarm.TargetKey!),
                 "WIND SHIFT" => "notifications.environment.wind.shift",
                 "ANCHOR DRAG" => "notifications.navigation.anchor.dragging",
                 "ANCHOR TIDE" => "notifications.navigation.anchor.tide",
                 "DEADMAN" => "notifications.helm.deadman",
                 _ => null,
             };
-
-            static string Sanitise(string targetKey)
-            {
-                var suffix = targetKey.StartsWith("vessels.", StringComparison.Ordinal)
-                    ? targetKey["vessels.".Length..] : targetKey;
-                var sb = new System.Text.StringBuilder(suffix.Length);
-                foreach (var c in suffix)
-                    sb.Append(char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
-                return sb.ToString();
-            }
         }
     }
 

@@ -108,10 +108,10 @@ public sealed class TargetThreats
             // The banner shows nothing for it.
             if (n.HiddenByAcknowledge) continue;
             string key;
-            if (CollisionAlertsAlarmRule.Owns(n.Path))
+            if (CollisionAlertPaths.Owns(n.Path))
             {
                 if (collisionAlertsOff) continue;
-                key = CollisionAlertsAlarmRule.TargetKeyOf(n);
+                key = CollisionAlertPaths.TargetKeyOf(n);
             }
             else if (ClosestApproachPublishers.IsOtherPublisherKey(n.Path))
             {

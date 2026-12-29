@@ -68,7 +68,7 @@ internal static class ResourceHttp
     /// returned map to <c>Dictionary&lt;string, T&gt;</c>. Null on any
     /// failure (non-2xx, transport error, timeout, malformed body) so
     /// callers can early-return with an empty list. Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>'s.
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>'s.
     /// </summary>
     public static async Task<Dictionary<string, T>?> GetDictAsync<T>(
         HttpClient http, string url, ILogger logger, JsonTypeInfo<Dictionary<string, T>> type,
@@ -97,19 +97,20 @@ internal static class ResourceHttp
     /// <paramref name="type"/> says how the body is read; it comes from a
     /// source-generated context (<see cref="SignalkJsonContext"/>). With
     /// <paramref name="revalidate"/> the browser asks the server before it
-    /// answers from its HTTP cache.
+    /// answers from its HTTP cache. <paramref name="time"/> measures
+    /// <paramref name="timeout"/>; null for the system clock.
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
         HttpClient http, string url, ILogger logger, JsonTypeInfo<T> type, CancellationToken ct = default,
-        TimeSpan? timeout = null, bool revalidate = false)
+        TimeSpan? timeout = null, bool revalidate = false, TimeProvider? time = null)
     {
         return GetCoreAsync(http, url, logger,
             static (content, typeInfo, token) => content.ReadFromJsonAsync(typeInfo, token),
-            type, ct, timeout, revalidate);
+            type, ct, timeout, revalidate, time);
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>
     /// for bodies whose shape needs hand parsing (multi-shape payloads,
     /// positional history rows). <paramref name="parse"/> runs against
     /// the root element of a document that is disposed afterwards, so
@@ -118,7 +119,7 @@ internal static class ResourceHttp
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T> parse,
-        CancellationToken ct = default, TimeSpan? timeout = null)
+        CancellationToken ct = default, TimeSpan? timeout = null, TimeProvider? time = null)
     {
         return GetCoreAsync(http, url, logger,
             static async (content, parser, token) =>
@@ -127,11 +128,11 @@ internal static class ResourceHttp
                 using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: token);
                 return parser(doc.RootElement);
             },
-            parse, ct, timeout);
+            parse, ct, timeout, time: time);
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>
     /// for endpoints whose body is not reliably JSON (e.g.
     /// <c>/signalk/v1/api/self</c>, which some servers answer with a
     /// bare, unquoted URN). Returns the raw body text.
@@ -147,9 +148,10 @@ internal static class ResourceHttp
     private static async Task<ApiResult<T>> GetCoreAsync<T, TState>(
         HttpClient http, string url, ILogger logger,
         Func<HttpContent, TState, CancellationToken, Task<T?>> read, TState state,
-        CancellationToken ct, TimeSpan? timeout = null, bool revalidate = false)
+        CancellationToken ct, TimeSpan? timeout = null, bool revalidate = false, TimeProvider? time = null)
     {
-        using var limited = Limited(ct, timeout);
+        using var deadline = Deadline(timeout, time);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline?.Token ?? default);
         var token = limited.Token;
         try
         {
@@ -188,12 +190,8 @@ internal static class ResourceHttp
     }
 
     // HttpClient's own timeout is far too long for some calls.
-    private static CancellationTokenSource Limited(CancellationToken ct, TimeSpan? timeout)
-    {
-        var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (timeout is { } limit) limited.CancelAfter(limit);
-        return limited;
-    }
+    private static CancellationTokenSource? Deadline(TimeSpan? timeout, TimeProvider? time) =>
+        timeout is { } limit ? new CancellationTokenSource(limit, time ?? TimeProvider.System) : null;
 
     private static string TimedOut(TimeSpan? timeout) =>
         timeout is { } limit ? $"request timed out after {(int)limit.TotalSeconds}s" : "request timed out";
@@ -217,7 +215,8 @@ internal static class ResourceHttp
         Func<string?, int?, TResult> fail,
         CancellationToken ct, TimeSpan? timeout)
     {
-        using var limited = Limited(ct, timeout);
+        using var deadline = Deadline(timeout, null);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline?.Token ?? default);
         var token = limited.Token;
         try
         {
@@ -285,7 +284,7 @@ internal static class ResourceHttp
     /// <summary>GETs one resource. <paramref name="read"/> makes it of the
     /// answer; null, or what <see cref="IsMalformed"/> knows, when it cannot be one.
     /// Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>'s.</summary>
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>'s.</summary>
     public static async Task<ApiResult<T>> GetResourceAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, CancellationToken ct) where T : class
     {

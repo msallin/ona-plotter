@@ -45,7 +45,7 @@ internal sealed class ServerNotificationDeltaHandler
     /// re-evaluates promptly).</summary>
     public bool Route(string path, DeltaValue rawValue, string? source, DateTime? stampedUtc)
     {
-        bool closestApproach = path.StartsWith(CollisionAlertData.NotificationPathPrefix, StringComparison.Ordinal);
+        bool closestApproach = CollisionAlertPaths.Owns(path);
 
         bool isNmeaAlert = NmeaAlerts.Is(path);
         string sourceKey = isNmeaAlert ? NmeaAlerts.KeyFor(path, source) : path;

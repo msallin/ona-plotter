@@ -22,6 +22,9 @@ public static class RadarOverlayLimits
     public const int MaxSpokesPerRevolution = 8192;
     public const int MaxSpokeLength = 4096;
 
+    /// <summary>Most range rings around a radar picture.</summary>
+    public const int MaxRangeRings = 8;
+
     /// <summary>Picture range in metres handed to a starting overlay
     /// while the radar's range control is still unknown. Only sizes the
     /// picture until a range is known. Picked low enough to be useful at

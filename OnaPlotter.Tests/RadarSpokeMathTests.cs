@@ -155,10 +155,9 @@ public class RadarSpokeMathTests
         await Assert.That(RadarSpokeMath.BearingTrimSpokes(degrees, spokes)).IsEqualTo(expected);
     }
 
-    private static int SpokeIndex(uint angle, uint? bearing, double? headingRad, int spokes, bool useWireBearing,
-        int alignmentSpokes = 0) =>
+    private static int SpokeIndex(uint angle, uint? bearing, double? headingRad, int spokes, bool useWireBearing) =>
         RadarSpokeMath.ComputeSpokeIndex(angle, bearing, RadarSpokeMath.HeadingOffset(headingRad, spokes),
-            spokes, useWireBearing, alignmentSpokes);
+            spokes, useWireBearing);
 
     [Test]
     public async Task ComputeSpokeIndex_FollowsThePolicyOrder()
@@ -177,24 +176,19 @@ public class RadarSpokeMathTests
     }
 
     [Test]
-    public async Task ComputeSpokeIndex_TrimWrapsEveryPath()
+    public async Task ComputeSpokeIndex_AddsTheHeadingAcrossNorth()
     {
-        await Assert.That(SpokeIndex(0, null, 0, 64, false, alignmentSpokes: -1)).IsEqualTo(63);
-        await Assert.That(SpokeIndex(63, null, 0, 64, false, alignmentSpokes: 2)).IsEqualTo(1);
-        await Assert.That(SpokeIndex(0, 0, null, 64, false, alignmentSpokes: -65)).IsEqualTo(63);
-        await Assert.That(SpokeIndex(0, 63, null, 64, true, alignmentSpokes: 1)).IsEqualTo(0);
-        // Realistic: 2048 spokes, bow at 090 (offset 512), trim -7.
-        await Assert.That(SpokeIndex(100, null, Math.PI / 2, 2048, false, -7)).IsEqualTo(605);
+        // 2048 spokes, bow at 270 (offset 1536), angle 612: past north to 100.
+        await Assert.That(SpokeIndex(612, null, -Math.PI / 2, 2048, false)).IsEqualTo(100);
+        await Assert.That(SpokeIndex(63, null, Math.PI, 64, false)).IsEqualTo(31);
     }
 
     [Test]
     public async Task ComputeSpokeIndex_Uint32Extremes_DoNotOverflow()
     {
         // uint.MaxValue = 4294967295 = 67108863 * 64 + 63.
-        await Assert.That(SpokeIndex(uint.MaxValue, null, 0, 64, false, int.MaxValue))
-            .IsEqualTo((int)(((long)uint.MaxValue + int.MaxValue) % 64));
-        await Assert.That(SpokeIndex(0, uint.MaxValue, null, 64, false, int.MinValue))
-            .IsEqualTo((int)((((long)uint.MaxValue + int.MinValue) % 64 + 64) % 64));
+        await Assert.That(SpokeIndex(uint.MaxValue, null, Math.PI, 64, false)).IsEqualTo(31);
+        await Assert.That(SpokeIndex(0, uint.MaxValue, null, 64, false)).IsEqualTo(63);
         await Assert.That(SpokeIndex(0, null, 0, 0, false)).IsEqualTo(-1);
     }
 

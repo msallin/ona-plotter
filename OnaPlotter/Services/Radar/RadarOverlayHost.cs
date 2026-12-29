@@ -22,8 +22,8 @@ public sealed class RadarOverlayHost : IRadarOverlayHost
 
     public event Action<string, RadarStreamState>? SpokeStreamStateChanged;
 
-    /// <summary>The host calls go to now; null while no engine runs.</summary>
-    public IRadarOverlayHost? Inner => _inner;
+    /// <summary>The host calls go to now; null while no engine runs (tests).</summary>
+    internal IRadarOverlayHost? Inner => _inner;
 
     /// <summary>Route calls and stream states to <paramref name="inner"/>
     /// instead of the host before it, if any. Overlays that one opened are

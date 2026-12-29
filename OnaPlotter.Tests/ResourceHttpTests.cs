@@ -354,7 +354,7 @@ public partial class ResourceHttpTests
         // manager keeps the radars and overlays it has.
         foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
         {
-            var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+            var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
             await Assert.That(await api.GetAllAsync()).IsNull();
             await Assert.That(await api.GetStateAsync("r1")).IsNull();
             await Assert.That(await api.GetCapabilitiesAsync("r1")).IsNull();
@@ -379,7 +379,7 @@ public partial class ResourceHttpTests
                 Content = new StringContent("""{"success":false,"error":"Control range value 12000 is not a legal value","controlId":"range"}"""),
             };
         });
-        var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+        var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
         var value = new ControlValue { Value = JsonDocument.Parse("12000").RootElement };
 
         var r = await api.SetControlAsync("r1", "range", value);

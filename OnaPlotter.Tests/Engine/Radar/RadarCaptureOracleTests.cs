@@ -168,7 +168,6 @@ public class RadarCaptureOracleTests
         var processor = new RadarFrameProcessor("fake0", image, capture.ControlRange, new RecordingLogger<RadarFrameProcessor>())
         {
             UseWireBearing = cfg.UseWireBearing,
-            AlignmentSpokes = RadarSpokeMath.BearingTrimSpokes(cfg.TrimDeg, caps.SpokesPerRevolution),
         };
         return (image, processor);
     }
@@ -192,13 +191,15 @@ public class RadarCaptureOracleTests
         return recorder;
     }
 
-    // The reference names a sparse-fill wedge after the previous spoke by its
-    // unwrapped first index (up to spokesPerRevolution); the image wraps it.
-    private static string Normalise(string line, int spokes)
+    // The reference painted with the helm's trim, which here is the
+    // renderer's, so its rows are turned back by it. It also names a
+    // sparse-fill wedge after the previous spoke by its unwrapped first index
+    // (up to spokesPerRevolution); the image wraps it.
+    private static string Normalise(string line, int spokes, int trim)
     {
         if (!line.StartsWith("W ", StringComparison.Ordinal)) return line;
         string[] f = line.Split(' ');
-        int first = int.Parse(f[1], CultureInfo.InvariantCulture) % spokes;
+        int first = (int.Parse(f[1], CultureInfo.InvariantCulture) - trim + spokes) % spokes;
         return $"W {first.ToString(CultureInfo.InvariantCulture)} {f[2]} {f[3]} {f[4]} {f[5]}";
     }
 
@@ -214,7 +215,8 @@ public class RadarCaptureOracleTests
         var recorder = Replay(capture, cfg, out _, out var stats);
 
         int spokes = capture.Capabilities.SpokesPerRevolution;
-        var normalised = expected.Select(l => Normalise(l, spokes)).ToList();
+        int trim = RadarSpokeMath.BearingTrimSpokes(cfg.TrimDeg, spokes);
+        var normalised = expected.Select(l => Normalise(l, spokes, trim)).ToList();
         int mismatch = Enumerable.Range(0, Math.Min(normalised.Count, recorder.Events.Count))
             .FirstOrDefault(i => normalised[i] != recorder.Events[i], -1);
         // Empty when they agree; else names the first event that differs.

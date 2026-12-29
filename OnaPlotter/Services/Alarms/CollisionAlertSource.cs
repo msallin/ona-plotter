@@ -168,7 +168,7 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
 
     private void OnNotificationChanged(string path)
     {
-        if (CollisionAlertsAlarmRule.Owns(path))
+        if (CollisionAlertPaths.Owns(path))
         {
             _lastPluginNotificationUtc = _time.GetUtcNow().UtcDateTime;
         }
@@ -204,12 +204,12 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
         if (AlarmRuleId.CollisionAlerts.IsDisabledIn(_settings.DisabledAlarmRules)) return false;
         if (Quiet != CollisionAlertsQuiet.None) return false;
         if (_data.CollisionAlertsStatus is { } status && !IsEvaluating(status, now)) return false;
-        if (PluginPathFor(vessel.Context) is { } path && _notifications.TryGet(path, out var own))
+        if (CollisionAlertPaths.PathFor(vessel.Context) is { } path && _notifications.TryGet(path, out var own))
         {
             if (!own.HiddenByAcknowledge) return true;
             if (IsWithin(_notifications.HiddenSinceUtc(path), now, AcknowledgedCoverage)) return true;
         }
-        if (_notifications.AnyWithPrefix(CollisionAlertData.NotificationPathPrefix))
+        if (_notifications.AnyWithPrefix(CollisionAlertPaths.Prefix))
         {
             _lastPluginNotificationUtc = now;
             return false;
@@ -246,7 +246,7 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
             if (Quiet != CollisionAlertsQuiet.None) return CollisionAlertsPresence.Quiet;
             if (_data.CollisionAlertsStatus is { } status)
                 return IsEvaluating(status, now) ? CollisionAlertsPresence.Active : CollisionAlertsPresence.Stale;
-            if (_notifications.AnyWithPrefix(CollisionAlertData.NotificationPathPrefix) || HasRecentApproach(now))
+            if (_notifications.AnyWithPrefix(CollisionAlertPaths.Prefix) || HasRecentApproach(now))
                 return CollisionAlertsPresence.Active;
             return _data.CollisionAlertsPaused is not null
                 ? CollisionAlertsPresence.Stale
@@ -280,89 +280,13 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
 
     private bool HasRecentApproach(DateTime now)
     {
+        // Asked on every frame while Harbor mode waits for a plugin, and
+        // without one there is nothing to walk the targets for.
+        if (!_data.CollisionAlertsSeen) return false;
         foreach (var v in _ais.GetVessels())
         {
             if (IsWithin(v.ServerCpaUpdatedUtc, now, Window(CoverageWindow, v.ServerCpaRefreshGap))) return true;
         }
         return false;
-    }
-
-    /// <summary>
-    /// The plugin's notification path for one of this plotter's targets,
-    /// or null when there is no reliable one. Vessels are keyed by their
-    /// vessel key, colons kept; a Mayara ARPA target
-    /// (<c>radars.&lt;rid&gt;.targets.&lt;n&gt;</c>, here
-    /// <c>radar.&lt;rid&gt;.&lt;n&gt;</c>) is <c>targets.radar:&lt;rid&gt;-&lt;n&gt;</c>
-    /// to the plugin, as the Mayara plugin publishes it:
-    /// <code>
-    /// vessels.urn:mrn:imo:mmsi:211234567 -> ...closestApproach.urn:mrn:imo:mmsi:211234567
-    /// radar.nav1034A.17                  -> ...closestApproach.radar:nav1034A-17
-    /// radar.192.168.1.42.17              -> null (Mayara's ids have no dots)
-    /// </code>
-    /// </summary>
-    internal static string? PluginPathFor(string context)
-    {
-        const string vesselsPrefix = "vessels.";
-        if (context.StartsWith(vesselsPrefix, StringComparison.Ordinal))
-            return string.Concat(CollisionAlertData.NotificationPathPrefix, context.AsSpan(vesselsPrefix.Length));
-        if (RadarTargetIds.FromRadarContext(context) is { } ids)
-            return $"{CollisionAlertData.NotificationPathPrefix}radar:{ids.RadarId}-{ids.TargetNumber}";
-        return null;
-    }
-}
-
-/// <summary>
-/// Mapping between this plotter's radar contexts and the Signal K
-/// <c>targets.*</c> ids the Mayara plugin publishes for the same ARPA
-/// target. Mayara numbers its targets, so the last <c>-</c> of a plugin id
-/// separates the radar id from the target number, and its radar ids
-/// contain no dots.
-/// <code>
-/// "radar.nav1034A.17"         &lt;-> "radar:nav1034A-17"
-/// "radar.nav-1.3"             &lt;-> "radar:nav-1-3"
-/// "radar.192.168.1.42.17"      -> null (dotted radar id)
-/// "radar.r1.T001"              -> null (target id not a number)
-/// </code>
-/// </summary>
-internal static class RadarTargetIds
-{
-    public readonly record struct Ids(string RadarId, string TargetNumber);
-
-    /// <summary>From OnaPlotter's <c>radar.&lt;rid&gt;.&lt;n&gt;</c> context.</summary>
-    public static Ids? FromRadarContext(string context)
-    {
-        if (!context.StartsWith(AisStore.RadarContextPrefix, StringComparison.Ordinal)) return null;
-        var rest = context.AsSpan(AisStore.RadarContextPrefix.Length);
-        int dot = rest.IndexOf('.');
-        if (dot <= 0 || rest[(dot + 1)..].IndexOf('.') >= 0) return null;
-        var radar = rest[..dot];
-        var number = rest[(dot + 1)..];
-        if (!IsNumber(number)) return null;
-        return new Ids(radar.ToString(), number.ToString());
-    }
-
-    /// <summary>From the plugin's target id (<c>radar:&lt;rid&gt;-&lt;n&gt;</c>,
-    /// the part after <c>targets.</c> or after the notification prefix).</summary>
-    public static Ids? FromPluginId(string id)
-    {
-        const string prefix = "radar:";
-        if (!id.StartsWith(prefix, StringComparison.Ordinal)) return null;
-        var rest = id.AsSpan(prefix.Length);
-        int dash = rest.LastIndexOf('-');
-        if (dash <= 0 || rest[..dash].IndexOf('.') >= 0) return null;
-        var number = rest[(dash + 1)..];
-        if (!IsNumber(number)) return null;
-        return new Ids(rest[..dash].ToString(), number.ToString());
-    }
-
-    /// <summary>OnaPlotter's context for the ids.</summary>
-    public static string ToRadarContext(Ids ids) => $"{AisStore.RadarContextPrefix}{ids.RadarId}.{ids.TargetNumber}";
-
-    private static bool IsNumber(ReadOnlySpan<char> s)
-    {
-        if (s.IsEmpty) return false;
-        foreach (char c in s)
-            if (!char.IsAsciiDigit(c)) return false;
-        return true;
     }
 }

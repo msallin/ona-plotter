@@ -47,7 +47,7 @@ public readonly record struct RadarAntennaOffset(double Forward, double Starboar
 /// <summary>
 /// Top-level radar device info returned by <c>GET /radars</c>. Every
 /// device we know how to talk to has one of these. A Radar API 3.4.0
-/// entry only names the device (name, brand, model, address);
+/// entry only names the device (name, brand, model);
 /// <see cref="Status"/> and <see cref="Range"/> are then filled from
 /// <c>GET /radars/{id}/state</c> by <c>RadarApi.GetAllAsync</c> and kept
 /// current from the <c>radars.*.controls.*</c> stream values by
@@ -71,9 +71,6 @@ public sealed class RadarInfo
     [JsonPropertyName("model")]
     public string? Model { get; set; }
 
-    [JsonPropertyName("radarIpAddress")]
-    public string? RadarIpAddress { get; set; }
-
     /// <summary>WebSocket URL for binary spoke data. Not part of Radar
     /// API 3.4.0; honoured only when a provider supplies one on the SK
     /// origin (see <c>SignalKUrls.IsSpokeUrlOnSameOrigin</c>).</summary>
@@ -82,22 +79,10 @@ public sealed class RadarInfo
 
     // Some providers embed a snapshot of runtime state directly in the
     // list response. A Radar API 3.4.0 list leaves these out: status
-    // and range then come from /state, geometry from /capabilities.
+    // and range then come from /state.
 
     [JsonPropertyName("status")]
     public string? Status { get; set; }
-
-    [JsonPropertyName("spokesPerRevolution")]
-    public int? SpokesPerRevolution { get; set; }
-
-    // Spec wire field is "maxSpokeLen" on the /radars list endpoint
-    // and "maxSpokeLength" on /capabilities - same concept, two
-    // different keys depending on endpoint. We normalise to the
-    // longer C# name so callers can write a uniform
-    //   caps?.MaxSpokeLength ?? info?.MaxSpokeLength
-    // fallback; [JsonPropertyName] keeps the wire mapping honest.
-    [JsonPropertyName("maxSpokeLen")]
-    public int? MaxSpokeLength { get; set; }
 
     /// <summary>Current configured range in metres. Note the spec's
     /// <c>maxRange</c> lives in Capabilities; this is the live value.</summary>

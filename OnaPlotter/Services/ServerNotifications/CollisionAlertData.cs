@@ -46,11 +46,6 @@ public sealed record CollisionAlertData(
     double? TargetCogRad,
     double? TargetSogMs)
 {
-    /// <summary>Path prefix of the plugin's per-target notifications;
-    /// the target id follows, colons kept
-    /// (<c>notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567</c>).</summary>
-    public const string NotificationPathPrefix = "notifications.navigation.closestApproach.";
-
     /// <summary>Parses the plugin's <c>data</c> object. Requires a
     /// non-empty <c>targetRef</c> and finite <c>cpa</c> / <c>tcpa</c>
     /// numbers; anything else returns false so the caller falls back to

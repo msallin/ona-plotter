@@ -63,9 +63,9 @@ public sealed class RadarPalette
     {
         Legend = legend;
         LegendEntriesIgnored = Math.Max(0, (legend?.Pixels?.Length ?? 0) - Size);
-        // A legend without a pixels array is no legend: fallback palette
-        // and its weak band.
-        LegendPixel?[]? pixels = legend?.Pixels;
+        // A legend without pixels (no field, null or empty) is no legend:
+        // fallback palette and its weak band.
+        LegendPixel?[]? pixels = legend?.Pixels is { Length: > 0 } sent ? sent : null;
         int mediumReturn = pixels is null ? DefaultMediumReturn : legend!.MediumReturn;
         for (int i = 0; i < Size; i++)
         {

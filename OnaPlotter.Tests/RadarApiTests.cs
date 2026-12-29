@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
@@ -61,7 +62,7 @@ public class RadarApiTests
             lock (log) log.Add(url);
             return routes.TryGetValue(url, out var respond) ? respond() : new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        return (new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance), log);
+        return (new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System), log);
     }
 
     // --- state enrichment ----------------------------------------------
@@ -297,7 +298,7 @@ public class RadarApiTests
             string id = url.Contains("nav0231A") ? "nav0231A" : "nav0231B";
             return Json(StateBody(id, "transmit", "1852"));
         });
-        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
 
         var radars = (await api.GetAllAsync())!.Radars;
 
@@ -387,6 +388,8 @@ public class RadarApiTests
     [Arguments("""{ "antennaForward": { "value": 100 }, "antennaStarboard": { "value": -100.1 } }""", 100.0, null)]
     [Arguments("""{ "antennaForward": { "value": "x" }, "antennaStarboard": 4 }""", null, null)]
     [Arguments("""{ "gain": { "value": 5 } }""", null, null)]
+    [Arguments("""{ "antennaForward": { "value": "3.2" }, "antennaStarboard": { "value": "NaN" } }""", 3.2, null)]
+    [Arguments("""{ "antennaForward": { "value": "\ud800" }, "antennaStarboard": { "value": 1 } }""", null, 1.0)]
     public async Task ParseState_ReadsTheAntennaOffset(string controls, double? forward, double? starboard)
     {
         using var body = System.Text.Json.JsonDocument.Parse($$"""{ "status": "transmit", "controls": {{controls}} }""");
@@ -404,23 +407,32 @@ public class RadarApiTests
         await Assert.That(log.Count).IsEqualTo(1);
     }
 
-    [Test]
-    public async Task GetState_SlowerThanTheCallCap_IsNull()
+    /// <summary>A provider that answers nothing: only the call's own cap
+    /// can end the request, and that on the fake clock at once.</summary>
+    private static async Task AssertGivenUpAfterThreeSeconds<T>(Func<RadarApi, Task<T?>> ask) where T : class
     {
-        // A provider that never answers /state must not hold the page's
-        // radar status: the per-call cap cancels the request. The handler
-        // waits on the request's own token, so only the cap can end it;
-        // the bounded wait fails the test instead of hanging it.
-        var handler = new AsyncHandler(async (req, ct) =>
+        var time = new FakeTimeProvider();
+        CancellationToken request = default;
+        var handler = new AsyncHandler(async (_, ct) =>
         {
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct).WaitAsync(TimeSpan.FromSeconds(10));
-            return Json(StateBody("nav0231A", "transmit", "1852"));
+            request = ct;
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            throw new InvalidOperationException("unreachable");
         });
-        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(),
-            NullLogger<RadarApi>.Instance, stateCallTimeout: TimeSpan.FromMilliseconds(50));
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, time);
 
-        await Assert.That(await api.GetStateAsync("nav0231A")).IsNull();
+        var call = ask(api);
+        time.Advance(TimeSpan.FromMilliseconds(2999));
+        await Assert.That(request.IsCancellationRequested).IsFalse();
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await Assert.That(request.IsCancellationRequested).IsTrue();
+
+        await Assert.That(await call).IsNull();
     }
+
+    [Test]
+    public Task GetState_UnansweredForThreeSeconds_IsNull() =>
+        AssertGivenUpAfterThreeSeconds(api => api.GetStateAsync("nav0231A"));
 
     [Test]
     public async Task GetState_CallerCancel_Propagates()
@@ -434,31 +446,11 @@ public class RadarApiTests
         await Assert.That(async () => await api.GetStateAsync("nav0231A", cts.Token)).Throws<OperationCanceledException>();
     }
 
-    [Test]
-    public async Task StateCallTimeout_IsThreeSeconds()
-    {
-        await Assert.That(RadarApi.StateCallTimeout).IsEqualTo(TimeSpan.FromSeconds(3));
-    }
-
     // --- GetCapabilitiesAsync call cap ----------------------------------
 
     [Test]
-    public async Task GetCapabilities_SlowerThanTheCallCap_IsNull()
-    {
-        // A provider that never answers /capabilities must not keep a
-        // transmitting radar's overlay waiting for HttpClient's long
-        // default timeout. Same bounded handler as the /state cap test.
-        var handler = new AsyncHandler(async (req, ct) =>
-        {
-            await Task.Delay(Timeout.InfiniteTimeSpan, ct).WaitAsync(TimeSpan.FromSeconds(10));
-            return Json("{}");
-        });
-        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(),
-            NullLogger<RadarApi>.Instance, stateCallTimeout: RadarApi.StateCallTimeout,
-            capabilitiesCallTimeout: TimeSpan.FromMilliseconds(50));
-
-        await Assert.That(await api.GetCapabilitiesAsync("nav0231A")).IsNull();
-    }
+    public Task GetCapabilities_UnansweredForThreeSeconds_IsNull() =>
+        AssertGivenUpAfterThreeSeconds(api => api.GetCapabilitiesAsync("nav0231A"));
 
     [Test]
     public async Task GetCapabilities_CallerCancel_Propagates()
@@ -469,7 +461,7 @@ public class RadarApiTests
             cts.Cancel();
             throw new TaskCanceledException("cancelled");
         });
-        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
 
         await Assert.That(async () => await api.GetCapabilitiesAsync("nav0231A", cts.Token)).Throws<OperationCanceledException>();
     }
@@ -487,12 +479,6 @@ public class RadarApiTests
         await Assert.That(caps!.Controls.Count).IsEqualTo(controls);
         await Assert.That(caps.Controls.Values.All(c => c is not null)).IsTrue();
         await Assert.That(caps.SupportedRanges.Length).IsEqualTo(ranges);
-    }
-
-    [Test]
-    public async Task CapabilitiesCallTimeout_IsThreeSeconds()
-    {
-        await Assert.That(RadarApi.CapabilitiesCallTimeout).IsEqualTo(TimeSpan.FromSeconds(3));
     }
 
     // --- ParseState ---------------------------------------------------
@@ -580,7 +566,7 @@ public class RadarApiTests
     // --- control write errors --------------------------------------------
 
     private static RadarApi ApiAnswering(HttpStatusCode status, string body) =>
-        new(ApiTestHelpers.MockClient(_ => Json(body, status)), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+        new(ApiTestHelpers.MockClient(_ => Json(body, status)), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
 
     [Test]
     public async Task SetControl_MayaraRejection_ShowsTheRadarsOwnMessage()
@@ -633,7 +619,7 @@ public class RadarApiTests
         {
             body = req.Content!.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
-        }), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance);
+        }), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
 
         await api.SetControlAsync("nav0231A", "range", new ControlValue());
 

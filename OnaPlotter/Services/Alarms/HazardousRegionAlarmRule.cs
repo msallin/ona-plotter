@@ -103,38 +103,10 @@ public sealed class HazardousRegionAlarmRule : IAlarmRule
     }
 
     /// <summary>Per-region notification path so cross-plotter
-    /// publishes don't collapse all hazards to one channel. Same
-    /// sanitisation pattern as CpaAlarmRule - the region id is
-    /// caller-controlled and could contain path separators that
-    /// would extend the notifications hierarchy.</summary>
+    /// publishes don't collapse all hazards to one channel.</summary>
     public string? GetPublishPath(AlarmInfo alarm)
     {
         if (string.IsNullOrEmpty(alarm.TargetKey)) return null;
-        return SanitisePerTargetPath(
-            "notifications.security.hazard", alarm.TargetKey);
-    }
-
-    /// <summary>Build the per-target notification path in one allocation
-    /// via <see cref="string.Create{TState}(int, TState, System.Buffers.SpanAction{char, TState})"/>,
-    /// matching the sibling helper in <c>CpaAlarmRule</c>. Cold path
-    /// (only on alarm publish) but the single-pass alloc keeps the
-    /// shape consistent with the rest of the alarms pipeline.</summary>
-    private static string SanitisePerTargetPath(string prefix, string targetKey)
-    {
-        int totalLen = prefix.Length + 1 + targetKey.Length;
-        return string.Create(totalLen, (prefix, targetKey),
-            static (span, state) =>
-            {
-                var (p, k) = state;
-                p.AsSpan().CopyTo(span);
-                span[p.Length] = '.';
-                var dest = span[(p.Length + 1)..];
-                var src = k.AsSpan();
-                for (int i = 0; i < src.Length; i++)
-                {
-                    char c = src[i];
-                    dest[i] = (char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-') ? c : '_';
-                }
-            });
+        return NotificationPaths.ForTarget("notifications.security.hazard", alarm.TargetKey);
     }
 }

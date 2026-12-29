@@ -14,8 +14,9 @@ namespace OnaPlotter.Engine.Radar;
 /// <para>The paint rules:</para>
 /// <list type="bullet">
 /// <item>Placement: <see cref="RadarSpokeMath.ComputeSpokeIndex"/> (wire
-/// bearing, own true heading, helm trim); a spoke with no north-up place
-/// is not painted.</item>
+/// bearing, own true heading); a spoke with no north-up place is not
+/// painted. The helm's trim is the renderer's
+/// (<see cref="Render.RadarRecord.TrimSpokes"/>).</item>
 /// <item>Cell reduction: a spoke of any length spans the full radius.
 /// Cell p takes the spoke bytes <c>[p * len / cells, (p + 1) * len /
 /// cells)</c>, at least one; the byte with the highest
@@ -146,8 +147,8 @@ public sealed class RadarPolarImage
     public RadarSpokeOrigins Origins { get; }
 
     /// <summary>Every cell, row-major (<see cref="Spokes"/> rows of
-    /// <see cref="CellsPerSpoke"/>).</summary>
-    public ReadOnlySpan<byte> Cells => _cells;
+    /// <see cref="CellsPerSpoke"/>; tests).</summary>
+    internal ReadOnlySpan<byte> Cells => _cells;
 
     /// <summary>Whether any row changed since the dirty rows were last taken (tests).</summary>
     internal bool HasDirtyRows
@@ -211,12 +212,10 @@ public sealed class RadarPolarImage
     /// (<see cref="RadarSpokeMath.HeadingOffset"/>, once per frame); null
     /// when unknown.</param>
     /// <param name="useWireBearing">The helm trusts the wire bearing.</param>
-    /// <param name="alignmentSpokes">The helm trim in spokes
-    /// (<see cref="RadarSpokeMath.BearingTrimSpokes"/>).</param>
     /// <returns>False when the spoke has no north-up place (no true heading
     /// and no wire bearing); nothing was painted.</returns>
     public bool PaintSpoke(uint angle, uint? bearing, ReadOnlySpan<byte> data, int? headingOffsetSpokes,
-        bool useWireBearing, int alignmentSpokes)
+        bool useWireBearing)
     {
         int n = Spokes;
         if (_lastWireAngle >= 0 && angle < _lastWireAngle - n / 2.0)
@@ -226,7 +225,7 @@ public sealed class RadarPolarImage
         _lastWireAngle = angle;
         uint seq = (uint)(_sweep * (long)n + angle);
 
-        int index = RadarSpokeMath.ComputeSpokeIndex(angle, bearing, headingOffsetSpokes, n, useWireBearing, alignmentSpokes);
+        int index = RadarSpokeMath.ComputeSpokeIndex(angle, bearing, headingOffsetSpokes, n, useWireBearing);
         if (index < 0)
         {
             // No anchor to fill from once painting resumes.

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -20,35 +21,32 @@ public static class RadarWire
     public static double? AntennaMetres(double metres) =>
         Math.Abs(metres) <= MaxAntennaOffsetMetres ? metres : null;
 
-    /// <summary>The range control's value in whole metres, sent as a
-    /// JSON number or as a numeric string. Anything that isn't a
-    /// positive, finite metre count fitting an int is null.
+    /// <summary>A control's value, sent as a JSON number or as a numeric
+    /// string; null for anything that isn't a finite number.
     /// <code>
-    ///   1852     -> 1852
+    ///   -3.2     -> -3.2
     ///   "1852"   -> 1852
-    ///   1851.6   -> 1852
     ///   "far"    -> null
-    ///   0        -> null
+    ///   true     -> null
     /// </code></summary>
-    public static int? ParseRangeMetres(JsonElement value)
+    public static double? ReadNumber(JsonElement value) => value.ValueKind switch
     {
-        switch (value.ValueKind)
-        {
-            case JsonValueKind.Number when value.TryGetDouble(out var number):
-                return RangeMetres(number);
-            case JsonValueKind.String:
-                return ParseRangeMetres(value.GetString());
-            default:
-                return null;
-        }
-    }
+        JsonValueKind.Number when value.TryGetDouble(out var number) && double.IsFinite(number) => number,
+        JsonValueKind.String => ReadNumber(value.TextOrNull()),
+        _ => null,
+    };
 
-    /// <summary>Numeric-string form of <see cref="ParseRangeMetres(JsonElement)"/>
-    /// (<c>"1852"</c> -> 1852, <c>" 926 "</c> -> 926).</summary>
-    public static int? ParseRangeMetres(string? value) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
-            ? RangeMetres(parsed)
+    /// <summary>The numeric-string form of <see cref="ReadNumber(JsonElement)"/>
+    /// (<c>" 926 "</c> -> 926).</summary>
+    public static double? ReadNumber(string? text) =>
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+            ? number
             : null;
+
+    /// <summary>The range control's value in whole metres
+    /// (<see cref="ReadNumber(JsonElement)"/>, then <see cref="RangeMetres"/>).</summary>
+    public static int? ParseRangeMetres(JsonElement value) =>
+        ReadNumber(value) is double metres ? RangeMetres(metres) : null;
 
     /// <summary>Rounds a metre count to whole metres; null unless the
     /// result is a positive int (1851.6 -> 1852, 0.4 -> null).</summary>

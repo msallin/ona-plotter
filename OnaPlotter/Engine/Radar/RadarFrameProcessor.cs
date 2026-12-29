@@ -5,8 +5,8 @@ namespace OnaPlotter.Engine.Radar;
 /// <summary>
 /// Turns one radar's spoke frames into its <see cref="RadarPolarImage"/>:
 /// decode, refuse what cannot be painted, follow the wire range, paint. The
-/// map placement is not here (where the picture sits is the renderer's job;
-/// it reads <see cref="Range"/> and <see cref="GeometryVersion"/> here).
+/// map placement is not here (where the picture sits, and the helm's trim, are
+/// the renderer's job; it reads <see cref="Range"/> here).
 /// <list type="bullet">
 /// <item>A spoke without data is refused, and so is one with a field past
 /// 32 bits (<see cref="RadarSpoke.ValueOutOfRange"/>); the other spokes of
@@ -68,20 +68,12 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
     /// <summary>The helm trusts the wire bearing over own heading.</summary>
     public bool UseWireBearing { get; set; }
 
-    /// <summary>The helm bearing trim in spokes
-    /// (<see cref="RadarSpokeMath.BearingTrimSpokes"/>).</summary>
-    public int AlignmentSpokes { get; set; }
-
     /// <summary>Metres the picture's rim stands for: the wire range once a
     /// spoke carried one, else the control range.</summary>
     public uint Range { get; private set; }
 
     /// <summary>Range of the last spoke that carried one; 0 before.</summary>
     public uint WireRange { get; private set; }
-
-    /// <summary>Bumped whenever <see cref="Range"/> changes, so the
-    /// renderer re-places the picture and its rings.</summary>
-    public int GeometryVersion { get; private set; }
 
     /// <summary>The control range C# knows (metres). It sizes the picture
     /// only until the first spoke reports a wire range; from then on the
@@ -92,7 +84,6 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
         if (range <= 0 || WireRange > 0 || (uint)range == Range) return;
         Image.Reset();
         Range = (uint)range;
-        GeometryVersion++;
     }
 
     public RadarFrameOutcome HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
@@ -106,7 +97,7 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
         ReadOnlySpan<RadarSpoke> spokes = _decoder.Spokes;
         if (spokes.IsEmpty)
         {
-            stats.NoteReject(RadarRejectReason.EmptyFrame);
+            stats.SetLastReject(RadarRejectReason.EmptyFrame);
             return RadarFrameOutcome.Refused;
         }
 
@@ -119,12 +110,12 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
         {
             if (spoke.ValueOutOfRange)
             {
-                stats.NoteRefused(RadarRejectReason.ValueOutOfRange);
+                stats.CountRefusedSpoke(RadarRejectReason.ValueOutOfRange);
                 continue;
             }
             if (spoke.DataLength == 0)
             {
-                stats.NoteRefused(RadarRejectReason.EmptyData);
+                stats.CountRefusedSpoke(RadarRejectReason.EmptyData);
                 continue;
             }
             if (!Accept(spoke, headingOffset is not null, ref stats)) continue;
@@ -142,9 +133,9 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
                 WireHeadingRead!(((long)bearing - spoke.Angle) * 2 * Math.PI / Image.Spokes);
                 tellWireHeading = false;
             }
-            if (!Image.PaintSpoke(spoke.Angle, spoke.Bearing, spoke.Data(frame), headingOffset, UseWireBearing, AlignmentSpokes))
+            if (!Image.PaintSpoke(spoke.Angle, spoke.Bearing, spoke.Data(frame), headingOffset, UseWireBearing))
             {
-                stats.NoteReject(RadarRejectReason.NoHeading);
+                stats.SetLastReject(RadarRejectReason.NoHeading);
                 continue;
             }
             painted = true;
@@ -163,7 +154,7 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
         bool usesBearing = RadarSpokeMath.PaintsWireBearing(spoke.Bearing, UseWireBearing, headingKnown);
         if (RadarSpokeMath.SpokeInRange(spoke.Angle, spoke.Bearing, n, usesBearing)) return true;
         long value = usesBearing ? spoke.Bearing!.Value : spoke.Angle;
-        stats.NoteRefused(RadarRejectReason.Angle, value);
+        stats.CountRefusedSpoke(RadarRejectReason.Angle, value);
         if (_badAngleLog.ShouldLog())
         {
             _logger.LogWarning("Radar {RadarId}: dropping spokes outside 0..{MaxIndex}: {Value} (spokesPerRevolution {Spokes}, max angle seen {MaxAngle})",
@@ -176,10 +167,8 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
     // so it goes, and the rim follows the wire range from now on.
     private void ApplyWireRange(uint range)
     {
-        bool changed = range != Range;
         WireRange = range;
         Range = range;
         Image.Reset();
-        if (changed) GeometryVersion++;
     }
 }

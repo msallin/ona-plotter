@@ -144,7 +144,7 @@ public class AlarmUnitsTests
     {
         const string key = "urn:mrn:imo:mmsi:235009802";
         var store = new ServerNotificationStore(new FakeTimeProvider(Now));
-        store.Apply(CollisionAlertData.NotificationPathPrefix + key, "alarm", "Collision risk with BRAVO",
+        store.Apply(CollisionAlertPaths.Prefix + key, "alarm", "Collision risk with BRAVO",
             collision: new CollisionAlertData("vessels." + key, "ais", 926, 360, 4100, Math.PI, 5));
         var rule = new CollisionAlertsAlarmRule(store, NoopNotificationsApi.Instance, TestNotificationMonitor.Create(),
             new CpaThreatEvaluator(new MooredVesselTracker()));

@@ -34,7 +34,7 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    // The path form, as CpaAlarmRule.SanitisePerTargetPath writes it.
+    // The path form, as CpaAlarmRule.PublishPathFor writes it.
     [Arguments("collision urn_mrn_imo_mmsi_338546948", "collision MMSI 338546948")]
     [Arguments("Collision risk for urn:mrn:imo:mmsi:211234567 within 0.3 nm", "Collision risk for MMSI 211234567 within 0.3 nm")]
     [Arguments("collision urn_mrn_imo_mmsi_111 and urn_mrn_imo_mmsi_222", "collision MMSI 111 and MMSI 222")]

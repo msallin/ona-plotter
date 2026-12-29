@@ -1284,9 +1284,7 @@ public sealed class RadarOverlayManager
     // Every field a component renders from an entry.
     private static bool SameEntry(RadarInfo a, RadarInfo b) =>
         a.Id == b.Id && a.Name == b.Name && a.Brand == b.Brand && a.Model == b.Model
-        && a.RadarIpAddress == b.RadarIpAddress && a.SpokeDataUrl == b.SpokeDataUrl
-        && a.Live == b.Live
-        && a.SpokesPerRevolution == b.SpokesPerRevolution && a.MaxSpokeLength == b.MaxSpokeLength;
+        && a.SpokeDataUrl == b.SpokeDataUrl && a.Live == b.Live;
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 

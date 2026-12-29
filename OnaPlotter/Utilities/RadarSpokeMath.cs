@@ -84,25 +84,24 @@ public static class RadarSpokeMath
     /// </list>
     /// Mayara's bearing may be magnetic. Never fall back to a magnetic
     /// heading, COG or 0. The radar's own bearing alignment is already in
-    /// the wire fields, so only the helm trim
-    /// <paramref name="alignmentSpokes"/> is added here. Every path wraps
-    /// into <c>0..spokesPerRevolution-1</c>.
-    /// <para>Example: angle 100, heading π/2 at 2048 spokes (offset 512),
-    /// trim -7 -> 605.</para>
+    /// the wire fields, and the helm's trim is the renderer's
+    /// (<see cref="BearingTrimSpokes"/>). Every path wraps into
+    /// <c>0..spokesPerRevolution-1</c>.
+    /// <para>Example: angle 100, heading π/2 at 2048 spokes (offset 512)
+    /// -> 612.</para>
     /// </summary>
     /// <param name="headingOffsetSpokes">Own true heading in spokes
     /// (<see cref="HeadingOffset"/>), computed once per frame rather than
     /// once per spoke; null when unknown.</param>
     public static int ComputeSpokeIndex(uint angle, uint? bearing, int? headingOffsetSpokes,
-        int spokesPerRevolution, bool useWireBearing, int alignmentSpokes = 0)
+        int spokesPerRevolution, bool useWireBearing)
     {
         if (spokesPerRevolution <= 0) return -1;
-        if (useWireBearing && bearing is uint trusted)
-            return Wrap((long)trusted + alignmentSpokes, spokesPerRevolution);
-        if (headingOffsetSpokes is int offset)
-            return Wrap((long)angle + alignmentSpokes + offset, spokesPerRevolution);
-        if (bearing is uint fallback)
-            return Wrap((long)fallback + alignmentSpokes, spokesPerRevolution);
+        uint n = (uint)spokesPerRevolution;
+        if (useWireBearing && bearing is uint trusted) return (int)(trusted % n);
+        // 64-bit: a wire angle is a uint32, so angle + offset can pass it.
+        if (headingOffsetSpokes is int offset) return (int)(((long)angle + offset) % n);
+        if (bearing is uint fallback) return (int)(fallback % n);
         return -1;
     }
 
@@ -111,16 +110,6 @@ public static class RadarSpokeMath
     /// or non-finite).</summary>
     public static int? HeadingOffset(double? headingRad, int spokesPerRevolution)
         => headingRad is double h && double.IsFinite(h) ? HeadingToSpokeOffset(h, spokesPerRevolution) : null;
-
-    /// <summary>Positive modulo into <c>[0, n)</c>: C#'s <c>%</c> keeps the
-    /// dividend's sign, and a negative trim can make the sum negative.
-    /// 64-bit: a wire angle is a uint32, so angle + trim + offset can pass
-    /// <c>int.MaxValue</c>.</summary>
-    private static int Wrap(long i, int n)
-    {
-        long r = i % n;
-        return (int)(r < 0 ? r + n : r);
-    }
 
     /// <summary>
     /// Decide whether the helm's clutter filter hides a legend entry. With the

@@ -15,7 +15,7 @@ namespace OnaPlotter.Tests.Services.Map;
 /// the Map page does.</summary>
 public sealed class TargetScene
 {
-    public const string PluginPath = CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:111";
+    public const string PluginPath = CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:111";
 
     public FakeTimeProvider Time { get; } = TestClock.New();
     public NavigationData Own { get; set; }

@@ -96,24 +96,11 @@ internal sealed class RadarControlDeltaHandler
     private static double? TryReadNumber(DeltaValue value)
     {
         if (value.TryGetNumber(out var number)) return number;
-        if (value.TryGetString(out var text)) return ParseNumber(text);
-        if (value.TryGetElement(out var element)
+        if (value.TryGetString(out var text)) return RadarWire.ReadNumber(text);
+        return value.TryGetElement(out var element)
             && element.ValueKind == JsonValueKind.Object
-            && element.TryGetProperty("value", out var inner))
-        {
-            return inner.ValueKind switch
-            {
-                JsonValueKind.Number when inner.TryGetDouble(out var d) && double.IsFinite(d) => d,
-                JsonValueKind.String => ParseNumber(inner.GetString()),
-                _ => null,
-            };
-        }
-        return null;
+            && element.TryGetProperty("value", out var inner)
+                ? RadarWire.ReadNumber(inner)
+                : null;
     }
-
-    private static double? ParseNumber(string? text) =>
-        double.TryParse(text, System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)
-            ? d
-            : null;
 }

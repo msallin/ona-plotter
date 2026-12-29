@@ -18,7 +18,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <summary>
 /// Seeded random spoke frames, sound and damaged (flipped bits, cut and
 /// joined frames, stray bytes, varints that never end, fields of a newer
-/// server), with changes of range, heading, trim, bearing source and
+/// server), with changes of range, heading, bearing source and
 /// clutter filter in between.
 /// <list type="bullet">
 /// <item>Through <see cref="RadarFrameProcessor"/> into a
@@ -370,10 +370,6 @@ public class RadarFrameFuzzTests
                     _processor.UseWireBearing = !_processor.UseWireBearing;
                     Note($"wire bearing {_processor.UseWireBearing}");
                     break;
-                case 18:
-                    _processor.AlignmentSpokes = _rng.Next(-_n, _n + 1);
-                    Note($"trim {_processor.AlignmentSpokes}");
-                    break;
                 case 19:
                     _filter = !_filter;
                     _image.SetClutterFilter(_filter);
@@ -475,8 +471,7 @@ public class RadarFrameFuzzTests
                     continue;
                 }
                 if (byBearing) Reached("wire bearing");
-                int row = (byBearing ? (int)s.Bearing!.Value : angle + turned!.Value) + _processor.AlignmentSpokes;
-                row = (row % _n + _n) % _n;
+                int row = (byBearing ? (int)s.Bearing!.Value : angle + turned!.Value) % _n;
                 PaintRow(row, s.Data, _sweep * _n + angle);
                 // The rows since the last one, unless that is a real gap: a
                 // radar sending every other spoke has them filled, another

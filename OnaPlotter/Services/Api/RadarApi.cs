@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
@@ -29,23 +30,14 @@ public sealed class RadarApi : IRadarApi
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;
     private readonly ILogger<RadarApi> _logger;
-    private readonly TimeSpan _stateCallTimeout;
-    private readonly TimeSpan _capabilitiesCallTimeout;
+    private readonly TimeProvider _time;
 
-    public RadarApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<RadarApi> logger)
-        : this(http, baseUrl, logger, StateCallTimeout, CapabilitiesCallTimeout)
-    {
-    }
-
-    // Tests shorten the per-call caps instead of waiting out 3 s.
-    internal RadarApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<RadarApi> logger,
-                      TimeSpan stateCallTimeout, TimeSpan? capabilitiesCallTimeout = null)
+    public RadarApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<RadarApi> logger, TimeProvider time)
     {
         _http = http;
         _baseUrl = baseUrl;
         _logger = logger;
-        _stateCallTimeout = stateCallTimeout;
-        _capabilitiesCallTimeout = capabilitiesCallTimeout ?? CapabilitiesCallTimeout;
+        _time = time;
     }
 
     public async Task<RadarList?> GetAllAsync(CancellationToken ct = default)
@@ -81,7 +73,7 @@ public sealed class RadarApi : IRadarApi
     {
         if (string.IsNullOrEmpty(radarId)) return null;
         var result = await ResourceHttp.GetJsonAsync(
-            _http, _baseUrl.Combine(SignalKUrls.RadarState(radarId)), _logger, ParseState, ct, _stateCallTimeout);
+            _http, _baseUrl.Combine(SignalKUrls.RadarState(radarId)), _logger, ParseState, ct, StateCallTimeout, _time);
         return result.Success ? result.Value : null;
     }
 
@@ -97,9 +89,7 @@ public sealed class RadarApi : IRadarApi
     internal static RadarLiveState ParseState(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object) return new(null, null);
-        string? status = root.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.String
-            ? s.GetString()
-            : null;
+        string? status = root.TextOf("status");
         if (!root.TryGetProperty("controls", out var controls) || controls.ValueKind != JsonValueKind.Object)
             return new(status, null);
         return new(status,
@@ -116,7 +106,7 @@ public sealed class RadarApi : IRadarApi
             : null;
 
     private static double? AntennaMetresOf(JsonElement controls, string id) =>
-        ControlValueOf(controls, id) is { ValueKind: JsonValueKind.Number } value && value.TryGetDouble(out var metres)
+        ControlValueOf(controls, id) is JsonElement value && RadarWire.ReadNumber(value) is double metres
             ? RadarWire.AntennaMetres(metres)
             : null;
 
@@ -145,38 +135,34 @@ public sealed class RadarApi : IRadarApi
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("radars", out var radars))
             return ParsePreEnvelope(root);
-        string? version = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString() : null;
+        string? version = root.TextOf("version");
 
         var list = new List<RadarInfo>();
         switch (radars.ValueKind)
         {
             case JsonValueKind.Array:
-                foreach (var el in radars.EnumerateArray())
-                {
-                    var info = el.Deserialize(SignalkJsonContext.Default.RadarInfo);
-                    if (info is null) continue;
-                    list.Add(info);
-                }
+                foreach (var el in radars.EnumerateArray()) Add(el, null);
                 break;
             case JsonValueKind.Object:
                 // Per-entry id is the dict key; copy it onto the DTO
                 // so downstream code doesn't have to thread the key.
-                foreach (var prop in radars.EnumerateObject())
-                {
-                    if (prop.Value.ValueKind != JsonValueKind.Object) continue;
-                    RadarInfo? info;
-                    try { info = prop.Value.Deserialize(SignalkJsonContext.Default.RadarInfo); }
-                    catch (JsonException) { continue; }
-                    if (info is null) continue;
-                    if (string.IsNullOrEmpty(info.Id)) info.Id = prop.Name;
-                    list.Add(info);
-                }
+                foreach (var prop in radars.EnumerateObject()) Add(prop.Value, prop.Name);
                 break;
             default:
                 throw new JsonException($"radar list is {radars.ValueKind}");
         }
         return new RadarList(version, list);
+
+        // An entry that is no radar is left out: it must not cost the others.
+        void Add(JsonElement entry, string? key)
+        {
+            if (entry.ValueKind != JsonValueKind.Object) return;
+            RadarInfo info;
+            try { info = entry.Deserialize(SignalkJsonContext.Default.RadarInfo)!; }
+            catch (JsonException) { return; }
+            if (key is not null && string.IsNullOrEmpty(info.Id)) info.Id = key;
+            list.Add(info);
+        }
     }
 
     // A pre-3.4.0 answer: a list or a dict of entry objects.
@@ -211,7 +197,7 @@ public sealed class RadarApi : IRadarApi
         if (string.IsNullOrEmpty(radarId)) return null;
         var result = await ResourceHttp.GetJsonAsync(
             _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger,
-            SignalkJsonContext.Default.RadarCapabilities, ct, _capabilitiesCallTimeout);
+            SignalkJsonContext.Default.RadarCapabilities, ct, CapabilitiesCallTimeout, time: _time);
         return result is { Success: true, Value: { } caps } ? WithoutNulls(caps) : null;
     }
 
