@@ -21,55 +21,30 @@ public sealed class CpaAlarmRule : IAlarmRule
 
     /// <summary>Per-target collision path. The bridge rule on every
     /// other plotter derives Title="COLLISION" from the
-    /// <c>security.collision.*</c> prefix mapping. The vessel-context
-    /// suffix is sanitised so an AIS-supplied URN can't smuggle path
-    /// hierarchy past the <c>notifications.security.collision.</c>
-    /// namespace (PARA-002).</summary>
+    /// <c>security.collision.*</c> prefix mapping.</summary>
     /// <remarks>Only the alarm band is published: the warning band is this
     /// plotter's quiet heads-up, and every other plotter judges the same
     /// boats with its own CPA rule.</remarks>
     public string? GetPublishPath(AlarmInfo alarm)
     {
         if (string.IsNullOrEmpty(alarm.TargetKey) || alarm.Severity != AlarmSeverity.Danger) return null;
-        return SanitisePerTargetPath(PublishPathPrefix, alarm.TargetKey);
+        return PublishPathFor(alarm.TargetKey);
     }
 
-    /// <summary>Namespace of the per-target paths this rule publishes.</summary>
-    internal const string PublishPathPrefix = "notifications.security.collision";
-
-    /// <summary>Strips the <c>vessels.</c> prefix from a SK context and replaces every
-    /// non-path-safe character with '_' so the resulting suffix can't
-    /// extend the path hierarchy (an AIS URN with a stray '.' would
-    /// otherwise let an attacker collide with another notification).
-    /// Single string allocation via <see cref="string.Create{TState}(int, TState, System.Buffers.SpanAction{char, TState})"/>
-    /// since the output length is known up front. Also used by
-    /// <see cref="ServerNotificationsAlarmRule"/> to recognise another
-    /// plotter's publication for a target.
+    /// <summary>The path this rule publishes for a target, also what
+    /// <see cref="ServerNotificationsAlarmRule"/> recognises another
+    /// plotter's publication by. A vessel goes without its <c>vessels.</c>:
     /// <code>
     /// vessels.urn:mrn:imo:mmsi:211234567 -> notifications.security.collision.urn_mrn_imo_mmsi_211234567
     /// radar.nav1034A.17                  -> notifications.security.collision.radar_nav1034A_17
     /// </code></summary>
-    internal static string SanitisePerTargetPath(string prefix, string targetKey)
+    internal static string PublishPathFor(string targetKey)
     {
-        ReadOnlySpan<char> suffix = targetKey.StartsWith("vessels.", StringComparison.Ordinal)
-            ? targetKey.AsSpan("vessels.".Length)
-            : targetKey.AsSpan();
-        // prefix + '.' + sanitised suffix - exact length known up front.
-        int totalLen = prefix.Length + 1 + suffix.Length;
-        return string.Create(totalLen, (prefix, targetKey, suffix.Length, suffixStart: targetKey.Length - suffix.Length),
-            static (span, state) =>
-            {
-                var (p, k, suffixLen, suffixStart) = state;
-                p.AsSpan().CopyTo(span);
-                span[p.Length] = '.';
-                var dest = span[(p.Length + 1)..];
-                var src = k.AsSpan(suffixStart, suffixLen);
-                for (int i = 0; i < src.Length; i++)
-                {
-                    char c = src[i];
-                    dest[i] = (char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-') ? c : '_';
-                }
-            });
+        const string vesselsPrefix = "vessels.";
+        return NotificationPaths.ForTarget("notifications.security.collision",
+            targetKey.StartsWith(vesselsPrefix, StringComparison.Ordinal)
+                ? targetKey.AsSpan(vesselsPrefix.Length)
+                : targetKey);
     }
 
     // Shared moored-vessel tracker. Registered as a singleton so the

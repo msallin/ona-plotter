@@ -225,7 +225,7 @@ public class TargetThreatsTests
     public async Task RadarTarget_IsFoundByThePluginsNameForIt()
     {
         var scene = new TargetScene(0, 1852, sog: 5, cog: 0, "radar.nav1.17");
-        scene.Notifications.Apply(CollisionAlertData.NotificationPathPrefix + "radar:nav1-17", "alarm", "m");
+        scene.Notifications.Apply(CollisionAlertPaths.Prefix + "radar:nav1-17", "alarm", "m");
 
         await ShowsAsync(scene, Cpa.Threat.Alarm);
     }

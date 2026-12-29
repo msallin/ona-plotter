@@ -54,7 +54,7 @@ public struct RadarSocketStats
     /// <summary>A spoke was refused for <paramref name="reason"/>;
     /// <paramref name="angle"/> is the out-of-range value of an
     /// <see cref="RadarRejectReason.Angle"/> refusal.</summary>
-    public void NoteRefused(RadarRejectReason reason, long angle = -1)
+    public void CountRefusedSpoke(RadarRejectReason reason, long angle = -1)
     {
         SpokesRejected++;
         LastReject = reason;
@@ -63,7 +63,7 @@ public struct RadarSocketStats
 
     /// <summary>Names the last refusal without counting a refused spoke:
     /// a frame without spokes, a spoke not placed.</summary>
-    public void NoteReject(RadarRejectReason reason) => LastReject = reason;
+    public void SetLastReject(RadarRejectReason reason) => LastReject = reason;
 
     /// <summary>A frame that did not decode.</summary>
     public void NoteBadFrame(RadarDecodeError error)

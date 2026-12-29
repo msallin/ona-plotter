@@ -59,11 +59,6 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
     private readonly TimeProvider _time;
     private readonly Func<Uri, CancellationToken, Task<WebSocket>> _connect;
 
-    public RadarSpokeStream(ILogger<RadarSpokeStream> logger, TimeProvider time)
-        : this(logger, time, WebSocketCancellation.ConnectClientAsync)
-    {
-    }
-
     /// <summary>A transport logging to a logger of the caller's (the map
     /// page's, for the chart's radar layer).</summary>
     internal RadarSpokeStream(ILogger logger, TimeProvider time)

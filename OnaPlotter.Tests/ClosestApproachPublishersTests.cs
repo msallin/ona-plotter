@@ -54,7 +54,7 @@ public class ClosestApproachPublishersTests
         // Everything keyed on the plugin's prefix (coverage, its alarm
         // rule, the chart) must not see another publisher's entry.
         string key = ClosestApproachPublishers.OtherPublisherKey(Path, "derived-data");
-        await Assert.That(key.StartsWith(CollisionAlertData.NotificationPathPrefix, StringComparison.Ordinal)).IsFalse();
+        await Assert.That(key.StartsWith(CollisionAlertPaths.Prefix, StringComparison.Ordinal)).IsFalse();
         await Assert.That(ClosestApproachPublishers.IsOtherPublisherKey(Path)).IsFalse();
     }
 

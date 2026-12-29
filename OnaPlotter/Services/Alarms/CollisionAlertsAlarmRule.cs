@@ -49,10 +49,6 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
     /// the banner follows.</summary>
     public bool AutoClear => true;
 
-    /// <summary>True for a path this rule surfaces.</summary>
-    public static bool Owns(string path)
-        => path.StartsWith(CollisionAlertData.NotificationPathPrefix, StringComparison.Ordinal);
-
     /// <summary>Most imminent alarm; the manager uses <see cref="CheckMany"/>.</summary>
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
@@ -70,11 +66,11 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
         if (_store.Count == 0) yield break;
         foreach (var n in _store.ActiveView)
         {
-            if (!Owns(n.Path)) continue;
+            if (!CollisionAlertPaths.Owns(n.Path)) continue;
             // Acknowledged at this severity on some plotter: handled. A
             // rise past it shows again (ServerNotification.HiddenByAcknowledge).
             if (n.HiddenByAcknowledge) continue;
-            string targetKey = TargetKeyOf(n);
+            string targetKey = CollisionAlertPaths.TargetKeyOf(n);
             if (ServerNotificationsAlarmRule.IsSnoozed(n, targetKey, ctx)) continue;
             yield return Build(n, targetKey, ctx);
         }
@@ -145,32 +141,6 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
         return n.Status is not { Silenced: true };
     }
 
-    /// <summary>This plotter's key for the target of one of this rule's
-    /// notifications (<see cref="LocalTargetKey"/> of its target
-    /// reference).</summary>
-    internal static string TargetKeyOf(ServerNotification n)
-        => LocalTargetKey(n.TargetRef ?? TargetRefFromPath(n.Path));
-
-    /// <summary>
-    /// The key this plotter uses for the plugin's target, so snooze,
-    /// dismiss and the vessel lookup line up with the local CPA rule.
-    /// Vessels keep their path; a Mayara ARPA target maps to this
-    /// plotter's radar context:
-    /// <code>
-    /// vessels.urn:mrn:imo:mmsi:211234567 -> vessels.urn:mrn:imo:mmsi:211234567
-    /// targets.radar:nav1034A-17          -> radar.nav1034A.17
-    /// targets.camera:c1                  -> targets.camera:c1
-    /// </code>
-    /// </summary>
-    internal static string LocalTargetKey(string targetRef)
-    {
-        const string targetsPrefix = "targets.";
-        if (targetRef.StartsWith(targetsPrefix, StringComparison.Ordinal)
-            && RadarTargetIds.FromPluginId(targetRef[targetsPrefix.Length..]) is { } ids)
-            return RadarTargetIds.ToRadarContext(ids);
-        return targetRef;
-    }
-
     private static AisVessel? FindVessel(IReadOnlyCollection<AisVessel> vessels, string context)
     {
         foreach (var v in vessels)
@@ -179,30 +149,6 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
         }
         return null;
     }
-
-    /// <summary>
-    /// Target reference for a notification that names its target nowhere
-    /// else. The plugin keys vessels by their vessel key and sensor targets
-    /// by <c>type:id</c>; only the sensor types below go to
-    /// <c>targets.</c>, anything else is taken for a vessel key:
-    /// <code>
-    /// ...closestApproach.urn:mrn:imo:mmsi:211234567 -> vessels.urn:mrn:imo:mmsi:211234567
-    /// ...closestApproach.mmsi:211234567            -> vessels.mmsi:211234567
-    /// ...closestApproach.radar:nav1034A-17         -> targets.radar:nav1034A-17
-    /// </code>
-    /// When the plugin learns a new sensor type, add it to
-    /// <see cref="SensorTargetTypes"/>.
-    /// </summary>
-    internal static string TargetRefFromPath(string path)
-    {
-        string id = path[CollisionAlertData.NotificationPathPrefix.Length..];
-        int colon = id.IndexOf(':');
-        bool sensor = colon > 0 && SensorTargetTypes.Contains(id[..colon]);
-        return (sensor ? "targets." : "vessels.") + id;
-    }
-
-    /// <summary>Sensor types the plugin reads from <c>targets.&lt;type&gt;:&lt;id&gt;</c>.</summary>
-    private static readonly HashSet<string> SensorTargetTypes = new(StringComparer.Ordinal) { "radar", "camera" };
 
     /// <summary>
     /// Target name from the plugin's message, for targets this plotter

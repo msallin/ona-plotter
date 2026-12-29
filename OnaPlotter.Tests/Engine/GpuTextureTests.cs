@@ -116,7 +116,7 @@ public class GpuTextureTests
         var image = new RadarPolarImage(64, 32, false, null, false);
         var echo = new byte[32];
         Array.Fill(echo, (byte)200);
-        await Assert.That(image.PaintSpoke(16, null, echo, 0, false, 0)).IsTrue();
+        await Assert.That(image.PaintSpoke(16, null, echo, 0, false)).IsTrue();
         using var texture = new GpuTexture(bridge, health, image.CellsPerSpoke, image.Spokes, TextureFormat.R8);
         texture.EnsureCreated();
 

@@ -53,25 +53,22 @@ public class RadarFrameProcessorTests
     public async Task AWireRangeChangeMidBatch_ClearsAndRescales()
     {
         var rig = new Rig();
-        int geometry = rig.Processor.GeometryVersion;
         var outcome = rig.Send(Echo(16, 1000), Echo(48, 2000));
         await Assert.That(outcome).IsEqualTo(RadarFrameOutcome.Painted);
         await Assert.That(rig.Processor.Range).IsEqualTo(2000u);
         await Assert.That(rig.Processor.WireRange).IsEqualTo(2000u);
         await Assert.That(rig.Image.Row(16)[3]).IsEqualTo((byte)0);       // the old-scale echo is cleared
         await Assert.That(rig.Image.Row(48)[3]).IsEqualTo((byte)4);
-        await Assert.That(rig.Processor.GeometryVersion).IsEqualTo(geometry + 1);
     }
 
     [Test]
     public async Task TheFirstWireRange_ClearsEvenWhenItEqualsTheControlRange()
     {
-        // The first wire range always resets; the picture is only
-        // re-placed when the range differs.
+        // The first wire range always resets.
         var rig = new Rig(controlRange: 1000);
         rig.Send(Echo(16, 1000));
         await Assert.That(rig.Resets).IsEqualTo(1);
-        await Assert.That(rig.Processor.GeometryVersion).IsEqualTo(0);
+        await Assert.That(rig.Processor.Range).IsEqualTo(1000u);
         rig.Send(Echo(17, 1000));
         await Assert.That(rig.Resets).IsEqualTo(1);
     }
@@ -82,11 +79,12 @@ public class RadarFrameProcessorTests
         var rig = new Rig();
         rig.Processor.SetControlRange(1500);
         await Assert.That(rig.Processor.Range).IsEqualTo(1500u);
-        await Assert.That(rig.Processor.GeometryVersion).IsEqualTo(1);
+        await Assert.That(rig.Resets).IsEqualTo(1);
         rig.Processor.SetControlRange(1500);
         rig.Processor.SetControlRange(0);
         rig.Processor.SetControlRange(-5);
-        await Assert.That(rig.Processor.GeometryVersion).IsEqualTo(1);
+        await Assert.That(rig.Processor.Range).IsEqualTo(1500u);
+        await Assert.That(rig.Resets).IsEqualTo(1);
 
         rig.Send(Echo(16, 2000));
         rig.Processor.SetControlRange(3000);
@@ -223,15 +221,6 @@ public class RadarFrameProcessorTests
         rig.Send(Echo(0, bearing: 32));
         await Assert.That(rig.Image.Row(32)[3]).IsEqualTo((byte)4);
         await Assert.That(rig.Image.Row(16)[3]).IsEqualTo((byte)0);
-    }
-
-    [Test]
-    public async Task TheHelmTrim_RotatesThePicture()
-    {
-        var rig = new Rig();
-        rig.Processor.AlignmentSpokes = OnaPlotter.Utilities.RadarSpokeMath.BearingTrimSpokes(90, 64);
-        rig.Send(Echo(0));
-        await Assert.That(rig.Image.Row(16)[3]).IsEqualTo((byte)4);       // bow-up spoke trimmed 90 deg to east
     }
 
     [Test]

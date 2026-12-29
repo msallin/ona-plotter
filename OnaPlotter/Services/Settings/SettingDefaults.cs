@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Settings;
@@ -139,7 +140,8 @@ public static class SettingDefaults
     public static readonly NumberRange AisRemoveMinutes = new(30, 1, 240);
     public static readonly NumberRange DistanceRingsBaseNm = new(0.5, 0.05, 50);
     public static readonly NumberRange DistanceRingsCount = new(4, 1, 8);
-    public static readonly NumberRange RadarRangeRingsCount = new(4, 1, 8);
-    public static readonly NumberRange RadarBearingCorrectionDeg = new(0, -180, 180);
+    public static readonly NumberRange RadarRangeRingsCount = new(4, 1, RadarOverlayLimits.MaxRangeRings);
+    public static readonly NumberRange RadarBearingCorrectionDeg =
+        new(0, -RadarSpokeMath.MaxBearingTrimDegrees, RadarSpokeMath.MaxBearingTrimDegrees);
     public static readonly NumberRange ArrivalCircleMeters = new(50, 5, 1000);
 }

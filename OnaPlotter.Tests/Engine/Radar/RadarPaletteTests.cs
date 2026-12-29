@@ -1,5 +1,7 @@
+using System.Text.Json;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine.Radar;
@@ -128,6 +130,16 @@ public class RadarPaletteTests
         await Assert.That(p.Rgba[4]).IsEqualTo(0u);
         await Assert.That(p.Rgba[5]).IsNotEqualTo(0u);
         await Assert.That((int)p.Priority[16]).IsEqualTo(300);
+    }
+
+    [Test]
+    public async Task ALegendWithoutAPixelsField_IsTheFallbackPalette()
+    {
+        var legend = JsonSerializer.Deserialize("""{ "mediumReturn": 12 }""", SignalkJsonContext.Default.RadarLegend);
+        var p = new RadarPalette(legend, clutterFilter: true);
+        var fallback = new RadarPalette(null, clutterFilter: true);
+        await Assert.That(p.Rgba.SequenceEqual(fallback.Rgba)).IsTrue();
+        await Assert.That(p.Priority.SequenceEqual(fallback.Priority)).IsTrue();
     }
 
     [Test]

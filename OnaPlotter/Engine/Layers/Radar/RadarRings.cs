@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Utilities;
 
@@ -16,8 +17,8 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// </summary>
 internal sealed class RadarRings
 {
-    /// <summary>The most rings (the count is clamped to 1..8).</summary>
-    public const int MaxCount = 8;
+    /// <summary>The most rings.</summary>
+    public const int MaxCount = RadarOverlayLimits.MaxRangeRings;
 
     /// <summary>Chords per ring: at a 1000 px radius a 128-gon strays 0.3 px.</summary>
     public const int Segments = 128;
@@ -122,7 +123,7 @@ internal sealed class RadarRings
     // the projected north and south points.
     private static (double TopY, double RadiusX, double RadiusY, double MidY) Ellipse(double metres, double lat, double lon)
     {
-        double latR = metres / GeoMath.EarthRadiusMeters / GeoMath.DegToRad;
+        double latR = metres / GeoMath.MetersPerDegree;
         double top = Projection.ToWorld(Math.Min(lat + latR, Projection.MaxLatitude), lon).Y;
         double bottom = Projection.ToWorld(Math.Max(lat - latR, -Projection.MaxLatitude), lon).Y;
         double mid = (top + bottom) / 2;

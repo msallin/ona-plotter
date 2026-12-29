@@ -196,7 +196,6 @@ public class RadarStreamStateMachineTests
         socket.Frame();
         await Assert.That(socket.Closed).IsFalse();
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.Connecting);
-        await Assert.That(rig.Machine.FrameHandlerFailures).IsEqualTo(2);
         await Assert.That(rig.Machine.Stats.FramesReceived).IsEqualTo(2);
         socket.CloseFromServer(1006);
         await Assert.That(rig.MsUntilNextOpen()).IsEqualTo(6000);
@@ -221,7 +220,6 @@ public class RadarStreamStateMachineTests
         errors = [.. rig.Log.Entries.Where(e => e.Level == LogLevel.Error)];
         await Assert.That(errors.Count).IsEqualTo(2);
         await Assert.That(errors[1].Message).Contains("(50 more failures since the last log)");
-        await Assert.That(rig.Machine.FrameHandlerFailures).IsEqualTo(52);
         // The handler recovers: the stream goes live.
         rig.Frames.Throws = null;
         rig.Painted();
@@ -1159,7 +1157,7 @@ public class RadarStreamStateMachineTests
         await Assert.That(stats.LastRejectAngle).IsEqualTo(-1L);
         await Assert.That(stats.DescribeLastReject(2048)).IsEqualTo("none");
         stats.NoteAngle(0);
-        stats.NoteRefused(RadarRejectReason.Angle, 0);
+        stats.CountRefusedSpoke(RadarRejectReason.Angle, 0);
         await Assert.That(stats.MaxAngleSeen).IsEqualTo(0L);
         await Assert.That(stats.LastRejectAngle).IsEqualTo(0L);
         stats.NoteAngle(uint.MaxValue);

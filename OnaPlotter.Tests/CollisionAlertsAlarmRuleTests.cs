@@ -18,7 +18,7 @@ public class CollisionAlertsAlarmRuleTests
 {
     private const string Key = "urn:mrn:imo:mmsi:211234567";
     private const string Context = "vessels." + Key;
-    private const string PluginPath = CollisionAlertData.NotificationPathPrefix + Key;
+    private const string PluginPath = CollisionAlertPaths.Prefix + Key;
 
     private sealed class Rig
     {
@@ -154,7 +154,7 @@ public class CollisionAlertsAlarmRuleTests
     {
         var r = new Rig();
         r.Store.Apply(PluginPath, "alarm", "m", collision: Data());
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
+        r.Store.Apply(CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
             collision: Data(targetRef: "vessels.urn:mrn:imo:mmsi:999999999"));
 
         var keys = r.Check().Select(a => a.TargetKey).ToHashSet();
@@ -208,7 +208,7 @@ public class CollisionAlertsAlarmRuleTests
     public async Task NoDataNoMessage_StillAlarms()
     {
         var r = new Rig();
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "radar:r1", "alarm", null);
+        r.Store.Apply(CollisionAlertPaths.Prefix + "radar:r1", "alarm", null);
 
         var a = r.Check().Single();
 
@@ -287,7 +287,7 @@ public class CollisionAlertsAlarmRuleTests
     {
         var r = new Rig();
         r.Store.Apply(PluginPath, "alarm", "m", collision: Data(tcpaS: 600));
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
+        r.Store.Apply(CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
             collision: Data(tcpaS: 60, targetRef: "vessels.urn:mrn:imo:mmsi:999999999"));
 
         var a = r.Rule.Check(new AlarmEvaluationContext(new NavigationData(), [], r.Settings, r.Now, _ => false));
@@ -313,16 +313,6 @@ public class CollisionAlertsAlarmRuleTests
     public async Task NameFromMessage_Parses(string? message, string? expected)
     {
         await Assert.That(CollisionAlertsAlarmRule.NameFromMessage(message)).IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments(PluginPath, true)]
-    [Arguments("notifications.navigation.closestApproach.radar:r1", true)]
-    [Arguments("notifications.navigation.closestApproach", false)]
-    [Arguments("notifications.security.collision.x", false)]
-    public async Task Owns_OnlyThePluginsPerTargetPaths(string path, bool owns)
-    {
-        await Assert.That(CollisionAlertsAlarmRule.Owns(path)).IsEqualTo(owns);
     }
 
     // --- acknowledge, then escalate ------------------------------------
@@ -398,7 +388,7 @@ public class CollisionAlertsAlarmRuleTests
     {
         // Same echo, same key as the local rule's alarm: one snooze covers both.
         var r = new Rig();
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "radar:nav1034A-17", "alarm", "m",
+        r.Store.Apply(CollisionAlertPaths.Prefix + "radar:nav1034A-17", "alarm", "m",
             targetRef: "targets.radar:nav1034A-17",
             collision: Data(targetRef: "targets.radar:nav1034A-17"));
 
@@ -412,31 +402,8 @@ public class CollisionAlertsAlarmRuleTests
     public async Task TargetRefFromOther_UsedWithoutData()
     {
         var r = new Rig();
-        r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "mmsi:211234567", "alarm", "m",
+        r.Store.Apply(CollisionAlertPaths.Prefix + "mmsi:211234567", "alarm", "m",
             targetRef: Context);
         await Assert.That(r.Check().Single().TargetKey).IsEqualTo(Context);
-    }
-
-    [Test]
-    [Arguments("urn:mrn:imo:mmsi:211234567", "vessels.urn:mrn:imo:mmsi:211234567")]
-    [Arguments("mmsi:211234567", "vessels.mmsi:211234567")]
-    [Arguments("radar:nav1034A-17", "targets.radar:nav1034A-17")]
-    [Arguments("camera:c1", "targets.camera:c1")]
-    [Arguments("plainkey", "vessels.plainkey")]
-    public async Task TargetRefFromPath_OnlySensorTypesGoToTargets(string id, string expected)
-    {
-        await Assert.That(CollisionAlertsAlarmRule.TargetRefFromPath(CollisionAlertData.NotificationPathPrefix + id))
-            .IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments("vessels.urn:mrn:imo:mmsi:1", "vessels.urn:mrn:imo:mmsi:1")]
-    [Arguments("targets.radar:nav1034A-17", "radar.nav1034A.17")]
-    [Arguments("targets.radar:r1", "targets.radar:r1")]
-    [Arguments("targets.radar:192.168.1.42-3", "targets.radar:192.168.1.42-3")]
-    [Arguments("targets.camera:c1", "targets.camera:c1")]
-    public async Task LocalTargetKey_Maps(string targetRef, string expected)
-    {
-        await Assert.That(CollisionAlertsAlarmRule.LocalTargetKey(targetRef)).IsEqualTo(expected);
     }
 }

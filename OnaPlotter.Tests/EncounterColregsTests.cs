@@ -246,7 +246,7 @@ public class EncounterColregsTests
         }
         chart.Push(own);
         var row = list.Get(store, own, settings, ctx.Now).Single();
-        notifications.Apply(CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:211000001", "alarm", "m",
+        notifications.Apply(CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:211000001", "alarm", "m",
             collision: new CollisionAlertData(context, "ais", 35, 100, 230, 0, 5));
 
         await Assert.That(banner!.Message).EndsWith(" - Overtaking, Give way");

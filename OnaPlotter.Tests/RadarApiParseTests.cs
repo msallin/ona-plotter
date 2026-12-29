@@ -82,10 +82,19 @@ public class RadarApiParseTests
 
         await Assert.That(list.Count).IsEqualTo(2);
         await Assert.That(list[0].Id).IsEqualTo("nav0231A");
-        await Assert.That(list[0].SpokesPerRevolution).IsEqualTo(2048);
-        await Assert.That(list[0].MaxSpokeLength).IsEqualTo(1024);
         await Assert.That(list[0].Status).IsEqualTo("standby");
         await Assert.That(list[1].Id).IsEqualTo("nav0231B");
+    }
+
+    [Test]
+    public async Task ParseRadarList_Listed_ABadEntryCostsItselfOnly()
+    {
+        const string json = """
+            { "version": "3.4.0", "radars": [ 42, null, { "id": "nav1", "name": 5 }, { "id": "nav2" } ] }
+            """;
+        var list = Parse(json).Radars;
+        await Assert.That(list.Count).IsEqualTo(1);
+        await Assert.That(list[0].Id).IsEqualTo("nav2");
     }
 
     [Test]
@@ -216,6 +225,15 @@ public class RadarApiParseTests
         var p = JsonSerializer.Deserialize(
             $$"""{ "type": "normal", "color": "{{color}}" }""", SignalkJsonContext.Default.LegendPixel);
         await Assert.That(p!.Color).IsEqualTo(new RadarColor((byte)r, (byte)g, (byte)b, (byte)a));
+    }
+
+    [Test]
+    public async Task LegendPixel_Color_TakesAChannelThatIsNoWholeNumber()
+    {
+        var p = JsonSerializer.Deserialize(
+            """{ "type": "normal", "color": { "r": 255.0, "g": 1e3, "b": 127.6, "a": -4 } }""",
+            SignalkJsonContext.Default.LegendPixel);
+        await Assert.That(p!.Color).IsEqualTo(new RadarColor(255, 255, 128, 0));
     }
 
     /// <summary>None of these is in the spec; one bad pixel must not stop the rest of
@@ -364,7 +382,7 @@ public class RadarApiParseTests
         {
             body = req.Content!.ReadAsStringAsync().Result;
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
-        }), ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<RadarApi>.Instance);
+        }), ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<RadarApi>.Instance, TimeProvider.System);
         await api.SetControlAsync("nav0231A", "range", value);
         return body;
     }

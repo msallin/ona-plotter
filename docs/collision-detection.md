@@ -434,6 +434,7 @@ table is where to start.
 | Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeAsync`, snooze ledger) |
 | CPA alarm rule                 | `OnaPlotter/Services/Alarms/CpaAlarmRule.cs`              |
 | Server plugin alarms           | `OnaPlotter/Services/Alarms/CollisionAlertsAlarmRule.cs`  |
+| Server plugin paths and target keys | `OnaPlotter/Services/ServerNotifications/CollisionAlertPaths.cs` |
 | Which boats the plugin covers  | `OnaPlotter/Services/Alarms/CollisionAlertSource.cs`      |
 | COLREGS duty shown everywhere  | `OnaPlotter/Services/Alarms/EncounterColregs.cs` (rules in `OnaPlotter/Utilities/Colregs.cs`) |
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |

@@ -95,7 +95,9 @@ internal sealed class LegendColorConverter : JsonConverter<RadarColor>
             byte v;
             if (reader.TokenType == JsonTokenType.Number)
             {
-                v = (byte)Math.Clamp(reader.GetInt32(), 0, 255);
+                // Not GetInt32: it throws for 255.0, which would cost the radar
+                // its whole capabilities.
+                v = (byte)Math.Clamp(Math.Round(reader.GetDouble()), 0, 255);
             }
             else
             {

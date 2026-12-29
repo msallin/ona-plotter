@@ -405,7 +405,7 @@ public class AisLayerControllerTests
     // it reaches the chart.
 
     private const string PluginTarget = "vessels.urn:mrn:imo:mmsi:111";
-    private const string PluginPath = CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:111";
+    private const string PluginPath = CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:111";
 
     /// <summary>Own ship at 47N 8E heading north at 5 m/s, and one target:
     /// head-on (local alarm tier) or abreast on a parallel course (no

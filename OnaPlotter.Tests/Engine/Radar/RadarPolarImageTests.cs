@@ -23,8 +23,8 @@ public class RadarPolarImageTests
 
     // Heading in radians, turned into the per-frame offset as the processor does.
     private static bool Paint(RadarPolarImage image, uint angle, byte[] data, double? heading = 0, uint? bearing = null,
-        bool useWireBearing = false, int trim = 0)
-        => image.PaintSpoke(angle, bearing, data, RadarSpokeMath.HeadingOffset(heading, image.Spokes), useWireBearing, trim);
+        bool useWireBearing = false)
+        => image.PaintSpoke(angle, bearing, data, RadarSpokeMath.HeadingOffset(heading, image.Spokes), useWireBearing);
 
     private static int LitRows(RadarPolarImage image)
     {
@@ -207,9 +207,7 @@ public class RadarPolarImageTests
         await Assert.That(image.Row(16)[3]).IsEqualTo((byte)4);       // own heading wins
         Paint(image, 0, Cells(16, (15, 4)), heading: Math.PI / 2, bearing: 32, useWireBearing: true);
         await Assert.That(image.Row(32)[3]).IsEqualTo((byte)4);       // trusted bearing
-        Paint(image, 0, Cells(16, (15, 4)), heading: 0, trim: 8);
-        await Assert.That(image.Row(8)[3]).IsEqualTo((byte)4);        // helm trim
-        await Assert.That(LitRows(image)).IsEqualTo(3);
+        await Assert.That(LitRows(image)).IsEqualTo(2);
     }
 
     [Test]
@@ -393,7 +391,7 @@ public class RadarPolarImageTests
         var image = Image();
         Paint(image, 16, Full(16, 4));
         int offset = (64 - age) % 64;
-        image.PaintSpoke((uint)(16 + age), null, Cells(16), offset, false, 0);
+        image.PaintSpoke((uint)(16 + age), null, Cells(16), offset, false);
         await Assert.That(image.Row(16)[0]).IsEqualTo(kept ? (byte)4 : (byte)0);
     }
 

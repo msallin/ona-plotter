@@ -80,7 +80,7 @@ public class DerivedDataCaptureReplayTests
 
         await Assert.That(r.Data.CollisionAlertsSeen).IsFalse();
         await Assert.That(alpha.ServerCpaUpdatedUtc).IsNull();
-        await Assert.That(r.Store.AnyWithPrefix(CollisionAlertData.NotificationPathPrefix)).IsFalse();
+        await Assert.That(r.Store.AnyWithPrefix(CollisionAlertPaths.Prefix)).IsFalse();
         await Assert.That(r.Store.Contains(DerivedDataKey)).IsTrue();
         await Assert.That(r.Source.CoversTarget(alpha, r.Now)).IsFalse();
         await Assert.That(r.Source.Presence).IsEqualTo(CollisionAlertsPresence.Absent);

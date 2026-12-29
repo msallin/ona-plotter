@@ -102,7 +102,8 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     /// <summary>Own true heading in radians; null when unknown.</summary>
     public double? HeadingRad { get; private set; }
 
-    /// <summary>The helm's trim in degrees, -180..180.</summary>
+    /// <summary>The helm's trim in degrees, as given:
+    /// <see cref="RadarSpokeMath.BearingTrimSpokes"/> holds it to its range.</summary>
     public double BearingCorrectionDeg { get; private set; }
 
     public bool RingsEnabled { get; private set; } = true;
@@ -273,7 +274,7 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
 
     public void SetRadarBearingCorrection(double degrees)
     {
-        BearingCorrectionDeg = double.IsFinite(degrees) ? Math.Clamp(degrees, -180, 180) : 0;
+        BearingCorrectionDeg = degrees;
         if (_pictures.Count > 0) _host.RequestFrame();
     }
 

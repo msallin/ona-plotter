@@ -87,7 +87,7 @@ public class RadarCanvasOracleTests
         var (side, expected) = LoadCanvas(config);
         var caps = capture.Capabilities;
         var image = new RadarPolarImage(caps.SpokesPerRevolution, caps.MaxSpokeLength, cfg.HasSparseSpokes, caps.Legend, cfg.ClutterFilter);
-        // Painted untrimmed: the GL layer turns the picture by the trim in the shader.
+        // The GL layer turns the picture by the trim in the shader.
         var processor = new RadarFrameProcessor("fake0", image, capture.ControlRange, new RecordingLogger<RadarFrameProcessor>())
         {
             UseWireBearing = cfg.UseWireBearing,

@@ -178,16 +178,13 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
     /// machine's life (no reopen, pause or replacement resets it).</summary>
     public int ThroughputReconnects { get; private set; }
 
-    /// <summary>Frames whose handler threw (dropped, the socket kept).</summary>
-    public int FrameHandlerFailures { get; private set; }
-
     /// <summary>Shortest gap between two logs of a failing frame handler,
     /// and between two of a failing subscriber;
     /// a radar sends dozens of frames a second.</summary>
     public static readonly TimeSpan HandlerFailureLogInterval = TimeSpan.FromMinutes(1);
 
-    /// <summary>The current socket's diagnostics.</summary>
-    public ref readonly RadarSocketStats Stats => ref _stats;
+    /// <summary>The current socket's diagnostics (tests).</summary>
+    internal ref readonly RadarSocketStats Stats => ref _stats;
 
     /// <summary>Opens the first socket; created paused, it reports closed
     /// and waits for <see cref="Resume"/>.</summary>
@@ -368,7 +365,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
     // with the number of failures kept quiet since.
     private void NoteHandlerFailure(Exception ex)
     {
-        FrameHandlerFailures++;
         if (!_handlerFailureLog.ShouldLog(_time.GetTimestamp())) return;
         _logger.LogError(ex, "Radar {RadarId}: spoke frame handler failed; frame dropped, socket kept ({Unlogged} more failures since the last log)",
             _radarId, _handlerFailureLog.Suppressed);

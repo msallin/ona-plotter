@@ -37,7 +37,7 @@ public static class ClosestApproachPublishers
     /// <summary>Store key prefix of closestApproach notifications from any
     /// publisher but the plugin. They share the plugin's path, so they get
     /// a key of their own: they must not overwrite the plugin's entry, and
-    /// nothing keyed on <see cref="CollisionAlertData.NotificationPathPrefix"/>
+    /// nothing keyed on <see cref="CollisionAlertPaths.Prefix"/>
     /// (coverage, the plugin's alarm rule, the chart) may see them.</summary>
     public const string OtherPublisherKeyPrefix = "notifications.navigation.closestApproach|";
 
@@ -74,7 +74,7 @@ public static class ClosestApproachPublishers
     /// </summary>
     public static string OtherPublisherKey(string path, string? source)
         => string.Concat(OtherPublisherKeyPrefix, source ?? "", "|",
-            path.AsSpan(CollisionAlertData.NotificationPathPrefix.Length));
+            path.AsSpan(CollisionAlertPaths.Prefix.Length));
 
     /// <summary>True for a key from <see cref="OtherPublisherKey"/>.</summary>
     public static bool IsOtherPublisherKey(string key)
@@ -89,7 +89,7 @@ public static class ClosestApproachPublishers
     /// </code>
     /// </summary>
     public static string PathOfOtherPublisherKey(string key)
-        => string.Concat(CollisionAlertData.NotificationPathPrefix, key.AsSpan(key.LastIndexOf('|') + 1));
+        => string.Concat(CollisionAlertPaths.Prefix, key.AsSpan(key.LastIndexOf('|') + 1));
 
     /// <summary>How the helm knows a publisher: SK Derived Data by its App
     /// Store name, anything else by its <c>$source</c>.</summary>
