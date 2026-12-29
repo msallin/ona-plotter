@@ -130,6 +130,15 @@ public class CollisionAlertsAlarmRuleTests
     }
 
     [Test]
+    public async Task Emergency_ShowsThroughASnooze_AndCannotBeSnoozed()
+    {
+        var r = new Rig();
+        r.Store.Apply(PluginPath, "emergency", "m", collision: Data());
+        r.Snoozed.Add(Context);
+        await Assert.That(r.Check().Single().IsLifeSafety).IsTrue();
+    }
+
+    [Test]
     public async Task OtherNotifications_NotSurfaced()
     {
         var r = new Rig();

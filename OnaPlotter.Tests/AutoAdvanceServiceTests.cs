@@ -84,7 +84,9 @@ public class AutoAdvanceServiceTests
     }
 
     /// <param name="alarmRule">In place of <see cref="ApproachRule"/>.</param>
-    private static Fixture NewFixture(Func<ServerNotificationStore, IAlarmRule>? alarmRule = null)
+    /// <param name="alarmsOf">What the service gets in place of the manager.</param>
+    private static Fixture NewFixture(Func<ServerNotificationStore, IAlarmRule>? alarmRule = null,
+        Func<AlarmManager, IAlarmManager>? alarmsOf = null)
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var settings = new FakeSettings { AutoAdvanceWaypoints = true };
@@ -110,7 +112,7 @@ public class AutoAdvanceServiceTests
         // One route of its own, and one that was ended early.
         routes.HandleResourceDelta("routes", "b", Route());
         routes.HandleResourceDelta("routes", "early-end", Route(copyOf: "a"));
-        var svc = new AutoAdvanceService(signalk, settings, queue, alarms, notifications, toasts, routes, time);
+        var svc = new AutoAdvanceService(signalk, settings, queue, alarmsOf?.Invoke(alarms) ?? alarms, notifications, toasts, routes, time);
         signalk.MarkConnectionOpened();
         signalk.RaiseConnectionChanged();
         _ = svc.OnDataChanged();
@@ -259,9 +261,10 @@ public class AutoAdvanceServiceTests
     private const string ServerArrival = "notifications.navigation.arrivalCircleEntered";
 
     /// <summary>On leg 3 of route a, as is the server.</summary>
-    private static async Task<Fixture> OnLeg3(Func<ServerNotificationStore, IAlarmRule>? rule = null)
+    private static async Task<Fixture> OnLeg3(Func<ServerNotificationStore, IAlarmRule>? rule = null,
+        Func<AlarmManager, IAlarmManager>? alarmsOf = null)
     {
-        var f = NewFixture(rule);
+        var f = NewFixture(rule, alarmsOf);
         f.Data.ApplyString("navigation.course.activeRoute.href", RouteA);
         ActiveLeg(f.Data, index: 3, total: 9);
         await Tick(f);
@@ -545,9 +548,10 @@ public class AutoAdvanceServiceTests
 
     /// <summary>An arrival on leg 3; the server's answer to it waits at
     /// the gate.</summary>
-    private static async Task<(Fixture F, Task Advance)> Asking(ApiResult<ActiveRoutePoint?>? answer = null)
+    private static async Task<(Fixture F, Task Advance)> Asking(ApiResult<ActiveRoutePoint?>? answer = null,
+        Func<AlarmManager, IAlarmManager>? alarmsOf = null)
     {
-        var f = await OnLeg3();
+        var f = await OnLeg3(alarmsOf: alarmsOf);
         f.Course.Server = answer;
         f.Course.Gate = new TaskCompletionSource();
         f.Data.ApplyBool(Arrival, true);
@@ -593,12 +597,16 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Alarms.ActiveAlarm is not null).IsEqualTo(banner);
     }
 
+    private sealed class UnclearableAlarms(AlarmManager inner) : ForwardingAlarmManager(inner)
+    {
+        public override void Clear(AlarmInfo alarm) => throw new InvalidOperationException("boom");
+    }
+
     [Test]
     public async Task AFailureWhileTheDataIsLookedAt_IsToasted()
     {
-        var (f, _) = await Asking();
+        var (f, _) = await Asking(alarmsOf: m => new UnclearableAlarms(m));
         f.Alarms.Evaluate(f.Data, []);
-        f.Alarms.OnAlarmsChanged += () => throw new InvalidOperationException("boom");
         ActiveLeg(f.Data, index: 4, total: 9);
         f.Data.ApplyBool(Arrival, false);
         f.Signalk.RaiseConnectionChanged();

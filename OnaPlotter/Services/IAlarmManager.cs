@@ -12,10 +12,11 @@ namespace OnaPlotter.Services;
 /// </summary>
 public interface IAlarmManager : ISnoozeLedger
 {
-    /// <summary>All currently-active alarms, ordered by severity descending
-    /// then by rule priority ascending. Capped so a stuck condition cannot
-    /// flood the banner; lower-priority alarms fall off when the cap is
-    /// exceeded. Silent CPA warnings have a cap of their own and don't take
+    /// <summary>All currently-active alarms, ordered by severity descending,
+    /// then life-safety alarms first (<see cref="AlarmInfo.IsLifeSafety"/>),
+    /// then by time to event, then by rule priority ascending. Capped so a
+    /// stuck condition cannot flood the banner; lower-priority alarms fall
+    /// off when the cap is exceeded. Silent CPA warnings have a cap of their own and don't take
     /// a slot from the others.</summary>
     IReadOnlyList<AlarmInfo> ActiveAlarms { get; }
 
@@ -106,7 +107,8 @@ public interface IAlarmManager : ISnoozeLedger
     Task MuteAsync(AlarmInfo alarm);
 
     /// <summary>Snoozes one specific alarm's target. No-op when the alarm
-    /// has no target key.</summary>
+    /// has no target key or is a life-safety alarm
+    /// (<see cref="AlarmInfo.IsLifeSafety"/>).</summary>
     Task SnoozeAsync(AlarmInfo alarm);
 
     /// <summary>Removes a target from the snooze list. The next Evaluate

@@ -15,40 +15,13 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class AlarmEvaluationDriverTests
 {
-    /// <summary>Counts calls and records which vessel provider the
-    /// manager would have invoked.</summary>
-    private sealed class RecordingManager : IAlarmManager
+    /// <summary>Counts how often the manager pulled the vessels.</summary>
+    private sealed class RecordingManager(AlarmManager inner) : ForwardingAlarmManager(inner)
     {
-        private readonly AlarmManager _inner;
         public int ProviderCalls { get; private set; }
-        public RecordingManager(AlarmManager inner) => _inner = inner;
-        public AlarmManager Inner => _inner;
 
-        public void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels)
-        {
-            _inner.Evaluate(data, () => { ProviderCalls++; return vessels(); });
-        }
-
-        public IReadOnlyList<AlarmInfo> ActiveAlarms => _inner.ActiveAlarms;
-        public IReadOnlyList<AlarmInfo> AllActiveAlarms => _inner.AllActiveAlarms;
-        public IReadOnlyList<(AlarmInfo Info, IAlarmRule Rule)> AllActiveEntries => _inner.AllActiveEntries;
-        public int HiddenAlarmsCount => _inner.HiddenAlarmsCount;
-        public IReadOnlyList<SnoozedTarget> SnoozedTargets => _inner.SnoozedTargets;
-        public int SnoozeVersion => _inner.SnoozeVersion;
-        public DateTime? SnoozedUntil(string targetKey) => _inner.SnoozedUntil(targetKey);
-        public bool IsSnoozed(string targetKey) => _inner.IsSnoozed(targetKey);
-        public bool IsWaitingToRearm(AlarmRuleId id) => _inner.IsWaitingToRearm(id);
-        public IReadOnlyList<DismissedAlarm> DismissedHistory => _inner.DismissedHistory;
-        public event Action<AlarmInfo?>? OnAlarmChanged { add => _inner.OnAlarmChanged += value; remove => _inner.OnAlarmChanged -= value; }
-        public event Action? OnAlarmsChanged { add => _inner.OnAlarmsChanged += value; remove => _inner.OnAlarmsChanged -= value; }
-        public Task DismissAsync(AlarmInfo alarm) => _inner.DismissAsync(alarm);
-        public void Clear(AlarmInfo alarm) => _inner.Clear(alarm);
-        public Task SnoozeAsync(AlarmInfo alarm) => _inner.SnoozeAsync(alarm);
-        public Task MuteAsync(AlarmInfo alarm) => _inner.MuteAsync(alarm);
-        public Task UnsnoozeAsync(string targetKey) => _inner.UnsnoozeAsync(targetKey);
-        public int SnoozeDurationMinutes => _inner.SnoozeDurationMinutes;
-        public IReadOnlyList<AlarmRuleId> RegisteredRuleIds => _inner.RegisteredRuleIds;
-        public Task InitializeAsync() => _inner.InitializeAsync();
+        public override void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels) =>
+            base.Evaluate(data, () => { ProviderCalls++; return vessels(); });
     }
 
     private sealed record Fixture(

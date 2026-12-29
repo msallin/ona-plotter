@@ -7,10 +7,11 @@ namespace OnaPlotter.Services;
 /// Central alarm engine. Evaluates every registered <see cref="IAlarmRule"/>
 /// against the live <see cref="NavigationData"/> + AIS vessel set on a
 /// throttled cadence, ranks the resulting <see cref="AlarmInfo"/> set by
-/// severity / time-to-event / rule priority, and surfaces the top entry as
-/// the first of <see cref="ActiveAlarms"/>. Owns the persistent snooze + dismiss-cooldown
-/// state so a quick re-trigger after a helm dismiss doesn't immediately
-/// re-fire and a re-mounted page picks up the snooze ledger unchanged.
+/// severity / life-safety / time-to-event / rule priority, and surfaces the
+/// top entry as the first of <see cref="ActiveAlarms"/>. Owns the
+/// persistent snooze + dismiss-cooldown state so a quick re-trigger after a
+/// helm dismiss doesn't immediately re-fire and a re-mounted page picks up
+/// the snooze ledger unchanged.
 /// <para>
 /// Lifecycle: registered as a singleton in <c>Program.cs</c> and consumed
 /// by the alarm-bar UI + every page that drives <see cref="Evaluate"/>.
@@ -40,8 +41,8 @@ public sealed class AlarmManager : IAlarmManager
     /// a persistent threat re-asserts soon enough to matter, but the helm
     /// gets a chance to process / act / call on VHF without mashing dismiss
     /// seven times (which is what the CPA-at-0.02nm alarm log showed before
-    /// this landed). Escalation (Warning -> Danger) bypasses the cooldown
-    /// so we never hide a worsening situation.</summary>
+    /// this landed). An escalation (<see cref="IsInDismissCooldown"/>)
+    /// bypasses the cooldown so we never hide a worsening situation.</summary>
     public const int DismissCooldownSeconds = 30;
 
     /// <summary>CPA-specific dismiss window. The default 30s is right
@@ -52,8 +53,8 @@ public sealed class AlarmManager : IAlarmManager
     /// minutes more. Re-firing CPA every 30s in that window is just
     /// noise. 15 min is the request from helms running in the channel
     /// at Zürich where the same boat triggers half a dozen times on
-    /// the same encounter. Escalation (Warning -> Danger) still
-    /// bypasses, so a meaningfully worse geometry breaks through.</summary>
+    /// the same encounter. An escalation still bypasses, so a
+    /// meaningfully worse geometry breaks through.</summary>
     public const int CpaDismissCooldownSeconds = 15 * 60;
 
     /// <summary>Hard cap on the banner stack size. Beyond this a lower-
@@ -103,6 +104,9 @@ public sealed class AlarmManager : IAlarmManager
     // per-tick (~1 Hz) when the typical fill is 0-3 entries.
     private readonly Dictionary<AlarmKey, (AlarmInfo info, IAlarmRule rule)> _thisTick = new();
 
+    // Rules whose last evaluation threw.
+    private readonly HashSet<IAlarmRule> _failingRules = [];
+
     // Cached sort of _active. Invalidated on every mutation (Add/Remove/
     // Clear) and re-materialised lazily on read. The ActiveAlarms
     // property is hit from every Blazor render + every delta tick;
@@ -127,8 +131,8 @@ public sealed class AlarmManager : IAlarmManager
     private readonly List<DismissedAlarm> _history = [];
     // Per-key cooldown window after a dismiss. Keyed the same as _active
     // so a CPA dismiss on "vessels.a" doesn't silence CPA on "vessels.b".
-    // Stores both the expiry instant AND the severity at dismiss time so
-    // an escalation (Warn -> Danger) can bypass the window.
+    // Stores both the expiry instant AND how grave the alarm was at dismiss
+    // time so an escalation can bypass the window.
     private readonly Dictionary<AlarmKey, DismissCooldown> _dismissCooldown = [];
 
     private DateTime _lastEvaluation = DateTime.MinValue;
@@ -141,10 +145,12 @@ public sealed class AlarmManager : IAlarmManager
 
     // Ordering:
     //   1. Severity descending (Danger before Warn)
-    //   2. Time-to-event ascending (most imminent first); alarms with
+    //   2. Life-safety alarms first: a server's MOB or fire knows no time
+    //      to event, and must not sink below a CPA that does
+    //   3. Time-to-event ascending (most imminent first); alarms with
     //      no TTI (null) sort last within the tier since a time-aware
     //      threat is more actionable than a latched notification
-    //   3. Rule priority ascending as the tie-break
+    //   4. Rule priority ascending as the tie-break
     // Effect: if SHALLOW (TTI=0) and CPA (TCPA=5min) both fire at
     // Danger severity, SHALLOW surfaces first because it's happening
     // now, independent of rule-priority numbers.
@@ -201,8 +207,9 @@ public sealed class AlarmManager : IAlarmManager
     /// every public sorted-active reader. One allocation + one
     /// Array.Sort call per read, where a triple-OrderBy LINQ chain would
     /// cost 3 enumerator-class allocations + a deferred List.
-    /// Tie-break order: severity desc, time-to-event asc (null = +infinity), priority
-    /// asc. Caller materialises into the per-property shape.</summary>
+    /// Order: severity desc, life-safety first, time-to-event asc
+    /// (null = +infinity), priority asc. Caller materialises into the
+    /// per-property shape.</summary>
     private ActiveEntry[] SortedEntries()
     {
         if (_sortedEntriesCache is not null) return _sortedEntriesCache;
@@ -217,6 +224,8 @@ public sealed class AlarmManager : IAlarmManager
             // we want most-urgent first -> compare b vs a.
             int s = b.Info.Severity.CompareTo(a.Info.Severity);
             if (s != 0) return s;
+            int l = b.Info.IsLifeSafety.CompareTo(a.Info.IsLifeSafety);
+            if (l != 0) return l;
             double aTte = a.Info.TimeToEventMinutes ?? double.MaxValue;
             double bTte = b.Info.TimeToEventMinutes ?? double.MaxValue;
             int t = aTte.CompareTo(bTte);
@@ -327,7 +336,7 @@ public sealed class AlarmManager : IAlarmManager
             if (_snoozed.Count > 0)
             {
                 SnoozeVersion++;
-                OnAlarmsChanged?.Invoke();
+                Raise(OnAlarmsChanged, static h => h(), nameof(OnAlarmsChanged));
             }
         }
         // Narrow catches surface OOM / thread-aborts to the global
@@ -376,6 +385,7 @@ public sealed class AlarmManager : IAlarmManager
         // every evaluation until the clock caught up, possibly an hour.
         var sinceLast = now - _lastEvaluation;
         if (sinceLast >= TimeSpan.Zero && sinceLast.TotalMilliseconds < EvaluationIntervalMs) return;
+        if (sinceLast < TimeSpan.Zero) MoveQuietPeriods(sinceLast);
         _lastEvaluation = now;
         var vessels = vesselsProvider();
 
@@ -402,19 +412,7 @@ public sealed class AlarmManager : IAlarmManager
             // already-active drop loop below removes any alarms the
             // rule had raised before the helm flipped its toggle.
             if (rule.Id.IsDisabledIn(disabledRules)) continue;
-            // CheckMany wraps Check by default (single rule -> one alarm),
-            // so existing rules don't need to change. The
-            // ServerNotificationsAlarmRule overrides it to surface every
-            // active server notification on each tick.
-            foreach (var alarm in rule.CheckMany(ctx))
-            {
-                // Per-alarm check as well: the server-notification
-                // bridge emits alarms carrying a local rule's id (e.g.
-                // a course-provider arrival is APPROACH), and the
-                // helm's APPROACH toggle must silence both sources.
-                if (alarm.RuleId.IsDisabledIn(disabledRules)) continue;
-                _thisTick[new AlarmKey(alarm.RuleId, alarm.TargetKey)] = (alarm, rule);
-            }
+            CollectAlarms(rule, ctx, disabledRules);
         }
         KeepOneCpaPerTargetWithOtherServer();
 
@@ -422,7 +420,8 @@ public sealed class AlarmManager : IAlarmManager
 
         // Remove alarms that didn't fire this tick and whose rule wants
         // auto-clear. Latching rules (WIND SHIFT) stay in the stack until
-        // the user dismisses them.
+        // the user dismisses them, and a rule that failed this tick has not
+        // said that its alarms are over.
         // Evaluate runs multi-Hz under bursty SK feeds, so the drop list
         // is allocated only when something actually needs dropping
         // rather than on every tick (as a Where + Select + ToList would).
@@ -438,7 +437,8 @@ public sealed class AlarmManager : IAlarmManager
         {
             bool ruleDisabled = kv.Value.Rule.Id.IsDisabledIn(disabledRules)
                 || kv.Key.RuleId.IsDisabledIn(disabledRules);
-            bool autoClearMissing = !_thisTick.ContainsKey(kv.Key) && kv.Value.Rule.AutoClear;
+            bool autoClearMissing = !_thisTick.ContainsKey(kv.Key) && kv.Value.Rule.AutoClear
+                && !_failingRules.Contains(kv.Value.Rule);
             if (ruleDisabled || autoClearMissing)
             {
                 toDrop ??= new List<AlarmKey>(2);
@@ -481,8 +481,8 @@ public sealed class AlarmManager : IAlarmManager
                 // New (or re-emerging) alarm. Check the dismiss-cooldown:
                 // the helmsman already told us they saw this exact
                 // (rule, target); don't immediately re-fire, unless
-                // severity has escalated since then.
-                if (IsInDismissCooldown(key, info.Severity, now)) continue;
+                // it has escalated since then.
+                if (IsInDismissCooldown(key, info, now)) continue;
                 _active[key] = new ActiveEntry(info, rule);
                 InvalidateActiveCache();
                 changed = true;
@@ -491,6 +491,32 @@ public sealed class AlarmManager : IAlarmManager
 
         ReleaseCpaMutesWithoutAlarm();
         if (changed) FireAlarmsChanged();
+    }
+
+    /// <summary>Adds the alarms of one rule to this tick's. A rule that
+    /// throws keeps no other from being evaluated; what it told before it
+    /// failed counts.</summary>
+    private void CollectAlarms(IAlarmRule rule, in AlarmEvaluationContext ctx, IReadOnlySet<string> disabledRules)
+    {
+        try
+        {
+            foreach (var alarm in rule.CheckMany(ctx))
+            {
+                // Per-alarm check as well: the server-notification
+                // bridge emits alarms carrying a local rule's id (e.g.
+                // a course-provider arrival is APPROACH), and the
+                // helm's APPROACH toggle must silence both sources.
+                if (alarm.RuleId.IsDisabledIn(disabledRules)) continue;
+                _thisTick[new AlarmKey(alarm.RuleId, alarm.TargetKey)] = (alarm, rule);
+            }
+            _failingRules.Remove(rule);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Once, not every second for as long as it fails.
+            if (_failingRules.Add(rule))
+                _logger.LogError(ex, "[alarm.rule] {Rule} failed; its alarms stay as they are until it works again", rule.Id);
+        }
     }
 
     /// <inheritdoc/>
@@ -512,7 +538,7 @@ public sealed class AlarmManager : IAlarmManager
         InvalidateActiveCache();
         var now = UtcNow();
         LogHistory(removed.Info, now, DismissReason.UserDismissed);
-        RecordDismissCooldown(key, removed.Info.Severity, now);
+        RecordDismissCooldown(key, removed.Info, now);
         removed.Rule.OnDismissed(removed.Info, now);
         FireAlarmsChanged();
         // Cross-plotter ack via the per-alarm acknowledger handle, which
@@ -570,10 +596,10 @@ public sealed class AlarmManager : IAlarmManager
 
     public Task SnoozeAsync(AlarmInfo alarm)
     {
-        // Life-safety alarms (SART / MOB / EPIRB) refuse snooze even
-        // if asked. Belt-and-braces with the UI hiding the button -
-        // a programmatic caller or a rogue JS call shouldn't be able
-        // to silence a beacon.
+        // Life-safety alarms refuse snooze even if asked. The live entry
+        // decides: the banner the helm tapped may be from before the alarm
+        // became an emergency.
+        if (_active.TryGetValue(new AlarmKey(alarm.RuleId, alarm.TargetKey), out var live)) alarm = live.Info;
         if (!alarm.Snoozeable) return Task.CompletedTask;
         if (alarm.TargetKey is null) return Task.CompletedTask;
         var now = UtcNow();
@@ -584,16 +610,16 @@ public sealed class AlarmManager : IAlarmManager
 
         // Remove every active alarm referring to this target, not just the
         // snoozed one - all CPA fields for "vessels.a" should go quiet
-        // together. Manual scan to avoid the LINQ enumerator + List
-        // alloc on a path the helm hits routinely (one snooze tap
-        // per alarm). Preserves the original no-cleanup-when-empty
-        // semantics: when no active alarms match, the rest of the
-        // method (cooldown drop, FireAlarmsChanged, persistence)
-        // still runs - the snooze itself is the meaningful change.
+        // together, but for an emergency on the same boat. Manual scan
+        // to avoid the LINQ enumerator + List alloc on a path the helm
+        // hits routinely (one snooze tap per alarm). When no active
+        // alarms match, the rest of the method (cooldown drop,
+        // FireAlarmsChanged, persistence) still runs - the snooze
+        // itself is the meaningful change.
         List<AlarmKey>? toDrop = null;
         foreach (var kv in _active)
         {
-            if (kv.Key.TargetKey == alarm.TargetKey)
+            if (kv.Key.TargetKey == alarm.TargetKey && !kv.Value.Info.IsLifeSafety)
             {
                 toDrop ??= new List<AlarmKey>(2);
                 toDrop.Add(kv.Key);
@@ -645,9 +671,23 @@ public sealed class AlarmManager : IAlarmManager
             _history.RemoveAt(_history.Count - 1);
     }
 
+    // One by one: a listener that throws must not keep the news from the
+    // others, nor the klaxon from starting.
+    private void Raise<TDelegate>(TDelegate? handlers, Action<TDelegate> call, string name) where TDelegate : Delegate
+    {
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
+        {
+            try { call(handler); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _logger.LogError(ex, "[alarm] a listener of {Event} failed", name);
+            }
+        }
+    }
+
     private void FireAlarmsChanged()
     {
-        OnAlarmsChanged?.Invoke();
+        Raise(OnAlarmsChanged, static h => h(), nameof(OnAlarmsChanged));
 
         // The audio follows the highest-ranked alarm that is still
         // audible, so muting the top alarm lets a lower one sound
@@ -673,8 +713,27 @@ public sealed class AlarmManager : IAlarmManager
         if (changed)
         {
             _lastSounding = sounding;
-            OnAlarmChanged?.Invoke(sounding);
+            Raise(OnAlarmChanged, h => h(sounding), nameof(OnAlarmChanged));
         }
+    }
+
+    /// <summary>Moves the ends of all snoozes and cooldowns with a wall clock
+    /// that stepped back; they would last longer by the step otherwise.</summary>
+    private void MoveQuietPeriods(TimeSpan step)
+    {
+        foreach (var key in _dismissCooldown.Keys.ToArray())
+        {
+            var cooldown = _dismissCooldown[key];
+            _dismissCooldown[key] = cooldown with { Until = cooldown.Until + step };
+        }
+        if (_snoozed.Count == 0) return;
+        foreach (var key in _snoozed.Keys.ToArray())
+        {
+            var snooze = _snoozed[key];
+            _snoozed[key] = snooze with { ExpiresAt = snooze.ExpiresAt + step };
+        }
+        SnoozeVersion++;
+        _ = PersistSnoozesAsync();
     }
 
     private void SweepExpiredSnoozes(DateTime now)
@@ -791,7 +850,7 @@ public sealed class AlarmManager : IAlarmManager
         return false;
     }
 
-    private void RecordDismissCooldown(AlarmKey key, AlarmSeverity severity, DateTime now)
+    private void RecordDismissCooldown(AlarmKey key, AlarmInfo dismissed, DateTime now)
     {
         // Per-rule window: CPA (local or a server plugin's) gets 15 min instead of the default 30s
         // (see CpaDismissCooldownSeconds for rationale). The key is
@@ -802,7 +861,7 @@ public sealed class AlarmManager : IAlarmManager
         int seconds = key.RuleId.IsCpa()
             ? CpaDismissCooldownSeconds
             : DismissCooldownSeconds;
-        var cooldown = new DismissCooldown(now.AddSeconds(seconds), severity);
+        var cooldown = new DismissCooldown(now.AddSeconds(seconds), dismissed.Severity, dismissed.IsLifeSafety);
         _dismissCooldown[key] = cooldown;
         // The local CPA rule and the server plugins judge the same boat;
         // a dismiss of one must keep the others down too, or the boat
@@ -815,10 +874,11 @@ public sealed class AlarmManager : IAlarmManager
     }
 
     /// <summary>True if the alarm should be suppressed this tick. Cooldown
-    /// silences re-fires of the same (rule, target) at the same or lower
-    /// severity; an escalation (Warning -> Danger) bypasses because the
-    /// helmsman's earlier acknowledgment doesn't cover the worsened case.</summary>
-    private bool IsInDismissCooldown(AlarmKey key, AlarmSeverity newSeverity, DateTime now)
+    /// silences re-fires of the same (rule, target); an escalation (Warn to
+    /// Danger, or to an emergency, which is Danger like the alarm before it)
+    /// bypasses because the helmsman's earlier acknowledgment doesn't cover
+    /// the worsened case.</summary>
+    private bool IsInDismissCooldown(AlarmKey key, AlarmInfo alarm, DateTime now)
     {
         if (!_dismissCooldown.TryGetValue(key, out var c)) return false;
         if (now >= c.Until)
@@ -826,9 +886,8 @@ public sealed class AlarmManager : IAlarmManager
             _dismissCooldown.Remove(key);
             return false;
         }
-        // Escalation breaks the cooldown. Equal severity is still suppressed
-        // - the helmsman already acknowledged this exposure.
-        return newSeverity <= c.DismissedAtSeverity;
+        bool escalated = alarm.Severity > c.Severity || (alarm.IsLifeSafety && !c.IsLifeSafety);
+        return !escalated;
     }
 
     private void SweepExpiredDismissCooldowns(DateTime now)
@@ -851,5 +910,5 @@ public sealed class AlarmManager : IAlarmManager
 
     private readonly record struct AlarmKey(AlarmRuleId RuleId, string? TargetKey);
     private readonly record struct ActiveEntry(AlarmInfo Info, IAlarmRule Rule);
-    private readonly record struct DismissCooldown(DateTime Until, AlarmSeverity DismissedAtSeverity);
+    private readonly record struct DismissCooldown(DateTime Until, AlarmSeverity Severity, bool IsLifeSafety);
 }

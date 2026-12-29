@@ -16,10 +16,10 @@ namespace OnaPlotter.Models;
 /// <param name="TargetLabel">Human-readable name for the target ("MV Aurora",
 /// "123456789"). Used for the snoozed-target chip. Falls back to TargetKey
 /// when null.</param>
-/// <param name="Snoozeable">False for life-safety alarms that must not be
-/// silenced by a passing tap - SART / MOB / EPIRB beacons, primarily. The
-/// UI hides the Snooze button for these and the manager refuses snooze
-/// requests. Defaults to true for every other alarm type.</param>
+/// <param name="Snoozeable">False for life-safety alarms, and only for them
+/// (<see cref="IsLifeSafety"/>): a passing tap must not silence one. The UI
+/// hides the Snooze button for these and the manager refuses snooze
+/// requests.</param>
 /// <param name="TimeToEventMinutes">Optional estimated minutes until the
 /// predicted event. 0 means "happening now" (SHALLOW, SART). CPA uses
 /// its TCPA. ANCHOR TIDE uses hours-to-LW. Null means time-irrelevant
@@ -60,10 +60,16 @@ public sealed record AlarmInfo(
     bool Muteable = true,
     string? Place = null)
 {
+    /// <summary>A life may be at stake: a SART, MOB or EPIRB beacon, or a
+    /// server notification in the emergency state (MOB, fire). It ranks before
+    /// every other alarm of its severity, can't be snoozed, and comes through
+    /// the cooldown after a dismiss from before it was one.</summary>
+    public bool IsLifeSafety => !Snoozeable;
+
     /// <summary>True when the banner offers Mute: the alarm is sounding,
-    /// and neither the life-safety gate shared with snooze (SART / MOB /
-    /// EPIRB beacons) nor <see cref="Muteable"/> forbids it.</summary>
-    public bool CanMute => Audible && Snoozeable && Muteable;
+    /// and neither <see cref="IsLifeSafety"/> nor <see cref="Muteable"/>
+    /// forbids it.</summary>
+    public bool CanMute => Audible && !IsLifeSafety && Muteable;
 }
 
 public enum AlarmSeverity

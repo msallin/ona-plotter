@@ -61,9 +61,10 @@ public sealed class AlarmEvaluationDriver : IDisposable
     private void HandleNotificationPathChanged(string _) => Evaluate();
 
     /// <summary>One evaluation attempt (throttled by the manager). Entry
-    /// point for event and timer callbacks, so a faulting rule is logged
-    /// here instead of tearing down the SignalK receive loop or the timer;
-    /// the next tick tries again.</summary>
+    /// point for event and timer callbacks, so a failure outside the rules
+    /// (which the manager guards one by one) is logged here instead of
+    /// tearing down the SignalK receive loop or the timer; the next tick
+    /// tries again.</summary>
     internal void Evaluate()
     {
         try

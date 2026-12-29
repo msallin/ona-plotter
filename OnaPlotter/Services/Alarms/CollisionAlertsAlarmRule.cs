@@ -73,7 +73,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             // rise past it shows again (ServerNotification.HiddenByAcknowledge).
             if (n.HiddenByAcknowledge) continue;
             string targetKey = TargetKeyOf(n);
-            if (ctx.IsSnoozed(targetKey)) continue;
+            if (ServerNotificationsAlarmRule.IsSnoozed(n, targetKey, ctx)) continue;
             yield return Build(n, targetKey, ctx);
         }
     }
@@ -120,6 +120,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             Severity: n.Severity,
             TargetKey: targetKey,
             TargetLabel: name,
+            Snoozeable: !ServerNotificationsAlarmRule.IsEmergency(n),
             TimeToEventMinutes: tcpaMin,
             Acknowledger: ServerNotificationsAlarmRule.BuildAcknowledger(n, _api, _monitor),
             Audible: IsAudible(n),
