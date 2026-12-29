@@ -829,6 +829,33 @@ public class AnchorLayerTests
     }
 
     [Test]
+    public async Task Looking_At_A_Drag_Neither_Ends_Nor_Commits_It()
+    {
+        var rig = new Rig();
+        rig.Drop(500, 380);
+        await Assert.That(rig.Layer.AnchorDragPosition).IsNull();
+        rig.Layer.SetAnchorMoveMode(true);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Layer.AnchorDragPosition).IsNull();
+
+        rig.DragFrom(500, 380, 40, 0, lift: false);
+        var seen = rig.Layer.AnchorDragPosition!.Value;
+        await Assert.That(seen.Lon).IsEqualTo(rig.At(540, 380).Lon).Within(1e-9);
+        rig.Bridge.Pointer(PointerEventType.Move, 7, 580, 380, atMs: 4);
+        rig.Bridge.Frame();
+        await IsAt(rig.QuadAt(rig.F.Pin), 580, 380);
+        seen = rig.Layer.AnchorDragPosition!.Value;
+        await Assert.That(seen.Lon).IsEqualTo(rig.At(580, 380).Lon).Within(1e-9);
+
+        // Nobody read it to commit it: it does not outlive move mode.
+        rig.Layer.SetAnchorMoveMode(false);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Layer.AnchorDragPosition).IsNull();
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
+        rig.Host.OnCancelInput(rig.Bridge.Clock);
+    }
+
+    [Test]
     public async Task A_Mouse_Drag_Moves_The_Watch_Too()
     {
         var rig = new Rig();

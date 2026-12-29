@@ -39,13 +39,13 @@ public sealed class AnchorWatchFlow
     private IMapLayerSource? _chart;
     private ServerAnchorController? _drawing;
 
-    // Whether the last radius was set on Auto: the next panel starts there
-    // again, not on the number nearest to it.
+    // Whether our last radius was set on Auto: while it is the anchor's, the
+    // next panel starts there again, not on the number nearest to it.
     private bool _wasSetOnAuto;
-    // The radius our last Set sent, also without an answer, until its echo.
-    // The first change an open Adjust panel sees uses it up, or the echo while
-    // no panel is open.
-    private double? _awaitedEcho;
+    // The radius our last Set sent, also without an answer, and the server's
+    // right before. The first change uses it up, be it the echo or not: a Set
+    // that was lost has none.
+    private (double Sent, double? Before)? _awaitedEcho;
     // The helm was told that a raise got no answer, and is to hear when the
     // anchor goes.
     private bool _isRaiseUnanswered;
@@ -91,6 +91,17 @@ public sealed class AnchorWatchFlow
     /// radius.</summary>
     public bool IsMoving { get; private set; }
 
+    /// <summary>Where Set would move the anchor to; null when it stays where the
+    /// server has it. Looking at it does not end the drag.</summary>
+    public (double Lat, double Lon)? PendingPin =>
+        IsMoving && _chart is not null ? MovedTo(_chart.Layers.Anchor.AnchorDragPosition) : null;
+
+    // Written so that a position that is no number is no move either.
+    private (double Lat, double Lon)? MovedTo(AnchorLatLng? dragged) =>
+        dragged is { } to && ServerPin is { } pin
+            && GeoMath.HaversineMeters(pin.Lat, pin.Lon, to.Lat, to.Lon) >= MinMoveMeters
+            ? (to.Lat, to.Lon) : null;
+
     /// <summary>A raise is out: the anchor stays "active" until the server's
     /// change is here.</summary>
     public bool IsRaising { get; private set; }
@@ -131,7 +142,7 @@ public sealed class AnchorWatchFlow
         {
             _notify(new AnchorNotice.DropInProgress());
         }
-        else if (!HasFix)
+        else if (!HasLiveFix)
         {
             _notify(new AnchorNotice.NoFix());
         }
@@ -143,7 +154,8 @@ public sealed class AnchorWatchFlow
         }
     }
 
-    private bool HasFix => Data.Latitude is not null && Data.Longitude is not null;
+    // The server drops at its last position, however old that is.
+    private bool HasLiveFix => Data.Latitude is not null && Data.Longitude is not null && !Data.IsPositionStale;
 
     // A raise never waits for a Set that is out, which can hang until its
     // timeout: it stops it. The stopped request is gone, or reached the server
@@ -159,9 +171,7 @@ public sealed class AnchorWatchFlow
             // Before the request: the helm sees the tap taken while a slow
             // server answers.
             AwaitRaise(chart);
-            ApiResult result;
-            try { result = await _api.RaiseAsync(); }
-            catch (Exception ex) { result = ApiResult.Fail(ex.Message); }
+            var result = await ApiResult.Try(() => _api.RaiseAsync());
 
             if (result.Success || result.IsOutcomeUnknown)
             {
@@ -212,7 +222,9 @@ public sealed class AnchorWatchFlow
         {
             Step = isFirstArm ? AnchorPanelStep.FirstArm : AnchorPanelStep.Adjust,
             RadiusMeters = ServerRadius,
-            IsAutoPicked = _wasSetOnAuto,
+            // Not on Auto when another plotter has set a radius since: Set, be it
+            // only to move the pin, would put that back to Auto's.
+            IsAutoPicked = _wasSetOnAuto && (isFirstArm || _drop.IsOwnRadiusActive || _awaitedEcho is not null),
             CanClose = true,
             Pin = isFirstArm ? ServerPin : null,
             KnownRadiusMeters = Data.AnchorMaxRadius,
@@ -242,7 +254,7 @@ public sealed class AnchorWatchFlow
             _notify(new AnchorNotice.DroppedElsewhere());
             return;
         }
-        if (!HasFix)
+        if (!HasLiveFix)
         {
             _notify(new AnchorNotice.NoFix());
             return;
@@ -382,9 +394,8 @@ public sealed class AnchorWatchFlow
                 return;
             }
 
-            ApiResult result;
-            try { result = await _api.SetMaxRadiusAsync(meters, set.Token); }
-            catch (Exception ex) { result = ApiResult.Fail(ex.Message); }
+            double? radiusBefore = Data.AnchorMaxRadius;
+            var result = await ApiResult.Try(() => _api.SetMaxRadiusAsync(meters, set.Token));
 
             // From here there is nothing left to stop.
             _set = null;
@@ -392,7 +403,11 @@ public sealed class AnchorWatchFlow
             // over the stream then is ours. Without an anchor nothing comes, and
             // the next one's radius is not ours.
             if ((result.Success || result.IsOutcomeUnknown) && (Data.AnchorActive || _drop.Pending))
-                _drop.OwnRadius = _awaitedEcho = meters;
+            {
+                _drop.OwnRadius = meters;
+                _awaitedEcho = (meters, radiusBefore);
+                _wasSetOnAuto = isAuto;
+            }
             if (!result.Success)
             {
                 // What stopped it has the word.
@@ -400,7 +415,6 @@ public sealed class AnchorWatchFlow
                     _notify(new AnchorNotice.Failed(AnchorCommand.SetRadius, result, isMoved));
                 return;
             }
-            _wasSetOnAuto = isAuto;
             // A panel opened since closes with the echo.
             if (Panel != panel) return;
             EndPreview();
@@ -424,25 +438,20 @@ public sealed class AnchorWatchFlow
         try { dragged = _chart.Layers.Anchor.GetAnchorMovedLatLng(); }
         catch (Exception ex) { _toasts.LogException(ex, "Read moved anchor position"); return MoveOutcome.Failed; }
 
-        // Written so that a position that is no number is no move either.
-        if (dragged is not { } to || ServerPin is not { } pin
-            || !(GeoMath.HaversineMeters(pin.Lat, pin.Lon, to.Lat, to.Lon) >= MinMoveMeters))
+        if (MovedTo(dragged) is not { } to)
         {
             EndMove(_chart);
             return MoveOutcome.None;
         }
         if (ct.IsCancellationRequested) return MoveOutcome.Failed;
 
-        (double, double) sent = (to.Lat, to.Lon);
-        _ownMoves.Add(sent);
-        ApiResult result;
-        try { result = await _api.SetPositionAsync(to.Lat, to.Lon, ct); }
-        catch (Exception ex) { result = ApiResult.Fail(ex.Message); }
+        _ownMoves.Add(to);
+        var result = await ApiResult.Try(() => _api.SetPositionAsync(to.Lat, to.Lon, ct));
 
         if (!result.Success)
         {
             if (!ct.IsCancellationRequested) _notify(new AnchorNotice.Failed(AnchorCommand.Move, result));
-            if (!result.IsOutcomeUnknown) _ownMoves.Remove(sent);
+            if (!result.IsOutcomeUnknown) _ownMoves.Remove(to);
             return MoveOutcome.Failed;
         }
 
@@ -536,6 +545,8 @@ public sealed class AnchorWatchFlow
         if (_chart is not null && _drawing is { } drawing && drawing.SettleRaise(Data)) ShowRaising(_chart, false);
         // The watchdog said that the anchor is still there.
         if (!IsRaiseUnsettled) _isRaiseUnanswered = false;
+        // The pin of our drop comes after its answer, which opened the panel.
+        if (Data.AnchorActive && Panel is { Step: AnchorPanelStep.FirstArm, Pin: null } panel) panel.Pin = ServerPin;
         if (Data.AnchorActive || _drop.Pending) return;
         _ownMoves.Clear();
         _hasAnchorGone = true;
@@ -572,7 +583,7 @@ public sealed class AnchorWatchFlow
         // A command that is out settles its panel itself, and a raise ends it.
         if (!IsBusy && !IsRaiseUnsettled && Data.AnchorActive && Panel is { } panel) await FollowInPanelAsync(panel);
         // Also right after that closed it.
-        if (Panel is null && Data.AnchorMaxRadius is double now && IsAwaitedEcho(now)) _awaitedEcho = null;
+        if (Panel is null && Data.AnchorMaxRadius != _awaitedEcho?.Before) _awaitedEcho = null;
 
         // Once per anchor seen, so that step 2 isn't lost with the panel. While
         // our own drop is out it waits: its answer switches the panel.
@@ -621,17 +632,18 @@ public sealed class AnchorWatchFlow
                     panel.KnownRadiusMeters = now;
                     // Only the first change after our Set is its echo; a later one
                     // came from elsewhere, even back to our value.
-                    bool isOurs = IsAwaitedEcho(now);
+                    bool isOurs = _awaitedEcho is { } echo && Math.Abs(echo.Sent - now) < SameRadiusMeters;
                     _awaitedEcho = null;
-                    if (!isOurs) _notify(new AnchorNotice.RadiusChanged(now));
+                    if (!isOurs)
+                    {
+                        panel.IsAutoPicked = false;
+                        _notify(new AnchorNotice.RadiusChanged(now));
+                    }
                 }
                 await _render();
                 break;
         }
     }
-
-    private bool IsAwaitedEcho(double radius) =>
-        _awaitedEcho is double sent && Math.Abs(sent - radius) < SameRadiusMeters;
 
     // The ring shows the server's radius again, also when that never changed.
     private void EndPreview()

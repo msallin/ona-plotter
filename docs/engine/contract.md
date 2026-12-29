@@ -135,8 +135,8 @@ Three clocks, never mixed (AGENTS.md, "Time"):
 - The host buffers the records and feeds them to the gestures at the next
   frame, Process before Tick (`GestureRecognizer` says why).
 - A page call that reads or sets what a drag moves starts with
-  `GlEngineHost.TakeInput`: every anchor call (§10.4) and every edit and read
-  of `EditLayer` (§10.9).
+  `GlEngineHost.TakeInput`: every anchor call but the look at a drag
+  (§10.4), and every edit and read of `EditLayer` (§10.9).
 - `glInput.js` owns the DOM side: `touch-action: none`, pointer capture,
   Cancel on `lostpointercapture`, `OnCancelInput` on `blur`, on hidden and
   on a press on an alarm banner, the wheel scale (`wheelDelta`), and the
@@ -1176,7 +1176,7 @@ the same for the data and the link, once per waking.
   pure function of it (`AnchorLook`), written in the next Layers stage. A
   non-finite position clears the watch, and an anchor without a usable
   radius is drawn unarmed, never as an armed pin without its circle. Every
-  call that sets, moves or clears the anchor or reads where it was dragged
+  call that sets, moves or clears the anchor or commits where it was dragged
   starts with `TakeInput` (§3.1).
 - **Drawing** is in `Routes` above the own ship's lines and under every
   marker (`AnchorFigures`); the move handle in `EditHandles` (§7), hit only
@@ -1189,9 +1189,11 @@ the same for the data and the link, once per waking.
   wall-clock step changes nothing.
 - **Move.** What the page commits is what stays drawn: the moved position
   (`GetAnchorMovedLatLng`) is null until the helm drags, and reading it ends
-  a drag under way. A drag the page never read does not outlive move mode,
-  and a server move (`SetAnchorPosition`) drops the drag, so a Set never
-  undoes it. The rules are on `AnchorLayer`.
+  a drag under way. `AnchorDragPosition` is a look at it in between, for the
+  Auto radius: it takes no input, ends no drag and commits nothing. A drag the
+  page never read does not outlive move mode, and a server move
+  (`SetAnchorPosition`) drops the drag, so a Set never undoes it. The rules are
+  on `AnchorLayer`.
 - **World copies**: everything is relative to the anchor's copy near the
   view (`WorldWrap.NearView`), so a pan writes nothing.
 - **A lost context**: all of it is the layer's state; the restore draws the

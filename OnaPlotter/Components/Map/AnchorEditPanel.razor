@@ -420,7 +420,7 @@
     /// MaxRadius) and the helm has not picked. Re-emit OnPreviewRadius if the
     /// effective value changed - this is both the initial-mount
     /// emit (panel opens, parent draws the on-map ring) and the
-    /// live boat-drift tracking (as the parent's AutoRadiusPreview()
+    /// live boat-drift tracking (as <see cref="AutoPreviewRadius"/>
     /// grows in 5 m steps with Auto picked, the ring follows).
     /// Suppressed while Busy so an in-flight Set PUT doesn't race
     /// a preview-driven redraw.</summary>

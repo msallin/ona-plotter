@@ -280,7 +280,7 @@
 
     @if (_anchor.Panel is { } anchorPanel)
     {
-        var autoParts = AutoRadiusParts();
+        var readout = AnchorReadout(anchorPanel);
         <HoldsChart />
         <AnchorEditPanel @key="anchorPanel"
                          Mode="@(anchorPanel.Step == AnchorPanelStep.Drop
@@ -289,13 +289,13 @@
                          InitialRadiusMeters="@(anchorPanel.RadiusMeters
                              ?? AnchorEditPanel.UnseededInitialRadius)"
                          InitialPickIsAuto="@anchorPanel.IsAutoPicked"
-                         SuggestionLabel="@AnchorEyebrow(anchorPanel.Step, autoParts)"
+                         SuggestionLabel="@readout.Eyebrow"
                          Busy="@_anchor.IsBusy"
-                         AutoPreviewRadius="@AutoRadiusPreview(autoParts)"
-                         AutoBreakdown="@AutoRadiusBreakdown(autoParts)"
+                         AutoPreviewRadius="@readout.AutoRadius"
+                         AutoBreakdown="@readout.AutoBreakdown"
                          AutoMarginMeters="Settings.AnchorAutoRadiusSafetyMargin"
                          ShowCloseButton="@anchorPanel.CanClose"
-                         CanMove="@(_anchorSync?.ServerAnchorDrawn == true)"
+                         CanMove="@readout.IsAnchorDrawn"
                          MoveActive="@_anchor.IsMoving"
                          OnToggleMove="_anchor.SetMoving"
                          ChainLengthMeters="Settings.AnchorChainLengthMeters"
@@ -1906,15 +1906,11 @@
     /// Stop Navigation affordances, the anchor button, whether the anchor
     /// is dragging (reported to
     /// <see cref="MapChromeState"/> after the
-    /// render, which moves the phone alarm banner), and (only while the
-    /// anchor panel is open) the HUD data its auto-radius preview
-    /// reads.</summary>
+    /// render, which moves the phone alarm banner), and what the anchor
+    /// panel shows (null while it is closed).</summary>
     private readonly record struct MapPageSnapshot(
         bool HasActiveCourse, bool AnchorActive, bool AnchorIncomplete, bool AnchorDragging,
-        HudSnapshot AnchorPanelData,
-        // The Auto chip's radius and breakdown: they also move with the
-        // tide forecast, which the HUD snapshot doesn't carry.
-        int? AutoRadius, string? AutoBreakdown,
+        AnchorPanelReadout? AnchorPanel,
         ChartRotationFallback RotationFallback);
 
     private MapPageSnapshot _lastPageSnapshot;
@@ -2112,23 +2108,13 @@
     // the page renders only for what its own markup reads.
     private async Task RefreshHudAsync()
     {
-        var live = BuildHudLive();
-        // RefreshAsync stores its snapshot before it returns, so DrawnSnapshot
-        // read below is this tick's, even though the repaint is still awaited.
-        var hudRefresh = _hud?.RefreshAsync(live);
-        bool panelOpen = AnchorPanelOpen;
-        var panelData = !panelOpen ? default
-            : _hud?.DrawnSnapshot ?? HudSnapshot.From(Data, Avg, in live, Time.GetUtcNow().UtcDateTime);
-        if (hudRefresh is not null) await hudRefresh;
-        var autoParts = panelOpen ? AutoRadiusParts() : null;
+        if (_hud is { } hud) await hud.RefreshAsync(BuildHudLive());
         var pageSnap = new MapPageSnapshot(
             Data.HasActiveCourse,
             Data.AnchorActive,
             Data.AnchorIncomplete,
             AnchorDragging,
-            panelData,
-            AutoRadiusPreview(autoParts),
-            AutoRadiusBreakdown(autoParts),
+            _anchor.Panel is { } panel ? AnchorReadout(panel) : null,
             RotationFallback);
         if (!pageSnap.Equals(_lastPageSnapshot))
         {

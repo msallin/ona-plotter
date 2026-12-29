@@ -110,12 +110,12 @@ public sealed class AnchorDropFlow : IDisposable
         OwnRadius = null;
         RequestInFlight = true;
         Changed?.Invoke();
-        var result = await Try(() => _api.RaiseAsync());
+        var result = await ApiResult.Try(() => _api.RaiseAsync());
         bool wasSent = result.Success;
         if (wasSent)
         {
             _client.Data.ClearAnchor();
-            result = await Try(() => _api.DropAsync());
+            result = await ApiResult.Try(() => _api.DropAsync());
         }
         else
         {
@@ -151,12 +151,6 @@ public sealed class AnchorDropFlow : IDisposable
         if (!result.IsOutcomeUnknown) return AnchorDropOutcome.NotDropped;
         return _client.Data.AnchorIncomplete || IsOwnRadiusActive
             ? AnchorDropOutcome.Down : AnchorDropOutcome.Unconfirmed;
-    }
-
-    private static async Task<ApiResult> Try(Func<Task<ApiResult>> request)
-    {
-        try { return await request(); }
-        catch (Exception ex) { return ApiResult.Fail(ex.Message); }
     }
 
     private void Follow()

@@ -5,8 +5,8 @@ namespace OnaPlotter.Services.Map;
 /// <summary>What <see cref="AnchorWatchFlow"/> asks of the server.</summary>
 public enum AnchorCommand { Raise, Drop, Move, SetRadius }
 
-/// <summary>Something <see cref="AnchorWatchFlow"/> has to tell the helm; the
-/// page has the words.</summary>
+/// <summary>Something <see cref="AnchorWatchFlow"/> has to tell the helm, in
+/// the words of <see cref="AnchorNoticeText"/>.</summary>
 public abstract record AnchorNotice
 {
     private AnchorNotice() { }
@@ -44,7 +44,7 @@ public abstract record AnchorNotice
     /// <summary>The drop is being sent.</summary>
     public sealed record DropInProgress : AnchorNotice;
 
-    /// <summary>Nothing to drop at: the boat has no position.</summary>
+    /// <summary>Nothing to drop at: the boat has no live position.</summary>
     public sealed record NoFix : AnchorNotice;
 
     /// <param name="IsArmed">Its radius is set already.</param>

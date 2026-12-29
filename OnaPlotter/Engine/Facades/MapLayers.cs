@@ -546,6 +546,10 @@ public interface IAnchorLayer
     /// The page reads this on Set to decide whether the position
     /// actually moved before committing a PUT.</summary>
     AnchorLatLng? GetAnchorMovedLatLng();
+
+    /// <summary>The same position for a look in between, also while the finger
+    /// is still on the handle: it neither ends the drag nor commits it.</summary>
+    AnchorLatLng? AnchorDragPosition { get; }
 }
 
 /// <summary>Lat/lon pair the anchor's move handle was left at.</summary>

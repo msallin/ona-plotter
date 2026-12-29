@@ -136,6 +136,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetAnchorMoveMode(bool enable) { }
     public void SetAnchorPosition(double lat, double lon) { }
     public AnchorLatLng? GetAnchorMovedLatLng() => null;
+    public AnchorLatLng? AnchorDragPosition => null;
 
     // Editing and measuring.
     public event Action? DrawingChanged { add { } remove { } }

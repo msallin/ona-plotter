@@ -75,6 +75,8 @@ public class ServerAnchorControllerTests
 
         public AnchorLatLng? GetAnchorMovedLatLng()
             => (MovedLatLng);
+
+        public AnchorLatLng? AnchorDragPosition => MovedLatLng;
     }
 
     private static (ServerAnchorController sync, FakeAnchorLayer layer, List<string> warnings, FakeTimeProvider time) NewSync(
