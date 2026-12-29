@@ -1,5 +1,6 @@
 @using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
+@using OnaPlotter.Services.Alarms
 @using OnaPlotter.Services.Api
 @inject IToastService Toasts
 @inject INavigationAverages Avg
@@ -228,12 +229,12 @@
                         <span class="hud-extra-v"><DirectionValue Reading="Directions.AsTrue(Data.WindDirectionTrue)" /></span>
                     </div>
                 }
-                @* Beaufort tracks the smoothed wind speed too; an
-                   instantaneous gust shouldn't flip the chip from
-                   Bft 4 to Bft 5 and back on the same gust cycle. *@
-                @if (WeatherFormat.Beaufort(Avg.TwsMean1Min ?? Avg.AwsMean1Min ?? Data.WindSpeedTrue ?? Data.WindSpeedApparent) is string bf)
+                @* Beaufort is a scale of the true wind: the apparent one
+                   reads a force or more high upwind. Smoothed, so a gust
+                   doesn't flip the force and back. *@
+                @if (WeatherFormat.Beaufort(Avg.TwsMean1Min ?? Data.WindSpeedTrue) is string bf)
                 {
-                    <div class="hud-extra-row" title="Beaufort scale (smoothed wind speed)">
+                    <div class="hud-extra-row" title="Beaufort scale (true wind)">
                         <span class="hud-extra-k">Bft</span>
                         <span class="hud-extra-v">@bf</span>
                     </div>
@@ -311,7 +312,7 @@
             <div class="depth-tide-row @(TideStationFar ? "tide-far" : "")"
                  title="@TideRowTitle">
                 <span class="depth-tide-arrow"
-                      aria-label="@TideDirectionLabel">@TideArrow</span>
+                      aria-label="@TideDirectionLabel(label)">@TideArrow(label)</span>
                 <span class="depth-tide-label">@label</span>
                 <span class="depth-tide-time">@FormatInterval(time)</span>
                 @if (TideStationFar)
@@ -375,11 +376,11 @@
                         </span>
                     </div>
                 }
-                @if (HasTideData)
+                @if (HasTideData && NextExtreme is var (turn, _, _))
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k">Phase</span>
-                        <span class="hud-extra-v">@TideDirectionLabel</span>
+                        <span class="hud-extra-v">@TideDirectionLabel(turn)</span>
                     </div>
                 }
             </div>
@@ -608,10 +609,10 @@
            so the helm sees where it pointed, not a live reading. *@
         <svg width="52" height="52" viewBox="-26 -26 52 52" class="compass-dial @(Data.IsHeadingStale ? "hud-value-dead" : "")">
             <circle cx="0" cy="0" r="24" fill="none" class="hud-dial-rim" stroke-width="1"/>
-            @SvgTextCls(0, -18, "N", "hud-dial-cardinal-major", 7)
-            @SvgTextCls(18, 0, "E", "hud-dial-cardinal-minor", 7)
-            @SvgTextCls(0, 19, "S", "hud-dial-cardinal-minor", 7)
-            @SvgTextCls(-18, 0, "W", "hud-dial-cardinal-minor", 7)
+            @CompassNorth
+            @CompassEast
+            @CompassSouth
+            @CompassWest
             @* Needle shape: wide arrowhead forward, short tail. Rotated as a
                whole so the pointer always tracks heading. No heading, no
                needle (one at 000 would read as a heading). *@
@@ -1021,20 +1022,10 @@
     /// Optional - the race card hides when null or no polar is loaded.</summary>
     [Parameter] public IPolarService? Polar { get; set; }
 
-    /// <summary>Tints the in-card threshold subline red when the
-    /// displayed depth has dropped below the helm-set alarm threshold.
-    /// Reads <see cref="Models.NavigationData.DepthBelowKeel"/> first
-    /// so the tint matches the value we're actually rendering above
-    /// (helm tunes the threshold against the number they SEE; if the
-    /// HUD shows belowKeel and the tint reads belowTransducer the two
-    /// would disagree). Falls back to <see cref="Models.NavigationData.Depth"/>
-    /// (belowTransducer) on installs that don't publish belowKeel.
-    /// Note: SHALLOW alarm itself still consumes <c>Data.Depth</c>
-    /// directly - the tint can lead the alarm by a small amount on
-    /// installs that publish both paths, since belowKeel is typically
-    /// the smaller number.</summary>
+    /// <summary>The threshold line is tinted when SHALLOW's own depth is
+    /// below the threshold.</summary>
     private bool IsBelowDepthThreshold =>
-        (Data.DepthBelowKeel ?? Data.Depth) is double d
+        Data.FreshGroundingDepth is double d
         && DepthAlarmThreshold > 0
         && d < DepthAlarmThreshold;
 
@@ -1332,9 +1323,6 @@
         }
     }
 
-    /// <summary>Up arrow when the next extreme is HW (flood), down when
-    /// LW (ebb). Shown next to the current height so the rise/fall
-    /// direction reads at a glance without having to read the time.</summary>
     /// <summary>The prediction comes from a station beyond
     /// <see cref="TidePrediction.FarStationMeters"/>; false when the
     /// plugin publishes no distance.</summary>
@@ -1352,8 +1340,9 @@
         }
     }
 
-    private string TideArrow => NextExtreme?.Label == "HW" ? "\u25B2" : "\u25BC";
-    private string TideDirectionLabel => NextExtreme?.Label == "HW" ? "flooding" : "ebbing";
+    // The water rises to a high water and falls to a low one.
+    private static string TideArrow(string turn) => turn == "HW" ? "\u25B2" : "\u25BC";
+    private static string TideDirectionLabel(string turn) => turn == "HW" ? "flooding" : "ebbing";
 
     private string FormatInterval(DateTime futureUtc) => Format.Interval(futureUtc, Time.GetUtcNow().UtcDateTime);
 
@@ -1404,20 +1393,17 @@
     /// </summary>
     private string CourseDegStr => $"{((CompassCog?.Rad ?? 0) * GeoMath.RadToDeg):F0}deg";
 
-    /// <summary>
-    /// Explains why the ANCHOR TIDE alarm can't fire right now, or returns
-    /// null when it's fully armed. The rule needs two things the user must
-    /// configure - boat draft and a tide feed - plus an active anchor.
-    /// Each missing piece is surfaced as a short actionable hint; if
-    /// everything is there, no hint.
-    /// </summary>
-    private string? AnchorTideDormantReason()
-    {
-        if (Data.DraftFromSignalK is not > 0)
-            return "No boat draft on SignalK (set design.draft.current in vessel.json)";
-        if (!HasTideData) return "No tide data (install a SignalK tide plugin)";
-        return null;
-    }
+    /// <summary>Why ANCHOR TIDE can't work right now, as an actionable hint;
+    /// null when it can. The rule itself says what is missing.</summary>
+    private string? AnchorTideDormantReason() =>
+        AnchorTideAlarmRule.MissingInput(Data, Time.GetUtcNow().UtcDateTime) switch
+        {
+            AnchorTideInput.TideHeight => "No tide data (install a SignalK tide plugin)",
+            AnchorTideInput.LowWater => "No low water ahead from the tide plugin",
+            AnchorTideInput.Depth => "No depth on SignalK",
+            AnchorTideInput.Draft => "No boat draft on SignalK (set design.draft.current in vessel.json)",
+            _ => null,
+        };
 
     // Build child-card snapshots. Composing records here keeps the child
     // components pure - they only read from Snapshot and can decide
@@ -1478,10 +1464,16 @@
     private static string TruncateStation(string s) =>
         s.Length <= HudStationNameMaxChars ? s : s[..HudStationNameMaxChars] + "...";
 
+    // The compass letters never change, so they are formatted once.
+    private static readonly MarkupString CompassNorth = CompassLetter(0, -18, "N", "hud-dial-cardinal-major");
+    private static readonly MarkupString CompassEast = CompassLetter(18, 0, "E", "hud-dial-cardinal-minor");
+    private static readonly MarkupString CompassSouth = CompassLetter(0, 19, "S", "hud-dial-cardinal-minor");
+    private static readonly MarkupString CompassWest = CompassLetter(-18, 0, "W", "hud-dial-cardinal-minor");
+
     // Class-routed so the colour follows --hud-ink-dim / --hud-ink-stale
     // and flips with theme; a hard-coded fill is invisible on the light card.
-    private static MarkupString SvgTextCls(double x, double y, string content, string cls, int fontSize)
-        => new(SvgText.Element(x, y, content, cssClass: cls, fontSize: fontSize, coordFormat: null));
+    private static MarkupString CompassLetter(double x, double y, string letter, string cls)
+        => new(SvgText.Element(x, y, letter, cssClass: cls, fontSize: 7, coordFormat: null));
 
     // --- Autopilot hold-to-engage ---
     // 600 ms is long enough that an accidental brush does nothing, short

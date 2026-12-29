@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests;
@@ -6,7 +5,7 @@ namespace OnaPlotter.Tests;
 /// <summary>The countdown of <see cref="RaceTimer"/>.</summary>
 public class RaceTimerTests
 {
-    private readonly FakeTimeProvider _clock = new();
+    private readonly SleepingTimeProvider _clock = new();
     private readonly List<string> _shown = [];
 
     /// <summary>A timer whose label is read at every tick, as the page
@@ -31,17 +30,54 @@ public class RaceTimerTests
     }
 
     [Test]
+    [Arguments(1.003, "4:59")]   // a browser timer fires a little late
     [Arguments(55, "4:05")]
     [Arguments(240, "1:00")]
     [Arguments(299, "0:01")]
+    [Arguments(299.6, "0:01")]
     [Arguments(300, "GO!")]
     [Arguments(400, "GO!")]
-    public async Task Shows_The_Time_Left_And_Then_Go(int seconds, string label)
+    public async Task Shows_The_Time_Left_And_Then_Go(double seconds, string label)
     {
         await using var timer = New();
         timer.Toggle();
         _clock.Advance(TimeSpan.FromSeconds(seconds));
         await Assert.That(timer.Label).IsEqualTo(label);
+        await Assert.That(timer.Active).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Clock_Set_Back_Does_Not_Move_The_Gun()
+    {
+        await using var timer = New();
+        timer.Toggle();
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        _clock.Sleeps(TimeSpan.FromMinutes(-1));
+        await Assert.That(timer.Label).IsEqualTo("4:50");
+    }
+
+    [Test]
+    public async Task After_A_Sleep_It_Ticks_On_The_Seconds_To_The_Gun_Again()
+    {
+        await using var timer = New();
+        timer.Toggle();
+        // Half a second that only the wall clock saw.
+        _clock.Sleeps(TimeSpan.FromSeconds(0.5));
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        _clock.Advance(TimeSpan.FromSeconds(0.5));
+        await Assert.That(_shown).IsEquivalentTo(["5:00", "4:59", "4:58"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task After_The_Gun_It_Ticks_No_More()
+    {
+        await using var timer = New();
+        timer.Toggle();
+        _clock.Advance(RaceTimer.Countdown);
+        await Assert.That(_shown[^1]).IsEqualTo("GO!");
+        _shown.Clear();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await Assert.That(_shown).IsEmpty();
         await Assert.That(timer.Active).IsTrue();
     }
 

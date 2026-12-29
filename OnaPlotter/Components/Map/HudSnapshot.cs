@@ -59,7 +59,7 @@ public readonly record struct HudSnapshot(
         long Twa, long TwaMean, long Tws, long TwsMean, long Twd);
 
     public readonly record struct DepthPart(
-        long BelowKeel, long BelowTransducer, FieldFreshness Freshness, long Draft,
+        long BelowKeel, long BelowTransducer, long Grounding, FieldFreshness Freshness, long Draft,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
         string? TideStation, RoundedDistance? TideStationDistance, bool TideStationFar,
         long CurrentDrift, long CurrentSet);
@@ -134,7 +134,9 @@ public readonly record struct HudSnapshot(
                 Speed(data.WindSpeedTrue), Speed(avg.TwsMean1Min),
                 Q(data.WindDirectionTrue, 2)),
             new DepthPart(
-                Depth(data.DepthBelowKeel), Depth(data.Depth),
+                // Grounding: the threshold tint also reads depths the
+                // card shows no number for (below surface, last known).
+                Depth(data.DepthBelowKeel), Depth(data.Depth), Depth(data.FreshGroundingDepth),
                 data.DepthFreshness, Q(data.DraftFromSignalK, 1),
                 Height(data.TideHeightNow), Height(data.TideHeightHigh), Height(data.TideHeightLow),
                 Ticks(data.TideTimeHigh), Ticks(data.TideTimeLow),

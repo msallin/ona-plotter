@@ -181,13 +181,13 @@ public class AlarmReadinessTests
         await Assert.That(For(AlarmRuleId.AnchorTide, data: data)?.Text).IsEqualTo("Not working: no depth.");
     }
 
-    // The alarm would count the depth below the sensor as water under the keel.
+    // A server's placeholder: no boat draws nothing.
     [Test]
-    public async Task AnchorTide_ZeroDraft_SaysItMayNotWarn()
+    public async Task AnchorTide_ZeroDraft_IsNoDraft()
     {
         var data = WithTide(("environment.depth.belowTransducer", 4.0));
         data.Apply("design.draft.current", 0.0);
-        await Assert.That(For(AlarmRuleId.AnchorTide, data: data)?.Text).StartsWith("May not warn: the boat's draft is 0");
+        await Assert.That(For(AlarmRuleId.AnchorTide, data: data)?.Text).IsEqualTo("Not working: no boat draft.");
         data.Apply("design.draft.current", 1.9);
         await Assert.That(For(AlarmRuleId.AnchorTide, data: data)).IsNull();
     }

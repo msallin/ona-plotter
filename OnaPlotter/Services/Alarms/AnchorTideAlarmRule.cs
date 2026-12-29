@@ -4,6 +4,16 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
+/// <summary>What ANCHOR TIDE lacks to judge the coming low water.</summary>
+public enum AnchorTideInput
+{
+    None,
+    TideHeight,
+    LowWater,
+    Depth,
+    Draft,
+}
+
 /// <summary>
 /// ANCHOR TIDE: warns when the boat is anchored and the lowest low water
 /// predicted within the look-ahead window
@@ -96,11 +106,11 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             return null;
         }
         if (_dismissed && ctx.Now > _dismissedLowUtc) _dismissed = false;
-        if (d.TideHeightNow is not double heightNow) return null;
-
         // Without enough data the rule stays dormant rather than guessing: a
         // quiet alarm beats a wrong one.
-        if (ClearanceNow(d) is not double clearanceNow) return null;
+        if (MissingInput(d, ctx.Now) != AnchorTideInput.None) return null;
+        double heightNow = d.TideHeightNow!.Value;
+        double clearanceNow = ClearanceNow(d)!.Value;
 
         double margin = ctx.Settings.AnchorTideSafetyMargin;
 
@@ -195,16 +205,33 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             TimeToEventMinutes: minutesToLw);
     }
 
+    /// <summary>The first thing missing for the rule to work, whether or not
+    /// the anchor is down. A low beyond the look-ahead is not missing.</summary>
+    public static AnchorTideInput MissingInput(NavigationData d, DateTime nowUtc)
+    {
+        if (d.TideHeightNow is null) return AnchorTideInput.TideHeight;
+        if (d.TideHeightLow is not double level || d.TideTimeLow is not DateTime low
+            || (low <= nowUtc && !TidePrediction.ForecastUsable(level, low, d.TideForecast, nowUtc)))
+        {
+            return AnchorTideInput.LowWater;
+        }
+        if (ClearanceNow(d) is not null) return AnchorTideInput.None;
+        return (d.Depth ?? d.DepthLastKnown) is null ? AnchorTideInput.Depth : AnchorTideInput.Draft;
+    }
+
     /// <summary>Water under the keel now, by the depth sources in the order of
     /// <see cref="NavigationData.GroundingDepth"/>: a live one before one that
     /// just went quiet, whose last depth bridges a short gap. Otherwise a
     /// sounder that drops a few pings would end the alarm and sound it
     /// again.</summary>
-    private static double? ClearanceNow(NavigationData d) =>
-        d.DepthBelowKeel
-        ?? d.Depth - d.DraftFromSignalK
-        ?? d.DepthBelowKeelLastKnown
-        ?? d.DepthLastKnown - d.DraftFromSignalK;
+    private static double? ClearanceNow(NavigationData d)
+    {
+        double? draft = d.DraftFromSignalK is > 0 and var published ? published : null;
+        return d.DepthBelowKeel
+            ?? d.Depth - draft
+            ?? d.DepthBelowKeelLastKnown
+            ?? d.DepthLastKnown - draft;
+    }
 
     /// <summary>Beyond this a bare "08:09" could be today, tomorrow or
     /// the day after; the low gets its weekday.</summary>

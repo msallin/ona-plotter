@@ -33,7 +33,7 @@ public class MapHudTests
         public RollingDirectionSeries Twd { get; } = new(TimeSpan.FromMinutes(180));
         public RollingDirectionSeries Awa { get; } = new(TimeSpan.FromMinutes(5));
         public double? TwsMean1Min => null;
-        public double? AwsMean1Min => null;
+        public double? AwsMean1Min { get; init; }
         public double? SogMean30Sec => null;
         public double? CogTrueMean30Sec => null;
         public double? CogMagneticMean30Sec => null;
@@ -53,14 +53,15 @@ public class MapHudTests
     }
 
     private static IRenderedComponent<MapHud> Render(
-        Bunit.BunitContext ctx, NavigationData data, TimeProvider? time = null, bool editing = false)
+        Bunit.BunitContext ctx, NavigationData data, TimeProvider? time = null, bool editing = false,
+        INavigationAverages? averages = null)
     {
         // MapHud now @injects IToastService for the autopilot
         // heading-nudge audit toast; supply a real ToastService rather
         // than a fake since the assertions never read its state.
         ctx.Services.AddSingleton<IToastService, ToastService>();
         ctx.Services.AddSingleton(time ?? TimeProvider.System);
-        ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
+        ctx.Services.AddSingleton(averages ?? new StubNavigationAverages());
         return ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())
@@ -171,6 +172,25 @@ public class MapHudTests
         await Assert.That(extras).Contains("35\u00B0 STBD");   // AWA
         await Assert.That(extras).Contains("60\u00B0 STBD");   // TWA
         await Assert.That(extras).Contains("F5");              // Beaufort
+    }
+
+    [Test]
+    [Arguments(5.0, "F3 Gentle")]   // live true wind, while its mean warms up
+    [Arguments(null, null)]         // apparent wind only
+    public async Task Beaufort_IsTakenFromTrueWindOnly(double? trueSpeed, string? force)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.Apply("environment.wind.speedApparent", 9.0);
+        if (trueSpeed is double t) data.Apply("environment.wind.speedTrue", t);
+        var cut = Render(ctx, data, averages: new StubNavigationAverages { AwsMean1Min = 9.0 });
+
+        cut.Find(".hud-stack-tr .hud-card").Click();
+
+        var shown = cut.FindAll(".hud-stack-tr .hud-extra-row")
+            .SingleOrDefault(r => r.QuerySelector(".hud-extra-k")!.TextContent == "Bft")
+            ?.QuerySelector(".hud-extra-v")!.TextContent;
+        await Assert.That(shown).IsEqualTo(force);
     }
 
     [Test]
@@ -857,6 +877,107 @@ public class MapHudTests
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, new NavigationData());
         await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(0);
+    }
+
+    // --- ANCHOR TIDE hint ---
+
+    [Test]
+    [Arguments("environment.tide.heightNow", "No tide data")]
+    [Arguments("environment.tide.heightLow", "No low water ahead")]
+    [Arguments("environment.depth.belowTransducer", "No depth on SignalK")]
+    [Arguments("design.draft.current", "No boat draft on SignalK")]
+    [Arguments(null, null)]
+    public async Task AnchorCard_SaysWhatAnchorTideLacks(string? lacking, string? hint)
+    {
+        // "Show tide" is off: that hides the tide readouts, not the alarm.
+        using var ctx = new Bunit.BunitContext();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.ApplyAnchorPosition(54.0, 11.0);
+        data.Apply("navigation.anchor.maxRadius", 40.0);
+        foreach (var (path, value) in new[]
+        {
+            ("environment.tide.heightNow", 0.8), ("environment.tide.heightLow", 0.1),
+            ("environment.depth.belowTransducer", 4.0), ("design.draft.current", 1.5),
+        })
+        {
+            if (path != lacking) data.Apply(path, value);
+        }
+        data.ApplyString("environment.tide.timeLow",
+            TestClock.FixedUtcNow.AddHours(2).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+
+        var cut = Render(ctx, data, time);
+        cut.Render(p => p.Add(x => x.TideVisible, false));
+
+        var hints = cut.FindAll(".anchor-panel .rule-dormant-hint");
+        if (hint is null) await Assert.That(hints).IsEmpty();
+        else await Assert.That(hints.Single().TextContent).Contains(hint);
+    }
+
+    // --- Tide turn ---
+
+    [Test]
+    [Arguments(3.0, 9.0, "flooding")]
+    [Arguments(9.0, 3.0, "ebbing")]
+    [Arguments(null, null, null)]   // a server that sends only the height
+    [Arguments(-8.0, -2.0, null)]   // both turns passed
+    public async Task TidePhase_IsNamedOnlyWithATurnAhead(double? hoursToHigh, double? hoursToLow, string? phase)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.Apply("environment.tide.heightNow", 0.8);
+        foreach (var (path, hours) in new[] { ("timeHigh", hoursToHigh), ("timeLow", hoursToLow) })
+        {
+            if (hours is double h)
+                data.ApplyString("environment.tide." + path,
+                    TestClock.FixedUtcNow.AddHours(h).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        var cut = Render(ctx, data, time);
+        cut.Find(".hud-stack-bl .hud-card").Click();
+
+        var shown = cut.FindAll(".hud-stack-bl .hud-extra-row")
+            .SingleOrDefault(r => r.QuerySelector(".hud-extra-k")!.TextContent == "Phase")
+            ?.QuerySelector(".hud-extra-v")!.TextContent;
+        await Assert.That(shown).IsEqualTo(phase);
+        await Assert.That(cut.FindAll(".depth-tide-arrow").SingleOrDefault()?.GetAttribute("aria-label"))
+            .IsEqualTo(phase);
+    }
+
+    // --- Depth threshold tint ---
+
+    [Test]
+    [Arguments(null, null, 2.0, true)]    // only below-surface: SHALLOW reads it
+    [Arguments(5.0, 2.0, null, false)]    // keel above the threshold: the transducer is not judged
+    public async Task DepthThreshold_IsTintedByTheDepthShallowReads(
+        double? belowKeel, double? belowTransducer, double? belowSurface, bool tinted)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        if (belowKeel is double k) data.Apply("environment.depth.belowKeel", k);
+        if (belowTransducer is double t) data.Apply("environment.depth.belowTransducer", t);
+        if (belowSurface is double s) data.Apply("environment.depth.belowSurface", s);
+
+        var cut = Render(ctx, data);
+        cut.Render(p => p.Add(x => x.DepthAlarmThreshold, 3));
+
+        await Assert.That(cut.Find(".hud-threshold").ClassList.Contains("threshold-active")).IsEqualTo(tinted);
+    }
+
+    [Test]
+    public async Task Refresh_BelowSurfaceOnlyDepthChange_Repaints()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.Apply("environment.depth.belowSurface", 4.0);
+        var cut = Render(ctx, data);
+        cut.Render(p => p.Add(x => x.DepthAlarmThreshold, 3));
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        data.Apply("environment.depth.belowSurface", 2.0);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        await Assert.That(cut.FindAll(".threshold-active").Count).IsEqualTo(1);
     }
 
     // - RefreshAsync (page-independent repaint) -----------------------
