@@ -21,4 +21,10 @@ public sealed record NotificationStatus(
     bool Silenced,
     bool Acknowledged,
     bool CanSilence,
-    bool CanAcknowledge);
+    bool CanAcknowledge)
+{
+    /// <summary>An emergency nobody has acknowledged: the server never
+    /// silences one. Stands in where the server told no status.</summary>
+    public static NotificationStatus Emergency { get; } =
+        new(Silenced: false, Acknowledged: false, CanSilence: false, CanAcknowledge: true);
+}

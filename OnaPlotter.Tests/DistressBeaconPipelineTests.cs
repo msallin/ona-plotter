@@ -220,7 +220,7 @@ public class DistressBeaconPipelineTests
 
         var alarm = rig.Alarms().Single();
         await Assert.That(alarm.Title).IsEqualTo(category);
-        await Assert.That(alarm.Message).IsEqualTo($"{mmsi}, no position yet");
+        await Assert.That(alarm.Message).IsEqualTo($"MMSI {mmsi}, no position yet");
         await Assert.That(rig.Drawn()).IsEmpty();
 
         rig.Hears(root + mmsi, latitude: 47.5);
@@ -320,7 +320,7 @@ public class DistressBeaconPipelineTests
               "state":{"value":"ais-sart","timestamp":"2025-01-01T11:59:30Z"} } } }
             """);
 
-        await Assert.That(rig.Alarms().Single().Message).IsEqualTo("972611234, no position yet");
+        await Assert.That(rig.Alarms().Single().Message).IsEqualTo("MMSI 972611234, no position yet");
     }
 
     [Test]

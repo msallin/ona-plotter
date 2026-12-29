@@ -93,7 +93,7 @@ public sealed class VesselListBuilder
 
             entries.Add(new VesselListEntry(
                 Context: v.Context,
-                DisplayName: v.Name ?? v.Callsign ?? (v.Mmsi is not null ? $"MMSI {v.Mmsi}" : v.Context),
+                DisplayName: AisVesselPresentation.NameOf(v) ?? "Unknown",
                 Mmsi: v.Mmsi,
                 CpaNm: closing?.CpaNm,
                 TcpaMin: closing?.TcpaMin,

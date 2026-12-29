@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
@@ -41,7 +42,7 @@ public sealed class AisSartAlarmRule : IAlarmRule
 
     private AlarmInfo Build(AisVessel beacon, in AlarmEvaluationContext ctx)
     {
-        string name = beacon.Name ?? beacon.Mmsi ?? "beacon";
+        string name = AisVesselPresentation.NameOf(beacon) ?? "beacon";
         string distance = DistanceMeters(ctx.Data, beacon) is { } meters
             ? $" {ctx.Units.Distance.Text(meters, 2)}{ctx.Units.Distance.Symbol}"
             : beacon.Latitude is null || beacon.Longitude is null ? ", no position yet" : "";

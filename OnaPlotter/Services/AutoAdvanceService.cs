@@ -309,7 +309,7 @@ public sealed class AutoAdvanceService : IDisposable
             _raisedOn.Remove(path);
             return;
         }
-        if (ServerNotificationsAlarmRule.DeriveRuleId(path) != AlarmRuleId.Approach) return;
+        if (NotificationText.DeriveRuleId(path) != AlarmRuleId.Approach) return;
         FollowLeg();
         // It follows nothing before the first one stands.
         _followed = HeldLeg();

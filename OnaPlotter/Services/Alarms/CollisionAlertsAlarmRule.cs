@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
@@ -71,17 +72,17 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             // rise past it shows again (ServerNotification.HiddenByAcknowledge).
             if (n.HiddenByAcknowledge) continue;
             string targetKey = CollisionAlertPaths.TargetKeyOf(n);
-            if (ServerNotificationsAlarmRule.IsSnoozed(n, targetKey, ctx)) continue;
+            if (ctx.SnoozeHolds(n, targetKey)) continue;
             yield return Build(n, targetKey, ctx);
         }
     }
 
     private AlarmInfo Build(ServerNotification n, string targetKey, AlarmEvaluationContext ctx)
     {
-        var vessel = FindVessel(ctx.Vessels, targetKey);
-        string name = vessel?.Name ?? vessel?.Mmsi
+        var vessel = ctx.VesselAt(targetKey);
+        string name = AisVesselPresentation.NameOf(vessel)
             ?? (NameFromMessage(n.Message) is { } fromMessage
-                ? ServerNotificationsAlarmRule.SanitiseUrnMmsi(fromMessage)
+                ? NotificationText.SanitiseUrnMmsi(fromMessage)
                 : null)
             ?? (AisVessel.ExtractMmsi(targetKey) is { } mmsi ? $"MMSI {mmsi}" : null)
             ?? "vessel";
@@ -108,7 +109,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
         {
             // No usable data block (older plugin, unmanaged server): the
             // plugin's own text, with any raw URN made readable.
-            message = ServerNotificationsAlarmRule.SanitiseUrnMmsi(
+            message = NotificationText.SanitiseUrnMmsi(
                 string.IsNullOrEmpty(n.Message) ? $"{name}: collision risk" : n.Message);
         }
 
@@ -119,11 +120,11 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             Severity: n.Severity,
             TargetKey: targetKey,
             TargetLabel: name,
-            Snoozeable: !ServerNotificationsAlarmRule.IsEmergency(n),
+            Snoozeable: !n.IsEmergency,
             TimeToEventMinutes: tcpaMin,
-            Acknowledger: ServerNotificationsAlarmRule.BuildAcknowledger(n, _api, _monitor),
+            Acknowledger: SignalKNotificationAcknowledger.For(n, _api, _monitor),
             Audible: IsAudible(n),
-            Muteable: !ServerNotificationsAlarmRule.IsEmergency(n));
+            Muteable: !n.IsEmergency);
     }
 
     /// <summary>
@@ -137,17 +138,8 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
     /// </summary>
     internal static bool IsAudible(ServerNotification n)
     {
-        if (ServerNotificationsAlarmRule.IsEmergency(n)) return true;
+        if (n.IsEmergency) return true;
         return n.Status is not { Silenced: true };
-    }
-
-    private static AisVessel? FindVessel(IReadOnlyCollection<AisVessel> vessels, string context)
-    {
-        foreach (var v in vessels)
-        {
-            if (string.Equals(v.Context, context, StringComparison.Ordinal)) return v;
-        }
-        return null;
     }
 
     /// <summary>

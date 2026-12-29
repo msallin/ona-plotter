@@ -191,12 +191,6 @@ public sealed class MobService : IMobService, IDisposable
         var localId = Guid.NewGuid().ToString();
         var msg = string.IsNullOrWhiteSpace(message) ? DefaultRaiseMessage : message;
         var path = MobPath.Of(localId);
-        var status = new NotificationStatus(
-            Silenced: false,
-            Acknowledged: false,
-            CanSilence: false,    // emergency state -> server pins this false
-            CanAcknowledge: true);
-
         // The synthetic goes in before any request, so the alarm and the
         // marker are up without a network. The pending raise is in place
         // before it: it is what marks the path as ours rather than the
@@ -212,7 +206,7 @@ public sealed class MobService : IMobService, IDisposable
         _pending[localId] = live;
         _store.Apply(path, new NotificationValue
         {
-            State = "emergency", Message = msg, Id = localId, Status = status,
+            State = ServerNotification.EmergencyState, Message = msg, Id = localId, Status = NotificationStatus.Emergency,
             Latitude = latitude, Longitude = longitude,
         });
 
@@ -481,8 +475,8 @@ public sealed class MobService : IMobService, IDisposable
             {
                 _store.Apply(MobPath.Of(p.LocalId), new NotificationValue
                 {
-                    State = "emergency", Message = p.Message, Id = p.LocalId,
-                    Status = new NotificationStatus(false, false, false, true),
+                    State = ServerNotification.EmergencyState, Message = p.Message, Id = p.LocalId,
+                    Status = NotificationStatus.Emergency,
                     Latitude = p.Latitude, Longitude = p.Longitude,
                 });
             }
@@ -524,8 +518,8 @@ public sealed class MobService : IMobService, IDisposable
             if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) continue;
             _store.Apply(path, new NotificationValue
             {
-                State = mob.State ?? "emergency", Message = mob.Message, Id = raiser.Id,
-                Status = new NotificationStatus(false, false, false, true),
+                State = mob.State ?? ServerNotification.EmergencyState, Message = mob.Message, Id = raiser.Id,
+                Status = NotificationStatus.Emergency,
                 Latitude = mob.Latitude, Longitude = mob.Longitude, CreatedAt = mob.CreatedAt,
                 Source = raiser.Source, Location = mob.Location,
             });
@@ -588,7 +582,7 @@ public sealed class MobService : IMobService, IDisposable
             var status = dto.Status is { } s
                 ? new NotificationStatus(s.Silenced, s.Acknowledged,
                     s.CanSilence, s.CanAcknowledge)
-                : new NotificationStatus(false, false, false, true);
+                : NotificationStatus.Emergency;
             // The plotter that raised it says in `data` where the person
             // is; `position` is where the boat was.
             double? lat = dto.Position?.Latitude;
@@ -804,8 +798,8 @@ public sealed class MobService : IMobService, IDisposable
         {
             _store.Apply(MobPath.Of(serverId), new NotificationValue
             {
-                State = "emergency", Message = raise.Message, Id = result.Value,
-                Status = new NotificationStatus(false, false, false, true),
+                State = ServerNotification.EmergencyState, Message = raise.Message, Id = result.Value,
+                Status = NotificationStatus.Emergency,
                 Latitude = raise.Latitude, Longitude = raise.Longitude,
             });
             return null;
@@ -845,7 +839,7 @@ public sealed class MobService : IMobService, IDisposable
         try
         {
             var result = await _api.RaiseAsync(MobPath.ApiPathOf(raise.LocalId),
-                new NotificationPayload("emergency", ["visual", "sound"], raise.Message ?? DefaultRaiseMessage,
+                new NotificationPayload(ServerNotification.EmergencyState, ["visual", "sound"], raise.Message ?? DefaultRaiseMessage,
                     raise is { Latitude: { } lat, Longitude: { } lon } ? new(lat, lon) : null), ct)
                 .ConfigureAwait(false);
             if (result.Success) return (result, raise.LocalId);

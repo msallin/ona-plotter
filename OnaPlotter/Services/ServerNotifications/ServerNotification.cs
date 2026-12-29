@@ -93,6 +93,14 @@ public sealed record ServerNotification(
     string? Source = null,
     string? Location = null)
 {
+    public const string EmergencyState = "emergency";
+
+    public static bool IsEmergencyState(string? state) =>
+        string.Equals(state, EmergencyState, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A life may be at stake (MOB, fire, collision).</summary>
+    public bool IsEmergency => IsEmergencyState(State);
+
     /// <summary>True while the notification is acknowledged at its
     /// current severity or above: consumers show nothing for it. An
     /// escalation past the acknowledged severity shows again even if the

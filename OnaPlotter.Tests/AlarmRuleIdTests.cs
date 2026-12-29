@@ -170,8 +170,8 @@ public class AlarmRuleIdTests
         ];
         foreach (var p in paths)
         {
-            await Assert.That(ServerNotificationsAlarmRule.DeriveTitle(p)).IsEqualTo("APPROACH");
-            await Assert.That(ServerNotificationsAlarmRule.DeriveRuleId(p)).IsEqualTo(AlarmRuleId.Approach);
+            await Assert.That(NotificationText.DeriveTitle(p)).IsEqualTo("APPROACH");
+            await Assert.That(NotificationText.DeriveRuleId(p)).IsEqualTo(AlarmRuleId.Approach);
         }
     }
 }

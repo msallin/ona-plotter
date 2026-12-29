@@ -60,6 +60,9 @@ public sealed record AlarmInfo(
     bool Muteable = true,
     string? Place = null)
 {
+    /// <summary>What tells this alarm apart from the others.</summary>
+    public AlarmKey Key => new(RuleId, TargetKey);
+
     /// <summary>A life may be at stake: a SART, MOB or EPIRB beacon, or a
     /// server notification in the emergency state (MOB, fire). It ranks before
     /// every other alarm of its severity, can't be snoozed, and comes through
@@ -71,6 +74,10 @@ public sealed record AlarmInfo(
     /// forbids it.</summary>
     public bool CanMute => Audible && !IsLifeSafety && Muteable;
 }
+
+/// <summary>The identity of an alarm: the same rule firing on another target is
+/// another alarm.</summary>
+public readonly record struct AlarmKey(AlarmRuleId RuleId, string? TargetKey);
 
 public enum AlarmSeverity
 {

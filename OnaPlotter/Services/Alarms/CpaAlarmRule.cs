@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
@@ -127,7 +128,7 @@ public sealed class CpaAlarmRule : IAlarmRule
             // Banner text only for the hits: on a 200-vessel harbour the
             // helm typically has 1-3, so the COLREGS classification runs
             // lazily.
-            string name = v.Name ?? v.Mmsi ?? "vessel";
+            string name = AisVesselPresentation.NameOf(v) ?? "vessel";
             double tcpa = Math.Max(0, p.TcpaMin);
             string suffix = CpaAlarmFormat.ColregsSuffix(
                 EncounterColregs.Of(_evaluator, data, ctx.Settings, v, tgt, ctx.Now));

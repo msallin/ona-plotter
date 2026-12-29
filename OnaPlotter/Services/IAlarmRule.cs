@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
@@ -123,4 +124,21 @@ public readonly record struct AlarmEvaluationContext(
     /// a rule judges in the units of <see cref="Data"/> and
     /// <see cref="Settings"/>.</summary>
     public UnitSystem Units { get; init; } = UnitSystem.NauticalMetric;
+
+    /// <summary>The target at <paramref name="context"/>, null when it is not
+    /// tracked.</summary>
+    public AisVessel? VesselAt(string context)
+    {
+        foreach (var v in Vessels)
+        {
+            if (string.Equals(v.Context, context, StringComparison.Ordinal)) return v;
+        }
+        return null;
+    }
+
+    /// <summary>Whether the helm's snooze of <paramref name="targetKey"/>
+    /// keeps a server notification down. Never an emergency: one that was
+    /// snoozed at a lower state shows once it becomes one.</summary>
+    public bool SnoozeHolds(ServerNotification notification, string targetKey) =>
+        !notification.IsEmergency && IsSnoozed(targetKey);
 }
