@@ -65,8 +65,8 @@ COPY OnaPlotter.Server/ OnaPlotter.Server/
 
 # Publish. Hits both AOTs in one invocation:
 #   1. OnaPlotter (the WASM client) - IL to WebAssembly,
-#      InvariantGlobalization + WasmStripILAfterAOT + Speed
-#      optimisation from its own csproj.
+#      InvariantGlobalization + WasmStripILAfterAOT from its own
+#      csproj.
 #   2. OnaPlotter.Server (the Kestrel host) - IL to native code
 #      for the container arch, single-file self-contained.
 # Both projects compile ahead of time on a Release publish, so this is

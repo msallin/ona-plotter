@@ -41,24 +41,13 @@ import { build } from 'esbuild';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, posix, relative, resolve, sep } from 'node:path';
 import { isEntryPoint } from './cliEntry.mjs';
+import { filesUnder } from './files.mjs';
 
 // Entry paths relative to the js/ directory.
 export const ENTRIES = ['gl/glInterop.js'];
 
 // Earlier bundles in the publish folder: "<name>.<HASH>.js", flat.
 export const HASHED_BUNDLE = /^[\w-]+\.[A-Z0-9]{8}\.js$/;
-
-/** Every file under dir, recursively, as paths relative to dir with '/'. */
-function filesUnder(dir, skip = () => false, base = dir) {
-    const out = [];
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        if (skip(entry.name)) continue;
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) out.push(...filesUnder(path, skip, base));
-        else if (entry.isFile()) out.push(relative(base, path).split(sep).join('/'));
-    }
-    return out;
-}
 
 /**
  * The js/ modules the app's C# (.cs, .razor under appDir) imports, from

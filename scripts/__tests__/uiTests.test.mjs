@@ -1,6 +1,6 @@
 // Guards for OnaPlotter.UiTests that need no browser: where the specs
-// take `test` from, and the README's DOM hook contract against
-// domHookKinds.js. Run via:
+// take `test` from, that CI runs each of them, and the README's DOM hook
+// contract against domHookKinds.js. Run via:
 //   node --test scripts/__tests__/uiTests.test.mjs
 
 import { describe, it } from 'node:test';
@@ -23,6 +23,27 @@ describe('UiTests sources', () => {
             assert.ok(!src.includes("from '@playwright/test'"), `${name} imports @playwright/test directly`);
             assert.ok(src.includes("from './fixtures.js'"), `${name} does not import ./fixtures.js`);
         }
+    });
+});
+
+describe('CI spec lists', () => {
+    // screenshots.spec.js renders the App Store images; it tests nothing.
+    const NOT_IN_CI = ['screenshots'];
+    const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+
+    // The words of a folded block, which ends at the first line indented no
+    // deeper than its key. Input: "  SPECS: >-\n    smoke ais\n  CHROMIUM: >-"
+    // Yields: ["smoke", "ais"]
+    function wordsOf(key) {
+        const block = new RegExp(`^( *)${key}: >-\n((?:\\1 +.*\n)+)`, 'm').exec(ci);
+        assert.ok(block, `ci.yml has no ${key}: >- block`);
+        return block[2].trim().split(/\s+/);
+    }
+
+    it('name every spec once', () => {
+        const listed = [...wordsOf('SPECS'), ...wordsOf('CHROMIUM')];
+        const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_IN_CI.includes(n));
+        assert.deepEqual(listed.sort(), wanted.sort());
     });
 });
 

@@ -24,21 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+      - uses: ./.github/actions/setup
         with:
-          global-json-file: global.json
-
-      # Package downloads only: packages.lock.json decides the versions.
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', 'global.json') }}
-          restore-keys: nuget-${{ runner.os }}-
-
-      - name: Install workloads
-        run: dotnet workload install wasm-tools --skip-manifest-update
+          nuget-cache: 'true'
 
       - name: Restore
         run: dotnet restore OnaPlotter.slnx
@@ -49,15 +37,6 @@ jobs:
       # Lint here, so a TDZ-class bug (a ReferenceError at module load)
       # fails CI within minutes, not when Playwright meets a broken /map
       # page on the e2e legs.
-      - name: Setup Node (for JS lint)
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-
-      - name: Install JS lint deps
-        run: npm ci
-
       - name: Lint (JS)
         run: npm run lint
 
@@ -197,7 +176,7 @@ jobs:
           exit 1
 
       - name: Download the build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: e2e-app
 
@@ -322,30 +301,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+      - uses: ./.github/actions/setup
         with:
-          global-json-file: global.json
-
-      # Package downloads only: packages.lock.json decides the versions.
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', 'global.json') }}
-          restore-keys: nuget-${{ runner.os }}-
-
-      - name: Install workloads
-        run: dotnet workload install wasm-tools --skip-manifest-update
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.x'
-          cache: npm
-
-      # esbuild is required by the Release minify and bundle targets.
-      - name: Install JS toolchain (esbuild)
-        run: npm ci
+          nuget-cache: 'true'
 
       - name: Publish OnaPlotter (Release + AOT)
         run: dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o publish

@@ -2,8 +2,10 @@ name: Publish to npm
 
 # Pattern mirrored from signalk/charts-plugin and
 # signalk/course-provider-plugin: tag-triggered, OIDC trusted publishing,
-# provenance attestation. Two jobs: `release` cuts a GitHub Release from
-# the tag; `publish` stages the SignalK-webapp bundle and pushes to npm.
+# provenance attestation. One job: it stages the SignalK-webapp bundle,
+# pushes it to npm and only then cuts the GitHub Release from the tag, so a
+# release exists only for a version npm has. A version with a hyphen
+# (1.0.0-rc.1) is a pre-release.
 #
 # npm accepts publishes from this workflow through OIDC trusted
 # publishing (npmjs.com package settings -> Trusted publishers), so no
@@ -25,62 +27,29 @@ env:
   DOTNET_INSTALL_DIR: /home/runner/dotnet-pinned
 
 jobs:
-  release:
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'alpha') || contains(github.ref_name, 'rc') }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   publish:
-    needs: release
     permissions:
       id-token: write   # OIDC trusted publishing (npm provenance)
-      contents: write   # Attach tarball to the GitHub Release
+      contents: write   # Create the GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+      - uses: ./.github/actions/setup
         with:
-          global-json-file: global.json
-
-      - name: Install workloads
-        run: dotnet workload install wasm-tools --skip-manifest-update
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.x'
           registry-url: 'https://registry.npmjs.org'
 
       # OIDC trusted publishing needs npm CLI 11.5.1+; Node 22 ships npm 10.
       - name: Upgrade npm
         run: npm install -g npm@^11.5.1
 
-      # esbuild is required by the MinifyPublishedJs target in
-      # OnaPlotter.csproj. The Release publish below fails with a
-      # clear MSBuild error if node_modules/esbuild is missing.
-      - name: Install JS toolchain (esbuild)
-        run: npm ci
-
       - name: Publish OnaPlotter (Release + AOT)
         run: dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o publish
 
       # Version from the tag - strip leading 'v'. So tag v1.2.3 maps
-      # to npm version 1.2.3. Pre-release identifiers (-alpha / -beta
-      # / -rc) pass through unchanged and pick up the matching npm
-      # dist-tag in the publish step below.
+      # to npm version 1.2.3. A pre-release suffix passes through unchanged
+      # and picks the npm dist-tag in the publish step below.
       - name: Stage SignalK webapp bundle
         id: stage
         run: |
@@ -95,40 +64,44 @@ jobs:
           commit="$(git rev-parse HEAD)"
           (cd "$stage" && npm pkg set gitHead="$commit" && npm pkg get gitHead)
           echo "stage=$stage" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: npm pack
         working-directory: ${{ steps.stage.outputs.stage }}
         run: npm pack
 
-      # Attach the tarball to the GitHub Release so users who don't
-      # want to depend on npm can grab it directly. Happens even with
-      # publish-to-npm disabled.
-      - name: Attach tarball to release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ github.ref_name }}
-          files: ${{ steps.stage.outputs.stage }}/signalk-onaplotter-*.tgz
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       # Publishes the tarball `npm pack` built above, the same file the
       # GitHub Release carries. Publishing the folder instead would pack
-      # it again with that tarball inside, doubling every download. The
-      # tag-suffix conditional picks the right dist-tag for pre-release
-      # versions; `--provenance` records the CI run in npm's registry so
-      # installers can verify the build.
+      # it again with that tarball inside, doubling every download. A
+      # pre-release never moves `latest`: it takes the dist-tag its suffix
+      # names (-rc.1 -> rc), or `next`. `--provenance` records the CI run in
+      # npm's registry so installers can verify the build.
       - name: Publish to npm
         working-directory: ${{ steps.stage.outputs.stage }}
+        env:
+          VERSION: ${{ steps.stage.outputs.version }}
         run: |
           tarballs=(signalk-onaplotter-*.tgz)
           if [[ ${#tarballs[@]} -ne 1 || ! -f "${tarballs[0]}" ]]; then
             echo "expected exactly one packed tarball, found: ${tarballs[*]}" >&2
             exit 1
           fi
-          tag="${GITHUB_REF#refs/tags/}"
           dist_tag=latest
-          if [[ "$tag" == *alpha* ]]; then dist_tag=alpha
-          elif [[ "$tag" == *beta* ]]; then dist_tag=beta
-          elif [[ "$tag" == *rc* ]]; then dist_tag=rc
+          if [[ "$VERSION" == *-* ]]; then
+            dist_tag=next
+            [[ "$VERSION" =~ -([a-z]+) ]] && dist_tag="${BASH_REMATCH[1]}"
           fi
           npm publish "./${tarballs[0]}" --provenance --access public --tag "$dist_tag"
+
+      # Last, so that a failed build or publish leaves no release behind.
+      # The tarball is for users who don't want to depend on npm.
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: ${{ steps.stage.outputs.stage }}/signalk-onaplotter-*.tgz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

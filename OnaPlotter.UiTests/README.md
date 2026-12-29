@@ -33,9 +33,9 @@ BASE_URL=http://localhost:5282 npm test
 Every spec's header says what it covers and what it needs: the dev SignalK
 stack (`scripts/dev-sk.sh`), the fake radar as well (`RADAR=1`), or no server
 at all. The `e2e` job in `.github/workflows/ci.yml` lists the specs CI runs,
-the slowest in Chromium only. `fuzz.spec.js` runs on demand, with `FUZZ_CLICKS`
-set. `screenshots.spec.js` is no test: `npm run screenshots` renders the SignalK
-App Store images with it.
+the slowest in Chromium only; a node test fails for a spec it does not list.
+`fuzz.spec.js` runs on demand, with `FUZZ_CLICKS` set. `screenshots.spec.js` is
+no test: `npm run screenshots` renders the SignalK App Store images with it.
 
 Specs import `test` and `expect` from `./fixtures.js`, not from
 `@playwright/test` (a node test enforces it). That `test` fails every test
