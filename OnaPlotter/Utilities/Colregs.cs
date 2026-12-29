@@ -1,25 +1,24 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// COLREGS (power-driven vessel) encounter classifier. Takes own and target
-/// position / COG / SOG and returns the collision-regulation category plus
-/// the give-way role. Useful for a quick "who turns?" glance when a target
-/// shows up on the guard zone.
+/// The COLREGS category of an encounter and own duty in it, for a quick "who
+/// turns?" at the helm.
 /// <para>
-/// Thresholds from Rules 13-15: head-on is the target within 22.5° of
-/// our bow on a reciprocal course; overtaking (Rule 13) is one vessel
-/// closing from more than 22.5° abaft the other's beam, i.e. a relative
-/// bearing in (112.5°, 247.5°) from the overtaken vessel's heading,
-/// whatever the heading difference; crossing is the target in the
-/// sectors between, starboard [22.5°, 112.5°] or port [247.5°, 337.5°]. Sailing-vessel rules (Rule 12, wind-based) are out of scope
-/// here - this is the decision a motorised watch keeper makes in seconds.
+/// Rule 13: overtaking is one vessel closing from more than 22.5° abaft the
+/// other's beam, a relative bearing in (112.5°, 247.5°) from the overtaken
+/// vessel's heading, whatever the heading difference. Rule 14: head-on is the
+/// target within 22.5° of our bow on a reciprocal course. Rule 15: crossing is
+/// the target in the sectors between, starboard [22.5°, 112.5°] or port
+/// [247.5°, 337.5°]. Rule 18: see <see cref="Classify"/>. Not covered: Rule 12
+/// (two sailing vessels), 9 and 10 (channels, separation schemes), 19
+/// (restricted visibility).
 /// </para>
 /// </summary>
 public static class Colregs
 {
     public enum Category
     {
-        /// <summary>Too slow / parallel / unknown - no determination.</summary>
+        /// <summary>A vessel stopped, or no rule fits. Never shown.</summary>
         Indeterminate,
         /// <summary>Nearly reciprocal courses, target within ±22.5° of our bow.</summary>
         HeadOn,
@@ -37,9 +36,9 @@ public static class Colregs
 
     public enum Role
     {
-        /// <summary>No duty either way - the encounter hasn't resolved into a rule.</summary>
+        /// <summary>No duty to name.</summary>
         None,
-        /// <summary>We must keep clear (Rule 13, 15-stbd, 14 both).</summary>
+        /// <summary>We must keep clear. Head-on both do.</summary>
         GiveWay,
         /// <summary>We hold course and speed (Rule 17).</summary>
         StandOn,
@@ -55,12 +54,9 @@ public static class Colregs
     /// field was empty.</summary>
     public enum VesselType
     {
-        /// <summary>Power-driven vessel under way (default for own
-        /// when the helm hasn't selected sail mode).</summary>
+        /// <summary>Power-driven vessel under way.</summary>
         Power,
-        /// <summary>Sailing vessel under way (Rule 12 applies between
-        /// two sailing vessels; Rule 18 gives sail priority over
-        /// power-driven in normal conditions).</summary>
+        /// <summary>Vessel under sail.</summary>
         Sail,
     }
 
@@ -88,6 +84,31 @@ public static class Colregs
         return VesselType.Power;
     }
 
+    /// <summary>What the target reports about herself that changes the
+    /// duties of Rule 18.</summary>
+    public enum TargetStatus
+    {
+        Ordinary,
+        /// <summary>Not under command, restricted in her ability to
+        /// manoeuvre, or fishing: sail and power both keep clear.</summary>
+        KeepClearOf,
+        /// <summary>Constrained by her draught: she must not be impeded, so
+        /// nobody is told to stand on. She is not relieved of her own duty, so
+        /// nobody is told to give way either unless the geometry says so.</summary>
+        ConstrainedByDraft,
+    }
+
+    /// <summary>Which vessel is overtaking the other. Rule 13(d): a later
+    /// change of bearing makes neither a crossing vessel, until the overtaking
+    /// one is past and clear. One position can't tell, so the caller
+    /// remembers.</summary>
+    public enum Overtaking
+    {
+        None,
+        WeOvertake,
+        TheyOvertake,
+    }
+
     public readonly record struct Result(Category Category, Role Role);
 
     private const double HeadOnCone = 22.5;       // half-angle
@@ -95,30 +116,25 @@ public static class Colregs
     // the overtaken vessel's heading.
     private const double AbaftBeamFrom = 90 + 22.5;    // 112.5
     private const double AbaftBeamTo = 270 - 22.5;     // 247.5
-    private const double StationaryMs = 0.1;      // ~0.2 kn
 
-    /// <summary>Who gives way, from geometry and propulsion: applies Rule 18 (priority order)
-    /// when own + target propulsion differ. Sail-vs-power encounters
-    /// resolve as power-gives-way regardless of geometry; the
-    /// CATEGORY (head-on / crossing / overtaking) still describes the
-    /// approach geometry so the helm sees both 'why we meet' and
-    /// 'who turns'. Same-type encounters fall through to the
-    /// power-driven Rules 13-15 classifier, which is also the
-    /// pragmatic stand-in for Rule 12 sail-vs-sail when wind data
-    /// isn't reliable enough to apply the windward / leeward rule.</summary>
+    /// <summary>Who gives way. The geometry gives the category, so the helm
+    /// sees why they meet. In a head-on or crossing encounter Rule 18 decides
+    /// the role where it applies: a vessel to keep clear of, else power gives
+    /// way to sail. Rule 13 stands above Rule 18: whoever overtakes gives way,
+    /// whatever either vessel is. Two of the same kind go by Rules 13-15, two
+    /// sailing vessels as well: Rule 12 needs a wind that isn't reliable
+    /// enough.</summary>
+    /// <param name="overtaking">An overtaking under way; it stands above the
+    /// bearing of the moment.</param>
     public static Result Classify(
         double ownLat, double ownLon, double ownCogRad, double ownSogMs,
         double tgtLat, double tgtLon, double tgtCogRad, double tgtSogMs,
-        VesselType ownType, VesselType tgtType)
+        VesselType ownType, VesselType tgtType, TargetStatus tgtStatus,
+        Overtaking overtaking)
     {
-        // Either boat stationary -> don't issue give-way / stand-on labels.
-        // COLREGS assumes both vessels are under way with steerage. A drifting
-        // own-boat labelled "Stand-on" by being-overtaken logic misleads the
-        // helmsman into thinking they're holding course when they're actually
-        // adrift; a stationary target labelled "Give-way" implies motion the
-        // target doesn't have. Indeterminate is the honest answer - the
-        // crossing / head-on math still runs once both have steerage.
-        if (ownSogMs < StationaryMs || tgtSogMs < StationaryMs)
+        // The rules assume two vessels under way. The course of a stopped one
+        // is GPS noise, and with it any duty read from it.
+        if (ownSogMs < Cpa.StationaryMs || tgtSogMs < Cpa.StationaryMs)
             return new Result(Category.Indeterminate, Role.None);
 
         // Guard NaN/Infinity so a corrupt delta can't produce a crisp-looking
@@ -128,6 +144,11 @@ public static class Colregs
             || !double.IsFinite(ownCogRad) || !double.IsFinite(tgtCogRad)
             || !double.IsFinite(ownSogMs) || !double.IsFinite(tgtSogMs))
             return new Result(Category.Indeterminate, Role.None);
+
+        var weOvertake = new Result(Category.Overtaking, Role.GiveWay);
+        var theyOvertake = new Result(Category.BeingOvertaken, Role.StandOn);
+        if (overtaking == Overtaking.WeOvertake) return weOvertake;
+        if (overtaking == Overtaking.TheyOvertake) return theyOvertake;
 
         // Absolute bearing from own to target (0..360 degrees, 0 = north).
         double bearing = GeoMath.BearingDeg(ownLat, ownLon, tgtLat, tgtLon);
@@ -150,58 +171,43 @@ public static class Colregs
         bool targetOnPort = relBearing >= AbaftBeamTo && relBearing <= 360 - HeadOnCone;
         bool closing = IsClosing(bearing, ownCogDeg, ownSogMs, tgtCogDeg, tgtSogMs);
 
-        // Rule 18 propulsion override: when own + target propulsion
-        // differ, sail has priority over power. The CATEGORY is still
-        // determined by encounter geometry (head-on / crossing /
-        // overtaking) so the helm knows what kind of meeting it is;
-        // the ROLE is overridden by Rule 18 because that's what
-        // priority-of-vessels resolves it to. Same-type pairs return
-        // Role.None and the geometry's role wins. Rule 13 (overtaking)
-        // is special: it explicitly overrides Rule 18, so the
-        // overtaking branches below skip the override.
-        Role rule18Role = (ownType, tgtType) switch
-        {
-            (VesselType.Power, VesselType.Sail) => Role.GiveWay,
-            (VesselType.Sail, VesselType.Power) => Role.StandOn,
-            _ => Role.None,    // sentinel: no override, use geometry
-        };
-        Role HeadOnOrCrossing(Role geometryRole) =>
-            rule18Role == Role.None ? geometryRole : rule18Role;
-
         // Head-on: target ahead AND heading roughly reciprocal.
         if (targetAhead && headingDiff > 180 - HeadOnCone)
-            return new Result(Category.HeadOn, HeadOnOrCrossing(Role.GiveWay));
+            return new Result(Category.HeadOn, ByPriority(Role.GiveWay, ownType, tgtType, tgtStatus));
 
         // Overtaking / being overtaken (Rule 13): the overtaker comes up
         // from the other vessel's abaft-the-beam sector and closes.
-        // Overtaking overrides Rule 18 (the overtaker always gives way
-        // regardless of propulsion). Both conditions cannot hold at once
-        // while closing: each vessel behind the other means opening range.
-        if (closing && weAbaftTargetBeam)
-            return new Result(Category.Overtaking, Role.GiveWay);
-        if (closing && targetAbaftOurBeam)
-            return new Result(Category.BeingOvertaken, Role.StandOn);
+        // Both conditions cannot hold at once while closing: each vessel
+        // behind the other means opening range.
+        if (closing && weAbaftTargetBeam) return weOvertake;
+        if (closing && targetAbaftOurBeam) return theyOvertake;
 
         // Crossing: target in a side sector and neither vessel overtaking.
         if (targetOnStbd)
-            return new Result(Category.CrossingFromStarboard, HeadOnOrCrossing(Role.GiveWay));
+            return new Result(Category.CrossingFromStarboard, ByPriority(Role.GiveWay, ownType, tgtType, tgtStatus));
         if (targetOnPort)
-            return new Result(Category.CrossingFromPort, HeadOnOrCrossing(Role.StandOn));
+            return new Result(Category.CrossingFromPort, ByPriority(Role.StandOn, ownType, tgtType, tgtStatus));
 
         return new Result(Category.Indeterminate, Role.None);
     }
 
-    /// <summary>Human-readable short label for the popup / vessel list.
-    /// Uses single-letter (P) / (S) suffix for crossing categories
-    /// because "(port)" / "(stbd)" eat popup width and pushing the role chip onto a
-    /// second line. (P) / (S) reads the same after one glance and
-    /// shaves ~50 % off the row width.
-    /// <para>Returns <c>null</c> for <see cref="Category.Indeterminate"/>:
-    /// an empty short label with a non-empty role would make the CPA
-    /// banner read <c>"vessel: CPA 0.42nm T -5' - , Give way"</c> while
-    /// the geometry is unresolved. Null
-    /// makes the "no useful label" semantics type-explicit so callers
-    /// can't paste an empty string into a comma-separated render.</para></summary>
+    /// <summary>The role in a head-on or crossing encounter: Rule 18 where it
+    /// applies, else <paramref name="byGeometry"/>.</summary>
+    private static Role ByPriority(Role byGeometry, VesselType own, VesselType target, TargetStatus status)
+    {
+        if (status == TargetStatus.KeepClearOf) return Role.GiveWay;
+        var role = (own, target) switch
+        {
+            (VesselType.Power, VesselType.Sail) => Role.GiveWay,
+            (VesselType.Sail, VesselType.Power) => Role.StandOn,
+            _ => byGeometry,
+        };
+        return status == TargetStatus.ConstrainedByDraft && role == Role.StandOn ? Role.None : role;
+    }
+
+    /// <summary>The label of a category, null for
+    /// <see cref="Category.Indeterminate"/>. (P) / (S) because "(port)" widens
+    /// the popup until the duty wraps onto a second line.</summary>
     public static string? ShortLabel(Category c) => c switch
     {
         Category.HeadOn => "Head-on",
@@ -212,10 +218,7 @@ public static class Colregs
         _ => null
     };
 
-    /// <summary>Human-readable role label. Returns <c>null</c> for
-    /// <see cref="Role.None"/> for the same reason as
-    /// <see cref="ShortLabel"/> - empty-string return invited a
-    /// "{label}, " trailing-comma render in CPA banners.</summary>
+    /// <summary>The label of a role, null for <see cref="Role.None"/>.</summary>
     public static string? RoleLabel(Role r) => r switch
     {
         Role.GiveWay => "Give way",

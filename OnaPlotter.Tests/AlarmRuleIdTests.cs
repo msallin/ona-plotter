@@ -128,7 +128,7 @@ public class AlarmRuleIdTests
             new PositionLostAlarmRule(new FakeSignalkClient()),
             new DepthLostAlarmRule(new FakeSignalkClient()),
             new CollisionAlertsAlarmRule(new ServerNotificationStore(), NoopNotificationsApi.Instance,
-                TestNotificationMonitor.Create()),
+                TestNotificationMonitor.Create(), new CpaThreatEvaluator(new MooredVesselTracker())),
         ];
         await Assert.That(rules.Select(r => r.Id).Distinct().Count()).IsEqualTo(rules.Length);
     }

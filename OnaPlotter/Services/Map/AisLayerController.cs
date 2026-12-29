@@ -12,8 +12,9 @@ namespace OnaPlotter.Services.Map;
 /// snapshot and pushes what changed to <see cref="IAisLayer"/>.
 /// Owns every presentation decision so the chart only draws them:
 /// <list type="bullet">
-/// <item><description>CPA + COLREGS classification (<c>Utilities.Cpa</c>,
-/// <c>Utilities.Colregs</c>), dead-reckoned like the alarm rule.</description></item>
+/// <item><description>CPA + COLREGS classification
+/// (<see cref="ICpaThreatEvaluator"/>, <see cref="EncounterColregs"/>), shared
+/// with the alarm rule.</description></item>
 /// <item><description>Colour roles, staleness opacity, label visibility,
 /// CPA overlay mode, name fallbacks, popup range / bearing
 /// (<see cref="AisVesselPresentation"/>).</description></item>
@@ -276,11 +277,9 @@ public sealed class AisLayerController
         }
     }
 
-    /// <summary>Per-tick own-ship state shared by every per-vessel
-    /// computation.</summary>
-    private readonly record struct OwnContext(
-        double Lat, double Lon, double Cog, double Sog,
-        Colregs.VesselType OwnType);
+    /// <summary>Where own ship starts for its CPA point, and its true
+    /// course.</summary>
+    private readonly record struct OwnContext(double Lat, double Lon, double Cog);
 
     /// <summary>Per-vessel CPA + COLREGS bundle. Default (all null, threat
     /// None) is "no closing encounter".</summary>
@@ -295,6 +294,8 @@ public sealed class AisLayerController
         DateTime? SnoozedUntil = null);
 
     /// <summary>Per-tick inputs that are the same for every vessel.</summary>
+    /// <param name="Ownship">Own ship, for <see cref="EncounterColregs"/>.</param>
+    /// <param name="Own">Null without a true course.</param>
     /// <param name="CpaOwn">Own state for <see cref="ICpaThreatEvaluator"/>
     /// (the same one the alarm rule builds), null without an own fix.</param>
     /// <param name="Shown">The reference the popup's COG / HDG / BRG are
@@ -302,7 +303,7 @@ public sealed class AisLayerController
     /// <param name="Units">The helm's units, for the texts and what the numbers
     /// are rounded to.</param>
     private readonly record struct TickContext(
-        OwnContext? Own, CpaOwnState? CpaOwn, double? OwnLat, double? OwnLon, DateTime NowUtc,
+        NavigationData Ownship, OwnContext? Own, CpaOwnState? CpaOwn, double? OwnLat, double? OwnLon, DateTime NowUtc,
         double CogVectorMinutes, double InactiveSeconds,
         bool LocalCpaOff, ShownReference Shown, UnitSystem Units);
 
@@ -520,7 +521,8 @@ public sealed class AisLayerController
     private TickContext BuildTickContext(NavigationData ownship, DateTime nowUtc)
     {
         return new TickContext(
-            Own: TryBuildOwnContext(ownship, _settings.OwnVesselType),
+            Ownship: ownship,
+            Own: TryBuildOwnContext(ownship),
             // Same own state as the alarm rule, so chip and banner agree.
             CpaOwn: CpaOwnState.From(ownship, _settings.CpaZoneSet),
             OwnLat: ownship.Latitude is double la && double.IsFinite(la) ? la : null,
@@ -563,23 +565,18 @@ public sealed class AisLayerController
             v.Context, v.Latitude, v.Longitude, v.CourseOverGround, v.SpeedOverGround);
     }
 
-    private static OwnContext? TryBuildOwnContext(NavigationData ownship, string ownVesselType)
+    private static OwnContext? TryBuildOwnContext(NavigationData ownship)
     {
-        // True-north COG: AIS target COG is true, so the own CPA point and
-        // COLREGS must be too, whatever the HUD displays. Strict: without a
-        // true (or corrected) COG there is no own context, so no own CPA
-        // point is drawn and no COLREGS label given; the alarm band still
-        // comes from CpaOwnState's approximate course. Last known through
-        // a short GPS gap, as the alarm.
+        // True-north COG: the own CPA point is drawn from it, whatever the
+        // HUD displays. Without a true (or corrected) COG none is drawn; the
+        // alarm band still comes from CpaOwnState's approximate course. Last
+        // known through a short GPS gap, as the alarm.
         if (ownship.Latitude is not double lat || ownship.Longitude is not double lon
             || ownship.CourseOverGroundTrueStrictLastKnown is not double cog
             || ownship.SpeedOverGroundLastKnown is not double sog
             || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(cog) || !double.IsFinite(sog))
             return null;
-        var ownType = ownVesselType == "sail"
-            ? Colregs.VesselType.Sail
-            : Colregs.VesselType.Power;
-        return new OwnContext(lat, lon, cog, sog, ownType);
+        return new OwnContext(lat, lon, cog);
     }
 
     /// <summary>CPA + threat band for a single target, from the shared
@@ -612,18 +609,9 @@ public sealed class AisLayerController
         }
         if (passage is not { } p || from is not { } tgt) return default;
 
-        Colregs.Result? colregs = null;
-        if (threat != Cpa.Threat.None && tick.Own is { } own
-            && v.CourseOverGround is double vCog && v.SpeedOverGround is double vSog)
-        {
-            // Own type from the helm setting, target from
-            // design.aisShipType; mixed propulsion overrides the role by
-            // Rule 18.
-            colregs = Colregs.Classify(
-                own.Lat, own.Lon, own.Cog, own.Sog,
-                tgt.Latitude, tgt.Longitude, vCog, vSog,
-                own.OwnType, Colregs.FromAisShipType(v.ShipType));
-        }
+        Colregs.Result? colregs = threat == Cpa.Threat.None
+            ? null
+            : EncounterColregs.Of(_evaluator, tick.Ownship, _settings, v, tgt, tick.NowUtc);
         return new VesselThreat(p.CpaNm, p.TcpaMin, threat, colregs, tgt.Latitude, tgt.Longitude);
     }
 
@@ -694,8 +682,6 @@ public sealed class AisLayerController
         var overlay = AisVesselPresentation.CpaOverlay(threat.Threat, threat.TcpaMin, cpaLat is not null);
         bool closing = threat.TcpaMin is > 0;
 
-        var colregs = threat.Colregs is { Category: not Colregs.Category.Indeterminate } r ? r : (Colregs.Result?)null;
-
         Figure? range = null;
         double? bearingRad = null;
         if (tick.OwnLat is double oLat && tick.OwnLon is double oLon)
@@ -729,9 +715,9 @@ public sealed class AisLayerController
             CpaPointLon = overlay == AisCpaOverlay.None ? null : cpaLon,
             OwnCpaPointLat = overlay == AisCpaOverlay.None ? null : ownCpaLat,
             OwnCpaPointLon = overlay == AisCpaOverlay.None ? null : ownCpaLon,
-            ColregsLabel = colregs is { } cl ? Colregs.ShortLabel(cl.Category) : null,
-            ColregsRole = colregs is { } cr ? Colregs.RoleLabel(cr.Role) : null,
-            ColregsGiveWay = colregs is { Role: Colregs.Role.GiveWay },
+            ColregsLabel = threat.Colregs is { } cl ? Colregs.ShortLabel(cl.Category) : null,
+            ColregsRole = threat.Colregs is { } cr ? Colregs.RoleLabel(cr.Role) : null,
+            ColregsGiveWay = threat.Colregs is { Role: Colregs.Role.GiveWay },
             Snoozable = !v.IsBuddy && threat.Threat != Cpa.Threat.None && threat.SnoozedUntil is null,
             SnoozedUntil = threat.SnoozedUntil is { } until ? WholeSeconds(until) : null,
             Sog = Figure.Of(v.SpeedOverGround, Unit.MetersPerSecond, tick.Units.Speed, 1),

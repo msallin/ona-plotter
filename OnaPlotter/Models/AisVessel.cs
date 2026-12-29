@@ -50,17 +50,9 @@ public sealed class AisVessel
     public double? SpeedOverGround { get; set; }
     public string? ShipType { get; set; }
 
-    /// <summary>
-    /// SignalK <c>navigation.state</c>: a free-form-but-conventional string
-    /// that an AIS-class A transmitter (or a SK plugin) publishes for the
-    /// vessel's mode. Common values: <c>"moored"</c>, <c>"anchored"</c>,
-    /// <c>"sailing"</c>, <c>"motoring"</c>, <c>"under way"</c>,
-    /// <c>"fishing"</c>, <c>"drifting"</c>, <c>"restricted manoeuverability"</c>.
-    /// Authoritative when present - the moored-vessel filter trusts it
-    /// over the SOG &lt; 1 kn / 60 s heuristic, which would otherwise tag
-    /// any boat ghosting under sail in light wind, or a fishing vessel
-    /// jogging on station, as "moored".
-    /// </summary>
+    /// <summary>Signal K <c>navigation.state</c> in lower case: the AIS
+    /// navigational status of a class A vessel, or what a plugin publishes.
+    /// <c>Services.NavigationStates</c> tells what a value means.</summary>
     public string? NavigationState { get; set; }
 
     /// <summary>

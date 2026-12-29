@@ -109,7 +109,8 @@ public class ColregsTests
         var (lat, lon) = AtRelative(320, 0.5);
         var r = Colregs.Classify(0, 0, 0, 7 * Knots,
             lat * NmInLat, lon * NmInLat, 0, 3 * Knots,
-            Colregs.VesselType.Sail, Colregs.VesselType.Power);
+            Colregs.VesselType.Sail, Colregs.VesselType.Power, Colregs.TargetStatus.Ordinary,
+            Colregs.Overtaking.None);
         await Assert.That(r.Category).IsEqualTo(Colregs.Category.Overtaking);
         await Assert.That(r.Role).IsEqualTo(Colregs.Role.GiveWay);
     }
@@ -133,26 +134,15 @@ public class ColregsTests
     }
 
     [Test]
-    [Arguments(1d, 0, 0, 0d)] // both at rest
-    [Arguments(0.5, 180, 5, 0.05)] // own boat under way, the target adrift
-    public async Task NothingMovingToRuleOn_Indeterminate(double latNm, int tgtCogDeg, int ownSogKn, double tgtSogKn)
+    [Arguments(0.2, 5.0)]
+    [Arguments(5.0, 0.2)]
+    [Arguments(0.0, 0.0)]
+    public async Task AStoppedVessel_HasNoDuties(double ownSogMs, double tgtSogMs)
     {
-        var r = Run(tgtLatNm: latNm, tgtLonNm: 0, tgtCogDeg: tgtCogDeg, ownSogKn: ownSogKn, tgtSogKn: tgtSogKn);
-        await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
-    }
-
-    [Test]
-    public async Task OwnDrifting_TargetUnderway_Indeterminate()
-    {
-        // Drifting own-boat (SOG 0.05 kn) being approached head-on by a
-        // vessel at 5 kn. HeadOn / GiveWay would imply the drifter
-        // could manoeuvre out of the way. Honest answer is
-        // Indeterminate: COLREGS assumes both vessels have
-        // steerage.
+        // 0.2 m/s is what the GPS of a boat at rest reports, in any direction.
         var r = Run(tgtLatNm: 0.5, tgtLonNm: 0, tgtCogDeg: 180,
-            ownSogKn: 0.05, tgtSogKn: 5);
-        await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
-        await Assert.That(r.Role).IsEqualTo(Colregs.Role.None);
+            ownSogKn: ownSogMs / Knots, tgtSogKn: tgtSogMs / Knots);
+        await Assert.That(r).IsEqualTo(new Colregs.Result(Colregs.Category.Indeterminate, Colregs.Role.None));
     }
 
     [Test]

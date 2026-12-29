@@ -32,7 +32,8 @@ public class CollisionAlertsAlarmRuleTests
         public Rig()
         {
             Store = new ServerNotificationStore(Time);
-            Rule = new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, TestNotificationMonitor.Create());
+            Rule = new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, TestNotificationMonitor.Create(),
+                new CpaThreatEvaluator(new MooredVesselTracker()));
         }
 
         public List<AlarmInfo> Check(NavigationData? data = null, params AisVessel[] vessels) =>
@@ -258,7 +259,26 @@ public class CollisionAlertsAlarmRuleTests
 
         string message = r.Check(own, target).Single().Message;
 
-        await Assert.That(message).StartsWith("ALPHA: CPA 0.00nm T -2′ - ");
+        await Assert.That(message).IsEqualTo("ALPHA: CPA 0.00nm T -2′ - Head-on, Give way");
+    }
+
+    [Test]
+    public async Task AFishingVessel_IsGivenWayUnderSail()
+    {
+        var r = new Rig();
+        r.Settings.OwnVesselType = "sail";
+        var own = new NavigationData(r.Time);
+        own.ApplyPosition(25.0, -77.0);
+        own.Apply("navigation.courseOverGroundTrue", 0.0);
+        own.Apply("navigation.speedOverGround", 5.0);
+        var target = new AisVessel(Context, r.Time) { Name = "ALPHA" };
+        target.Apply("navigation.position", JsonSerializer.SerializeToElement(new { latitude = 25.01, longitude = -76.99 }));
+        target.Apply("navigation.courseOverGroundTrue", 1.5 * Math.PI);
+        target.Apply("navigation.speedOverGround", 5.0);
+        target.Apply("navigation.state", JsonSerializer.SerializeToElement("fishing"));
+        r.Store.Apply(PluginPath, "alarm", "m", collision: Data());
+
+        await Assert.That(r.Check(own, target).Single().Message).EndsWith(" - Crossing (S), Give way");
     }
 
     [Test]

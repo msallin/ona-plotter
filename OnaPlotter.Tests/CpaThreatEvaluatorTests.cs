@@ -204,10 +204,13 @@ public class CpaThreatEvaluatorTests
     }
 
     [Test]
-    public async Task RestrictedTarget_NeverHarbourLimits()
+    [Arguments("not under command")]
+    [Arguments("restricted manouverability")]
+    [Arguments("aground")]
+    public async Task RestrictedTarget_NeverHarbourLimits(string state)
     {
         var v = Target(500, 0, 0, 0, T0);
-        v.NavigationState = "not under command";
+        v.NavigationState = state;
         var a = New().Assess(v, Own(sogMs: 3.1), T0);
         await Assert.That(a.Limits).IsEqualTo(CpaLimitSet.Normal);
         await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Alarm)
@@ -352,6 +355,95 @@ public class CpaThreatEvaluatorTests
         var own = CpaOwnState.From(nav, CpaZones.Coastal)!.Value;
         await Assert.That(own.Anchored).IsFalse();
         await Assert.That(own.Snap.SogMs).IsEqualTo(0.4);
+    }
+
+    // --- which boat overtakes ----------------------------------------------
+
+    private const string Ctx = "vessels.urn:mrn:imo:mmsi:211000001";
+
+    /// <summary>A boat 300 m ahead on our course at 2 m/s: own ship, at 5 m/s,
+    /// overtakes it.</summary>
+    private static AisVessel Slower(DateTime now) => Target(300, 0, 0, 2, now);
+
+    /// <summary>The same boat 100 m abeam to port, on a course that crosses
+    /// ours: judged fresh it is a crossing.</summary>
+    private static AisVessel SlowerAbeam(DateTime now) => Target(20, -100, 30, 2, now);
+
+    private static async Task<CpaThreatEvaluator> Overtaking()
+    {
+        var ev = New();
+        ev.Assess(Slower(T0), Own(), T0);
+        await Assert.That(ev.OvertakingOf(Ctx, T0)).IsEqualTo(Colregs.Overtaking.WeOvertake);
+        return ev;
+    }
+
+    [Test]
+    public async Task Overtaking_LastsAbeam()
+    {
+        var ev = await Overtaking();
+        var t1 = T0.AddSeconds(1);
+        ev.Assess(SlowerAbeam(t1), Own(), t1);
+        await Assert.That(ev.OvertakingOf(Ctx, t1)).IsEqualTo(Colregs.Overtaking.WeOvertake);
+    }
+
+    [Test]
+    [Arguments(20, -100, 30, 2)] // slower, but abeam from the start
+    [Arguments(500, 500, 270, 5)] // crossing ahead
+    [Arguments(500, 0, 180, 5)] // head-on
+    public async Task AnEncounterThatBeganOtherwise_IsNoOvertaking(int northM, int eastM, int cogDeg, int sogMs)
+    {
+        var ev = New();
+        ev.Assess(Target(northM, eastM, cogDeg, sogMs, T0), Own(), T0);
+        await Assert.That(ev.OvertakingOf(Ctx, T0)).IsEqualTo(Colregs.Overtaking.None);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AFasterBoatAbaftTheBeam_DrawingAway_OvertakesNobody(bool ownIsFaster)
+    {
+        // The slower boat steers north at 2 m/s. The other is on its port
+        // quarter, makes more way north, but steers away to the north-west.
+        var ev = New();
+        var (own, target) = ownIsFaster
+            ? (Own(300, 8), Target(300, 500, 0, 2, T0))
+            : (Own(0, 2), Target(-300, -500, 300, 8, T0));
+        ev.Assess(target, own, T0);
+        await Assert.That(ev.OvertakingOf(Ctx, T0)).IsEqualTo(Colregs.Overtaking.None);
+    }
+
+    [Test]
+    public async Task Overtaking_EndsWhenTheOtherBoatIsNoLongerSlower()
+    {
+        // It speeds up on its crossing course, and then overtakes us.
+        var ev = await Overtaking();
+        var t1 = T0.AddSeconds(1);
+        ev.Assess(Target(20, -100, 30, 9, t1), Own(), t1);
+        await Assert.That(ev.OvertakingOf(Ctx, t1)).IsEqualTo(Colregs.Overtaking.None);
+        var t2 = T0.AddSeconds(2);
+        ev.Assess(Target(-300, 0, 0, 9, t2), Own(), t2);
+        await Assert.That(ev.OvertakingOf(Ctx, t2)).IsEqualTo(Colregs.Overtaking.TheyOvertake);
+    }
+
+    [Test]
+    public async Task Overtaking_IsForgottenWithoutAPassage()
+    {
+        var ev = await Overtaking();
+        var t1 = T0.AddSeconds(1);
+        ev.Assess(Target(300, 0, 0, 5, t1), Own(), t1);
+        await Assert.That(ev.OvertakingOf(Ctx, t1)).IsEqualTo(Colregs.Overtaking.None);
+    }
+
+    [Test]
+    [Arguments(31)]
+    [Arguments(-31)]
+    public async Task Overtaking_IsForgottenWhenNothingJudgedItForAWhile(int seconds)
+    {
+        var ev = await Overtaking();
+        var later = T0.AddSeconds(seconds);
+        await Assert.That(ev.OvertakingOf(Ctx, later)).IsEqualTo(Colregs.Overtaking.None);
+        ev.Assess(SlowerAbeam(later), Own(), later);
+        await Assert.That(ev.OvertakingOf(Ctx, later)).IsEqualTo(Colregs.Overtaking.None);
     }
 
     // --- raising gates ----------------------------------------------------

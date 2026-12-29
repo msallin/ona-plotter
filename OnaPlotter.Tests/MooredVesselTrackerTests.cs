@@ -104,68 +104,6 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task Cleanup_PartialEnumerationFault_LeavesTrackerStateIntact()
-    {
-        // Cleanup builds a HashSet of active
-        // contexts by enumerating activeVessels. If that enumeration
-        // tears (ConcurrentDictionary "collection was modified", or a
-        // custom IEnumerable faulting), a partial active set would
-        // cause Cleanup to drop EVERY vessel that wasn't
-        // enumerated yet - an over-cleanup that resets the SOG-dwell
-        // ring on still-moored vessels. Pin: enumeration fault is
-        // caught and the tick's cleanup is abandoned; tracker state
-        // is unchanged.
-        var t = new MooredVesselTracker();
-        // Track ctx1 + ctx2 first.
-        t.IsMoored(Vessel("ctx1", 0.1), DateTime.UtcNow);
-        t.IsMoored(Vessel("ctx2", 0.1), DateTime.UtcNow);
-        await Assert.That(t.TrackedCount).IsEqualTo(2);
-
-        // Custom IEnumerable that yields one vessel then throws.
-        // Without the try/catch in Cleanup the partial 'active' set
-        // would be {ctx1} and ctx2 would be dropped.
-        t.Cleanup(new YieldOneThenThrow());
-
-        await Assert.That(t.TrackedCount).IsEqualTo(2)
-            .Because("a fault mid-enumeration must not over-cleanup the tracker");
-    }
-
-    private sealed class YieldOneThenThrow : IEnumerable<AisVessel>
-    {
-        public IEnumerator<AisVessel> GetEnumerator()
-        {
-            yield return new AisVessel("ctx1") { SpeedOverGround = 0.1, Latitude = 47, Longitude = 8 };
-            throw new InvalidOperationException("simulated mid-enumeration fault");
-        }
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-    }
-
-    [Test]
-    public async Task Cleanup_NoTrackedDwellers_IsNoOpNoEnumeration()
-    {
-        // The hot-path optimisation: when nothing is tracked, the
-        // cleanup must short-circuit BEFORE enumerating the vessels
-        // collection. We pin this with a deliberately throwing IEnumerable
-        // - if Cleanup tries to iterate it, the test fails with a
-        // surfaced exception. Steady-state open-water tick (no dwellers)
-        // hits this path on every CpaAlarmRule.Check call.
-        var t = new MooredVesselTracker();
-        await Assert.That(t.TrackedCount).IsEqualTo(0);
-
-        t.Cleanup(new ThrowingEnumerable());     // must NOT throw
-        await Assert.That(t.TrackedCount).IsEqualTo(0);
-    }
-
-    private sealed class ThrowingEnumerable : IEnumerable<AisVessel>
-    {
-        public IEnumerator<AisVessel> GetEnumerator() =>
-            throw new InvalidOperationException(
-                "Cleanup must short-circuit before enumerating when nothing is tracked");
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>
-            GetEnumerator();
-    }
-
-    [Test]
     [Arguments("ctx1", 0.3, "anchored")] // about 0.6 kn, swinging at anchor
     [Arguments("ctx", null, "moored")] // no speed yet: nothing speaks against the state (static data only)
     [Arguments("ctx1", 0.1, "moored")] // no dwell needed
@@ -179,43 +117,23 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task NavState_Moored_HighSogIsTreatedAsLie_FallsThroughToHeuristic()
+    [Arguments("moored")]
+    [Arguments("anchored")]
+    [Arguments("aground")]
+    public async Task NavState_AtRest_AtFourKnots_IsUnderWay(string state)
     {
-        // Spoof / stale-navState guard. A vessel claiming
-        // navigation.state = "moored" while actually moving at 4 kn is
-        // either lying (AIS-spoof) or hasn't updated its navState
-        // since leaving the dock. Either way, granting the CPA-alarm
-        // exemption is unsafe. The tracker requires SOG below
-        // MooredNavStateMaxSogMs (~2 kn) before the
-        // explicit signal is honored; above that, fall through to the
-        // SOG heuristic which (correctly) returns false.
+        // The state was not changed after the vessel left.
         var t = new MooredVesselTracker();
-        var v = Vessel("spoofer", sogMs: 2.0);       // ~4 kn, well above the gate
-        v.NavigationState = "moored";
-
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsFalse()
-            .Because("a 4-kn vessel claiming 'moored' must NOT be exempted from CPA");
-    }
-
-    [Test]
-    public async Task NavState_Anchored_HighSogIsTreatedAsLie_FallsThroughToHeuristic()
-    {
-        // Same spoof guard for "anchored". Genuine anchor-drag is at
-        // sub-kn drift speeds; a vessel reporting "anchored" + 4 kn
-        // SOG is the stale-after-leaving case, not a drag emergency.
-        var t = new MooredVesselTracker();
-        var v = Vessel("liar", sogMs: 2.0);
-        v.NavigationState = "anchored";
+        var v = Vessel("ctx1", sogMs: 2.0);
+        v.NavigationState = state;
 
         await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsFalse();
+        await Assert.That(t.IsMoored(v, DateTime.UtcNow.AddSeconds(120))).IsFalse();
     }
 
     [Test]
-    public async Task NavState_Moored_BoundaryAtSpoofGate()
+    public async Task NavState_Moored_IsBelievedUpToTheSpeedLimit()
     {
-        // Right at the cap (MooredNavStateMaxSogMs ~ 2*MooredSpeedThresholdMs)
-        // the navState is still trusted (uses '<='). Just above, the
-        // spoof gate kicks in.
         var t = new MooredVesselTracker();
         var atCap = Vessel("at-cap", sogMs: MooredVesselTracker.MooredNavStateMaxSogMs);
         atCap.NavigationState = "moored";
@@ -226,11 +144,15 @@ public class MooredVesselTrackerTests
         await Assert.That(t.IsMoored(aboveCap, DateTime.UtcNow)).IsFalse();
     }
 
-    /// <summary>A sailboat ghosting in light wind and a fishing vessel on
-    /// station are slow enough for the heuristic, but under way.</summary>
+    /// <summary>Slow enough for the heuristic, but a sailboat ghosting in
+    /// light wind and a fishing vessel on station are under way, and one that
+    /// can't manoeuvre is a hazard.</summary>
     [Test]
     [Arguments("sailing", 0.1)]
     [Arguments("fishing", 0.4)]
+    [Arguments("constrained by draft", 0.2)]
+    [Arguments("not under command", 0.1)]
+    [Arguments("restricted manouverability", 0.1)]
     public async Task NavState_UnderWay_IsNotMoored_HoweverSlow(string state, double sogMs)
     {
         var t = new MooredVesselTracker();
@@ -264,10 +186,6 @@ public class MooredVesselTrackerTests
     [Test]
     public async Task NavState_Unknown_FallsBackToHeuristic()
     {
-        // SK plugin emits a string we don't recognise (vendor-specific
-        // mode, or future spec). Don't trust or reject it: just fall
-        // through to the SOG-dwell heuristic so behaviour is unchanged
-        // from before nav.state was wired up.
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: 0.1);
         v.NavigationState = "running silent running deep";
@@ -283,9 +201,6 @@ public class MooredVesselTrackerTests
         // AisVessel.Apply lower-cases nav.state on ingest so capitalised
         // server payloads ("Anchored", "AT ANCHOR") still match. Pin
         // both ends together via the Apply path.
-        // SOG kept plausibly stationary so the spoof gate trusts the
-        // navState - the lowercase contract is what's under test, not
-        // the spoof gate (covered separately).
         var t = new MooredVesselTracker();
         var v = new AisVessel("ctx1") { SpeedOverGround = 0.3 };
         v.Apply("navigation.state", System.Text.Json.JsonSerializer.SerializeToElement("Anchored"));

@@ -78,7 +78,8 @@ public readonly record struct CpaAssessment(
 /// The one place a target's CPA threat band is decided, for the alarm rule,
 /// the chart chip and the vessel list alike. Stateful: the band a target
 /// holds feeds the hysteresis (<see cref="CpaZones.Assess"/>), and the
-/// limit selector remembers whether a target was slow or being overtaken.
+/// limit selector remembers whether a target was slow or being overtaken. It
+/// also holds which boat overtakes the other, for the COLREGS duty.
 /// A second classifier anywhere else would let chip and banner disagree.
 /// </summary>
 public interface ICpaThreatEvaluator
@@ -88,6 +89,11 @@ public interface ICpaThreatEvaluator
     /// the same answer without moving the state, so the rule (1 Hz) and
     /// the chart (its push rate) can both ask.</summary>
     CpaAssessment Assess(AisVessel v, in CpaOwnState own, DateTime now);
+
+    /// <summary>Which boat is overtaking the other, as of the last
+    /// <see cref="Assess"/>; none once nothing has judged the target for a
+    /// while.</summary>
+    Colregs.Overtaking OvertakingOf(string context, DateTime now);
 
     /// <summary>Drops state for targets no longer in <paramref name="vessels"/>.</summary>
     void Cleanup(IReadOnlyCollection<AisVessel> vessels);
@@ -127,6 +133,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         public Cpa.Threat Level;
         public bool WasSlow;
         public bool WasOvertaken;
+        public Colregs.Overtaking Overtaking;
         /// <summary>Since when both boats are under 3 kn; null when not.</summary>
         public DateTime? BothSlowSince;
         /// <summary>The zones <see cref="Level"/> was last judged on: a
@@ -185,7 +192,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
             var scratch = new State
             {
                 Level = st.Level, WasSlow = st.WasSlow, WasOvertaken = st.WasOvertaken,
-                BothSlowSince = st.BothSlowSince, Zones = st.Zones,
+                Overtaking = st.Overtaking, BothSlowSince = st.BothSlowSince, Zones = st.Zones,
             };
             return Evaluate(v, own, now, pos, cog, sog, scratch);
         }
@@ -194,6 +201,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
             // Stale, or the clock stepped back for good: start fresh.
             st.Level = Cpa.Threat.None;
             st.WasSlow = st.WasOvertaken = false;
+            st.Overtaking = Colregs.Overtaking.None;
             st.BothSlowSince = null;
             st.Zones = null;
         }
@@ -214,15 +222,18 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         if (Cpa.ComputePassage(own.Snap, pos.Latitude, pos.Longitude, cog, sog) is not { } p)
         {
             st.WasSlow = st.WasOvertaken = false;
+            st.Overtaking = Colregs.Overtaking.None;
             return new CpaAssessment(Cpa.Threat.None, null, CpaLimitSet.Normal, pos);
         }
 
+        st.Overtaking = OvertakingNow(own.Snap, p, cog, sog, st.Overtaking);
         bool overtaken = CpaLimitSelector.IsOvertaken(own.Snap, p.TargetEastM, p.TargetNorthM, cog, sog, st.WasOvertaken);
         if (CpaLimitSelector.BothSlow(own.SogMs, sog, st.WasSlow)) st.BothSlowSince ??= now;
         else st.BothSlowSince = null;
         var limits = CpaLimitSelector.Select(new CpaLimitSelector.Inputs(
             own.SogMs, own.Anchored, sog, moored,
-            MooredVesselTracker.IsRestrictedOrAground(v.NavigationState),
+            NavigationStates.ClassOf(v.NavigationState)
+                is NavigationStateClass.Restricted or NavigationStateClass.Aground,
             overtaken, st.WasSlow,
             st.BothSlowSince is DateTime since ? now - since : TimeSpan.Zero));
         st.WasSlow = limits == CpaLimitSet.Slow;
@@ -249,6 +260,33 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         }
         st.Zones = holdZones;
         return new CpaAssessment(level, p, limits, pos);
+    }
+
+    /// <summary>
+    /// The overtaking under way between the two boats, by one rule for both
+    /// directions (<see cref="CpaLimitSelector.IsOvertaken"/>). It starts with
+    /// the overtaking boat more than 22.5 deg abaft the other's beam and the
+    /// closest approach still ahead, and lasts whatever the bearing becomes:
+    /// until the two are a mile apart, or the overtaking boat no longer makes
+    /// more way along the other's course.
+    /// </summary>
+    private static Colregs.Overtaking OvertakingNow(in Cpa.OwnSnapshot own, in Cpa.Passage p,
+        double cog, double sog, Colregs.Overtaking held)
+    {
+        bool ahead = p.TcpaMin > 0;
+        bool weDid = held == Colregs.Overtaking.WeOvertake;
+        if ((weDid || ahead)
+            && CpaLimitSelector.IsOvertaken(own, p.TargetEastM, p.TargetNorthM, cog, sog, weDid))
+            return Colregs.Overtaking.WeOvertake;
+
+        // The same with the boats swapped; the rule reads the velocity only.
+        bool theyDid = held == Colregs.Overtaking.TheyOvertake;
+        if (!theyDid && !ahead) return Colregs.Overtaking.None;
+        var target = new Cpa.OwnSnapshot(0, 0, Math.Sin(cog) * sog, Math.Cos(cog) * sog, sog);
+        return CpaLimitSelector.IsOvertaken(target, -p.TargetEastM, -p.TargetNorthM,
+                Math.Atan2(own.Vx, own.Vy), own.SogMs, theyDid)
+            ? Colregs.Overtaking.TheyOvertake
+            : Colregs.Overtaking.None;
     }
 
     private static Cpa.Threat GateRaise(AisVessel v, in CpaOwnState own, DateTime now,
@@ -278,6 +316,12 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
             ? CpaZones.Assess(zones, p, held)
             : held;
     }
+
+    /// <inheritdoc/>
+    public Colregs.Overtaking OvertakingOf(string context, DateTime now)
+        => _states.TryGetValue(context, out var st) && (now - st.At).Duration() <= StateExpiry
+            ? st.Overtaking
+            : Colregs.Overtaking.None;
 
     /// <inheritdoc/>
     public void Cleanup(IReadOnlyCollection<AisVessel> vessels)

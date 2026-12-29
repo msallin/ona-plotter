@@ -115,10 +115,11 @@ builder.Services.AddSingleton<IAlarmRule, AnchorDragAlarmRule>();
 // observes the client itself, so a disabled rule doesn't lose the clock).
 builder.Services.AddSingleton<AnchorIncompleteTracker>();
 builder.Services.AddSingleton<IAlarmRule, AnchorIncompleteAlarmRule>();
-// One moored-vessel classifier shared by CpaAlarmRule and the Harbor-mode filter.
+// One moored-vessel classifier shared by the CPA classifier and the Harbor-mode filter.
 builder.Services.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
 // The one CPA classifier, shared by CpaAlarmRule, the chart chip and the
-// vessel list: it holds each target's band for the hysteresis.
+// vessel list: it holds each target's band for the hysteresis, and which
+// boat overtakes the other for every COLREGS duty shown.
 builder.Services.AddSingleton<ICpaThreatEvaluator, CpaThreatEvaluator>();
 // Which targets the server's Collision Alerts plugin judges: CpaAlarmRule
 // leaves those to the plugin's alarms (CollisionAlertsAlarmRule).

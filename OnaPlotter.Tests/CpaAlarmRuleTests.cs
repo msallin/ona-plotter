@@ -246,8 +246,8 @@ public class CpaAlarmRuleTests
     [Test]
     [Arguments("not under command")]
     [Arguments("aground")]
-    [Arguments("restricted manoeuverability")]
-    [Arguments("restricted maneuverability")]
+    [Arguments("restricted manouverability")]
+    [Arguments("restricted manouverability underwater operations")]
     public async Task RestrictedOrAgroundTarget_NeverExempt_EvenWhenOwnShipSlow(string navState)
     {
         // These states mark a hazard the helm must avoid, not a parked
@@ -533,32 +533,35 @@ public class CpaAlarmRuleTests
     }
 
     [Test]
-    public async Task Banner_DoesNotEnd_With_Trailing_Comma_When_Colregs_Indeterminate()
+    public async Task Banner_WithoutADutyToName_EndsWithTheTime()
     {
-        // Guards against a CPA banner ending with " - ,": if
-        // Colregs.ShortLabel / RoleLabel return "" for the
-        // Indeterminate / None cases, the rule's `is not null` check
-        // lets the empty string through, rendering "{name}: ... - , "
-        // when category is indeterminate and role has still resolved.
-        // The helpers return null for those cases; this test pins
-        // that the message has no dangling separators when the
-        // classifier doesn't produce a useful label.
-        var rule = TestCpaRule.Create();
-        var nav = OwnShipUnderway();
-        var threat = ThreatNorthOf(200, speedMs: 5, name: "MV Close");
-        var alarm = rule.Check(Ctx(nav, [threat], new FakeSettings()));
+        // No duty is named from an uncorrected magnetic course.
+        var nav = new NavigationData();
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.courseOverGroundMagnetic", OwnCogRad);
+        nav.Apply("navigation.speedOverGround", OwnSogMs);
 
-        await Assert.That(alarm).IsNotNull();
-        // The exact suffix depends on the geometry, but the message
-        // must NEVER end with a trailing punctuation character that
-        // would result from interpolating an empty label.
-        await Assert.That(alarm!.Message).DoesNotEndWith(", ");
-        await Assert.That(alarm.Message).DoesNotEndWith(",");
-        await Assert.That(alarm.Message).DoesNotEndWith(" - ");
-        await Assert.That(alarm.Message).DoesNotEndWith("- ,");
-        await Assert.That(alarm.Message).DoesNotContain(" - , ");
-        // Defensive: also rule out the single-empty-label case.
-        await Assert.That(alarm.Message).DoesNotContain("- ,");
+        var alarm = TestCpaRule.Create().Check(Ctx(nav, [ThreatNorthOf(200)], new FakeSettings()));
+
+        await Assert.That(alarm!.Message).EndsWith("′");
+    }
+
+    [Test]
+    [Arguments("fishing", "Crossing (S), Give way")]
+    [Arguments("constrained by draft", "Crossing (S)")]
+    public async Task Banner_NamesTheDutyTowardsTheTargetsState(string state, string expected)
+    {
+        // Own ship under sail, a vessel 500 m off the starboard bow crossing
+        // ahead.
+        var crosser = ThreatNorthOf(500);
+        crosser.Longitude = OwnLon + 450 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180));
+        crosser.CourseOverGround = 1.5 * Math.PI;
+        crosser.NavigationState = state;
+
+        var alarm = TestCpaRule.Create().Check(
+            Ctx(OwnShipUnderway(), [crosser], new FakeSettings { OwnVesselType = "sail" }));
+
+        await Assert.That(alarm!.Message).EndsWith($"′ - {expected}");
     }
 
     // --- server Collision Alerts plugin coverage -------------------------

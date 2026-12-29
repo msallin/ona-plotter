@@ -1,41 +1,38 @@
-@* Quick-reference modal for COLREGS Rules 13-15 (overtaking / head-on /
-   crossing). Opens from the AIS popup's "?" link next to the COLREGS
-   row as an overlay rather than a /help/colregs link: navigating
-   would take the helm AWAY from the map, and under the SK plugin
-   mount the absolute path lands at the wrong route. Same dismissal contract as
-   LegendOverlay / MapShortcutsOverlay: backdrop click and the [Close]
-   button both invoke OnDismiss.
-
-   Intentionally short - this is helm-side first-aid, not a full IRPCS
-   course. The "Full reference" link at the bottom takes the helm to
-   the standalone HelpColregs page for anything beyond the three
-   crossing rules. *@
+@* COLREGS quick reference over the chart, opened by the "?" beside the
+   COLREGS row of the AIS popup. An overlay, not a link to the help page:
+   navigating takes the helm away from the chart. The backdrop and [Close]
+   both invoke OnDismiss. "Full reference" opens HelpColregs, which has the
+   detail and what OnaPlotter leaves out. *@
 
 <div class="shortcuts-overlay" @onclick="OnDismiss">
     <div class="shortcuts-card legend-card colregs-card" @onclick:stopPropagation>
         <h5>COLREGS — quick reference</h5>
         <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 0.75rem;">
-            Who turns when two vessels approach each other (Rules 13-15, power-driven).
-            OnaPlotter classifies the encounter and shows the role on the AIS popup
-            + CPA alarm banner.
+            Who turns when two vessels approach each other. OnaPlotter names the
+            encounter and your duty on the AIS popup, in the vessel list and in the
+            CPA banner.
         </p>
 
         <ul class="legend-list colregs-list">
             <li>
                 <span class="legend-name">Head-on</span>
-                <span class="legend-desc">Both vessels altering to <strong>starboard</strong>; pass port-to-port.</span>
+                <span class="legend-desc">Both vessels alter to <strong>starboard</strong> and pass port-to-port: shown as Give way.</span>
             </li>
             <li>
                 <span class="legend-name">Overtaking</span>
-                <span class="legend-desc">The overtaking vessel keeps clear; the overtaken stands on.</span>
+                <span class="legend-desc">The overtaking vessel keeps clear until past and clear; the overtaken stands on. Sail or power makes no difference.</span>
             </li>
             <li>
                 <span class="legend-name">Crossing (S)</span>
-                <span class="legend-desc">Target on YOUR <strong>starboard</strong> side. You give way - standard move is a starboard turn behind the target's stern.</span>
+                <span class="legend-desc">Target on YOUR <strong>starboard</strong> side. Between two power-driven vessels you give way - standard move is a starboard turn behind the target's stern.</span>
             </li>
             <li>
                 <span class="legend-name">Crossing (P)</span>
-                <span class="legend-desc">Target on YOUR <strong>port</strong> side. You stand on - maintain course and speed (Rule 17 lets you manoeuvre once it's clear the give-way vessel isn't acting).</span>
+                <span class="legend-desc">Target on YOUR <strong>port</strong> side. Between two power-driven vessels you stand on - maintain course and speed (Rule 17 lets you manoeuvre once it's clear the give-way vessel isn't acting).</span>
+            </li>
+            <li>
+                <span class="legend-name">Priority</span>
+                <span class="legend-desc">Head-on and crossing, power gives way to sail (your type is in Settings). Everyone gives way to a vessel fishing, restricted or not under command, by her AIS status.</span>
             </li>
         </ul>
 
@@ -43,7 +40,7 @@
         <ul class="legend-list colregs-list">
             <li>
                 <span class="legend-name" style="color: var(--sev-danger);">Give way</span>
-                <span class="legend-desc">Alter course early and substantially. Audible cue in the OnaPlotter CPA alarm.</span>
+                <span class="legend-desc">Alter course early and substantially.</span>
             </li>
             <li>
                 <span class="legend-name" style="color: var(--sev-ok);">Stand on</span>

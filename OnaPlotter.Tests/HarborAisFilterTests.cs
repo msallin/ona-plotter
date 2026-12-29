@@ -127,6 +127,22 @@ public class HarborAisFilterTests
     }
 
     [Test]
+    [Arguments("restricted manouverability")]
+    [Arguments("not under command")]
+    public async Task HarborOn_KeepsAVesselThatCannotManoeuvre(string state)
+    {
+        // Nearly stopped for longer than the moored dwell.
+        var hampered = V("a1", sogMs: 0.1, navState: state);
+        var tracker = new MooredVesselTracker();
+        var t0 = TestClock.FixedUtcNow;
+
+        HarborAisFilter.Apply(new[] { hampered }, tracker, harbor: true, t0);
+        var later = HarborAisFilter.Apply(new[] { hampered }, tracker, harbor: true, t0.AddSeconds(70));
+
+        await Assert.That(later.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task HarborOn_NavStateAnchored_DroppedImmediately()
     {
         // SK navigation.state = "anchored" is authoritative - no

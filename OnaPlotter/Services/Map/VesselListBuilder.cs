@@ -16,7 +16,7 @@ namespace OnaPlotter.Services.Map;
 /// while the helm has the boat snoozed or the Collision Alerts plugin
 /// covers it. CPA starts from the target
 /// dead-reckoned to now; a fix too old to extrapolate gets no CPA.
-/// COLREGS is classified (type-aware) only inside the threat band.</para>
+/// COLREGS (<see cref="EncounterColregs"/>) only inside the threat band.</para>
 ///
 /// <para>Cached: the panel binding runs on every page render, so the list
 /// is rebuilt only when own ship moved more than ~50 m / 1 deg / 0.1 m/s,
@@ -90,14 +90,8 @@ public sealed class VesselListBuilder
         if (vessels.Count == 0) return entries;
 
         double? ownLat = own.Latitude, ownLon = own.Longitude;
-        // True-north COG for COLREGS: AIS COG is true, so the own side must
-        // be too; never the uncorrected magnetic approximation the alarm
-        // band may use. Last known through a short GPS gap, as the alarm.
-        double? ownCog = own.CourseOverGroundTrueStrictLastKnown;
-        double? ownSog = own.SpeedOverGroundLastKnown;
         var cpaOwn = CpaOwnState.From(own, settings.CpaZoneSet);
         bool localOff = AisLayerController.LocalCpaOff(own, settings);
-        var ownType = settings.OwnVesselType == "sail" ? Colregs.VesselType.Sail : Colregs.VesselType.Power;
 
         foreach (var v in vessels)
         {
@@ -133,15 +127,8 @@ public sealed class VesselListBuilder
                         && (_snoozes.IsSnoozed(v.Context) || _collisionSource.CoversTarget(v, nowUtc)))
                         threat = Cpa.Threat.Warn;
                 }
-                if (threat != Cpa.Threat.None && from is { } tgt
-                    && ownCog is double oc && ownSog is double os
-                    && v.CourseOverGround is double vCog && v.SpeedOverGround is double vSog)
-                {
-                    colregs = Colregs.Classify(
-                        ownLat!.Value, ownLon!.Value, oc, os,
-                        tgt.Latitude, tgt.Longitude, vCog, vSog,
-                        ownType, Colregs.FromAisShipType(v.ShipType));
-                }
+                if (threat != Cpa.Threat.None && from is { } at)
+                    colregs = EncounterColregs.Of(_evaluator, own, settings, v, at, nowUtc);
             }
             // CPA / TCPA only while the approach is ahead in time.
             bool closing = passage is { TcpaMin: >= 0 };
@@ -156,10 +143,8 @@ public sealed class VesselListBuilder
                 Bearing: own.ShowTrue(brgDeg * GeoMath.DegToRad),
                 SogKn: v.SpeedOverGround * Format.MsToKnots,
                 IsBuddy: v.IsBuddy,
-                ColregsLabel: colregs is { Category: var cat and not Colregs.Category.Indeterminate }
-                    ? Colregs.ShortLabel(cat) : null,
-                ColregsRole: colregs is { Role: var role and not Colregs.Role.None }
-                    ? Colregs.RoleLabel(role) : null,
+                ColregsLabel: colregs is { } c ? Colregs.ShortLabel(c.Category) : null,
+                ColregsRole: colregs is { } r ? Colregs.RoleLabel(r.Role) : null,
                 LengthOverallMeters: v.LengthOverallMeters,
                 BeamMeters: v.BeamMeters,
                 Threat: threat));
