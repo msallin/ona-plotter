@@ -65,14 +65,29 @@ public class MarinePoiControllerTests
         // cache is the source of truth for instant paint.
         var ctx = NewContext();
         ctx.Settings.MarinePoiMarinaEnabled = true;
-        await ctx.Cache.MergeAsync([
-            Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina),
-        ]);
+        await ctx.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina));
 
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
 
         await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(1);
         await Assert.That(ctx.Layer.PushedSets[0].Length).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false, true, MarinePoiCategory.Harbour)]
+    [Arguments(true, false, MarinePoiCategory.Marina)]
+    [Arguments(true, true, MarinePoiCategory.Marina)]
+    public async Task AMarinaThatIsAHarbour_IsDrawnAsTheFirstOfThemThatIsTicked(
+        bool marinas, bool harbours, MarinePoiCategory drawn)
+    {
+        var ctx = NewContext();
+        ctx.Settings.MarinePoiMarinaEnabled = marinas;
+        ctx.Settings.MarinePoiHarbourEnabled = harbours;
+        await ctx.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina, MarinePoiCategory.Harbour));
+
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
+
+        await Assert.That(ctx.Layer.PushedSets[^1].Select(p => p.Category)).IsEquivalentTo([drawn]);
     }
 
     [Test]
@@ -131,7 +146,7 @@ public class MarinePoiControllerTests
     {
         var ctx = NewContext();
         ctx.Controller.Init();
-        await ctx.Cache.MergeAsync([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)]);
+        await ctx.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina));
         await ctx.ShowAsync(west: -75);
 
         ctx.Settings.MarinePoiMarinaEnabled = true;
@@ -192,6 +207,39 @@ public class MarinePoiControllerTests
 
         await Assert.That(ctx.Service.Fetched).IsEquivalentTo([new GeoBounds(39.5, -75.5, 41.5, -73.5)]);
         await Assert.That(ctx.Layer.PushedSets[^1].Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AMarinaTheFetchNoLongerFinds_LeavesTheChart()
+    {
+        var ctx = WithMarinas();
+        // One in the view, one in the margin around it.
+        await ctx.CacheAsync(
+            Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina), Poi("n2", 41.25, -74.5, MarinePoiCategory.Marina));
+
+        await ctx.ShowAsync(west: -75);
+
+        await Assert.That(ctx.Layer.PushedSets[0].Length).IsEqualTo(1);
+        await Assert.That(ctx.Layer.PushedSets[^1]).IsEmpty();
+        await ctx.ShowAsync(west: -75, south: 40.5);
+        await Assert.That(ctx.Layer.PushedSets[^1]).IsEmpty();
+    }
+
+    [Test]
+    public async Task CategoriesTickedOneAfterTheOther_AreFetchedInOneRequest()
+    {
+        var ctx = WithMarinas();
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
+        ctx.Settings.MarinePoiFuelEnabled = true;
+        await ctx.Controller.OnSettingsChangedAsync();
+        ctx.Settings.MarinePoiPierEnabled = true;
+        await ctx.Controller.OnSettingsChangedAsync();
+
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(1);
+        await Assert.That(ctx.Service.LastCategories).IsEquivalentTo(
+            [MarinePoiCategory.Marina, MarinePoiCategory.Fuel, MarinePoiCategory.Pier]);
     }
 
     [Test]
@@ -382,22 +430,22 @@ public class MarinePoiControllerTests
     private static Task<MarinePoiAnswer?> Found(params MarinePoi[] pois) =>
         Task.FromResult<MarinePoiAnswer?>(new(pois, Complete: true));
 
-    private static MarinePoi Poi(string id, double lat, double lon, MarinePoiCategory cat) => new(
+    private static MarinePoi Poi(string id, double lat, double lon, params MarinePoiCategory[] cats) => new(
         Id: id,
         Lat: lat,
         Lon: lon,
-        Category: cat,
+        Categories: cats,
         Name: id,
         Tags: new Dictionary<string, string>(),
         LastSeenUtc: new DateTime(2026, 5, 7, 12, 0, 0, DateTimeKind.Utc));
 
     private static TestContext NewContext(InMemoryKv? storage = null)
     {
-        var cache = new MarinePoiCache(storage ?? new InMemoryKv(), NullLogger<MarinePoiCache>.Instance);
+        var clock = new FakeTimeProvider();
+        var cache = new MarinePoiCache(storage ?? new InMemoryKv(), NullLogger<MarinePoiCache>.Instance, clock);
         var service = new RecordingService();
         var layer = new RecordingPoiLayer();
         var settings = new FakeSettings();
-        var clock = new FakeTimeProvider();
         var controller = new MarinePoiController(
             service, cache, new FakeMapLayers(MapLayers.Silent with { MarinePoi = layer }), settings,
             NullLogger<MarinePoiController>.Instance, clock);
@@ -412,6 +460,10 @@ public class MarinePoiControllerTests
         FakeSettings Settings,
         FakeTimeProvider Clock)
     {
+        /// <summary>POIs of an earlier visit.</summary>
+        public Task CacheAsync(params MarinePoi[] pois) => Cache.MergeAsync(
+            new(pois, Complete: false), default, new HashSet<MarinePoiCategory>());
+
         /// <summary>A viewport of a degree each way at zoom 12, left alone
         /// for the debounce.</summary>
         public async Task ShowAsync(double west, double south = 40)
@@ -453,6 +505,7 @@ public class MarinePoiControllerTests
         public int FetchCallCount => Fetched.Count;
         public List<GeoBounds> Fetched { get; } = [];
         public CancellationToken LastToken { get; private set; }
+        public IReadOnlySet<MarinePoiCategory> LastCategories { get; private set; } = new HashSet<MarinePoiCategory>();
         public Task<MarinePoiAnswer?> Answer { get; set; } = Found();
 
         public Task<MarinePoiAnswer?> FetchAsync(
@@ -462,6 +515,7 @@ public class MarinePoiControllerTests
         {
             Fetched.Add(new(south, west, north, east));
             LastToken = ct;
+            LastCategories = categories;
             return Answer;
         }
     }

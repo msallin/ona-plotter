@@ -3,7 +3,8 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Pois;
 
 /// <summary>What a fetch brought. Not <paramref name="Complete"/>: the
-/// provider gave up before it had found everything.</summary>
+/// provider gave up before it had found everything. Of a complete one, what is
+/// missing is gone.</summary>
 public sealed record MarinePoiAnswer(IReadOnlyList<MarinePoi> Pois, bool Complete);
 
 /// <summary>
@@ -13,9 +14,8 @@ public sealed record MarinePoiAnswer(IReadOnlyList<MarinePoi> Pois, bool Complet
 /// <para>Failure semantics: implementations return null on any
 /// transient error (offline, server down, malformed response,
 /// rate-limited), so that the caller can tell it from "nothing there"
-/// and asks again. Previously-cached markers keep showing because the
-/// controller merges fresh results into a long-lived cache rather than
-/// wiping it on each call.</para>
+/// and asks again. Previously-cached markers keep showing: only a complete
+/// answer takes any out of the cache.</para>
 /// </summary>
 public interface IMarinePoiService
 {

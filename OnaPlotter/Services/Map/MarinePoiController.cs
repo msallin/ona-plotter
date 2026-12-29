@@ -10,6 +10,13 @@ namespace OnaPlotter.Services.Map;
 /// <summary>
 /// One marine POI as the chart draws it, with the OSM tags the popup lists.
 /// </summary>
+/// <param name="Id">See <see cref="MarinePoi"/>.</param>
+/// <param name="Category">Of all it is, the most specific one the helm
+/// ticked.</param>
+/// <param name="Lat">WGS-84 latitude.</param>
+/// <param name="Lon">WGS-84 longitude.</param>
+/// <param name="Name">Its OSM name, if it has one.</param>
+/// <param name="Tags">OSM tags for the popup.</param>
 public sealed record MarinePoiPayload(
     string Id,
     MarinePoiCategory Category,
@@ -39,8 +46,8 @@ public sealed record MarinePoiPayload(
 ///   <item><description>If categories are enabled and the bbox is
 ///     plottable (zoom &gt;= MinZoom), kick a debounced background
 ///     fetch, unless the last one covers the bbox.</description></item>
-///   <item><description>On fetch success, merge into the cache and
-///     re-render.</description></item>
+///   <item><description>On fetch success, merge into the cache, which
+///     drops what is no longer there, and re-render.</description></item>
 /// </list>
 /// <para>Offline path: step 1 still works, so the helm keeps seeing the
 /// cached markers from prior visits; step 2 fails and is tried again on
@@ -277,15 +284,14 @@ public sealed class MarinePoiController : IAsyncDisposable
             return;
         }
         var pois = await _cache.QueryAsync(_south, _west, _north, _east, enabled);
-        _map.Layers.MarinePoi.SetMarinePois(ToPayloads(pois));
+        _map.Layers.MarinePoi.SetMarinePois(ToPayloads(pois, enabled));
     }
 
     /// <summary>
     /// Fetches the viewport and <see cref="FetchMargin"/> around it, unless
     /// the last fetch that succeeded, or the one under way, has it already.
     /// A chart that follows the boat reports a new viewport every quarter
-    /// view and would otherwise query the public server, and rewrite the
-    /// stored cache, each time.
+    /// view and would otherwise query the public server each time.
     /// </summary>
     private void ScheduleFetch()
     {
@@ -332,7 +338,7 @@ public sealed class MarinePoiController : IAsyncDisposable
                 again = _leftToPending;
                 return;
             }
-            bool allHeld = await _cache.MergeAsync(fresh.Pois, ct) && fresh.Complete;
+            bool allHeld = await _cache.MergeAsync(fresh, box, area.Categories, ct) && fresh.Complete;
             // Also when it isn't all: what an earlier fetch brought may have
             // made room for this.
             _fetched = allHeld ? area : null;
@@ -421,13 +427,17 @@ public sealed class MarinePoiController : IAsyncDisposable
         return _enabled;
     }
 
-    private static MarinePoiPayload[] ToPayloads(IReadOnlyList<MarinePoi> pois)
+    /// <param name="pois">Each has at least one of the
+    /// <paramref name="enabled"/> categories.</param>
+    /// <param name="enabled">What the helm ticked.</param>
+    private static MarinePoiPayload[] ToPayloads(
+        IReadOnlyList<MarinePoi> pois, ImmutableHashSet<MarinePoiCategory> enabled)
     {
         var arr = new MarinePoiPayload[pois.Count];
         for (int i = 0; i < pois.Count; i++)
         {
             var p = pois[i];
-            arr[i] = new MarinePoiPayload(p.Id, p.Category, p.Lat, p.Lon, p.Name, p.Tags);
+            arr[i] = new MarinePoiPayload(p.Id, p.Categories.First(enabled.Contains), p.Lat, p.Lon, p.Name, p.Tags);
         }
         return arr;
     }

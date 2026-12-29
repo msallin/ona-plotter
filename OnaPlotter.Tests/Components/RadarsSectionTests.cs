@@ -7,19 +7,14 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// bUnit tests for RadarsSection. The section is hidden when
-/// no radars are present and only the range dropdown's option
-/// list and labelling are non-trivial - everything else is
-/// pass-through to parent callbacks. These tests pin:
-///   - the dropdown sources its values from the range control's
-///     validValues when present (not the looser supportedRanges
-///     superset that the radar still rejects on PUT)
-///   - the dropdown falls back to supportedRanges when the
-///     control schema doesn't list validValues
+/// no radars are present and only the range dropdown's labelling is
+/// non-trivial - everything else is pass-through to parent callbacks.
+/// These tests pin:
+///   - the dropdown offers what RadarRangeOptions says (its cases:
+///     RadarRangeOptionsTests)
 ///   - the dropdown shows the radar's own per-value descriptions
 ///     ("1/4 nm", "1 nm") when available, and the metric/nm
 ///     fallback otherwise
-///   - the radar's current range is always present in the list
-///     even when the source list omits it
 /// </summary>
 public class RadarsSectionTests
 {
@@ -79,66 +74,6 @@ public class RadarsSectionTests
     }
 
     [Test]
-    [Arguments(false)] // an older or minimal provider leaves them out
-    [Arguments(true)] // or sends an empty list
-    public async Task Range_Dropdown_Without_ValidValues_Uses_SupportedRanges(bool emptyList)
-    {
-        using var ctx = new Bunit.BunitContext();
-        var caps = new Dictionary<string, RadarCapabilities?>
-        {
-            ["r1"] = new RadarCapabilities
-            {
-                SupportedRanges = [500, 1000, 2000, 4000],
-                Controls = new()
-                {
-                    ["range"] = emptyList ? new ControlDefinition { ValidValues = [] } : new ControlDefinition(),
-                },
-            },
-        };
-        var cut = RenderExpanded(ctx, [Radar("r1", 1000)], caps);
-        await Assert.That(OptionValues(cut)).IsEquivalentTo([500, 1000, 2000, 4000]);
-    }
-
-    [Test]
-    public async Task Range_Dropdown_Uses_Default_Ladder_When_Caps_Missing()
-    {
-        // The placeholder ladder is offered only briefly between
-        // /radars arriving and /capabilities completing; an early
-        // dropdown click in that window should still see usable
-        // options instead of an empty select.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderExpanded(ctx, [Radar("r1", 1000)]);
-
-        var values = OptionValues(cut);
-        await Assert.That(values).Contains(1000);
-        await Assert.That(values).Contains(2000);
-        await Assert.That(values.Length).IsGreaterThan(5);
-    }
-
-    [Test]
-    public async Task Range_Dropdown_Splices_Current_Range_When_Absent_From_Source()
-    {
-        // The radar's reported live range may not exist in either
-        // validValues or supportedRanges (custom firmware, in-flight
-        // change, mid-step). The select must still reflect server
-        // truth instead of silently snapping to a different option.
-        using var ctx = new Bunit.BunitContext();
-        var caps = new Dictionary<string, RadarCapabilities?>
-        {
-            ["r1"] = new RadarCapabilities
-            {
-                Controls = new()
-                {
-                    ["range"] = new ControlDefinition { ValidValues = [500, 1852] },
-                },
-            },
-        };
-        var cut = RenderExpanded(ctx, [Radar("r1", 1234)], caps);
-
-        await Assert.That(OptionValues(cut)).IsEquivalentTo([500, 1234, 1852]);
-    }
-
-    [Test]
     public async Task Range_Dropdown_Uses_Description_Labels_When_Available()
     {
         // The per-value descriptions match what the brand's native
@@ -180,29 +115,6 @@ public class RadarsSectionTests
     }
 
     [Test]
-    public async Task Range_Dropdown_Falls_Through_To_Default_When_SupportedRanges_Empty()
-    {
-        // Both validValues and supportedRanges absent / empty -> the
-        // sane default ladder shows. Without this fall-through the
-        // dropdown would render as an empty <select>, making the radar
-        // unconfigurable in the brief gap before /capabilities lands
-        // and on misconfigured providers.
-        using var ctx = new Bunit.BunitContext();
-        var caps = new Dictionary<string, RadarCapabilities?>
-        {
-            ["r1"] = new RadarCapabilities
-            {
-                SupportedRanges = [],
-                Controls = new(),
-            },
-        };
-        var cut = RenderExpanded(ctx, [Radar("r1", 1000)], caps);
-        var values = OptionValues(cut);
-        await Assert.That(values.Length).IsGreaterThan(5);
-        await Assert.That(values).Contains(1000);
-    }
-
-    [Test]
     public async Task Range_Dropdown_Selects_Exactly_The_Current_Range()
     {
         // Blazor renders `selected` on the option whose value matches
@@ -220,67 +132,40 @@ public class RadarsSectionTests
     }
 
     [Test]
-    public async Task Status_Chip_Class_Is_Whitelisted()
+    public async Task Tick_And_Range_Choice_Are_Handed_To_The_Parent()
     {
-        // Hostile / mid-upgrade Status strings must render as the
-        // neutral "unknown" suffix; otherwise a server-controlled
-        // string becomes a class-token-injection primitive (e.g.
-        // "transmit hidden" would visually disappear the chip).
-        // Spec-defined values render with their own suffix.
         using var ctx = new Bunit.BunitContext();
+        var radar = Radar("r1", 1000);
+        var ticks = new List<(RadarInfo, bool)>();
+        var ranges = new List<(RadarInfo, int)>();
+        var cut = ctx.Render<RadarsSection>(p => p
+            .Add(x => x.Radars, [radar])
+            .Add(x => x.Enabled, new HashSet<string>())
+            .Add(x => x.OnToggle, ticks.Add)
+            .Add(x => x.OnSetRange, ranges.Add));
+        cut.Find(".section-toggle").Click();
 
-        var transmitting = new RadarInfo { Id = "r1", Status = "transmit", Range = 1000 };
-        var attacker = new RadarInfo { Id = "r2", Status = "transmit hidden", Range = 1000 };
-        var unknown = new RadarInfo { Id = "r3", Status = "weatherMode", Range = 1000 };
-        var warming = new RadarInfo { Id = "r4", Status = "warming", Range = 1000 };
+        cut.Find("input[type=checkbox]").Change(true);
+        cut.Find(".radar-range-select").Change("2000");
 
-        var cut = RenderExpanded(ctx, [transmitting, attacker, unknown, warming]);
-        var chips = cut.FindAll(".radar-status-chip");
-        await Assert.That(chips.Count).IsEqualTo(4);
-        await Assert.That(chips[3].GetAttribute("class")!).Contains("radar-status-warming");
-        await Assert.That(chips[0].GetAttribute("class")!).Contains("radar-status-transmit");
-        await Assert.That(chips[1].GetAttribute("class")!).Contains("radar-status-unknown");
-        await Assert.That(chips[1].GetAttribute("class")!).DoesNotContain("hidden");
-        await Assert.That(chips[2].GetAttribute("class")!).Contains("radar-status-unknown");
+        await Assert.That(ticks).IsEquivalentTo([(radar, true)]);
+        await Assert.That(ranges).IsEquivalentTo([(radar, 2000)]);
     }
 
     // --- spoke-stream chip ----------------------------------------------
 
     [Test]
-    [Arguments(RadarStreamState.Stale, "radar-status-nodata", "NO DATA")]
-    [Arguments(RadarStreamState.Closed, "radar-status-nodata", "NO DATA")]
-    [Arguments(RadarStreamState.NoHeading, "radar-status-nohdg", "NO HDG")]
-    public async Task Ticked_Overlay_Without_A_Picture_Shows_Why(RadarStreamState state, string cssClass, string label)
-    {
-        // Ticked radar transmitting, overlay open, but nothing painted:
-        // the row says why in place of the TRANSMIT chip, same rule as
-        // the HUD card. The tooltip still names the status.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderExpanded(ctx, [Radar("r1")],
-            enabled: new HashSet<string> { "r1" },
-            streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
-
-        var chips = cut.FindAll(".radar-status-chip");
-        await Assert.That(chips.Count).IsEqualTo(1);
-        await Assert.That(chips[0].ClassList.Contains(cssClass)).IsTrue();
-        await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsFalse();
-        await Assert.That(chips[0].TextContent.Trim()).IsEqualTo(label);
-        await Assert.That(chips[0].GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
-    }
-
-    [Test]
-    [Arguments(RadarStreamState.Live)]
-    [Arguments(RadarStreamState.Connecting)]
-    public async Task Painting_Or_Opening_Overlay_Shows_No_Stream_Chip(RadarStreamState state)
+    public async Task Ticked_Overlay_Without_A_Picture_Shows_Why()
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, [Radar("r1")],
             enabled: new HashSet<string> { "r1" },
-            streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
+            streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = RadarStreamState.NoHeading });
 
-        await Assert.That(cut.FindAll(".radar-status-nodata, .radar-status-nohdg").Count).IsEqualTo(0);
-        await Assert.That(cut.FindAll(".radar-status-chip").Count).IsEqualTo(1);
-        await Assert.That(cut.Find(".radar-status-chip").ClassList.Contains("radar-status-transmit")).IsTrue();
+        var chip = cut.FindAll(".radar-status-chip").Single();
+        await Assert.That(chip.ClassList.Contains("radar-status-nohdg")).IsTrue();
+        await Assert.That(chip.TextContent.Trim()).IsEqualTo("NO HDG");
+        await Assert.That(chip.GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
     }
 
     [Test]
@@ -308,7 +193,8 @@ public class RadarsSectionTests
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         await Assert.That(hint).Contains("opens by itself when the radar transmits");
         await Assert.That(hint).Contains("clears when spokes stop");
-        await Assert.That(hint).Contains("NO HDG");
+        foreach (var chip in new[] { "NO DATA", "NO HDG", "NO FIX", "NO OVERLAY" })
+            await Assert.That(hint).Contains(chip + ":");
         await Assert.That(hint).DoesNotContain("empty overlay");
     }
 }

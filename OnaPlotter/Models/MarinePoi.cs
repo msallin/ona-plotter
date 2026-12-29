@@ -5,8 +5,8 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// Sailor-relevant point of interest pulled from OpenStreetMap via the
 /// Overpass API. Each entry is one OSM element (node, way, or relation
-/// with a center) classified by the C# parser into exactly one
-/// <see cref="MarinePoiCategory"/> from its tags.
+/// with a center) with every <see cref="MarinePoiCategory"/> its tags
+/// make it.
 ///
 /// <para>Stored in <see cref="OnaPlotter.Services.Pois.MarinePoiCache"/>
 /// keyed by <see cref="Id"/>. The id is "n123", "w456", "r789" so a
@@ -24,10 +24,9 @@ namespace OnaPlotter.Models;
 /// overlapping bbox queries during pan.</param>
 /// <param name="Lat">WGS-84 latitude.</param>
 /// <param name="Lon">WGS-84 longitude.</param>
-/// <param name="Category">Resolved category. The parser picks the most
-/// specific match when an element carries tags for more than one
-/// category (e.g. a marina that is also a harbour collapses to
-/// Marina).</param>
+/// <param name="Categories">All it is, the most specific first (a marina
+/// that is also a harbour: Marina, Harbour), and at least one. Which one the
+/// chart draws depends on what the helm ticked.</param>
 /// <param name="Name">OSM <c>name</c> tag if set, else null. Many
 /// nodes carry the tag; ways/relations almost always do.</param>
 /// <param name="Tags">Compact subset of OSM tags useful for the
@@ -42,7 +41,16 @@ public sealed record MarinePoi(
     string Id,
     double Lat,
     double Lon,
-    MarinePoiCategory Category,
+    IReadOnlyList<MarinePoiCategory> Categories,
     string? Name,
     [property: JsonPropertyName("tags")] IReadOnlyDictionary<string, string> Tags,
-    DateTime LastSeenUtc);
+    DateTime LastSeenUtc)
+{
+    /// <summary>Whether <paramref name="other"/>, of the same
+    /// <see cref="Id"/>, differs in nothing but <see cref="LastSeenUtc"/>.</summary>
+    public bool HasSameContentAs(MarinePoi other) =>
+        Lat == other.Lat && Lon == other.Lon && Name == other.Name
+        && Categories.SequenceEqual(other.Categories)
+        && Tags.Count == other.Tags.Count
+        && Tags.All(tag => other.Tags.TryGetValue(tag.Key, out var value) && value == tag.Value);
+}

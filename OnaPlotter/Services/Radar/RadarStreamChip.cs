@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Radar;
+using OnaPlotter.Models;
 namespace OnaPlotter.Services.Radar;
 
 /// <summary>The pill beside a radar's name. <see cref="CssSuffix"/>
@@ -91,11 +92,11 @@ public static class RadarStreamChip
     public static string StatusClassSuffix(string status) =>
         status.Trim().ToLowerInvariant() switch
         {
-            "transmit" => "transmit",
-            "standby" => "standby",
-            "off" => "off",
-            "warming" => "warming",
-            "preparing" => "preparing",
+            RadarStatus.Transmit => RadarStatus.Transmit,
+            RadarStatus.Standby => RadarStatus.Standby,
+            RadarStatus.Off => RadarStatus.Off,
+            RadarStatus.Warming => RadarStatus.Warming,
+            RadarStatus.Preparing => RadarStatus.Preparing,
             _ => "unknown",
         };
 }

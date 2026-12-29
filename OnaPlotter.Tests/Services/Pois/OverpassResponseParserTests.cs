@@ -1,12 +1,13 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Pois;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Services.Pois;
 
 /// <summary>
 /// Pin tag -> category classification + element shape handling.
-/// Covers: each category's tag combinations, priority order on
-/// multi-tag elements, node vs way/relation coordinate extraction,
+/// Covers: each category's tag combinations, elements of
+/// several categories, node vs way/relation coordinate extraction,
 /// out-of-range / NaN coord rejection, missing tag dict.
 /// </summary>
 public class OverpassResponseParserTests
@@ -48,8 +49,27 @@ public class OverpassResponseParserTests
         var poi = OverpassResponseParser.TryMapElement(
             Node(1, 40, -74, ("amenity", "fuel"), ("boat", "yes")), Now);
         await Assert.That(poi).IsNotNull();
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Fuel);
+        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Fuel]);
         await Assert.That(poi.Id).IsEqualTo("n1");
+    }
+
+    public static IEnumerable<int> Rules() => Enumerable.Range(0, MarinePoiTagRules.InPrecedence.Length);
+
+    [Test]
+    [MethodDataSource(nameof(Rules))]
+    public async Task WhatARuleAsksFor_ReadsAsItsCategory(int index)
+    {
+        var rule = MarinePoiTagRules.InPrecedence[index];
+        var poi = OverpassResponseParser.TryMapElement(
+            Node(1, 43, 5, [.. rule.Tags.Select(tag => (tag.Key, tag.Value))]), Now);
+        await Assert.That(poi!.Categories).IsEquivalentTo([rule.Category]);
+    }
+
+    [Test]
+    public async Task EveryCategory_HasARule()
+    {
+        await Assert.That(MarinePoiTagRules.InPrecedence.Select(rule => rule.Category).Distinct())
+            .IsEquivalentTo(Enum.GetValues<MarinePoiCategory>());
     }
 
     [Test]
@@ -69,7 +89,7 @@ public class OverpassResponseParserTests
     {
         var poi = OverpassResponseParser.TryMapElement(
             Node(7, 35.0, 25.0, ("seamark:type", "harbour")), Now);
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Harbour);
+        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Harbour]);
     }
 
     [Test]
@@ -80,19 +100,26 @@ public class OverpassResponseParserTests
         // with StartsWith.
         var poi = OverpassResponseParser.TryMapElement(
             Node(8, 43.0, 5.0, ("seamark:type", "mooring_buoy")), Now);
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Mooring);
+        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Mooring]);
     }
 
     [Test]
-    [Arguments(9, "harbour", "yes")]
-    [Arguments(10, "man_made", "pier")]
-    public async Task AMarinaThatIsMore_ReadsAsAMarina(int id, string key, string value)
+    [Arguments("harbour", "yes", MarinePoiCategory.Harbour)]
+    [Arguments("man_made", "pier", MarinePoiCategory.Pier)]
+    public async Task AMarinaThatIsMore_ReadsAsBoth_TheMarinaFirst(string key, string value, MarinePoiCategory also)
     {
         var poi = OverpassResponseParser.TryMapElement(
-            Node(id, 43.0, 5.0,
-                ("leisure", "marina"),
-                (key, value)), Now);
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Marina);
+            Node(9, 43.0, 5.0, (key, value), ("leisure", "marina")), Now);
+        await Assert.That(poi!.Categories)
+            .IsEquivalentTo([MarinePoiCategory.Marina, also], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task ACategoryByTwoOfItsTags_IsReadOnce()
+    {
+        var poi = OverpassResponseParser.TryMapElement(
+            Node(10, 43.0, 5.0, ("mooring", "yes"), ("seamark:type", "mooring_buoy")), Now);
+        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Mooring]);
     }
 
     [Test]
@@ -100,7 +127,7 @@ public class OverpassResponseParserTests
     {
         var poi = OverpassResponseParser.TryMapElement(
             Node(11, 43.0, 5.0, ("shop", "ship_chandler")), Now);
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Chandlery);
+        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Chandlery]);
     }
 
     [Test]
@@ -108,7 +135,7 @@ public class OverpassResponseParserTests
     {
         var poi = OverpassResponseParser.TryMapElement(
             Node(12, 43.0, 5.0, ("waste_disposal", "marine")), Now);
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.PumpOut);
+        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.PumpOut]);
     }
 
     [Test]
@@ -122,7 +149,7 @@ public class OverpassResponseParserTests
                 ("amenity", "fuel"),
                 ("boat", "yes"),
                 ("drinking_water", "yes")), Now);
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Fuel);
+        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Fuel]);
     }
 
     [Test]
@@ -203,8 +230,8 @@ public class OverpassResponseParserTests
         };
         var pois = OverpassResponseParser.Parse(resp, Now);
         await Assert.That(pois.Count).IsEqualTo(2);
-        await Assert.That(pois[0].Category).IsEqualTo(MarinePoiCategory.Marina);
-        await Assert.That(pois[1].Category).IsEqualTo(MarinePoiCategory.Fuel);
+        await Assert.That(pois[0].Categories).IsEquivalentTo([MarinePoiCategory.Marina]);
+        await Assert.That(pois[1].Categories).IsEquivalentTo([MarinePoiCategory.Fuel]);
     }
 
     [Test]

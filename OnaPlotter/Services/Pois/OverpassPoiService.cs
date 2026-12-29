@@ -32,11 +32,9 @@ public sealed class OverpassPoiService : IMarinePoiService
     /// for tests or a self-hosted instance. https-only.</summary>
     public const string DefaultEndpoint = "https://overpass-api.de/api/interpreter";
 
-    /// <summary>Per-call HTTP cap. Slightly above the server-side
-    /// timeout in <see cref="OverpassQueryBuilder.ServerTimeoutSeconds"/>
-    /// so a slow-response Overpass request still surfaces cleanly
-    /// rather than getting cut at 8 s by the ambient HttpClient
-    /// timeout. Long enough for a worst-case bbox + tag set; short
+    /// <summary>How long one call may take. A little more than
+    /// <see cref="OverpassQueryBuilder.ServerTimeoutSeconds"/>, so that a
+    /// query the server gives up on still brings what it had found; short
     /// enough that a dead endpoint doesn't sit there for minutes.</summary>
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
 
@@ -46,6 +44,11 @@ public sealed class OverpassPoiService : IMarinePoiService
     private readonly string _endpoint;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    /// <param name="http">Must have no time limit shorter than
+    /// <see cref="CallTimeout"/> of its own.</param>
+    /// <param name="logger">Told why a fetch failed.</param>
+    /// <param name="time">Runs the limit and stamps what was found.</param>
+    /// <param name="endpoint">The Overpass interpreter to ask.</param>
     public OverpassPoiService(
         HttpClient http,
         ILogger<OverpassPoiService> logger,
@@ -69,8 +72,8 @@ public sealed class OverpassPoiService : IMarinePoiService
         // Linked CTS so an external cancel (helm panned again) wins
         // immediately, but the call also self-times-out at CallTimeout
         // if the endpoint is slow.
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(CallTimeout);
+        using var limit = new CancellationTokenSource(CallTimeout, _time);
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
 
         // Serialise on the gate so we never have two parallel Overpass
         // calls from the same client. Public-instance politeness
@@ -81,7 +84,7 @@ public sealed class OverpassPoiService : IMarinePoiService
         // itself, before the inner try / catch fires.
         try
         {
-            await _gate.WaitAsync(timeoutCts.Token);
+            await _gate.WaitAsync(ending.Token);
         }
         catch (OperationCanceledException)
         {
@@ -89,7 +92,7 @@ public sealed class OverpassPoiService : IMarinePoiService
         }
         try
         {
-            return await DoFetchAsync(query, timeoutCts.Token);
+            return await DoFetchAsync(query, ending.Token);
         }
         catch (OperationCanceledException)
         {
@@ -159,10 +162,17 @@ public sealed class OverpassPoiService : IMarinePoiService
                 return null;
             }
 
+            // Not the shape of an answer: never to be taken for an empty area.
+            if (parsed?.Elements is null)
+            {
+                _logger.LogWarning("[marine-poi] overpass answer has no elements");
+                return null;
+            }
+
             // Overpass answers 200 also when the query ran out of time or
             // memory, with whatever it had found by then.
-            bool gaveUp = parsed?.Remark?.Contains("error", StringComparison.OrdinalIgnoreCase) == true;
-            if (gaveUp) _logger.LogWarning("[marine-poi] overpass gave up: {Remark}", parsed!.Remark);
+            bool gaveUp = parsed.Remark?.Contains("error", StringComparison.OrdinalIgnoreCase) == true;
+            if (gaveUp) _logger.LogWarning("[marine-poi] overpass gave up: {Remark}", parsed.Remark);
             return new(OverpassResponseParser.Parse(parsed, _time.GetUtcNow().UtcDateTime), Complete: !gaveUp);
         }
     }

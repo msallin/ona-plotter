@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Pois;
 
@@ -18,14 +17,12 @@ public class OverpassPoiServiceTests
     private static IReadOnlySet<MarinePoiCategory> Cat(params MarinePoiCategory[] cats)
         => new HashSet<MarinePoiCategory>(cats);
 
-    private static OverpassPoiService NewService(HttpMessageHandler handler)
+    private static OverpassPoiService NewService(HttpMessageHandler handler, TimeProvider? time = null)
     {
-        var http = new HttpClient(handler);
-        var time = new FakeTimeProvider(new DateTime(2026, 5, 7, 12, 0, 0, DateTimeKind.Utc));
         return new OverpassPoiService(
-            http,
+            new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan },
             NullLogger<OverpassPoiService>.Instance,
-            time,
+            time ?? TestClock.New(),
             // Endpoint not actually contacted - the handler short-circuits.
             endpoint: "http://test.local/interpreter");
     }
@@ -44,6 +41,8 @@ public class OverpassPoiServiceTests
     [Arguments("network")]
     [Arguments("status")] // 429 is the usual failure of the public instance
     [Arguments("malformed")]
+    [Arguments("no elements")]
+    [Arguments("null")]
     public async Task AFailedRequest_ReturnsNull(string failure)
     {
         // Null, not an exception: the controller falls back to the cache.
@@ -51,6 +50,8 @@ public class OverpassPoiServiceTests
         {
             "network" => new ThrowingHandler(),
             "status" => new StatusHandler(HttpStatusCode.TooManyRequests, "rate limited"),
+            "no elements" => new StatusHandler(HttpStatusCode.OK, "{}"),
+            "null" => new StatusHandler(HttpStatusCode.OK, "null"),
             _ => new StatusHandler(HttpStatusCode.OK, "not json {{{"),
         };
 
@@ -92,10 +93,10 @@ public class OverpassPoiServiceTests
         await Assert.That(pois!.Complete).IsTrue();
         await Assert.That(pois.Pois.Count).IsEqualTo(2);
         await Assert.That(pois.Pois[0].Id).IsEqualTo("n100");
-        await Assert.That(pois.Pois[0].Category).IsEqualTo(MarinePoiCategory.Marina);
+        await Assert.That(pois.Pois[0].Categories).IsEquivalentTo([MarinePoiCategory.Marina]);
         await Assert.That(pois.Pois[0].Name).IsEqualTo("Test Marina");
         await Assert.That(pois.Pois[1].Id).IsEqualTo("w200");
-        await Assert.That(pois.Pois[1].Category).IsEqualTo(MarinePoiCategory.Fuel);
+        await Assert.That(pois.Pois[1].Categories).IsEquivalentTo([MarinePoiCategory.Fuel]);
     }
 
     [Test]
@@ -122,17 +123,48 @@ public class OverpassPoiServiceTests
     }
 
     [Test]
-    public async Task ExternalCancellation_ReturnsNull()
+    public async Task AnAnswerAfterTenSeconds_IsTaken()
     {
-        // Helm panned again before the fetch returned. The service
-        // must respect the token and exit cleanly.
-        var svc = NewService(new SlowHandler());
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        var pois = await svc.FetchAsync(40, -75, 41, -74,
-            Cat(MarinePoiCategory.Marina), cts.Token);
-        await Assert.That(pois).IsNull();
+        var time = TestClock.New();
+        var server = new HeldHandler();
+        var fetch = NewService(server, time).FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
+
+        time.Advance(TimeSpan.FromSeconds(10));
+        server.Answer("""{"elements":[{"type":"node","id":1,"lat":40.5,"lon":-74.5,"tags":{"leisure":"marina"}}]}""");
+
+        await Assert.That((await fetch.WaitAsync(Bound))!.Pois.Count).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task NoAnswerWithinTheTimeLimit_ReturnsNull()
+    {
+        var time = TestClock.New();
+        var fetch = NewService(new HeldHandler(), time).FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
+
+        time.Advance(OverpassPoiService.CallTimeout - TimeSpan.FromSeconds(1));
+        await Assert.That(fetch.IsCompleted).IsFalse();
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        await Assert.That(await fetch.WaitAsync(Bound)).IsNull();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ACancelByTheCaller_ReturnsNull(bool beforeTheCall)
+    {
+        // The helm panned on.
+        using var cts = new CancellationTokenSource();
+        if (beforeTheCall) cts.Cancel();
+        var fetch = NewService(new HeldHandler()).FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina), cts.Token);
+
+        cts.Cancel();
+
+        await Assert.That(await fetch.WaitAsync(Bound)).IsNull();
+    }
+
+    /// <summary>Ends a wait that would never complete.</summary>
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
 
     private sealed class ThrowingHandler : HttpMessageHandler
     {
@@ -159,14 +191,14 @@ public class OverpassPoiServiceTests
         }
     }
 
-    private sealed class SlowHandler : HttpMessageHandler
+    /// <summary>A server that answers when the test says so.</summary>
+    private sealed class HeldHandler : HttpMessageHandler
     {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            // Long enough to outlive the test cancel; the cancel
-            // signal is what should win.
-            await Task.Delay(TimeSpan.FromSeconds(60), ct);
-            return new HttpResponseMessage(HttpStatusCode.OK);
-        }
+        private readonly TaskCompletionSource<HttpResponseMessage> _answer = new();
+
+        public void Answer(string body) => _answer.SetResult(new(HttpStatusCode.OK) { Content = new StringContent(body) });
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            => _answer.Task.WaitAsync(ct);
     }
 }

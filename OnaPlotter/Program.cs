@@ -336,9 +336,12 @@ builder.Services.AddSingleton<IPlaceSearchService>(sp =>
 });
 
 // MarinePoiController is built by Map.razor once the chart engine has opened.
-builder.Services.AddSingleton<OverpassPoiService>();
-builder.Services.AddSingleton<IMarinePoiService>(
-    sp => sp.GetRequiredService<OverpassPoiService>());
+// Overpass has a client of its own: a busy area takes it longer than the
+// shared client waits, and the service limits its calls itself.
+builder.Services.AddSingleton<IMarinePoiService>(sp => new OverpassPoiService(
+    new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+    sp.GetRequiredService<ILogger<OverpassPoiService>>(),
+    sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<MarinePoiCache>();
 
 // Startup work runs as hosted services; see StartupServiceCollectionExtensions.

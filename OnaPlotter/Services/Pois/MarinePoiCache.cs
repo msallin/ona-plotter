@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
@@ -6,7 +7,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Pois;
 
 /// <summary>
-/// Persistent id-keyed cache of marine POIs ever seen by the client.
+/// Persistent id-keyed cache of the marine POIs the client has seen, less
+/// those a later answer no longer has.
 /// Backed by <see cref="IKeyValueStore"/> (localStorage in production).
 /// One flat dictionary, not a per-bbox or per-category cache: the
 /// data shape (a few thousand POIs total at the upper end of a
@@ -25,20 +27,20 @@ namespace OnaPlotter.Services.Pois;
 /// re-seen during a fresh fetch has its LastSeenUtc bumped, so
 /// frequently-visited regions stay sticky.</para>
 ///
-/// <para><b>Persistence</b> is debounced. Each <see cref="MergeAsync"/>
-/// updates the in-memory dict immediately and resets a
-/// <see cref="PersistDebounce"/> timer; if no further merge lands
-/// inside the window, we flush to localStorage. A burst of
-/// pan-driven fetches therefore collapses to a single ~1.25 MB
-/// write at end-of-burst rather than one per fetch. The renderer
-/// thread doesn't see a hitch on every moveend tick; the helm
-/// loses at most one debounce window of merges if the tab closes
-/// before the timer fires (acceptable - POIs refetch on next
-/// visit). <see cref="DisposeAsync"/> flushes any pending writes.</para>
+/// <para><b>Persistence</b> writes all of it as one value, up to
+/// ~1.25 MB, on the thread that also draws the chart. So it writes only what
+/// the storage doesn't have yet, and <see cref="PersistDelay"/> after the
+/// first such change: the fetches of a pan share one write, and a helm who
+/// keeps panning is saved all the same. A tab that closes before loses at
+/// most that much, and fetches it again on the next visit.</para>
 /// </summary>
 public sealed class MarinePoiCache : IAsyncDisposable
 {
-    public const string StorageKey = "marinePoi.cache.v1";
+    public const string StorageKey = "marinePoi.cache.v2";
+
+    /// <summary>An earlier version's POIs, of one category each. Removed to
+    /// give their room in the storage back.</summary>
+    internal const string OutdatedStorageKey = "marinePoi.cache.v1";
 
     /// <summary>Cap on the cached entry count. Sized for ~1.25 MB on
     /// disk after JSON encoding, which keeps the localStorage
@@ -48,60 +50,83 @@ public sealed class MarinePoiCache : IAsyncDisposable
     /// the helm keeps visiting them (LastSeenUtc bumps on re-fetch).</summary>
     public const int MaxEntries = 5000;
 
-    /// <summary>Quiet-period before a pending write actually hits
-    /// localStorage. Each merge resets the timer; the persist runs
-    /// only after merges stop landing for this long. 2 s is short
-    /// enough that a tab-close mid-session loses very little, long
-    /// enough to coalesce a pan-driven fetch burst (typical helm
-    /// stops panning for &gt; 2 s when they want to look at
-    /// something).</summary>
-    public static readonly TimeSpan PersistDebounce = TimeSpan.FromSeconds(2);
+    /// <summary>How long after the first unsaved change the cache is
+    /// written.</summary>
+    public static readonly TimeSpan PersistDelay = TimeSpan.FromSeconds(30);
+
+    /// <summary>By how much the stored <see cref="MarinePoi.LastSeenUtc"/> may
+    /// lag behind before that alone is worth a write. It only orders the
+    /// eviction, where a day makes no difference.</summary>
+    internal static readonly TimeSpan StoredLastSeenLag = TimeSpan.FromDays(1);
 
     private readonly IKeyValueStore _kv;
     private readonly ILogger<MarinePoiCache> _logger;
-    private Dictionary<string, MarinePoi>? _entries;
+    private readonly TimeProvider _time;
+    private Dictionary<string, Entry>? _entries;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    // Debounce state. _persistCts cancels a pending flush when a new
-    // merge lands. _dirty signals "memory
-    // is ahead of disk" - consulted on dispose to decide whether a
-    // forced flush is needed even when no debounce is pending.
-    private CancellationTokenSource? _persistCts;
+    // Memory has something the storage doesn't.
     private bool _dirty;
+
+    // Runs from the first unsaved change to the write.
+    private ITimer? _persistTimer;
     private bool _disposed;
 
-    public MarinePoiCache(IKeyValueStore kv, ILogger<MarinePoiCache> logger)
+    public MarinePoiCache(IKeyValueStore kv, ILogger<MarinePoiCache> logger, TimeProvider time)
     {
         _kv = kv;
         _logger = logger;
+        _time = time;
     }
 
+    /// <summary>How far inside a fetched box, in degrees of latitude, the
+    /// centre of a way or relation must lie for its absence to mean that it is
+    /// gone. Overpass finds one where its outline meets the box: a box inside
+    /// a large marina doesn't find the marina.</summary>
+    private const double OutlineMargin = 0.02;
+
+    /// <summary>The same for a node: the query writes the box with six
+    /// decimals.</summary>
+    private const double NodeMargin = 1e-6;
+
     /// <summary>
-    /// Insert / update each POI by id. Bumps <see cref="MarinePoi.LastSeenUtc"/>
-    /// on existing entries so re-seeing a POI during a fresh fetch
-    /// keeps it from FIFO eviction. Persists to localStorage once at
-    /// the end of the merge.
+    /// Takes what a fetch brought. Each POI is inserted or updated by id with
+    /// its new <see cref="MarinePoi.LastSeenUtc"/>, which keeps it from FIFO
+    /// eviction. A complete answer also removes what it should have had and
+    /// doesn't. Written to localStorage later, and only if something changed.
     /// </summary>
-    /// <returns>Whether all of <paramref name="incoming"/> is held: more
+    /// <param name="answer">What came back.</param>
+    /// <param name="box">The box that was asked for.</param>
+    /// <param name="fetched">The categories that were asked for.</param>
+    /// <param name="ct">Ends the wait for the cache.</param>
+    /// <returns>Whether all of <paramref name="answer"/> is held: more
     /// than <see cref="MaxEntries"/> don't fit.</returns>
-    public async Task<bool> MergeAsync(IReadOnlyList<MarinePoi> incoming, CancellationToken ct = default)
+    public async Task<bool> MergeAsync(
+        MarinePoiAnswer answer, GeoBounds box, IReadOnlySet<MarinePoiCategory> fetched,
+        CancellationToken ct = default)
     {
-        if (incoming.Count == 0) return true;
         await _gate.WaitAsync(ct);
         try
         {
             var entries = await EnsureLoadedLockedAsync(ct);
-            foreach (var poi in incoming)
+            bool changed = answer.Complete && RemoveGoneLocked(entries, answer.Pois, box, fetched);
+            foreach (var poi in answer.Pois)
             {
-                entries[poi.Id] = poi;
+                if (entries.TryGetValue(poi.Id, out var entry))
+                {
+                    changed |= !entry.Poi.HasSameContentAs(poi)
+                        || poi.LastSeenUtc - entry.StoredLastSeenUtc > StoredLastSeenLag;
+                    entry.Poi = poi;
+                }
+                else
+                {
+                    entries[poi.Id] = new Entry(poi);
+                    changed = true;
+                }
             }
             TrimToMaxEntriesLocked(entries);
-            // Mark dirty + (re-)arm the debounced flush. The actual
-            // localStorage write happens only after PersistDebounce of
-            // quiet, so a pan-driven fetch burst collapses to one write.
-            _dirty = true;
-            ArmPersistDebounceLocked();
-            return incoming.All(poi => entries.ContainsKey(poi.Id));
+            if (changed) MarkDirtyLocked();
+            return answer.Pois.All(poi => entries.ContainsKey(poi.Id));
         }
         finally
         {
@@ -111,7 +136,7 @@ public sealed class MarinePoiCache : IAsyncDisposable
 
     /// <summary>
     /// Return cached POIs whose coordinates intersect the bbox AND
-    /// whose category is in the enabled set. Used by the controller
+    /// with any of its categories in the enabled set. Used by the controller
     /// on every render - both after a fresh fetch (to render the
     /// merged union) and on a cache-only render (offline / before
     /// first fetch). Returns an empty list when no categories are
@@ -129,11 +154,13 @@ public sealed class MarinePoiCache : IAsyncDisposable
             var entries = await EnsureLoadedLockedAsync(ct);
             if (entries.Count == 0) return [];
             var hits = new List<MarinePoi>();
-            foreach (var poi in entries.Values)
+            Func<MarinePoiCategory, bool> isEnabled = categories.Contains;
+            foreach (var entry in entries.Values)
             {
-                if (!categories.Contains(poi.Category)) continue;
+                var poi = entry.Poi;
                 if (poi.Lat < south || poi.Lat > north) continue;
                 if (!ChartPosition.LongitudesOverlap(west, east, poi.Lon, poi.Lon)) continue;
+                if (!poi.Categories.Any(isEnabled)) continue;
                 hits.Add(poi);
             }
             return hits;
@@ -144,21 +171,16 @@ public sealed class MarinePoiCache : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Flush any pending debounced write. Called by tests + on
-    /// page-tear-down via <see cref="DisposeAsync"/> so a tab close
-    /// inside the debounce window doesn't drop the merge.
-    /// </summary>
+    /// <summary>Writes what the storage doesn't have yet, if anything. The
+    /// timer's way in, and that of <see cref="DisposeAsync"/>.</summary>
     public async Task FlushAsync(CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            // Cancel any pending background flush so we don't double-write.
-            _persistCts?.Cancel();
-            if (!_dirty || _entries is null) return;
-            await PersistLockedAsync(_entries, ct);
-            _dirty = false;
+            _persistTimer?.Dispose();
+            _persistTimer = null;
+            if (_dirty) await PersistLockedAsync(_entries!, ct);
         }
         finally
         {
@@ -172,9 +194,6 @@ public sealed class MarinePoiCache : IAsyncDisposable
         _disposed = true;
         try { await FlushAsync(); }
         catch { /* tab teardown - best-effort flush, never throw out of dispose */ }
-        _persistCts?.Cancel();
-        _persistCts?.Dispose();
-        _persistCts = null;
     }
 
     /// <summary>Test seam: snapshot of what's currently held. Returns
@@ -186,7 +205,7 @@ public sealed class MarinePoiCache : IAsyncDisposable
         try
         {
             var entries = await EnsureLoadedLockedAsync(ct);
-            return new Dictionary<string, MarinePoi>(entries);
+            return entries.ToDictionary(e => e.Key, e => e.Value.Poi);
         }
         finally
         {
@@ -194,23 +213,25 @@ public sealed class MarinePoiCache : IAsyncDisposable
         }
     }
 
-    private async Task<Dictionary<string, MarinePoi>> EnsureLoadedLockedAsync(CancellationToken ct)
+    private async Task<Dictionary<string, Entry>> EnsureLoadedLockedAsync(CancellationToken ct)
     {
         if (_entries is not null) return _entries;
         try
         {
+            await _kv.RemoveAsync(OutdatedStorageKey, ct);
             var raw = await _kv.GetAsync(StorageKey, ct);
             if (string.IsNullOrWhiteSpace(raw)) { _entries = []; return _entries; }
             var loaded = JsonSerializer.Deserialize(raw, OnaJsonContext.Default.MarinePoiArray);
-            _entries = new Dictionary<string, MarinePoi>(StringComparer.Ordinal);
+            _entries = new Dictionary<string, Entry>(StringComparer.Ordinal);
             if (loaded is null) return _entries;
             foreach (var poi in loaded)
             {
                 if (poi is null) continue;
                 if (string.IsNullOrWhiteSpace(poi.Id)) continue;
+                if (poi.Categories is not { Count: > 0 } || poi.Tags is null) continue;
                 if (!double.IsFinite(poi.Lat) || !double.IsFinite(poi.Lon)) continue;
                 if (poi.Lat < -90 || poi.Lat > 90 || poi.Lon < -180 || poi.Lon > 180) continue;
-                _entries[poi.Id] = poi;
+                _entries[poi.Id] = new Entry(poi);
             }
             return _entries;
         }
@@ -226,58 +247,52 @@ public sealed class MarinePoiCache : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Reset the debounce window. Cancels any in-flight delay and
-    /// schedules a fresh one; if no further merge lands inside the
-    /// window, the trailing-edge callback flushes the in-memory dict
-    /// to localStorage. Caller must hold <see cref="_gate"/>.
-    /// <para>The flush itself reacquires the gate (it runs on a
-    /// continuation, after the merge has long since released the
-    /// lock), so a merge in the middle of the flush serialises
-    /// behind it.</para>
-    /// </summary>
-    private void ArmPersistDebounceLocked()
+    /// <summary>Has the change written. A write that is due already stays when
+    /// it is.</summary>
+    private void MarkDirtyLocked()
     {
+        _dirty = true;
         if (_disposed) return;
-        _persistCts?.Cancel();
-        _persistCts?.Dispose();
-        _persistCts = new CancellationTokenSource();
-        var ct = _persistCts.Token;
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(PersistDebounce, ct);
-            }
-            catch (OperationCanceledException) { return; }
-            // Re-acquire the gate to read a consistent snapshot + persist.
-            try
-            {
-                await _gate.WaitAsync(ct);
-            }
-            catch (OperationCanceledException) { return; }
-            try
-            {
-                if (ct.IsCancellationRequested) return;
-                if (!_dirty || _entries is null) return;
-                await PersistLockedAsync(_entries, ct);
-                _dirty = false;
-            }
-            finally
-            {
-                _gate.Release();
-            }
-        }, ct);
+        _persistTimer ??= _time.CreateTimer(
+            _ => _ = FlushAsync(), null, PersistDelay, Timeout.InfiniteTimeSpan);
     }
 
-    private static void TrimToMaxEntriesLocked(Dictionary<string, MarinePoi> entries)
+    /// <summary>Removes what a complete answer would have had if it still
+    /// existed. A POI with a category that was not asked for stays: it may have
+    /// lost only the others.</summary>
+    /// <returns>Whether anything went.</returns>
+    private static bool RemoveGoneLocked(
+        Dictionary<string, Entry> entries, IReadOnlyList<MarinePoi> found,
+        GeoBounds box, IReadOnlySet<MarinePoiCategory> fetched)
+    {
+        int before = entries.Count;
+        var foundIds = found.Select(poi => poi.Id).ToHashSet(StringComparer.Ordinal);
+        Func<MarinePoiCategory, bool> wasFetched = fetched.Contains;
+        foreach (var (id, entry) in entries)
+        {
+            if (IsWellInside(entry.Poi, box) && !foundIds.Contains(id) && entry.Poi.Categories.All(wasFetched))
+                entries.Remove(id);
+        }
+        return entries.Count < before;
+    }
+
+    private static bool IsWellInside(MarinePoi poi, GeoBounds box)
+    {
+        double lat = poi.Id.StartsWith('n') ? NodeMargin : OutlineMargin;
+        double lon = lat / Math.Cos(poi.Lat * GeoMath.DegToRad);
+        return poi.Lat - lat >= box.South && poi.Lat + lat <= box.North
+            // From the east of the box round to its west is all that is outside.
+            && !ChartPosition.LongitudesOverlap(box.East, box.West, poi.Lon - lon, poi.Lon + lon);
+    }
+
+    private static void TrimToMaxEntriesLocked(Dictionary<string, Entry> entries)
     {
         if (entries.Count <= MaxEntries) return;
         // Sort by LastSeenUtc ascending, drop the oldest until we're
         // back at the cap. O(n log n) once per merge that overflows -
         // acceptable for n <= MaxEntries + a fetch's worth of new
         // entries.
-        var ordered = entries.OrderBy(kv => kv.Value.LastSeenUtc).ToList();
+        var ordered = entries.OrderBy(kv => kv.Value.Poi.LastSeenUtc).ToList();
         int toRemove = entries.Count - MaxEntries;
         for (int i = 0; i < toRemove; i++)
         {
@@ -285,21 +300,32 @@ public sealed class MarinePoiCache : IAsyncDisposable
         }
     }
 
-    private async Task PersistLockedAsync(Dictionary<string, MarinePoi> entries, CancellationToken ct)
+    private async Task PersistLockedAsync(Dictionary<string, Entry> entries, CancellationToken ct)
     {
         try
         {
-            var array = entries.Values.ToArray();
+            var array = entries.Values.Select(entry => entry.Poi).ToArray();
             var json = JsonSerializer.Serialize(array, OnaJsonContext.Default.MarinePoiArray);
             await _kv.SetAsync(StorageKey, json, ct);
+            _dirty = false;
+            foreach (var entry in entries.Values) entry.StoredLastSeenUtc = entry.Poi.LastSeenUtc;
         }
         catch (Exception ex) when (ex is Microsoft.JSInterop.JSException
                                      or System.Text.Json.JsonException)
         {
             // QuotaExceededError / private-mode Safari / page-teardown
-            // race: skip the persist, in-memory cache stays one merge
-            // ahead of disk until the next successful write.
+            // race: skip the persist. It stays dirty, so the next change or
+            // flush writes this one too.
             _logger.LogWarning(ex, "[marine-poi-cache] persist skipped");
         }
+    }
+
+    private sealed class Entry(MarinePoi poi)
+    {
+        public MarinePoi Poi { get; set; } = poi;
+
+        /// <summary>The <see cref="MarinePoi.LastSeenUtc"/> that the storage
+        /// has, or will have with the write that is due.</summary>
+        public DateTime StoredLastSeenUtc { get; set; } = poi.LastSeenUtc;
     }
 }

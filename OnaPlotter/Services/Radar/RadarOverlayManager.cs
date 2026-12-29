@@ -1156,7 +1156,7 @@ public sealed class RadarOverlayManager
         {
             // A radar that stopped asking for an overlay ends its failure
             // episode: a failed start after the next transmit toasts again.
-            if (r.Status is not null && !IsTransmitting(r.Status)) _failureToasted.Remove(r.Id);
+            if (r.Status is not null && !RadarStatus.IsTransmitting(r.Status)) _failureToasted.Remove(r.Id);
             var action = RadarOverlayAutoToggle.Decide(
                 status: r.Status,
                 overlayOn: _enabled.Contains(r.Id),
@@ -1175,7 +1175,7 @@ public sealed class RadarOverlayManager
         // open in its place.
         foreach (var r in _radars)
         {
-            if (IsUserDisabled(r.Id) && IsTransmitting(r.Status)) groupsShown.Add(RadarGroup.KeyOf(r.Id));
+            if (IsUserDisabled(r.Id) && RadarStatus.IsTransmitting(r.Status)) groupsShown.Add(RadarGroup.KeyOf(r.Id));
         }
         // _radars is sorted by id, so the first candidate of a group is
         // its lowest id. Only an overlay that opened claims the group: a
@@ -1187,9 +1187,6 @@ public sealed class RadarOverlayManager
             if (await EnableAsync(r, userInitiated: false, ct)) groupsShown.Add(group);
         }
     }
-
-    private static bool IsTransmitting(string? status) =>
-        string.Equals(status, RadarStatus.Transmit, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Forward range and antenna offset changes for any active
     /// overlay. Skips values unchanged since the last push. A push the

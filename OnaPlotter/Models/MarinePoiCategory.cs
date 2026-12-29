@@ -6,7 +6,7 @@ namespace OnaPlotter.Models;
 /// Layers panel.
 ///
 /// <para>The category is derived from OSM tags by
-/// <see cref="OnaPlotter.Services.Pois.OverpassResponseParser"/>; an
+/// <see cref="OnaPlotter.Services.Pois.MarinePoiTagRules"/>; an
 /// element that doesn't match any of these is dropped rather than
 /// rendered as "unknown" (an unclassified marker on a chartplotter is
 /// noise, not signal).</para>
@@ -14,10 +14,8 @@ namespace OnaPlotter.Models;
 /// <para>When adding a new category:</para>
 /// <list type="number">
 ///   <item><description>Add the enum value here.</description></item>
-///   <item><description>Add the Overpass tag query in
-///     <see cref="OnaPlotter.Services.Pois.OverpassQueryBuilder"/>.</description></item>
-///   <item><description>Add the tag-to-category mapping branch in
-///     <see cref="OnaPlotter.Services.Pois.OverpassResponseParser.ClassifyTags"/>.</description></item>
+///   <item><description>Add its tags in
+///     <see cref="OnaPlotter.Services.Pois.MarinePoiTagRules"/>.</description></item>
 ///   <item><description>Add its <c>SpriteShape</c> and draw it in
 ///     <c>wwwroot/js/gl/glMarkSprites.js</c>.</description></item>
 ///   <item><description>Add the per-category toggle row in

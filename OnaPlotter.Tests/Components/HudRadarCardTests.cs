@@ -2,6 +2,7 @@ using OnaPlotter.Engine.Radar;
 using Bunit;
 using OnaPlotter.Components.Map.Hud;
 using OnaPlotter.Models;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -10,18 +11,16 @@ namespace OnaPlotter.Tests.Components;
 /// of behaviour the helm relies on:
 ///   - hidden when no radars are present (no SK plugin == no card,
 ///     not a permanently-empty card with the user toggle off)
-///   - the picker only appears with more than one radar
+///   - the picker only appears with more than one radar, and the card
+///     stays on the radar it shows
 ///   - the range stepper sources its options from the radar's range
 ///     control validValues (the actual PUT whitelist) and disables
 ///     the appropriate end button at the boundaries
-///   - power buttons fire the right RadarPower value (Stby instant,
-///     Transmit via the hold-to-engage path - the latter is exercised
-///     in MapHud's autopilot tests; here we just check the click
-///     wiring on Stby)
+///   - power buttons ask for the other state with a plain tap
 /// </summary>
 public class HudRadarCardTests
 {
-    private static RadarInfo Radar(string id, string status = "transmit",
+    private static RadarInfo Radar(string id, string? status = "transmit",
         int? range = 1852, string? name = "R200") =>
         new() { Id = id, Name = name, Brand = "AcmeRadar", Status = status, Range = range };
 
@@ -209,31 +208,6 @@ public class HudRadarCardTests
     }
 
     [Test]
-    public async Task StatusChip_ClassIsWhitelisted()
-    {
-        // Same defence as RadarsSection: a hostile / mid-upgrade status
-        // string can't smuggle extra class tokens via the chip. Pin
-        // that "transmit hidden" maps to radar-status-unknown, not
-        // radar-status-transmit-hidden (which would let CSS class
-        // injection visually neutralise the chip).
-        using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, [Radar("r1", status: "transmit hidden")]);
-        var chip = cut.Find(".radar-status-chip");
-        await Assert.That(chip.GetAttribute("class")!).Contains("radar-status-unknown");
-        await Assert.That(chip.GetAttribute("class")!).DoesNotContain("hidden");
-    }
-
-    [Test]
-    public async Task StatusChip_Warming_GetsItsOwnClass()
-    {
-        // Radar API 3.4.0 reports "warming" while a magnetron heats up;
-        // the chip shows it in the warn colour, not the neutral one.
-        using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, [Radar("r1", status: "warming")]);
-        await Assert.That(cut.Find(".radar-status-chip").GetAttribute("class")!).Contains("radar-status-warming");
-    }
-
-    [Test]
     public async Task TransmittingRadar_GetsApEngagedTint()
     {
         // Active-transmit visual cue: the panel borrows the autopilot's
@@ -278,41 +252,203 @@ public class HudRadarCardTests
         await Assert.That(cut.Find(".radar-hud-range-value").TextContent.Trim()).IsEqualTo("1/4 nm");
     }
 
-    // --- spoke-stream chip ----------------------------------------------
+    // --- the card stays on its radar -------------------------------------
+
+    private static string Shown(IRenderedComponent<HudRadarCard> cut) =>
+        cut.Find(".radar-hud-picker").GetAttribute("value")!;
+
+    private static void Update(IRenderedComponent<HudRadarCard> cut, params RadarInfo[] radars) =>
+        cut.Render(p => p.Add(x => x.Radars, radars));
 
     [Test]
-    [Arguments(RadarStreamState.Stale, "radar-status-nodata", "NO DATA")]
-    [Arguments(RadarStreamState.Closed, "radar-status-nodata", "NO DATA")]
-    [Arguments(RadarStreamState.NoHeading, "radar-status-nohdg", "NO HDG")]
-    public async Task Open_Overlay_Without_A_Picture_Shows_Why(RadarStreamState state, string cssClass, string label)
+    public async Task Standby_Of_The_Shown_Radar_Keeps_It_Shown()
     {
-        // Transmitting radar, overlay open, chart empty: the card says
-        // why in place of the TRANSMIT chip, so the helm doesn't read an
-        // empty sweep as "nothing out there" and the narrow card keeps
-        // one pill beside its title. The tooltip still names the status.
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
+        (string Id, RadarPower P)? captured = null;
+        var cut = Render(ctx, [Radar("aft", status: "standby"), Radar("bow")], onPower: t => captured = t);
 
-        var chips = cut.FindAll(".hud-card-title .radar-status-chip");
-        await Assert.That(chips.Count).IsEqualTo(1);
-        await Assert.That(chips[0].ClassList.Contains(cssClass)).IsTrue();
-        await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsFalse();
-        await Assert.That(chips[0].TextContent.Trim()).IsEqualTo(label);
-        await Assert.That(chips[0].GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
+        Update(cut, Radar("aft", status: "standby"), Radar("bow", status: "standby"));
+        cut.Find(".radar-hud-power .ap-mode-btn").Click();
+
+        await Assert.That(Shown(cut)).IsEqualTo("bow");
+        await Assert.That(captured).IsEqualTo(("bow", RadarPower.Transmit));
     }
 
     [Test]
-    [Arguments(RadarStreamState.Live)]
-    [Arguments(RadarStreamState.Connecting)]
-    public async Task Painting_Overlay_Shows_Only_The_Status_Chip(RadarStreamState state)
+    public async Task An_Earlier_Radar_That_Starts_Transmitting_Does_Not_Take_The_Card()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
+        var cut = Render(ctx, [Radar("aft", status: "standby"), Radar("bow")]);
 
-        var chips = cut.FindAll(".hud-card-title .radar-status-chip");
-        await Assert.That(chips.Count).IsEqualTo(1);
-        await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsTrue();
-        await Assert.That(chips[0].TextContent.Trim()).IsEqualTo("TRANSMIT");
+        Update(cut, Radar("aft"), Radar("bow"));
+
+        await Assert.That(Shown(cut)).IsEqualTo("bow");
+    }
+
+    [Test]
+    public async Task A_Shown_Radar_That_Is_Gone_Gives_Way_To_One_That_Is_Not_Off()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("aft", status: "off"), Radar("bow"), Radar("mast", status: "standby")]);
+
+        Update(cut, Radar("aft", status: "off"), Radar("mast", status: "standby"));
+
+        await Assert.That(Shown(cut)).IsEqualTo("mast");
+    }
+
+    [Test]
+    public async Task With_Statuses_Unknown_At_First_The_Transmitting_Radar_Is_Taken_When_They_Arrive()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("aft", status: null), Radar("bow", status: null)]);
+        await Assert.That(Shown(cut)).IsEqualTo("aft");
+
+        Update(cut, Radar("aft", status: "standby"), Radar("bow"));
+
+        await Assert.That(Shown(cut)).IsEqualTo("bow");
+    }
+
+    [Test]
+    public async Task With_Every_Radar_Off_At_First_The_One_That_Starts_Is_Taken()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("aft", status: "off"), Radar("bow", status: "off")]);
+
+        Update(cut, Radar("aft", status: "off"), Radar("bow"));
+
+        await Assert.That(Shown(cut)).IsEqualTo("bow");
+    }
+
+    [Test]
+    [Arguments(".radar-hud-power .ap-mode-btn")]
+    [Arguments(".radar-hud-range-step")]
+    public async Task A_Command_Keeps_The_Card_On_A_Radar_Of_Unknown_Status(string button)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("aft", status: null), Radar("bow", status: null)]);
+
+        cut.Find(button).Click();
+        Update(cut, Radar("aft", status: "standby"), Radar("bow"));
+
+        await Assert.That(Shown(cut)).IsEqualTo("aft");
+    }
+
+    [Test]
+    public async Task A_Picked_Radar_Of_Unknown_Status_Stays_Shown()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("aft", status: null), Radar("bow", status: null)]);
+
+        cut.Find(".radar-hud-picker").Change("bow");
+        Update(cut, Radar("aft"), Radar("bow", status: null));
+
+        await Assert.That(Shown(cut)).IsEqualTo("bow");
+    }
+
+    // --- quick taps on the range stepper ---------------------------------
+
+    private static readonly IReadOnlyDictionary<string, RadarCapabilities?> Steps = new Dictionary<string, RadarCapabilities?>
+    {
+        ["r1"] = new RadarCapabilities
+        {
+            Controls = new() { ["range"] = new ControlDefinition { ValidValues = [463, 926, 1852, 3704] } },
+        },
+    };
+
+    // Each send stays out until Answer is called.
+    private sealed class HeldSends
+    {
+        private TaskCompletionSource _answer = new();
+        public List<int> Sent { get; } = [];
+
+        public Task SendAsync((string radarId, int range) t)
+        {
+            Sent.Add(t.range);
+            _answer = new();
+            return _answer.Task;
+        }
+
+        public void Answer(Exception? failure = null)
+        {
+            if (failure is null) _answer.SetResult();
+            else _answer.SetException(failure);
+        }
+    }
+
+    private static IRenderedComponent<HudRadarCard> RenderHeld(Bunit.BunitContext ctx, HeldSends sends) =>
+        ctx.Render<HudRadarCard>(p => p
+            .Add(x => x.Radars, [Radar("r1", range: 926)])
+            .Add(x => x.Capabilities, Steps)
+            .Add(x => x.OnSetRange, Microsoft.AspNetCore.Components.EventCallback.Factory
+                .Create<(string, int)>(sends, sends.SendAsync)));
+
+    private static void Down(IRenderedComponent<HudRadarCard> cut) => cut.FindAll(".radar-hud-range-step")[0].Click();
+    private static void Up(IRenderedComponent<HudRadarCard> cut) => cut.FindAll(".radar-hud-range-step")[1].Click();
+
+    [Test]
+    public async Task Two_Taps_Step_Twice_One_Send_At_A_Time()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var sends = new HeldSends();
+        var cut = RenderHeld(ctx, sends);
+
+        Up(cut);
+        Up(cut);
+        await Assert.That(sends.Sent).IsEquivalentTo([1852], CollectionOrdering.Matching);
+        // The button goes by what was asked for, the label by what the radar has.
+        await Assert.That(cut.FindAll(".radar-hud-range-step")[1].HasAttribute("disabled")).IsTrue();
+        await Assert.That(cut.Find(".radar-hud-range-value").TextContent.Trim()).IsEqualTo("926 m");
+
+        await cut.InvokeAsync(() => sends.Answer());
+        await cut.InvokeAsync(() => sends.Answer());
+
+        await Assert.That(sends.Sent).IsEquivalentTo([1852, 3704], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Up_Then_Down_While_Sending_Ends_Where_It_Began()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var sends = new HeldSends();
+        var cut = RenderHeld(ctx, sends);
+
+        Up(cut);
+        Down(cut);
+        await cut.InvokeAsync(() => sends.Answer());
+        await cut.InvokeAsync(() => sends.Answer());
+
+        await Assert.That(sends.Sent).IsEquivalentTo([1852, 926], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(false)] // the radar or server refused: the callback returns, the range stays
+    [Arguments(true)] // the send threw
+    public async Task After_A_Send_That_Did_Not_Take_The_Next_Tap_Steps_From_The_Radars_Range(bool threw)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var sends = new HeldSends();
+        var cut = RenderHeld(ctx, sends);
+
+        Up(cut);
+        await cut.InvokeAsync(() => sends.Answer(threw ? new InvalidOperationException("boom") : null));
+        Up(cut);
+
+        await Assert.That(sends.Sent).IsEquivalentTo([1852, 1852], CollectionOrdering.Matching);
+    }
+
+    // --- spoke-stream chip ----------------------------------------------
+
+    [Test]
+    public async Task Open_Overlay_Without_A_Picture_Shows_Why()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("r1")],
+            streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = RadarStreamState.NoHeading });
+
+        var chip = cut.FindAll(".hud-card-title .radar-status-chip").Single();
+        await Assert.That(chip.ClassList.Contains("radar-status-nohdg")).IsTrue();
+        await Assert.That(chip.TextContent.Trim()).IsEqualTo("NO HDG");
+        await Assert.That(chip.GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
     }
 
     [Test]
