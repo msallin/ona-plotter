@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
@@ -23,15 +24,25 @@ public sealed class SettingsPageTests
     {
         await using var ctx = new BunitContext();
         var settings = AddServices(ctx);
-        var toggle = ctx.Render<Settings>().FindAll(".form-check")
-            .Single(row => row.QuerySelector("label")?.TextContent.Trim() == "Night Mode")
-            .QuerySelector("input")!;
+        var toggle = SwitchNamed(ctx.Render<Settings>(), "Night Mode");
 
         await toggle.ChangeAsync(new() { Value = true });
         await Assert.That(settings.NightMode).IsTrue();
 
         await toggle.ChangeAsync(new() { Value = false });
         await Assert.That(settings.NightMode).IsFalse();
+    }
+
+    // What a screen reader calls it, and what a tap on the text reaches.
+    [Test]
+    public async Task NightModeSwitches_AreNamedByTheirLabels()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+
+        foreach (var name in new[] { "Night Mode", "Night Mode at dusk" })
+            await Assert.That(SwitchNamed(page, name).GetAttribute("role")).IsEqualTo("switch");
     }
 
     [Test]
@@ -88,9 +99,7 @@ public sealed class SettingsPageTests
         ctx.Services.GetRequiredService<NavigationData>().ApplyString("environment.sun", "day");
         var page = ctx.Render<Settings>();
 
-        await page.FindAll(".form-check")
-            .Single(row => row.QuerySelector("label")?.TextContent.Trim() == "Night Mode")
-            .QuerySelector("input")!.ChangeAsync(new() { Value = true });
+        await SwitchNamed(page, "Night Mode").ChangeAsync(new() { Value = true });
 
         await Assert.That(settings.LastManualNightOverrideSunCluster).IsEqualTo("day");
     }
@@ -113,6 +122,46 @@ public sealed class SettingsPageTests
         await settings.SetAlarmRuleDisabledAsync(AlarmRuleId.Shallow.PersistedKey()!, disabled: true);
         page.Render();
         await Assert.That(Label()).EndsWith(": off");
+    }
+
+    [Test]
+    public async Task MasterAndRuleSwitches_FollowEachOther()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        ctx.Services.AddSingleton<IAlarmRule>(new ShallowAlarmRule());
+        ctx.Services.AddSingleton<IAlarmRule>(new WindShiftAlarmRule());
+        var page = ctx.Render<Settings>();
+        bool IsOn(string id) => page.Find(id).HasAttribute("checked");
+        const string shallow = "#alarm-rule-toggle-SHALLOW";
+
+        await page.Find("#alarms-master-switch").ChangeAsync(new() { Value = false });
+
+        await Assert.That(IsOn(shallow)).IsFalse();
+        await Assert.That(IsOn("#alarms-master-switch")).IsFalse();
+
+        await page.Find(shallow).ChangeAsync(new() { Value = true });
+
+        await Assert.That(IsOn(shallow)).IsTrue();
+        await Assert.That(page.Find("label[for=alarms-master-switch]").TextContent.Trim()).EndsWith(": some are off");
+        await Assert.That(settings.DisabledAlarmRules).DoesNotContain("SHALLOW");
+    }
+
+    // The top bar and "Night Mode at dusk" change it while the page is open.
+    [Test]
+    public async Task NightModeSetElsewhere_MovesTheSwitch_AndOneTapSetsItBack()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        AngleSharp.Dom.IElement Switch() => SwitchNamed(page, "Night Mode");
+
+        await page.InvokeAsync(() => settings.SetNightModeAsync(true));
+        await Assert.That(Switch().HasAttribute("checked")).IsTrue();
+
+        await Switch().ChangeAsync(new() { Value = false });
+
+        await Assert.That(settings.NightMode).IsFalse();
     }
 
     [Test]
@@ -158,6 +207,29 @@ public sealed class SettingsPageTests
         await Assert.That(page.Markup).DoesNotContain("Signed in as");
         await Assert.That(page.Find("#standaloneUsernameInput").GetAttribute("value")).IsEqualTo("ona");
         await Assert.That(page.Find("#standalonePasswordInput").GetAttribute("value") ?? "").IsEqualTo("");
+    }
+
+    // FixedUtcNow is 2025-01-01 12:00 UTC.
+    [Test]
+    [Arguments(47 * 60 + 30, "in 47 min")]
+    [Arguments(45, "in 1 min")]
+    [Arguments(3 * 24 * 3600, "2025-01-04 12:00 UTC")]
+    [Arguments(-1, null)]
+    public async Task TheSignIn_TellsWhenTheTokenExpires(int secondsLeft, string? text)
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        ctx.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(TestClock.FixedUtcNow));
+        await ctx.Services.GetRequiredService<IAppSettings>().SetStandaloneModeAsync(true);
+        await ctx.Services.GetRequiredService<ITokenStore>().SetAsync(
+            ctx.Services.GetRequiredService<ISignalKBaseUrl>().BaseUrl, "jwt",
+            TestClock.FixedUtcNow.AddSeconds(secondsLeft), persist: false);
+        var page = ctx.Render<Settings>();
+        await page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+
+        var expires = page.FindAll("small").SingleOrDefault(s => s.TextContent.Contains("Token expires"));
+
+        await Assert.That(expires?.QuerySelectorAll("code")[1].TextContent).IsEqualTo(text);
     }
 
     [Test]
@@ -388,11 +460,14 @@ public sealed class SettingsPageTests
             throw new JSException("SecurityError");
     }
 
+    private static AngleSharp.Dom.IElement SwitchNamed(IRenderedComponent<Settings> page, string name) =>
+        page.Find("#" + page.FindAll("label").Single(l => l.TextContent.Trim() == name).GetAttribute("for"));
+
     private static AppSettingsService AddServices(BunitContext ctx)
     {
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         var storage = new InMemoryKv();
-        var settings = new AppSettingsService(storage);
+        var settings = SettingsServiceFactory.Create(storage);
         var s = ctx.Services;
         s.AddLogging();
         s.AddSingleton(TimeProvider.System);

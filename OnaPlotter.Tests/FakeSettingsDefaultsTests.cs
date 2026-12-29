@@ -12,7 +12,7 @@ public class FakeSettingsDefaultsTests
     [Test]
     public async Task EveryProperty_StartsAsInTheApp()
     {
-        var app = new AppSettingsService(new InMemoryKv());
+        var app = SettingsServiceFactory.Create(new InMemoryKv());
         await app.InitializeAsync();
         var fake = new FakeSettings();
 

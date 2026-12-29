@@ -1,7 +1,7 @@
 @* Settings: configurable alarm thresholds and preferences. *@
 
 @page "/settings"
-@implements IAsyncDisposable
+@implements IDisposable
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Api
 @using OnaPlotter.Services.Settings
@@ -46,21 +46,12 @@
     </span>
 </div>
 
-@* Quick-jump filter over the names and texts of the settings, also the
-   text behind "More", which it opens: the first match scrolls into view
-   with a brief highlight. The helm screen doesn't always have a physical
-   keyboard for Ctrl-F. Clearing the input removes the highlight. *@
+<SettingsSearchBox />
+
 @* max-width 1200 so iPad landscape + desktop actually use
    the available width; .col-sm-6 / .col-md-6 on individual cards then
    puts two settings cards side-by-side at >= 720 px instead of forcing
-   a single column on a 1400 px iMac. The search input stays narrow. *@
-<div class="mb-3" style="max-width: 600px;">
-    <input type="search" class="form-control" placeholder="Find a setting (e.g. depth, snooze, polar)..."
-           aria-label="Find a setting"
-           value="@settingsFilter"
-           @oninput="(e) => OnSettingsFilterInput(e)" />
-</div>
-
+   a single column on a 1400 px iMac. *@
 <div class="row g-4" style="max-width: 1200px;">
 
     @* Each card carries its own switch, so threshold and arm sit together. *@
@@ -546,9 +537,11 @@
                 <SettingField Name="Night Mode">
                     <Head>
                         <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" checked="@AppSettings.NightMode"
-                                   @onchange="(e) => OnNightModeChanged(e)" />
-                            <label class="form-check-label">Night Mode</label>
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="night-mode-switch"
+                                   checked="@AppSettings.NightMode"
+                                   @onchange="OnNightModeChanged" />
+                            <label class="form-check-label" for="night-mode-switch">Night Mode</label>
                         </div>
                     </Head>
                     <Hint>
@@ -558,10 +551,11 @@
                 <SettingField Name="Night Mode at dusk">
                     <Head>
                         <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox"
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="night-auto-switch"
                                    checked="@AppSettings.NightModeAuto"
                                    @onchange="OnNightAutoChanged" />
-                            <label class="form-check-label">Night Mode at dusk</label>
+                            <label class="form-check-label" for="night-auto-switch">Night Mode at dusk</label>
                         </div>
                     </Head>
                     <Hint>
@@ -941,14 +935,8 @@
                     </ChildContent>
                     <Hint>
                         If one is missing, the other is used.
-                        <span class="d-block">
-                            Live: True =
-                            @(SignalkClient.Data.HeadingTrue is double ht
-                                ? (ht * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-"),
-                            Magnetic =
-                            @(SignalkClient.Data.HeadingMagnetic is double hm
-                                ? (hm * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-")
-                        </span>
+                        <LiveDirections TrueReading="d => d.HeadingTrue"
+                                        MagneticReading="d => d.HeadingMagnetic" />
                     </Hint>
                     <More>
                         <code>navigation.headingTrue</code><br />
@@ -975,14 +963,8 @@
                     </ChildContent>
                     <Hint>
                         For the number on screen. Smoothed is steady but lags in a turn; realtime is immediate but jumpy.
-                        <span class="d-block">
-                            Live: True =
-                            @(SignalkClient.Data.CourseOverGroundTrue is double ct
-                                ? (ct * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-"),
-                            Magnetic =
-                            @(SignalkClient.Data.CourseOverGroundMagnetic is double cm
-                                ? (cm * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-")
-                        </span>
+                        <LiveDirections TrueReading="d => d.CourseOverGroundTrue"
+                                        MagneticReading="d => d.CourseOverGroundMagnetic" />
                     </Hint>
                     <More>
                         Smoothed is a 30 s rolling mean weighted by motion. Reads <code>navigation.courseOverGroundTrue</code> and <code>navigation.courseOverGroundMagnetic</code>.
@@ -1529,7 +1511,7 @@
                 <div class="card">
                     <div class="card-body">
                         <strong class="d-block mb-2">SignalK sign-in</strong>
-                        @if (Tokens.IsValid)
+                        @if (Tokens is { IsValid: true, ExpiresAtUtc: { } expiresAt })
                         {
                             <small class="text-muted d-block mb-2">
                                 Signed in as
@@ -1537,7 +1519,7 @@
                                           ? "(unknown)"
                                           : AppSettings.StoredUsername)</code>.
                                 Token expires
-                                <code>@(AuthSession_DescribeExpiry())</code>.
+                                <code>@ExpiryText(expiresAt)</code>.
                             </small>
                             <button class="btn btn-sm btn-outline-secondary"
                                     disabled="@authInFlight"
@@ -1682,8 +1664,6 @@
 
     private string Length(double meters) => $"{Units.Length.Brief(meters)} {Units.Length.Symbol}";
 
-    private string settingsFilter = "";
-
     // Advanced section starts collapsed: the four cards inside it
     // (Data stream, Paths, test-log, test-notification) are
     // diagnostic affordances most helms never need. Field stays
@@ -1709,7 +1689,6 @@
     // Seeded from the persisted value on first render so a fresh
     // Settings visit shows the saved URL.
     private string standaloneUrlEdit = "";
-    private bool standaloneUrlSeeded;
     private bool StandaloneUrlInvalid =>
         !string.IsNullOrWhiteSpace(standaloneUrlEdit)
         && OnaPlotter.Services.AppSettingsService.NormalizeStandaloneUrl(standaloneUrlEdit) == "";
@@ -1735,22 +1714,11 @@
         }
     }
 
-    private async Task OnStandaloneModeChanged(ChangeEventArgs e)
-    {
-        bool on = e.Value is bool b && b;
-        await AppSettings.SetStandaloneModeAsync(on);
-        if (on && !standaloneUrlSeeded)
-        {
-            standaloneUrlEdit = AppSettings.StandaloneServerUrl;
-            standaloneUrlSeeded = true;
-        }
-    }
+    private Task OnStandaloneModeChanged(ChangeEventArgs e)
+        => AppSettings.SetStandaloneModeAsync(IsOn(e));
 
-    private void OnStandaloneServerUrlInput(ChangeEventArgs e)
-    {
+    private void OnStandaloneServerUrlInput(ChangeEventArgs e) =>
         standaloneUrlEdit = e.Value as string ?? "";
-        standaloneUrlSeeded = true;
-    }
 
     private async Task OnStandaloneServerUrlCommit()
     {
@@ -1856,32 +1824,23 @@
         loginPassword = e.Value as string ?? "";
 
     private void OnLoginRememberPasswordChanged(ChangeEventArgs e) =>
-        loginRememberPassword = e.Value is bool b && b;
+        loginRememberPassword = IsOn(e);
 
     private async Task OnRememberSessionChanged(ChangeEventArgs e)
     {
-        bool on = e.Value is bool b && b;
-        await AppSettings.SetRememberSessionAsync(on);
+        await AppSettings.SetRememberSessionAsync(IsOn(e));
         // Note: we don't currently re-persist or wipe the existing
         // token on flag-flip. The next login decides; this is intentional.
     }
 
-    /// <summary>Helm-readable description of the JWT expiry: relative
-    /// when within the next hour ("in 47 min"), absolute UTC time
-    /// otherwise (so a multi-day session shows a date). Used in the
-    /// "Signed in as ..." status line.</summary>
-    private string AuthSession_DescribeExpiry()
+    /// <summary>When the login's token expires: relative within the next hour
+    /// ("in 47 min"), else the UTC date and time.</summary>
+    private string ExpiryText(DateTime expiresAt)
     {
-        var expiry = Tokens.ExpiresAtUtc;
-        if (expiry is null) return "unknown";
-        var remaining = expiry.Value - DateTime.UtcNow;
-        if (remaining < TimeSpan.Zero) return "expired";
-        if (remaining < TimeSpan.FromHours(1))
-        {
-            var mins = Math.Max(1, (int)remaining.TotalMinutes);
-            return $"in {mins} min";
-        }
-        return expiry.Value.ToString("yyyy-MM-dd HH:mm 'UTC'");
+        var remaining = expiresAt - Time.GetUtcNow().UtcDateTime;
+        return remaining < TimeSpan.FromHours(1)
+            ? $"in {Math.Max(1, (int)remaining.TotalMinutes)} min"
+            : expiresAt.ToString("yyyy-MM-dd HH:mm 'UTC'");
     }
 
     private async Task ClearStoredTiles()
@@ -1963,19 +1922,6 @@
         polarHelpOpen = !polarHelpOpen;
     }
 
-    private async Task OnSettingsFilterInput(ChangeEventArgs e)
-    {
-        settingsFilter = e.Value?.ToString() ?? "";
-        // Delegate the DOM walk to JS: finds the best match among the
-        // names and texts, opens its "More" if the match is in there,
-        // scrolls it into view, and applies a transient highlight.
-        // Keeps the C# side stateless (no per-card hide logic) so the
-        // page doesn't churn through a big re-render on every keystroke.
-        try { await JS.InvokeVoidAsync("onaSettingsFilter", settingsFilter); }
-        catch (JSDisconnectedException) { }
-        catch (Microsoft.JSInterop.JSException) { }
-    }
-
     private static bool IsOn(ChangeEventArgs e) => e.Value is bool b && b;
 
     // The service maps an unknown value to a known one, so a dropdown
@@ -2022,24 +1968,14 @@
 
     private async Task OnAllAlarmsToggleChanged(ChangeEventArgs e)
     {
-        bool on = e.Value is bool b && b;
         // ON = enable every rule (clear the disabled set);
-        // OFF = disable every registered rule (add each title).
-        if (on)
-        {
-            // Snapshot to avoid mutate-while-iterate when each
-            // setter writes back to the persisted set.
-            var titles = AppSettings.DisabledAlarmRules.ToArray();
-            foreach (var t in titles)
-                await AppSettings.SetAlarmRuleDisabledAsync(t, disabled: false);
-        }
-        else
-        {
-            // Server alarms (the Collision Alerts plugin's) stay on:
-            // this switch is for the plotter's own rules.
-            foreach (var key in AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds))
-                await AppSettings.SetAlarmRuleDisabledAsync(key, disabled: true);
-        }
+        // OFF = disable every registered rule. Server alarms (the
+        // Collision Alerts plugin's) stay on: this switch is for the
+        // plotter's own rules.
+        await (IsOn(e)
+            ? AppSettings.SetAlarmRulesDisabledAsync([.. AppSettings.DisabledAlarmRules], disabled: false)
+            : AppSettings.SetAlarmRulesDisabledAsync(
+                [.. AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds)], disabled: true));
     }
 
     private Task OnRadarRangeRingsEnabledChanged(ChangeEventArgs e)
@@ -2290,7 +2226,7 @@
     protected override async Task OnInitializedAsync()
     {
         // Subscribe before the first await: a page left while the
-        // settings load is disposed mid-await, and DisposeAsync can only
+        // settings load is disposed mid-await, and Dispose can only
         // unsubscribe what is already subscribed.
         // Token state (login from another tab, auto-login completing,
         // expiry timeout) re-renders the "Signed in as" / form-fields
@@ -2299,6 +2235,8 @@
         // What the app's worker does is only known after the first render.
         AppUpdates.OnChanged += Rerender;
         SignalKBaseUrl.OnBaseUrlChanged += HandleServerChanged;
+        // The top bar, auto night and other pages change settings too.
+        AppSettings.OnSettingsChanged += Rerender;
         _renderedTideCoverage = TideCoverageNow();
         SignalkClient.OnDataChanged += HandleDataChanged;
 
@@ -2317,7 +2255,6 @@
         // so a Settings page reload shows the saved URL inside the
         // text field.
         standaloneUrlEdit = AppSettings.StandaloneServerUrl;
-        standaloneUrlSeeded = true;
 
         // Seed the sign-in form. Username always; password only when
         // "Remember password" was opted in. The checkbox starts
@@ -2339,7 +2276,11 @@
         StateHasChanged();
     });
 
-    private void Rerender() => InvokeAsync(StateHasChanged);
+    private async void Rerender()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
+    }
 
     private TideCoverage TideCoverageNow()
     {
@@ -2360,13 +2301,13 @@
         _ = InvokeAsync(StateHasChanged);
     }
 
-    public ValueTask DisposeAsync()
+    public void Dispose()
     {
         Tokens.OnTokenChanged -= Rerender;
         AppUpdates.OnChanged -= Rerender;
         SignalKBaseUrl.OnBaseUrlChanged -= HandleServerChanged;
+        AppSettings.OnSettingsChanged -= Rerender;
         SignalkClient.OnDataChanged -= HandleDataChanged;
-        return ValueTask.CompletedTask;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

@@ -21,7 +21,7 @@ public class NightToggleTests
     [Test]
     public async Task Toggle_FlipsNightMode_AndRecordsTheManualOverrideCluster()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         int changes = 0;
         svc.OnSettingsChanged += () => changes++;

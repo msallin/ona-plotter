@@ -11,7 +11,7 @@ public class CpaSettingsTests
 {
     private static async Task<AppSettingsService> Load(InMemoryKv kv)
     {
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         return svc;
     }

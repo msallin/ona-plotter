@@ -1,0 +1,52 @@
+@* The live true and magnetic figures beside a setting, to compare while
+   trimming. A component of its own, so that new data renders this line only,
+   not the page. *@
+
+@using OnaPlotter.Models
+@implements IDisposable
+@inject ISignalkClient Client
+@inject TimeProvider Time
+
+<span class="d-block">Live: True = @_shown.True, Magnetic = @_shown.Magnetic</span>
+
+@code {
+    /// <summary>The two readings, in radians; null while not live.</summary>
+    [Parameter, EditorRequired] public Func<NavigationData, double?> TrueReading { get; set; } = static _ => null;
+
+    /// <inheritdoc cref="TrueReading"/>
+    [Parameter, EditorRequired] public Func<NavigationData, double?> MagneticReading { get; set; } = static _ => null;
+
+    private (string True, string Magnetic) _shown;
+    private RenderThrottle? _throttle;
+
+    protected override void OnInitialized()
+    {
+        _throttle = new RenderThrottle(TimeSpan.FromSeconds(1), RefreshAndRender, Time);
+        // Comes when a reading goes stale, too.
+        Client.OnDataChanged += _throttle.Request;
+    }
+
+    protected override void OnParametersSet() => Refresh();
+
+    public void Dispose()
+    {
+        if (_throttle is null) return;
+        Client.OnDataChanged -= _throttle.Request;
+        _throttle.Dispose();
+    }
+
+    private void RefreshAndRender() => _ = InvokeAsync(() =>
+    {
+        if (Refresh()) StateHasChanged();
+    });
+
+    private bool Refresh()
+    {
+        var was = _shown;
+        _shown = (Text(TrueReading(Client.Data)), Text(MagneticReading(Client.Data)));
+        return _shown != was;
+    }
+
+    private static string Text(double? radians) =>
+        radians is null ? "-" : $"{Format.Degrees(radians)}\u00B0";
+}

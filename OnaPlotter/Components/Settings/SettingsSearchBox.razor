@@ -1,0 +1,28 @@
+@* The "Find a setting" box. The page's own script (onaSettingsFilter in
+   pageHelpers.js) searches the names and texts in the DOM, also the text behind
+   "More", which it opens, and highlights and scrolls to the first match.
+   Clearing the box removes the highlight. The helm screen doesn't always have
+   a keyboard for Ctrl-F.
+
+   A component of its own, so that a key renders the box only, not the page. *@
+
+@inject IJSRuntime JS
+
+<div class="mb-3" style="max-width: 600px;">
+    <input type="search" class="form-control" placeholder="Find a setting (e.g. depth, snooze, polar)..."
+           aria-label="Find a setting"
+           value="@_query"
+           @oninput="OnInput" />
+</div>
+
+@code {
+    private string _query = "";
+
+    private async Task OnInput(ChangeEventArgs e)
+    {
+        _query = e.Value?.ToString() ?? "";
+        try { await JS.InvokeVoidAsync("onaSettingsFilter", _query); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+    }
+}

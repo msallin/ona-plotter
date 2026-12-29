@@ -2,17 +2,7 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Settings;
 
-/// <summary>
-/// Narrow surface for alarm-rule consumers. CPA / depth / wind-shift
-/// / anchor / waypoint / deadman thresholds + the snooze duration.
-/// Carved out of <see cref="IAppSettings"/> so an alarm rule under
-/// test only needs a 12-property double instead of the 43-property
-/// app-wide interface.
-///
-/// <para>Production <c>AppSettingsService</c> implements both this and
-/// the full <see cref="IAppSettings"/>; new consumers should depend on the narrowest surface that fits
-/// their need.</para>
-/// </summary>
+/// <summary>The alarm settings, part of <see cref="IAppSettings"/>.</summary>
 public interface IAlarmThresholds
 {
     /// <summary>Shallow-water alarm trigger (metres). Alarm fires
@@ -51,9 +41,9 @@ public interface IAlarmThresholds
     /// alarm tier always sounds.</summary>
     bool CpaWarnAudible { get; }
 
-    /// <summary>Wind-shift alarm threshold (degrees). Triggers when
-    /// the running mean wind direction has shifted by more than this
-    /// amount over <see cref="WindShiftLookbackMinutes"/>.</summary>
+    /// <summary>Wind-shift alarm threshold (degrees): the mean wind
+    /// direction moved by more than this within
+    /// <see cref="WindShiftLookbackMinutes"/>.</summary>
     double WindShiftAlarmThreshold { get; }
 
     /// <summary>Lookback window for the wind-shift detector
@@ -169,9 +159,13 @@ public interface IAlarmThresholds
     Task SetDeadmanNightMinutesAsync(double value);
     Task SetSnoozeDurationMinutesAsync(int value);
 
-    /// <summary>Toggle a single rule. Trims and uppercases the title
-    /// before lookup so a UI binding's whitespace can't desync the
-    /// store from the rule's own Title constant. No-op when the
-    /// title is empty.</summary>
-    Task SetAlarmRuleDisabledAsync(string title, bool disabled);
+    /// <summary>Switches a single rule off or on again; see
+    /// <see cref="SetAlarmRulesDisabledAsync"/>.</summary>
+    Task SetAlarmRuleDisabledAsync(string persistedKey, bool disabled);
+
+    /// <summary>Switches several rules at once, with one save and one
+    /// change event, and neither when nothing changes. Keys are trimmed and
+    /// uppercased to match <see cref="DisabledAlarmRules"/>; empty ones are
+    /// ignored.</summary>
+    Task SetAlarmRulesDisabledAsync(IReadOnlyCollection<string> persistedKeys, bool disabled);
 }

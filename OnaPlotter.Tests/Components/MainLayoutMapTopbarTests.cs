@@ -91,6 +91,7 @@ public class MainLayoutMapTopbarTests
         public required SignalkClient Signalk { get; init; }
         public required ServerNotificationStore Notifications { get; init; }
         public required AlarmManager Alarms { get; init; }
+        public required FakeToastService Toasts { get; init; }
         public required FakeTimeProvider Time { get; init; }
         public required FakeCourseApi Course { get; init; }
         public required FakePageVisibility Page { get; init; }
@@ -188,7 +189,7 @@ public class MainLayoutMapTopbarTests
         {
             Ctx = ctx, Settings = settings, Cut = cut,
             Map = map, Theme = themeModule, WakeLock = wakeLock, Log = log,
-            Signalk = signalk, Notifications = notifications, Alarms = alarms, Time = time, Course = course, Page = page, Announced = announced,
+            Toasts = toasts, Signalk = signalk, Notifications = notifications, Alarms = alarms, Time = time, Course = course, Page = page, Announced = announced,
             Auth = auth,
         };
     }
@@ -309,6 +310,39 @@ public class MainLayoutMapTopbarTests
 
         await rig.Cut.InvokeAsync(() => rig.Alarms.DismissAsync(rig.Alarms.ActiveAlarms.Single()));
         await Assert.That(rig.Cut.Find(".alarm-log-recent .alarm-log-msg").TextContent.Trim()).IsEqualTo(text);
+    }
+
+    [Test]
+    public async Task A_Snooze_Chip_Counts_Down_The_Minutes_Left()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        await rig.Cut.InvokeAsync(() => rig.Notifications.Apply("notifications.electrical.bilge", "warn", "Highwater"));
+        await rig.Cut.InvokeAsync(() => rig.Alarms.SnoozeAsync(rig.Alarms.ActiveAlarms.Single()));
+        string Left() => rig.Cut.Find(".snooze-chip-time").TextContent;
+        await Assert.That(Left()).IsEqualTo($"{rig.Alarms.SnoozeDurationMinutes}m");
+
+        // 90 s left: a started minute counts.
+        rig.Time.Advance(TimeSpan.FromSeconds(rig.Alarms.SnoozeDurationMinutes * 60 - 90));
+        await rig.Cut.InvokeAsync(() => { });
+        await Assert.That(Left()).IsEqualTo("2m");
+
+        rig.Time.Advance(TimeSpan.FromSeconds(60));
+        await rig.Cut.InvokeAsync(() => { });
+        await Assert.That(Left()).IsEqualTo("1m");
+    }
+
+    [Test]
+    public async Task A_Server_Still_Unreachable_After_Five_Seconds_Is_Told_Once()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(4999));
+        await rig.Cut.InvokeAsync(() => { });
+        await Assert.That(rig.Toasts.Warnings).IsEmpty();
+
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
+        await rig.Cut.InvokeAsync(() => { });
+
+        await Assert.That(rig.Toasts.Warnings).Count().IsEqualTo(1);
     }
 
     [Test]

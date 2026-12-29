@@ -61,7 +61,7 @@ public class AppSettingsContractTests
         var mismatches = new List<string>();
         foreach (var m in AllSetters())
         {
-            var svc = new AppSettingsService(new RecordingKv());
+            var svc = SettingsServiceFactory.Create(new RecordingKv());
             await svc.InitializeAsync();
             int fired = 0;
             svc.OnSettingsChanged += () => fired++;
@@ -87,7 +87,7 @@ public class AppSettingsContractTests
     [Test]
     public async Task Defaults_BeforeAndAfterInitialize_Agree()
     {
-        var svc = new AppSettingsService(new RecordingKv());
+        var svc = SettingsServiceFactory.Create(new RecordingKv());
         var props = typeof(AppSettingsService).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Where(p => p.GetIndexParameters().Length == 0
                 && (p.PropertyType.IsValueType || p.PropertyType == typeof(string)))
@@ -105,7 +105,7 @@ public class AppSettingsContractTests
     public async Task Initialize_ReadsEveryPersistedKey()
     {
         var kv = new RecordingKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         await svc.InitializeAsync();
 
@@ -134,7 +134,7 @@ public class AppSettingsContractTests
                 [SettingKeys.EnabledChartIds] = "a\nb",
             },
         };
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         await svc.InitializeAsync();
 
@@ -193,7 +193,7 @@ public class AppSettingsContractTests
             foreach (var arg in ps.Length == 0 ? [null!] : Samples(ps[0].ParameterType))
             {
                 var kv = new RecordingKv();
-                var svc = new AppSettingsService(kv);
+                var svc = SettingsServiceFactory.Create(kv);
                 await svc.InitializeAsync();
                 kv.Writes.Clear();
                 await (Task)m.Invoke(svc, ps.Length == 0 ? [] : [arg])!;
