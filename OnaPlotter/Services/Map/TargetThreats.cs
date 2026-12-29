@@ -65,7 +65,7 @@ public sealed class TargetThreats
     /// own position and motion. A view that keeps its output compares them:
     /// equal ones rate the same.</summary>
     public readonly record struct Inputs(
-        CpaZones.ZoneSet Zones, string OwnVesselType,
+        CpaZones.ZoneSet Zones, Colregs.VesselType OwnVesselType,
         bool HarborMode, bool CpaOff, bool OwnLost,
         bool CollisionAlertsOff, bool UseCollisionAlerts, CollisionAlertsQuiet Quiet,
         int NotificationsVersion, int SnoozeVersion,

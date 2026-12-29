@@ -73,7 +73,7 @@ public class RelativePlotMobsTests
         var plot = Collect([], Store(("notifications.mob.abc", "abc", 54.31, 10.91, Now.AddMinutes(-1))));
 
         await Assert.That(plot.Mobs.Length).IsEqualTo(1);
-        await Assert.That(plot.Mobs[0].Placed).IsTrue();
+        await Assert.That(plot.Mobs[0].Mark.Placed).IsTrue();
         await Assert.That(plot.Mobs[0].Elapsed).IsEqualTo(TimeSpan.FromMinutes(1));
     }
 
@@ -85,7 +85,7 @@ public class RelativePlotMobsTests
         var plot = Collect([], Store(("notifications.mob.nofix", "nofix", null, null, Now.AddSeconds(-30))));
 
         await Assert.That(plot.Mobs.Length).IsEqualTo(1);
-        await Assert.That(plot.Mobs[0].Placed).IsFalse();
+        await Assert.That(plot.Mobs[0].Mark.Placed).IsFalse();
         await Assert.That(plot.Mobs[0].Elapsed).IsEqualTo(TimeSpan.FromSeconds(30));
     }
 

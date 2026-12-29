@@ -4,8 +4,8 @@ namespace OnaPlotter.Engine.Map.Ais;
 
 /// <summary>
 /// What an AIS marker looks like on screen, in one place for the label
-/// source and the sprites that draw the markers: the icon sizes, the
-/// CPA-alarm pulse ring, and what a beacon reads as.
+/// source and the sprites that draw the markers: the icon sizes and the
+/// CPA-alarm pulse ring.
 /// </summary>
 public static class AisSymbols
 {
@@ -35,10 +35,4 @@ public static class AisSymbols
     /// when the target pulses and the ring is the larger.</summary>
     public static float SymbolPx(AisVesselStatic identity, bool pulse) =>
         pulse ? Math.Max(IconPx(identity), PulseRingPx) : IconPx(identity);
-
-    /// <summary>What a nameless beacon reads as: its kind as the helm knows
-    /// it ("SART", "AIS-MOB", "EPIRB").</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is
-    /// <see cref="BeaconKind.None"/>.</exception>
-    public static string BeaconText(BeaconKind kind) => kind == BeaconKind.Mob ? "AIS-MOB" : AisSart.Name(kind);
 }

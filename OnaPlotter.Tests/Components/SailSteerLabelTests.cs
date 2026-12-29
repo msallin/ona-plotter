@@ -270,19 +270,17 @@ public class SailSteerLabelTests
         return new Box(N("x"), N("y"), N("x") + N("width"), N("y") + N("height"));
     }
 
-    /// <summary>Metrics app.css gives each class-sized readout text: font
-    /// size, weight 600 and up (a stale label is 600), letter-spacing in
-    /// ems.</summary>
-    private static (double FontSize, bool Bold, double SpacingEm)? ReadoutMetrics(string? cls) =>
-        cls?.Split(' ')[0] switch
-        {
-            "sailsteer-label" => (11, cls.Contains("sailsteer-label-stale", StringComparison.Ordinal), 0.05),
-            "sailsteer-value" => (18, true, 0),
-            "sailsteer-unit" => (10, false, 0),
-            "sailsteer-value-lg" => (22, true, 0),
-            "sailsteer-north-up" => (12, true, 0),
-            _ => null,
-        };
+    /// <summary>What app.css gives a class-sized readout text: font size,
+    /// weight 600 and up, letter-spacing in ems and capitals.</summary>
+    private static (double FontSize, bool Bold, double SpacingEm, bool Capitals) ReadoutMetrics(string classes)
+    {
+        var css = AppCss.Declarations([.. classes.Split(' ').Select(c => "." + c)]);
+        // "11px", "0.05em" and "600" -> the number before the unit.
+        double Number(string property, string otherwise) =>
+            double.Parse(css.GetValueOrDefault(property, otherwise).TrimEnd('p', 'x', 'e', 'm'), CultureInfo.InvariantCulture);
+        return (Number("font-size", ""), Number("font-weight", "400") >= 600,
+            Number("letter-spacing", "0"), css.GetValueOrDefault("text-transform") == "uppercase");
+    }
 
     private sealed record DialText(string Text, Box Box, bool Readout);
 
@@ -302,11 +300,8 @@ public class SailSteerLabelTests
                     bool bold = int.Parse(t.GetAttribute("font-weight") ?? "400", CultureInfo.InvariantCulture) >= 600;
                     return new DialText(t.TextContent, BoxAt(x, y, t.TextContent, fs, bold), Readout: false);
                 }
-                string cls = t.GetAttribute("class") ?? "";
-                var (rfs, rbold, spacing) = ReadoutMetrics(cls)
-                    ?? throw new InvalidOperationException($"no metrics for text '{t.TextContent}'");
-                // .sailsteer-label draws in capitals (text-transform).
-                string drawn = cls.Split(' ')[0] == "sailsteer-label" ? t.TextContent.ToUpperInvariant() : t.TextContent;
+                var (rfs, rbold, spacing, capitals) = ReadoutMetrics(t.GetAttribute("class")!);
+                string drawn = capitals ? t.TextContent.ToUpperInvariant() : t.TextContent;
                 return new DialText(t.TextContent, BoxOnBaseline(x, y, drawn, rfs, rbold, spacing), Readout: true);
             })
             .ToList();

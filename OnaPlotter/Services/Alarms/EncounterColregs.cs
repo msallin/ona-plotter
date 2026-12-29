@@ -48,7 +48,7 @@ internal static class EncounterColregs
         var result = Colregs.Classify(
             ownLat, ownLon, ownCog, ownSog,
             at.Latitude, at.Longitude, targetCog, targetSog,
-            settings.OwnVesselType == "sail" ? Colregs.VesselType.Sail : Colregs.VesselType.Power,
+            settings.OwnVesselType,
             Colregs.FromAisShipType(target.ShipType),
             StatusOf(state),
             evaluator.OvertakingOf(target.Context, now));

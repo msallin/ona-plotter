@@ -56,9 +56,6 @@ function hasAncestorState(selector) {
 const ALLOWED_PAIRS = new Map([
     // A collapsed waypoint list drops the open sheet's height cap.
     ['.map-container .route-edit-list => .route-edit-list.collapsed', { props: ['max-height'], reason: 'collapsed chip has no height cap' }],
-    // The same @container hud block sizes primary values with its own
-    // `.hud-card .hud-value.hud-primary` rule, which outranks this pair.
-    ['.hud-card .hud-value => .hud-value.hud-primary', 'primary values sized by the tier\'s own .hud-primary rule'],
     // The menu button is hidden on wide screens; the compact-device block
     // shows it again with its own !important rule.
     ['.topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'menu button re-shown by the compact !important rule'],
@@ -121,6 +118,19 @@ test('app.css: a focused name input shows its accent border in every theme', () 
         && r.decls.some(d => propertiesOverlap(d.prop, 'border-color'))
         && (compareSpecificity(specificity(r.selector), specificity(focus.selector)) || r.order - focus.order) > 0);
     assert.deepEqual(beatsFocus.map(r => r.selector), []);
+});
+
+test('app.css: Delete keeps its danger colours over every look of the buttons', () => {
+    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
+    for (const state of ['', ':hover']) {
+        const danger = rules.find(r => r.selector === `:root .map-btn.route-action-danger${state}`);
+        for (const prop of danger.decls.map(d => d.prop)) {
+            const beatsDanger = rules.filter(r => r !== danger && [`.map-btn`, `.map-btn${state}`].some(b => r.selector.endsWith(` ${b}`))
+                && r.context.length === 0 && r.decls.some(d => propertiesOverlap(d.prop, prop))
+                && (compareSpecificity(specificity(r.selector), specificity(danger.selector)) || r.order - danger.order) > 0);
+            assert.deepEqual(beatsDanger.map(r => r.selector), [], prop);
+        }
+    }
 });
 
 // --- the detector itself ----------------------------------------------

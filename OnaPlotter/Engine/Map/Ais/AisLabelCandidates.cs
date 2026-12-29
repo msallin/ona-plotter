@@ -316,13 +316,13 @@ public sealed class AisLabelCandidates : ILabelSource
     }
 
     /// <summary>The name a target shows, or null for none: a beacon's
-    /// display name, else its kind (<see cref="AisSymbols.BeaconText"/>,
+    /// display name, else its kind (<see cref="AisSart.BeaconText"/>,
     /// "AIS-MOB"), whatever the sender's visibility; any other target's
     /// display name while the sender shows it.</summary>
     private static string? NameText(AisVesselStatic identity, bool visible)
     {
         string? name = string.IsNullOrEmpty(identity.DisplayName) ? null : identity.DisplayName;
-        if (identity.IsBeacon) return name ?? AisSymbols.BeaconText(identity.Beacon);
+        if (identity.IsBeacon) return name ?? AisSart.BeaconText(identity.Beacon);
         return visible ? name : null;
     }
 

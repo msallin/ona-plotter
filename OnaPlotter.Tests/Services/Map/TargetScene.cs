@@ -20,7 +20,7 @@ public sealed class TargetScene
     public FakeTimeProvider Time { get; } = TestClock.New();
     public NavigationData Own { get; set; }
     internal AisStore Ais { get; }
-    internal FakeSettings Settings { get; } = new() { OwnVesselType = "power" };
+    internal FakeSettings Settings { get; } = new() { OwnVesselType = Colregs.VesselType.Power };
     internal ServerNotificationStore Notifications { get; }
     internal FakeCollisionAlertSource Source { get; } = new();
     internal FakeSnoozeLedger Snoozes { get; } = new();
@@ -114,7 +114,7 @@ public sealed class TargetScene
     public static IEnumerable<Func<(string, Action<TargetScene>)>> RatingChanges()
     {
         yield return () => ("sailing area", s => s.Settings.CpaSailingArea = CpaSailingArea.Offshore);
-        yield return () => ("own vessel type", s => s.Settings.OwnVesselType = "sail");
+        yield return () => ("own vessel type", s => s.Settings.OwnVesselType = Colregs.VesselType.Sail);
         yield return () => ("Harbor mode", s => s.Settings.HarborMode = true);
         yield return () => ("CPA switch", s => s.SwitchOff(AlarmRuleId.Cpa));
         yield return () => ("Collision Alerts switch", s => s.SwitchOff(AlarmRuleId.CollisionAlerts));

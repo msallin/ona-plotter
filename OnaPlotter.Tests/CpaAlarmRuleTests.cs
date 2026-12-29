@@ -1,3 +1,4 @@
+using OnaPlotter.Utilities;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -559,7 +560,7 @@ public class CpaAlarmRuleTests
         crosser.NavigationState = state;
 
         var alarm = TestCpaRule.Create().Check(
-            Ctx(OwnShipUnderway(), [crosser], new FakeSettings { OwnVesselType = "sail" }));
+            Ctx(OwnShipUnderway(), [crosser], new FakeSettings { OwnVesselType = Colregs.VesselType.Sail }));
 
         await Assert.That(alarm!.Message).EndsWith($"′ - {expected}");
     }

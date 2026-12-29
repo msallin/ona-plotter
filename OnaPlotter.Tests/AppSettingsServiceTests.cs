@@ -1478,6 +1478,21 @@ public class AppSettingsServiceTests
     }
 
     [Test]
+    [Arguments("power", Colregs.VesselType.Power)]
+    [Arguments("sail", Colregs.VesselType.Sail)]
+    [Arguments("hovercraft", Colregs.VesselType.Sail)]
+    public async Task OwnVesselType_Is_Read_From_Its_Stored_Text(string stored, Colregs.VesselType expected)
+    {
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.OwnVesselType, stored);
+        var svc = SettingsServiceFactory.Create(kv);
+
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.OwnVesselType).IsEqualTo(expected);
+    }
+
+    [Test]
     [Arguments(ChartThemeChoice.SameAsApp, "app")]
     [Arguments(ChartThemeChoice.Dark, "dark")]
     [Arguments(ChartThemeChoice.Light, "light")]

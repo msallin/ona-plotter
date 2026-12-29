@@ -353,6 +353,21 @@ public class RelativePlotFallbackTests
     }
 
     [Test]
+    public async Task Hidden_The_Legend_Holds_Only_The_Title_And_Shown_It_Is_Filled()
+    {
+        using var rig = MakeRig();
+        var cut = rig.Render(Plot(mobBearing: 135, mobMeters: 420), visible: false);
+
+        await Assert.That(cut.Find(".relative-plot-legend").Children.Select(c => c.ClassName!))
+            .IsEquivalentTo(["relative-plot-title"]);
+
+        cut.Render(p => p.Add(c => c.Visible, true));
+
+        await Assert.That(cut.FindAll(".relative-plot-mob").Count).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".relative-plot-scale").Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task With_The_Magnetic_Preference_Bearings_Print_Magnetic()
     {
         // 10° E variation: 135 T reads 125 M.
@@ -377,7 +392,7 @@ public class RelativePlotFallbackTests
 
         var lines = cut.FindAll(".relative-plot-mob").Select(e => e.TextContent).ToArray();
         await Assert.That(lines).IsEquivalentTo(
-            ["MOB · position unknown · 0:30 ago", $"AIS-SART 45°T {Unit.NauticalMiles.Text(600)} nm"],
+            ["MOB · position unknown · 0:30 ago", $"SART 45°T {Unit.NauticalMiles.Text(600)} nm"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -556,27 +571,20 @@ public class RelativePlotFallbackTests
         await Assert.That(Regex.IsMatch(cut.Markup, @"blazor:on\w+")).IsFalse();
     }
 
-    private static string Css() =>
-        Regex.Replace(RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
-
     [Test]
     public async Task Its_Css_Puts_It_Over_The_Chart_Under_Every_Tier_The_Helm_Acts_On_And_Takes_The_Input()
     {
-        string css = Css();
-
-        // The first ".relative-plot-fallback {" rule, e.g. "z-index: calc(var(--z-hud) - 1);".
-        var rule = Regex.Match(css, @"\.relative-plot-fallback\s*\{(?<body>[^}]*)\}");
-        await Assert.That(rule.Success).IsTrue();
-        string body = rule.Groups["body"].Value;
+        var rule = AppCss.Declarations(".relative-plot-fallback");
         // It takes the taps that land on it, so none reaches the hidden chart.
-        await Assert.That(Regex.IsMatch(body, @"pointer-events:\s*auto\s*;")).IsTrue();
-        await Assert.That(Regex.IsMatch(body, @"touch-action:\s*none\s*;")).IsTrue();
-        await Assert.That(Regex.IsMatch(body, @"-webkit-touch-callout:\s*none\s*;")).IsTrue();
-        await Assert.That(Regex.IsMatch(body, @"position:\s*absolute\s*;")).IsTrue();
+        await Assert.That(rule["pointer-events"]).IsEqualTo("auto");
+        await Assert.That(rule["touch-action"]).IsEqualTo("none");
+        await Assert.That(rule["-webkit-touch-callout"]).IsEqualTo("none");
+        await Assert.That(rule["position"]).IsEqualTo("absolute");
 
-        int Token(string name) => int.Parse(Regex.Match(css, $@"{Regex.Escape(name)}:\s*(\d+)\s*;").Groups[1].Value);
+        var tokens = AppCss.Declarations(":root");
+        int Token(string name) => int.Parse(tokens[name]);
         // "calc(var(--z-hud) - 1)" -> token "--z-hud", offset -1.
-        var z = Regex.Match(body, @"z-index:\s*calc\(var\((?<token>--z-[\w-]+)\)\s*(?<sign>[-+])\s*(?<n>\d+)\)\s*;");
+        var z = Regex.Match(rule["z-index"], @"^calc\(var\((?<token>--z-[\w-]+)\)\s*(?<sign>[-+])\s*(?<n>\d+)\)$");
         await Assert.That(z.Success).IsTrue();
         int zIndex = Token(z.Groups["token"].Value) + (z.Groups["sign"].Value == "-" ? -1 : 1) * int.Parse(z.Groups["n"].Value);
 
@@ -586,7 +594,7 @@ public class RelativePlotFallbackTests
         foreach (var tier in new[] { "--z-hud", "--z-quick-bar", "--z-controls", "--z-popup", "--z-topbar", "--z-alarm", "--z-toast", "--z-modal" })
             await Assert.That(zIndex).IsLessThan(Token(tier)).Because(tier);
         // A display of its own would beat the browser's rule for the hidden attribute.
-        await Assert.That(Regex.IsMatch(body, @"\bdisplay:")).IsFalse();
+        await Assert.That(rule.ContainsKey("display")).IsFalse();
     }
 
     [Test]
@@ -594,11 +602,11 @@ public class RelativePlotFallbackTests
     {
         // The hook the Map page sets: the chart's own controls and
         // the range chip would float over the plot.
-        string css = Css();
-        var rule = Regex.Match(css,
-            @"\.map-container\.chart-engine-lost \.ona-map-controls,\s*\.map-container\.chart-engine-lost \.ona-range-scale\s*\{\s*visibility:\s*hidden;\s*\}");
-
-        await Assert.That(rule.Success).IsTrue();
+        foreach (string chrome in new[] { ".ona-map-controls", ".ona-range-scale" })
+        {
+            await Assert.That(AppCss.Declarations(".map-container.chart-engine-lost " + chrome)["visibility"])
+                .IsEqualTo("hidden").Because(chrome);
+        }
     }
 
     [Test]

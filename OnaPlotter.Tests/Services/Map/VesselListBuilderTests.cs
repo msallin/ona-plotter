@@ -136,7 +136,7 @@ public class VesselListBuilderTests
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 1000.0 / 111_320.0, OwnLon + dLon, 5.0, 1.5 * Math.PI, now);
         v.NavigationState = "fishing";
 
-        var list = NewBuilder().Build([v], Own(), new FakeSettings { OwnVesselType = "sail" }, now);
+        var list = NewBuilder().Build([v], Own(), new FakeSettings { OwnVesselType = Colregs.VesselType.Sail }, now);
 
         await Assert.That(list[0].ColregsLabel).IsEqualTo("Crossing (S)");
         await Assert.That(list[0].ColregsRole).IsEqualTo("Give way");

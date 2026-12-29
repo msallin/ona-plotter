@@ -1,3 +1,4 @@
+using OnaPlotter.Utilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
 using OnaPlotter.Models;
@@ -22,14 +23,14 @@ public class WaypointCourseApiTests
         public bool PreferMagneticCourse => false;
         public bool AutoAdvanceWaypoints => true;
         public string SailingMode => "cruise";
-        public string OwnVesselType => "power";
+        public Colregs.VesselType OwnVesselType => Colregs.VesselType.Power;
         public double ArrivalCircleMeters { get; }
         public string CogReadoutSource => "trueSmoothed";
         public string OwnCogVectorSource => "trueSmoothed";
         public Task SetPreferMagneticHeadingAsync(bool value) => Task.CompletedTask;
         public Task SetAutoAdvanceWaypointsAsync(bool value) => Task.CompletedTask;
         public Task SetSailingModeAsync(string value) => Task.CompletedTask;
-        public Task SetOwnVesselTypeAsync(string value) => Task.CompletedTask;
+        public Task SetOwnVesselTypeAsync(Colregs.VesselType value) => Task.CompletedTask;
         public Task SetArrivalCircleMetersAsync(double value) => Task.CompletedTask;
         public Task SetCogReadoutSourceAsync(string value) => Task.CompletedTask;
         public Task SetOwnCogVectorSourceAsync(string value) => Task.CompletedTask;

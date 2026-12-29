@@ -394,12 +394,10 @@ public sealed class AppSettingsService : IAppSettings
     public string SailingMode => _sailingMode.Value;
     private readonly Setting<string> _sailingMode = Setting.Text(
         SettingKeys.SailingMode, SettingDefaults.SailingMode, normalize: NormalizeSailingMode);
-    /// <summary>Own propulsion category for COLREGS Rule 18 priority.
-    /// "sail" or "power". Stored as a string rather than an
-    /// enum so persistence + the Settings select bind directly.</summary>
-    public string OwnVesselType => _ownVesselType.Value;
-    private readonly Setting<string> _ownVesselType = Setting.Text(
-        SettingKeys.OwnVesselType, SettingDefaults.OwnVesselType, normalize: NormalizeOwnVesselType);
+    public Colregs.VesselType OwnVesselType => _ownVesselType.Value;
+    private readonly Setting<Colregs.VesselType> _ownVesselType = new(SettingKeys.OwnVesselType,
+        SettingDefaults.OwnVesselType, ParseOwnVesselType, FormatOwnVesselType,
+        normalize: v => Enum.IsDefined(v) ? v : SettingDefaults.OwnVesselType);
     public bool KeepScreenAwake => _keepScreenAwake.Value;
     private readonly Setting<bool> _keepScreenAwake = Setting.Bool(SettingKeys.KeepScreenAwake, SettingDefaults.KeepScreenAwake);
     /// <inheritdoc/>
@@ -1156,13 +1154,21 @@ public sealed class AppSettingsService : IAppSettings
         _ => SettingDefaults.SailingMode,
     };
 
-    private static string NormalizeOwnVesselType(string? raw) => raw switch
+    private static Colregs.VesselType ParseOwnVesselType(string? stored) => stored switch
     {
-        "power" or "sail" => raw,
+        "power" => Colregs.VesselType.Power,
+        "sail" => Colregs.VesselType.Sail,
         _ => SettingDefaults.OwnVesselType,
     };
 
-    public Task SetOwnVesselTypeAsync(string value) => SetAsync(_ownVesselType, value);
+    private static string FormatOwnVesselType(Colregs.VesselType type) => type switch
+    {
+        Colregs.VesselType.Power => "power",
+        Colregs.VesselType.Sail => "sail",
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+    };
+
+    public Task SetOwnVesselTypeAsync(Colregs.VesselType value) => SetAsync(_ownVesselType, value);
 
     // SetEnabledCharts / SetEnabledRoutes persist without raising
     // OnSettingsChanged: the chart and route controllers own the live sets

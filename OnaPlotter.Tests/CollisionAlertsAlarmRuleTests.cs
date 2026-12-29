@@ -1,3 +1,4 @@
+using OnaPlotter.Utilities;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
@@ -247,7 +248,7 @@ public class CollisionAlertsAlarmRuleTests
     {
         // Two power vessels, own ship northbound, the target dead ahead southbound: head-on.
         var r = new Rig();
-        r.Settings.OwnVesselType = "power";
+        r.Settings.OwnVesselType = Colregs.VesselType.Power;
         var own = new NavigationData(r.Time);
         own.ApplyPosition(25.0, -77.0);
         own.Apply("navigation.courseOverGroundTrue", 0.0);
@@ -267,7 +268,7 @@ public class CollisionAlertsAlarmRuleTests
     public async Task AFishingVessel_IsGivenWayUnderSail()
     {
         var r = new Rig();
-        r.Settings.OwnVesselType = "sail";
+        r.Settings.OwnVesselType = Colregs.VesselType.Sail;
         var own = new NavigationData(r.Time);
         own.ApplyPosition(25.0, -77.0);
         own.Apply("navigation.courseOverGroundTrue", 0.0);

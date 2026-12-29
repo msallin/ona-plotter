@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Layers.Ais;
@@ -72,24 +71,13 @@ public class ChartInkTests
 
     private static readonly S57Color[] Depths = [S57Color.Deep, S57Color.Medium, S57Color.Shallow, S57Color.VeryShallow];
 
-    private static readonly string Css = Regex.Replace(
-        File.ReadAllText(RepoFiles.PathOf("OnaPlotter", "wwwroot", "css", "app.css")), @"/\*.*?\*/", "", RegexOptions.Singleline);
-
     /// <summary>A theme's tokens as its canvas computes them, over a chart of
     /// images or not.</summary>
     private static Dictionary<string, string> Tokens(string theme, bool raster = false)
     {
-        var tokens = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string block in theme == "dark" ? ["dark"] : new[] { "dark", theme })
-        {
-            string over = raster ? @"(?:\[data-chart-raster\])?" : "";
-            foreach (Match rule in Regex.Matches(Css, $@"\[data-chart-theme=""{block}""\]{over}\s*\{{([^}}]*)\}}"))
-            {
-                foreach (Match d in Regex.Matches(rule.Groups[1].Value, @"(--[\w-]+)\s*:\s*([^;]+);"))
-                    tokens[d.Groups[1].Value] = d.Groups[2].Value.Trim();
-            }
-        }
-        return tokens;
+        const string Dark = "[data-chart-theme=\"dark\"]";
+        string[] blocks = [Dark, .. raster ? [Dark + "[data-chart-raster]"] : Array.Empty<string>()];
+        return AppCss.Declarations(theme == "dark" ? blocks : [.. blocks, $"[data-chart-theme=\"{theme}\"]"]);
     }
 
     private static Rgba Color(Dictionary<string, string> tokens, string token)

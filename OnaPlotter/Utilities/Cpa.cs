@@ -129,7 +129,7 @@ public static class Cpa
 
         // Project to metres using an equirectangular patch at the midpoint:
         // within 1 % of a haversine at the ranges a CPA matters at.
-        double midLatRad = (own.Lat + lat2) * 0.5 * Math.PI / 180.0;
+        double midLatRad = (own.Lat + lat2) * 0.5 * GeoMath.DegToRad;
         double metresPerDegLon = MetresPerDegLat * Math.Cos(midLatRad);
 
         // Unwrap longitude so vessels straddling the antimeridian (one at

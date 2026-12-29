@@ -164,8 +164,9 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
   `vh`. The tier list heads `app.css`. `pointer: coarse` sizes targets, it never
   picks a layout. Code reads the `--map-tier` token. Touch targets are 44 px;
   `layout-matrix.spec.js` measures them, overlap and clipping on every device.
-- Alarm severity is a token (`--sev-ok`, `--sev-warn`, `--sev-danger`), never a
-  hardcoded colour.
+- Alarm severity and the accent are tokens (`--sev-ok`, `--sev-warn`,
+  `--sev-danger`, `--sk-accent`; a tint takes the `-rgb` twin), never a hardcoded
+  colour.
 
 ### Packages
 

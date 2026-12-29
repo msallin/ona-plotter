@@ -706,15 +706,15 @@
                         <div class="btn-group w-100" role="group" aria-label="Own vessel type">
                             <input type="radio" class="btn-check" name="own-vessel-type"
                                    id="vessel-power" autocomplete="off"
-                                   checked="@(AppSettings.OwnVesselType == "power")"
-                                   @onchange="@(() => OnOwnVesselTypeChanged("power"))" />
+                                   checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Power)"
+                                   @onchange="@(() => OnOwnVesselTypeChanged(Colregs.VesselType.Power))" />
                             <label class="btn btn-outline-secondary btn-sm" for="vessel-power"
                                    title="Power-driven vessel under way">Power</label>
 
                             <input type="radio" class="btn-check" name="own-vessel-type"
                                    id="vessel-sail" autocomplete="off"
-                                   checked="@(AppSettings.OwnVesselType == "sail")"
-                                   @onchange="@(() => OnOwnVesselTypeChanged("sail"))" />
+                                   checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Sail)"
+                                   @onchange="@(() => OnOwnVesselTypeChanged(Colregs.VesselType.Sail))" />
                             <label class="btn btn-outline-secondary btn-sm" for="vessel-sail"
                                    title="Sailing vessel under way">Sail</label>
                         </div>
@@ -1990,7 +1990,7 @@
     private Task OnRadarClutterFilterChanged(ChangeEventArgs e)
         => AppSettings.SetRadarClutterFilterAsync(IsOn(e));
 
-    private async Task OnOwnVesselTypeChanged(string value)
+    private async Task OnOwnVesselTypeChanged(Colregs.VesselType value)
         => await AppSettings.SetOwnVesselTypeAsync(value);
 
     private async Task OnSailingModeChanged(string value)

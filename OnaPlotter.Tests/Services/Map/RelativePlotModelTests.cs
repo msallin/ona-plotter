@@ -272,10 +272,10 @@ public class RelativePlotModelTests
         await Assert.That(m.Targets.Length).IsEqualTo(0);
         // A beacon is listed like a MOB, unplaced.
         await Assert.That(m.Beacons.Length).IsEqualTo(1);
-        await Assert.That(m.Beacons[0].Placed).IsFalse();
+        await Assert.That(m.Beacons[0].Mark.Placed).IsFalse();
         await Assert.That(m.Packed[RelativePlotLayout.BeaconCount]).IsEqualTo(0.0);
         await Assert.That(m.Mobs.Length).IsEqualTo(1);
-        await Assert.That(m.Mobs[0].Placed).IsFalse();
+        await Assert.That(m.Mobs[0].Mark.Placed).IsFalse();
         await Assert.That(m.Mobs[0].Elapsed).IsEqualTo(TimeSpan.FromMinutes(3));
         await Assert.That(m.Leg).IsNull();
         await Assert.That(m.Anchor).IsNull();
@@ -509,15 +509,15 @@ public class RelativePlotModelTests
 
         await Assert.That(m.Targets.Length).IsEqualTo(RelativePlotModel.MaxTargets);
         await Assert.That(m.Targets.ToArray().Any(t => t.Context is "sart" or "aismob" or "epirb")).IsFalse();
-        await Assert.That(m.Beacons.ToArray().Select(b => b.Category)).IsEquivalentTo(
-            ["SART", "MOB", "EPIRB"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(m.Beacons.ToArray().Select(b => b.Kind)).IsEquivalentTo(
+            [BeaconKind.Sart, BeaconKind.Mob, BeaconKind.Epirb], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(m.Range.RangeNm).IsEqualTo(48.0);
         var epirb = m.Beacons[2];
-        await Assert.That(epirb.Pinned).IsTrue();
-        await AssertNear(Math.Sqrt(epirb.X * epirb.X + epirb.Y * epirb.Y), 48 * Nm, 1e-6);
-        await AssertNear(epirb.BearingDeg, 300, 1e-6);
-        await AssertNear(m.Beacons[1].DistanceM, 0.2 * Nm);
-        await Assert.That(m.Beacons[1].Pinned).IsFalse();
+        await Assert.That(epirb.Mark.Pinned).IsTrue();
+        await AssertNear(Math.Sqrt(epirb.Mark.X * epirb.Mark.X + epirb.Mark.Y * epirb.Mark.Y), 48 * Nm, 1e-6);
+        await AssertNear(epirb.Mark.BearingDeg, 300, 1e-6);
+        await AssertNear(m.Beacons[1].Mark.DistanceM, 0.2 * Nm);
+        await Assert.That(m.Beacons[1].Mark.Pinned).IsFalse();
     }
 
     [Test]
@@ -529,8 +529,8 @@ public class RelativePlotModelTests
             p.AddTarget(Payload("near", 0, 300), Beacon(BeaconKind.Epirb));
         });
 
-        await Assert.That(m.Beacons.ToArray().Select(b => (b.Category, b.Placed)))
-            .IsEquivalentTo([("SART", false), ("EPIRB", true)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(m.Beacons.ToArray().Select(b => (b.Kind, b.Mark.Placed)))
+            .IsEquivalentTo([(BeaconKind.Sart, false), (BeaconKind.Epirb, true)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(m.Packed[RelativePlotLayout.BeaconCount]).IsEqualTo(1.0);
         await Assert.That(m.Range.RangeNm).IsEqualTo(RelativePlotModel.DefaultMinRangeNm);
     }
@@ -559,10 +559,10 @@ public class RelativePlotModelTests
         });
 
         await Assert.That(m.Mobs.Length).IsEqualTo(2);
-        await Assert.That(m.Mobs[0].Pinned).IsFalse();
-        await Assert.That(m.Mobs[1].Pinned).IsTrue();
-        await AssertNear(m.Mobs[1].DistanceM, 100 * Nm, 1);
-        await AssertNear(m.Mobs[1].BearingDeg, 10, 1e-6);
+        await Assert.That(m.Mobs[0].Mark.Pinned).IsFalse();
+        await Assert.That(m.Mobs[1].Mark.Pinned).IsTrue();
+        await AssertNear(m.Mobs[1].Mark.DistanceM, 100 * Nm, 1);
+        await AssertNear(m.Mobs[1].Mark.BearingDeg, 10, 1e-6);
         await Assert.That(m.Mobs[1].Elapsed).IsNull();
 
         var packed = m.Packed.ToArray();
@@ -574,12 +574,12 @@ public class RelativePlotModelTests
         int mobStart = RelativePlotLayout.HeaderLength + targets * RelativePlotLayout.TargetStride
             + beacons * RelativePlotLayout.BeaconStride;
         await Assert.That(packed.Length).IsEqualTo(mobStart + 2 * RelativePlotLayout.MobStride);
-        await AssertNear(packed[mobStart], m.Mobs[0].X, 1e-9);
+        await AssertNear(packed[mobStart], m.Mobs[0].Mark.X, 1e-9);
         await Assert.That(packed[^1]).IsEqualTo((double)RelativePlotLayout.MarkPinned);
         // The far one widens the plot to the largest scale and sits on its rim.
         double rangeM = packed[RelativePlotLayout.RangeM];
         await Assert.That(rangeM).IsEqualTo(48 * Nm);
-        await AssertNear(Math.Sqrt(m.Mobs[1].X * m.Mobs[1].X + m.Mobs[1].Y * m.Mobs[1].Y), rangeM, 1e-6);
+        await AssertNear(Math.Sqrt(m.Mobs[1].Mark.X * m.Mobs[1].Mark.X + m.Mobs[1].Mark.Y * m.Mobs[1].Mark.Y), rangeM, 1e-6);
     }
 
     [Test]
@@ -594,10 +594,10 @@ public class RelativePlotModelTests
         });
 
         await Assert.That(m.Mobs.Length).IsEqualTo(3);
-        await Assert.That(m.Mobs[0].Placed).IsFalse();
+        await Assert.That(m.Mobs[0].Mark.Placed).IsFalse();
         await Assert.That(m.Mobs[0].Elapsed).IsEqualTo(TimeSpan.FromSeconds(30));
-        await Assert.That(m.Mobs[1].Placed).IsTrue();
-        await Assert.That(m.Mobs[2].Placed).IsFalse();
+        await Assert.That(m.Mobs[1].Mark.Placed).IsTrue();
+        await Assert.That(m.Mobs[2].Mark.Placed).IsFalse();
         await Assert.That(m.Packed[RelativePlotLayout.MobCount]).IsEqualTo(1.0);
         await Assert.That(m.Range.RangeNm).IsEqualTo(RelativePlotModel.DefaultMinRangeNm);
     }
@@ -609,11 +609,11 @@ public class RelativePlotModelTests
         var m = Build(p => p.AddMob(lat, lon, Now.AddMinutes(-4).AddSeconds(-30)));
 
         var mob = m.Mobs[0];
-        await AssertNear(mob.BearingDeg, 135, 1e-6);
-        await AssertNear(mob.DistanceM, 420);
+        await AssertNear(mob.Mark.BearingDeg, 135, 1e-6);
+        await AssertNear(mob.Mark.DistanceM, 420);
         await Assert.That(mob.Elapsed).IsEqualTo(TimeSpan.FromSeconds(270));
-        await AssertNear(mob.X, 420 * Math.Sin(Rad(135)));
-        await AssertNear(mob.Y, 420 * Math.Cos(Rad(135)));
+        await AssertNear(mob.Mark.X, 420 * Math.Sin(Rad(135)));
+        await AssertNear(mob.Mark.Y, 420 * Math.Cos(Rad(135)));
     }
 
     [Test]

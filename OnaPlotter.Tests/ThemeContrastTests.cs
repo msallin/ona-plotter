@@ -16,13 +16,11 @@ public class ThemeContrastTests
     // WCAG's limits for text and for a graphic.
     private const double Text = 4.5;
     private const double Graphic = 3;
-    // A severity ink on its own tint, the fill every warning chip has: just under text.
-    private const double Chip = 4;
 
     // The chips of the radar's HUD card and of its row in the Layers panel.
     private static IEnumerable<(string, string?, string, double)> RadarChips(string surface) =>
         new[] { "standby", "transmit", "warming", "preparing", "off", "nodata", "nohdg" }
-            .Select(state => ($".radar-status-{state}", (string?)$".radar-status-{state}", surface, Chip));
+            .Select(state => ($".radar-status-{state}", (string?)$".radar-status-{state}", surface, Text));
 
     private static readonly (string Ink, string? Fill, string Surface, double Minimum)[] Pairs =
     [
@@ -33,44 +31,35 @@ public class ThemeContrastTests
         (".ctrl-more-ico", ".ctrl-more-item.ctrl-more-active", "--panel-bg-strong", Graphic),
         (".chart-rendering-dot", null, "--panel-bg", Graphic),
         (".polar-plot-legend", null, "--sk-surface", Text),
+        (".hud-unit", null, "--hud-card-bg", Text),
+        (".hud-label", null, "--hud-card-bg", Text),
+        (".hud-threshold", null, "--hud-card-bg", Text),
+        (".hud-position", null, "--hud-card-bg", Text),
+        (".hud-stale-badge", ".hud-stale-badge", "--hud-card-bg", Text),
+        (".hud-dead-badge", ".hud-dead-badge", "--hud-card-bg", Text),
+        (".confirm-btn-primary", ".confirm-btn-primary", "--sk-surface", Text),
+        (".confirm-btn-danger", ".confirm-btn-danger", "--sk-surface", Text),
+        (".resource-delete-btn.confirming", ".resource-delete-btn.confirming", "--panel-bg-strong", Text),
+        (".btn-primary", ".btn-primary", "--sk-surface", Text),
+        (".btn-outline-danger:hover", ".btn-outline-danger:hover", "--sk-surface", Text),
+        (".update-available-chip", ".update-available-chip", "--sk-top-row-bg", Text),
+        (".connection-status.stale", ".connection-status.stale", "--sk-top-row-bg", Text),
+        (".connection-status.disconnected", ".connection-status.disconnected", "--sk-top-row-bg", Text),
+        (".chart-quick-chip.active", ".chart-quick-chip.active", "--map-empty", Text),
+        (".route-wp-tooltip", ".route-wp-tooltip", "--map-empty", Text),
+        (".route-action-danger", ".route-action-danger", "--panel-bg-strong", Text),
+        (".region-popup-hazard", ".region-popup-hazard", "--panel-bg-strong", Text),
+        (".route-edit-wp-remove:hover", ".route-edit-wp-remove:hover", "--panel-bg-strong", Text),
+        (".anchor-edit-sub.anchor-edit-moving", null, "--panel-bg-strong", Text),
+        (".mob-popup-share-btn", null, "--panel-bg-strong", Text),
+        (".ctx-menu-danger", null, "--panel-bg-strong", Text),
+        (".btn-outline-danger", null, "--sk-surface", Text),
+        (".rawstream-source", null, "--sk-surface", Text),
         .. RadarChips("--hud-card-bg"), .. RadarChips("--panel-bg"),
     ];
 
-    // The rules outside every at-rule: each selector of a list with its body.
-    private static readonly (string Selector, string Body)[] Rules = TopLevelRules(Regex.Replace(
-        RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css"), @"/\*.*?\*/", "", RegexOptions.Singleline));
-
-    private static (string, string)[] TopLevelRules(string css)
-    {
-        var rules = new List<(string, string)>();
-        int depth = 0, start = 0, open = 0;
-        for (int i = 0; i < css.Length; i++)
-        {
-            if (css[i] == '{' && depth++ == 0) open = i;
-            else if (css[i] == '}' && --depth == 0)
-            {
-                string head = css[start..open].Trim();
-                if (!head.StartsWith('@'))
-                    rules.AddRange(head.Split(',').Select(s => (s.Trim(), css[(open + 1)..i])));
-                start = i + 1;
-            }
-            else if (css[i] == ';' && depth == 0) start = i + 1;
-        }
-        return [.. rules];
-    }
-
-    private static Dictionary<string, string> Declarations(params string[] selectors)
-    {
-        var declarations = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (string selector in selectors)
-        foreach (var (_, body) in Rules.Where(r => r.Selector == selector))
-        foreach (Match d in Regex.Matches(body, @"(?<![\w-])([\w-]+)\s*:\s*([^;]+?)\s*(?:;|$)"))
-            declarations[d.Groups[1].Value] = d.Groups[2].Value;
-        return declarations;
-    }
-
     // In the order the cascade applies them: a more specific block comes later.
-    private static Dictionary<string, string> Tokens(string look) => Declarations(look switch
+    private static Dictionary<string, string> Tokens(string look) => AppCss.Declarations(look switch
     {
         "dark" => [":root"],
         "light" => [":root", ":root.theme-effective-light", ":root.theme-light",
@@ -89,9 +78,15 @@ public class ThemeContrastTests
 
     /// <summary>A declaration of a rule as the look has it, night's own rule
     /// for the selector over the base one.</summary>
-    private static string? Value(string look, string selector, string property) =>
-        Declarations(look == "night" ? [selector, ".night-mode-global " + selector] : [selector])
+    private static string? Value(string look, string selector, string property)
+    {
+        string night = ".night-mode-global " + selector;
+        return AppCss.Declarations(look == "night" && AppCss.Rules.Any(r => r.Selector == night) ? [selector, night] : [selector])
             .GetValueOrDefault(property);
+    }
+
+    private static string Fill(string look, string selector) =>
+        Value(look, selector, "background") ?? Value(look, selector, "background-color")!;
 
     [Test]
     [Arguments("dark")]
@@ -106,7 +101,7 @@ public class ThemeContrastTests
         {
             var ground = Color(tokens, surface.StartsWith('#') ? surface : $"var({surface})");
             if (fillRule is not null)
-                ground = Over(Color(tokens, Value(look, fillRule, "background")!), 1, ground);
+                ground = Over(Color(tokens, Fill(look, fillRule)), 1, ground);
             var ink = Over(Color(tokens, Value(look, inkRule, "color")!), 1, ground);
             double contrast = Contrast(ink, ground);
             if (contrast < minimum)

@@ -79,7 +79,7 @@ internal sealed class FakeSettings : IAppSettings
     public ChartThemeChoice ChartTheme { get; set; } = SettingDefaults.ChartTheme;
     public bool ExpandAllHud { get; set; } = SettingDefaults.ExpandAllHud;
     public string SailingMode { get; set; } = SettingDefaults.SailingMode;
-    public string OwnVesselType { get; set; } = SettingDefaults.OwnVesselType;
+    public Colregs.VesselType OwnVesselType { get; set; } = SettingDefaults.OwnVesselType;
     public bool KeepScreenAwake { get; set; } = SettingDefaults.KeepScreenAwake;
     public bool ServerSideApproachAlarms { get; set; } = SettingDefaults.ServerSideApproachAlarms;
     public bool UseServerCollisionAlerts { get; set; } = SettingDefaults.UseServerCollisionAlerts;
@@ -231,7 +231,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetBigTypeAsync(bool v) { BigType = v; return Task.CompletedTask; }
     public Task SetExpandAllHudAsync(bool v) { ExpandAllHud = v; return Task.CompletedTask; }
     public Task SetSailingModeAsync(string v) => Task.CompletedTask;
-    public Task SetOwnVesselTypeAsync(string v) { OwnVesselType = v; return Task.CompletedTask; }
+    public Task SetOwnVesselTypeAsync(Colregs.VesselType v) { OwnVesselType = v; return Task.CompletedTask; }
     public Task SetKeepScreenAwakeAsync(bool v) => Task.CompletedTask;
     public Task SetServerSideApproachAlarmsAsync(bool v) => Task.CompletedTask;
     public Task SetUseServerCollisionAlertsAsync(bool v)
