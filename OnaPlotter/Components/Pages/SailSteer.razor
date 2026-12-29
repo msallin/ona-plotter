@@ -8,6 +8,7 @@
    stays screen-upright at any heading and keeps an even gap to its ring at every angle. *@
 
 @page "/sailsteer"
+@using OnaPlotter.Components.Wind
 @using OnaPlotter.Models
 @implements IDisposable
 @inject SignalkClient SignalkClient
@@ -34,6 +35,12 @@
             // 0 - x, not -x: no heading stays +0 and prints "0.0".
             double cardRotationDeg = 0 - headingDeg;
             double? awaDeg = Data.WindAngleApparent * GeoMath.RadToDeg;
+            double? windFromDeg = Data.WindDirectionTrue * GeoMath.RadToDeg;
+            // Both tacks at the wind angle sailed, and at the polar's.
+            TackHeadings? tacks = windFromDeg is double from && Data.WindAngleTrue is double twa
+                ? TackHeadings.From(from, twa * GeoMath.RadToDeg)
+                : null;
+            TackHeadings? targetTacks = TargetTacks;
             // Card label anchors and boxes, once per render: the card
             // labels are drawn from the anchors, and the tgt labels keep
             // clear of the boxes. The obstacle span also holds the AWD
@@ -149,18 +156,18 @@
            fill: green when on-polar (within 5%), amber otherwise.
            Inline HTML via foreignObject so the shared .perf-meter CSS
            applies; keeps the SVG pure for the dial. *@
-        @if (VmgMeter is (double actual, double target, bool onPolar))
+        @if (VmgMeter is (double vmgKn, double targetVmgKn, bool onPolar))
         {
             <foreignObject x="@VmgBox.Left" y="@VmgBox.Top" width="@(VmgBox.Right - VmgBox.Left)" height="@(VmgBox.Bottom - VmgBox.Top)">
                 <div xmlns="http://www.w3.org/1999/xhtml" class="sailsteer-vmg-bar"
                      title="VMG vs polar target">
                     <div class="sailsteer-vmg-bar-label">
-                        <span>VMG @PolarSpeed(actual)</span>
-                        <span>@PolarSpeed(target) tgt</span>
+                        <span>VMG @PolarSpeed(vmgKn)</span>
+                        <span>@PolarSpeed(targetVmgKn) tgt</span>
                     </div>
                     <div class="perf-meter">
                         <div class="perf-meter-fill @(onPolar ? "" : "off-polar")"
-                             style="transform: scaleX(@(Math.Clamp(actual / Math.Max(target, 0.1), 0, 1).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));"></div>
+                             style="transform: scaleX(@(Math.Clamp(vmgKn / Math.Max(targetVmgKn, 0.1), 0, 1).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));"></div>
                     </div>
                 </div>
             </foreignObject>
@@ -171,7 +178,7 @@
                a line pointing up would read as a heading of north. === *@
         @if (RoseHeadingRad is not null)
         {
-            <line x1="250" y1="250" x2="250" y2="56"
+            <line x1="@Cx" y1="@Cy" x2="@Cx" y2="@(Cy - LubberOuterR)"
                   style="stroke: var(--sev-danger);" stroke-width="2.5" opacity="0.85" />
         }
 
@@ -182,79 +189,51 @@
            upside down at most headings. The labels are drawn below,
            after the group, at the screen position of their compass
            angle (CompassLabelPos). *@
-        <g class="sailsteer-compass" transform="rotate(@F(cardRotationDeg), 250, 250)">
+        <g class="sailsteer-compass" transform="@Turn(cardRotationDeg)">
 
-            <circle cx="250" cy="250" r="@R" fill="none"
-                    class="sailsteer-ring-outer" stroke-width="2" />
-            <circle cx="250" cy="250" r="@InnerRingR" fill="none"
-                    class="sailsteer-ring-inner" stroke-width="1" />
-
-            @* Tick marks every 10 degrees, major every 30 (their labels
-               are drawn after the group). *@
-            @for (int deg = 0; deg < 360; deg += 10)
-            {
-                bool major = deg % 30 == 0;
-                double innerR = major ? R - 14 : R - 8;
-                var (lx1, ly1) = Dial.Point(Cx, Cy, deg, innerR);
-                var (lx2, ly2) = Dial.Point(Cx, Cy, deg, R);
-                <line x1="@F(lx1)" y1="@F(ly1)" x2="@F(lx2)" y2="@F(ly2)"
-                      class="@(major ? "sailsteer-tick" : "sailsteer-tick-minor")"
-                      stroke-width="@(major ? "1.5" : "1")" />
-            }
+            <SailSteerRing />
 
             @* === No-go zone (close-hauled exclusion) ===
                Two band sectors on the rim either side of the wind
                direction (TWD): the helm cannot sail closer to the
-               wind than the polar's optimal upwind angle. Stbd half
-               (TWD..TWD+target) is green = "you can be on stbd
-               tack here close-hauled"; port half (TWD-target..TWD)
-               is red = port tack territory. Falls back to a
-               conservative 35° fixed half-width when the polar
-               isn't loaded so the visual still anchors the wind
+               wind than the polar's optimal upwind angle. The half
+               left of the wind is green: a boat on starboard tack
+               points there. The half right of it is red, port tack's.
+               Falls back to a conservative fixed half-width when the
+               polar isn't loaded so the visual still anchors the wind
                direction. Drawn BEFORE the laylines so the layline
                ticks sit on top and remain readable. *@
-            @if (Data.WindDirectionTrue is not null)
+            @if (windFromDeg is double bandDeg)
             {
-                double twdDeg = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
-                double noGoHalf = NoGoHalfWidthDeg();
-                @SvgArcBand(Cx, Cy, R, R - 14, twdDeg, twdDeg + noGoHalf, "var(--sev-ok)", 0.55)
-                @SvgArcBand(Cx, Cy, R, R - 14, twdDeg - noGoHalf, twdDeg, "var(--sev-danger)", 0.55)
+                var noGo = TackHeadings.From(bandDeg, NoGoHalfWidthDeg());
+                @SvgArcBand(Cx, Cy, R, RimBandInnerR, noGo.Starboard, bandDeg, "var(--sev-ok)", 0.55)
+                @SvgArcBand(Cx, Cy, R, RimBandInnerR, bandDeg, noGo.Port, "var(--sev-danger)", 0.55)
             }
 
             @* === True Wind Direction arrow (polygon only; label
-                   drawn after the group). Magenta filled triangle pointing
+                   drawn after the group). Filled triangle pointing
                    inward from outside the ring - "wind is coming
                    FROM this direction". *@
-            @if (Data.WindDirectionTrue is not null)
+            @if (windFromDeg is double twdArrowDeg)
             {
-                double twdDeg = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
-                <g transform="rotate(@F(twdDeg), 250, 250)">
+                <g transform="@Turn(twdArrowDeg)">
                     <title>True wind direction (where the wind is coming from)</title>
-                    <polygon points="250,@F(Cy - R + 5) 244,@F(Cy - R - 12) 256,@F(Cy - R - 12)"
+                    <polygon points="@Arrow(TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth)"
                              style="fill: var(--sk-accent);" opacity="0.9" />
                 </g>
             }
 
             @* === Actual laylines (observed TWA, lines only; labels
-                   drawn after the group). Solid stroke - this is what
-                   the boat IS doing right now. *@
-            @if (Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null)
+                   drawn after the group), on the headings of the two
+                   tacks. Solid stroke - this is what the boat IS doing
+                   right now, so the tick of the tack sailed is at the
+                   bow. *@
+            @if (tacks is TackHeadings actual)
             {
-                double twdD = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
-                double twaD = Math.Abs(Data.WindAngleTrue.Value) * GeoMath.RadToDeg;
-                double stbdDeg = twdD + 180 - twaD;
-                double portDeg = twdD + 180 + twaD;
-                double lr = R - 6;
-                <g transform="rotate(@F(stbdDeg), 250, 250)">
-                    <title>Starboard layline (current TWA, actual)</title>
-                    <line x1="250" y1="@F(Cy - lr + 10)" x2="250" y2="@F(Cy - lr - 10)"
-                          style="stroke: var(--sev-ok);" stroke-width="3" stroke-linecap="round" />
-                </g>
-                <g transform="rotate(@F(portDeg), 250, 250)">
-                    <title>Port layline (current TWA, actual)</title>
-                    <line x1="250" y1="@F(Cy - lr + 10)" x2="250" y2="@F(Cy - lr - 10)"
-                          style="stroke: var(--sev-danger);" stroke-width="3" stroke-linecap="round" />
-                </g>
+                @Tick(actual.Starboard, LaylineTickInnerR, LaylineTickOuterR, "var(--sev-ok)",
+                    "Starboard layline (current TWA, actual)")
+                @Tick(actual.Port, LaylineTickInnerR, LaylineTickOuterR, "var(--sev-danger)",
+                    "Port layline (current TWA, actual)")
             }
 
             @* === TARGET laylines (polar-optimal TWA, lines only;
@@ -262,21 +241,12 @@
                    "this is where you SHOULD be sailing for best VMG".
                    When the actual layline (solid, outer) and target
                    layline (dashed, inner) coincide, you're on polar. *@
-            @if (TargetLayline is (double targetStbd, double targetPort))
+            @if (targetTacks is TackHeadings target)
             {
-                double lr = R - 24;
-                <g transform="rotate(@F(targetStbd), 250, 250)">
-                    <title>Starboard polar-target layline (optimal upwind / downwind angle for current TWS)</title>
-                    <line x1="250" y1="@F(Cy - lr + 8)" x2="250" y2="@F(Cy - lr - 8)"
-                          style="stroke: var(--sev-ok);" stroke-width="2"
-                          stroke-dasharray="3,3" opacity="0.75" />
-                </g>
-                <g transform="rotate(@F(targetPort), 250, 250)">
-                    <title>Port polar-target layline (optimal upwind / downwind angle for current TWS)</title>
-                    <line x1="250" y1="@F(Cy - lr + 8)" x2="250" y2="@F(Cy - lr - 8)"
-                          style="stroke: var(--sev-danger);" stroke-width="2"
-                          stroke-dasharray="3,3" opacity="0.75" />
-                </g>
+                @Tick(target.Starboard, TargetTickInnerR, TargetTickOuterR, "var(--sev-ok)",
+                    "Starboard polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
+                @Tick(target.Port, TargetTickInnerR, TargetTickOuterR, "var(--sev-danger)",
+                    "Port polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
             }
 
             @* === COG line (dashed amber). Drawn on the true-north rose, so
@@ -284,15 +254,15 @@
                    the readout's magnetic number. === *@
             @if (ChartRotation.CourseTrueRad(Data) is double cogTrue)
             {
-                double cogLen = 150;
                 bool cogHasSpeed = Data.SpeedOverGround is not null;
-                if (cogHasSpeed)
-                    cogLen = Math.Min(Math.Max(Data.SpeedOverGround!.Value * Format.MsToKnots * 15, 40), 160);
+                double cogLen = Data.SpeedOverGround is double sog
+                    ? Math.Clamp(sog * Format.MsToKnots * CogLinePxPerKnot, CogLineMinLength, CogLineMaxLength)
+                    : CogLineLengthWithoutSog;
                 var (cogX, cogY) = Dial.PointRad(Cx, Cy, cogTrue, cogLen);
                 string cogStroke = cogHasSpeed ? "var(--sev-warn)" : "var(--sk-text-muted)";
                 <g>
                     <title>Course over ground (your actual track, length scaled by speed)</title>
-                    <line x1="250" y1="250" x2="@F(cogX)" y2="@F(cogY)"
+                    <line x1="@Cx" y1="@Cy" x2="@F(cogX)" y2="@F(cogY)"
                           style="stroke: @cogStroke;" stroke-width="2" stroke-dasharray="6,4" opacity="0.8" />
                 </g>
             }
@@ -300,15 +270,15 @@
             @* === Waypoint bearing line + tip arrow === *@
             @if (Data.HasActiveCourse && Data.CourseNextPointBearing is not null)
             {
-                var (wpX, wpY) = Dial.PointRad(Cx, Cy, Data.CourseNextPointBearing.Value, R - 20);
+                var (wpX, wpY) = Dial.PointRad(Cx, Cy, Data.CourseNextPointBearing.Value, InnerRingR);
                 <g>
                     <title>Bearing to the active waypoint</title>
-                    <line x1="250" y1="250" x2="@F(wpX)" y2="@F(wpY)"
+                    <line x1="@Cx" y1="@Cy" x2="@F(wpX)" y2="@F(wpY)"
                           style="stroke: var(--sk-cyan);" stroke-width="2.5" opacity="0.9" />
                 </g>
-                <g transform="rotate(@F(Data.CourseNextPointBearing.Value * GeoMath.RadToDeg), 250, 250)">
+                <g transform="@Turn(Data.CourseNextPointBearing.Value * GeoMath.RadToDeg)">
                     <title>Active waypoint marker</title>
-                    <polygon points="250,@F(Cy - R + 24) 245,@F(Cy - R + 36) 255,@F(Cy - R + 36)"
+                    <polygon points="@Arrow(WaypointArrowTipR, WaypointArrowBaseR, WaypointArrowHalfWidth)"
                              style="fill: var(--sk-cyan);" opacity="0.9" />
                 </g>
             }
@@ -320,9 +290,9 @@
            AWA degrees from screen-up puts the arrow exactly where
            the wind feels like it's coming from. Drawn OUTSIDE the
            rotating compass group; the rotation here only turns the
-           polygon to its angle. Distinct from the magenta TWD
-           triangle: amber + thinner so the helm pattern-matches
-           "magenta outer = true, amber inner = relative". The arrow
+           polygon to its angle. Inside the ring, thinner and
+           in another colour than the TWD triangle outside it, so the
+           helm reads "outer = true, inner = relative". The arrow
            reaches in across the card labels to just above its label
            (drawn with the wind labels below), so it is drawn before
            the card labels: they paint over it, and their halo cuts it
@@ -331,9 +301,9 @@
            lines) comes before the labels. *@
         @if (awaDeg is double awaArrowDeg)
         {
-            <g transform="rotate(@F(awaArrowDeg), 250, 250)">
+            <g transform="@Turn(awaArrowDeg)">
                 <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
-                <polygon points="250,@F(Cy - AwdArrowTipR) @F(Cx - AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR) @F(Cx + AwdArrowHalfWidth),@F(Cy - AwdArrowBaseR)"
+                <polygon points="@Arrow(AwdArrowTipR, AwdArrowBaseR, AwdArrowHalfWidth)"
                          class="sailsteer-awa-arrow" />
             </g>
         }
@@ -362,48 +332,44 @@
            and the other wind marks (S / P keep off the TWD arrow and
            the other layline tick, TWD off both ticks), inside the SVG
            and outside the ring: beside the label or mark it meets (P
-           beside S, TWD beside both on a dead run), further out along
+           beside S, TWD beside both head to wind), further out along
            its ray when that is blocked, beside the pill or a readout it
            would print over, or along the ring where an outward stack
-           would leave the SVG. Three labels can share a ray anywhere on
-           the dial, since with no heading the card shows north-up while
-           TWD keeps its compass bearing. Inside, tgt sits just inside
+           would leave the SVG. The label of the tack sailed is always at
+           the pill, S to port of it and P to starboard. Head to wind the
+           three labels share a ray, which can be anywhere on the dial:
+           with no heading the card shows north-up while TWD keeps its
+           compass bearing. Inside, tgt sits just inside
            its tick and steps inward along its ray where a card label,
            the AWD label or the AWD arrow is in the way; tgt and the card
            share the compass frame, so it moves only with the wind, not
            with the heading. *@
         @{
             DialLabel.Box sBox = default, pBox = default, sTick = default, pTick = default;
-            bool laylines = Data.WindDirectionTrue is not null && Data.WindAngleTrue is not null;
         }
-        @if (laylines)
+        @if (tacks is TackHeadings labelled)
         {
-            double twdD = Data.WindDirectionTrue!.Value * GeoMath.RadToDeg;
-            double twaD = Math.Abs(Data.WindAngleTrue!.Value) * GeoMath.RadToDeg;
-            double stbdDeg = twdD + 180 - twaD;
-            double portDeg = twdD + 180 + twaD;
-            var twdArrow = DialLabel.RayBox(Cx, Cy, twdD - headingDeg, TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth);
-            sTick = DialLabel.RayBox(Cx, Cy, stbdDeg - headingDeg, LaylineTickInnerR, LaylineTickOuterR, LaylineTickHalfWidth);
-            pTick = DialLabel.RayBox(Cx, Cy, portDeg - headingDeg, LaylineTickInnerR, LaylineTickOuterR, LaylineTickHalfWidth);
-            var (sx, sy) = OutsideLabelPos(headingDeg, stbdDeg, LaylineLabelEdge, "S", 11, chrome, [twdArrow, pTick]);
+            var twdArrow = DialLabel.RayBox(Cx, Cy, windFromDeg!.Value - headingDeg, TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth);
+            sTick = LaylineTickBox(labelled.Starboard - headingDeg);
+            pTick = LaylineTickBox(labelled.Port - headingDeg);
+            var (sx, sy) = OutsideLabelPos(headingDeg, labelled.Starboard, LaylineLabelEdge, "S", 11, chrome, [twdArrow, pTick], DialLabel.Side.Left);
             sBox = DialLabel.BoxAt(sx, sy, "S", 11, bold: true);
-            var (px, py) = OutsideLabelPos(headingDeg, portDeg, LaylineLabelEdge, "P", 11, chrome, [twdArrow, sTick, sBox]);
+            var (px, py) = OutsideLabelPos(headingDeg, labelled.Port, LaylineLabelEdge, "P", 11, chrome, [twdArrow, sTick, sBox], DialLabel.Side.Right);
             pBox = DialLabel.BoxAt(px, py, "P", 11, bold: true);
             @SvgTxt(sx, sy, "S", "var(--sev-ok)", 11, "700")
             @SvgTxt(px, py, "P", "var(--sev-danger)", 11, "700")
         }
-        @if (Data.WindDirectionTrue is not null)
+        @if (windFromDeg is double twdLabelDeg)
         {
-            double twdDeg = Data.WindDirectionTrue.Value * GeoMath.RadToDeg;
-            ReadOnlySpan<DialLabel.Box> twdAvoid = laylines ? [sTick, pTick, sBox, pBox] : [];
-            var (lx, ly) = OutsideLabelPos(headingDeg, twdDeg, TwdLabelEdge, "TWD", 10, chrome, twdAvoid);
+            ReadOnlySpan<DialLabel.Box> twdAvoid = tacks is not null ? [sTick, pTick, sBox, pBox] : [];
+            var (lx, ly) = OutsideLabelPos(headingDeg, twdLabelDeg, TwdLabelEdge, "TWD", 10, chrome, twdAvoid);
             @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
         }
-        @if (TargetLayline is (double tStbd, double tPort))
+        @if (targetTacks is TackHeadings labelledTarget)
         {
             ReadOnlySpan<DialLabel.Box> tgtAvoid = innerObstacles[..innerObstacleCount];
-            var (sx, sy) = CompassLabelPos(headingDeg, tStbd, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
-            var (px, py) = CompassLabelPos(headingDeg, tPort, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
+            var (sx, sy) = CompassLabelPos(headingDeg, labelledTarget.Starboard, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
+            var (px, py) = CompassLabelPos(headingDeg, labelledTarget.Port, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
             @SvgTxtHalo(sx, sy, "tgt", "var(--sev-ok)", 8, "600")
             @SvgTxtHalo(px, py, "tgt", "var(--sev-danger)", 8, "600")
         }
@@ -427,7 +393,7 @@
            so the silhouette flips with theme tokens. *@
         @if (RoseHeadingRad is not null)
         {
-            <g transform="translate(250, 250)">
+            <g transform="translate(@CentreText)">
                 <title>Your vessel (always points up; the compass rotates underneath)</title>
                 <path d="M 0 -24 Q 9 -8 10 4 L 9 18 L 0 16 L -9 18 L -10 4 Q -9 -8 0 -24 Z"
                       class="sailsteer-boat-fill sailsteer-boat-stroke"
@@ -439,7 +405,7 @@
             @* No true heading: the rose is north up, so a hull pointing
                up would claim a heading of north. A ring has no bow, as
                on the chart, and the line under the HDG pill says why. *@
-            <g transform="translate(250, 250)" class="sailsteer-no-heading">
+            <g transform="translate(@CentreText)" class="sailsteer-no-heading">
                 <title>Your vessel (no true heading: the compass shows north up)</title>
                 <circle cx="0" cy="0" r="12" fill="none"
                         class="sailsteer-boat-stroke" stroke-width="3" />
@@ -461,13 +427,13 @@
                the digits. *@
         <rect x="@HdgPill.Left" y="@HdgPill.Top" width="@(HdgPill.Right - HdgPill.Left)" height="@(HdgPill.Bottom - HdgPill.Top)" rx="6"
               class="sailsteer-hdg-pill" />
-        @Txt(250, 14, Data.IsHeadingStale ? "No live HDG" : "HDG", LabelCls(Data.IsHeadingStale))
-        @Txt(250, 36, Directions.Text(Data.HeadingReading), Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
+        @Txt(Cx, 14, Data.IsHeadingStale ? "No live HDG" : "HDG", LabelCls(Data.IsHeadingStale))
+        @Txt(Cx, 36, Directions.Text(Data.HeadingReading), Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
         @if (RoseHeadingRad is null)
         {
             @* The chart's wording (RotationFallbackChip) for the same
                state: heading-up without a true heading shows north up. *@
-            @Txt(250, NorthUpNoticeY, NorthUpNotice, "sailsteer-north-up")
+            @Txt(Cx, NorthUpNoticeY, NorthUpNotice, "sailsteer-north-up")
         }
 
         @* === Help button (rendered LAST too, after the pill so a
@@ -504,12 +470,12 @@
             </div>
             <div class="sailsteer-legend-row">
                 <span class="sailsteer-legend-swatch" style="background: var(--sk-accent);"></span>
-                <span><strong>TWD</strong> (magenta triangle) &mdash; true wind direction.
+                <span><strong>TWD</strong> (triangle outside the ring) &mdash; true wind direction.
                 Where the wind is coming from in compass terms.</span>
             </div>
             <div class="sailsteer-legend-row">
                 <span class="sailsteer-legend-swatch" style="background: var(--sev-warn);"></span>
-                <span><strong>AWD</strong> (amber arrow) &mdash; apparent wind direction.
+                <span><strong>AWD</strong> (arrow inside the ring) &mdash; apparent wind direction.
                 Where the wind feels like it's coming from on this boat at this speed (the cue
                 you trim sails to).</span>
             </div>
@@ -517,7 +483,7 @@
                 <span class="sailsteer-legend-swatch sailsteer-legend-swatch-split"></span>
                 <span><strong>Red / green band</strong> &mdash; no-go zone. You can't sail
                 directly toward the wind; the band's half-width is the polar's optimal
-                upwind angle (or 35&deg; fallback). Red = port no-go, green = starboard no-go.</span>
+                upwind angle (or @NoGoHalfWidthFallbackDeg&deg; fallback). Red = port no-go, green = starboard no-go.</span>
             </div>
             <div class="sailsteer-legend-row">
                 <span class="sailsteer-legend-swatch" style="background: var(--sev-ok);"></span>
@@ -552,10 +518,31 @@
     // unit: they are in that of the speeds around it.
     private string PolarSpeed(double knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
 
-    private const double Cx = 250;
-    private const double Cy = 250;
-    private const double R = 195;
-    private const double InnerRingR = R - 20;
+    private const double Cx = SailSteerRing.Cx;
+    private const double Cy = SailSteerRing.Cy;
+    private const double R = SailSteerRing.OuterR;
+    private const double InnerRingR = SailSteerRing.InnerR;
+    /// <summary>The centre as SVG transforms take it.</summary>
+    private static readonly string CentreText = $"{Cx}, {Cy}";
+
+    /// <summary>The lubber line ends inside the outer ring's stroke.</summary>
+    private const double LubberOuterR = R - 1;
+    /// <summary>The no-go band covers the rim as deep as the major ticks.</summary>
+    private const double RimBandInnerR = SailSteerRing.MajorTickInnerR;
+
+    // The COG line's length grows with the speed, within bounds that keep it
+    // out of the hull and inside the inner ring. Without a speed it is long
+    // enough to read the direction, in the muted ink.
+    private const double CogLinePxPerKnot = 15;
+    private const double CogLineMinLength = 40;
+    private const double CogLineMaxLength = 160;
+    private const double CogLineLengthWithoutSog = 150;
+
+    // The waypoint's marker points outward, inside the inner ring, where the
+    // bearing line ends.
+    private const double WaypointArrowTipR = R - 24;
+    private const double WaypointArrowBaseR = R - 36;
+    private const double WaypointArrowHalfWidth = 5;
 
     // Ring-label edges: the radius the nearest edge of each label's box
     // touches (DialLabel.Place), so the gap stays even at every angle.
@@ -574,24 +561,30 @@
     internal const double AwdArrowTipR = AwdLabelEdge + 9;
     internal const double AwdArrowBaseR = R - 6;
     internal const double AwdArrowHalfWidth = 4;
-    /// <summary>tgt sits just inside its dashed tick (R - 24 +/- 8),
-    /// stepping inward where a card label or AWD is in the way.</summary>
-    internal const double TgtLabelEdge = R - 24 - 8 - DialLabel.ClearanceGap;
-    /// <summary>Outside the TWD arrow, whose base corners reach R + 12.1.</summary>
-    private const double TwdLabelEdge = R + 15;
-    /// <summary>Outside the S / P layline ticks, which reach R + 4 plus a
-    /// 1.5 px round cap.</summary>
-    private const double LaylineLabelEdge = R + 8;
 
-    // Bounds of the wind marks the outside labels keep clear of: the TWD
-    // arrow (tip at R - 5, base R + 12, 12 px wide) and the actual layline
-    // ticks (R - 6 +/- 10, 3 px stroke with round caps).
+    // The dashed ticks of the polar's target, inside those of the actual tacks.
+    private const double TargetTickInnerR = R - 32;
+    private const double TargetTickOuterR = R - 16;
+    private const double TargetTickWidth = 2;
+    /// <summary>tgt sits just inside its dashed tick, stepping inward where
+    /// a card label or AWD is in the way.</summary>
+    internal const double TgtLabelEdge = TargetTickInnerR - DialLabel.ClearanceGap;
+
+    // The wind marks the outside labels keep clear of: the TWD arrow, its tip
+    // pointing inward, and the ticks of the actual tacks, whose round caps
+    // reach half their width past either end.
     internal const double TwdArrowInnerR = R - 5;
     internal const double TwdArrowOuterR = R + 12;
     internal const double TwdArrowHalfWidth = 6;
-    private const double LaylineTickInnerR = R - 17.5;
-    private const double LaylineTickOuterR = R + 5.5;
-    private const double LaylineTickHalfWidth = 1.5;
+    private const double LaylineTickInnerR = R - 16;
+    private const double LaylineTickOuterR = R + 4;
+    private const double LaylineTickWidth = 3;
+
+    /// <summary>Outside the TWD arrow, whose base corners reach 0.1 px past
+    /// <see cref="TwdArrowOuterR"/>.</summary>
+    private const double TwdLabelEdge = TwdArrowOuterR + 3;
+    /// <summary>Outside the S / P ticks and their caps.</summary>
+    private const double LaylineLabelEdge = LaylineTickOuterR + 4;
 
     /// <summary>The SVG's 500 x 500 view box; outside labels stay within it.</summary>
     private static readonly DialLabel.Box ViewBox = new(0, 0, 500, 500);
@@ -601,8 +594,8 @@
     private const double OutsideLabelMinRadius = R + 2;
 
     /// <summary>VMG meter at the bottom centre, under the ring: clear of
-    /// the TWD arrow's base (R + 12) and of every dead-run stack of S / P
-    /// / TWD with a heading (lowest at y 470.7), between the SOG and COG
+    /// the TWD arrow's base and of the label astern while there is a
+    /// heading (TWD on a dead run reaches y 467.3), between the SOG and COG
     /// readouts.</summary>
     internal static readonly DialLabel.Box VmgBox = new(205, 473, 295, 498);
 
@@ -615,7 +608,7 @@
     {
         get
         {
-            var notice = DialLabel.BoxOnBaseline(250, NorthUpNoticeY, NorthUpNotice, 12, bold: true);
+            var notice = DialLabel.BoxOnBaseline(Cx, NorthUpNoticeY, NorthUpNotice, 12, bold: true);
             return new(Math.Min(HdgPill.Left, notice.Left), HdgPill.Top,
                 Math.Max(HdgPill.Right, notice.Right), Math.Max(HdgPill.Bottom, notice.Bottom));
         }
@@ -732,11 +725,13 @@
 
     /// <summary>A bold label outside the ring naming a compass-frame angle,
     /// clear of <paramref name="chrome"/> and the labels already
-    /// <paramref name="placed"/> (see <see cref="DialLabel.PlaceOutside"/>).</summary>
+    /// <paramref name="placed"/> (see <see cref="DialLabel.PlaceOutside"/>,
+    /// also for <paramref name="side"/>).</summary>
     private static (double X, double Y) OutsideLabelPos(double headingDeg, double compassDeg, double edgeRadius,
-        string text, int fontSize, ReadOnlySpan<DialLabel.Box> chrome, ReadOnlySpan<DialLabel.Box> placed) =>
+        string text, int fontSize, ReadOnlySpan<DialLabel.Box> chrome, ReadOnlySpan<DialLabel.Box> placed,
+        DialLabel.Side side = DialLabel.Side.Nearer) =>
         DialLabel.PlaceOutside(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold: true,
-            chrome, placed, ViewBox, OutsideLabelMinRadius);
+            chrome, placed, ViewBox, OutsideLabelMinRadius, side);
 
     /// <summary>As <see cref="CompassLabelPos(double, double, double, string, int, bool, bool)"/>,
     /// stepping along the radius away from the ring while the label meets
@@ -837,13 +832,11 @@
     }
 
     /// <summary>
-    /// Polar-optimum layline angles (absolute degrees, compass-clockwise
-    /// from north) for the current TWD + TWS. Returns stbd + port pair,
-    /// or null when the polar isn't loaded, TWS isn't published, or the
-    /// sailor is neither clearly upwind nor clearly downwind (the polar
-    /// optimum is meaningful only off-the-wind).
+    /// The headings of both tacks (degrees true) at the polar's optimum for
+    /// the current TWD + TWS, or null when the polar isn't loaded, a wind
+    /// reading is missing, or the polar has no optimum on the point of sail.
     /// </summary>
-    private (double Stbd, double Port)? TargetLayline
+    private TackHeadings? TargetTacks
     {
         get
         {
@@ -860,11 +853,7 @@
                 ? Polar.GetOptimalUpwind(twsKn)
                 : Polar.GetOptimalDownwind(twsKn);
             if (target is not OptimalPoint t) return null;
-            double twdDeg = twdRad * GeoMath.RadToDeg;
-            // Same mirror as the actual-layline calculation above.
-            double stbd = twdDeg + 180 - t.TwaDeg;
-            double port = twdDeg + 180 + t.TwaDeg;
-            return (stbd, port);
+            return TackHeadings.From(twdRad * GeoMath.RadToDeg, t.TwaDeg);
         }
     }
 
@@ -896,6 +885,33 @@
     }
 
     private static string F(double v) => v.ToString("F1");
+
+    /// <summary>SVG transform that turns a mark drawn at the top of the dial
+    /// clockwise to its angle.</summary>
+    private static string Turn(double deg) => $"rotate({F(deg)}, {CentreText})";
+
+    /// <summary>Points of a triangle at the top of the dial, its tip and its
+    /// base at these radii.</summary>
+    private static string Arrow(double tipR, double baseR, double halfWidth) =>
+        $"{Cx},{F(Cy - tipR)} {F(Cx - halfWidth)},{F(Cy - baseR)} {F(Cx + halfWidth)},{F(Cy - baseR)}";
+
+    /// <summary>A tick on a tack's heading: solid for the tack as sailed,
+    /// dashed for the polar's target.</summary>
+    private static RenderFragment Tick(double deg, double innerR, double outerR, string colour, string title,
+        bool dashed = false) =>
+        @<g transform="@Turn(deg)">
+            <title>@title</title>
+            <line x1="@Cx" y1="@F(Cy - innerR)" x2="@Cx" y2="@F(Cy - outerR)" style="stroke: @colour;"
+                  stroke-width="@(dashed ? TargetTickWidth : LaylineTickWidth)"
+                  stroke-linecap="@(dashed ? null : "round")"
+                  stroke-dasharray="@(dashed ? "3,3" : null)" opacity="@(dashed ? "0.75" : null)" />
+        </g>;
+
+    /// <summary>Bounds of a solid <see cref="Tick"/> on the screen, with its
+    /// round caps.</summary>
+    private static DialLabel.Box LaylineTickBox(double screenDeg) =>
+        DialLabel.RayBox(Cx, Cy, screenDeg, LaylineTickInnerR - LaylineTickWidth / 2,
+            LaylineTickOuterR + LaylineTickWidth / 2, LaylineTickWidth / 2);
 
     // A corner whose reading isn't live names it ("No live TW") in the
     // warning ink: the value beside it already reads "--", the label says

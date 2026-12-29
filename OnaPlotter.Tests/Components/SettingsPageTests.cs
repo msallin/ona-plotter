@@ -1,5 +1,7 @@
 using Bunit;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -269,6 +271,72 @@ public sealed class SettingsPageTests
         await page.Find("#standaloneUrlInput").BlurAsync(new());
 
         await Assert.That(settings.StandaloneServerUrl).IsEqualTo("");
+    }
+
+    private const string PolarCsv = "TWA,6,8\n45,4.0,5.0\n90,5.0,6.0";
+
+    [Test]
+    public async Task AStoredPolar_IsShownWhenThePageOpens()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var store = new SlowKv();
+        ctx.Services.AddSingleton<IKeyValueStore>(store);
+        var page = ctx.Render<Settings>();
+
+        store.Polar.SetResult(PolarCsv);
+
+        await page.WaitForAssertionAsync(async () =>
+            await Assert.That(page.Find(".polar-status-ok").TextContent).Contains("2 TWA rows"));
+    }
+
+    [Test]
+    public async Task ARefusedPolarFile_SaysWhy_AndThatTheLoadedOneIsKept()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        var upload = page.FindComponent<InputFile>();
+        upload.UploadFiles(InputFileContent.CreateFromText(PolarCsv, "good.csv"));
+        await page.WaitForAssertionAsync(async () => await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty());
+
+        upload.UploadFiles(InputFileContent.CreateFromText("TWA,6,8\nx,y,z", "bad.csv"));
+
+        await page.WaitForAssertionAsync(async () =>
+            await Assert.That(page.Find(".polar-status-error").TextContent).Contains("Line 2, column 1"));
+        await Assert.That(page.Find(".polar-status-error").TextContent).Contains("The loaded polar is kept");
+        await Assert.That(page.Find(".polar-status-ok").TextContent).Contains("2 TWA rows");
+    }
+
+    [Test]
+    public async Task APolarThatCannotBeRemoved_StaysAndIsReported()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var toasts = new FakeToastService();
+        ctx.Services.AddSingleton<IToastService>(toasts);
+        var store = new SlowKv();
+        store.Polar.SetResult(PolarCsv);
+        ctx.Services.AddSingleton<IKeyValueStore>(store);
+        var page = ctx.Render<Settings>();
+        await page.WaitForAssertionAsync(async () => await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty());
+
+        await page.FindAll("button").Single(b => b.TextContent.Contains("Remove Polar")).ClickAsync(new());
+
+        await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty();
+        await Assert.That(toasts.Shown.Select(t => t.Message)).Contains("Remove polar failed");
+    }
+
+    /// <summary>Answers for the polar when the test says, and can't remove it.</summary>
+    private sealed class SlowKv : InMemoryKv
+    {
+        public TaskCompletionSource<string?> Polar { get; } = new();
+
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) =>
+            key == SettingKeys.Polar ? Polar.Task : base.GetAsync(key, ct);
+
+        public override Task RemoveAsync(string key, CancellationToken ct = default) =>
+            throw new JSException("SecurityError");
     }
 
     private static AppSettingsService AddServices(BunitContext ctx)

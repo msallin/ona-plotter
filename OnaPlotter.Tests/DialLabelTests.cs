@@ -345,6 +345,26 @@ public class DialLabelTests
             await Assert.That(box.Left).IsEqualTo(pill.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
     }
 
+    /// <summary>A label with a side of its own takes it while it is close to
+    /// the pill's middle (here 207 px up, so 4 degrees is 14.8 px and 4.5
+    /// degrees 16.6 px), and the nearer side beyond that.</summary>
+    [Test]
+    [Arguments(DialLabel.Side.Left, 4.0, true)]
+    [Arguments(DialLabel.Side.Left, 4.5, false)]
+    [Arguments(DialLabel.Side.Left, -4.5, true)]
+    [Arguments(DialLabel.Side.Right, -4.0, false)]
+    [Arguments(DialLabel.Side.Right, -4.5, true)]
+    [Arguments(DialLabel.Side.Right, 4.5, false)]
+    public async Task PlaceOutside_UnderThePill_TakesItsOwnSide_NearTheMiddle(DialLabel.Side side, double deg, bool left)
+    {
+        var pill = new DialLabel.Box(207, 2, 293, 44);
+
+        var (x, _) = DialLabel.PlaceOutside(Cx, Cy, deg, 203, "S", 11, bold: true, [pill], [], View, 197, side);
+
+        await Assert.That(x < pill.Left).IsEqualTo(left);
+        await Assert.That(x > pill.Right).IsEqualTo(!left);
+    }
+
     /// <summary>Two rows centred on one x, as in a corner readout: beside
     /// the narrow row the label would still meet the wide one, which moves it
     /// again.</summary>

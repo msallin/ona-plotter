@@ -106,7 +106,7 @@ public class StaleBadgesTests
         var (nav, clock) = LiveBoat();
         await using var client = ClientOver(nav, clock);
         ctx.Services.AddSingleton(client);
-        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv()));
+        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance));
         ctx.Services.AddSingleton(TimeProvider.System);
         var cut = ctx.Render<SailSteer>();
         await Assert.That(cut.Markup).DoesNotContain("No live");
@@ -142,7 +142,7 @@ public class StaleBadgesTests
             nav.Apply("environment.wind.directionTrue", 1.6 + i * 0.002);
         }
         ctx.Services.AddSingleton(client);
-        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv()));
+        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance));
         ctx.Services.AddSingleton(TimeProvider.System);
         ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
         ctx.Services.AddSingleton<INavigationAverages>(avg);
@@ -223,7 +223,7 @@ public class StaleBadgesTests
         var source = new OnaPlotter.Services.Weather.PointForecastSource(new FakeWeatherApi(),
             new OnaPlotter.Services.Weather.PointForecastCache(clock), clock);
         ctx.Services.AddSingleton(client);
-        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv()));
+        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance));
         ctx.Services.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(settings);
         ctx.Services.AddSingleton<TimeProvider>(clock);
         ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.WeatherForecastStore());

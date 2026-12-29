@@ -1333,21 +1333,26 @@
                     @RenderPolarPlot()
                     <button class="btn btn-sm btn-outline-danger mt-2" @onclick="ClearPolar">Remove Polar</button>
                 }
-                else if (polarError is not null)
+                else if (polarError is null)
+                {
+                    <p class="text-muted" style="font-size:0.8rem;">
+                        Your boat's target speeds, from a CSV file.
+                    </p>
+                }
+                @if (polarError is not null)
                 {
                     <p class="polar-status polar-status-error">
                         <span class="polar-status-icon">&#9888;</span>
                         Import failed: @polarError
+                        @if (Polar.HasPolar)
+                        {
+                            <br />
+                            <text>The loaded polar is kept.</text>
+                        }
                     </p>
                     <p class="text-muted" style="font-size:0.8rem;">
                         Format: first column = TWA (degrees), header row = TWS (knots), cells = target speed (knots).
-                        Separator is comma, semicolon, or tab. Decimals must use '.'.
-                    </p>
-                }
-                else
-                {
-                    <p class="text-muted" style="font-size:0.8rem;">
-                        Your boat's target speeds, from a CSV file.
+                        The header row's separator (tab, semicolon or comma) holds for every row. Decimals must use '.'.
                     </p>
                 }
                 @* The <details> `open` attribute is boolean-present: any
@@ -1377,10 +1382,11 @@
 90,4.4,6.5,7.2
 120,3.8,5.9,6.7
 150,3.1,5.0,5.9</pre>
-                        First column 0-180 deg TWA, rising. Header row TWS in
-                        knots, rising. Cells in knots. Rows for dead-upwind
-                        (under 30) and dead-downwind (over 170) are optional
-                        &mdash; the router interpolates.
+                        First column TWA, 0-180 deg. Header row TWS in knots.
+                        Cells in knots, none left empty. Rows for dead-upwind
+                        (under 30) and dead-downwind (over 170) are optional.
+                        Best angles are looked for only between the first and
+                        last row.
                     </div>
                 </details>
                 <div class="mt-2">
@@ -2102,8 +2108,16 @@
             "Remove the loaded polar? You'll need to re-upload the CSV to get performance % back on the Dashboard and the race-mode optimal-TWA overlay.");
         if (!ok) return;
 
-        await Polar.ClearAsync();
-        Toasts.Success("Polar cleared");
+        try
+        {
+            await Polar.ClearAsync();
+            polarError = null;
+            Toasts.Success("Polar cleared");
+        }
+        catch (Microsoft.JSInterop.JSException ex)
+        {
+            Toasts.LogException(ex, "Remove polar");
+        }
     }
 
     // ---- Polar plot ---------------------------------------------------
@@ -2320,7 +2334,10 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender) await Polar.InitializeAsync();
+        if (!firstRender) return;
+        await Polar.InitializeAsync();
+        // Nothing else renders the page again for a polar that was stored.
+        if (Polar.HasPolar) StateHasChanged();
     }
 
     // GPX import / export lives on /resources with the per-tab
