@@ -408,11 +408,11 @@ public class RouteRequestsTests
     // --- Undo of a Stop ---------------------------------------------------------------------------
 
     /// <summary>Stops, lets something happen, and takes the stop back.</summary>
-    private async Task<ApiResult> StopAndUndoAsync(Plotter ona, Action meanwhile)
+    private async Task<RouteStartResult> StopAndUndoAsync(Plotter ona, Action meanwhile)
     {
         await ona.Stop.RequestStopAsync();
         _time.Advance(StopNavigationFlow.ClearSettle);
-        await Assert.That(ona.Stop.CourseStopPending).IsFalse();
+        await Assert.That(ona.Stop.StopInProgress).IsFalse();
         _server.Changes.Clear();
         meanwhile();
         return await ona.Stop.UndoAsync();
@@ -427,9 +427,69 @@ public class RouteRequestsTests
         using var ona = await Plotter.OnAsync(_server, _time);
         var before = (_server.State, _server.Reverse);
 
-        await Assert.That((await StopAndUndoAsync(ona, () => { })).Success).IsTrue();
+        await Assert.That((await StopAndUndoAsync(ona, () => { })).Course.Success).IsTrue();
 
         await Assert.That((_server.State, _server.Reverse)).IsEqualTo(before);
+    }
+
+    /// <summary>The server would start the leg at the waypoint before: another
+    /// line than the helm steered.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Stopped_Leg_That_Began_At_The_Boat_Begins_There_Again(bool reverse)
+    {
+        _server.Follow("r1", 2, reverse);
+        _server.Restart();
+        using var ona = await Plotter.OnAsync(_server, _time);
+
+        var undone = await StopAndUndoAsync(ona, () => _server.Boat = (47.16, 8.02));
+
+        await Assert.That(undone).IsEqualTo(new RouteStartResult(ApiResult.Ok));
+        await Assert.That(_server.State).IsEqualTo(("r1", 2, reverse ? (47.0, 8.0) : (47.2, 8.0), (47.16, 8.02)));
+    }
+
+    [Test]
+    public async Task A_Stopped_Leg_That_Cannot_Begin_At_The_Boat_Again_Is_A_Warning()
+    {
+        _server.Follow("r1", 2);
+        _server.Restart();
+        using var ona = await Plotter.OnAsync(_server, _time);
+        _server.Before = name => name == "PUT restart" ? new(HttpStatusCode.BadRequest) : null;
+
+        var undone = await StopAndUndoAsync(ona, () => { });
+
+        await Assert.That((undone.Course.Success, undone.Warning)).IsEqualTo((true, FromWp2));
+        await Assert.That(_server.ActiveId).IsEqualTo("r1");
+    }
+
+    /// <summary>Without a word of where the leg began, or on the first, there is
+    /// nothing to put right.</summary>
+    [Test]
+    [Arguments(2, false)]
+    [Arguments(0, true)]
+    public async Task A_Stopped_Leg_Is_Not_Started_Anew_Without_Need(int index, bool tellsStart)
+    {
+        var server = new CourseServer { Boat = (47.15, 8.01), TellsNoStart = !tellsStart };
+        server.Store("r1", 47.0, 47.1, 47.2);
+        server.Follow("r1", index);
+        server.Restart();
+        using var ona = await Plotter.OnAsync(server, _time);
+
+        var undone = await StopAndUndoAsync(ona, () => { });
+
+        await Assert.That(undone).IsEqualTo(new RouteStartResult(ApiResult.Ok));
+        await Assert.That(server.Changes).DoesNotContain("PUT restart");
+    }
+
+    [Test]
+    public async Task A_Route_Brought_Back_Whose_Answer_Was_Lost_Counts_When_The_Server_Is_On_It()
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server, _time);
+        _server.Unanswered.Add("PUT activeRoute");
+
+        await Assert.That((await StopAndUndoAsync(ona, () => { })).Course.Success).IsTrue();
     }
 
     [Test]
@@ -438,10 +498,10 @@ public class RouteRequestsTests
         _server.Go((48.0, 8.0));
         using var ona = await Plotter.OnAsync(_server, _time);
 
-        await Assert.That((await StopAndUndoAsync(ona, () => { })).Success).IsTrue();
+        await Assert.That((await StopAndUndoAsync(ona, () => { })).Course.Success).IsTrue();
         await Assert.That(_server.Next).IsEqualTo((48.0, 8.0));
 
-        await Assert.That((await StopAndUndoAsync(ona, () => _server.Go((49.0, 8.0)))).Error).IsEqualTo(RouteRequests.ResumedOtherPoint);
+        await Assert.That((await StopAndUndoAsync(ona, () => _server.Go((49.0, 8.0)))).Course.Error).IsEqualTo(RouteRequests.ResumedOtherPoint);
         await Assert.That(_server.Next).IsEqualTo((49.0, 8.0));
     }
 
@@ -480,7 +540,7 @@ public class RouteRequestsTests
             meant = _server.State;
         });
 
-        await Assert.That(undone.Error).IsEqualTo(why);
+        await Assert.That(undone.Course.Error).IsEqualTo(why);
         await Assert.That(_server.State).IsEqualTo(meant);
         await Assert.That(_server.Changes).IsEmpty();
     }
@@ -491,7 +551,7 @@ public class RouteRequestsTests
         _server.Follow("r1", 1);
         using var ona = await Plotter.OnAsync(_server, _time);
 
-        await Assert.That((await StopAndUndoAsync(ona, () => _server.Follow("r1", 1))).Success).IsTrue();
+        await Assert.That((await StopAndUndoAsync(ona, () => _server.Follow("r1", 1))).Course.Success).IsTrue();
         await Assert.That(_server.Changes).IsEmpty();
     }
 

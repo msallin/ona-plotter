@@ -16,7 +16,8 @@ internal sealed class SavedRoutesController(
     private readonly HashSet<string> _enabled = [];
     private readonly HashSet<string> _unreadable = [];
 
-    /// <summary>Ids of the routes that are switched on.</summary>
+    /// <summary>Ids of the routes that are switched on; the store may not have
+    /// all of them.</summary>
     public IReadOnlySet<string> Enabled => _enabled;
 
     /// <summary>True for a shown route whose points cannot be read, which was
@@ -93,12 +94,12 @@ internal sealed class SavedRoutesController(
         return pressed is null ? null : new(pressed, nearest.Index);
     }
 
-    /// <summary>Takes a route that left the store off the chart. The settings
-    /// keep it: whether it is gone for good is not known here.</summary>
+    /// <summary>Takes a route that left the store off the chart. It stays
+    /// switched on, and its line comes back with it: a server that is still
+    /// starting looks the same as a deleted route.</summary>
     public void Drop(string id)
     {
         _unreadable.Remove(id);
-        _enabled.Remove(id);
         map.Layers.Routes.RemoveRoute(id);
     }
 

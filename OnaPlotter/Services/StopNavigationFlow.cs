@@ -46,8 +46,10 @@ public readonly record struct StopNavigationResult(
 /// <param name="Longitude">Next-point longitude.</param>
 /// <param name="Points">The route's points at the stop, in the order they are
 /// followed: in a route changed since, the leg is another one. Null when they are not known.</param>
+/// <param name="Start">Where the leg began; null when the server did not tell.</param>
 public readonly record struct StoppedCourse(
-    string? RouteId, int? PointIndex, bool Reverse, double Latitude, double Longitude, double[][]? Points = null)
+    string? RouteId, int? PointIndex, bool Reverse, double Latitude, double Longitude, double[][]? Points = null,
+    (double Latitude, double Longitude)? Start = null)
 {
     /// <summary>Whether the course can be set again as it was. A route on
     /// an unknown leg cannot: any leg would be a guess.</summary>
@@ -61,7 +63,7 @@ public readonly record struct StoppedCourse(
         if (data.CourseNextPointLatitude is not double lat
             || data.CourseNextPointLongitude is not double lon) return null;
         string? routeId = data.ActiveRouteHref is { Length: > 0 } href ? SignalKUrls.ExtractRouteId(href) : null;
-        return new(routeId, data.ActiveRoutePointIndex, data.ActiveRouteReverse ?? false, lat, lon);
+        return new(routeId, data.ActiveRoutePointIndex, data.ActiveRouteReverse ?? false, lat, lon, Start: SeenLeg.Of(data).Start);
     }
 }
 
@@ -73,9 +75,8 @@ public readonly record struct StoppedCourse(
 /// <see cref="RequestStopAsync"/> (the chart's Stop button, chart menu,
 /// route popup and anchor drop, the Resources page's Stop), and every
 /// course command of the helm's own through <see cref="SupersedeWithAsync"/>.
-/// Pages are consumers: they read <see cref="StopInProgress"/> /
-/// <see cref="CourseStopPending"/> and listen to <see cref="Changed"/>; the
-/// chart pushes the dim from it (<c>Services.Map.CourseStopDim</c>).
+/// Pages are consumers: they read <see cref="StopInProgress"/> and listen to
+/// <see cref="Changed"/>; the chart pushes the dim from it (<c>Services.Map.CourseStopDim</c>).
 ///
 /// A pending stop ends when the server reports no course for
 /// <see cref="ClearSettle"/>, when a different course replaces it (a
@@ -142,9 +143,8 @@ public sealed class StopNavigationFlow : IDisposable
     private readonly ITimer _timer;
 
     private bool _requestInFlight;
-    // Bumped by a superseding command, so a request still out when the
-    // helm set a course of their own does not arm a stop once it answers.
-    private int _generation;
+    // The last stop asked for, whatever became of it.
+    private StopRequest? _last;
     private PendingStop? _pending;
     // Bumped every time a stop is armed, so the chart can tell a new stop
     // from one it already dimmed.
@@ -162,11 +162,19 @@ public sealed class StopNavigationFlow : IDisposable
     private readonly record struct PendingStop(CourseKey Course, DateTime Since, DateTime? AbsentSince, bool AbsenceSeen);
 
     /// <summary>
-    /// A pending stop set aside by <see cref="SupersedeWithAsync"/> while
-    /// the helm's own course command is out, so a failed command can put
-    /// it back.
+    /// A stop against the course commands the helm gave after it
+    /// (<see cref="SupersedeWithAsync"/>): one that succeeds takes its place,
+    /// and until all have failed the stop does not pend.
     /// </summary>
-    private readonly record struct SupersededStop(PendingStop? Pending, int GenerationBefore);
+    private sealed class StopRequest
+    {
+        public int CommandsOut { get; set; }
+        public bool IsReplaced { get; set; }
+
+        /// <summary>The stop the server accepted, while a command is
+        /// out.</summary>
+        public PendingStop? SetAside { get; set; }
+    }
 
     /// <param name="queue">Clears the course.</param>
     /// <param name="requests">Brings a stopped course back.</param>
@@ -186,11 +194,6 @@ public sealed class StopNavigationFlow : IDisposable
         _client.OnConnectionChanged += RestartWatchdog;
     }
 
-    /// <summary>True while a stop waits for the server to clear the
-    /// course. Keeps the chart menu from re-routing a course being
-    /// cleared.</summary>
-    public bool CourseStopPending => _pending is not null;
-
     /// <summary>True from the tap until the stop ended: its request is
     /// out or it is pending. Drives the dim (chart, HUD card) and a Stop
     /// button's "Stopping...", so the tap shows at once even on a slow
@@ -201,8 +204,8 @@ public sealed class StopNavigationFlow : IDisposable
     /// different value has a new stop to show.</summary>
     public int StopSerial => _stopSerial;
 
-    /// <summary>Raised when <see cref="StopInProgress"/> or
-    /// <see cref="CourseStopPending"/> changes, or a new stop is armed.</summary>
+    /// <summary>Raised when <see cref="StopInProgress"/> changes, or a new
+    /// stop is armed.</summary>
     public event Action? Changed;
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
@@ -224,7 +227,7 @@ public sealed class StopNavigationFlow : IDisposable
         var course = CourseKey.Of(data);
         var stopped = StoppedCourse.Of(data);
         if (stopped is { RouteId: { } id } route) stopped = route with { Points = _requests.PointsOf(id, route.Reverse) };
-        int generation = _generation;
+        var request = _last = new StopRequest();
         ApiResult result;
         _requestInFlight = true;
         Changed?.Invoke();
@@ -246,11 +249,13 @@ public sealed class StopNavigationFlow : IDisposable
             return new(StopNavigationOutcome.Failed, result.Error);
         }
         _undo = stopped;
-        if (generation == _generation && stopped is not null)
+        if (!request.IsReplaced && stopped is not null)
         {
             var now = UtcNow();
             bool gone = !data.HasActiveCourse;
-            Arm(new PendingStop(course, now, gone ? now : null, gone));
+            var pending = new PendingStop(course, now, gone ? now : null, gone);
+            if (request.CommandsOut > 0) request.SetAside = pending;
+            else Arm(pending);
         }
         Changed?.Invoke();
         return new(StopNavigationOutcome.Stopped, CanUndo: stopped is { CanRestore: true });
@@ -263,13 +268,13 @@ public sealed class StopNavigationFlow : IDisposable
     /// changed the route (<see cref="RouteRequests.ResumeAsync"/>). Supersedes a
     /// stop still pending, and puts it back if the request fails.
     /// </summary>
-    public Task<ApiResult> UndoAsync()
+    public async Task<RouteStartResult> UndoAsync()
     {
         if (_undo is not StoppedCourse stopped)
-            return Task.FromResult(ApiResult.Fail("nothing to restore"));
+            return new(ApiResult.NotSent(Refusal.Other("nothing to restore")));
         if (!stopped.CanRestore)
-            return Task.FromResult(ApiResult.Fail("the leg of the route is not known"));
-        return SupersedeWithAsync(() => _requests.ResumeAsync(stopped));
+            return new(ApiResult.NotSent(Refusal.Other("the leg of the route is not known")));
+        return await SupersedeWithStartAsync(() => _requests.ResumeAsync(stopped));
     }
 
     /// <summary>
@@ -279,39 +284,52 @@ public sealed class StopNavigationFlow : IDisposable
     /// answer: the course it sets is neither dimmed nor called a
     /// replacement. A clear still out will not arm a stop when it
     /// answers. If the command fails or throws, the stop is put back as
-    /// it was, still waiting for the server.
+    /// it was, still waiting for the server, once no other command given
+    /// after it is out.
     /// </summary>
     /// <param name="command">The course request.</param>
     public async Task<ApiResult> SupersedeWithAsync(Func<Task<ApiResult>> command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var superseded = new SupersededStop(_pending, _generation);
-        _generation++;
-        if (_pending is not null) End();
-        ApiResult result;
+        var stop = _last;
+        if (stop is not null) stop.CommandsOut++;
+        if (_pending is { } pending)
+        {
+            stop!.SetAside = pending;
+            End();
+        }
+        bool succeeded = false;
         try
         {
-            result = await command();
+            var result = await command();
+            succeeded = result.Success;
+            return result;
         }
-        catch
+        finally
         {
-            Resume(superseded);
-            throw;
+            if (stop is not null) Settle(stop, succeeded);
         }
-        if (!result.Success) Resume(superseded);
-        return result;
     }
 
-    private void Resume(SupersededStop superseded)
+    /// <summary>The same for a command that may leave something to
+    /// warn of.</summary>
+    /// <param name="start">The course request.</param>
+    public async Task<RouteStartResult> SupersedeWithStartAsync(Func<Task<RouteStartResult>> start)
     {
-        // Only while nothing newer happened: no other command and no stop.
-        if (_generation != superseded.GenerationBefore + 1 || _pending is not null) return;
-        _generation = superseded.GenerationBefore;
-        if (superseded.Pending is PendingStop p)
-        {
-            Arm(p);
-            Changed?.Invoke();
-        }
+        RouteStartResult started = default;
+        await SupersedeWithAsync(async () => (started = await start()).Course);
+        return started;
+    }
+
+    private void Settle(StopRequest stop, bool succeeded)
+    {
+        stop.CommandsOut--;
+        stop.IsReplaced |= succeeded;
+        // A newer stop has taken the place of this one.
+        if (stop.CommandsOut > 0 || stop.IsReplaced || stop != _last || stop.SetAside is not { } pending) return;
+        stop.SetAside = null;
+        Arm(pending);
+        Changed?.Invoke();
     }
 
     /// <summary>

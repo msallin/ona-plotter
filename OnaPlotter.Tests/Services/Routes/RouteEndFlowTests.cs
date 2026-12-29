@@ -495,7 +495,7 @@ public class RouteEndFlowTests
 
         await ona.Stop.RequestStopAsync();
         await Assert.That(_server.ActiveId).IsNull();
-        await Assert.That((await ona.Stop.UndoAsync()).Success).IsTrue();
+        await Assert.That((await ona.Stop.UndoAsync()).Course.Success).IsTrue();
 
         await Assert.That(_server.State).IsEqualTo(before);
         await Assert.That(ona.Warnings).IsEmpty();

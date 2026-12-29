@@ -70,7 +70,7 @@ public class RouteLegTests
 
         var r = await Move(server, new(Seen, null), to: 4);
 
-        await Assert.That(r.Error).IsEqualTo(RouteLegMoves.CourseChanged);
+        await Assert.That((r.Error, r.IsOutcomeUnknown)).IsEqualTo((RouteLegMoves.CourseChanged, false));
         await Assert.That(server.Sent).IsEmpty();
     }
 
@@ -86,6 +86,7 @@ public class RouteLegTests
         var r = await Move(server, new(Seen, (47.2, 8)), to: 3);
 
         await Assert.That(r.Error).IsEqualTo(sent ? "rejected" : RouteLegMoves.CourseChanged);
+        await Assert.That(r.IsOutcomeUnknown).IsEqualTo(sent);
         await Assert.That(server.Sent.Count).IsEqualTo(sent ? 1 : 0);
     }
 
@@ -97,6 +98,7 @@ public class RouteLegTests
         var r = await Move(server, new(Seen, null), to: 4);
 
         await Assert.That(r.Error).IsEqualTo(RouteLegMoves.LegUnknown);
+        await Assert.That(r.IsOutcomeUnknown).IsFalse();
         await Assert.That(server.Sent).IsEmpty();
     }
 
@@ -111,8 +113,7 @@ public class RouteLegTests
 
         var r = await Move(server, new(Seen, null), to: 4);
 
-        await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.StatusCode).IsEqualTo(answered ? null : 504);
+        await Assert.That((r.Error, r.IsOutcomeUnknown)).IsEqualTo((answered ? RouteLegMoves.CourseChanged : "timeout", false));
         await Assert.That(server.Sent).IsEmpty();
     }
 

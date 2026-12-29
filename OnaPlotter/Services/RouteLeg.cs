@@ -44,10 +44,15 @@ public readonly record struct SeenLeg(
     public bool EndsElsewhere((double Latitude, double Longitude)? point) =>
         End is { } end && point is { } to && !NavigationData.IsSameWaypoint(end, to);
 
+    /// <summary>Whether the leg starts at another place than
+    /// <paramref name="point"/>; false when either is not known.</summary>
+    public bool StartsElsewhere((double Latitude, double Longitude)? point) =>
+        Start is { } start && point is { } from && !NavigationData.IsSameWaypoint(start, from);
+
     /// <summary>Whether it is the same leg to the same waypoint, from the same
     /// place where both tell it.</summary>
     public bool IsSameAs(SeenLeg other) => Leg == other.Leg && End.HasValue == other.End.HasValue && !EndsElsewhere(other.End)
-        && !(Start is { } start && other.Start is { } from && !NavigationData.IsSameWaypoint(start, from));
+        && !StartsElsewhere(other.Start);
 
     /// <summary>Whether <paramref name="now"/> is a course that somebody has set
     /// since. One that has ended, or whose route has moved on, is not
@@ -86,15 +91,15 @@ public static class RouteLegMoves
     public static async Task<ApiResult> MoveLegAsync(this CourseWatch watch, SeenLeg seen, int to)
     {
         var asked = await watch.AskAsync();
-        if (!asked.Success) return ApiResult.Fail(asked.Error, asked.StatusCode);
-        if (asked.Value is not { Route: { } point } answer) return ApiResult.Fail(CourseChanged);
+        if (asked.Value is not { } answer) return ApiResult.NotSent(CourseWatch.NotTold(asked));
+        if (answer.Route is not { } point) return ApiResult.NotSent(CourseRefusals.CourseChanged);
         var at = RouteLeg.Of(point);
         var leg = seen.Leg;
         bool isThere = at == leg with { Index = to };
         if (!isThere && at != leg with { Index = leg.Index ?? at.Index })
-            return ApiResult.Fail(at == leg with { Index = null } ? LegUnknown : CourseChanged);
-        if (at.Index == leg.Index && seen.EndsElsewhere(answer.NextPoint)) return ApiResult.Fail(CourseChanged);
-        if (isThere) return watch.WhyNot(now => now.Leg == at) is { } why ? CourseWatch.NotSent(why) : ApiResult.Ok;
+            return ApiResult.NotSent(at == leg with { Index = null } ? Refusal.Other(LegUnknown) : CourseRefusals.CourseChanged);
+        if (at.Index == leg.Index && seen.EndsElsewhere(answer.NextPoint)) return ApiResult.NotSent(CourseRefusals.CourseChanged);
+        if (isThere) return watch.WhyNot(now => now.Leg == at) is { } why ? ApiResult.NotSent(why) : ApiResult.Ok;
 
         var moved = await watch.SendAsync(
             now => now.Leg == leg with { Index = leg.Index ?? now.Leg.Index } && (leg.Index is null || !seen.EndsElsewhere(now.End)),

@@ -42,8 +42,11 @@ public class MapPageRouteFollowingTests
     private Task TellCourseAsync(MapPageFixture page) => page.ReceiveAsync("vessels.self",
         ("navigation.course.activeRoute", _course.ActiveId is null ? "null"
             : $$"""{"href":"/resources/routes/{{_course.ActiveId}}","name":"Passage","pointIndex":{{_course.Index}},"pointTotal":3,"reverse":{{(_course.Reverse ? "true" : "false")}}}"""),
-        ("navigation.course.nextPoint.position", _course.Next is not { } next ? "null"
-            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $$"""{"latitude":{{next.Lat}},"longitude":{{next.Lon}}}""")));
+        ("navigation.course.nextPoint.position", Json(_course.Next)),
+        ("navigation.course.previousPoint.position", Json(_course.Previous)));
+
+    private static string Json((double Lat, double Lon)? at) => at is not { } p ? "null"
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $$"""{"latitude":{{p.Lat}},"longitude":{{p.Lon}}}""");
 
     private static async Task<IReadOnlyList<string>> MenuAt(MapPageFixture page, double lat)
     {
@@ -77,6 +80,26 @@ public class MapPageRouteFollowingTests
 
         var told = page.Toasts.Active.Single(t => t.Message.StartsWith("The leg to WP 3 starts at WP 2"));
         await Assert.That(told.Level).IsEqualTo(OnaPlotter.Models.ToastLevel.Warning);
+    }
+
+    /// <summary>The leg began at the boat, and is to begin there again.</summary>
+    [Test]
+    [Arguments(true, "Navigation restored")]
+    [Arguments(false, "The leg to WP 2 starts at WP 1, not at the boat: the server did not start it anew")]
+    public async Task The_Undo_Of_A_Stop_Says_Whether_The_Course_Is_As_It_Was(bool restarts, string told)
+    {
+        await using var page = await OpenAsync(followed: "r1", index: 1);
+        _course.Restart();
+        await TellCourseAsync(page);
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.DeactivateActiveRoute());
+        await TellCourseAsync(page);
+        if (!restarts) _course.Before = name => name == "PUT restart" ? new(System.Net.HttpStatusCode.BadRequest) : null;
+
+        await page.Cut.InvokeAsync(() => page.Toasts.Active.Single(t => t.ActionLabel == "Undo").Action!());
+
+        await Assert.That(page.Told.Last()).IsEqualTo(told);
+        await Assert.That((_course.ActiveId, _course.Index)).IsEqualTo(("r1", 1));
+        await Assert.That(_course.Previous == _course.Boat).IsEqualTo(restarts);
     }
 
     [Test]

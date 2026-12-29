@@ -111,6 +111,19 @@ public class LayerListsTests
     }
 
     [Test]
+    [Arguments(179.5, 179.7, true)]
+    [Arguments(-180, -179.8, true)]
+    [Arguments(-1, 1, false)]
+    public async Task A_Route_Across_The_Antimeridian_Is_Listed_On_Both_Sides_Of_It_Only(double west, double east, bool listed)
+    {
+        PutRoute("r", null, "[[179.6,-17.5],[-179.9,-17.5]]");
+
+        Update(new GeoBounds(-18, west, -17, east));
+
+        await Assert.That(Routes).IsEquivalentTo(listed ? ["r"] : Array.Empty<string>());
+    }
+
+    [Test]
     public async Task Lists_Everything_Until_The_View_Is_Known()
     {
         PutRoute("r", null, "[[9.5,47.5],[10,47.5]]");

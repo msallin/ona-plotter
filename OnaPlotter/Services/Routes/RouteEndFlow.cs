@@ -85,7 +85,7 @@ public sealed class RouteEndFlow(
         if (before is { Next: > 0, Start: null }) return RouteEndResult.Refused(LineUnknown);
 
         var (stored, changed) = await requests.ReadAsync(watch, route);
-        if (stored is null) return RouteEndResult.Refused(changed!);
+        if (stored is null) return RouteEndResult.Refused(changed!.Text);
 
         // What is known to be over needs no copy that all see for a moment.
         if (watch.WhyNot(before.IsStillSo) is { } over) return RouteEndResult.Refused(Reason(over));
@@ -131,8 +131,8 @@ public sealed class RouteEndFlow(
         return RouteEndResult.Refused(followed.Error ?? "server rejected");
 
         // On the same route it is worth another try.
-        string Reason(string why) =>
-            why == RouteLegMoves.CourseChanged && RouteLeg.Of(client.Data).RouteId == route.RouteId ? LegChanged : why;
+        string Reason(Refusal why) =>
+            why.Kind is RefusalKind.CourseChanged && RouteLeg.Of(client.Data).RouteId == route.RouteId ? LegChanged : why.Text;
     }
 
     /// <summary>The leg the server is on.</summary>
@@ -154,7 +154,7 @@ public sealed class RouteEndFlow(
     private static async Task<Leg> AskAsync(CourseWatch watch, RoutePoints route, int end)
     {
         var asked = await watch.AskAsync();
-        if (asked.Value is not { } answer) return Refused(asked.Error ?? "the server did not tell its course");
+        if (asked.Value is not { } answer) return Refused(CourseWatch.NotTold(asked).Text);
         if (answer.Route is not { } point) return Refused(RouteLegMoves.CourseChanged);
         var at = RouteLeg.Of(point);
         if (at.RouteId != route.RouteId || at.Reverse != route.Reverse) return Refused(RouteLegMoves.CourseChanged);

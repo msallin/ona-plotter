@@ -88,7 +88,7 @@ public class TemporaryRouteSweeperTests
 
         await ona.Stop.RequestStopAsync();
         await PassMinutesAsync(10, ona, other);
-        await Assert.That((await ona.Stop.UndoAsync()).Success).IsTrue();
+        await Assert.That((await ona.Stop.UndoAsync()).Course.Success).IsTrue();
         await Assert.That(_server.ActiveId).IsEqualTo(copy);
 
         // For good now: both see it, and one deletes it.

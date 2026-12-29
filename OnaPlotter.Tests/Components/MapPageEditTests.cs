@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Bunit;
 using OnaPlotter.Services;
 using OnaPlotter.Tests.Services.Resources;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -420,6 +421,81 @@ public class MapPageEditTests
         await Assert.That(_courses).IsEquivalentTo(["r1"]);
         await Assert.That(page.Told).Contains("Navigating route 'Harbour run'");
         await Assert.That(OpenName(page)).IsNull();
+    }
+
+    /// <summary>As after any other start of a route.</summary>
+    [Test]
+    public async Task Save_And_Go_Draws_The_Route_At_Once_And_Reminds_Of_The_Anchor()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await page.ReceiveAsync("vessels.self", ("navigation.anchor.position", """{"latitude":47.0,"longitude":8.0}"""));
+        await EditAsync(page, Harbour);
+        // The stream has told of the course by the time of the answer, and the
+        // page's next tick is to come.
+        var answer = page.Answer!;
+        page.Answer = request =>
+        {
+            if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.EndsWith("/course/activeRoute"))
+            {
+                page.Signalk.Data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/r1");
+                page.Signalk.Data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, 0);
+                page.Signalk.Data.ApplyCourseNextPointPosition(47.0, 8.0);
+            }
+            return answer(request);
+        };
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await Assert.That(page.Told).Contains("Navigating route 'Harbour run'");
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Anchor still active"));
+        await Assert.That(page.Calls.ContainsKey("SetActiveRoute")).IsTrue();
+    }
+
+    /// <summary>The helm was told to look on the chart by then.</summary>
+    [Test]
+    public async Task Save_And_Go_Says_Nothing_More_Of_A_Start_Answered_After_It_Was_Given_Up()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        // The answer to the start is lost, and the server found on the route only
+        // then.
+        page.Answer = request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/course/activeRoute"))
+            {
+                _courses.Add("r1");
+                throw new HttpRequestException("no link");
+            }
+            if (!path.EndsWith("/navigation/course") || _courses.Count == 0) return null;
+            page.Time.Advance(SaveGuard.Limit);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"activeRoute":{"href":"/resources/routes/r1","pointIndex":0,"reverse":false}}"""),
+            });
+        };
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await page.Until(() => page.Told.Any(m => m.StartsWith("The route is saved, but what follows the save got no answer")));
+        await Assert.That(_courses).IsEquivalentTo(["r1"]);
+        await Assert.That(page.Told).DoesNotContain(m => m.StartsWith("Navigating route") || m.Contains("start navigation"));
+    }
+
+    [Test]
+    public async Task Save_And_Go_Says_When_The_Route_Was_Saved_But_Not_Started()
+    {
+        await using var page = NewPage();
+        page.Answer = request => request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.EndsWith("/course/activeRoute")
+            ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("""{"message":"no fix"}""") })
+            : null;
+        await page.RenderAsync();
+        await EditAsync(page, Harbour);
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await Assert.That(page.Told).Contains("Route saved but couldn't start navigation: no fix");
+        await Assert.That(page.Told).DoesNotContain(m => m.StartsWith("Navigating route"));
     }
 
     [Test]

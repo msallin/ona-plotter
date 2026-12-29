@@ -561,10 +561,12 @@ public partial class Map
     {
         try
         {
-            var started = await SetOwnCourseAsync(async () =>
-                (await RouteRequests.StartAsync(route.Id, RouteShape.PointsOf(route), 0, SeenLeg.Of(Data), ct)).Course);
-            if (started.Success) Toasts.Success($"Navigating route '{RouteLabel(route)}'");
-            else Toasts.Error($"Route saved but couldn't start navigation: {started.Error ?? "tap the route in Layers to activate"}");
+            var started = await StopFlow.SupersedeWithStartAsync(
+                () => RouteRequests.StartAsync(route.Id, RouteShape.PointsOf(route), 0, SeenLeg.Of(Data), ct));
+            if (!started.Course.Success)
+                Toasts.Error($"Route saved but couldn't start navigation: {started.Course.Error ?? "tap the route in Layers to activate"}");
+            // Given up, the helm was told to look whether navigation started.
+            else if (!ct.IsCancellationRequested) await AfterRouteStartAsync(started, RouteLabel(route), 0);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)

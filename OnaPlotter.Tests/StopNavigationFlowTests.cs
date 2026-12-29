@@ -166,7 +166,6 @@ public class StopNavigationFlowTests
         using var rig = await StoppedRouteAsync();
 
         await Assert.That(rig.Api.ClearCalls).IsEqualTo(1);
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
         await Assert.That(rig.Flow.StopInProgress).IsTrue();
         // Request out, then pending: the button and the dim follow.
         await Assert.That(rig.ChangedCount).IsEqualTo(2);
@@ -251,11 +250,11 @@ public class StopNavigationFlowTests
         var result = await rig.Flow.RequestStopAsync();
         await Assert.That(result.Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
         await Assert.That(result.CanUndo).IsTrue();
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
 
         rig.Time.Advance(StopNavigationFlow.ClearSettle);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();
     }
 
@@ -273,7 +272,7 @@ public class StopNavigationFlowTests
         rig.Advance(0.4);
         rig.Point(55.0, 12.0);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
     }
 
@@ -287,7 +286,7 @@ public class StopNavigationFlowTests
         rig.None();
         rig.Time.Advance(StopNavigationFlow.ClearSettle);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();
     }
 
@@ -302,7 +301,7 @@ public class StopNavigationFlowTests
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
 
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
     }
 
     [Test]
@@ -322,7 +321,7 @@ public class StopNavigationFlowTests
         time.Now += TimeSpan.FromSeconds(30);
         client.RaiseDataChanged();
         await Assert.That(warnings).IsEmpty();
-        await Assert.That(flow.CourseStopPending).IsTrue();
+        await Assert.That(flow.StopInProgress).IsTrue();
 
         time.Now += TimeSpan.FromSeconds(6);
         client.RaiseDataChanged();
@@ -357,7 +356,7 @@ public class StopNavigationFlowTests
         await rig.Flow.RequestStopAsync();
         rig.Point(55.0, 12.0);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
     }
 
@@ -377,7 +376,7 @@ public class StopNavigationFlowTests
         await request;
         rig.Point(55.0, 12.0);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();
     }
 
@@ -390,11 +389,11 @@ public class StopNavigationFlowTests
 
         rig.Advance(1);
         rig.Point(54.6, 11.3);
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
 
         rig.Confirm();
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();
     }
@@ -408,7 +407,7 @@ public class StopNavigationFlowTests
         rig.Advance(20);
         rig.None();
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();
         // Request out, pending, ended.
         await Assert.That(rig.ChangedCount).IsEqualTo(3);
@@ -424,11 +423,11 @@ public class StopNavigationFlowTests
         rig.None();
         rig.Time.Advance(StopNavigationFlow.ClearSettle - TimeSpan.FromMilliseconds(1));
         rig.None();
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
         rig.None();
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
     }
 
     [Test]
@@ -444,7 +443,7 @@ public class StopNavigationFlowTests
         rig.Advance(0.3);
         rig.Point(55.0, 12.0);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
     }
 
@@ -461,7 +460,7 @@ public class StopNavigationFlowTests
         rig.Point(54.6, 11.3);
         rig.Advance(0.6);
         rig.Point(54.6, 11.3);
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
 
         rig.Advance(5);
         rig.Point(54.6, 11.3);
@@ -481,7 +480,7 @@ public class StopNavigationFlowTests
         rig.None();
 
         await Assert.That(rig.Warnings).IsEmpty();
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
     }
 
     // --- Watchdog ----------------------------------------------------------
@@ -493,13 +492,13 @@ public class StopNavigationFlowTests
 
         rig.Time.Advance(StopNavigationFlow.StopTimeout);
         rig.Point(54.6, 11.3);
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
         rig.Point(54.6, 11.3);
 
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
     }
 
     [Test]
@@ -511,12 +510,12 @@ public class StopNavigationFlowTests
         using var rig = await StoppedPointAsync();
         rig.Client.Data.ApplyPosition(54.5, 11.2);
         var frames = new MapFrameBuilder();
-        frames.CourseStopping = rig.Flow.CourseStopPending;
+        frames.CourseStopping = rig.Flow.StopInProgress;
         await Assert.That(frames.Build(rig.Client.Data).Course!.Value.Stopping).IsTrue();
 
         rig.Advance(6);
         rig.Client.RaiseDataChanged();
-        frames.CourseStopping = rig.Flow.CourseStopPending;
+        frames.CourseStopping = rig.Flow.StopInProgress;
 
         await Assert.That(frames.Build(rig.Client.Data).Course!.Value.Stopping).IsFalse();
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
@@ -544,7 +543,7 @@ public class StopNavigationFlowTests
 
         rig.Advance(2);
         rig.Route(R1, 54.7, 11.4, 2);
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
         await Assert.That(rig.Warnings).IsEmpty();
 
         rig.Advance(4);
@@ -562,7 +561,7 @@ public class StopNavigationFlowTests
         rig.Route(R1, 54.6, 11.3, 1);
 
         await Assert.That(rig.Warnings).IsEmpty();
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
     }
 
     [Test]
@@ -598,7 +597,7 @@ public class StopNavigationFlowTests
         rig.Confirm();
 
         await Assert.That(rig.Warnings).IsEmpty();
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
     }
 
     [Test]
@@ -610,7 +609,7 @@ public class StopNavigationFlowTests
         rig.Client.Connect();
         rig.Point(54.6, 11.3);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.ChangedCount).IsEqualTo(0);
     }
 
@@ -638,7 +637,7 @@ public class StopNavigationFlowTests
         rig.Advance(10);
         rig.Point(55.0, 12.0);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopReplacedWarning]);
     }
 
@@ -672,12 +671,12 @@ public class StopNavigationFlowTests
         using var rig = await StoppedRouteAsync();
 
         rig.Point(54.6, 11.3);
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
         await Assert.That(rig.Warnings).IsEmpty();
         if (pointGoes) rig.Confirm();
         else rig.Advance(6);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings)
             .IsEquivalentTo(pointGoes ? [] : new[] { StopNavigationFlow.StopNotConfirmedWarning });
         // Undo brings the route back, not the point.
@@ -696,7 +695,7 @@ public class StopNavigationFlowTests
         rig.Advance(10);
         rig.Point(55.0, 12.0);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();
     }
 
@@ -721,7 +720,7 @@ public class StopNavigationFlowTests
         var r = await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Fail("refused")));
 
         await Assert.That(r.Success).IsFalse();
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
         rig.Advance(6);
         rig.Point(54.6, 11.3);
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
@@ -735,7 +734,7 @@ public class StopNavigationFlowTests
         await Assert.That(async () => await rig.Flow.SupersedeWithAsync(
             () => throw new HttpRequestException("offline"))).Throws<HttpRequestException>();
 
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
     }
 
     [Test]
@@ -751,7 +750,68 @@ public class StopNavigationFlowTests
         rig.Api.Gate.SetResult();
         await request;
 
-        await Assert.That(rig.Flow.CourseStopPending).IsTrue();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Stop_Answered_While_A_Newer_Command_Is_Out_Arms_Only_When_That_Fails(bool succeeds)
+    {
+        using var rig = new Rig();
+        rig.Point(54.6, 11.3);
+        rig.Api.Gate = new TaskCompletionSource();
+        var command = new TaskCompletionSource<ApiResult>();
+
+        var stopping = rig.Flow.RequestStopAsync();
+        var going = rig.Flow.SupersedeWithAsync(() => command.Task);
+        rig.Api.Gate.SetResult();
+        await stopping;
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
+        command.SetResult(succeeds ? ApiResult.Ok : ApiResult.Fail("refused"));
+        await going;
+
+        await Assert.That(rig.Flow.StopInProgress).IsEqualTo(!succeeds);
+        rig.Advance(6);
+        await Assert.That(rig.Warnings).IsEquivalentTo(succeeds ? [] : new[] { StopNavigationFlow.StopNotConfirmedWarning });
+    }
+
+    [Test]
+    [Arguments(false, false, true)]
+    [Arguments(true, false, false)]
+    [Arguments(false, true, false)]
+    public async Task Stop_Superseded_By_Two_Commands_Is_Put_Back_Once_Both_Have_Failed(bool first, bool second, bool isBack)
+    {
+        // They are answered in the order the helm asked for them.
+        using var rig = await StoppedPointAsync();
+        var answers = new[] { new TaskCompletionSource<ApiResult>(), new TaskCompletionSource<ApiResult>() };
+        var older = rig.Flow.SupersedeWithAsync(() => answers[0].Task);
+        var newer = rig.Flow.SupersedeWithAsync(() => answers[1].Task);
+
+        answers[0].SetResult(first ? ApiResult.Ok : ApiResult.Fail("refused"));
+        await older;
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
+        answers[1].SetResult(second ? ApiResult.Ok : ApiResult.Fail("refused"));
+        await newer;
+
+        await Assert.That(rig.Flow.StopInProgress).IsEqualTo(isBack);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Stop_Asked_For_After_A_Command_Is_Not_Touched_By_Its_Answer(bool succeeds)
+    {
+        using var rig = await StoppedPointAsync();
+        var command = new TaskCompletionSource<ApiResult>();
+        var going = rig.Flow.SupersedeWithAsync(() => command.Task);
+        await rig.Flow.RequestStopAsync();
+        int stops = rig.Flow.StopSerial;
+
+        command.SetResult(succeeds ? ApiResult.Ok : ApiResult.Fail("refused"));
+        await going;
+
+        await Assert.That((rig.Flow.StopInProgress, rig.Flow.StopSerial)).IsEqualTo((true, stops));
     }
 
     [Test]
@@ -784,7 +844,7 @@ public class StopNavigationFlowTests
 
         var r = await rig.Flow.UndoAsync();
 
-        await Assert.That(r.Success).IsFalse();
+        await Assert.That((r.Course.Error, r.Course.IsOutcomeUnknown)).IsEqualTo(("nothing to restore", false));
         await Assert.That(rig.Api.RoutesSet).IsEmpty();
         await Assert.That(rig.Api.PositionsSet).IsEmpty();
     }
@@ -803,7 +863,7 @@ public class StopNavigationFlowTests
 
         var r = await rig.Flow.UndoAsync();
 
-        await Assert.That(r.Success).IsTrue();
+        await Assert.That(r.Course.Success).IsTrue();
         await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", leg, restoredReverse)]);
         await Assert.That(rig.Api.PositionsSet).IsEmpty();
     }
@@ -817,7 +877,8 @@ public class StopNavigationFlowTests
         var stopped = await rig.Flow.RequestStopAsync();
 
         await Assert.That(stopped).IsEqualTo(new StopNavigationResult(StopNavigationOutcome.Stopped, CanUndo: false));
-        await Assert.That((await rig.Flow.UndoAsync()).Success).IsFalse();
+        var undone = await rig.Flow.UndoAsync();
+        await Assert.That((undone.Course.Error, undone.Course.IsOutcomeUnknown)).IsEqualTo(("the leg of the route is not known", false));
         await Assert.That(rig.Api.RoutesSet).IsEmpty();
     }
 
@@ -847,7 +908,7 @@ public class StopNavigationFlowTests
         rig.Advance(10);
         rig.Point(54.6, 11.3);
 
-        await Assert.That(rig.Flow.CourseStopPending).IsFalse();
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();
     }
 
