@@ -84,6 +84,16 @@ export async function dismissInitialOverlays(page) {
     }
 }
 
+/** Every visible element `selector` matches is at least 44 px each way. */
+export async function expectTouchTargets(page, selector) {
+    const sizes = await page.locator(selector).evaluateAll(els => els
+        .map(el => ({ t: (el.textContent || el.getAttribute('aria-label') || '').trim(), r: el.getBoundingClientRect() }))
+        .filter(x => x.r.width > 0)
+        .map(x => ({ t: x.t, w: Math.round(x.r.width), h: Math.round(x.r.height) })));
+    expect(sizes.length, `nothing matches ${selector}`).toBeGreaterThan(0);
+    expect(sizes.filter(x => x.w < 44 || x.h < 44), 'touch targets under 44 px').toEqual([]);
+}
+
 /** The Signal K server the app under test reads. */
 export const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 

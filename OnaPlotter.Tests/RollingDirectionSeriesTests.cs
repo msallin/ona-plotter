@@ -206,8 +206,8 @@ public class RollingDirectionSeriesTests
 
         var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
         await Assert.That(snap.Count).IsEqualTo(2);
-        await Assert.That(Math.Abs(snap[0].Value - Pi / 2)).IsLessThan(1e-9);
-        await Assert.That(Math.Abs(snap[1].Value - Pi / 4)).IsLessThan(1e-9);
+        await Assert.That(snap[0].Value).IsEqualTo(90).Within(1e-9);
+        await Assert.That(snap[1].Value).IsEqualTo(45).Within(1e-9);
     }
 
     [Test]
@@ -223,8 +223,8 @@ public class RollingDirectionSeriesTests
 
         var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
         await Assert.That(snap.Count).IsEqualTo(2);
-        await Assert.That(Math.Abs(snap[0].Value - Pi / 2)).IsLessThan(1e-9);
-        await Assert.That(Math.Abs(snap[1].Value - Pi)).IsLessThan(1e-9);
+        await Assert.That(snap[0].Value).IsEqualTo(90).Within(1e-9);
+        await Assert.That(snap[1].Value).IsEqualTo(180).Within(1e-9);
     }
 
     // - Seed -----------------------------------------------------
@@ -311,21 +311,58 @@ public class RollingDirectionSeriesTests
 
     // - ChartIn ------------------------------------------------
 
-    [Test]
-    public async Task ChartIn_SkipsZeroWeightAndProjects()
+    private static ChartSeries Charted(params double[] degrees)
     {
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
-        s.Add(0.0);
-        s.Add(Math.PI / 2, weight: 0);    // dead-calm reading: not charted
-        s.Add(Math.PI);
+        foreach (double deg in degrees) s.Add(deg * Pi / 180);
+        return s.ChartIn(TimeSpan.FromSeconds(30), 600);
+    }
 
-        var c = s.ChartIn(TimeSpan.FromSeconds(30), 600, r => r * 180.0 / Math.PI);
+    private static async Task AssertValuesAsync(ChartSeries series, params double[] expected)
+    {
+        await Assert.That(series.Count).IsEqualTo(expected.Length);
+        for (int i = 0; i < expected.Length; i++)
+            await Assert.That(series.Vertices[i].Value).IsEqualTo(expected[i]).Within(1e-9);
+    }
 
-        await Assert.That(c.Count).IsEqualTo(2);
-        await Assert.That(c.Vertices.Select(v => v.Value)).IsEquivalentTo(new[] { 0.0, 180.0 });
-        await Assert.That(c.Min).IsEqualTo(0.0);
-        await Assert.That(c.Max).IsEqualTo(180.0);
-        await Assert.That(c.Mean).IsEqualTo(90.0);
+    [Test]
+    public async Task ChartIn_AboutNorth_HasItsMeanInTheNorth()
+    {
+        var c = Charted(355, 5, 355, 5);
+
+        await AssertValuesAsync(c, -5, 5, -5, 5);
+        await Assert.That(c.Min).IsEqualTo(-5).Within(1e-9);
+        await Assert.That(c.Max).IsEqualTo(5).Within(1e-9);
+        await Assert.That(c.Mean).IsEqualTo(0).Within(1e-9);
+    }
+
+    [Test]
+    public async Task ChartIn_PortAndStarboardOfTheBow_HasItsMeanAhead()
+    {
+        // Apparent wind angles are held as -pi to pi.
+        var c = Charted(30, -30);
+
+        await AssertValuesAsync(c, 30, -30);
+        await Assert.That(c.Mean).IsEqualTo(0).Within(1e-9);
+    }
+
+    [Test]
+    public async Task ChartIn_AFullTurn_IsOneContinuousLine()
+    {
+        var c = Charted([.. Enumerable.Range(0, 15).Select(i => i * 30.0 % 360)]);
+
+        await AssertValuesAsync(c, [.. Enumerable.Range(0, 15).Select(i => i * 30.0)]);
+    }
+
+    [Test]
+    public async Task ChartIn_ASampleWithoutWeight_IsNotCharted_AndDoesNotTurnTheLine()
+    {
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
+        s.Add(350 * Pi / 180);
+        s.Add(170 * Pi / 180, weight: 0);    // dead-calm reading
+        s.Add(10 * Pi / 180);
+
+        await AssertValuesAsync(s.ChartIn(TimeSpan.FromSeconds(30), 600), -10, 10);
     }
 
     [Test]

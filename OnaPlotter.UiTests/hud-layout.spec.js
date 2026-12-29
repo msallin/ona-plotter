@@ -17,7 +17,7 @@
 // before and after a CSS change.
 
 import { test, expect } from './fixtures.js';
-import { atEachViewport, seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
+import { expectTouchTargets, atEachViewport, seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
 
 // The app's service worker controls the page from its second load on, and
 // WebKit does not show a worker's requests to page.route.
@@ -1177,6 +1177,51 @@ test.describe('Toasts below the alarm banner', () => {
             'toast overlaps the alarm banner').toBe(false);
         await expectTappable(toast.locator('.toast-action', { hasText: 'Undo' }), 'Undo');
         await expectBannerTappable(page);
+    });
+});
+
+// On a tablet held upright the banner, the snooze chips and the toasts share
+// the band under the topbar, and the banner grows with every alarm.
+test.describe('Toasts and snooze chips below the alarm banner on an upright tablet', () => {
+    const vp = { name: 'ipad-air-portrait', width: 820, height: 1180 };
+    test.use({ viewport: { width: vp.width, height: vp.height }, hasTouch: true });
+
+    test('two alarms, a snooze chip and an Undo toast keep clear of each other', async ({ page }) => {
+        const signalk = await openMap(page, vp, buildDelta({
+            depth: 1.5,
+            extra: [{ path: 'navigation.course.nextPoint.position', value: { latitude: 43.25, longitude: -7.55 } }],
+        }));
+        const banner = page.locator('.alarm-banner-stack');
+        await expect(banner).toContainText('SHALLOW');
+        signalk.send(selfDelta([{ path: 'notifications.propulsion.main.temperature',
+            value: { state: 'alarm', method: ['visual'], message: 'Engine temperature high' } }]));
+        await banner.locator('.alarm-banner', { hasText: 'Engine temperature high' })
+            .locator('.alarm-snooze', { hasText: 'Snooze' }).click();
+        const chips = page.locator('.snooze-chips');
+        await expect(chips.locator('.snooze-chip')).toHaveCount(1);
+        signalk.send(selfDelta(ANCHOR_DRAGGING));
+        await expect(banner.locator('.alarm-banner')).toHaveCount(2);
+
+        // Held to a second tap, which the title announces.
+        const stop = page.locator('.map-controls .ctrl-btn[title*="stop navigation" i]');
+        await stop.click();
+        await expect(stop).toHaveAttribute('title', /Tap again/);
+        await stop.click();
+
+        const toast = page.locator('.toast-item', { hasText: 'Navigation stopped' });
+        await expect(toast).toBeVisible();
+        // The toast slides in from the side; measure it at rest.
+        await toast.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+        const boxes = {
+            banner: await banner.boundingBox(),
+            chip: await chips.locator('.snooze-chip').boundingBox(),
+            toast: await toast.boundingBox(),
+        };
+        expect(overlaps(boxes.chip, boxes.banner), 'chip under the banner').toBe(false);
+        expect(overlaps(boxes.toast, boxes.banner), 'toast under the banner').toBe(false);
+        expect(overlaps(boxes.toast, boxes.chip), 'toast over the chip').toBe(false);
+        await expectTouchTargets(page, '.toast-action, .snooze-chip, .alarm-banner-stack button');
+        await expectTappable(toast.locator('.toast-action', { hasText: 'Undo' }), 'Undo');
     });
 });
 

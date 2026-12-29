@@ -23,7 +23,7 @@
 // talking to it. Without RADAR=1 it skips.
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { serverGet, SK_URL, drawnCamera, fulfillJson } from './helpers.js';
+import { serverGet, SK_URL, drawnCamera, fulfillJson, expectTouchTargets } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import {
     STREAM, destination, drawnAround, freshTargets, relayStream, serverVessels, withoutWaypointValues,
@@ -312,6 +312,21 @@ test.describe('radar on the chart', () => {
 
         await expect(page.locator('.toast-item.toast-error').first()).toBeVisible();
         await expect(tick).not.toBeChecked();
+    });
+
+    test.describe('on a touch screen', () => {
+        test.use({ hasTouch: true });
+
+        test('the Layers panel\'s radar controls take a finger', async ({ page }) => {
+            await page.goto('map');
+            await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: 30_000 });
+            await openLayersAt(page, 'Radars', 'Ona fake radar');
+
+            await expectTouchTargets(page, '.radar-power-btn, .radar-range-select');
+            const charts = page.locator('.chart-panel .section-toggle', { hasText: 'Charts' });
+            if (await charts.getAttribute('aria-expanded') !== 'true') await charts.click();
+            await expectTouchTargets(page, '.chart-filter-reset');
+        });
     });
 
     test.describe('without a session token', () => {

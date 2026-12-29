@@ -11,12 +11,14 @@ namespace OnaPlotter.Utilities;
 /// per render.
 /// </summary>
 /// <param name="Vertices">Oldest to newest; first and last in-window
-/// samples always included so the line spans the full window.</param>
+/// samples always included so the line spans all of them.</param>
 /// <param name="Count">Number of in-window samples the stats cover.</param>
+/// <param name="AsOf">When the series was made, where its time axis ends;
+/// never before the newest vertex, also after a clock set back.</param>
 public sealed record ChartSeries(
-    IReadOnlyList<TimeSeriesSample> Vertices, int Count, double Min, double Max, double Mean)
+    IReadOnlyList<TimeSeriesSample> Vertices, int Count, double Min, double Max, double Mean, DateTime AsOf)
 {
-    public static ChartSeries Empty { get; } = new([], 0, 0, 0, 0);
+    public static ChartSeries Empty { get; } = new([], 0, 0, 0, 0, default);
 
     /// <summary>Time between the oldest and newest in-window sample.</summary>
     public TimeSpan Span => Vertices.Count < 2 ? TimeSpan.Zero : Vertices[^1].Time - Vertices[0].Time;
@@ -59,6 +61,10 @@ internal struct ChartSeriesBuilder
         _index++;
     }
 
-    public readonly ChartSeries Build() =>
-        _index == 0 ? ChartSeries.Empty : new ChartSeries(_vertices, _index, _min, _max, _sum / _index);
+    public readonly ChartSeries Build(DateTime asOf)
+    {
+        if (_index == 0) return ChartSeries.Empty;
+        var newest = _vertices[^1].Time;
+        return new ChartSeries(_vertices, _index, _min, _max, _sum / _index, asOf > newest ? asOf : newest);
+    }
 }

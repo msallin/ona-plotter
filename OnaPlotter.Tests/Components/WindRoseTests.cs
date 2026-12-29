@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Pages;
+using OnaPlotter.Components.Wind;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 
@@ -44,6 +45,13 @@ public sealed class WindRoseTests
             Receive("environment.wind.angleApparent", 0.6);
             Receive("environment.wind.speedApparent", 7);
             Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        /// <summary>A reading that is not of the wind, and the time given.</summary>
+        public void OtherReading(TimeSpan time)
+        {
+            Receive("navigation.speedOverGround", 3);
+            Clock.Advance(time);
         }
 
         /// <summary>A true wind from about west that scatters by a few
@@ -123,6 +131,42 @@ public sealed class WindRoseTests
 
         await Assert.That(rig.Track.Requests.Select(r => r.Window)
             .SequenceEqual([TimeSpan.FromHours(1), TimeSpan.FromHours(4)])).IsTrue();
+    }
+
+    /// <summary>Where the line of the apparent wind speed chart ends, in the
+    /// chart's units from 40, its start, to 410, now.</summary>
+    private static double SpeedLineEnd(IRenderedComponent<WindRose> page) => double.Parse(
+        page.Find(".card-spd polyline").GetAttribute("points")!.Split(' ')[^1].Split(',')[0], CultureInfo.InvariantCulture);
+
+    [Test]
+    public async Task TheCharts_RunOn_WhileNothingComesInAtAll()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        for (int i = 0; i < 60; i++) rig.Wind();
+        await Assert.That(SpeedLineEnd(page)).IsGreaterThan(370);
+
+        // Half an hour; after the first minute every reading has aged and
+        // nothing tells the page. In steps: a timer runs at its own time only so.
+        for (int second = 0; second < 1800; second++) rig.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        await Assert.That(SpeedLineEnd(page)).IsLessThan(60);
+    }
+
+    [Test]
+    public async Task TheCharts_AreNotDrawnAgain_WithinASamplePeriodWithoutASample()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        for (int i = 0; i < 60; i++) rig.Wind();
+        var chart = page.FindComponents<WindHistoryChart>()[^1];
+        // The period's own sample is taken with this one, and drawn.
+        rig.OtherReading(TimeSpan.FromSeconds(2));
+        int renders = chart.RenderCount;
+
+        rig.OtherReading(TimeSpan.FromSeconds(2));
+
+        await Assert.That(chart.RenderCount).IsEqualTo(renders);
     }
 
     [Test]
