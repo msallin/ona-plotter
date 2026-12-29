@@ -164,7 +164,8 @@
                  OnCycleOrientation="CycleMapOrientation"
                  OnToggleNight="ToggleNightMode"
                  OnToggleAnchor="_anchor.ToggleAsync"
-                 OnToggleMob="ToggleMob"
+                 OnRaiseMob="RaiseMobAsync"
+                 OnClearMob="ClearMobAsync"
                  OnZoomToTrack="ZoomToTrack"
                  OnCentreOnBoat="CentreOnBoat"
                  OnToggleHarborMode="ToggleHarborMode"
@@ -192,7 +193,7 @@
     @if (legendOpen)
     {
         <HoldsChart />
-        <LegendOverlay OnDismiss="() => legendOpen = false" DepthShades="DepthShades" Look="ChartLook" />
+        <LegendOverlay OnDismiss="() => legendOpen = false" DepthShades="DepthShades" Look="ChartLook" Limits="Settings.CpaZoneSet" />
     }
 
     @if (forecastHere is { } here)
@@ -729,11 +730,9 @@
     // Follow is off, and comes back by itself after a while.
     private bool _followWaiting;
     private bool nightMode;
-    /// <summary>True while at least one MOB notification is
-    /// in the active set. Computed off the store, not a standalone
-    /// field, so a remote MOB raised by another plotter (or a
-    /// reload-recovered one) flips the bar-button state without us
-    /// having to wire a second boolean.</summary>
+    /// <summary>Whether a MOB is up, read from the store at each use. Other
+    /// devices raise and clear MOBs, so a change at a MOB path renders the
+    /// page (<see cref="OnNotificationChanged"/>).</summary>
     private bool mobActive => AnyMobShowing(NotificationStore.Active);
 
     /// <summary>True when a MOB notification is showing;
@@ -819,6 +818,9 @@
             ChartApi, SignalkClient, Settings, Time, ChartCatalogLogger);
         _ = _catalog.StartAsync();
         ChartHold.Changed += HoldChart;
+        // Before the chart, which may take long: the MOB button is there
+        // from the first render.
+        NotificationStore.OnPathChanged += OnNotificationChanged;
         CreateAnchorFlow();
         _raceTimer = new RaceTimer(Time, Refresh);
         _layerLists = new(ResourceStore);
@@ -1035,7 +1037,7 @@
     // the calls on the chart's radar host all live in
     // RadarOverlayManager. The page just forwards UI callbacks into it.
     private Task OnToggleRadarCallback((RadarInfo radar, bool enabled) t) =>
-        RadarOverlay.OnUserToggleAsync(t.radar, t.enabled);
+        AttemptAsync("Radar overlay change", () => RadarOverlay.OnUserToggleAsync(t.radar, t.enabled));
 
 
     // No confirm prompt; the operator owns the boat. The manager reads the
@@ -1282,9 +1284,10 @@
             // sent, so its next pass starts them on this engine, whose
             // session attaches its radar once the map is up.
             RadarOverlay.OnHostModuleReplaced();
-            // Its overlay-start failures and warnings toast on this page.
-            RadarOverlay.OnError = msg => Toasts.Error(msg);
-            RadarOverlay.OnWarning = msg => Toasts.Warning(msg);
+            // Its overlay-start failures and warnings are toasted. The
+            // singleton keeps these two: they hold the toasts, not the page.
+            RadarOverlay.OnError = Toasts.Error;
+            RadarOverlay.OnWarning = Toasts.Warning;
             RadarOverlay.OnChanged += Refresh;
             // Live radar state (stream + REST fallback poll) for as long
             // as the page is mounted; DisposeAsync cancels it.
@@ -1753,6 +1756,13 @@
     public async Task OnKeyShortcut(string key)
     {
         if (!MapKeyboardShortcuts.TryParse(key, out var action)) return;
+        // With a question open, Escape answers it "no" and the other keys
+        // wait for the answer, but for M: a MOB can't.
+        if (Confirmations.IsPending && action != MapShortcut.Mob)
+        {
+            if (action == MapShortcut.Dismiss) Confirmations.Resolve(false);
+            return;
+        }
         await MapKeyboardShortcuts.DispatchAsync(action, this);
         await InvokeAsync(StateHasChanged);
     }
@@ -1780,7 +1790,8 @@
     Task IMapShortcutHandler.ToggleMobAsync()
     {
         _mobKeyConfirm ??= new TwoStepConfirm(Time);
-        if (_mobKeyConfirm.Allows(destructive: mobActive)) return ToggleMob();
+        bool showing = mobActive;
+        if (_mobKeyConfirm.Allows(destructive: showing)) return showing ? ClearMobAsync() : RaiseMobAsync();
         Toasts.Warning("Press M again to clear the MOB");
         return Task.CompletedTask;
     }
@@ -1821,6 +1832,7 @@
         legendOpen = false;
         CloseRoutePoints();
         shortcutsVisible = false;
+        colregsHelpOpen = false;
         // Esc closes whatever floats over the chart, so a notebook user
         // never has to hunt for the outside-click target.
         moreMenuOpen = false;
@@ -2262,11 +2274,13 @@
         _serverTrack?.SetWithinBounds(enabled);
     }
 
-    // Also ends the wait for a raise when no message comes.
+    // Also ends the wait for a raise when no message comes, and ages the
+    // fallback's picture: no data tick runs while the link is down.
     private void HandleAisTick()
     {
         _anchor.FollowMessage();
         _ = PushAisTargets();
+        HandleOnRenderer(TickEngineHealth);
     }
 
     // The AIS push at once: at the next 3 s tick the moored vessels would
@@ -2280,8 +2294,13 @@
 
     private void ToggleMeasure()
     {
+        if (_map is null)
+        {
+            Toasts.Error(ChartNotReady);
+            return;
+        }
         measureActive = !measureActive;
-        _map?.Layers.Edit.SetMeasureMode(measureActive);
+        _map.Layers.Edit.SetMeasureMode(measureActive);
     }
 
     // --- FAB (floating action button) --------------------------------
@@ -2774,64 +2793,51 @@
     // filter to the chart.
     private Task ToggleNightMode() => NightToggle.ToggleAsync(Settings, Data.SunState);
 
-    // MOB clear confirmation lives on MapControls (OnMobClicked) as a
-    // two-tap pattern matching Stop-Navigation; ToggleMob is called
-    // only after the user has already armed + confirmed.
+    private void OnNotificationChanged(string path)
+    {
+        if (MobPath.Is(path)) Refresh();
+    }
 
-    /// <summary>Re-entry guard for the MOB drop / clear path. A slow
-    /// alarm pipeline shouldn't let a second tap
-    /// fire RaiseAsync / ClearAllAsync before the first finished -
-    /// helm would see two MOB notifications or a clear-then-set race.</summary>
+    /// <summary>Guards the MOB raise and clear: a second tap while one is
+    /// under way does not start another.</summary>
     private bool _mobOpInFlight;
 
-    private async Task ToggleMob()
+    // A raise never clears, whatever the store holds: with a MOB up it
+    // raises one more, at this boat's position.
+    private async Task RaiseMobAsync()
     {
         if (_mobOpInFlight) return;
         _mobOpInFlight = true;
         try
         {
-            if (!mobActive)
+            // A missing fix doesn't block the raise: the alarm goes out
+            // without a position, and no mark shows on the chart. A stale
+            // fix puts the mark where the boat last was. The helm is told
+            // of either, so they don't search the wrong water.
+            if (MobFixWarning.For(Data, Time.GetUtcNow().UtcDateTime) is string fixWarning)
             {
-                // GPS is best-effort: a missing fix doesn't block the
-                // raise (the SK MOB notification value's position
-                // block is allowed to be null). Still warn the helm
-                // so they reach for the VHF / handheld - the raise
-                // is logged on the server but won't show a chart
-                // marker until a fix exists.
-                double? lat = Data.Latitude;
-                double? lon = Data.Longitude;
-                // No fix, or a stale one (the mark goes where the boat
-                // last was): say so, so the helm doesn't search the
-                // wrong water.
-                if (MobFixWarning.For(Data, Time.GetUtcNow().UtcDateTime) is string fixWarning)
-                {
-                    Toasts.Warning(fixWarning);
-                }
-                // Local-first via MobService: the synthetic enters
-                // the alarm pipeline immediately and a paired waypoint
-                // (isMob=true, isActive=true) gets posted in the
-                // background. The chart marker comes from the waypoint
-                // layer's MOB-icon variant - same path as any other
-                // user-placed waypoint, just with the pulsing-red
-                // styling. The REST POST for the notification reconciles
-                // the WS echo into a single canonical entry.
-                // mobActive flips automatically via the store-derived
-                // computed property the moment the synthetic lands.
-                // Default message lives on MobService so a single
-                // edit changes it everywhere; pass null to inherit.
-                await MobService.RaiseAsync(message: null, lat, lon);
-                Toasts.Show("MOB dropped", ToastLevel.Success, durationSec: 8);
+                Toasts.Warning(fixWarning);
             }
-            else
-            {
-                // Confirmed two-tap clear (MapControls pattern).
-                // ClearAllAsync routes each active MOB through the
-                // service, which takes it off this plotter at once and
-                // deletes it on the server in the background. mobActive
-                // flips false automatically when the last MOB leaves the
-                // store.
-                await MobService.ClearAllAsync();
-            }
+            // The alarm is up at once, without the network; the server and
+            // the MOB's waypoint follow. A null message takes MobService's.
+            await MobService.RaiseAsync(message: null, Data.Latitude, Data.Longitude);
+            Toasts.Show("MOB dropped", ToastLevel.Success, durationSec: 8);
+        }
+        finally
+        {
+            _mobOpInFlight = false;
+        }
+    }
+
+    // Called after the helm confirmed. Cleared elsewhere meanwhile, there is
+    // nothing to do.
+    private async Task ClearMobAsync()
+    {
+        if (_mobOpInFlight || !mobActive) return;
+        _mobOpInFlight = true;
+        try
+        {
+            await MobService.ClearAllAsync();
         }
         finally
         {
@@ -2928,6 +2934,7 @@
         _regions.Stop();
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         ChartHold.Changed -= HoldChart;
+        NotificationStore.OnPathChanged -= OnNotificationChanged;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         AnchorDrop.Changed -= HandleAnchorDropChanged;

@@ -227,7 +227,12 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public ChartHold Hold => _ctx.Services.GetRequiredService<ChartHold>();
     public PageTheme Theme => _ctx.Services.GetRequiredService<PageTheme>();
     public ResourceStore Resources => _ctx.Services.GetRequiredService<ResourceStore>();
+    /// <summary>Where the radar overlays go to; a test may attach a host of
+    /// its own.</summary>
+    public RadarOverlayHost RadarHost => _ctx.Services.GetRequiredService<RadarOverlayHost>();
+    public RadarOverlayManager Radar => _ctx.Services.GetRequiredService<RadarOverlayManager>();
     public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
+    public ServerNotificationStore Notifications => _ctx.Services.GetRequiredService<ServerNotificationStore>();
 
     /// <summary>The page's JavaScript, for what a test wants an answer of.</summary>
     public BunitJSInterop JSInterop => _ctx.JSInterop;

@@ -61,6 +61,14 @@ public sealed record UnitSystem(Unit Speed, Unit Depth, Unit Length, Unit Distan
         return IsNear(v) ? new(Length.Text(v, 0), Length.Symbol) : new(Distance.Text(v, 2), Distance.Symbol);
     }
 
+    /// <summary>A CPA limit, which is set in nautical miles: in
+    /// <see cref="Distance"/>, or in <see cref="Length"/> below a tenth of a
+    /// nautical mile, as harbour limits are.
+    /// <code>463 -> "0.25 nm"    50 -> "50 m"</code></summary>
+    public string CpaLimit(double meters) => meters < 0.1 * Format.MetersPerNm
+        ? $"{Length.Text(meters, 0)} {Length.Symbol}"
+        : $"{Distance.Brief(meters)} {Distance.Symbol}";
+
     /// <summary>An anchor's alarm radius in <see cref="Length"/> units: whole
     /// ones, with a decimal below ten.
     /// <code>50 -> "50"    0.4 -> "0.4"    in feet: 50 -> "164"</code></summary>

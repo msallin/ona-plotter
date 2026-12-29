@@ -175,6 +175,22 @@ test.describe('Editing on the chart', () => {
         await expect(editBar(page).getByRole('button', { name: 'Undo the last change' })).toBeDisabled();
     });
 
+    test('Escape answers the discard question and keeps the edit, wherever the focus is', async ({ page }) => {
+        await editRoute(page);
+        await page.locator('.route-edit-bar button[title="Reverse waypoint order"]').click();
+        const question = page.locator('.confirm-dialog');
+
+        for (const focusTheQuestion of [false, true]) {
+            await page.keyboard.press('Escape');
+            await expect(question).toContainText('Discard route');
+            if (focusTheQuestion) await question.locator('.confirm-btn-cancel').focus();
+            await page.keyboard.press('Escape');
+
+            await expect(question).toHaveCount(0);
+            await expect(editBar(page)).toBeVisible();
+        }
+    });
+
     test('a region with a moved vertex, after an undo, keeps its hole, its other polygon and its hazard flag', async ({ page }) => {
         await editRegion(page);
         const [first, second, third] = REGION_AT;

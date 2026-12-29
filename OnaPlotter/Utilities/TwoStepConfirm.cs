@@ -1,24 +1,31 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Arm-then-confirm gate for destructive keyboard shortcuts (clear MOB,
-/// raise anchor). The first press arms the gate and returns false; a
-/// second press inside <see cref="Window"/> returns true and disarms.
-/// A press after the window expired re-arms instead of confirming, so a
-/// stray key minutes later never completes a stale arm. Mirrors the
-/// 3 s confirm window of the control-bar buttons.
+/// The arm-then-confirm gate of the destructive controls (clear MOB, raise
+/// anchor, stop navigation, delete): the first press arms it and returns
+/// false, a second press inside <see cref="Window"/> returns true and
+/// disarms. A later press arms again, so a stray one minutes later never
+/// completes a stale arm.
 /// </summary>
-public sealed class TwoStepConfirm
+public sealed class TwoStepConfirm : IDisposable
 {
-    /// <summary>Same length as the control-bar confirm countdown.</summary>
+    /// <summary>How long an arm holds.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(3);
 
     private readonly TimeProvider _time;
+    private readonly Action? _expired;
+    private ITimer? _timer;
     // Monotonic timestamp of the pending arm: a wall-clock correction
     // (NTP, GPS time sync) must not stretch or revive the window.
     private long? _armedAt;
 
-    public TwoStepConfirm(TimeProvider time) => _time = time;
+    /// <param name="expired">For a control that shows its armed state:
+    /// called when an arm runs out unconfirmed, to draw it disarmed.</param>
+    public TwoStepConfirm(TimeProvider time, Action? expired = null)
+    {
+        _time = time;
+        _expired = expired;
+    }
 
     /// <summary>True while an arm is pending and still inside the window.</summary>
     public bool IsArmed => _armedAt is { } at && _time.GetElapsedTime(at) < Window;
@@ -27,12 +34,13 @@ public sealed class TwoStepConfirm
     /// an earlier arm; false when it only armed the gate.</summary>
     public bool Press()
     {
-        if (IsArmed)
-        {
-            _armedAt = null;
-            return true;
-        }
+        bool confirms = IsArmed;
+        Reset();
+        if (confirms) return true;
         _armedAt = _time.GetTimestamp();
+        if (_expired is not null)
+            _timer = _time.CreateTimer(static gate => ((TwoStepConfirm)gate!).Expire(), this,
+                Window, Timeout.InfiniteTimeSpan);
         return false;
     }
 
@@ -51,5 +59,20 @@ public sealed class TwoStepConfirm
 
     /// <summary>Drops a pending arm, e.g. when the state it guarded
     /// changed underneath (MOB cleared from another plotter).</summary>
-    public void Reset() => _armedAt = null;
+    public void Reset()
+    {
+        _armedAt = null;
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    public void Dispose() => Reset();
+
+    // Disarms itself: a timer may fire a moment before the window is over by
+    // the timestamp, and the control would go on looking armed.
+    private void Expire()
+    {
+        Reset();
+        _expired!();
+    }
 }

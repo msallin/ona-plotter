@@ -27,7 +27,11 @@ internal sealed class FakeConfirmationService : IConfirmationService
     public bool Destructive { get; private set; }
     public string? ConfirmLabel { get; private set; }
     public string? CancelLabel { get; private set; }
-    public bool IsPending => false;
+    /// <summary>A yes / no question stays open until <see cref="Resolve"/>,
+    /// instead of answering itself.</summary>
+    public bool Holds { get; set; }
+    private TaskCompletionSource<bool>? _held;
+    public bool IsPending => _held is not null;
     public bool IsTextPrompt { get; private set; }
     public bool IsChoice { get; private set; }
     public bool IsMultiChoice { get; private set; }
@@ -35,7 +39,12 @@ internal sealed class FakeConfirmationService : IConfirmationService
     public IReadOnlySet<string> MultiChoiceSelected { get; private set; } =
         new HashSet<string>(StringComparer.Ordinal);
     public string TextValue { get; set; } = "";
-    public void Resolve(bool ok) { /* tests resolve synchronously via AutoConfirm */ }
+    public void Resolve(bool ok)
+    {
+        var held = _held;
+        _held = null;
+        held?.SetResult(ok);
+    }
     public void Pick(string option) { /* tests resolve synchronously via AutoChooseValue */ }
     public void ToggleMultiChoice(string option, bool value) { /* tests resolve via AutoMultiChooseValue */ }
 
@@ -49,7 +58,9 @@ internal sealed class FakeConfirmationService : IConfirmationService
         CancelLabel = cancelLabel;
         IsTextPrompt = false;
         WhileAsked?.Invoke();
-        return Task.FromResult(AutoConfirm);
+        if (!Holds) return Task.FromResult(AutoConfirm);
+        _held = new TaskCompletionSource<bool>();
+        return _held.Task;
     }
 
     /// <summary>Auto-answer for <see cref="PromptAsync"/>. Defaults

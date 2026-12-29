@@ -1,11 +1,14 @@
 using System.Net;
 using Bunit;
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Radar;
 
 namespace OnaPlotter.Tests.Components;
 
-/// <summary>What the radar's power and range buttons on the chart send, and
-/// what the helm sees of the answer.</summary>
+/// <summary>What the helm sees when a radar command fails or goes through:
+/// the overlay's tick in Layers and the power and range buttons on the
+/// chart.</summary>
 public class MapPageRadarTests
 {
     private const string Radars = "/signalk/v2/api/vessels/self/radars";
@@ -28,6 +31,8 @@ public class MapPageRadarTests
                     log.Add($"{path[(path.LastIndexOf('/') + 1)..]} {await r.Content!.ReadAsStringAsync()}");
                     return Json(write, """{"message":"radar busy"}""");
                 }
+                if (path == Radars + "/r1/capabilities")
+                    return Json(HttpStatusCode.OK, """{"spokesPerRevolution":2048,"maxSpokeLength":1024}""");
                 if (path != Radars) return new(HttpStatusCode.NotFound);
                 log.Add("list");
                 return Json(HttpStatusCode.OK,
@@ -39,6 +44,40 @@ public class MapPageRadarTests
         await page.Until(() => page.Cut.FindAll(".radar-hud-power").Count == 1);
         await page.Cut.InvokeAsync(log.Clear);
         return page;
+    }
+
+    [Test]
+    public async Task The_Radar_Keeps_No_Hold_On_A_Page_That_Was_Left()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.LeaveAsync();
+
+        var radar = page.Radar;
+
+        await Assert.That(radar.OnError!.Target).IsSameReferenceAs(page.Toasts);
+        await Assert.That(radar.OnWarning!.Target).IsSameReferenceAs(page.Toasts);
+    }
+
+    private sealed class BrokenHost : IRadarOverlayHost
+    {
+        public event Action<string, RadarStreamState>? SpokeStreamStateChanged { add { } remove { } }
+        public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default) =>
+            throw new InvalidOperationException("chart broke");
+        public Task StopOverlayAsync(string radarId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> UpdateAntennaOffsetAsync(string radarId, RadarAntennaOffset offset, CancellationToken ct = default) =>
+            Task.FromResult(false);
+    }
+
+    [Test]
+    public async Task A_Tick_The_Chart_Cannot_Follow_Is_Told_To_The_Helm()
+    {
+        await using var page = await PageAsync([], HttpStatusCode.OK);
+        page.RadarHost.Attach(new BrokenHost());
+
+        await page.ToggleLayerAsync("Radars", "HALO", true);
+
+        await page.Until(() => page.Told.Contains("Radar overlay change failed"));
     }
 
     [Test]

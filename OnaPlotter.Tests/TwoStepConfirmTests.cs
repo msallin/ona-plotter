@@ -113,4 +113,42 @@ public class TwoStepConfirmTests
         gate.Allows(destructive: false);
         await Assert.That(gate.Allows(destructive: true)).IsFalse();
     }
+
+    [Test]
+    public async Task An_Arm_Left_Alone_Says_So_Once_After_The_Window()
+    {
+        var time = new FakeTimeProvider();
+        int expired = 0;
+        var gate = new TwoStepConfirm(time, () => expired++);
+        gate.Press();
+
+        time.Advance(TwoStepConfirm.Window - TimeSpan.FromMilliseconds(1));
+        await Assert.That(expired).IsEqualTo(0);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await Assert.That((expired, gate.IsArmed)).IsEqualTo((1, false));
+        time.Advance(TwoStepConfirm.Window);
+        await Assert.That(expired).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("confirm")]
+    [Arguments("reset")]
+    [Arguments("dispose")]
+    public async Task An_Arm_That_Ended_Says_Nothing(string end)
+    {
+        var time = new FakeTimeProvider();
+        int expired = 0;
+        var gate = new TwoStepConfirm(time, () => expired++);
+        gate.Press();
+
+        switch (end)
+        {
+            case "confirm": gate.Press(); break;
+            case "reset": gate.Reset(); break;
+            default: gate.Dispose(); break;
+        }
+        time.Advance(TwoStepConfirm.Window);
+
+        await Assert.That(expired).IsEqualTo(0);
+    }
 }

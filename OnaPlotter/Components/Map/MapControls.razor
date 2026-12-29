@@ -1,4 +1,6 @@
+@using OnaPlotter.Utilities
 @implements IDisposable
+@inject TimeProvider Time
 
 @* Bottom control bar.
 
@@ -12,13 +14,18 @@
    lines" toggle so the helm has one place for all own-ship
    informational chart lines. *@
 
+@{
+    var anchorState = AnchorState;
+    var anchor = AnchorTexts(anchorState);
+}
+
 <div class="map-controls @(MoreMenuOpen || FabMenuOpen ? "menu-open" : "")">
     @* Overflow menu anchor. Shows a dot badge when any contained
        toggle is currently active so the helm can tell at a glance
        that Night or Harbor mode is on without opening the menu. *@
     <div class="ctrl-more-wrap">
         <button class="ctrl-btn @(MoreMenuOpen ? "active" : "") @(AnyMoreItemActive ? "ctrl-btn-dot" : "")"
-                @onclick="ToggleMoreMenu"
+                @onclick="OnToggleMore"
                 aria-haspopup="menu"
                 aria-expanded="@(MoreMenuOpen ? "true" : "false")"
                 title="@MoreButtonTitle">
@@ -102,21 +109,19 @@
                    on the row the helm just tapped; it closes once the
                    action runs. MOB is not in this menu: it keeps its
                    own bar button on every viewport. *@
-                <button class="ctrl-more-item ctrl-more-overflow @(AnchorArmed ? "ctrl-more-active" : "") @(AnchorIncomplete ? "ctrl-more-warn" : "") @(anchorClearConfirming ? "ctrl-more-confirming" : "")"
-                        style="--confirm-window: @(ConfirmWindowMs)ms;"
-                        @onclick="() => SelectGuarded(OnAnchorClicked, () => anchorClearConfirming)"
-                        title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor" : AnchorDropping ? DroppingTitle : "Drop anchor")">
+                <button class="ctrl-more-item ctrl-more-overflow @(AnchorArmed ? "ctrl-more-active" : "") @(AnchorIncomplete ? "ctrl-more-warn" : "") @(_anchorGate.IsArmed ? "ctrl-more-confirming" : "")"
+                        @onclick="() => SelectGuarded(OnAnchorClicked, _anchorGate)"
+                        title="@anchor.Title">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Anchor)</span>
-                    <span>@(anchorClearConfirming ? "Confirm raise?" : AnchorIncomplete ? "Raise Anchor (not armed)" : AnchorActive ? "Raise Anchor" : AnchorDropping ? "Dropping Anchor..." : "Drop Anchor")</span>
+                    <span>@anchor.MenuLabel</span>
                 </button>
                 @if (RouteNavigating)
                 {
-                    <button class="ctrl-more-item ctrl-more-overflow @(stopConfirming ? "ctrl-more-confirming" : "")"
-                            style="--confirm-window: @(ConfirmWindowMs)ms;"
-                            @onclick="() => SelectGuarded(OnStopClicked, () => stopConfirming)"
-                            title="@(stopConfirming ? "Tap again to stop navigation" : "Stop navigation - clear the active route / destination")">
+                    <button class="ctrl-more-item ctrl-more-overflow @(_stopGate.IsArmed ? "ctrl-more-confirming" : "")"
+                            @onclick="() => SelectGuarded(OnStopClicked, _stopGate)"
+                            title="@StopTitle">
                         <span class="ctrl-more-ico">@((MarkupString)Icons.X)</span>
-                        <span>@(stopConfirming ? "Confirm stop?" : "Stop")</span>
+                        <span>@(_stopGate.IsArmed ? "Confirm stop?" : "Stop")</span>
                     </button>
                 }
                 <button class="ctrl-more-item ctrl-more-overflow @(MeasureActive ? "ctrl-more-active" : "")"
@@ -225,23 +230,19 @@
     @* Anchor: one-tap drop; two-tap raise (same confirm pattern as
        MOB clear and Stop Navigation so the three safety-critical
        red-path controls in the bar feel identical under stress). *@
-    <button class="ctrl-btn ctrl-btn-overflow @(AnchorArmed ? "active" : "") @(AnchorIncomplete ? "ctrl-btn-warn" : "") @(anchorClearConfirming ? "ctrl-btn-confirming" : "")"
+    <button class="ctrl-btn ctrl-btn-overflow @(AnchorArmed ? "active" : "") @(AnchorIncomplete ? "ctrl-btn-warn" : "") @(_anchorGate.IsArmed ? "ctrl-btn-confirming" : "")"
             @onclick="OnAnchorClicked"
-            title="@(anchorClearConfirming ? "Tap again to raise anchor" : AnchorIncomplete ? NotArmedTitle : AnchorActive ? "Raise anchor (A)" : AnchorDropping ? DroppingTitle : "Drop anchor (A)")">
+            title="@(anchorState is AnchorButtonState.Idle or AnchorButtonState.Anchored ? anchor.Title + " (A)" : anchor.Title)">
         <span class="ctrl-ico">@((MarkupString)Icons.Anchor)</span>
         @* "Anchored" reads as state ("an anchor IS down"); "Set"
-           field-tested as ambiguous ("set what?"). The button is a state indicator + toggle: when
-           inactive it says "Anchor" (the noun, also the affordance),
-           when armed it says "Anchored" (the state). Dropped without
-           an alarm radius it says "Not armed" in amber and never
-           lights as active: the plugin does no drag check yet, and a
-           lit "Anchored" is what made helms believe the watch was on.
-           Tapping still raises (two-tap), so the button keeps one
-           meaning; the radius is set from the amber HUD card. *@
-        @* Suppress the (A) suffix during the confirm window: the
-           "Confirm?" label is itself a transient mid-action state and
-           the helm doesn't need a shortcut hint at that moment. *@
-        <span class="ctrl-lbl">@(anchorClearConfirming ? "Confirm?" : AnchorIncomplete ? "Not armed" : AnchorActive ? "Anchored" : AnchorDropping ? "Dropping..." : "Anchor")@(ShowKeyboardHints && !anchorClearConfirming ? " (A)" : "")</span>
+           field-tested as ambiguous ("set what?"). The button is a state
+           indicator + toggle. Dropped without an alarm radius it says "Not
+           armed" in amber and never lights as active: the plugin does no
+           drag check yet, and a lit "Anchored" is what made helms believe
+           the watch was on. Tapping still raises (two-tap), so the button
+           keeps one meaning; the radius is set from the amber HUD card. *@
+        @* No (A) hint while confirming: the helm is mid-action. *@
+        <span class="ctrl-lbl">@anchor.Label@(ShowKeyboardHints && anchorState != AnchorButtonState.Confirming ? " (A)" : "")</span>
     </button>
     @* Stop Navigation lives next to Anchor because the two are the
        "end the current safety state" grouping: a route and a manual
@@ -252,19 +253,12 @@
     @if (RouteNavigating)
     {
         @* Two-step confirm: an accidental tap on the red button in a
-           rolling cockpit would silently kill the active route. First
-           tap flips the button into confirm state; second tap within
-           ConfirmWindowMs actually stops. Matches the waypoint/note/
-           region popup delete pattern already used elsewhere. The
-           --confirm-window inline custom property drives the CSS
-           countdown bar's animation-duration so the bar reaches zero
-           exactly when the C# timer fires; one constant, one source. *@
-        <button class="ctrl-btn ctrl-btn-overflow ctrl-btn-danger @(stopConfirming ? "ctrl-btn-confirming" : "")"
-                style="--confirm-window: @(ConfirmWindowMs)ms;"
+           rolling cockpit would silently kill the active route. *@
+        <button class="ctrl-btn ctrl-btn-overflow ctrl-btn-danger @(_stopGate.IsArmed ? "ctrl-btn-confirming" : "")"
                 @onclick="OnStopClicked"
-                title="@(stopConfirming ? "Tap again to confirm" : "Stop navigation - clear the active route / destination")">
+                title="@StopTitle">
             <span class="ctrl-ico">@((MarkupString)Icons.X)</span>
-            <span class="ctrl-lbl">@(stopConfirming ? "Confirm?" : "Stop")</span>
+            <span class="ctrl-lbl">@(_stopGate.IsArmed ? "Confirm?" : "Stop")</span>
         </button>
     }
     @* MOB: one-tap DROP (no confirm - every second matters in a real
@@ -272,12 +266,11 @@
        button's confirm pattern so the two safety-critical red buttons
        feel the same under stress. Never folds into the More menu: on
        every viewport MOB is one tap away. *@
-    <button class="ctrl-btn ctrl-btn-danger ctrl-btn-mob @(MobActive ? "active" : "") @(mobClearConfirming ? "ctrl-btn-confirming" : "")"
-            style="--confirm-window: @(ConfirmWindowMs)ms;"
+    <button class="ctrl-btn ctrl-btn-danger ctrl-btn-mob @(MobActive ? "active" : "") @(_mobGate.IsArmed ? "ctrl-btn-confirming" : "")"
             @onclick="OnMobClicked"
-            title="@(mobClearConfirming ? "Tap again to clear MOB" : MobActive ? "Clear MOB (M)" : "Man overboard (M)")">
+            title="@(_mobGate.IsArmed ? "Tap again to clear MOB" : MobActive ? "Clear MOB (M)" : "Man overboard (M)")">
         <span class="ctrl-ico">@((MarkupString)Icons.Mob)</span>
-        <span class="ctrl-lbl">@(mobClearConfirming ? "Confirm?" : "MOB")@(ShowKeyboardHints && !mobClearConfirming ? " (M)" : "")</span>
+        <span class="ctrl-lbl">@(_mobGate.IsArmed ? "Confirm?" : "MOB")@(ShowKeyboardHints && !_mobGate.IsArmed ? " (M)" : "")</span>
     </button>
 
     <div class="ctrl-sep"></div>
@@ -310,20 +303,20 @@
             <div class="ctrl-more-menu" @onclick:stopPropagation>
                 @* The compact tier has no Add button, and hides the menu. *@
                 <HoldsChart OnHidden="OnToggleFab" />
-                <button class="ctrl-more-item" @onclick="() => SelectFab(OnFabCreateWaypoint)">
+                <button class="ctrl-more-item" @onclick="OnFabCreateWaypoint">
                     <span class="ctrl-more-ico">&#9675;</span>
                     <span>Waypoint</span>
                 </button>
-                <button class="ctrl-more-item" @onclick="() => SelectFab(OnFabCreateNote)">
+                <button class="ctrl-more-item" @onclick="OnFabCreateNote">
                     <span class="ctrl-more-ico">&#9783;</span>
                     <span>Note</span>
                 </button>
-                <button class="ctrl-more-item" @onclick="() => SelectFab(OnFabCreateRegion)">
+                <button class="ctrl-more-item" @onclick="OnFabCreateRegion">
                     <span class="ctrl-more-ico">&#9711;</span>
                     <span>Region</span>
                 </button>
                 <button class="ctrl-more-item @(RouteEditMode ? "active" : "")"
-                        @onclick="() => SelectFab(OnStartRouteEdit)"
+                        @onclick="OnStartRouteEdit"
                         disabled="@RouteEditMode"
                         title="@(RouteEditMode ? "Already editing a route" : "Start a new route - tap the map to add waypoints")">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Route)</span>
@@ -379,7 +372,7 @@
    .map-controls so it isn't clipped by the bar's overflow. *@
 @if (MoreMenuOpen)
 {
-    <div class="menu-backdrop" @onclick="CloseMoreMenu"></div>
+    <div class="menu-backdrop" @onclick="OnToggleMore"></div>
 }
 
 @code {
@@ -402,14 +395,34 @@
     /// arrived yet (<c>AnchorDropFlow.InProgress</c>).</summary>
     [Parameter] public bool AnchorDropping { get; set; }
 
-    private const string DroppingTitle = "Anchor dropping, waiting for the server";
-
     /// <summary>Lit "active" look only when the anchor watch is
     /// actually armed.</summary>
     private bool AnchorArmed => AnchorActive && !AnchorIncomplete;
 
-    private const string NotArmedTitle =
-        "Anchor dropped, alarm radius NOT set - no drag alarm. Set the radius from the amber HUD card; tap twice here to raise.";
+    private enum AnchorButtonState { Idle, Dropping, Anchored, NotArmed, Confirming }
+
+    private AnchorButtonState AnchorState =>
+        _anchorGate.IsArmed ? AnchorButtonState.Confirming
+        : AnchorIncomplete ? AnchorButtonState.NotArmed
+        : AnchorActive ? AnchorButtonState.Anchored
+        : AnchorDropping ? AnchorButtonState.Dropping
+        : AnchorButtonState.Idle;
+
+    // The bar's label, the More row's and the title of both.
+    private static (string Label, string MenuLabel, string Title) AnchorTexts(AnchorButtonState state) => state switch
+    {
+        AnchorButtonState.Confirming => ("Confirm?", "Confirm raise?", "Tap again to raise anchor"),
+        AnchorButtonState.NotArmed => ("Not armed", "Raise Anchor (not armed)",
+            "Anchor dropped, alarm radius NOT set - no drag alarm. Set the radius from the amber HUD card; tap twice here to raise."),
+        AnchorButtonState.Anchored => ("Anchored", "Raise Anchor", "Raise anchor"),
+        AnchorButtonState.Dropping => ("Dropping...", "Dropping Anchor...", "Anchor dropping, waiting for the server"),
+        _ => ("Anchor", "Drop Anchor", "Drop anchor"),
+    };
+
+    private string StopTitle => _stopGate.IsArmed
+        ? "Tap again to stop navigation"
+        : "Stop navigation - clear the active route / destination";
+
     [Parameter] public bool MobActive { get; set; }
 
     /// <summary>True when a route / destination is currently active.
@@ -438,7 +451,10 @@
     /// red cycle confuses the helm.</summary>
     [Parameter] public EventCallback OnToggleNight { get; set; }
     [Parameter] public EventCallback OnToggleAnchor { get; set; }
-    [Parameter] public EventCallback OnToggleMob { get; set; }
+    /// <summary>A tap on the unlit MOB button.</summary>
+    [Parameter] public EventCallback OnRaiseMob { get; set; }
+    /// <summary>The confirming tap on the lit MOB button.</summary>
+    [Parameter] public EventCallback OnClearMob { get; set; }
     [Parameter] public EventCallback OnStopNavigation { get; set; }
     [Parameter] public EventCallback OnZoomToTrack { get; set; }
     [Parameter] public EventCallback OnCentreOnBoat { get; set; }
@@ -461,98 +477,40 @@
     /// default off since most users are on touch and don't see them.</summary>
     [Parameter] public bool ShowKeyboardHints { get; set; }
 
-    // Two-step confirm for destructive actions in the control bar
-    // (Stop-Navigation + MOB-clear + Anchor-raise). First tap arms;
-    // second tap within ConfirmWindowMs invokes. A rolling cockpit or
-    // pocket brush shouldn't silently kill navigation, clear a live
-    // MOB mark, or raise the anchor watch.
-    private bool stopConfirming;
-    private bool mobClearConfirming;
-    private bool anchorClearConfirming;
-    private System.Threading.Timer? stopConfirmTimer;
-    private System.Threading.Timer? mobConfirmTimer;
-    private System.Threading.Timer? anchorConfirmTimer;
-    /// <summary>Two-step confirm window for the destructive bar
-    /// buttons (Stop-Navigation, MOB-clear, Anchor-raise). Drives
-    /// the C# timer AND the CSS countdown bar via a custom property
-    /// passed inline as --confirm-window so the visual countdown
-    /// reaches zero at the exact moment the timer fires.</summary>
-    private static readonly int ConfirmWindowMs =
-        (int)OnaPlotter.Utilities.TwoStepConfirm.Window.TotalMilliseconds;
+    // The destructive controls take two taps: a rolling cockpit or a pocket
+    // brush must not stop navigation, clear a live MOB or raise the anchor.
+    private TwoStepConfirm _stopGate = default!;
+    private TwoStepConfirm _mobGate = default!;
+    private TwoStepConfirm _anchorGate = default!;
 
-    private async Task OnStopClicked()
+    protected override void OnInitialized()
     {
-        if (stopConfirming)
-        {
-            stopConfirming = false;
-            stopConfirmTimer?.Dispose();
-            stopConfirmTimer = null;
-            await OnStopNavigation.InvokeAsync();
-            return;
-        }
-        stopConfirming = true;
-        stopConfirmTimer?.Dispose();
-        stopConfirmTimer = new System.Threading.Timer(_ =>
-        {
-            stopConfirming = false;
-            _ = InvokeAsync(StateHasChanged);
-        }, null, ConfirmWindowMs, Timeout.Infinite);
+        _stopGate = Gate();
+        _mobGate = Gate();
+        _anchorGate = Gate();
     }
 
-    private async Task OnAnchorClicked()
+    private TwoStepConfirm Gate() => new(Time, () => _ = InvokeAsync(StateHasChanged));
+
+    // An arm does not outlive what it would have ended, e.g. when another
+    // device cleared the MOB: the next one takes two taps again.
+    protected override void OnParametersSet()
     {
-        // Drop is unconfirmed (one tap); raise requires arm + confirm
-        // because a glove-brush on the button while moored in heavy
-        // weather would otherwise silently clear the drift alarm.
-        if (!AnchorActive)
-        {
-            await OnToggleAnchor.InvokeAsync();
-            return;
-        }
-        if (anchorClearConfirming)
-        {
-            anchorClearConfirming = false;
-            anchorConfirmTimer?.Dispose();
-            anchorConfirmTimer = null;
-            await OnToggleAnchor.InvokeAsync();
-            return;
-        }
-        anchorClearConfirming = true;
-        anchorConfirmTimer?.Dispose();
-        anchorConfirmTimer = new System.Threading.Timer(_ =>
-        {
-            anchorClearConfirming = false;
-            _ = InvokeAsync(StateHasChanged);
-        }, null, ConfirmWindowMs, Timeout.Infinite);
+        if (!RouteNavigating) _stopGate.Reset();
+        if (!MobActive) _mobGate.Reset();
+        if (!AnchorActive) _anchorGate.Reset();
     }
 
-    private async Task OnMobClicked()
-    {
-        // First-drop is unconfirmed: in a real MOB event every second
-        // matters and forcing a second tap could cost a life. The
-        // confirm kicks in only when we're CLEARING an already-active
-        // MOB (the accidental-tap risk scenario).
-        if (!MobActive)
-        {
-            await OnToggleMob.InvokeAsync();
-            return;
-        }
-        if (mobClearConfirming)
-        {
-            mobClearConfirming = false;
-            mobConfirmTimer?.Dispose();
-            mobConfirmTimer = null;
-            await OnToggleMob.InvokeAsync();
-            return;
-        }
-        mobClearConfirming = true;
-        mobConfirmTimer?.Dispose();
-        mobConfirmTimer = new System.Threading.Timer(_ =>
-        {
-            mobClearConfirming = false;
-            _ = InvokeAsync(StateHasChanged);
-        }, null, ConfirmWindowMs, Timeout.Infinite);
-    }
+    private Task OnStopClicked() => ConfirmAsync(_stopGate, destructive: true, OnStopNavigation);
+
+    // Dropping is one tap, raising two.
+    private Task OnAnchorClicked() => ConfirmAsync(_anchorGate, destructive: AnchorActive, OnToggleAnchor);
+
+    // Raising a MOB is one tap, at once: every second counts. Clearing is two.
+    private Task OnMobClicked() => ConfirmAsync(_mobGate, destructive: MobActive, MobActive ? OnClearMob : OnRaiseMob);
+
+    private static Task ConfirmAsync(TwoStepConfirm gate, bool destructive, EventCallback act) =>
+        gate.Allows(destructive) ? act.InvokeAsync() : Task.CompletedTask;
 
     // Dot indicator on the More button when any of its contents is on,
     // so Night / Harbor being active is visible without opening the
@@ -608,9 +566,6 @@
     [Parameter] public bool MoreMenuOpen { get; set; }
     [Parameter] public EventCallback OnToggleMore { get; set; }
 
-    private Task ToggleMoreMenu() => OnToggleMore.InvokeAsync();
-    private Task CloseMoreMenu() => OnToggleMore.InvokeAsync();
-
     private async Task Select(EventCallback cb)
     {
         // Closing is still the parent's job; fire the toggle callback
@@ -626,16 +581,11 @@
     /// row and can tap it again. Once the action actually ran (or was a
     /// one-tap drop), the menu closes like any other item.
     /// </summary>
-    private async Task SelectGuarded(Func<Task> action, Func<bool> armed)
+    private async Task SelectGuarded(Func<Task> action, TwoStepConfirm gate)
     {
         await action();
-        if (!armed() && MoreMenuOpen) await OnToggleMore.InvokeAsync();
+        if (!gate.IsArmed && MoreMenuOpen) await OnToggleMore.InvokeAsync();
     }
-
-    // Close the Add flyout then invoke the picked action. The owner toggles
-    // FabMenuOpen but we can't flip it here (it's a [Parameter]), so we rely
-    // on the callback's own handler to set FabMenuOpen = false on Map.razor.
-    private async Task SelectFab(EventCallback cb) => await cb.InvokeAsync();
 
     /// <summary>Everything the markup reads. The page re-renders for many
     /// reasons that don't touch the control bar (HUD values, AIS list,
@@ -658,7 +608,7 @@
         RouteEditMode, RaceTimerActive, RaceTimerLabel,
         LayersPanelOpen, LegendOpen, FabMenuOpen, SailingMode,
         ShowKeyboardHints, MoreMenuOpen,
-        stopConfirming, mobClearConfirming, anchorClearConfirming);
+        _stopGate.IsArmed, _mobGate.IsArmed, _anchorGate.IsArmed);
 
     protected override bool ShouldRender()
     {
@@ -674,15 +624,10 @@
         if (firstRender) _renderedState = CurrentRenderState();
     }
 
-    /// <summary>Dispose the three confirm-window timers when the
-    /// component unmounts. Without this, a navigation away during
-    /// an active 3 s confirm window would leave the timer running
-    /// and its callback would race InvokeAsync(StateHasChanged)
-    /// against a disposed component.</summary>
     public void Dispose()
     {
-        stopConfirmTimer?.Dispose();
-        mobConfirmTimer?.Dispose();
-        anchorConfirmTimer?.Dispose();
+        _stopGate.Dispose();
+        _mobGate.Dispose();
+        _anchorGate.Dispose();
     }
 }

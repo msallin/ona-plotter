@@ -126,9 +126,9 @@ public partial class Map
         }
     }
 
-    /// <summary>Per data tick, after the chart's own pushes: the fallback's
-    /// picture while it shows (only the fallback re-renders), and a deferred
-    /// reinit once the edit that held it ended. A failure here is logged once
+    /// <summary>Per data and AIS tick, after the chart's own pushes: the
+    /// fallback's picture while it shows (only the fallback re-renders), and a
+    /// deferred reinit once the edit that held it ended. A failure here is logged once
     /// per streak and never reaches the tick.</summary>
     private void TickEngineHealth()
     {

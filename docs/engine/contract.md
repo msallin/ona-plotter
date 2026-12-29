@@ -235,8 +235,8 @@ named below hold the thresholds.
   ruler is on, it clears the ruler instead (§10.9). A tap dismisses the menu,
   whatever it hits.
 - **Keyboard** (`KeyboardLayer`, `js/gl/glKeyboard.js`). The arrows pan; a
-  bound key goes to the page, but Escape inside a popup closes that popup
-  alone (§10.6). A chart's teardown takes only its own listener away.
+  bound key goes to the page, but Escape inside a popup or a question closes
+  that alone (§10.6). A chart's teardown takes only its own listener away.
 - **Page callbacks** (`PageCalls`). They run after the frame, start in the
   order posted and never wait for each other. Nothing reaches the page after
   the session's `MarkDisposed` (`ViewLayer.ClosePage`), also what was posted
