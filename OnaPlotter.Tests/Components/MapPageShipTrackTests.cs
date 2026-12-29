@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Xml;
 using Bunit;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
@@ -38,27 +37,24 @@ public class MapPageShipTrackTests
 
         private double LatitudeAt(DateTime server) => 40 + (server + behind - Start).TotalSeconds * DegreesPerSecond;
 
-        private TrackPoint[]? History(string? timespan, string step)
+        private TrackPoint[]? History(TimeSpan window, TimeSpan every)
         {
             Fetches++;
-            if (HistoryFails || (FineEndFails && step != resolution)) return null;
-            var every = Span(step);
+            if (HistoryFails || (FineEndFails && every != _resolution)) return null;
             var points = new List<TrackPoint>();
-            var from = ServerNow - Span(timespan!);
+            var from = ServerNow - window;
             for (var at = new DateTime(from.Ticks / every.Ticks * every.Ticks, DateTimeKind.Utc); at <= ServerNow; at += every)
                 if (at >= from) points.Add(new(at, LatitudeAt(at), 8, 1, null, null, null, null, null));
             return [.. points];
         }
 
-        private static TimeSpan Span(string text) => text[0] == 'P' ? XmlConvert.ToTimeSpan(text)
-            : int.Parse(text[..^1], CultureInfo.InvariantCulture)
-                * text[^1] switch { 's' => TimeSpan.FromSeconds(1), 'm' => TimeSpan.FromMinutes(1), 'h' => TimeSpan.FromHours(1), _ => TimeSpan.FromDays(1) };
+        private readonly TimeSpan _resolution = TrackChoices.SpanOf(resolution, TimeSpan.Zero);
 
         public async Task<Passage> OpenAsync()
         {
             Page.Settings.ServerTrackVisible = true;
             Page.Settings.ServerTrackResolution = resolution;
-            Page.Settings.ServerTrackDuration = Span(resolution) < TimeSpan.FromMinutes(5) ? "1h" : "1d";
+            Page.Settings.ServerTrackDuration = _resolution < TimeSpan.FromMinutes(5) ? "1h" : "1d";
             Page.Track.Answer = History;
             await Page.RenderAsync();
             await SendAsync($$"""{"name":"sk","version":"2.0.0","self":"vessels.self","timestamp":"{{Stamp}}"}""");

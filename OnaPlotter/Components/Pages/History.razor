@@ -22,6 +22,7 @@
 @inject OnaPlotter.Services.Map.VectorBaseMap VectorBase
 @inject OnaPlotter.Services.Map.PageTheme PageTheme
 @inject IAppSettings Settings
+@inject TimeProvider Time
 
 <PageTitle>History</PageTitle>
 
@@ -92,23 +93,15 @@
                because History is also the playback view - a helm
                investigating "what happened in that 90-second tack
                at 14:32" needs 1 s, while a helm reviewing a
-               trans-Atlantic at 90 d is fine with 1 h. The chunker
-               (TrackApi.GetServerTrackPointsAsync) keeps fine-
-               resolution-over-long-window loads under the SK history
-               provider's per-response cap by issuing parallel sub-
-               requests. *@
+               trans-Atlantic at 90 d is fine with 1 h. *@
             <select class="form-select form-select-sm" data-history-input
                     title="Sampling resolution"
                     aria-label="Sampling resolution"
                     @onchange="OnResolutionChanged">
-                <option value="1s"  selected="@(resolution == "1s")">1 s (sub-second tacks)</option>
-                <option value="30s" selected="@(resolution == "30s")">30 s</option>
-                <option value="1m"  selected="@(resolution == "1m")">1 m</option>
-                <option value="5m"  selected="@(resolution == "5m")">5 m</option>
-                <option value="15m" selected="@(resolution == "15m")">15 m</option>
-                <option value="30m" selected="@(resolution == "30m")">30 m</option>
-                <option value="1h"  selected="@(resolution == "1h")">1 h</option>
-                <option value="4h"  selected="@(resolution == "4h")">4 h (season review)</option>
+                @foreach (var (value, label) in TrackChoices.Resolutions)
+                {
+                    <option value="@value" selected="@(resolution == value)">@label</option>
+                }
             </select>
             @* Loading-aware Load button. While a fetch is in flight
                the same button doubles as Cancel: helm tap signals
@@ -394,22 +387,9 @@
                     </label>
                 </div>
             }
-            else if (loadAttempted && !SignalkClient.IsConnected)
-            {
-                @* Offline at result time - the fetch failed because the
-                   SK server wasn't reachable, not because the time window
-                   has no data. Distinguishing this matters: a helm seeing
-                   "no track data" who actually has plenty would otherwise
-                   spend minutes fiddling the date picker. *@
-                <EmptyState Compact="true"
-                            Title="Couldn't reach the SignalK server"
-                            Message="Check the connection and tap Load again." />
-            }
             else if (loadAttempted)
             {
-                <EmptyState Compact="true"
-                            Title="No track data for this timespan"
-                            Message="Tracks come from a SignalK History provider (signalk-parquet, signalk-to-influxdb2). If you expected data, check the plugin is active on the server." />
+                <NoTrackData Failure="loadFailure" />
             }
             else
             {
@@ -445,6 +425,7 @@
     private string selectedTimespan = "1d";
     private bool playing;
     private bool loadAttempted;
+    private ApiResult? loadFailure;
     /// <summary>True while a LoadTrack fetch is in flight. Drives the
     /// Load button's spinner + disabled state so a slow History API
     /// (sat-link, large window) doesn't have helms tapping Load
@@ -473,17 +454,9 @@
     private string rangeMode = "preset";
     private DateTime customFromLocal = DateTime.Now.AddHours(-6);
     private DateTime customToLocal = DateTime.Now;
-    // Sampling resolution. 5 m default after helm field-test on long
-    // windows: at 30 s a 7-day load chunks into ~42 sub-requests
-    // (the History API caps each response at 500 rows), which on a
-    // sat-link feels slow. 5 m gives 7 d × 12 buckets/h = ~2 016
-    // rows - one round-trip, sub-second on LAN - and the helm
-    // who actually wants finer (down to 1 s for sub-second tack
-    // analysis) or coarser (up to 4 h for season review) detail
-    // can still pick it from the dropdown. The default is paired
-    // with the "Today (24 h)" timespan default so a fresh visit
-    // shows 24 h × 12 buckets/h = 288 rows - one round-trip,
-    // smooth playback.
+    // Sampling resolution. 5 m gives the default "Today (24 h)" window 288
+    // points and a week about 2 000, which stays quick over a sat-link and
+    // smooth in playback. Finer and coarser ones are in the dropdown.
     private string resolution = "5m";
     // View mode toggle. "map" is the default playback view; "table"
     // hides the map behind a list of segments (filtered to moving by
@@ -1165,7 +1138,7 @@
         // New CTS per fetch - one-shot CTS objects are simpler than
         // resetting state on a reused instance, and cheap (no
         // unmanaged handles in the cancel path here). The 30 s
-        // CancelAfter is a server-stalled-out backstop: a healthy
+        // timeout is a server-stalled-out backstop: a healthy
         // signalk-parquet (or signalk-to-influxdb2) returns the full
         // window in one round-trip in well under a second on LAN, a
         // few seconds on a sat link. Anything past 30 s is the server
@@ -1173,8 +1146,7 @@
         // exceeding what the provider can stream; either way the helm
         // wants to know fast rather than waiting out HttpClient's
         // 100 s default.
-        var cts = new CancellationTokenSource();
-        cts.CancelAfter(TimeSpan.FromSeconds(30));
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30), Time);
         _loadCts = cts;
         try
         {
@@ -1184,13 +1156,14 @@
         {
             // Three paths feed this: a helm tap, the page leaving, or the
             // 30 s timeout. The first two set a flag; with neither set
-            // the CancelAfter expired and we owe the
+            // the timeout expired and we owe the
             // helm a toast explaining why the fetch dropped without
             // their tap. Either way, leave the previous map / segments
             // on screen - a half-applied fetch result wouldn't have
             // made it past the throwing await.
             if (!_userInitiatedCancel && !_disposed)
             {
+                loadFailure = ApiResult.Fail("no answer within 30 s");
                 Toasts.Error("History fetch timed out after 30 s. Try a coarser resolution or shorter window.");
             }
         }
@@ -1209,9 +1182,9 @@
         // Resolve the time window from the current mode. Custom mode
         // sends absolute (from, to) UTC instants - helm-locale
         // wall-clock at this layer becomes UTC at the API boundary.
-        // Preset mode sends a relative duration (timespan).
+        // Preset mode sends the length of the window.
         DateTimeOffset? fromUtc = null, toUtc = null;
-        string? span = selectedTimespan;
+        TimeSpan? window = null;
         if (rangeMode == "custom")
         {
             // Guard against an inverted range (start > end). Snap by
@@ -1223,7 +1196,10 @@
                 : (customToLocal, customFromLocal);
             fromUtc = new DateTimeOffset(lo.ToUniversalTime(), TimeSpan.Zero);
             toUtc = new DateTimeOffset(hi.ToUniversalTime(), TimeSpan.Zero);
-            span = null;     // ignored when from is supplied; explicit for clarity
+        }
+        else
+        {
+            window = TrackChoices.SpanOf(selectedTimespan, fallback: TimeSpan.FromDays(1));
         }
 
         // No viewport bbox is sent. The helm wants the full track for
@@ -1237,9 +1213,11 @@
         // draws with distinct styling + per-segment hover tooltips.
         // CT lets the helm cancel a slow sat-link fetch via the
         // Loading…/Cancel button.
-        points = await TrackApi.GetServerTrackPointsAsync(
-            from: fromUtc, to: toUtc, timespan: span,
-            resolution: resolution, ct: ct);
+        var answer = await TrackApi.GetServerTrackPointsAsync(
+            from: fromUtc, to: toUtc, window: window,
+            resolution: TrackChoices.SpanOf(resolution, fallback: TimeSpan.FromMinutes(5)), ct: ct);
+        loadFailure = answer.Success ? null : ApiResult.Fail(answer.Error, answer.StatusCode);
+        points = answer.Value;
         segments = points is { Length: > 0 } ? TrackSegmenter.Segment(points) : null;
         playbackIndex = 0;
         playing = false;

@@ -465,22 +465,22 @@ internal sealed class MapPageFixture : IAsyncDisposable
     }
 
     /// <summary>The server's position history: <see cref="Points"/>, whatever
-    /// was asked for, unless <see cref="Answer"/> looks at the timespan and
-    /// the resolution.</summary>
+    /// was asked for, unless <see cref="Answer"/> looks at the window and
+    /// the resolution. Null is a request that fails.</summary>
     internal sealed class FakeTrackApi : ITrackApi
     {
         public TrackPoint[]? Points { get; set; }
-        public Func<string?, string, TrackPoint[]?>? Answer { get; set; }
+        public Func<TimeSpan, TimeSpan, TrackPoint[]?>? Answer { get; set; }
         /// <summary>Holds the answers to the requests made from here on back
         /// until it is done.</summary>
         public Task Gate { get; set; } = Task.CompletedTask;
-        public async Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+        public async Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
+            TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
-            var points = Answer is null ? Points : Answer(timespan, resolution);
+            var points = Answer is null ? Points : Answer(window.GetValueOrDefault(), resolution);
             await Gate;
-            return points;
+            return points is null ? ApiResult<TrackPoint[]>.Fail() : ApiResult<TrackPoint[]>.Ok(points);
         }
     }
 }

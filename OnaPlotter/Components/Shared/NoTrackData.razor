@@ -1,0 +1,32 @@
+@* What History and Stats say instead of a track. A server that failed is
+   never told as a window without data: the helm would search for a track
+   that is there, or for a fault in a plugin that is fine. *@
+@using OnaPlotter.Services.Api
+
+@if (Failure is null)
+{
+    <EmptyState Compact="true"
+                Title="No track data for this window"
+                Message="If you expected data, check that the history provider on the server stores the navigation.position path." />
+}
+else if (Failure.StatusCode == NoProvider)
+{
+    <EmptyState Compact="true"
+                Title="The server has no history provider"
+                Message="Tracks come from a SignalK History provider plugin (signalk-parquet, signalk-to-influxdb2). Check that one is installed and active on the server." />
+}
+else
+{
+    <EmptyState Compact="true"
+                Title="Couldn't load the track"
+                Message="@($"The SignalK server did not answer or refused: {Failure.Error ?? "no reason given"}. Check the connection and try again.")" />
+}
+
+@code {
+    // How the History API answers without a provider.
+    private const int NoProvider = 501;
+
+    /// <summary>Why the request failed; null when the server answered and has
+    /// no track.</summary>
+    [Parameter, EditorRequired] public ApiResult? Failure { get; set; }
+}

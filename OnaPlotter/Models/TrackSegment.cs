@@ -27,8 +27,10 @@ namespace OnaPlotter.Models;
 /// <param name="SogAvgMs">Mean SOG over samples whose SOG was present.
 /// Null when no SOG samples landed in the segment (e.g. AIS-feed-only
 /// position with no speed plumbing).</param>
-/// <param name="SogMaxMs">Maximum SOG sample. Null for no-SOG segments.</param>
-/// <param name="SogMinMs">Minimum SOG sample. Null for no-SOG segments.
+/// <param name="SogMaxMs">Highest SOG reading. Like every max and min
+/// here it comes from <see cref="TrackPoint.Extremes"/>, and is null
+/// where the server did not tell them.</param>
+/// <param name="SogMinMs">Lowest SOG reading.
 /// For a moving segment this is typically the boat coming off the dock
 /// or rounding up to tack; useful for confirming the segment isn't
 /// hiding a long stationary gap inside it.</param>
@@ -43,8 +45,8 @@ namespace OnaPlotter.Models;
 /// <c>environment.depth.belowTransducer</c> was present. Null when
 /// no depth samples landed (boat without a transducer; or out-of-
 /// range readings the SK driver dropped).</param>
-/// <param name="DepthMaxM">Maximum (deepest) depth sample.</param>
-/// <param name="DepthMinM">Minimum (shallowest) depth sample.
+/// <param name="DepthMaxM">Maximum (deepest) depth reading.</param>
+/// <param name="DepthMinM">Minimum (shallowest) depth reading.
 /// For a moving segment this is the closest-to-grounding moment of
 /// the leg; the helm uses it to confirm the passage stayed clear of
 /// charted minimums.</param>

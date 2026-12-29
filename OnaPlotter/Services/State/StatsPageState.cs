@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Services.State;
 
@@ -44,6 +45,10 @@ public sealed class StatsPageState
     /// last time the helm looked. Liveaboards/voyagers leave it
     /// open; daysailors close it; we round-trip the choice.</summary>
     public bool ShowDaily { get; set; }
+
+    /// <summary>Why the last compute got no track from the server; null
+    /// when it answered.</summary>
+    public ApiResult? Failure { get; set; }
 
     /// <summary>The last computed totals, or null if no compute has
     /// run yet. Cached as the actual record, not just the inputs -

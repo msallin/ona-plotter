@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Xml;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -18,19 +19,42 @@ public sealed class TrackApi : ITrackApi
     private readonly TimeProvider _time;
     private readonly ILogger<TrackApi> _logger;
 
-    /// <summary>SignalK paths the rich fetch asks for. Order matters
-    /// because the response's <c>data</c> rows align element-per-path,
-    /// and the parser indexes into them positionally. Position MUST
-    /// be index 0; if it's missing the row is skipped entirely
-    /// (no point with no fix).</summary>
+    // A path alone gives the server's default, the mean over a step of the
+    // resolution (its first fix for the position); with one of these after it
+    // the lowest or highest reading in that step.
+    private const string Min = ":min", Max = ":max";
+
+    /// <summary>What the History page shows of a trip. The position is in
+    /// every set: a row without one is skipped, as there is no point with no
+    /// fix.</summary>
     private static readonly string[] RichPaths =
     [
-        OnaPlotter.Utilities.SkPaths.Navigation.Position,
-        OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround,
-        OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue,
-        OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue,
-        OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer,
+        SkPaths.Navigation.Position,
+        SkPaths.Navigation.SpeedOverGround,
+        SkPaths.Navigation.SpeedOverGround + Min,
+        SkPaths.Navigation.SpeedOverGround + Max,
+        SkPaths.Navigation.CourseOverGroundTrue,
+        SkPaths.Navigation.HeadingTrue,
+        SkPaths.Environment.Wind.SpeedTrue,
+        SkPaths.Environment.Wind.SpeedTrue + Max,
+        SkPaths.Environment.Wind.SpeedApparent,
+        SkPaths.Environment.Wind.SpeedApparent + Max,
+        SkPaths.Environment.Wind.DirectionTrue,
+        SkPaths.Environment.Depth.BelowTransducer,
+        SkPaths.Environment.Depth.BelowTransducer + Min,
+        SkPaths.Environment.Depth.BelowTransducer + Max,
+    ];
+
+    /// <summary>What <see cref="StatsAggregator"/> reads.</summary>
+    private static readonly string[] StatsPaths =
+    [
+        SkPaths.Navigation.Position,
+        SkPaths.Navigation.SpeedOverGround,
+        SkPaths.Navigation.SpeedOverGround + Max,
+        SkPaths.Environment.Wind.SpeedTrue,
+        SkPaths.Environment.Wind.SpeedTrue + Max,
+        SkPaths.Environment.Wind.SpeedApparent,
+        SkPaths.Environment.Wind.SpeedApparent + Max,
     ];
 
     /// <summary>Slim path set for the Map's server-track overlay:
@@ -43,8 +67,8 @@ public sealed class TrackApi : ITrackApi
     /// strict request-side trim.</summary>
     private static readonly string[] MapTrackPaths =
     [
-        OnaPlotter.Utilities.SkPaths.Navigation.Position,
-        OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround,
+        SkPaths.Navigation.Position,
+        SkPaths.Navigation.SpeedOverGround,
     ];
 
     /// <summary>Wind-seed path set: drives the WindRose page's history
@@ -54,17 +78,18 @@ public sealed class TrackApi : ITrackApi
     /// caller actually consumes.</summary>
     private static readonly string[] WindSeedPaths =
     [
-        OnaPlotter.Utilities.SkPaths.Navigation.Position,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue,
+        SkPaths.Navigation.Position,
+        SkPaths.Environment.Wind.AngleApparent,
+        SkPaths.Environment.Wind.SpeedApparent,
+        SkPaths.Environment.Wind.DirectionTrue,
+        SkPaths.Environment.Wind.SpeedTrue,
     ];
 
     private static string[] PathsFor(TrackFetchPathSet pathSet) => pathSet switch
     {
         TrackFetchPathSet.MapTrack => MapTrackPaths,
         TrackFetchPathSet.WindSeed => WindSeedPaths,
+        TrackFetchPathSet.Stats => StatsPaths,
         _ => RichPaths,
     };
 
@@ -85,20 +110,20 @@ public sealed class TrackApi : ITrackApi
     /// CancellationToken (helm-tap-Cancel + 30 s timeout) guards
     /// against a slow / wedged server.
     /// </remarks>
-    public async Task<TrackPoint[]?> GetServerTrackPointsAsync(
+    public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(
         DateTimeOffset? from,
         DateTimeOffset? to,
-        string? timespan,
-        string resolution = "30s",
+        TimeSpan? window,
+        TimeSpan resolution,
         TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
         CancellationToken ct = default)
     {
-        string resExpr = string.IsNullOrWhiteSpace(resolution) ? "30s" : resolution;
         string pathsParam = string.Join(',', PathsFor(pathSet));
 
         string url = _baseUrl.Combine(SignalKUrls.HistoryValuesPath)
             + $"?paths={Uri.EscapeDataString(pathsParam)}"
-            + $"&resolution={Uri.EscapeDataString(resExpr)}";
+            // Plain seconds: unlike the duration, no ISO 8601 is understood here.
+            + $"&resolution={(long)resolution.TotalSeconds}";
 
         if (from is DateTimeOffset fromUtc)
         {
@@ -111,100 +136,150 @@ public sealed class TrackApi : ITrackApi
         }
         else
         {
-            // Relative window. Falls back to 24 hours when no timespan
-            // was given - a sensible default for the History page's
-            // first paint.
-            string isoDuration = ToIsoDuration(timespan ?? "1d");
-            url += $"&duration={Uri.EscapeDataString(isoDuration)}";
+            url += $"&duration={XmlConvert.ToString(window ?? TimeSpan.FromDays(1))}";
         }
 
-        var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, ParseRichResponse, ct);
-        return result.Success ? result.Value : null;
+        return ResourceHttp.GetJsonAsync(_http, url, _logger, ParsePoints, ct);
     }
 
-    /// <summary>Parses the multi-path response. Walks the
-    /// <c>values</c> array to learn which response column carries
-    /// which path (the server may reorder, drop unsupported paths,
-    /// etc.), then iterates <c>data</c> rows positionally. Public-
-    /// internal so the unit tests can drive it directly without
-    /// standing up a fake HTTP server.</summary>
-    internal static TrackPoint[]? ParseRichResponse(JsonElement root)
+    /// <summary>What a column of the answer holds: a value of
+    /// <see cref="TrackPoint"/>. The names index the values of a row.</summary>
+    private enum Field
     {
-        if (root.ValueKind != JsonValueKind.Object) return null;
-        if (!root.TryGetProperty("values", out var values)
-            || values.ValueKind != JsonValueKind.Array) return null;
-        if (!root.TryGetProperty("data", out var data)
-            || data.ValueKind != JsonValueKind.Array
-            || data.GetArrayLength() == 0) return null;
+        Unused,
+        Position,
+        SpeedOverGround, SpeedOverGroundMin, SpeedOverGroundMax,
+        CourseOverGround,
+        Heading,
+        WindAngleApparent,
+        WindSpeedApparent, WindSpeedApparentMax,
+        WindSpeedTrue, WindSpeedTrueMax,
+        WindDirectionTrue,
+        Depth, DepthMin, DepthMax,
+        Count,
+    }
 
-        // Resolve the column index for each path we care about. Server
-        // can reorder; can omit paths the provider doesn't have. -1
-        // means "this path was not in the response", and the parser
-        // falls back to null for the corresponding TrackPoint field.
-        int posIdx = -1, sogIdx = -1, cogIdx = -1, hdgIdx = -1,
-            twsIdx = -1, depthIdx = -1,
-            awaIdx = -1, awsIdx = -1, twdIdx = -1;
-        int colNum = 0;
-        foreach (var v in values.EnumerateArray())
+    /// <summary>The field of a column. An extreme never stands in for the
+    /// mean, nor the mean for an extreme: the helm would read a depth the
+    /// boat was not in.</summary>
+    private static Field FieldOf(string? path, string? method) => (path, method) switch
+    {
+        (SkPaths.Navigation.Position, _) => Field.Position,
+        (SkPaths.Navigation.SpeedOverGround, "min") => Field.SpeedOverGroundMin,
+        (SkPaths.Navigation.SpeedOverGround, "max") => Field.SpeedOverGroundMax,
+        (SkPaths.Environment.Wind.SpeedApparent, "max") => Field.WindSpeedApparentMax,
+        (SkPaths.Environment.Wind.SpeedTrue, "max") => Field.WindSpeedTrueMax,
+        (SkPaths.Environment.Depth.BelowTransducer, "min") => Field.DepthMin,
+        (SkPaths.Environment.Depth.BelowTransducer, "max") => Field.DepthMax,
+        (_, "min" or "max") => Field.Unused,
+        (SkPaths.Navigation.SpeedOverGround, _) => Field.SpeedOverGround,
+        (SkPaths.Navigation.CourseOverGroundTrue, _) => Field.CourseOverGround,
+        (SkPaths.Navigation.HeadingTrue, _) => Field.Heading,
+        (SkPaths.Environment.Wind.AngleApparent, _) => Field.WindAngleApparent,
+        (SkPaths.Environment.Wind.SpeedApparent, _) => Field.WindSpeedApparent,
+        (SkPaths.Environment.Wind.SpeedTrue, _) => Field.WindSpeedTrue,
+        (SkPaths.Environment.Wind.DirectionTrue, _) => Field.WindDirectionTrue,
+        (SkPaths.Environment.Depth.BelowTransducer, _) => Field.Depth,
+        _ => Field.Unused,
+    };
+
+    private static bool IsExtreme(Field field) => field is Field.SpeedOverGroundMin or Field.SpeedOverGroundMax
+        or Field.WindSpeedApparentMax or Field.WindSpeedTrueMax or Field.DepthMin or Field.DepthMax;
+
+    /// <summary>The points of an answer. <c>values</c> tells what each column
+    /// holds: the server may reorder them and leave out what it doesn't have.
+    /// Empty without rows that have a position.</summary>
+    /// <exception cref="JsonException">It is no answer to what was asked.</exception>
+    private static TrackPoint[] ParsePoints(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Array
+            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            throw new JsonException("no history values");
+        if (data.GetArrayLength() == 0) return [];
+
+        Field[] columns = [.. values.EnumerateArray().Select(v => FieldOf(Text(v, "path"), Text(v, "method")))];
+        if (!columns.Contains(Field.Position)) throw new JsonException("history values without positions");
+        bool hasExtremes = columns.Any(IsExtreme);
+
+        // An archive has tens of thousands of rows: each is walked once.
+        var points = new TrackPoint[data.GetArrayLength()];
+        var cells = new double?[(int)Field.Count];
+        int count = 0;
+        foreach (var row in data.EnumerateArray())
         {
-            if (v.ValueKind == JsonValueKind.Object
-                && v.TryGetProperty("path", out var pathEl)
-                && pathEl.ValueKind == JsonValueKind.String)
+            if (ReadRow(row, columns, cells, hasExtremes) is { } point) points[count++] = point;
+        }
+        if (count < points.Length) Array.Resize(ref points, count);
+        return points;
+    }
+
+    private static string? Text(JsonElement column, string name) =>
+        column.ValueKind == JsonValueKind.Object && column.TryGetProperty(name, out var text)
+            && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
+
+    /// <summary>One row, the time and then a cell for each column; null
+    /// without a time or a fix.</summary>
+    /// <param name="row">The row.</param>
+    /// <param name="columns">What the cells after the time hold.</param>
+    /// <param name="cells">Room for the numbers, by field.</param>
+    /// <param name="hasExtremes">Whether any column is an extreme.</param>
+    private static TrackPoint? ReadRow(JsonElement row, Field[] columns, double?[] cells, bool hasExtremes)
+    {
+        if (row.ValueKind != JsonValueKind.Array) return null;
+        var rest = row.EnumerateArray();
+        if (!rest.MoveNext() || !TryReadTime(rest.Current, out var time)) return null;
+
+        Array.Clear(cells);
+        double lat = 0, lon = 0;
+        bool hasFix = false;
+        foreach (var field in columns)
+        {
+            if (!rest.MoveNext()) break;
+            if (field == Field.Position)
             {
-                var path = pathEl.GetString();
-                switch (path)
-                {
-                    case OnaPlotter.Utilities.SkPaths.Navigation.Position: posIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround: sogIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue: cogIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue: hdgIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue: twsIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent: awaIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent: awsIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue: twdIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer: depthIdx = colNum; break;
-                }
+                if (!TryParsePosition(rest.Current, out lat, out lon)) return null;
+                hasFix = true;
             }
-            colNum++;
+            else if (rest.Current.ValueKind == JsonValueKind.Number) cells[(int)field] = rest.Current.GetDouble();
         }
-        // Position is mandatory: a track without a fix is just a
-        // sequence of speed values with no point to put them on.
-        if (posIdx < 0) return null;
+        if (!hasFix) return null;
 
-        var points = new List<TrackPoint>(data.GetArrayLength());
-        foreach (var entry in data.EnumerateArray())
+        double? Cell(Field field) => cells[(int)field];
+        return new TrackPoint(
+            Timestamp: time,
+            Latitude: lat,
+            Longitude: lon,
+            SpeedOverGround: Cell(Field.SpeedOverGround),
+            CourseOverGround: Cell(Field.CourseOverGround),
+            Heading: Cell(Field.Heading),
+            WindAngleApparent: Cell(Field.WindAngleApparent),
+            WindSpeedApparent: Cell(Field.WindSpeedApparent),
+            WindSpeedTrue: Cell(Field.WindSpeedTrue),
+            Depth: Cell(Field.Depth),
+            WindDirectionTrue: Cell(Field.WindDirectionTrue),
+            Extremes: !hasExtremes ? null : new TrackExtremes(
+                SpeedOverGroundMin: Cell(Field.SpeedOverGroundMin),
+                SpeedOverGroundMax: Cell(Field.SpeedOverGroundMax),
+                WindSpeedApparentMax: Cell(Field.WindSpeedApparentMax),
+                WindSpeedTrueMax: Cell(Field.WindSpeedTrueMax),
+                DepthMin: Cell(Field.DepthMin),
+                DepthMax: Cell(Field.DepthMax)));
+    }
+
+    /// <summary>A row's time in UTC; one without a zone is UTC.</summary>
+    private static bool TryReadTime(JsonElement cell, out DateTime utc)
+    {
+        utc = default;
+        if (cell.ValueKind != JsonValueKind.String) return false;
+        // Without a string per row. It reads strict ISO 8601 only.
+        if (cell.TryGetDateTime(out var time))
         {
-            if (entry.ValueKind != JsonValueKind.Array) continue;
-            int len = entry.GetArrayLength();
-            // Every row must have at least one column past the
-            // timestamp; without position there's nothing to plot.
-            if (len <= posIdx + 1) continue;
-
-            // Timestamp column 0 - ISO 8601 string per SK History API.
-            if (entry[0].ValueKind != JsonValueKind.String) continue;
-            if (!DateTime.TryParse(entry[0].GetString(), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out var ts)) continue;
-
-            // +1 because column 0 is the timestamp; values start at index 1.
-            var posCol = entry[posIdx + 1];
-            if (posCol.ValueKind == JsonValueKind.Null) continue;
-            if (!TryParsePosition(posCol, out double lat, out double lon)) continue;
-
-            points.Add(new TrackPoint(
-                Timestamp: ts,
-                Latitude: lat,
-                Longitude: lon,
-                SpeedOverGround: TryGetNumber(entry, sogIdx),
-                CourseOverGround: TryGetNumber(entry, cogIdx),
-                Heading: TryGetNumber(entry, hdgIdx),
-                WindAngleApparent: TryGetNumber(entry, awaIdx),
-                WindSpeedApparent: TryGetNumber(entry, awsIdx),
-                WindSpeedTrue: TryGetNumber(entry, twsIdx),
-                Depth: TryGetNumber(entry, depthIdx),
-                WindDirectionTrue: TryGetNumber(entry, twdIdx)));
+            utc = time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime();
+            return true;
         }
-        return points.Count == 0 ? null : [.. points];
+        return DateTime.TryParse(cell.GetString(), CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out utc);
     }
 
     /// <summary>Parse a <c>navigation.position</c> value cell. Both
@@ -226,38 +301,5 @@ public sealed class TrackApi : ITrackApi
         }
         else if (!value.TryGetLatLon(out lat, out lon)) return false;
         return ChartPosition.IsValid(lat, lon);
-    }
-
-    private static double? TryGetNumber(JsonElement row, int colIdx)
-    {
-        if (colIdx < 0) return null;
-        // +1 because column 0 is the timestamp.
-        int dataIdx = colIdx + 1;
-        if (dataIdx >= row.GetArrayLength()) return null;
-        var cell = row[dataIdx];
-        return cell.ValueKind == JsonValueKind.Number ? cell.GetDouble() : null;
-    }
-
-    // Convert History page dropdown values (1h, 6h, 1d, 3d, 7d, 30d,
-    // 90d, 365d) into ISO 8601 duration strings (PT1H, PT6H, P1D, P3D,
-    // P7D, P30D, P90D, P365D). Unknown shapes pass through unchanged
-    // so a caller that already has an ISO duration (PT15M, P2D) stays
-    // valid.
-    internal static string ToIsoDuration(string timespan)
-    {
-        if (string.IsNullOrWhiteSpace(timespan)) return "P1D";
-        if (timespan.StartsWith('P') || timespan.StartsWith('p')) return timespan;
-        if (timespan.Length < 2) return "P1D";
-        char unit = char.ToLowerInvariant(timespan[^1]);
-        if (!int.TryParse(timespan.AsSpan(0, timespan.Length - 1), out int n) || n <= 0)
-            return "P1D";
-        return unit switch
-        {
-            's' => $"PT{n}S",
-            'm' => $"PT{n}M",
-            'h' => $"PT{n}H",
-            'd' => $"P{n}D",
-            _ => "P1D",
-        };
     }
 }

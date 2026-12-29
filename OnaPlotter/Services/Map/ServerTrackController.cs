@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Xml;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
@@ -49,11 +47,7 @@ public sealed class ServerTrackController
     // The end of a coarser track is loaded at 30 s as well: its own last
     // point is up to a whole step (4 h) behind the boat.
     private static readonly TimeSpan CoarseFrom = TimeSpan.FromMinutes(1);
-    private const string RecentResolution = "30s";
-
-    // What "all" asks for: the History API knows no "everything", so a
-    // span longer than any cruise.
-    private static readonly TimeSpan Everything = TimeSpan.FromDays(36500);
+    private static readonly TimeSpan RecentResolution = TimeSpan.FromSeconds(30);
 
     private readonly IMapLayerSource _map;
     private readonly ITrackApi _trackApi;
@@ -181,8 +175,7 @@ public sealed class ServerTrackController
     /// the drawn track stays and nothing is said: the
     /// helm didn't ask, and an empty answer doesn't mean the past is gone.
     /// The boat's recorded track doesn't vanish while it sails, but a
-    /// history provider that restarts or lost its database answers empty,
-    /// which <see cref="ITrackApi"/> reports the same way as a failure.
+    /// history provider that restarts or lost its database answers empty.
     /// Returns whether a new track was drawn.
     /// </summary>
     public Task<bool> RefreshIfDueAsync() =>
@@ -227,7 +220,7 @@ public sealed class ServerTrackController
         _loadedAt = _time.GetUtcNow();
         _refreshAfter = MinRefreshInterval;
         _holeWait = TimeSpan.MaxValue;
-        var step = SpanOf(_resolution);
+        var step = TrackChoices.SpanOf(_resolution, fallback: TimeSpan.FromMinutes(15));
         var (points, endStep) = await FetchAsync(step);
         if (load != _load) return false;
 
@@ -275,47 +268,34 @@ public sealed class ServerTrackController
     /// </summary>
     private async Task<(List<TrackPoint> Points, TimeSpan EndStep)> FetchAsync(TimeSpan step)
     {
-        var whole = GetAsync(_duration == "all" ? XmlConvert.ToString(Everything) : _duration, _resolution);
+        var window = TrackChoices.SpanOf(_duration, fallback: TrackChoices.Everything);
+        var whole = GetAsync(window, step);
         var recent = step > CoarseFrom
-            ? GetAsync(XmlConvert.ToString(Shorter(2 * step, SpanOf(_duration))), RecentResolution)
-            : Task.FromResult<TrackPoint[]?>(null);
-        List<TrackPoint> points = [.. await whole ?? []];
-        if (await recent is { Length: > 0 } end && points.Count > 0)
+            ? GetAsync(Shorter(2 * step, window), RecentResolution)
+            : NothingAsked;
+        List<TrackPoint> points = [.. (await whole).Value ?? []];
+        if ((await recent).Value is { Length: > 0 } end && points.Count > 0)
         {
             int kept = points.FindIndex(p => p.Timestamp >= end[0].Timestamp);
             if (kept >= 0) points.RemoveRange(kept, points.Count - kept);
             points.AddRange(end);
-            step = SpanOf(RecentResolution);
+            step = RecentResolution;
         }
         return (points, step);
     }
 
+    private static readonly Task<ApiResult<TrackPoint[]>> NothingAsked = Task.FromResult(ApiResult<TrackPoint[]>.Ok([]));
+
     // MapTrack path set: position + SOG only. The renderer colours by
     // speed bucket; the other columns would be sent and parsed for nothing.
-    private Task<TrackPoint[]?> GetAsync(string timespan, string resolution) =>
+    private Task<ApiResult<TrackPoint[]>> GetAsync(TimeSpan window, TimeSpan resolution) =>
         _trackApi.GetServerTrackPointsAsync(
-            from: null, to: null, timespan, resolution, pathSet: TrackFetchPathSet.MapTrack);
+            from: null, to: null, window, resolution, pathSet: TrackFetchPathSet.MapTrack);
 
     private void Clear()
     {
         _drawn = null;
         _map.Layers.Track.ClearServerTrack();
-    }
-
-    /// <summary>The time a duration or resolution of the settings stands
-    /// for: "30s", "15m", "4h", "7d"; 100 years for "all".</summary>
-    private static TimeSpan SpanOf(string shorthand)
-    {
-        if (!int.TryParse(shorthand.AsSpan(0, Math.Max(0, shorthand.Length - 1)), CultureInfo.InvariantCulture, out int n))
-            return Everything;
-        return shorthand[^1] switch
-        {
-            's' => TimeSpan.FromSeconds(n),
-            'm' => TimeSpan.FromMinutes(n),
-            'h' => TimeSpan.FromHours(n),
-            'd' => TimeSpan.FromDays(n),
-            _ => Everything,
-        };
     }
 
     private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a < b ? a : b;

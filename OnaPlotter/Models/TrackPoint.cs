@@ -7,6 +7,10 @@ namespace OnaPlotter.Models;
 /// Optional fields are null when the underlying SignalK path was absent
 /// at the sampling tick.
 ///
+/// <para>A point of the server's history stands for a stretch of time: its
+/// values are means over it. What was highest and lowest in that time is in
+/// Extremes, null for a live sample.</para>
+///
 /// <para>WindDirectionTrue is the compass-from bearing (0..2π, north), not
 /// the true wind angle relative to the bow.</para>
 /// </summary>
@@ -25,4 +29,16 @@ public sealed record TrackPoint(
     double? WindSpeedApparent,
     double? WindSpeedTrue,
     double? Depth = null,
-    double? WindDirectionTrue = null);
+    double? WindDirectionTrue = null,
+    TrackExtremes? Extremes = null);
+
+/// <summary>The lowest and highest readings behind the means of a
+/// <see cref="TrackPoint"/>. A value the server did not tell is null, never
+/// made up from the means: they hide the shoal and the gust.</summary>
+public sealed record TrackExtremes(
+    double? SpeedOverGroundMin = null,
+    double? SpeedOverGroundMax = null,
+    double? WindSpeedApparentMax = null,
+    double? WindSpeedTrueMax = null,
+    double? DepthMin = null,
+    double? DepthMax = null);

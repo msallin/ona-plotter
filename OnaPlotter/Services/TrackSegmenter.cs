@@ -281,59 +281,58 @@ public static class TrackSegmenter
         // carry the value. A null aggregate means "no samples in this
         // segment had it" - the UI renders that as "—" rather than "0".
         // TWD uses circular (sin/cos) mean so the 350°/10° wrap doesn't
-        // produce a 180°-off midpoint.
+        // produce a 180°-off midpoint. Lowest and highest come from the
+        // extremes alone: a sample's own value is a mean over up to hours,
+        // which hides a shoal and a gust.
         double sogSum = 0; int sogCount = 0;
-        double sogMax = double.MinValue, sogMin = double.MaxValue;
         double twsSum = 0; int twsCount = 0;
-        double twsMax = double.MinValue;
         double awsSum = 0; int awsCount = 0;
-        double awsMax = double.MinValue;
         double twdSinSum = 0, twdCosSum = 0; int twdCount = 0;
         double depthSum = 0; int depthCount = 0;
-        double depthMax = double.MinValue, depthMin = double.MaxValue;
+        double? sogMin = null, sogMax = null, twsMax = null, awsMax = null, depthMin = null, depthMax = null;
         for (int i = startIdx; i <= endIdx; i++)
         {
-            if (points[i].SpeedOverGround is double sog)
+            var p = points[i];
+            if (p.SpeedOverGround is double sog)
             {
                 sogSum += sog;
                 sogCount++;
-                if (sog > sogMax) sogMax = sog;
-                if (sog < sogMin) sogMin = sog;
             }
-            if (points[i].WindSpeedTrue is double tws)
+            if (p.WindSpeedTrue is double tws)
             {
                 twsSum += tws;
                 twsCount++;
-                if (tws > twsMax) twsMax = tws;
             }
-            if (points[i].WindSpeedApparent is double aws)
+            if (p.WindSpeedApparent is double aws)
             {
                 awsSum += aws;
                 awsCount++;
-                if (aws > awsMax) awsMax = aws;
             }
-            if (points[i].WindDirectionTrue is double twd)
+            if (p.WindDirectionTrue is double twd)
             {
                 twdSinSum += Math.Sin(twd);
                 twdCosSum += Math.Cos(twd);
                 twdCount++;
             }
-            if (points[i].Depth is double depth)
+            if (p.Depth is double depth)
             {
                 depthSum += depth;
                 depthCount++;
-                if (depth > depthMax) depthMax = depth;
-                if (depth < depthMin) depthMin = depth;
+            }
+            if (p.Extremes is { } extremes)
+            {
+                sogMin = Lower(sogMin, extremes.SpeedOverGroundMin);
+                sogMax = Higher(sogMax, extremes.SpeedOverGroundMax);
+                twsMax = Higher(twsMax, extremes.WindSpeedTrueMax);
+                awsMax = Higher(awsMax, extremes.WindSpeedApparentMax);
+                depthMin = Lower(depthMin, extremes.DepthMin);
+                depthMax = Higher(depthMax, extremes.DepthMax);
             }
         }
 
         double? sogAvg = sogCount > 0 ? sogSum / sogCount : null;
-        double? sogHi = sogCount > 0 ? sogMax : null;
-        double? sogLo = sogCount > 0 ? sogMin : null;
         double? twsAvg = twsCount > 0 ? twsSum / twsCount : null;
-        double? twsHi = twsCount > 0 ? twsMax : null;
         double? awsAvg = awsCount > 0 ? awsSum / awsCount : null;
-        double? awsHi = awsCount > 0 ? awsMax : null;
         // Circular mean: atan2(sum sin, sum cos), normalised to [0, 2π).
         double? twdAvg = null;
         if (twdCount > 0)
@@ -343,8 +342,6 @@ public static class TrackSegmenter
             twdAvg = rad;
         }
         double? depthAvg = depthCount > 0 ? depthSum / depthCount : null;
-        double? depthHi = depthCount > 0 ? depthMax : null;
-        double? depthLo = depthCount > 0 ? depthMin : null;
 
         return new TrackSegment(
             StartUtc: first.Timestamp,
@@ -355,17 +352,20 @@ public static class TrackSegmenter
             EndLon: last.Longitude,
             DistanceMetres: distance,
             SogAvgMs: sogAvg,
-            SogMaxMs: sogHi,
-            SogMinMs: sogLo,
+            SogMaxMs: sogMax,
+            SogMinMs: sogMin,
             WindSpeedAvgMs: twsAvg,
             IsStationary: isStationary,
             PointCount: endIdx - startIdx + 1,
             DepthAvgM: depthAvg,
-            DepthMaxM: depthHi,
-            DepthMinM: depthLo,
-            WindSpeedTrueMaxMs: twsHi,
+            DepthMaxM: depthMax,
+            DepthMinM: depthMin,
+            WindSpeedTrueMaxMs: twsMax,
             WindSpeedApparentAvgMs: awsAvg,
-            WindSpeedApparentMaxMs: awsHi,
+            WindSpeedApparentMaxMs: awsMax,
             WindDirectionTrueAvgRad: twdAvg);
     }
+
+    private static double? Lower(double? a, double? b) => b is null || a <= b ? a : b;
+    private static double? Higher(double? a, double? b) => b is null || a >= b ? a : b;
 }

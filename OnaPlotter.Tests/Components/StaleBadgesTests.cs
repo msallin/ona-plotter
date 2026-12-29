@@ -166,10 +166,10 @@ public class StaleBadgesTests
 
     private sealed class NullTrackApi : ITrackApi
     {
-        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+        public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
+            TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
-            => Task.FromResult<TrackPoint[]?>(null);
+            => Task.FromResult(ApiResult<TrackPoint[]>.Fail());
     }
 
     [Test]
