@@ -91,7 +91,7 @@ public class VectorTilesTests
     private static readonly byte[] Large = new MvtWriter().Layer("water", l =>
         l.Polygon([TestRings.Star(new Random(1), 2048, 2048, 1200, 2000, 6000)], ("class", "ocean"))).ToArray();
 
-    // 3600 square islands of water: 1.5 MB in both copies.
+    // 3600 square islands of water: records of 0.8 MB.
     private static readonly byte[] Heavy = new MvtWriter().Layer("water", l =>
     {
         for (int i = 0; i < 3600; i++) l.Polygon([TestRings.Rect(i % 60 * 68, i / 60 * 68, i % 60 * 68 + 40, i / 60 * 68 + 40)], ("class", "lake"));
@@ -118,8 +118,7 @@ public class VectorTilesTests
             ChartOrder.Of(50, 8), ChartOrder.Of(50, 8, ChartTilePart.Lines)]);
         foreach (var part in rig.Drawn.Chunk(tiles.Count))
             await Assert.That(part.Select(b => b.Origin)).IsEquivalentTo(tiles.Select(t => t.Origin));
-        // Both copies of the records count.
-        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(2 * rig.Host.Vectors.Keys.Sum(k => rig.Host.Vectors.TryGet(k, out var e) ? e.RecordBytes : 0));
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(rig.Host.Vectors.Keys.Sum(k => rig.Host.Vectors.TryGet(k, out var e) ? e.HeldBytes : 0));
         await Assert.That(rig.Host.Vectors.UndecodedBytes).IsEqualTo(0);
     }
 
@@ -237,7 +236,7 @@ public class VectorTilesTests
         builder.Start(index, 8, OsmBaseStyle.LightPalette);
         while (!builder.Continue(Coast(), index, int.MaxValue, allowLargePolygons: true)) { }
         var id = new TileId(8, 132, 90);
-        var tile = new VectorTileBatches(scene, SceneSlot.BaseCharts);
+        var tile = new VectorTileBatches(scene, SceneSlot.BaseCharts, TileFeatures.None);
         tile.Fill(id, builder, 50, OsmBaseStyle.DarkPalette);
         tile.DrawAt(new PlacedTile(id, id.X), 50, OsmBaseStyle.DarkPalette);
         tile.EndPass();
@@ -353,10 +352,10 @@ public class VectorTilesTests
         var ofBase = rig.Host.Vectors.Keys.Where(k => k.Source != source).ToList();
         var ofChart = rig.Host.Vectors.Keys.Where(k => k.Source == source).ToList();
 
-        await Assert.That(ofBase.Any(k => tiles.NamesOf(k).Length == 1)).IsTrue();
-        await Assert.That(ofBase.All(k => tiles.MarksOf(k).IsEmpty)).IsTrue();
-        await Assert.That(ofChart.Any(k => tiles.MarksOf(k).Length == 1)).IsTrue();
-        await Assert.That(ofChart.All(k => tiles.NamesOf(k).IsEmpty)).IsTrue();
+        await Assert.That(ofBase.Any(k => tiles.FeaturesOf(k).Names.Length == 1)).IsTrue();
+        await Assert.That(ofBase.All(k => tiles.FeaturesOf(k).Marks.Length == 0)).IsTrue();
+        await Assert.That(ofChart.Any(k => tiles.FeaturesOf(k).Marks.Length == 1)).IsTrue();
+        await Assert.That(ofChart.All(k => tiles.FeaturesOf(k).Names.Length == 0)).IsTrue();
     }
 
     [Test]
@@ -481,6 +480,27 @@ public class VectorTilesTests
     }
 
     // --- Memory ----------------------------------------------------------------------------------
+
+    // Records just over a power of two lie in an array of the pool twice as
+    // long.
+    [Test]
+    public async Task A_Tile_Is_Charged_For_Its_Whole_Arrays_Also_After_A_Lost_Context()
+    {
+        int roads = 4096 / LineRecord.Floats + 1;
+        byte[] tile = new MvtWriter().Layer("transportation", l =>
+        {
+            for (int i = 0; i < roads; i++) l.Line([[0, 5 * i, 4096, 5 * i]], ("class", "motorway"));
+        }).ToArray();
+        var rig = new Rig(tile).Settle();
+        var land = rig.Scene.First(b => b.Kind == BatchKind.IndexedTriangles);
+        long floats = roads * LineRecord.Floats + land.Length + 8192 + land.Capacity;
+        await Assert.That(rig.Scene.Where(b => b.Kind == BatchKind.Lines).Select(b => b.Length).Distinct()).IsEquivalentTo([roads * LineRecord.Floats]);
+
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(rig.Host.Vectors.Count * floats * sizeof(float));
+        LoseAndRestore(rig);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(rig.Host.Vectors.Count * floats * sizeof(float));
+    }
 
     [Test]
     public async Task Rings_Go_By_What_The_Tiles_In_View_Take()

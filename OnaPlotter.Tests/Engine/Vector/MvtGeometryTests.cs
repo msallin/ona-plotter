@@ -142,6 +142,28 @@ public class MvtGeometryTests
         await Assert.That(MvtGeometry.ShoelaceTwiceArea([])).IsEqualTo(0);
     }
 
+    // Up to 2^20 the sum is taken in 64 bits, past it in 128: both are the same
+    // figure.
+    [Test]
+    [Arguments((1 << 20) - 1)]
+    [Arguments(1 << 20)]
+    [Arguments((1 << 20) + 1)]
+    public async Task The_Area_Is_The_Same_On_Either_Side_Of_The_Wide_Sum(int far)
+    {
+        // A square's is 8 half sides squared.
+        await Assert.That(MvtGeometry.ShoelaceTwiceArea([-far, -far, far, -far, far, far, -far, far])).IsEqualTo(8L * far * far);
+        await Assert.That(MvtGeometry.ShoelaceTwiceArea([-far, far, far, far, far, -far, -far, -far])).IsEqualTo(-8L * far * far);
+    }
+
+    [Test]
+    public async Task A_Ring_Keeps_Its_Area()
+    {
+        var polygon = Decoded(l => l.Polygon([Clockwise, CounterClockwise]));
+        await Assert.That(string.Join(",", polygon.PartTwiceArea.ToArray())).IsEqualTo("200,-200");
+        var line = Decoded(l => l.Line([Clockwise]));
+        await Assert.That(line.PartTwiceArea[0]).IsEqualTo(0);
+    }
+
     [Test]
     public async Task A_Type_Nothing_Knows_Has_No_Geometry()
     {

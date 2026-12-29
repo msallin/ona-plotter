@@ -62,7 +62,7 @@ public sealed class S57MarkReader
     /// <summary>The most bytes read of a number or a list of codes written as
     /// text, for each feature that has it: a longer number does not read, and a
     /// list ends there.</summary>
-    internal const int MaxCodeBytes = 64;
+    internal const int MaxCodeBytes = MvtReader.MaxNumberBytes;
 
     /// <summary>In a layer's key table; more are not the layers of a
     /// chart.</summary>
@@ -528,15 +528,8 @@ public sealed class S57MarkReader
         return NumberOf(tile, index, at, out double number) && number is >= 0 and <= 1000 && number == Math.Floor(number) ? (int)number : -1;
     }
 
-    private bool NumberOf(ReadOnlySpan<byte> tile, MvtTileIndex index, int at, out double number)
-    {
-        var value = index.Value(_layer, at);
-        number = value.Number;
-        if (value.Kind is MvtValueKind.Double or MvtValueKind.Int) return true;
-        if (value.Kind != MvtValueKind.String || value.Length > MaxCodeBytes) return false;
-        var text = MvtTileIndex.Text(tile, value);
-        return Utf8Parser.TryParse(text, out number, out int read) && read == text.Length;
-    }
+    private bool NumberOf(ReadOnlySpan<byte> tile, MvtTileIndex index, int at, out double number) =>
+        MvtReader.TryReadNumber(tile, index.Value(_layer, at), out number);
 
     private ReadOnlySpan<byte> ListOf(ReadOnlySpan<byte> tile, MvtTileIndex index, S57Fact slot, Span<byte> scratch)
     {

@@ -270,7 +270,7 @@ public class MapNamesTests
     {
         var rig = new Rig().WithRiver("Elbe", -3000, 10, 3000, 10).Settle();
         var layer = rig.Host.Tiles.Layers[0];
-        await Assert.That(layer.Tiles.Selection.Draw.ToArray().Count(t => rig.Host.VectorTiles.NamesOf(new TileKey(layer.Source, t.Id)).Length == 1)).IsGreaterThan(1);
+        await Assert.That(layer.Tiles.Selection.Draw.ToArray().Count(t => rig.Host.VectorTiles.FeaturesOf(new TileKey(layer.Source, t.Id)).Names.Length == 1)).IsGreaterThan(1);
         await Assert.That(rig.Drawn).IsEquivalentTo(["Elbe"]);
         double Middle(Rig r) => r.Boxes(r.Names.Placed).Select((b, i) => (b, i)).Where(x => r.Names.Placed[x.i].Text == "Elbe").Select(x => (x.b.Min.X + x.b.Max.X) / 2).Single();
         double first = Middle(rig);

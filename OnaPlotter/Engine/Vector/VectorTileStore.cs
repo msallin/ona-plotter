@@ -42,8 +42,9 @@ public sealed class VectorTileEntry
 
     public int ByteLength { get; }
 
-    /// <summary>The size of its records, once ready.</summary>
-    public long RecordBytes { get; internal set; }
+    /// <summary>The memory it takes in the scene and on the GPU, once
+    /// ready.</summary>
+    public long HeldBytes { get; internal set; }
 
     /// <summary><see cref="TileGeometryBuilder.HasGaps"/>, once
     /// ready.</summary>
@@ -188,12 +189,12 @@ public sealed class VectorTileStore
 
     /// <summary>The scene has the tile's records; its buffer goes
     /// back.</summary>
-    public void MarkReady(TileKey key, long recordBytes, bool hasGaps)
+    public void MarkReady(TileKey key, long heldBytes, bool hasGaps)
     {
         if (!TryGetUndecoded(key, out var entry)) return;
         ReturnBytes(entry);
         entry.State = VectorTileState.Ready;
-        entry.RecordBytes = recordBytes;
+        entry.HeldBytes = heldBytes;
         entry.HasGaps = hasGaps;
     }
 

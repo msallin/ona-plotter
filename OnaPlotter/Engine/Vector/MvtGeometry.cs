@@ -125,6 +125,23 @@ public static class MvtGeometry
     /// </summary>
     public static long ShoelaceTwiceArea(ReadOnlySpan<int> ring)
     {
+        // In 64 bits, as WebAssembly has no wider ones. A term of coordinates
+        // below 2^20 is at most 2^41, and a feature has fewer than 2^18
+        // points.
+        long sum = 0;
+        int magnitudes = 0;
+        for (int i = 0, j = ring.Length - 2; i < ring.Length; j = i, i += 2)
+        {
+            int x = ring[i], y = ring[i + 1];
+            magnitudes |= (x ^ x >> 31) | (y ^ y >> 31);
+            sum += (long)ring[j] * y - (long)x * ring[j + 1];
+        }
+        return magnitudes >> 20 == 0 ? sum : WideTwiceArea(ring);
+    }
+
+    // For rings far past any tile's edge.
+    private static long WideTwiceArea(ReadOnlySpan<int> ring)
+    {
         // The square of all 32-bit coordinates has 2^65.
         Int128 sum = 0;
         for (int i = 0, j = ring.Length - 2; i < ring.Length; j = i, i += 2)
@@ -266,6 +283,6 @@ public static class MvtGeometry
         }
         long area = ring.Length < 6 ? 0 : ShoelaceTwiceArea(ring);
         if (area == 0) into.DropLastPart();
-        else if (area > 0) into.MarkLastPartExterior();
+        else into.SetLastPartArea(area);
     }
 }

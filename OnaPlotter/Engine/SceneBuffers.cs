@@ -199,7 +199,8 @@ public sealed class SceneBatch
         Order = order;
     }
 
-    // Storage length, for the shrink tests.
+    // Storage length in floats: more than Length, as pooled arrays come in
+    // powers of two.
     internal int Capacity => _buffer.Length;
 
     internal void Write(WorldPoint origin, int order, ReadOnlySpan<float> vertices)

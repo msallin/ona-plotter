@@ -75,6 +75,7 @@ internal sealed class S57MarkList
         if (most == 0) return;
         Prepare(most, coarsest);
         foreach (var layer in _layers) ChooseOf(layers, tiles, layer);
+        _covers.Clear();
         Order();
     }
 
@@ -93,7 +94,7 @@ internal sealed class S57MarkList
             _layers.Insert(at, layer);
             foreach (var tile in layer.Tiles.Selection.Draw)
             {
-                int marks = tiles.MarksOf(new TileKey(layer.Tiles.Source, tile.Id)).Length;
+                int marks = tiles.FeaturesOf(new TileKey(layer.Tiles.Source, tile.Id)).Marks.Length;
                 if (marks == 0) continue;
                 most += marks;
                 coarsest = Math.Min(coarsest, tile.Id.Z);
@@ -125,9 +126,9 @@ internal sealed class S57MarkList
         {
             var tile = draw[i];
             var key = new TileKey(source, tile.Id);
-            var marks = tiles.MarksOf(key);
-            if (marks.IsEmpty) continue;
-            _covers.Tile(tile);
+            var marks = tiles.FeaturesOf(key).Marks;
+            if (marks.Length == 0) continue;
+            _covers.Tile(tiles, tile);
             _tiles.Add(key);
             var origin = tile.Origin;
             double size = tile.Size;
@@ -137,7 +138,7 @@ internal sealed class S57MarkList
                 var at = new WorldPoint(origin.X + mark.X * size, origin.Y + mark.Y * size);
                 // A hazard or an islet is shown whatever else covers its place.
                 bool isAid = !mark.Symbol.IsHazard && mark.Symbol.Shape != S57Shape.Islet;
-                if (isAid && _covers.Hides(layers, tiles, at)) continue;
+                if (isAid && _covers.Hides(layers, at)) continue;
                 Add(new ChosenMark(at, mark.Symbol, mark.DepthM, _tiles.Count - 1, m),
                     BitConverter.SingleToInt32Bits(mark.DepthM), tile.Id.Z);
             }

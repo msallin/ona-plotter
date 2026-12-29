@@ -99,7 +99,7 @@ public class S57SoundingsTests
         bool IsNear(WorldPoint a, WorldPoint b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2)) < least;
         var layer0 = rig.Host.Tiles.Layers[0];
         var all = layer0.Tiles.Selection.Draw.ToArray().SelectMany(place => rig.Host.VectorTiles
-            .SoundingsOf(new TileKey(layer0.Tiles.Source, place.Id)).ToArray()
+            .FeaturesOf(new TileKey(layer0.Tiles.Source, place.Id)).Soundings
             .Select(s => (At: new WorldPoint(place.Origin.X + s.X * place.Size, place.Origin.Y + s.Y * place.Size), s.DepthM))).ToList();
         var covered = all.Where(s => IsUnderASymbol(s.At, s.DepthM)).Select(s => (At: s.At, DepthM: s.DepthM))
             .Concat(marks.Where(m => S57Symbols.ShowsDepth(m.Symbol) && IsUnderASymbol(m.At, m.DepthM)).Select(m => (At: m.At, DepthM: m.DepthM))).ToList();
@@ -114,7 +114,7 @@ public class S57SoundingsTests
         var draw = layer.Tiles.Selection.Draw.ToArray();
         foreach (var place in draw.Where(t => t.Id.Z == draw.Max(o => o.Id.Z)))
         {
-            foreach (var s in rig.Host.VectorTiles.SoundingsOf(new TileKey(layer.Tiles.Source, place.Id)).ToArray())
+            foreach (var s in rig.Host.VectorTiles.FeaturesOf(new TileKey(layer.Tiles.Source, place.Id)).Soundings)
             {
                 var at = new WorldPoint(place.Origin.X + s.X * place.Size, place.Origin.Y + s.Y * place.Size);
                 if (soundings.Any(o => o.At == at && o.DepthM == s.DepthM)) continue;

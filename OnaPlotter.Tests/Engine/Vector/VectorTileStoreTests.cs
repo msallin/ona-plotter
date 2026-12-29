@@ -67,7 +67,7 @@ public class VectorTileStoreTests
         await Assert.That(rig.Store.UndecodedBytes).IsEqualTo(100);
 
         rig.Store.MarkReady(Key(1), 5000, hasGaps: false);
-        await Assert.That(entry is { State: VectorTileState.Ready, RecordBytes: 5000, Bytes: null }).IsTrue();
+        await Assert.That(entry is { State: VectorTileState.Ready, HeldBytes: 5000, Bytes: null }).IsTrue();
         await Assert.That(rig.Next()).IsNull();
         await Assert.That(rig.Store.Count).IsEqualTo(1);
         await Assert.That(rig.Store.UndecodedBytes).IsEqualTo(0);
@@ -185,7 +185,7 @@ public class VectorTileStoreTests
         await Assert.That(rig.Store.Rekey(Key(1), 11)).IsTrue();
         await Assert.That(rig.Store.Rekey(Key(3), 13)).IsTrue();
         await Assert.That(rig.Store.Rekey(Key(2), 12)).IsTrue();
-        await Assert.That(rig.Store.TryGetById(11, out var ready) && ready is { State: VectorTileState.Ready, RecordBytes: 500, Id: 11 }).IsTrue();
+        await Assert.That(rig.Store.TryGetById(11, out var ready) && ready is { State: VectorTileState.Ready, HeldBytes: 500, Id: 11 }).IsTrue();
         // The one that was in work waits its turn like the others.
         await Assert.That(rig.Next()).IsEqualTo(12);
         rig.Store.MarkDecoding(Key(3));
@@ -271,6 +271,6 @@ public class VectorTileStoreTests
         await Assert.That(string.Join(", ", order)).IsEqualTo("8, 1, 2, 4, 5 Truncated, 6, 7, 9");
         await Assert.That(rig.Store.Count).IsEqualTo(7);
         await Assert.That(rig.Pool.Rented).IsEqualTo(0);
-        await Assert.That(rig.Store.TryGet(Key(9), out var last) && last.RecordBytes > 0).IsTrue();
+        await Assert.That(rig.Store.TryGet(Key(9), out var last) && last.HeldBytes > 0).IsTrue();
     }
 }

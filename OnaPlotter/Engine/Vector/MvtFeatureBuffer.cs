@@ -15,6 +15,7 @@ public sealed class MvtFeatureBuffer
     private int[] _points = [];
     private int[] _partStarts = [];
     private bool[] _partIsExterior = [];
+    private long[] _partTwiceArea = [];
 
     public MvtGeometryType Type { get; internal set; }
 
@@ -43,6 +44,11 @@ public sealed class MvtFeatureBuffer
     /// rings after it are its holes. False for every part of anything
     /// else.</summary>
     public ReadOnlySpan<bool> PartIsExterior => _partIsExterior.AsSpan(0, PartCount);
+
+    /// <summary>Per ring of a polygon,
+    /// <see cref="MvtGeometry.ShoelaceTwiceArea"/> of it. 0 for every part of
+    /// anything else.</summary>
+    internal ReadOnlySpan<long> PartTwiceArea => _partTwiceArea.AsSpan(0, PartCount);
 
     /// <summary>False for a feature of a version 1 layer: the format did not
     /// say yet which way a ring runs, so <see cref="PartIsExterior"/> tells
@@ -84,8 +90,10 @@ public sealed class MvtFeatureBuffer
     {
         Buffers.EnsureCapacityKeeping(ref _partStarts, PartCount + 1);
         Buffers.EnsureCapacityKeeping(ref _partIsExterior, PartCount + 1);
+        Buffers.EnsureCapacityKeeping(ref _partTwiceArea, PartCount + 1);
         _partStarts[PartCount] = PointCount;
         _partIsExterior[PartCount] = false;
+        _partTwiceArea[PartCount] = 0;
         PartCount++;
     }
 
@@ -105,5 +113,11 @@ public sealed class MvtFeatureBuffer
 
     internal void DropLastPart() => PointCount = _partStarts[--PartCount];
 
-    internal void MarkLastPartExterior() => _partIsExterior[PartCount - 1] = true;
+    /// <summary>Takes the area of the last part, a ring, and with its sign
+    /// the ring's role.</summary>
+    internal void SetLastPartArea(long twiceArea)
+    {
+        _partTwiceArea[PartCount - 1] = twiceArea;
+        _partIsExterior[PartCount - 1] = twiceArea > 0;
+    }
 }

@@ -76,13 +76,13 @@ public class TileCacheTests
     [Test]
     public async Task RingsFor_GoesByThePriceOfTheTilesSeen()
     {
-        // Vector tiles between 3 KB and 4.4 MB: 12 of them are the view, 30,
+        // Vector tiles between 3 KB and 6.6 MB: 12 of them are the view, 30,
         // 56 and 90 with 1 to 3 rings, in a budget of 67 MB.
         var cam = new MapCamera(4 * 512, 3 * 512);
         cam.JumpTo(new WorldPoint(258.0 / 512, 201.5 / 512), 10, 0);
         var source = new ChartTileSource(0, 14, 4, tileSizePx: 512, zoomOffset: -1);
         int Rings(long price) => TileBudget.For(false).RingsFor(1, cam, source with { RingTileBytes = price });
-        await Assert.That(Rings(4_400_000)).IsEqualTo(0);
+        await Assert.That(Rings(6_600_000)).IsEqualTo(0);
         await Assert.That(Rings(1_600_000)).IsEqualTo(1);
         await Assert.That(Rings(700_000)).IsEqualTo(3);
         // With coarser tiles under the view, at least 4, there is less room.

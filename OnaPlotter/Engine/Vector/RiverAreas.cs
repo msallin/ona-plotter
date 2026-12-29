@@ -26,16 +26,19 @@ internal sealed class RiverAreas
     private const int MaxRivers = 128;
 
     // Per feature, and how many corners compared with a river cost one, in the
-    // unit of TileGeometryBuilder.Continue.
+    // unit of TileGeometryBuilder.Continue, which counts a point decoded as
+    // one.
     private const int WorkPerFeature = 8;
     private const int CornersPerWork = 8;
 
-    // A river's place in the list of names, and its name's in tile units.
-    private record struct River(int Name, double X, double Y, bool Wide);
+    // A river's name's place in tile units.
+    private record struct River(double X, double Y, bool Wide);
 
     private readonly MvtFeatureBuffer _feature = new();
     private readonly River[] _rivers = new River[MaxRivers];
     private int _count;
+    // Those not yet found in an area.
+    private int _narrow;
     private TileId _tile;
     private int _layer;
     private int _nextFeature;
@@ -44,25 +47,27 @@ internal sealed class RiverAreas
     public void Start(TileId tile, ReadOnlySpan<TileName> names)
     {
         _tile = tile;
-        _layer = _nextFeature = _count = 0;
+        _layer = _nextFeature = _count = _narrow = 0;
         if (tile.Z < FirstZoom) return;
         for (int i = 0; i < names.Length && _count < MaxRivers; i++)
         {
             ref readonly var name = ref names[i];
-            if (name.IsPiece) _rivers[_count++] = new River(i, name.Anchor.X * tile.Dimension - tile.X, name.Anchor.Y * tile.Dimension - tile.Y, false);
+            if (name.IsPiece) _rivers[_count++] = new River(name.Anchor.X * tile.Dimension - tile.X, name.Anchor.Y * tile.Dimension - tile.Y, false);
         }
+        _narrow = _count;
     }
 
-    /// <summary>Goes on until all areas are compared (true) or
-    /// <paramref name="workQuantum"/> is used up (false).</summary>
+    /// <summary>Goes on until every river has its area or all areas are
+    /// compared (true), or <paramref name="workQuantum"/> is used up
+    /// (false).</summary>
     public bool Continue(ReadOnlySpan<byte> tile, MvtTileIndex index, int workQuantum)
     {
         int work = 0;
-        for (; _count > 0 && _layer < index.LayerCount; _layer++, _nextFeature = 0)
+        for (; _narrow > 0 && _layer < index.LayerCount; _layer++, _nextFeature = 0)
         {
             if (!index.LayerNamed(tile, _layer, "water")) continue;
             int extent = index.Layer(_layer).Extent;
-            while (_nextFeature < index.Layer(_layer).FeatureCount)
+            while (_narrow > 0 && _nextFeature < index.Layer(_layer).FeatureCount)
             {
                 if (work >= workQuantum) return false;
                 int feature = _nextFeature++;
@@ -71,9 +76,7 @@ internal sealed class RiverAreas
                     || MvtGeometry.DecodeTags(tile, index, _layer, feature, _feature) != DecodeFailure.None
                     || _feature.Type != MvtGeometryType.Polygon
                     || MvtGeometry.DecodePoints(tile, _feature) != DecodeFailure.None) continue;
-                work += _feature.PointCount * _count / CornersPerWork;
-                foreach (ref var river in _rivers.AsSpan(0, _count))
-                    river.Wide = river.Wide || Contains(river.X * extent, river.Y * extent);
+                work += _feature.PointCount + Compare(extent);
             }
         }
         return true;
@@ -96,6 +99,33 @@ internal sealed class RiverAreas
             names[kept++] = name;
         }
         names.RemoveRange(kept, names.Count - kept);
+    }
+
+    // Marks the rivers the decoded area has; the work it took. Most rivers are
+    // nowhere near it, so only those in its box are held against its edges.
+    private int Compare(int extent)
+    {
+        var points = _feature.Points;
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+        for (int i = 0; i < points.Length; i += 2)
+        {
+            minX = Math.Min(minX, points[i]);
+            maxX = Math.Max(maxX, points[i]);
+            minY = Math.Min(minY, points[i + 1]);
+            maxY = Math.Max(maxY, points[i + 1]);
+        }
+        int compared = 0;
+        foreach (ref var river in _rivers.AsSpan(0, _count))
+        {
+            double x = river.X * extent, y = river.Y * extent;
+            if (river.Wide || x < minX || x > maxX || y < minY || y > maxY) continue;
+            compared++;
+            if (!Contains(x, y)) continue;
+            river.Wide = true;
+            _narrow--;
+        }
+        // The box is one more pass over the corners.
+        return (1 + compared) * _feature.PointCount / CornersPerWork;
     }
 
     // Even-odd over the rings of the feature, holes included.
