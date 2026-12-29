@@ -1,26 +1,20 @@
 using OnaPlotter.Models;
-using OnaPlotter.Services.Alarms;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Builds the Layers-panel vessel list: every AIS target with range,
-/// bearing, CPA / TCPA, threat band and COLREGS, sorted by TCPA (closing
-/// targets first) then distance.
+/// bearing, CPA / TCPA, threat band and COLREGS. Threats are on top, the more
+/// severe band first; within a band the closing targets by TCPA, then the rest
+/// by distance.
 ///
-/// <para>The threat band comes from the shared
-/// <see cref="ICpaThreatEvaluator"/>, the alarm rule's and the chart
-/// chip's own judgement, and follows the chip's rules: nothing in Harbor
-/// mode, with the CPA switch off or with own fix lost; capped at a warning
-/// while the helm has the boat snoozed or the Collision Alerts plugin
-/// covers it. CPA starts from the target
-/// dead-reckoned to now; a fix too old to extrapolate gets no CPA.
-/// COLREGS (<see cref="EncounterColregs"/>) only inside the threat band.</para>
+/// <para>Band, CPA figures and COLREGS duty come from
+/// <see cref="TargetThreats"/>, as on the chart.</para>
 ///
 /// <para>Cached: the panel binding runs on every page render, so the list
 /// is rebuilt only when own ship moved more than ~50 m / 1 deg / 0.1 m/s,
-/// a setting or snooze changed, or the 3 s bucket rolled over. AIS changes
+/// a setting, snooze or server alarm changed, or the 3 s bucket rolled over. AIS changes
 /// ride the bucket rather than the store version: in traffic the version
 /// moves on every AIS value, which would rebuild the 200-vessel list on
 /// every render; the bucket matches the chart's 3 s AIS push.</para>
@@ -32,27 +26,19 @@ public sealed class VesselListBuilder
     /// push cadence.</summary>
     internal static readonly TimeSpan TimeBucket = TimeSpan.FromSeconds(3);
 
-    private readonly ICpaThreatEvaluator _evaluator;
-    private readonly ISnoozeLedger _snoozes;
-    private readonly ICollisionAlertSource _collisionSource;
+    private readonly TargetThreats _threats;
     private IReadOnlyList<VesselListEntry>? _cached;
     private CacheKey _cachedKey;
 
-    public VesselListBuilder(ICpaThreatEvaluator evaluator, ISnoozeLedger snoozes, ICollisionAlertSource collisionSource)
-    {
-        _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
-        _snoozes = snoozes ?? throw new ArgumentNullException(nameof(snoozes));
-        _collisionSource = collisionSource ?? throw new ArgumentNullException(nameof(collisionSource));
-    }
+    public VesselListBuilder(TargetThreats threats) =>
+        _threats = threats ?? throw new ArgumentNullException(nameof(threats));
 
     /// <summary>Everything a build reads, quantised. Own position to
     /// 0.0005 deg (~55 m north-south), COG to whole degrees, SOG to
     /// 0.1 m/s.</summary>
-    internal readonly record struct CacheKey(
-        long OwnLat, long OwnLon, long OwnCog, bool OwnCogApproximate, long OwnSog,
-        bool AnchorActive, double? AnchorMaxRadius,
-        CpaZones.ZoneSet Zones, bool LocalCpaOff, int SnoozeVersion,
-        string OwnVesselType, long TimeBucket,
+    private readonly record struct CacheKey(
+        long OwnLat, long OwnLon, bool OwnFixStale, long OwnCog, long OwnSog,
+        TargetThreats.Inputs Threats, long TimeBucket,
         // The bearings' reference: a preference flip or the first
         // variation rewrites every row.
         ShownReference Shown);
@@ -62,21 +48,18 @@ public sealed class VesselListBuilder
     public IReadOnlyList<VesselListEntry> Get(
         AisStore store, NavigationData own, IAppSettings settings, DateTime nowUtc)
     {
-        var key = KeyFor(own, settings, _snoozes.SnoozeVersion, nowUtc);
+        var key = KeyFor(own, settings, nowUtc);
         if (_cached is not null && key == _cachedKey) return _cached;
         _cached = Build(store.GetVessels(), own, settings, nowUtc);
         _cachedKey = key;
         return _cached;
     }
 
-    internal static CacheKey KeyFor(NavigationData own, IAppSettings settings, int snoozeVersion, DateTime nowUtc) => new(
-        Quantise(own.Latitude, 2000), Quantise(own.Longitude, 2000),
+    private CacheKey KeyFor(NavigationData own, IAppSettings settings, DateTime nowUtc) => new(
+        Quantise(own.Latitude, 2000), Quantise(own.Longitude, 2000), own.IsPositionStale,
         Quantise(own.CourseOverGroundTrueResolved, 180.0 / Math.PI),
-        own.CourseOverGroundIsApproximate,
         Quantise(own.SpeedOverGroundLastKnown, 10),
-        own.AnchorActive, own.AnchorMaxRadius,
-        settings.CpaZoneSet, AisLayerController.LocalCpaOff(own, settings), snoozeVersion,
-        settings.OwnVesselType,
+        _threats.InputsOf(own, settings),
         nowUtc.Ticks / TimeBucket.Ticks,
         own.ShownReference);
 
@@ -89,9 +72,9 @@ public sealed class VesselListBuilder
         var entries = new List<VesselListEntry>(vessels.Count);
         if (vessels.Count == 0) return entries;
 
-        double? ownLat = own.Latitude, ownLon = own.Longitude;
-        var cpaOwn = CpaOwnState.From(own, settings.CpaZoneSet);
-        bool localOff = AisLayerController.LocalCpaOff(own, settings);
+        // From a stale fix a range would be to where the boat was.
+        var (ownLat, ownLon) = own.IsPositionStale ? (null, null) : (own.Latitude, own.Longitude);
+        var threats = _threats.Begin(own, settings, nowUtc);
 
         foreach (var v in vessels)
         {
@@ -104,55 +87,30 @@ public sealed class VesselListBuilder
                 brgDeg = GeoMath.BearingDeg(oLat, oLon, vLat, vLon);
             }
 
-            Cpa.Passage? passage = null;
-            var threat = Cpa.Threat.None;
-            Colregs.Result? colregs = null;
-            if (cpaOwn is { } co)
-            {
-                // Harbor mode, the CPA switch off or a lost own fix silences
-                // the local judgement (as on the chip); the figures stay.
-                AisDeadReckoning.Position? from;
-                if (localOff)
-                {
-                    from = v.IsBuddy ? null : AisDeadReckoning.PositionAt(v, nowUtc);
-                    passage = from is { } f
-                        ? Cpa.ComputePassage(co.Snap, f.Latitude, f.Longitude, v.CourseOverGround, v.SpeedOverGround)
-                        : null;
-                }
-                else
-                {
-                    var a = _evaluator.Assess(v, co, nowUtc);
-                    (threat, passage, from) = (a.Threat, a.Passage, a.From);
-                    if (threat == Cpa.Threat.Alarm
-                        && (_snoozes.IsSnoozed(v.Context) || _collisionSource.CoversTarget(v, nowUtc)))
-                        threat = Cpa.Threat.Warn;
-                }
-                if (threat != Cpa.Threat.None && from is { } at)
-                    colregs = EncounterColregs.Of(_evaluator, own, settings, v, at, nowUtc);
-            }
+            var threat = threats.Judge(v);
             // CPA / TCPA only while the approach is ahead in time.
-            bool closing = passage is { TcpaMin: >= 0 };
+            var closing = threat.Passage is { TcpaMin: >= 0 } ? threat.Passage : null;
 
             entries.Add(new VesselListEntry(
                 Context: v.Context,
                 DisplayName: v.Name ?? v.Callsign ?? (v.Mmsi is not null ? $"MMSI {v.Mmsi}" : v.Context),
                 Mmsi: v.Mmsi,
-                CpaNm: closing ? passage!.Value.CpaNm : null,
-                TcpaMin: closing ? passage!.Value.TcpaMin : null,
+                CpaNm: closing?.CpaNm,
+                TcpaMin: closing?.TcpaMin,
                 DistanceNm: distNm,
                 Bearing: own.ShowTrue(brgDeg * GeoMath.DegToRad),
                 SogKn: v.SpeedOverGround * Format.MsToKnots,
                 IsBuddy: v.IsBuddy,
-                ColregsLabel: colregs is { } c ? Colregs.ShortLabel(c.Category) : null,
-                ColregsRole: colregs is { } r ? Colregs.RoleLabel(r.Role) : null,
+                ColregsLabel: threat.Colregs is { } c ? Colregs.ShortLabel(c.Category) : null,
+                ColregsRole: threat.Colregs is { } r ? Colregs.RoleLabel(r.Role) : null,
                 LengthOverallMeters: v.LengthOverallMeters,
                 BeamMeters: v.BeamMeters,
-                Threat: threat));
+                Threat: threat.Band));
         }
 
-        // Closing targets by TCPA; the rest by distance.
-        entries.Sort((a, b) =>
+        entries.Sort(static (a, b) =>
         {
+            if (a.Threat != b.Threat) return ((int)b.Threat).CompareTo((int)a.Threat);
             bool aHas = a.TcpaMin is not null;
             bool bHas = b.TcpaMin is not null;
             if (aHas && bHas) return a.TcpaMin!.Value.CompareTo(b.TcpaMin!.Value);

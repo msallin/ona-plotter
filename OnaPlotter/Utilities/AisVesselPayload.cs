@@ -188,7 +188,7 @@ public sealed record AisVesselPayload
     public bool ColregsGiveWay { get; init; }
 
     /// <summary>Popup offers "Snooze alarm" (threatening, not a buddy,
-    /// not already snoozed).</summary>
+    /// not already snoozed, no emergency).</summary>
     public bool Snoozable { get; init; }
 
     /// <summary>End of the helm's snooze on this boat, UTC in whole seconds;

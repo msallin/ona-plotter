@@ -674,8 +674,7 @@ public class RelativePlotModelTests
     {
         var tracker = new MooredVesselTracker();
         return new AisLayerController(new FakeAisLayer().Chart, store, tracker,
-            new CpaThreatEvaluator(tracker), new FakeSettings(), new FakeUnitPreferences(), FakeCollisionAlertSource.None,
-            new ServerNotificationStore(), FakeSnoozeLedger.None, time, NullLogger<AisLayerController>.Instance);
+            TestTargetThreats.Create(new CpaThreatEvaluator(tracker)), new FakeSettings(), new FakeUnitPreferences(), time, NullLogger<AisLayerController>.Instance);
     }
 
     private static void SeedVessel(AisStore store, string context, double lat, double lon, string? mmsi = null)

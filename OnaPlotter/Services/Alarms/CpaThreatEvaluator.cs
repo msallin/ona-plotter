@@ -156,20 +156,35 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
     /// <summary>Targets with state, for tests.</summary>
     internal int TrackedCount => _states.Count;
 
+    /// <summary>The course a target is projected on; null when it moves on an
+    /// unknown one. A stopped target needs none: many transponders drop COG at
+    /// rest, and the hull is still in the way.</summary>
+    internal static double? CourseOf(AisVessel v) =>
+        v.CourseOverGround ?? (v.SpeedOverGround < Cpa.StationaryMs ? 0.0 : null);
+
+    /// <summary>Where the target is and how it moves; null for one that gets
+    /// no CPA: a friend is never a threat, one without speed or course, or with
+    /// a fix too old to extrapolate, can't be projected.</summary>
+    private static (AisDeadReckoning.Position At, double Cog, double Sog)? MotionOf(AisVessel v, DateTime now) =>
+        !v.IsBuddy && v.SpeedOverGround is { } sog && CourseOf(v) is { } cog
+            && AisDeadReckoning.PositionAt(v, now) is { } at
+                ? (at, cog, sog)
+                : null;
+
+    /// <summary>The encounter with <paramref name="v"/> as
+    /// <see cref="Assess"/> sees it, in no band and without touching what is
+    /// held for the target: for while nothing may alarm.</summary>
+    public static CpaAssessment Project(AisVessel v, in CpaOwnState own, DateTime now) =>
+        MotionOf(v, now) is { } m
+            ? new CpaAssessment(Cpa.Threat.None,
+                Cpa.ComputePassage(own.Snap, m.At.Latitude, m.At.Longitude, m.Cog, m.Sog),
+                CpaLimitSet.Normal, m.At)
+            : default;
+
     /// <inheritdoc/>
     public CpaAssessment Assess(AisVessel v, in CpaOwnState own, DateTime now)
     {
-        // Friends are never threats; a target without speed, or with a fix
-        // too old to extrapolate, has no CPA. A stopped target needs no
-        // course: many transponders drop COG at rest, and the hull is
-        // still in the way.
-        if (v.IsBuddy || v.SpeedOverGround is not double sog
-            || (v.CourseOverGround ?? (sog < Cpa.StationaryMs ? 0.0 : null)) is not double cog)
-        {
-            Forget(v.Context);
-            return default;
-        }
-        if (AisDeadReckoning.PositionAt(v, now) is not { } pos)
+        if (MotionOf(v, now) is not var (pos, cog, sog))
         {
             Forget(v.Context);
             return default;

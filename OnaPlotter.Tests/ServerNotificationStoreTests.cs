@@ -542,4 +542,25 @@ public class ServerNotificationStoreTests
         await Assert.That(v5).IsGreaterThan(v4);
         await Assert.That(v6).IsGreaterThan(v5);
     }
+
+    // --- IsMobShowing: the Map page's MOB button ------------------------
+
+    [Test]
+    [Arguments("notifications.mob.abc", "emergency", false, true)]
+    [Arguments("notifications.mob", "emergency", false, true)]
+    // An acknowledge never hides an emergency, but a MOB some plugin raised at
+    // a lower state.
+    [Arguments("notifications.mob.abc", "emergency", true, true)]
+    [Arguments("notifications.mob.abc", "alarm", true, false)]
+    [Arguments("notifications.mobile.battery", "alarm", false, false)]
+    public async Task IsMobShowing_ForAMobThatIsNotHidden(string path, string state, bool acknowledged, bool showing)
+    {
+        var s = new ServerNotificationStore();
+        await Assert.That(s.IsMobShowing).IsFalse();
+
+        s.Apply(path, state, "m", status: new NotificationStatus(false, acknowledged, true, true));
+
+        await Assert.That(s.Count).IsEqualTo(1);
+        await Assert.That(s.IsMobShowing).IsEqualTo(showing);
+    }
 }

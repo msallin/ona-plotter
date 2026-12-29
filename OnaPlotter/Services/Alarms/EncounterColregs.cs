@@ -11,9 +11,9 @@ namespace OnaPlotter.Services.Alarms;
 internal static class EncounterColregs
 {
     /// <summary>The classification, or null when there is none to name: own
-    /// ship or the target lacks a position, course or speed, own ship counts as
-    /// stopped or lies at anchor, the target is stopped, moored, at anchor or
-    /// aground, or no rule fits.</summary>
+    /// ship or the target lacks a position, course or speed, own fix or motion is
+    /// lost, own ship counts as stopped or lies at anchor, the target is
+    /// stopped, moored, at anchor or aground, or no rule fits.</summary>
     /// <param name="evaluator">Knows an overtaking under way. Where nothing
     /// judges the target (Harbor mode, the CPA alarm switched off), the
     /// geometry of the moment stands.</param>
@@ -26,6 +26,8 @@ internal static class EncounterColregs
     public static Colregs.Result? Of(ICpaThreatEvaluator evaluator, NavigationData own, IAppSettings settings,
         AisVessel target, AisDeadReckoning.Position at, DateTime now)
     {
+        // The last fix stays readable: a duty would rest on where the boat was.
+        if (own.IsFixOrMotionLost) return null;
         // AIS courses are true, so the own course must be too: no duty is
         // named from an uncorrected magnetic one.
         if (own.Latitude is not { } ownLat || own.Longitude is not { } ownLon

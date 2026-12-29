@@ -56,12 +56,12 @@ public class PathsCollisionAlertsTests
     public async Task PluginAlarmsValue_CountsPluginNotificationsOnly()
     {
         var store = new ServerNotificationStore();
-        await Assert.That(Paths.PluginAlarmsValue(store.Active)).IsNull();
+        await Assert.That(Paths.PluginAlarmsValue(store.ActiveView)).IsNull();
 
         store.Apply("notifications.environment.depth.belowKeel", "alarm", "shallow");
         store.Apply("notifications.navigation.closestApproach.urn:mrn:imo:mmsi:1", "warn", "m");
         store.Apply("notifications.navigation.closestApproach.radar:r1-2", "alarm", "m");
 
-        await Assert.That(Paths.PluginAlarmsValue(store.Active)).IsEqualTo("2 active");
+        await Assert.That(Paths.PluginAlarmsValue(store.ActiveView)).IsEqualTo("2 active");
     }
 }

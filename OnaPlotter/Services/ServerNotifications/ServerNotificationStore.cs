@@ -160,6 +160,18 @@ public sealed class ServerNotificationStore
     /// <see cref="Active"/>.Count when you only need the count.</summary>
     public int Count => _byPath.Count;
 
+    /// <summary>Whether a MOB shows. One hidden by an acknowledge does not
+    /// count, which only a MOB that is no emergency can be.</summary>
+    public bool IsMobShowing
+    {
+        get
+        {
+            foreach (var n in _byPath.Values)
+                if (MobPath.Is(n.Path) && !n.HiddenByAcknowledge) return true;
+            return false;
+        }
+    }
+
     /// <summary>O(1) lookup for the entry at <paramref name="path"/>.
     /// Returns false (and a default <paramref name="entry"/>) when the
     /// path is not armed. Avoids the <see cref="Active"/> snapshot

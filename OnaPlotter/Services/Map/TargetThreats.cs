@@ -1,0 +1,197 @@
+using OnaPlotter.Models;
+using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Services.Map;
+
+/// <summary>One target as the chart and the vessel list rate it.</summary>
+/// <param name="Band">The band to show.</param>
+/// <param name="Passage">The encounter behind the CPA figures; null when there
+/// is none, or it can't be told.</param>
+/// <param name="From">Where the target is now (dead-reckoned), which is where
+/// <paramref name="Passage"/> starts; null without one.</param>
+/// <param name="SnoozedUntil">When the helm's snooze of the target ends; null
+/// when it is not snoozed.</param>
+/// <param name="Snoozable">Whether the helm has something to snooze.</param>
+/// <param name="Colregs">The encounter's name and own duty, for a target in a
+/// band only: the rules are about boats that meet.</param>
+public readonly record struct TargetThreat(
+    Cpa.Threat Band, Cpa.Passage? Passage, AisDeadReckoning.Position? From,
+    DateTime? SnoozedUntil, bool Snoozable, Colregs.Result? Colregs);
+
+/// <summary>
+/// Rates the targets for the chart and the vessel list, so both show for a
+/// target what the banner says of it. The band follows whichever source raises
+/// the target's CPA alarm:
+/// <list type="bullet">
+/// <item><description>The local judgement (<see cref="ICpaThreatEvaluator"/>),
+/// while <see cref="CpaAlarmRule"/> raises its alarms from it. For a target the
+/// Collision Alerts plugin covers
+/// (<see cref="ICollisionAlertSource.CoversTarget"/>) the rule raises none, and
+/// the local judgement stops at a warning.</description></item>
+/// <item><description>A showing alarm of a server plugin, whatever the local
+/// judgement: Collision Alerts, or another publisher of CPA alarms (SK Derived
+/// Data).</description></item>
+/// </list>
+/// A target the helm snoozed raises no banner. It stays visible as a warning,
+/// since the geometry has not changed, but shows no red. Only an emergency of
+/// the server comes through a snooze, here as in the banner.
+/// </summary>
+public sealed class TargetThreats
+{
+    private readonly ICpaThreatEvaluator _evaluator;
+    private readonly ICollisionAlertSource _collisionSource;
+    private readonly ServerNotificationStore _notifications;
+    private readonly ISnoozeLedger _snoozes;
+
+    /// <summary>What the server's showing CPA alarms say of one target.</summary>
+    private readonly record struct ServerAlarm(Cpa.Threat Band, bool Emergency);
+
+    private readonly Dictionary<string, ServerAlarm> _serverAlarms = new(StringComparer.Ordinal);
+    private readonly Func<AisVessel, bool> _hasServerAlarm;
+
+    public TargetThreats(ICpaThreatEvaluator evaluator, ICollisionAlertSource collisionSource,
+        ServerNotificationStore notifications, ISnoozeLedger snoozes)
+    {
+        _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
+        _collisionSource = collisionSource ?? throw new ArgumentNullException(nameof(collisionSource));
+        _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
+        _snoozes = snoozes ?? throw new ArgumentNullException(nameof(snoozes));
+        _hasServerAlarm = v => _serverAlarms.ContainsKey(v.Context);
+    }
+
+    /// <summary>What the ratings depend on besides the targets, the time and
+    /// own position and motion. A view that keeps its output compares them:
+    /// equal ones rate the same.</summary>
+    public readonly record struct Inputs(
+        CpaZones.ZoneSet Zones, string OwnVesselType,
+        bool HarborMode, bool CpaOff, bool OwnLost,
+        bool CollisionAlertsOff, bool UseCollisionAlerts, CollisionAlertsQuiet Quiet,
+        int NotificationsVersion, int SnoozeVersion,
+        bool OwnCogApproximate, bool AnchorActive, double? AnchorMaxRadius);
+
+    /// <summary>The <see cref="Inputs"/> as they are now.</summary>
+    public Inputs InputsOf(NavigationData own, IAppSettings settings) => new(
+        settings.CpaZoneSet, settings.OwnVesselType,
+        settings.HarborMode, IsOff(AlarmRuleId.Cpa, settings), own.IsFixOrMotionLost,
+        IsOff(AlarmRuleId.CollisionAlerts, settings), _collisionSource.Enabled, _collisionSource.Quiet,
+        _notifications.Version, _snoozes.SnoozeVersion,
+        own.CourseOverGroundIsApproximate, own.AnchorActive, own.AnchorMaxRadius);
+
+    /// <summary>Takes what is the same for every target, and the server's
+    /// alarms as they are now. Judge the targets before the next call: it
+    /// replaces the alarms.</summary>
+    public Tick Begin(NavigationData own, IAppSettings settings, DateTime now)
+    {
+        FillServerAlarms(settings);
+        return new Tick(this, own, settings, now);
+    }
+
+    /// <summary>Forgets what was held for targets no longer in
+    /// <paramref name="vessels"/>.</summary>
+    public void Cleanup(IReadOnlyCollection<AisVessel> vessels) => _evaluator.Cleanup(vessels);
+
+    private static bool IsOff(AlarmRuleId rule, IAppSettings settings) =>
+        rule.IsDisabledIn(settings.DisabledAlarmRules);
+
+    /// <summary>The Collision Alerts plugin's alarms are left out while they
+    /// are switched off here, since the banner then shows none of them either.
+    /// Another plugin's always show.</summary>
+    private void FillServerAlarms(IAppSettings settings)
+    {
+        _serverAlarms.Clear();
+        if (_notifications.Count == 0) return;
+        bool collisionAlertsOff = IsOff(AlarmRuleId.CollisionAlerts, settings);
+        foreach (var n in _notifications.ActiveView)
+        {
+            // The banner shows nothing for it.
+            if (n.HiddenByAcknowledge) continue;
+            string key;
+            if (CollisionAlertsAlarmRule.Owns(n.Path))
+            {
+                if (collisionAlertsOff) continue;
+                key = CollisionAlertsAlarmRule.TargetKeyOf(n);
+            }
+            else if (ClosestApproachPublishers.IsOtherPublisherKey(n.Path))
+            {
+                key = ServerNotificationsAlarmRule.OtherServerCpaTargetKey(n);
+            }
+            else
+            {
+                continue;
+            }
+            _serverAlarms.TryGetValue(key, out var other);
+            _serverAlarms[key] = new ServerAlarm(
+                n.Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Higher(other.Band, Cpa.Threat.Warn),
+                other.Emergency || ServerNotificationsAlarmRule.IsEmergency(n));
+        }
+    }
+
+    private static Cpa.Threat Higher(Cpa.Threat a, Cpa.Threat b) => a > b ? a : b;
+
+    /// <summary>The ratings of one instant (<see cref="Begin"/>).</summary>
+    public readonly struct Tick
+    {
+        private readonly TargetThreats _threats;
+        private readonly NavigationData _ownship;
+        private readonly IAppSettings _settings;
+        private readonly DateTime _now;
+        private readonly bool _localOff;
+
+        internal Tick(TargetThreats threats, NavigationData ownship, IAppSettings settings, DateTime now)
+        {
+            _threats = threats;
+            _ownship = ownship;
+            _settings = settings;
+            _now = now;
+            _localOff = settings.HarborMode || IsOff(AlarmRuleId.Cpa, settings);
+            Own = ownship.IsFixOrMotionLost ? null : CpaOwnState.From(ownship, settings.CpaZoneSet);
+        }
+
+        /// <summary>Own state as the alarm rule judges with it; null when
+        /// there is none to judge with, or it is lost: live targets would be
+        /// compared with where the boat was.</summary>
+        public CpaOwnState? Own { get; }
+
+        /// <summary>Whether a server alarm shows for a target; null when none
+        /// shows for any.</summary>
+        public Func<AisVessel, bool>? HasServerAlarm =>
+            _threats._serverAlarms.Count == 0 ? null : _threats._hasServerAlarm;
+
+        /// <summary>Rates one target.</summary>
+        public TargetThreat Judge(AisVessel v)
+        {
+            var local = Local(v);
+            // A buddy never raises a local alarm, so there is nothing of it
+            // to snooze.
+            DateTime? snoozedUntil = v.IsBuddy ? null : _threats._snoozes.SnoozedUntil(v.Context);
+            _threats._serverAlarms.TryGetValue(v.Context, out var server);
+            var band = Higher(local.Threat, server.Band);
+            if (band == Cpa.Threat.Alarm && !Alarms(v, local.Threat, server, snoozedUntil is not null))
+                band = Cpa.Threat.Warn;
+            Colregs.Result? colregs = band != Cpa.Threat.None
+                && (local.From ?? AisDeadReckoning.PositionAt(v, _now)) is { } at
+                    ? EncounterColregs.Of(_threats._evaluator, _ownship, _settings, v, at, _now)
+                    : null;
+            return new TargetThreat(band, local.Passage, local.From, snoozedUntil,
+                Snoozable: band != Cpa.Threat.None && !v.IsBuddy && snoozedUntil is null && !server.Emergency,
+                colregs);
+        }
+
+        /// <summary>Whether one of the sources raises an alarm for the
+        /// target.</summary>
+        private bool Alarms(AisVessel v, Cpa.Threat local, ServerAlarm server, bool snoozed) =>
+            server.Emergency
+            || !snoozed && (server.Band == Cpa.Threat.Alarm
+                || local == Cpa.Threat.Alarm && !_threats._collisionSource.CoversTarget(v, _now));
+
+        /// <summary>The local judgement: without a band in Harbor mode or with
+        /// the CPA switch off, where the figures stay, and none at all without
+        /// <see cref="Own"/>.</summary>
+        private CpaAssessment Local(AisVessel v) =>
+            Own is not { } own ? default
+            : _localOff ? CpaThreatEvaluator.Project(v, own, _now)
+            : _threats._evaluator.Assess(v, own, _now);
+    }
+}

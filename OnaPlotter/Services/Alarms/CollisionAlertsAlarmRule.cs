@@ -68,7 +68,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {
         if (_store.Count == 0) yield break;
-        foreach (var n in _store.Active)
+        foreach (var n in _store.ActiveView)
         {
             if (!Owns(n.Path)) continue;
             // Acknowledged at this severity on some plotter: handled. A

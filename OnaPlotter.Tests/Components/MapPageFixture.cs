@@ -75,6 +75,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
     public FakeTrackApi Track { get; } = new();
 
+    /// <summary>The rules the alarm manager evaluates; none by default.</summary>
+    public List<IAlarmRule> AlarmRules { get; } = [];
+
     /// <summary>The server's answer to a REST call no fake below answers;
     /// null for a 404.</summary>
     public Func<HttpRequestMessage, Task<HttpResponseMessage>?>? Answer { get; set; }
@@ -185,6 +188,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<OnaPlotter.Services.Routes.RouteRequests>();
         s.AddSingleton<OnaPlotter.Services.Routes.RouteEndFlow>();
 
+        s.AddSingleton<IEnumerable<IAlarmRule>>(AlarmRules);
         s.AddSingleton<IAlarmManager, AlarmManager>();
         s.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
         s.AddSingleton<ICpaThreatEvaluator, CpaThreatEvaluator>();
@@ -232,6 +236,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public RadarOverlayHost RadarHost => _ctx.Services.GetRequiredService<RadarOverlayHost>();
     public RadarOverlayManager Radar => _ctx.Services.GetRequiredService<RadarOverlayManager>();
     public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
+    public IAlarmManager Alarms => _ctx.Services.GetRequiredService<IAlarmManager>();
     public ServerNotificationStore Notifications => _ctx.Services.GetRequiredService<ServerNotificationStore>();
 
     /// <summary>The page's JavaScript, for what a test wants an answer of.</summary>

@@ -7,7 +7,6 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Map;
-using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
 
@@ -48,8 +47,8 @@ public class AisSceneControllerTests
                     return applied;
                 },
             };
-            Controller = new AisLayerController(chart.Chart, Store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(), new FakeUnitPreferences(),
-                FakeCollisionAlertSource.None, new ServerNotificationStore(), FakeSnoozeLedger.None, Time, NullLogger<AisLayerController>.Instance);
+            Controller = new AisLayerController(chart.Chart, Store, tracker,
+                TestTargetThreats.Create(new CpaThreatEvaluator(tracker)), new FakeSettings(), new FakeUnitPreferences(), Time, NullLogger<AisLayerController>.Instance);
         }
 
         public void Fix(string context, double lat, double lon, string? name = null)

@@ -88,8 +88,8 @@ public class CpaScenarioTests
                     return true;
                 },
             };
-            var chart = new AisLayerController(ais.Chart, Ais, tracker, evaluator, Settings, new FakeUnitPreferences(), Source,
-                new ServerNotificationStore(Time), manager, Time, NullLogger<AisLayerController>.Instance);
+            var chart = new AisLayerController(ais.Chart, Ais, tracker,
+                TestTargetThreats.Create(evaluator, Source, snoozes: manager), Settings, new FakeUnitPreferences(), Time, NullLogger<AisLayerController>.Instance);
             return (manager, chart);
         }
 

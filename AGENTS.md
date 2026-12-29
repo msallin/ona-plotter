@@ -405,8 +405,9 @@ GPS fix; the chart and the lists read `GetVessels()`. AIS base stations go to
   too. Its gates apply to raising, never to holding.
 - `EncounterColregs` alone names the COLREGS duty, for the same three. It needs the
   evaluator: only that remembers an overtaking.
-- `CpaAlarmRule`'s split and the chart chip's
-  (`AisLayerController.CombineWithPlugin`) change together.
+- `TargetThreats` alone turns that band and the server's alarms into the one the
+  chart and the vessel list show. It mirrors `CpaAlarmRule`'s split with the
+  plugin: they change together.
 - Acknowledged notifications stay in `ServerNotificationStore`; consumers must
   skip them.
 - Harbor mode is switched only through `HarborModeFlow`. It never filters
