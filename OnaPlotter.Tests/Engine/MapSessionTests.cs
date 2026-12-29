@@ -360,7 +360,7 @@ public class MapSessionTests
         await Assert.That(page.Menus.Count).IsEqualTo(1);
 
         // A pan breaks follow, and the page hears it. (Keys go the same
-        // PageCalls path: ViewLayerTests drive them with a fake keyboard.)
+        // PageCalls path: KeyboardLayerTests drive them with a fake keyboard.)
         edits.IsActive = false;
         session.Layers.View.SetFollow(true);
         Pan(bridge, 500, 400, 620, 330);

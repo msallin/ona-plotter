@@ -64,6 +64,56 @@ public class HitTesterTests
         await Assert.That(tester.Point).IsEqualTo(new ScreenPoint(10, 10));
     }
 
+    // ---- Dots and the rejection before an icon ----
+
+    [Test]
+    [Arguments(400.0, true)]
+    [Arguments(421.9, true)]    // in the 44 px floor
+    [Arguments(422.5, false)]
+    public async Task TestDot_HitsWithinItsReach(double x, bool hit)
+    {
+        var camera = Camera();
+        var tester = Query(camera, x, 300);
+        await Assert.That(tester.TestDot(Vessel, W(camera, 400, 300), 10)).IsEqualTo(hit);
+        await Assert.That(tester.Result.IsHit).IsEqualTo(hit);
+        if (hit) await Assert.That(tester.Result.Target).IsEqualTo(Vessel);
+    }
+
+    [Test]
+    public async Task TestDot_HitsAcrossTheAntimeridian()
+    {
+        // The touch just west of the line, the dot 5 px on, kept at x near 0.
+        var camera = Camera();
+        camera.JumpTo(new WorldPoint(1 - 2 / camera.Scale, 0.5));
+        var centre = camera.ViewportCenter;
+        var tester = Query(camera, centre.X, centre.Y);
+        var at = new WorldPoint(Projection.WrapX(W(camera, centre.X + 5, centre.Y).X), 0.5);
+        await Assert.That(at.X).IsLessThan(0.5);
+        await Assert.That(tester.TestDot(Vessel, at, 10)).IsTrue();
+    }
+
+    [Test]
+    public async Task MayReachIcon_KeepsTheCornerOfTheTouchSquare_OnATurnedChart()
+    {
+        // The corner of the 44 px square is 31 px from the sprite's centre,
+        // and on a chart turned by 45 degrees that lies along a world axis.
+        var camera = Camera();
+        camera.JumpTo(camera.Center, bearingDeg: 45);
+        var at = W(camera, 400, 300);
+        var tester = Query(camera, 421.5, 321.5);
+        await Assert.That(tester.MayReachIcon(at, 5)).IsTrue();
+        await Assert.That(tester.TestIcon(Vessel, at, IconRect.Centered(10, 10))).IsTrue();
+    }
+
+    [Test]
+    public async Task MayReachIcon_RejectsAMarkFarOff()
+    {
+        var camera = Camera();
+        var tester = Query(camera, 400, 300);
+        await Assert.That(tester.MayReachIcon(W(camera, 460, 300), 5)).IsFalse();
+        await Assert.That(tester.MayReachIcon(W(camera, 400, 360), 5)).IsFalse();
+    }
+
     // ---- Icons ----
 
     [Test]

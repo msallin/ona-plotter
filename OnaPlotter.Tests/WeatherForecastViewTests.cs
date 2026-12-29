@@ -25,8 +25,9 @@ public class WeatherForecastViewTests
     private static WeatherForecastView Build(
         WeatherAvailability availability = WeatherAvailability.Available,
         WeatherPointForecast? forecast = null,
-        WeatherFailure? failure = null, string? message = null, int maxRows = 5, UnitSystem? units = null) =>
-        WeatherForecastView.Build("Forecast", availability, "OpenMeteo", forecast, failure, message,
+        WeatherFailure? failure = null, string? message = null, int maxRows = 5, UnitSystem? units = null,
+        (double Lat, double Lon)? boat = null) =>
+        WeatherForecastView.Build("Forecast", availability, "OpenMeteo", forecast, boat, failure, message,
             Now, TimeZoneInfo.Utc, units ?? UnitSystem.NauticalMetric, maxRows, Step);
 
     [Test]
@@ -91,6 +92,19 @@ public class WeatherForecastViewTests
     }
 
     [Test]
+    [Arguments(40, 12)]
+    [Arguments(100, 15)]
+    public async Task PickRows_ThreeHourlyRecords_StartAtTheOneNearestNow(int minutes, int hour)
+    {
+        var t0 = new DateTime(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
+        var points = Enumerable.Range(0, 5).Select(i => new WeatherPoint(t0.AddHours(3 * i))).ToList();
+
+        var rows = WeatherForecastView.PickRows(points, t0.AddMinutes(minutes), Step, 2);
+
+        await Assert.That(rows.Select(p => p.TimeUtc.Hour)).IsEquivalentTo(new[] { hour, hour + 3 });
+    }
+
+    [Test]
     public async Task PickRows_IrregularRecords_UseTheFirstAtLeastAStepLater()
     {
         var t0 = new DateTime(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
@@ -140,6 +154,21 @@ public class WeatherForecastViewTests
         await Assert.That(view.State).IsEqualTo(WeatherCardState.Ok);
         await Assert.That(view.Rows.Count).IsEqualTo(5);
         await Assert.That(view.Message).IsEqualTo("Offline, forecast from 12:00");
+        await Assert.That(view.IsOffline).IsTrue();
+    }
+
+    // The forecast is of 47 N; 0.0899 deg of latitude is 10 km.
+    [Test]
+    [Arguments(47.089, true, "Offline, forecast from 12:00")]
+    [Arguments(47.091, true, "Offline, forecast from 12:00 for a place 5.46 nm away")]
+    [Arguments(48.0, true, "Offline, forecast from 12:00 for a place 60.04 nm away")]
+    [Arguments(48.0, false, null)]
+    public async Task TheBoatHasLeftTheForecastsPlace_SaidOnlyWhileOffline(double boatLat, bool offline, string? message)
+    {
+        var view = Build(forecast: Forecast(), failure: offline ? WeatherFailure.Transient : null, boat: (boatLat, 8));
+
+        await Assert.That(view.Message).IsEqualTo(message);
+        await Assert.That(view.IsOffline).IsEqualTo(offline);
     }
 
     [Test]
@@ -151,11 +180,5 @@ public class WeatherForecastViewTests
 
         await Assert.That(view.State).IsEqualTo(WeatherCardState.Empty);
         await Assert.That(view.Rows.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task EqualContent_EqualViews()
-    {
-        await Assert.That(Build(forecast: Forecast())).IsEqualTo(Build(forecast: Forecast()));
     }
 }

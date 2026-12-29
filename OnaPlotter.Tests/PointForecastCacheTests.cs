@@ -18,49 +18,52 @@ public class PointForecastCacheTests
         return (new PointForecastCache(time), time);
     }
 
+    internal static void Put(PointForecastCache cache, double lat, double lon, int count, IReadOnlyList<WeatherPoint> points) =>
+        cache.Put(lat, lon, new HeldForecast(points, TestClock.FixedUtcNow, count), cache.Generation);
+
     [Test]
     public async Task TryGet_SameCell_Hits()
     {
         var (cache, _) = Create();
-        cache.Put(47.35, 8.55, 36, Points, TestClock.FixedUtcNow);
+        Put(cache, 47.35, 8.55, 36, Points);
 
         // 1.5 km further north-east, still the same 0.05 deg cell.
-        bool hit = cache.TryGet(47.36, 8.56, 36, TimeSpan.FromMinutes(30), out var points, out var at);
+        bool hit = cache.TryGet(47.36, 8.56, 36, TimeSpan.FromMinutes(30), out var held);
 
         await Assert.That(hit).IsTrue();
-        await Assert.That(points).IsSameReferenceAs(Points);
-        await Assert.That(at).IsEqualTo(TestClock.FixedUtcNow);
+        await Assert.That(held.Points).IsSameReferenceAs(Points);
+        await Assert.That((held.FetchedUtc, held.Count)).IsEqualTo((TestClock.FixedUtcNow, 36));
     }
 
     [Test]
     public async Task TryGet_NeighbourCell_Misses()
     {
         var (cache, _) = Create();
-        cache.Put(47.374, 8.541, 36, Points, TestClock.FixedUtcNow);
+        Put(cache, 47.374, 8.541, 36, Points);
 
-        await Assert.That(cache.TryGet(47.45, 8.541, 36, TimeSpan.FromHours(1), out _, out _)).IsFalse();
+        await Assert.That(cache.TryGet(47.45, 8.541, 36, TimeSpan.FromHours(1), out _)).IsFalse();
     }
 
     [Test]
     public async Task TryGet_FewerRecordsThanAskedFor_Misses()
     {
         var (cache, _) = Create();
-        cache.Put(47.374, 8.541, 36, Points, TestClock.FixedUtcNow);
+        Put(cache, 47.374, 8.541, 36, Points);
 
-        await Assert.That(cache.TryGet(47.374, 8.541, 37, TimeSpan.FromHours(1), out _, out _)).IsFalse();
-        await Assert.That(cache.TryGet(47.374, 8.541, 24, TimeSpan.FromHours(1), out _, out _)).IsTrue();
+        await Assert.That(cache.TryGet(47.374, 8.541, 37, TimeSpan.FromHours(1), out _)).IsFalse();
+        await Assert.That(cache.TryGet(47.374, 8.541, 24, TimeSpan.FromHours(1), out _)).IsTrue();
     }
 
     [Test]
     public async Task TryGet_AtMaxAge_Misses_JustYoungerHits()
     {
         var (cache, time) = Create();
-        cache.Put(47.374, 8.541, 36, Points, TestClock.FixedUtcNow);
+        Put(cache, 47.374, 8.541, 36, Points);
 
         time.Advance(TimeSpan.FromMinutes(30) - TimeSpan.FromTicks(1));
-        await Assert.That(cache.TryGet(47.374, 8.541, 36, TimeSpan.FromMinutes(30), out _, out _)).IsTrue();
+        await Assert.That(cache.TryGet(47.374, 8.541, 36, TimeSpan.FromMinutes(30), out _)).IsTrue();
         time.Advance(TimeSpan.FromTicks(1));
-        await Assert.That(cache.TryGet(47.374, 8.541, 36, TimeSpan.FromMinutes(30), out _, out _)).IsFalse();
+        await Assert.That(cache.TryGet(47.374, 8.541, 36, TimeSpan.FromMinutes(30), out _)).IsFalse();
     }
 
     [Test]
@@ -68,12 +71,12 @@ public class PointForecastCacheTests
     {
         var (cache, _) = Create();
         IReadOnlyList<WeatherPoint> newer = [new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: 9)];
-        cache.Put(47.35, 8.55, 36, Points, TestClock.FixedUtcNow);
-        cache.Put(47.351, 8.549, 36, newer, TestClock.FixedUtcNow);
+        Put(cache, 47.35, 8.55, 36, Points);
+        Put(cache, 47.351, 8.549, 36, newer);
 
-        cache.TryGet(47.35, 8.55, 36, TimeSpan.FromHours(1), out var points, out _);
+        cache.TryGet(47.35, 8.55, 36, TimeSpan.FromHours(1), out var held);
 
-        await Assert.That(points).IsSameReferenceAs(newer);
+        await Assert.That(held.Points).IsSameReferenceAs(newer);
         await Assert.That(cache.Count).IsEqualTo(1);
     }
 
@@ -83,12 +86,12 @@ public class PointForecastCacheTests
     {
         var (cache, _) = Create();
         IReadOnlyList<WeatherPoint> shorter = [new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: 9)];
-        cache.Put(47.35, 8.55, 53, Points, TestClock.FixedUtcNow);
-        cache.Put(47.35, 8.55, 36, shorter, TestClock.FixedUtcNow);
+        Put(cache, 47.35, 8.55, 53, Points);
+        Put(cache, 47.35, 8.55, 36, shorter);
 
-        cache.TryGet(47.35, 8.55, 53, TimeSpan.FromHours(1), out var points, out _);
+        cache.TryGet(47.35, 8.55, 53, TimeSpan.FromHours(1), out var held);
 
-        await Assert.That(points).IsSameReferenceAs(Points);
+        await Assert.That(held.Points).IsSameReferenceAs(Points);
     }
 
     [Test]
@@ -96,29 +99,29 @@ public class PointForecastCacheTests
     {
         var (cache, _) = Create();
         for (int i = 0; i < PointForecastCache.Capacity; i++)
-            cache.Put(i * 0.1, 0, 36, Points, TestClock.FixedUtcNow);
+            Put(cache, i * 0.1, 0, 36, Points);
         // Touch the oldest so the second-oldest is the eviction victim.
-        cache.TryGet(0, 0, 36, TimeSpan.FromHours(1), out _, out _);
+        cache.TryGet(0, 0, 36, TimeSpan.FromHours(1), out _);
 
-        cache.Put(50, 0, 36, Points, TestClock.FixedUtcNow);
+        Put(cache, 50, 0, 36, Points);
 
         await Assert.That(cache.Count).IsEqualTo(PointForecastCache.Capacity);
-        await Assert.That(cache.TryGet(0, 0, 36, TimeSpan.FromHours(1), out _, out _)).IsTrue();
-        await Assert.That(cache.TryGet(0.1, 0, 36, TimeSpan.FromHours(1), out _, out _)).IsFalse();
-        await Assert.That(cache.TryGet(50, 0, 36, TimeSpan.FromHours(1), out _, out _)).IsTrue();
+        await Assert.That(cache.TryGet(0, 0, 36, TimeSpan.FromHours(1), out _)).IsTrue();
+        await Assert.That(cache.TryGet(0.1, 0, 36, TimeSpan.FromHours(1), out _)).IsFalse();
+        await Assert.That(cache.TryGet(50, 0, 36, TimeSpan.FromHours(1), out _)).IsTrue();
     }
 
     [Test]
     public async Task Clear_DropsEveryCell()
     {
         var (cache, _) = Create();
-        cache.Put(47.35, 8.55, 36, Points, TestClock.FixedUtcNow);
-        cache.Put(10, 10, 36, Points, TestClock.FixedUtcNow);
+        Put(cache, 47.35, 8.55, 36, Points);
+        Put(cache, 10, 10, 36, Points);
 
         cache.Clear();
 
         await Assert.That(cache.Count).IsEqualTo(0);
-        await Assert.That(cache.TryGet(47.35, 8.55, 36, TimeSpan.FromHours(1), out _, out _)).IsFalse();
+        await Assert.That(cache.TryGet(47.35, 8.55, 36, TimeSpan.FromHours(1), out _)).IsFalse();
     }
 
     [Test]
@@ -152,8 +155,8 @@ public class PointForecastCacheFuzzTests
         {
             double lat = rng.NextDouble() * 170 - 85;
             double lon = rng.NextDouble() * 360 - 180;
-            cache.Put(lat, lon, 36, points, TestClock.FixedUtcNow);
-            if (!cache.TryGet(lat, lon, 36, TimeSpan.FromMinutes(1), out var got, out _) || !ReferenceEquals(got, points))
+            PointForecastCacheTests.Put(cache, lat, lon, 36, points);
+            if (!cache.TryGet(lat, lon, 36, TimeSpan.FromMinutes(1), out var held) || !ReferenceEquals(held.Points, points))
                 throw new InvalidOperationException($"miss right after put at ({lat}, {lon})");
 
             // Half a cell plus a margin north is always another cell.

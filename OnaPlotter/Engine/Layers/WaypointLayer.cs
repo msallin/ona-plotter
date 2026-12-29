@@ -641,8 +641,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     }
 
     // Active MOBs first in the top slot, then the cleared MOBs over the
-    // waypoints: each a dot of its drawn diameter, rejected by the tester's
-    // reach first.
+    // waypoints: each a dot of its drawn diameter.
     private sealed class Hits(WaypointLayer layer) : IHitSource
     {
         public void Test(HitTester tester)
@@ -655,15 +654,9 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         private static void Offer(HitTester tester, List<WaypointPin> pins, SceneSlot slot, int order, BatchHandle batch)
         {
             if (pins.Count == 0) return;
-            var touch = tester.World;
             float diameter = SizeOf(pins[0]);
-            double reach = tester.ReachPx(diameter / 2.0) / tester.Camera.Scale;
             for (int i = 0; i < pins.Count; i++)
-            {
-                var at = pins[i].World;
-                if (Math.Abs(WorldWrap.Near(at.X, touch.X) - touch.X) > reach || Math.Abs(at.Y - touch.Y) > reach) continue;
-                tester.TestPolyline(new HitTarget(slot, order, batch, pins[i].Key), new ReadOnlySpan<WorldPoint>(in at), diameter);
-            }
+                tester.TestDot(new HitTarget(slot, order, batch, pins[i].Key), pins[i].World, diameter);
         }
     }
 }

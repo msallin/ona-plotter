@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Map.Hud;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Weather;
 
 namespace OnaPlotter.Tests.Components;
@@ -10,7 +11,8 @@ namespace OnaPlotter.Tests.Components;
 /// <summary>
 /// Pins the HUD weather card: hidden without a provider, a one-row
 /// summary when collapsed, the forecast rows on a tap or with
-/// expand-all, and a re-render when the store changes.
+/// expand-all, "offline" beside a forecast that can't be renewed, and a
+/// re-render when the store changes.
 /// </summary>
 public class HudWeatherCardTests
 {
@@ -23,13 +25,14 @@ public class HudWeatherCardTests
 
     private static (IRenderedComponent<HudWeatherCard> Cut, WeatherForecastStore Store) Render(
         BunitContext ctx, WeatherAvailability availability = WeatherAvailability.Available, bool expandAll = false,
-        FakeTimeProvider? clock = null)
+        FakeTimeProvider? clock = null, FakeSignalkClient? client = null)
     {
         var store = new WeatherForecastStore();
         store.ApplyAvailability(availability, "OpenMeteo");
         var time = clock ?? new FakeTimeProvider(Now);
         time.SetLocalTimeZone(TimeZoneInfo.Utc);
         ctx.Services.AddSingleton(store);
+        ctx.Services.AddSingleton<ISignalkClient>(client ?? new FakeSignalkClient());
         ctx.Services.AddSingleton<TimeProvider>(time);
         var cut = ctx.Render<HudWeatherCard>(p => p.Add(x => x.ExpandAll, expandAll));
         return (cut, store);
@@ -58,6 +61,27 @@ public class HudWeatherCardTests
         await Assert.That(cut.Find(".hud-wx-summary").TextContent).IsEqualTo("14\u00A0kn\u00A0· →\u00A01013\u00A0hPa");
         await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(0);
         await Assert.That(cut.Find(".hud-wx-card").GetAttribute("aria-expanded")).IsEqualTo("false");
+    }
+
+    [Test]
+    public async Task Offline_IsSaidOnTheCollapsedCard_AndTheOpenOneNamesThePlace()
+    {
+        using var ctx = new BunitContext();
+        var client = new FakeSignalkClient();
+        client.Data.ApplyPosition(48, 8);
+        var (cut, store) = Render(ctx, client: client);
+        store.ApplyForecast(Forecast());
+        cut.Render();
+        await Assert.That(cut.FindAll(".hud-wx-offline")).IsEmpty();
+
+        store.ApplyFailure(WeatherFailure.Transient, "timeout");
+        cut.Render();
+        await Assert.That(cut.Find(".hud-wx-offline").TextContent).IsEqualTo("offline");
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).StartsWith("14\u00A0kn");
+
+        cut.Find(".hud-wx-card").Click();
+        await Assert.That(cut.Find(".wx-message").TextContent)
+            .IsEqualTo("Offline, forecast from 12:00 for a place 60.04 nm away");
     }
 
     [Test]
@@ -131,7 +155,8 @@ public class HudWeatherCardTests
         {
             if (cut.Find(".wx-row .wx-time").TextContent != "12:00") throw new InvalidOperationException("not rendered");
         }, TimeSpan.FromSeconds(10));
-        int version = store.Version;
+        int changes = 0;
+        store.Changed += () => changes++;
 
         // An outage: no fetch, no store change, just time passing.
         clock.Advance(TimeSpan.FromMinutes(31));
@@ -140,7 +165,7 @@ public class HudWeatherCardTests
         {
             if (cut.Find(".wx-row .wx-time").TextContent != "13:00") throw new InvalidOperationException("row still shown");
         }, TimeSpan.FromSeconds(10));
-        await Assert.That(store.Version).IsEqualTo(version);
+        await Assert.That(changes).IsEqualTo(0);
     }
 
     [Test]

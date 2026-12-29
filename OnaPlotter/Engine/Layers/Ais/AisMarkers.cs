@@ -284,15 +284,11 @@ internal sealed class AisMarkers
 
     /// <summary>
     /// Offers every target's marker and crosses near the query, where they
-    /// were last drawn and only once drawn: each is rejected by a box of the
-    /// tester's reach around it first. A beacon is its bullseye in the
+    /// were last drawn and only once drawn. A beacon is its bullseye in the
     /// animated batch.
     /// </summary>
     public void Test(HitTester tester, AisScene scene)
     {
-        var touch = tester.World;
-        double scale = tester.Camera.Scale;
-        double crossReach = tester.ReachPx(CrossPx / 2) * Math.Sqrt(2) / scale;
         var overlays = scene.CpaOverlays;
         var cpaPoints = scene.CpaPoints;
         var hasOwnCpa = scene.HasOwnCpaPoint;
@@ -304,10 +300,9 @@ internal sealed class AisMarkers
             if (!scene.IsLive(slot) || _generation[slot] != scene.Generation(slot)) continue;
             int generation = _generation[slot];
             float icon = _iconPx[slot];
-            // Where the marker is drawn, if it is: the box's diagonal covers
-            // the screen-aligned rect at any bearing.
+            // Where the marker is drawn, if it is.
             var drawn = _drawn[slot];
-            if (_shown[slot] >= 0 && Near(drawn, touch, tester.ReachPx(icon / 2) * Math.Sqrt(2) / scale))
+            if (_shown[slot] >= 0 && tester.MayReachIcon(drawn, icon / 2))
             {
                 var target = _beacon[slot]
                     ? new HitTarget(SceneSlot.Icons, AnimatedOrder, Animated, AisHitKey.Of(slot, generation, AisHitPart.Marker))
@@ -316,9 +311,9 @@ internal sealed class AisMarkers
             }
             if (overlays[slot] == AisCpaOverlay.None) continue;
             var cross = new HitTarget(SceneSlot.Icons, CrossOrder, Crosses, AisHitKey.Of(slot, generation, AisHitPart.Cross));
-            if (Near(cpaPoints[slot], touch, crossReach))
+            if (tester.MayReachIcon(cpaPoints[slot], CrossPx / 2))
                 tester.TestIcon(cross, cpaPoints[slot], IconRect.Centered(CrossPx, CrossPx));
-            if (hasOwnCpa[slot] && Near(ownCpaPoints[slot], touch, crossReach))
+            if (hasOwnCpa[slot] && tester.MayReachIcon(ownCpaPoints[slot], CrossPx / 2))
                 tester.TestIcon(cross, ownCpaPoints[slot], IconRect.Centered(CrossPx, CrossPx));
         }
     }
@@ -363,11 +358,6 @@ internal sealed class AisMarkers
 
     // A point of a target next to its marker's copy.
     private static WorldPoint Near(WorldPoint p, WorldPoint marker) => new(WorldWrap.Continue(p.X, marker.X), p.Y);
-
-    // Whether `p` (in any copy) is within `reach` world units of the touch
-    // on both axes.
-    private static bool Near(WorldPoint p, WorldPoint touch, double reach) =>
-        Math.Abs(Projection.UnwrapNear(p.X, touch.X) - touch.X) <= reach && Math.Abs(p.Y - touch.Y) <= reach;
 
     private static AtlasRect Scaled(in AtlasRect rect, double scale) =>
         rect with { WidthPx = (float)(rect.WidthPx * scale), HeightPx = (float)(rect.HeightPx * scale) };

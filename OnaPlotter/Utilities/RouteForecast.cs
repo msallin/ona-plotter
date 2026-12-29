@@ -129,6 +129,11 @@ public static class RouteForecast
         return etaUtc - before.TimeUtc <= (after.TimeUtc - etaUtc).Duration() ? before : after;
     }
 
+    /// <summary>When the boat gets to a waypoint: "14:20", or "ETA --"
+    /// while it is too slow to say.</summary>
+    public static string EtaText(DateTime? etaUtc, DateTime nowUtc, TimeZoneInfo zone) =>
+        etaUtc is DateTime eta ? WeatherFormat.Clock(eta, nowUtc, zone) : "ETA --";
+
     /// <summary>
     /// Tooltip text for a waypoint forecast.
     /// <code>
@@ -141,11 +146,11 @@ public static class RouteForecast
     public static string LabelFor(DateTime? etaUtc, WeatherPoint? point, bool beyondForecast,
         DateTime nowUtc, TimeZoneInfo zone, UnitSystem units)
     {
-        string when = etaUtc is DateTime eta ? WeatherFormat.Clock(eta, nowUtc, zone) : "ETA --";
+        string when = EtaText(etaUtc, nowUtc, zone);
         if (beyondForecast) return $"{when} · beyond forecast";
         if (point is null) return $"{when} · no forecast";
         string text = $"{when} · {WeatherFormat.WindSummary(point, units)}";
-        string waves = point.WaveHeightM is double h && double.IsFinite(h) ? WeatherFormat.WaveHeight(h, units) : "";
+        string waves = WeatherFormat.WaveHeight(point, units);
         return waves.Length > 0 ? $"{text} · {waves}" : text;
     }
 

@@ -111,6 +111,9 @@ public sealed class PolygonEditSession : IEditSession
     /// <summary>Ends the edit and forgets everything in it.</summary>
     public void Stop() => Reset();
 
+    /// <summary>A tap: it appends a vertex, also on the outline.</summary>
+    public bool Tap(double lat, double lon, bool onLine) => Add(lat, lon);
+
     /// <summary>Appends a vertex (a tap on the chart).</summary>
     public bool Add(double lat, double lon)
     {

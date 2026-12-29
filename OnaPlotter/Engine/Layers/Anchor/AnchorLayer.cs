@@ -606,12 +606,8 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
         public void Test(HitTester tester)
         {
             if (!layer._set || !layer._moveMode || !layer._figures.HandleShown) return;
-            var at = layer._world;
-            var touch = tester.World;
-            double reach = tester.ReachPx(AnchorLook.HandleDiameterPx / 2.0) / tester.Camera.Scale;
-            if (Math.Abs(WorldWrap.Near(at.X, touch.X) - touch.X) > reach || Math.Abs(at.Y - touch.Y) > reach) return;
-            tester.TestPolyline(new HitTarget(SceneSlot.EditHandles, AnchorFigures.HandleOrder, layer._figures.Handle, 0),
-                new ReadOnlySpan<WorldPoint>(in at), AnchorLook.HandleDiameterPx);
+            tester.TestDot(new HitTarget(SceneSlot.EditHandles, AnchorFigures.HandleOrder, layer._figures.Handle, 0),
+                layer._world, AnchorLook.HandleDiameterPx);
         }
     }
 }

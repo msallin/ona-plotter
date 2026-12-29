@@ -175,7 +175,7 @@ Three clocks, never mixed (AGENTS.md, "Time"):
   `DragStart`, `DragMove`, `DragEnd` (with `Cancelled` on a cancel), and the
   camera does not move. Lifted inside the slop it is a `Tap` with its
   `PointerId`, and never zooms on a double tap.
-- See `GestureRecognizerTests` (capture) and `ViewLayerTests`.
+- See `GestureRecognizerTests` (capture) and `ContextMenuLayerTests`.
 
 ### 3.3b Camera animations
 

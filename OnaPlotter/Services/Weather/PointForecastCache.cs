@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using Entry = ((int Lat, int Lon) Cell, OnaPlotter.Services.Weather.HeldForecast Forecast);
 
 namespace OnaPlotter.Services.Weather;
 
@@ -10,7 +11,7 @@ namespace OnaPlotter.Services.Weather;
 /// less east-west away from the equator), matching the provider plugins'
 /// own caching resolution (open-meteo caches per geohash-5 cell).
 /// Least-recently-used entries beyond <see cref="Capacity"/> are dropped.
-/// Thread-safe.
+/// One thread, as the rest of the app.
 /// </summary>
 public sealed class PointForecastCache
 {
@@ -21,109 +22,66 @@ public sealed class PointForecastCache
     internal const int Capacity = 256;
 
     private readonly TimeProvider _time;
-    private readonly Lock _gate = new();
     private readonly Dictionary<(int Lat, int Lon), LinkedListNode<Entry>> _byCell = [];
     // Most recently used first.
     private readonly LinkedList<Entry> _lru = new();
-    private int _generation;
 
     public PointForecastCache(TimeProvider time) => _time = time;
 
-    private sealed record Entry((int Lat, int Lon) Cell, IReadOnlyList<WeatherPoint> Points, DateTime FetchedUtc, int Count);
-
     /// <summary>Number of cells held.</summary>
-    public int Count
-    {
-        get { lock (_gate) return _byCell.Count; }
-    }
+    public int Count => _byCell.Count;
 
     /// <summary>Counts the <see cref="Clear"/>s, for a caller that asks the
     /// server and stores the answer later (<see cref="Put"/>).</summary>
-    public int Generation
-    {
-        get { lock (_gate) return _generation; }
-    }
+    public int Generation { get; private set; }
 
     /// <summary>
-    /// The points held for the cell containing the position, when they
-    /// were fetched with at least <paramref name="minCount"/> records and
-    /// are younger than <paramref name="maxAge"/>. Exclusive, so a caller
+    /// The forecast held for the cell containing the position, when it
+    /// was fetched with at least <paramref name="minCount"/> records and is
+    /// younger than <paramref name="maxAge"/>. Exclusive, so a caller
     /// refreshing every <paramref name="maxAge"/> gets a fresh fetch, not
     /// the entry it is replacing.
     /// </summary>
-    public bool TryGet(double lat, double lon, int minCount, TimeSpan maxAge,
-        out IReadOnlyList<WeatherPoint> points, out DateTime fetchedUtc)
-    {
-        if (TryGet(lat, lon, minCount, maxAge, out var held))
-        {
-            (points, fetchedUtc) = (held.Points, held.FetchedUtc);
-            return true;
-        }
-        points = [];
-        fetchedUtc = default;
-        return false;
-    }
-
-    /// <summary>The same, with the number of records it was fetched
-    /// with.</summary>
     public bool TryGet(double lat, double lon, int minCount, TimeSpan maxAge, out HeldForecast held)
     {
-        var cell = CellOf(lat, lon);
-        var now = _time.GetUtcNow().UtcDateTime;
-        lock (_gate)
-        {
-            if (_byCell.TryGetValue(cell, out var node)
-                && node.Value.Count >= minCount
-                && now - node.Value.FetchedUtc < maxAge)
-            {
-                _lru.Remove(node);
-                _lru.AddFirst(node);
-                held = new HeldForecast(node.Value.Points, node.Value.FetchedUtc, node.Value.Count);
-                return true;
-            }
-        }
         held = default;
-        return false;
+        if (!_byCell.TryGetValue(CellOf(lat, lon), out var node)) return false;
+        var forecast = node.Value.Forecast;
+        if (forecast.Count < minCount || _time.GetUtcNow().UtcDateTime - forecast.FetchedUtc >= maxAge) return false;
+        _lru.Remove(node);
+        _lru.AddFirst(node);
+        held = forecast;
+        return true;
     }
 
     /// <summary>Drops every cell.</summary>
     public void Clear()
     {
-        lock (_gate)
-        {
-            _generation++;
-            _byCell.Clear();
-            _lru.Clear();
-        }
+        Generation++;
+        _byCell.Clear();
+        _lru.Clear();
     }
 
-    /// <summary>Stores the points fetched for the position with
-    /// <paramref name="count"/> requested records, replacing the cell's
-    /// previous entry, unless that holds more: a reader asks for as many as
-    /// are held, so a shorter series is a late answer. Nor when they were asked for in an earlier
-    /// <paramref name="generation"/>: what <see cref="Clear"/> forgot does
-    /// not come back with a late answer.</summary>
-    public void Put(double lat, double lon, int count, IReadOnlyList<WeatherPoint> points, DateTime fetchedUtc,
-        int? generation = null)
+    /// <summary>Stores what was fetched for the position, replacing the
+    /// cell's previous entry, unless that holds more: a reader asks for as
+    /// many records as are held, so a shorter series is a late answer. Nor
+    /// when it was asked for in an earlier <paramref name="generation"/>:
+    /// what <see cref="Clear"/> forgot does not come back with a late
+    /// answer.</summary>
+    public void Put(double lat, double lon, HeldForecast forecast, int generation)
     {
+        if (generation != Generation) return;
         var cell = CellOf(lat, lon);
-        lock (_gate)
+        if (_byCell.TryGetValue(cell, out var old))
         {
-            if (generation is { } asked && asked != _generation) return;
-            if (_byCell.TryGetValue(cell, out var old))
-            {
-                if (old.Value.Count > count) return;
-                _lru.Remove(old);
-                _byCell.Remove(cell);
-            }
-            var node = _lru.AddFirst(new Entry(cell, points, fetchedUtc, count));
-            _byCell[cell] = node;
-            while (_byCell.Count > Capacity)
-            {
-                var last = _lru.Last!;
-                _lru.RemoveLast();
-                _byCell.Remove(last.Value.Cell);
-            }
+            if (old.Value.Forecast.Count > forecast.Count) return;
+            _lru.Remove(old);
+        }
+        _byCell[cell] = _lru.AddFirst((cell, forecast));
+        if (_byCell.Count > Capacity)
+        {
+            _byCell.Remove(_lru.Last!.Value.Cell);
+            _lru.RemoveLast();
         }
     }
 

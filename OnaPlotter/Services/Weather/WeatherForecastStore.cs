@@ -9,9 +9,8 @@ namespace OnaPlotter.Services.Weather;
 /// read by the HUD card, the Dashboard, the Paths page and the WEATHER
 /// alarm. No HTTP here.
 /// <para>Every <c>Apply*</c> returns whether anything changed and raises
-/// <see cref="Changed"/> once when it did, so an identical refetch costs
-/// no render. <see cref="Changed"/> may fire on a background thread;
-/// components marshal with <c>InvokeAsync</c>.</para>
+/// <see cref="Changed"/> once when it did: the same answer again (from the
+/// cache) is no change; a new fetch is one, as its time is shown.</para>
 /// </summary>
 public sealed class WeatherForecastStore
 {
@@ -25,8 +24,10 @@ public sealed class WeatherForecastStore
     /// later failures (it stays a valid forecast while the link is down).</summary>
     public WeatherPointForecast? OwnForecast { get; private set; }
 
-    /// <summary>Why the latest probe or own-position fetch failed; null
-    /// once one succeeds.</summary>
+    /// <summary>Why the weather can't be had: the latest own-position fetch
+    /// failed, or, before a provider is known, the latest probe. Cleared as
+    /// <see cref="ApplyForecast"/> and <see cref="ApplyAvailability"/>
+    /// say.</summary>
     public WeatherFailure? LastFailure { get; private set; }
 
     /// <summary>The server's message for <see cref="LastFailure"/>.</summary>
@@ -44,36 +45,34 @@ public sealed class WeatherForecastStore
     /// (open-meteo), true once it answered, null before either.</summary>
     public bool? WarningsSupported { get; private set; }
 
-    /// <summary>Bumped on every change.</summary>
-    public int Version { get; private set; }
-
     public event Action? Changed;
 
-    /// <summary>Sets the probe outcome and clears the last failure.
-    /// Anything but <see cref="WeatherAvailability.Available"/>, or another
-    /// default provider (a different name), drops the forecast and the
-    /// warnings: they came from a provider that is no longer the one
-    /// answering. The same provider again keeps them.</summary>
+    /// <summary>Sets the probe outcome. The same provider again keeps
+    /// everything, the failure of its forecast included: the server lists
+    /// its providers also while they can't reach the internet. Only a login
+    /// wall is over once the list is served. Any other outcome, another
+    /// default provider (a different name) among them, starts empty: what is
+    /// held came from a provider that is no longer the one
+    /// answering.</summary>
     public bool ApplyAvailability(WeatherAvailability availability, string? providerName)
     {
-        bool changed = false;
-        bool replaced = availability == WeatherAvailability.Available
-                        && Availability == WeatherAvailability.Available
-                        && ProviderName != providerName;
-        if (availability != WeatherAvailability.Available || replaced)
+        if (availability != WeatherAvailability.Available) providerName = null;
+        else if (Availability == WeatherAvailability.Available && ProviderName == providerName)
         {
-            if (availability != WeatherAvailability.Available) providerName = null;
-            changed = OwnForecast is not null || Warnings.Count > 0 || WarningsSupported is not null;
-            OwnForecast = null;
-            Warnings = [];
-            WarningsFetchedUtc = null;
-            WarningsSupported = null;
+            if (LastFailure != WeatherFailure.Auth) return false;
+            ClearFailure();
+            return Commit(true);
         }
-        changed |= Availability != availability || ProviderName != providerName;
+
+        bool changed = Availability != availability || ProviderName != providerName
+                       || OwnForecast is not null || Warnings.Count > 0 || WarningsSupported is not null
+                       || LastFailure is not null;
         Availability = availability;
         ProviderName = providerName;
-        // The server answered the question, so whatever failed before is over.
-        changed |= LastFailure is not null;
+        OwnForecast = null;
+        Warnings = [];
+        WarningsFetchedUtc = null;
+        WarningsSupported = null;
         ClearFailure();
         return Commit(changed);
     }
@@ -129,7 +128,6 @@ public sealed class WeatherForecastStore
     private bool Commit(bool changed)
     {
         if (!changed) return false;
-        Version++;
         Changed?.Invoke();
         return true;
     }

@@ -170,6 +170,10 @@ public sealed class MeasureSession : IEditSession
         return false;
     }
 
+    /// <summary>A tap: on the ruler's line it inserts a point there, else
+    /// it appends one.</summary>
+    public bool Tap(double lat, double lon, bool onLine) => onLine ? InsertOnSegment(lat, lon) : Add(lat, lon);
+
     /// <summary>Appends a fixed point (a tap on the chart).</summary>
     public bool Add(double lat, double lon)
     {

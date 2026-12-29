@@ -261,7 +261,7 @@ public class WeatherPollerTests
 
         await rig.Tick();
 
-        await Assert.That(rig.Api.ForecastCalls.Single()).IsEqualTo((Lat, Lon, WeatherPoller.ForecastCount));
+        await Assert.That(rig.Api.ForecastCalls.Single()).IsEqualTo((Lat, Lon, PointForecastSource.MinCount));
         var own = rig.Store.OwnForecast!;
         await Assert.That(own.Latitude).IsEqualTo(Lat);
         await Assert.That(own.FetchedUtc).IsEqualTo(TestClock.FixedUtcNow);
@@ -288,7 +288,7 @@ public class WeatherPollerTests
         var rig = Create();
         await rig.Tick();
 
-        rig.Advance(WeatherPoller.ForecastRefresh - WeatherPoller.CheckInterval);
+        rig.Advance(PointForecastSource.MaxAge - WeatherPoller.CheckInterval);
         await rig.Tick();
         await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(1);
 
@@ -325,7 +325,7 @@ public class WeatherPollerTests
         var held = rig.Store.OwnForecast;
 
         rig.Api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(503);
-        rig.Advance(WeatherPoller.ForecastRefresh);
+        rig.Advance(PointForecastSource.MaxAge);
         var start = rig.Time.GetUtcNow();
         var attempts = new List<double>();
         int last = rig.Api.ForecastCalls.Count;
@@ -377,7 +377,7 @@ public class WeatherPollerTests
         await rig.Tick();
         rig.Api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(400, "No providers registered!");
 
-        rig.Advance(WeatherPoller.ForecastRefresh);
+        rig.Advance(PointForecastSource.MaxAge);
         await rig.Tick();
 
         await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.NoProvider);
@@ -771,14 +771,14 @@ public class WeatherPollerTests
     [Test]
     public async Task ActiveRoute_TheRouteForecastGetsItsTurn()
     {
-        var (poller, api, _, route, _, time) = RouteRig();
+        var (poller, api, _, route, _, _, time) = RouteRig();
 
         await poller.TickAsync(CancellationToken.None);
         await Assert.That(route.Legs.Count).IsEqualTo(2);
 
         // The provider goes away: the route forecast goes with it.
         api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(400, "No providers registered!");
-        time.Advance(WeatherPoller.ForecastRefresh);
+        time.Advance(PointForecastSource.MaxAge);
         await poller.TickAsync(CancellationToken.None);
         time.Advance(WeatherPoller.CheckInterval);
         await poller.TickAsync(CancellationToken.None);
@@ -786,7 +786,7 @@ public class WeatherPollerTests
     }
 
     private static (WeatherPoller Poller, FakeWeatherApi Api, WeatherForecastStore Store, RouteForecastService Route,
-        RouteForecastServiceTests.CoordsRouteApi Routes, FakeTimeProvider Time)
+        RouteForecastServiceTests.CoordsRouteApi Routes, FakeSignalkClient Client, FakeTimeProvider Time)
         RouteRig()
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
@@ -802,7 +802,62 @@ public class WeatherPollerTests
         var route = new RouteForecastService(routes, source, client, new FakeUnitPreferences(), () => 3.0, time, NullLogger<RouteForecastService>.Instance);
         var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
             NullLogger<WeatherPoller>.Instance);
-        return (poller, api, store, route, routes, time);
+        return (poller, api, store, route, routes, client, time);
+    }
+
+    [Test]
+    public async Task OutageOnARoute_TheLegsAndEtasGoOn_WithTheForecastsHeld()
+    {
+        var (poller, api, _, route, routes, client, time) = RouteRig();
+        double[][] waypoints = [.. Enumerable.Range(1, 5).Select(i => new[] { Lat + 0.1 * i, Lon })];
+        routes.ByHref["/resources/routes/r1"] = waypoints;
+        var start = TestClock.FixedUtcNow;
+        api.Forecast = (_, _, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherPoint>>.Ok(
+            [.. Enumerable.Range(0, 48).Select(h => new WeatherPoint(start.AddHours(h), WindSpeedMs: h))]);
+        await poller.TickAsync(CancellationToken.None);
+        await Assert.That(route.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 0, 1, 2, 3, 4 });
+        await Assert.That(route.OfflineSinceFetchUtc).IsNull();
+
+        // The internet is gone for two hours; the boat is 0.02 deg short of
+        // the third waypoint by then.
+        api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(400, "fetching / parsing weather data!");
+        for (int minute = 1; minute <= 120; minute++)
+        {
+            time.Advance(TimeSpan.FromMinutes(1));
+            client.Data.ApplyPosition(Lat + 0.28 * minute / 120, Lon);
+            client.Data.Apply("navigation.course.activeRoute.pointIndex", minute / 50);
+            await poller.TickAsync(CancellationToken.None);
+        }
+
+        await Assert.That(route.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 2, 3, 4 });
+        // 2.2 km at 3 m/s, then 11.1 km a leg.
+        await Assert.That((route.Legs[0].EtaUtc!.Value - start).TotalHours).IsEqualTo(2.2).Within(0.05);
+        await Assert.That((route.Legs[2].EtaUtc!.Value - start).TotalHours).IsEqualTo(4.26).Within(0.05);
+        await Assert.That(route.Legs.Select(l => l.Point!.WindSpeedMs)).IsEquivalentTo(new double?[] { 2, 3, 4 });
+        await Assert.That(route.OfflineSinceFetchUtc).IsEqualTo(start);
+        await Assert.That(api.ForecastCalls.Count(c => waypoints.Any(w => w[0] == c.Lat))).IsEqualTo(waypoints.Length);
+
+        // Back online: the next plan asks for what is old.
+        api.Forecast = (_, _, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherPoint>>.Ok(
+            [.. Enumerable.Range(0, 48).Select(h => new WeatherPoint(start.AddHours(h), WindSpeedMs: 20))]);
+        time.Advance(WeatherPoller.BackoffMax);
+        await poller.TickAsync(CancellationToken.None);
+        await Assert.That(route.Legs.All(l => l.Point!.WindSpeedMs == 20)).IsTrue();
+        await Assert.That(route.OfflineSinceFetchUtc).IsNull();
+    }
+
+    [Test]
+    public async Task LoginWanted_DropsTheRouteForecast()
+    {
+        var (poller, api, _, route, _, _, time) = RouteRig();
+        await poller.TickAsync(CancellationToken.None);
+
+        api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(401);
+        time.Advance(PointForecastSource.MaxAge);
+        await poller.TickAsync(CancellationToken.None);
+
+        // Nothing would plan it again until the login: no leg stands still.
+        await Assert.That(route.Legs).IsEmpty();
     }
 
     [Test]
@@ -811,7 +866,7 @@ public class WeatherPollerTests
         // Open-meteo parks the warnings, so the provider list is re-read
         // every 15 min. One of those reads hits a 503 while the boat's
         // forecast is fresh; the helm then edits the active route.
-        var (poller, api, store, route, routes, time) = RouteRig();
+        var (poller, api, store, route, routes, _, time) = RouteRig();
         api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo");
         async Task TickAfter(TimeSpan span)
         {
@@ -844,9 +899,9 @@ public class WeatherPollerTests
     }
 
     [Test]
-    public async Task OwnForecastBackingOff_NoRouteRequests()
+    public async Task OwnForecastBackingOff_NoWaypointForecasts_TheRouteIsReadOnce()
     {
-        var (poller, api, _, _, routes, time) = RouteRig();
+        var (poller, api, _, route, routes, _, time) = RouteRig();
         api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(null, "connection refused");
 
         for (int i = 0; i < TicksIn(TimeSpan.FromMinutes(10)); i++)
@@ -857,13 +912,43 @@ public class WeatherPollerTests
 
         // Only the own-position attempts (backoff 1, 2, 4 min): no waypoint ones.
         await Assert.That(api.ForecastCalls.All(c => c.Lat == Lat)).IsTrue();
-        await Assert.That(routes.Fetches).IsEqualTo(0);
+        await Assert.That(routes.Fetches).IsEqualTo(1);
+        await Assert.That(route.Legs.Count).IsEqualTo(2);
+        await Assert.That(route.Legs.All(l => l.EtaUtc is not null && l.Label.EndsWith("no forecast"))).IsTrue();
+        await Assert.That(route.OfflineSinceFetchUtc).IsNull();
+    }
+
+    [Test]
+    public async Task OutageWithOpenMeteo_TheProviderListStillAnswers_TheForecastStaysFailed()
+    {
+        // Without warnings the provider list is re-read every 15 min, and
+        // the boat's own server answers that without the internet.
+        var (poller, api, store, route, _, _, time) = RouteRig();
+        api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo");
+        await poller.TickAsync(CancellationToken.None);
+        int waypointCalls = api.ForecastCalls.Count(c => c.Lat != Lat);
+        await Assert.That(waypointCalls).IsEqualTo(route.Legs.Count);
+        int probes = api.ProviderCalls;
+
+        api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(400, "fetching / parsing weather data!");
+        time.Advance(PointForecastSource.MaxAge);
+        int ticksNotFailed = 0;
+        for (int i = 0; i < TicksIn(TimeSpan.FromHours(2)); i++)
+        {
+            await poller.TickAsync(CancellationToken.None);
+            if (store.LastFailure != WeatherFailure.ProviderError) ticksNotFailed++;
+            time.Advance(WeatherPoller.CheckInterval);
+        }
+
+        await Assert.That(api.ProviderCalls).IsGreaterThan(probes + 4);
+        await Assert.That(ticksNotFailed).IsEqualTo(0);
+        await Assert.That(api.ForecastCalls.Count(c => c.Lat != Lat)).IsEqualTo(waypointCalls);
     }
 
     [Test]
     public async Task Auth401_NoRouteRequests()
     {
-        var (poller, api, _, _, routes, time) = RouteRig();
+        var (poller, api, _, _, routes, _, time) = RouteRig();
         api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(401);
 
         for (int i = 0; i < 30; i++)

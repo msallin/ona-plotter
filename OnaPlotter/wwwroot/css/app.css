@@ -5281,6 +5281,11 @@ html, body {
     }
     .map-container .hud-wx-card:not(.hud-panel-expanded) .hud-wx-summary { white-space: normal; }
     .map-container .hud-wx-card .hud-card-name { flex-shrink: 0; }
+    /* No room for "offline" beside the summary: it takes a line above. */
+    .map-container .hud-wx-card:not(.hud-panel-expanded) .hud-wx-title:has(> .hud-wx-offline) {
+        flex-wrap: wrap;
+        row-gap: 2px;
+    }
 }
 /* Narrow, not short (a phone in portrait): the card spans the map, so
    the two columns are a grid, each at least as wide as its widest
@@ -6742,6 +6747,10 @@ button.hud-card-progress {
    target on touch screens; expanded it drops the rows below. */
 .hud-wx-title {
     align-items: center;
+}
+.hud-wx-offline {
+    flex: none;
+    margin-left: auto;
 }
 .hud-wx-summary {
     font-size: 0.9rem;

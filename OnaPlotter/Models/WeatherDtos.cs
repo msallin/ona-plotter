@@ -98,7 +98,8 @@ public sealed record WeatherPointForecast(
     IReadOnlyList<WeatherPoint> Points)
 {
     // Value equality over the points too (a record compares the list by
-    // reference), so a refetch returning the same forecast is no change.
+    // reference): the same answer again (from the cache) is no change; a new
+    // fetch is one, as its time is shown.
     public bool Equals(WeatherPointForecast? other) =>
         other is not null
         && Latitude.Equals(other.Latitude)

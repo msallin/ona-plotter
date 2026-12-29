@@ -20,7 +20,7 @@ namespace OnaPlotter.Services.Weather;
 /// provider, there or on another server, drops everything the old one
 /// forecast.</item>
 /// <item><b>Own-position forecast</b> when none is held, the held one is
-/// <see cref="ForecastRefresh"/> old, or the boat moved
+/// <see cref="PointForecastSource.MaxAge"/> old, or the boat moved
 /// <see cref="MoveRefetchMeters"/> from where it was fetched.</item>
 /// <item><b>Warnings</b> at the boat's position, while the WEATHER alarm
 /// is switched on, every <see cref="WarningsRefresh"/> or after the same
@@ -33,9 +33,10 @@ namespace OnaPlotter.Services.Weather;
 /// its default provider without dropping the socket. Any other failure
 /// backs off like the forecast and keeps the warnings held.</item>
 /// <item><b>Route forecast</b>: <see cref="RouteForecastService"/> gets
-/// its turn while a route is active and the own-position forecast is
-/// healthy, so an outage, a login wall or a missing provider never sends
-/// a waypoint request the own-position one already showed would fail.</item>
+/// its turn on every tick while a provider is there, so the legs and ETAs
+/// go on in an outage. It may ask for forecasts only while the
+/// own-position one is healthy: a waypoint request would fail the same
+/// way. A login wall or a missing provider clears it.</item>
 /// </list>
 /// A failed fetch keeps the held forecast and retries with a backoff from
 /// <see cref="BackoffMin"/> doubling to <see cref="BackoffMax"/>. A
@@ -44,6 +45,7 @@ namespace OnaPlotter.Services.Weather;
 /// nothing permanent. 401 / 403 stops the poller until the next connect,
 /// which follows a login. A tick never throws; one that faults is logged
 /// and the loop carries on.
+/// One thread, as the rest of the app.
 /// </summary>
 public sealed class WeatherPoller : IHostedService, IDisposable
 {
@@ -51,14 +53,10 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     /// bounds how late the first forecast lands after the first fix.</summary>
     internal static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(10);
     internal static readonly TimeSpan ProbeRetryUnavailable = TimeSpan.FromMinutes(10);
-    internal static readonly TimeSpan ForecastRefresh = TimeSpan.FromMinutes(30);
     internal static readonly TimeSpan WarningsRefresh = TimeSpan.FromMinutes(15);
     internal static readonly TimeSpan BackoffMin = TimeSpan.FromMinutes(1);
     internal static readonly TimeSpan BackoffMax = TimeSpan.FromMinutes(30);
     internal const double MoveRefetchMeters = 10_000;
-    /// <summary>Hourly records asked for: 36 h covers tonight and
-    /// tomorrow's daylight from any start time.</summary>
-    internal const int ForecastCount = 36;
 
     private readonly IWeatherApi _api;
     private readonly PointForecastSource _forecasts;
@@ -73,20 +71,16 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private CancellationTokenSource? _cts;
     private Task? _loop;
 
-    // Set from the receive loop on a connect edge, consumed by the next
-    // tick; every other field below is touched by the loop only.
-    private volatile bool _connected = true;
+    // A connect since the last tick; also set for the first one.
+    private bool _reconnected = true;
     private bool _probeRequested = true;
-    private DateTime _probeDueUtc = DateTime.MinValue;
-    private TimeSpan _probeBackoff = BackoffMin;
-    // A probe failed (transport, 5xx) and is retried at _probeDueUtc with
-    // backoff, whatever the availability: a failed re-probe while a
+    private readonly RetrySchedule _probe = new(BackoffMin, BackoffMax);
+    // A probe failed (transport, 5xx) and is retried on its schedule,
+    // whatever the availability: a failed re-probe while a
     // provider is Available must not wait for the next connect.
     private bool _probeRetryPending;
-    private DateTime _forecastDueUtc = DateTime.MinValue;
-    private TimeSpan _forecastBackoff = BackoffMin;
-    private DateTime _warningsDueUtc = DateTime.MinValue;
-    private TimeSpan _warningsBackoff = BackoffMin;
+    private readonly RetrySchedule _forecast = new(BackoffMin, BackoffMax);
+    private readonly RetrySchedule _warnings = new(BackoffMin, BackoffMax);
     private (double Lat, double Lon)? _warningsFetchedAt;
     // Whose forecasts are in the cache, also while no provider answers.
     private (string Server, string Provider)? _forecastsFrom;
@@ -144,7 +138,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
 
     private void HandleConnectionChanged()
     {
-        if (_client.IsConnected) _connected = true;
+        if (_client.IsConnected) _reconnected = true;
     }
 
     /// <summary>The loop: a tick, then <see cref="CheckInterval"/> on the
@@ -182,14 +176,14 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     internal async Task TickAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        if (_connected)
+        if (_reconnected)
         {
             // A (re)connect may follow a login, a server restart with new
             // plugins or a different server: ask again, retry everything now.
-            _connected = false;
+            _reconnected = false;
             _authBlocked = false;
             _probeRequested = true;
-            _probeBackoff = BackoffMin;
+            _probe.Reset();
             ResetFetchSchedules();
         }
         if (_authBlocked) return;
@@ -198,31 +192,24 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         // A provider without warnings is the default only until the helm
         // picks another one, which the server applies on the fly.
         bool watchForAnotherProvider = available && WarningsParked() && now >= _noWarningsProbeDueUtc;
-        if (_probeRequested || ((_probeRetryPending || !available) && now >= _probeDueUtc) || watchForAnotherProvider)
+        if (_probeRequested || ((_probeRetryPending || !available) && _probe.IsDue(now)) || watchForAnotherProvider)
         {
             _probeRequested = false;
             _noWarningsProbeDueUtc = now + WarningsRefresh;
             await ProbeAsync(now, ct);
             if (ct.IsCancellationRequested) return;
         }
-        if (!CanFetch())
+        if (CanFetch() && _client.Data is { Latitude: double lat, Longitude: double lon })
         {
-            _route.Clear();
-            return;
+            await RefreshForecastAsync(lat, lon, now, ct);
+            // Switched off in Settings: the rule shows nothing, so fetch nothing.
+            if (!ct.IsCancellationRequested && CanFetch()
+                && !AlarmRuleId.Weather.IsDisabledIn(_settings.DisabledAlarmRules))
+                await RefreshWarningsAsync(lat, lon, now, ct);
         }
-
-        if (_client.Data.Latitude is not double lat || _client.Data.Longitude is not double lon) return;
-        await RefreshForecastAsync(lat, lon, now, ct);
-        if (ct.IsCancellationRequested || !CanFetch()) return;
-        // Switched off in Settings: the rule shows nothing, so fetch nothing.
-        if (!AlarmRuleId.Weather.IsDisabledIn(_settings.DisabledAlarmRules))
-        {
-            await RefreshWarningsAsync(lat, lon, now, ct);
-            if (ct.IsCancellationRequested || !CanFetch()) return;
-        }
-        // The waypoint forecasts hit the same provider: while the
-        // own-position fetch is failing (backing off) they would too.
-        if (_store.LastFailure is null) await _route.TickAsync(ct);
+        if (ct.IsCancellationRequested) return;
+        if (CanFetch()) await _route.TickAsync(mayFetch: _store.LastFailure is null, ct);
+        else _route.Clear();
     }
 
     private bool CanFetch() => _store.Availability == WeatherAvailability.Available && !_authBlocked;
@@ -234,12 +221,11 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         if (result.Success)
         {
             var providers = result.Value ?? [];
-            _probeBackoff = BackoffMin;
+            _probe.Reset();
             _probeRetryPending = false;
             if (providers.Count == 0)
             {
-                _store.ApplyAvailability(WeatherAvailability.NoProvider, null);
-                _probeDueUtc = now + ProbeRetryUnavailable;
+                ApplyUnavailable(WeatherAvailability.NoProvider, now);
                 return;
             }
             var provider = providers.FirstOrDefault(p => p.IsDefault) ?? providers[0];
@@ -264,61 +250,45 @@ public sealed class WeatherPoller : IHostedService, IDisposable
 
         var failure = WeatherApi.ClassifyFailure(result.StatusCode, result.Error);
         _logger.LogDebug("Weather provider probe failed: {Status} {Error}", result.StatusCode, result.Error);
-        switch (failure)
-        {
-            case WeatherFailure.ServerTooOld:
-                _probeRetryPending = false;
-                _store.ApplyAvailability(WeatherAvailability.NoWeatherApi, null);
-                _probeDueUtc = now + ProbeRetryUnavailable;
-                break;
-            case WeatherFailure.Auth:
-                _probeRetryPending = false;
-                _authBlocked = true;
-                _store.ApplyFailure(failure, result.Error);
-                break;
-            default:
-                _probeRetryPending = true;
-                // With a provider held, its forecast stays good: a failed
-                // check of the provider list (on a reconnect, or watching
-                // for another default) is retried here, and is no forecast
-                // failure that would hold back the route forecast. The data
-                // fetches report their own failures.
-                if (_store.Availability != WeatherAvailability.Available)
-                    _store.ApplyFailure(failure, result.Error);
-                _probeDueUtc = now + _probeBackoff;
-                _probeBackoff = NextBackoff(_probeBackoff);
-                break;
-        }
+        if (HandleProviderGone(failure, result.Error, now)) return;
+        _probeRetryPending = true;
+        _probe.Failed(now);
+        // With a provider held, its forecast stays good: a failed check of
+        // the provider list (on a reconnect, or watching for another
+        // default) is retried here, and is no forecast failure that would
+        // hold back the route forecast. The data fetches report their own
+        // failures.
+        if (_store.Availability != WeatherAvailability.Available)
+            _store.ApplyFailure(failure, result.Error);
     }
 
     private async Task RefreshForecastAsync(double lat, double lon, DateTime now, CancellationToken ct)
     {
-        if (now < _forecastDueUtc) return;
+        if (!_forecast.IsDue(now)) return;
         var held = _store.OwnForecast;
         bool due = held is null
-                   || now - held.FetchedUtc >= ForecastRefresh
+                   || now - held.FetchedUtc >= PointForecastSource.MaxAge
                    || GeoMath.HaversineMeters(held.Latitude, held.Longitude, lat, lon) >= MoveRefetchMeters;
         if (!due) return;
 
-        var result = await _forecasts.GetAsync(lat, lon, ForecastCount, ForecastRefresh, ct);
+        var result = await _forecasts.GetAsync(lat, lon, PointForecastSource.MinCount, PointForecastSource.MaxAge, ct);
         if (ct.IsCancellationRequested) return;
         if (result.Success && result.Value is { } forecast)
         {
-            _forecastBackoff = BackoffMin;
+            _forecast.Reset();
             _store.ApplyForecast(forecast);
             return;
         }
         _logger.LogDebug("Weather forecast fetch failed: {Status} {Error}", result.StatusCode, result.Error);
         var failure = WeatherApi.ClassifyFailure(result.StatusCode, result.Error);
-        if (HandleProviderGone(failure, now)) return;
+        if (HandleProviderGone(failure, result.Error, now)) return;
         _store.ApplyFailure(failure, result.Error);
-        _forecastDueUtc = now + _forecastBackoff;
-        _forecastBackoff = NextBackoff(_forecastBackoff);
+        _forecast.Failed(now);
     }
 
     private async Task RefreshWarningsAsync(double lat, double lon, DateTime now, CancellationToken ct)
     {
-        if (now < _warningsDueUtc) return;
+        if (!_warnings.IsDue(now)) return;
         // The provider has none: asking again only earns the same 400.
         if (WarningsParked()) return;
         string server = _server.BaseUrl;
@@ -332,14 +302,14 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         if (ct.IsCancellationRequested) return;
         if (result.Success)
         {
-            _warningsBackoff = BackoffMin;
+            _warnings.Reset();
             _warningsFetchedAt = (lat, lon);
             _store.ApplyWarnings(result.Value ?? [], now);
             return;
         }
         _logger.LogDebug("Weather warnings fetch failed: {Status} {Error}", result.StatusCode, result.Error);
         var failure = WeatherApi.ClassifyFailure(result.StatusCode, result.Error);
-        if (HandleProviderGone(failure, now)) return;
+        if (HandleProviderGone(failure, result.Error, now)) return;
         if (failure == WeatherFailure.ProviderError && IsWarningsNotImplemented(result.Error))
         {
             _noWarningsServer = server;
@@ -350,8 +320,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         // Transient, or a provider that failed upstream ("Error fetching
         // weather warnings from provider!" from openweather offline): the
         // held warnings stay and are asked for again soon.
-        _warningsDueUtc = now + _warningsBackoff;
-        _warningsBackoff = NextBackoff(_warningsBackoff);
+        _warnings.Failed(now);
     }
 
     /// <summary>True while this server's default provider is the one that
@@ -372,40 +341,41 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     /// </summary>
     internal static bool IsWarningsNotImplemented(string? error) => error == "open-meteo";
 
-    /// <summary>Handles the failures every data endpoint shares: the
-    /// provider or the Weather API went away (back to probing), or the
-    /// server wants a login (stop until the next connect). False for a
-    /// failure the caller retries itself.</summary>
-    private bool HandleProviderGone(WeatherFailure failure, DateTime now)
+    /// <summary>Handles the failures every endpoint shares: the provider or
+    /// the Weather API is not there (back to a slow probe), or the server
+    /// wants a login (stop until the next connect). False for a failure the
+    /// caller retries itself.</summary>
+    private bool HandleProviderGone(WeatherFailure failure, string? error, DateTime now)
     {
         switch (failure)
         {
             case WeatherFailure.NoProvider:
-                _store.ApplyAvailability(WeatherAvailability.NoProvider, null);
-                _probeDueUtc = now + ProbeRetryUnavailable;
+                ApplyUnavailable(WeatherAvailability.NoProvider, now);
                 return true;
             case WeatherFailure.ServerTooOld:
-                _store.ApplyAvailability(WeatherAvailability.NoWeatherApi, null);
-                _probeDueUtc = now + ProbeRetryUnavailable;
+                ApplyUnavailable(WeatherAvailability.NoWeatherApi, now);
                 return true;
             case WeatherFailure.Auth:
                 _authBlocked = true;
-                _store.ApplyFailure(failure, null);
+                _store.ApplyFailure(failure, error);
                 return true;
             default:
                 return false;
         }
     }
 
-    /// <summary>Every data endpoint due now, backoffs back to the minimum.</summary>
-    private void ResetFetchSchedules()
+    private void ApplyUnavailable(WeatherAvailability why, DateTime now)
     {
-        _forecastDueUtc = DateTime.MinValue;
-        _forecastBackoff = BackoffMin;
-        _warningsDueUtc = DateTime.MinValue;
-        _warningsBackoff = BackoffMin;
+        _probeRetryPending = false;
+        _store.ApplyAvailability(why, null);
+        _probe.WaitUntil(now + ProbeRetryUnavailable);
     }
 
-    private static TimeSpan NextBackoff(TimeSpan current) =>
-        current * 2 > BackoffMax ? BackoffMax : current * 2;
+    /// <summary>Every data endpoint due now, with no failure behind
+    /// it.</summary>
+    private void ResetFetchSchedules()
+    {
+        _forecast.Reset();
+        _warnings.Reset();
+    }
 }

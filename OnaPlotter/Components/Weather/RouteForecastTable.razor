@@ -1,7 +1,8 @@
 
 @* Forecast at the upcoming waypoints of the active route, for the time
    the boat gets to each at its current speed: waypoint, ETA, wind (arrow
-   points downwind), gust, waves. Pure: renders the legs it is handed. *@
+   points downwind), gust, waves. The footer says when the forecasts can't
+   be renewed. Pure: renders the legs it is handed. *@
 
 @if (Legs.Count == 0)
 {
@@ -23,7 +24,7 @@ else
                 var p = leg.Point;
                 <div class="wx-row" role="row">
                     <span class="wx-time" role="cell">WP @(leg.Index + 1)</span>
-                    <span class="route-wx-eta" role="cell">@Eta(leg)</span>
+                    <span class="route-wx-eta" role="cell">@RouteForecast.EtaText(leg.EtaUtc, NowUtc, Zone)</span>
                     @if (p is null)
                     {
                         <span class="wx-wind" role="cell">@(leg.BeyondForecast ? "beyond forecast" : "--")</span>
@@ -42,7 +43,7 @@ else
                 </div>
             }
         </div>
-        <div class="wx-footer">ETA at current SOG</div>
+        <div class="wx-footer">@Footer</div>
     </div>
 }
 
@@ -51,10 +52,15 @@ else
 
     [Parameter, EditorRequired] public IReadOnlyList<RouteLegForecast> Legs { get; set; } = [];
 
+    /// <summary>When the oldest of the forecasts was fetched, while they
+    /// can't be renewed; null otherwise.</summary>
+    [Parameter, EditorRequired] public DateTime? OfflineSinceFetchUtc { get; set; }
+
     /// <summary>"Now" for the ETA clock; the helm's zone comes with it.</summary>
     [Parameter, EditorRequired] public DateTime NowUtc { get; set; }
     [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
 
-    private string Eta(RouteLegForecast leg) =>
-        leg.EtaUtc is DateTime eta ? WeatherFormat.Clock(eta, NowUtc, Zone) : "ETA --";
+    private string Footer => OfflineSinceFetchUtc is DateTime fetched
+        ? "ETA at current SOG · " + WeatherFormat.OfflineNote(fetched, NowUtc, Zone)
+        : "ETA at current SOG";
 }
