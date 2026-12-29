@@ -1023,6 +1023,21 @@ public class AisLayerTests
     }
 
     [Test]
+    public async Task A_Theme_That_Only_Scales_The_Vectors_Differently_Redraws_Them()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon }));
+        rig.Run();
+
+        // The bridge's colour tokens are the same in every theme.
+        rig.Session.Layers.Style.SetChartTheme(ChartThemeChoice.HighContrast);
+        rig.Run();
+
+        await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(Rig.Line(rig.Records(rig.Layer.Lines.Vectors), 0))[LineRecord.Color]))
+            .IsEqualTo(AisColors.Scaled(Ship, 0.3));
+    }
+
+    [Test]
     public async Task A_Theme_Change_Recolours_The_Targets()
     {
         var rig = new Rig();
