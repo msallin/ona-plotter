@@ -20,20 +20,7 @@ public sealed class TickFailureReporter(ILogger logger, IToastService toasts)
     // One gate per step that fails.
     private readonly Dictionary<string, LogGate> _failing = [];
 
-    /// <summary>Runs one step of a tick.</summary>
-    /// <param name="step">What the step does, as the log names it.</param>
-    /// <param name="work">The step.</param>
-    public void Run(string step, Action work)
-    {
-        try
-        {
-            work();
-            _failing.Recover(step);
-        }
-        catch (Exception ex) { Failed(step, ex); }
-    }
-
-    /// <summary>Runs one step that takes what it works on as
+    /// <summary>Runs one step of a tick. It takes what it works on as
     /// <paramref name="state"/>, so a step run every tick can be a static
     /// lambda and costs no delegate or closure.</summary>
     /// <param name="step">What the step does, as the log names it.</param>
@@ -44,17 +31,6 @@ public sealed class TickFailureReporter(ILogger logger, IToastService toasts)
         try
         {
             work(state);
-            _failing.Recover(step);
-        }
-        catch (Exception ex) { Failed(step, ex); }
-    }
-
-    /// <inheritdoc cref="Run(string, Action)"/>
-    public async Task RunAsync(string step, Func<Task> work)
-    {
-        try
-        {
-            await work();
             _failing.Recover(step);
         }
         catch (Exception ex) { Failed(step, ex); }

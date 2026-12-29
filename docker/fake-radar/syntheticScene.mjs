@@ -15,7 +15,7 @@ export const METRES_PER_DEG_LAT = 111_320;
 export const SPOKES_PER_REVOLUTION = 2048;
 export const MAX_SPOKE_LENGTH = 512;
 export const ROTATIONS_PER_MINUTE = 24;
-export const SUPPORTED_RANGES = [463, 926, 1852, 3704, 7408, 14816];
+const SUPPORTED_RANGES = [463, 926, 1852, 3704, 7408, 14816];
 export const DEFAULT_RANGE = 3704;
 
 // Legend bytes (see LEGEND): 1-4 weak, 5-9 medium, 10-15 strong.
@@ -36,6 +36,8 @@ export const LAND = Object.freeze({ east: 0, north: 3200, radius: 2000 });
 const COAST_DEPTH_M = 150;
 // Sea clutter reaches this far from the antenna, thinning with range.
 const CLUTTER_RANGE_M = 300;
+// Share of the cells that return clutter right at the antenna.
+const CLUTTER_DENSITY = 0.6;
 
 /** Mayara-shaped legend: 16 byte values, weak blue to strong red. */
 export const LEGEND = Object.freeze({
@@ -107,7 +109,7 @@ export function renderSpoke({ origin, bearingRad, rangeM, length, seed, revoluti
         if (v === 0 && r < CLUTTER_RANGE_M) {
             const n = noise(seed, revolution, spoke, i);
             const density = 1 - r / CLUTTER_RANGE_M;
-            if (n < density * 0.6) v = 1 + Math.floor(n / 0.6 * CLUTTER_MAX) % CLUTTER_MAX;
+            if (n < density * CLUTTER_DENSITY) v = 1 + Math.floor(n / CLUTTER_DENSITY * CLUTTER_MAX) % CLUTTER_MAX;
         }
         data[i] = v;
     }

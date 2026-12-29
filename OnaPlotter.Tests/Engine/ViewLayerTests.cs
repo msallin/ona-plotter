@@ -359,18 +359,6 @@ public class ViewLayerTests
         await Assert.That(Projection.ToLatLon(r.Cam.Center).Lat).IsEqualTo(54.33).Within(1e-9);
     }
 
-    [Test]
-    public async Task The_Range_Scale_Is_Hidden_While_Any_Card_Covers_It()
-    {
-        var r = new ViewRig();
-        r.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, true);
-        r.View.SetRangeScaleCovered(RangeScaleCover.ForecastBar, true);
-        r.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, false);
-        await Assert.That(r.View.RangeScaleHidden).IsTrue();
-        r.View.SetRangeScaleCovered(RangeScaleCover.ForecastBar, false);
-        await Assert.That(r.View.RangeScaleHidden).IsFalse();
-    }
-
     // --- Orientation --------------------------------------------------------------------------
 
     [Test]

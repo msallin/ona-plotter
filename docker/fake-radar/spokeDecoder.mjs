@@ -1,7 +1,8 @@
 // Protobuf decoder for the Signal K Radar spoke stream, the inverse of
 // spokeEncoder.mjs (which has the schema). The app decodes the stream in
 // C# (OnaPlotter/Engine/Radar/RadarSpokeDecoder.cs); this one checks frames
-// in the fake radar's tests, its smoke check and the spoke recorder.
+// in the fake radar's tests, its smoke check and the spoke recorder, and its
+// field walk serves the encoder's relocateSpokes.
 // Unknown fields are skipped, a truncated frame throws.
 
 /**
@@ -47,7 +48,8 @@ function decodeSpoke(bytes) {
     return spoke;
 }
 
-class Reader {
+/** Walks the fields of a protobuf message; throws when one runs off its end. */
+export class Reader {
     constructor(bytes) {
         this.buf = bytes;
         this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

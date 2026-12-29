@@ -134,6 +134,21 @@ public class FlowLayerTests
     }
 
     [Test]
+    public async Task A_Speed_The_Barb_Does_Not_Show_Changes_The_Symbols_Only()
+    {
+        var rig = new Rig();
+        rig.Show(new FlowSymbol(Lat, Lon, Ms(10), 1));
+        var (marks, symbols) = (rig.Wind.MarksVersion, rig.Wind.SymbolsVersion);
+
+        rig.Wind.Set([new FlowSymbol(Lat, Lon, Ms(11), 1)]);
+
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Wind.MarksVersion).IsEqualTo(marks);
+        await Assert.That(rig.Wind.SymbolsVersion).IsGreaterThan(symbols);
+        await Assert.That(rig.Wind.SymbolAt(0).SpeedMs).IsEqualTo(Ms(11));
+    }
+
+    [Test]
     public async Task Barbs_On_Both_Sides_Of_The_Antimeridian_Are_Where_The_Camera_Looks()
     {
         var rig = new Rig(lon: 179.9);

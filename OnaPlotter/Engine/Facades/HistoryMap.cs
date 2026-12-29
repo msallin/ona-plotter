@@ -109,7 +109,8 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     // Whether a base layer of images stays under everything.
     private bool _rasterBase;
     private double _ranAtMs;
-    private IHistoryMapCallbacks? _callbacks;
+    // The calls to the page; null before the map starts.
+    private PageCalls<IHistoryMapCallbacks>? _calls;
     private int _nextOrder = 1;
     private int _chartCount;
     private bool _trackDirty;
@@ -164,7 +165,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         foreach (var b in baseLayers) maxZoom = Math.Max(maxZoom, b.Vector ? ChartUpscale.MapMaxZoom : b.MaxZoom);
         _life.Start(elementId, _budget, MinZoom, maxZoom > MinZoom ? maxZoom : ChartUpscale.MapMaxZoom, host =>
         {
-            _callbacks = callbacks;
+            _calls = new PageCalls<IHistoryMapCallbacks>(callbacks, _logger, "[history]");
             host.Camera.ZoomStep = ZoomStep;
             _filters = new SlotColorFilters(host, nightWash: false);
             _boat.Batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
@@ -580,43 +581,17 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         _markersDirty = true;
     }
 
-    private void OnBoundsChanged(GeoBounds b)
-    {
-        if (_callbacks is { } page) Dispatched(Report(page, b));
-    }
+    private void OnBoundsChanged(GeoBounds b) =>
+        _calls?.Post(static (page, b) =>
+        {
+            page.OnHistoryViewportChanged(b.South, b.West, b.North, b.East);
+            return Task.CompletedTask;
+        }, b, "viewport report");
 
-    // The page callbacks dispatched and not run yet: one task that completes
-    // when all of them have (each catches its own failure). Callbacks come
-    // on a settle or a tap, never per frame.
-    private Task _dispatched = Task.CompletedTask;
-
-    /// <summary>Completes when every page callback dispatched so far has
-    /// run. It exists for the tests, which await it instead of polling or
+    /// <summary>Completes when every page callback posted so far has run.
+    /// It exists for the tests, which await it instead of polling or
     /// sleeping; nothing in the app reads it.</summary>
-    internal Task CallbacksRun => _dispatched;
-
-    private void Dispatched(Task callback) =>
-        _dispatched = _dispatched.IsCompleted ? callback : Task.WhenAll(_dispatched, callback);
-
-    // Page callbacks run after the frame that raised them, never inside
-    // the renderer's call.
-    private async Task Report(IHistoryMapCallbacks page, GeoBounds b)
-    {
-        await Task.Yield();
-        if (_life.IsDisposed) return;
-        try { page.OnHistoryViewportChanged(b.South, b.West, b.North, b.East); }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex) { _logger.LogHandledError("[history] viewport callback failed", ex); }
-    }
-
-    private async Task OpenTrip(IHistoryMapCallbacks page, int index)
-    {
-        await Task.Yield();
-        if (_life.IsDisposed) return;
-        try { await page.OpenTripDetailFromMap(index); }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex) { _logger.LogHandledError("[history] trip callback failed", ex); }
-    }
+    internal Task CallbacksRun => _calls?.Run ?? Task.CompletedTask;
 
     private void OnGesture(GestureEvent e)
     {
@@ -629,7 +604,8 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
             if (hit is { } h) ShowTooltip(h.Item, h.Point, e.Position);
             else HideTooltip();
         }
-        if (hit is { Item: HistoryTrackLayer.Segment segment } && _callbacks is { } page) Dispatched(OpenTrip(page, segment.Index));
+        if (hit is { Item: HistoryTrackLayer.Segment segment })
+            _calls?.Post(static (page, index) => page.OpenTripDetailFromMap(index), segment.Index, "trip details");
     }
 
     private void OnHoverChanged(ScreenPoint? p)
@@ -709,7 +685,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     /// Idempotent; never throws for a page that is going away.</summary>
     public void Dispose()
     {
-        _callbacks = null;
+        _calls?.Close();
         _life.Dispose(Detach);
     }
 

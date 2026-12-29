@@ -20,9 +20,10 @@
 // Runtime configuration via env vars:
 //
 //   SK_SERVER_URL  - written into wwwroot/appsettings.json as
-//                    SignalK:ServerUrl. Default "auto" = the WASM
-//                    client uses the page origin (Settings >
-//                    Standalone mode can still override at runtime).
+//                    SignalK:ServerUrl. Without it the build's
+//                    http://localhost:3000 stays, which reaches a
+//                    server on the browser's own device only
+//                    (Settings can still override at runtime).
 //
 //   BASE_HREF      - written into wwwroot/index.html's <base href>.
 //                    Default "/". Set to "/onaplotter/" if hosting
@@ -31,6 +32,10 @@
 //   ASPNETCORE_URLS - standard ASP.NET Core; Dockerfile sets it to
 //                     http://+:8080 to bind all interfaces on 8080.
 
+using System.IO.Compression;
+using Microsoft.AspNetCore.ResponseCompression;
+using OnaPlotter.Server;
+
 // CreateBuilder, not CreateSlimBuilder: the slim variant skips the
 // configuration sources that wire in the static-web-asset dev
 // manifest, which the SPA fallback to index.html depends on under
@@ -38,6 +43,14 @@
 // CreateSlimBuilder is a startup-time / binary-size optimisation,
 // not a hard requirement.
 var builder = WebApplication.CreateBuilder(args);
+
+// Over https too: the host serves public files only, so there is no secret
+// a compressed length could give away.
+builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
+// Not the default Fastest: on a boat's wifi the bytes cost more than the
+// processor time. Gzip too, all a browser asks for over plain http.
+builder.Services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Optimal);
+builder.Services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Optimal);
 
 var app = builder.Build();
 
@@ -55,6 +68,8 @@ ApplyRuntimeConfig(app.Environment.WebRootPath, app.Logger);
 // keep handing out the publish-time base href and SignalK URL in the
 // compressed variants and mismatched headers for the identity bytes.
 app.UseBlazorFrameworkFiles();
+// After the framework files, which are sent as the publish compressed them.
+app.UseResponseCompression();
 app.UseStaticFiles();
 
 // SPA fallback: any GET that doesn't match a static file gets
@@ -76,7 +91,7 @@ static void ApplyRuntimeConfig(string? webRootPath, ILogger logger)
         return;
     }
 
-    if (string.IsNullOrEmpty(webRootPath) || !Directory.Exists(webRootPath))
+    if (!Directory.Exists(webRootPath))
     {
         // Reached in `dotnet run` if either env var is set: dev mode
         // serves the Blazor files from the WASM project's wwwroot via
@@ -95,68 +110,32 @@ static void ApplyRuntimeConfig(string? webRootPath, ILogger logger)
 
     if (!string.IsNullOrWhiteSpace(skServerUrl))
     {
-        var appSettingsPath = Path.Combine(webRootPath, "appsettings.json");
-        // Hand-rolled JSON so we don't pull JsonSerializer into the
-        // AOT graph for what is a two-field object. The shape is
-        // stable: { "SignalK": { "ServerUrl": "..." } } - matches
-        // what the WASM client reads in SignalKBaseUrl.cs.
-        var escaped = skServerUrl.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        var json = $"{{ \"SignalK\": {{ \"ServerUrl\": \"{escaped}\" }} }}\n";
-        File.WriteAllText(appSettingsPath, json);
+        File.WriteAllText(
+            Path.Combine(webRootPath, "appsettings.json"), RuntimeConfig.AppSettingsJson(skServerUrl));
         logger.LogInformation(
-            "Wrote SignalK:ServerUrl = {Url} to appsettings.json", skServerUrl);
+            "Wrote SignalK:ServerUrl = {Url} to appsettings.json", skServerUrl.Trim());
     }
 
     if (!string.IsNullOrWhiteSpace(baseHref))
     {
-        var indexPath = Path.Combine(webRootPath, "index.html");
-        if (File.Exists(indexPath))
-        {
-            // Two normalisations on the env var:
-            //   1. Force a leading slash so "onaplotter/" becomes
-            //      "/onaplotter/" (no relative-base footgun).
-            //   2. Force a trailing slash so the browser resolves
-            //      sibling resources correctly. <base href="/x">
-            //      resolves "_framework/foo.js" against "/" - we
-            //      need "/x/" to land inside the subpath.
-            var normalized = baseHref;
-            if (!normalized.StartsWith('/')) normalized = "/" + normalized;
-            if (!normalized.EndsWith('/')) normalized += "/";
-
-            var html = File.ReadAllText(indexPath);
-            // Substitute the href value inside the existing
-            // <base href="..."> tag. Blazor's publish emits this in
-            // a consistent shape, so the literal-match here is
-            // robust enough and keeps the AOT graph free of the
-            // regex engine. Find the tag opening, walk to the next
-            // double-quote, slice in the new value.
-            const string startTag = "<base href=\"";
-            var startIdx = html.IndexOf(startTag, StringComparison.Ordinal);
-            if (startIdx < 0)
-            {
-                logger.LogWarning(
-                    "BASE_HREF set but no <base href=\"...\"> tag found in index.html");
-            }
-            else
-            {
-                var valueStart = startIdx + startTag.Length;
-                var valueEnd = html.IndexOf('"', valueStart);
-                if (valueEnd < 0)
-                {
-                    logger.LogWarning(
-                        "index.html has a malformed <base href> tag; skipping patch");
-                }
-                else
-                {
-                    var patched = string.Concat(
-                        html.AsSpan(0, valueStart),
-                        normalized,
-                        html.AsSpan(valueEnd));
-                    File.WriteAllText(indexPath, patched);
-                    logger.LogInformation(
-                        "Patched <base href> in index.html to {BaseHref}", normalized);
-                }
-            }
-        }
+        PatchIndex(Path.Combine(webRootPath, "index.html"), RuntimeConfig.NormalizeBaseHref(baseHref), logger);
     }
+}
+
+static void PatchIndex(string indexPath, string baseHref, ILogger logger)
+{
+    if (!File.Exists(indexPath))
+    {
+        logger.LogWarning("BASE_HREF set but there is no {Path}", indexPath);
+        return;
+    }
+
+    if (RuntimeConfig.PatchBaseHref(File.ReadAllText(indexPath), baseHref) is not { } patched)
+    {
+        logger.LogWarning("BASE_HREF set but no whole <base href=\"...\"> tag found in index.html");
+        return;
+    }
+
+    File.WriteAllText(indexPath, patched);
+    logger.LogInformation("Patched <base href> in index.html to {BaseHref}", baseHref);
 }

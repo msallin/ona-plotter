@@ -41,6 +41,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The one file of the host with logic. Linked, as a reference to the
+         host would bring its packages and publish settings. -->
+    <Compile Include="../OnaPlotter.Server/RuntimeConfig.cs" Link="RuntimeConfig.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Small live captures replayed by tests. -->
     <None Include="fixtures/sk*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <!-- A synthetic radar capture and the JS cell oracle recorded from it

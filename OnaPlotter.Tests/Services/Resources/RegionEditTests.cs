@@ -39,12 +39,12 @@ public class RegionEditTests
     {
         public ResourceStore Store { get; }
 
-        public FakeTimeProvider Time { get; } = new();
+        public FakeTimeProvider Time { get; } = TestClock.New();
 
         public Boat(params (string Id, string Json)[] regions) : base("regions")
         {
             foreach (var (id, json) in regions) Server[id] = JsonNode.Parse(json)!;
-            var api = new RegionApi(new HttpClient(this), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            var api = new RegionApi(new HttpClient(this), ApiTestHelpers.FixedBaseUrl(), Time,
                 NullLogger<RegionApi>.Instance);
             Store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), api,
                 ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, Time);
@@ -85,7 +85,7 @@ public class RegionEditTests
             var nav = new NavigationData();
             nav.ApplyPosition(lat, lon);
             return new HazardousRegionAlarmRule(Store)
-                .CheckMany(new AlarmEvaluationContext(nav, [], new FakeSettings(), DateTime.UtcNow, _ => false)).Count();
+                .CheckMany(new AlarmEvaluationContext(nav, [], new FakeSettings(), TestClock.FixedUtcNow, _ => false)).Count();
         }
     }
 

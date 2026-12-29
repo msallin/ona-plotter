@@ -1088,7 +1088,7 @@ public class AnchorLayerTests
         bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
         bridge.Colors[AnchorLook.AmberToken] = Amber.Packed;
         var session = new MapSession(bridge, new RecordingLogger<AnchorLayerTests>(), new RadarOverlayHost(),
-            _ => { }, gridPhaseMs: 0);
+            _ => { }, TimeProvider.System, gridPhaseMs: 0);
         session.Start(TestMapInit.At(Lat, Lon, 17));
         var layer = (AnchorLayer)session.Layers.Anchor;
         var host = session.Host!;

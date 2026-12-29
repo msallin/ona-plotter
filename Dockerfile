@@ -14,7 +14,8 @@
 # and wwwroot/index.html before the first request - see
 # OnaPlotter.Server/Program.cs ApplyRuntimeConfig.
 #
-# Run:
+# Run (without SK_SERVER_URL the app asks http://localhost:3000, which
+# reaches a server on the browser's own device only):
 #   docker run -p 8080:8080 \
 #     -e SK_SERVER_URL=https://my-sk:3000 \
 #     ghcr.io/msallin/ona-plotter:<version>

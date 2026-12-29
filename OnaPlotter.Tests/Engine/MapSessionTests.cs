@@ -30,7 +30,7 @@ public class MapSessionTests
         public Rig(FakeGlBridge? bridge = null, bool init = true, bool slowClient = false)
         {
             Bridge = bridge ?? new FakeGlBridge();
-            Session = new MapSession(Bridge, Log, Radar, _ => { }, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, Radar, _ => { }, TimeProvider.System, gridPhaseMs: 0);
             if (!init) return;
             Session.Start(Request(slowClient));
         }
@@ -57,7 +57,7 @@ public class MapSessionTests
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(14.0);
         await Assert.That(rig.Host.Camera.MinZoom).IsEqualTo(MapSession.MinZoom);
         await Assert.That(rig.Host.Camera.MaxZoom).IsEqualTo(23.0);
-        await Assert.That(rig.Host.Camera.ZoomStep).IsEqualTo(MapSession.ZoomStep);
+        await Assert.That(rig.Host.Camera.ZoomStep).IsEqualTo(MapCamera.ZoomSnap);
         var center = Projection.ToLatLon(rig.Host.Camera.Center);
         await Assert.That(center.Lat).IsEqualTo(Lat).Within(1e-9);
         await Assert.That(center.Lon).IsEqualTo(Lon).Within(1e-9);
@@ -341,7 +341,7 @@ public class MapSessionTests
         var edits = new FakeEditSession();
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<MapSessionTests>();
-        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
         session.Start(Request() with { Callbacks = page, Edits = edits });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -378,7 +378,7 @@ public class MapSessionTests
         var page = new FakeMapPageCallbacks();
         var bridge = new FakeGlBridge();
         var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(),
-            new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
         session.Start(Request() with { Callbacks = page });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -448,11 +448,7 @@ public class MapSessionTests
         var b = boat.Records;
         var at = cam.WorldToScreen(new WorldPoint(boat.Origin.X + b[QuadRecord.X], boat.Origin.Y + b[QuadRecord.Y]));
         await Assert.That((at - cam.FollowAnchor).Length).IsLessThan(0.01);
-        // The range scale is wired too: the page's hide flag asks for the
-        // frame that applies it.
-        rig.Session.Layers.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, true);
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
-        rig.Bridge.Frame();
+        await Assert.That(rig.Session.Layers.RangeScale).IsTypeOf<OnaPlotter.Engine.Layers.OwnShip.RangeScaleLayer>();
 
         rig.Session.Dispose();
         await Assert.That(rig.Session.Layers).IsSameReferenceAs(MapLayers.Silent);
@@ -494,7 +490,7 @@ public class MapSessionTests
     {
         // The renderer did not load; its loader has logged why.
         var log = new RecordingLogger<MapSessionTests>();
-        var session = new MapSession(null, log, new RadarOverlayHost(), _ => { });
+        var session = new MapSession(null, log, new RadarOverlayHost(), _ => { }, TimeProvider.System);
 
         session.Start(Request());
         CallEveryLayer(session);
@@ -540,7 +536,8 @@ public class MapSessionTests
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<MapSessionTests>();
         MapLayerContext? seen = null;
-        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, wire: context =>
+        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, TimeProvider.System,
+            wire: context =>
         {
             seen = context;
             var notYet = NoOpLayers.Silent;
@@ -550,7 +547,7 @@ public class MapSessionTests
             context.Own(second);
             return new MapLayers
             {
-                View = context.Own(notYet), OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet,
+                View = context.Own(notYet), RangeScale = notYet, OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet,
                 MarinePoi = notYet, Charts = notYet, Weather = notYet, Wind = notYet, Current = notYet, Waypoints = notYet, NotesRegions = notYet,
                 Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, Style = notYet,
                 Disposables = context.Owned,
@@ -653,7 +650,7 @@ public class MapSessionTests
         var first = new OwnedLayer();
         var second = new OwnedLayer();
         var bridge = new FakeGlBridge();
-        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, wire: context =>
+        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, TimeProvider.System, wire: context =>
         {
             context.Own(first);
             context.Own(second);
@@ -676,7 +673,7 @@ public class MapSessionTests
     {
         int refreshes = 0;
         var bridge = new FakeGlBridge { Width = 2400, Height = 1600 };
-        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { },
+        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, TimeProvider.System,
             gridPhaseMs: 0, refreshVectorAddress: () => refreshes++);
         session.Start(Request());
         bridge.Settle();

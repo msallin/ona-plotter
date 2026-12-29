@@ -15,7 +15,7 @@ public class ResourceTypeCacheTests
     private sealed record Entry(string Id, string Name);
 
     private static ResourceTypeCache<Entry> NewCache(string label = "test") =>
-        new(label, NullLogger<ResourceTypeCache<Entry>>.Instance);
+        new(label, NullLogger<ResourceTypeCache<Entry>>.Instance, (_, _) => false);
 
     [Test]
     public async Task Apply_Adds_Entry_And_Fires_Changed()
@@ -257,23 +257,6 @@ public class ResourceTypeCacheTests
         await Assert.That(changed).Contains("c");
         await Assert.That(changed).DoesNotContain("a");
         await Assert.That(changed.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task Apply_Without_Equality_Comparer_Always_Fires_Changed()
-    {
-        // Callers that don't pass a comparer get "fire Changed on
-        // every upsert" behaviour. Tests + non-resource consumers
-        // rely on it.
-        var cache = NewCache();
-        cache.Apply("a", new Entry("a", "Alpha"));
-
-        var changed = new List<string>();
-        cache.Changed += changed.Add;
-
-        cache.Apply("a", new Entry("a", "Alpha"));
-
-        await Assert.That(changed).Contains("a");
     }
 
     [Test]

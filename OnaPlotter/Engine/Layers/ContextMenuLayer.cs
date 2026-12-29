@@ -47,11 +47,11 @@ public sealed class ContextMenuLayer : IDisposable
     public const int LongPressVibrateMs = 30;
 
     private readonly GlEngineHost _host;
-    private readonly PageCalls _page;
+    private readonly PageCalls<IMapPageCallbacks> _page;
     private readonly IEditSessionState _edits;
     private readonly IPageOverlay? _overlay;
 
-    public ContextMenuLayer(GlEngineHost host, PageCalls page, IEditSessionState edits, IPageOverlay? overlay)
+    public ContextMenuLayer(GlEngineHost host, PageCalls<IMapPageCallbacks> page, IEditSessionState edits, IPageOverlay? overlay)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _page = page ?? throw new ArgumentNullException(nameof(page));

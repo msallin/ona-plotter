@@ -249,7 +249,7 @@ public class ResourceUpdatePreservationTests
             new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), waypoints,
             new OnaPlotter.Tests.Services.Resources.FakeNoteApi(), new OnaPlotter.Tests.Services.Resources.FakeRegionApi(),
             new FakeSignalkClient(),
-            NullLogger<OnaPlotter.Services.Resources.ResourceStore>.Instance);
+            NullLogger<OnaPlotter.Services.Resources.ResourceStore>.Instance, TimeProvider.System);
         using (var frame = JsonDocument.Parse("""
             { "name": "Anchorage", "type": "PoI", "feature": { "type": "Feature",
               "geometry": { "type": "Point", "coordinates": [8.5, 47.4] }, "properties": { "skIcon": "anchor" } } }

@@ -60,7 +60,7 @@ public partial class Map
 
     // The bar takes the place of the range scale.
     private void CoverRangeScale() =>
-        _map?.Layers.View.SetRangeScaleCovered(RangeScaleCover.ForecastBar, _forecasts?.AnyEnabled == true);
+        _map?.Layers.RangeScale.SetCovered(RangeScaleCover.ForecastBar, _forecasts?.AnyEnabled == true);
 
     private async Task ToggleWindForecast(bool enabled)
     {

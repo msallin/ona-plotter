@@ -46,7 +46,7 @@ public class OwnShipLayerTests
             Bridge.Colors[OwnShipColors.StarboardToken] = Starboard.Packed;
             Bridge.Colors[OwnShipColors.PortToken] = Port.Packed;
             Bridge.Colors[OwnShipColors.RingToken] = Ring.Packed;
-            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
             Session.Start(TestMapInit.At(lat, lon, zoom));
             Bridge.Frame();
         }
@@ -869,7 +869,8 @@ public class OwnShipLayerTests
         var log = new RecordingLogger<OwnShipLayerTests>();
         var broken = new Listener(throws: true);
         var next = new Listener(throws: false);
-        using var track = new OwnTrackLayer(rig.Host, log);
+        using var animator = new CameraAnimator(rig.Camera, rig.Host.Gestures, rig.Host.RequestFrame);
+        using var track = new OwnTrackLayer(rig.Host, animator, log);
         using var layer = new OwnShipLayer(rig.Host, rig.Glyphs, track, log,
             frameListeners: frameListener ? [broken, next] : [next], listeners: frameListener ? [next] : [broken, next]);
 

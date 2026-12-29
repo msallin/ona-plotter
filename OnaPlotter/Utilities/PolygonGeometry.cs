@@ -2,13 +2,7 @@ using OnaPlotter.Engine.Map.Geometry;
 
 namespace OnaPlotter.Utilities;
 
-/// <summary>
-/// Pure geometry helpers for user-drawn polygons (regions / no-go zones /
-/// anchorages). The renderer (JS) emits the vertex array; metrics like
-/// area belong here so the formula can be unit-tested without a browser
-/// and any future C#-side consumer (CSV export, region overlap check)
-/// uses the same number the polygon-edit panel displays.
-/// </summary>
+/// <summary>Geometry of a region's polygon.</summary>
 public static class PolygonGeometry
 {
     /// <summary>True when the rings have the same vertices in the same order,

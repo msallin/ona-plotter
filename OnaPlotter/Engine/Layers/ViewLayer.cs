@@ -102,7 +102,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private readonly GlEngineHost _host;
     private readonly MapCamera _camera;
     private readonly CameraAnimator _animator;
-    private readonly PageCalls _page;
+    private readonly PageCalls<IMapPageCallbacks> _page;
     private readonly KeyboardLayer _keyboard;
     private readonly ContextMenuLayer _contextMenu;
     private readonly ChartOrientation _orientation = new();
@@ -128,22 +128,22 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// <param name="page">The page's callbacks.</param>
     /// <param name="logger">Where a failing callback or keyboard is logged.</param>
     /// <param name="edits">The edit in progress, which owns the presses.</param>
+    /// <param name="time">The clock of the bounds report's debounce and of the
+    /// wait before follow resumes.</param>
     /// <param name="keyboard">The page's keydown listener; null for none.</param>
     /// <param name="overlay">What the page puts over the chart; null for
     /// nothing.</param>
-    /// <param name="time">The bounds report's debounce clock; the system's
-    /// when null.</param>
     /// <param name="visibility">Whether the page shows; null for always.</param>
     public ViewLayer(GlEngineHost host, IMapPageCallbacks page, ILogger logger, IEditSessionState edits,
-        IKeyboardInput? keyboard = null, IPageOverlay? overlay = null,
-        TimeProvider? time = null, IPageVisibility? visibility = null)
+        TimeProvider time, IKeyboardInput? keyboard = null, IPageOverlay? overlay = null,
+        IPageVisibility? visibility = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _camera = host.Camera;
         (_openedAt, _openedZoom) = (_camera.Center, _camera.Zoom);
-        _page = new PageCalls(page, logger);
+        _page = new PageCalls<IMapPageCallbacks>(page, logger, "[map]");
         _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame);
-        time ??= TimeProvider.System;
+        ArgumentNullException.ThrowIfNull(time);
         _anchor = new FollowAnchor(_camera, _animator, () => _host.Gestures.IsIdle, host.RequestFrame, time);
         _contextMenu = new ContextMenuLayer(host, _page, edits, overlay);
         _resume = new FollowResume(time, () => _host.Gestures.IsIdle && !_animator.IsMoving, ResumeFollow,
@@ -167,13 +167,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     /// <summary>Bumped when <see cref="SearchPin"/> changes.</summary>
     public long SearchPinVersion { get; private set; }
-
-    /// <summary>Whether the page hides the range-scale chip (a card is in its
-    /// place); the range scale reads it.</summary>
-    public bool RangeScaleHidden => _rangeScaleCover != RangeScaleCover.None;
-
-    /// <summary>The units the range scale is in; it reads them.</summary>
-    public UnitSystem Units { get; private set; } = UnitSystem.NauticalMetric;
 
     /// <summary>Whether follow is on (the page's toggle, off once a pan
     /// broke it).</summary>
@@ -334,26 +327,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         if (_disposed) return null;
         var (lat, lon) = Projection.ToLatLon(_camera.Center);
         return (lat, Projection.NormalizeLongitude(lon));
-    }
-
-    /// <summary>Hides the range-scale chip while a card covers it; the range
-    /// scale (<c>RangeScaleLayer</c>) applies it in the next frame.</summary>
-    public void SetRangeScaleCovered(RangeScaleCover card, bool covered)
-    {
-        if (_disposed) return;
-        bool before = RangeScaleHidden;
-        _rangeScaleCover = covered ? _rangeScaleCover | card : _rangeScaleCover & ~card;
-        if (RangeScaleHidden != before) _host.RequestFrame();
-    }
-
-    private RangeScaleCover _rangeScaleCover;
-
-    /// <summary>The units of the range scale.</summary>
-    public void SetUnits(UnitSystem units)
-    {
-        if (_disposed || units == Units) return;
-        Units = units;
-        _host.RequestFrame();
     }
 
     // The debounce ran out.

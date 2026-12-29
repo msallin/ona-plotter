@@ -1030,6 +1030,32 @@ public class HistoryMapTests
     }
 
     [Test]
+    public async Task A_Viewport_Report_Posted_Before_The_Dispose_Never_Reaches_The_Page()
+    {
+        var rig = new Rig();
+        rig.Bridge.Settle();
+        await rig.CallbacksRun();
+
+        var before = SynchronizationContext.Current;
+        var held = new MapPopupLayerTests.HeldContext();
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            rig.Map.SetView(Lat + 0.1, Lon, 12);
+            rig.Map.Dispose();
+            held.RunAll();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+        await rig.CallbacksRun();
+
+        await Assert.That(held.Ran).IsGreaterThan(0);
+        await Assert.That(rig.Page.Count("viewport")).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Init_Twice_Throws()
     {
         var rig = new Rig();
@@ -1271,7 +1297,7 @@ public class HistoryMapTests
 
         await Assert.That(Errors(rig.Log)).IsEquivalentTo(gone
             ? []
-            : new[] { "[history] trip callback failed", "[history] viewport callback failed" }, CollectionOrdering.Matching);
+            : new[] { "[history] the page's trip details failed", "[history] the page's viewport report failed" }, CollectionOrdering.Matching);
 
         rig.Page.Throws = null;
         await TapTrip();

@@ -46,6 +46,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     public const int TrailRecordsPerChunk = 128;
 
     private readonly GlEngineHost _host;
+    private readonly CameraAnimator _animator;
     private readonly ILogger _logger;
     private readonly TrackRuns _runs = new(TrackRuns.SegmentCap);
     private readonly ChunkedBatch _trail;
@@ -82,11 +83,15 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
+    /// <param name="animator">The camera animations (the view's): a move they
+    /// make is not a rest, so the server track's clip waits for them to
+    /// settle.</param>
     /// <param name="logger">Where a malformed track is reported, once until
     /// one is taken again.</param>
-    public OwnTrackLayer(GlEngineHost host, ILogger logger)
+    public OwnTrackLayer(GlEngineHost host, CameraAnimator animator, ILogger logger)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _animator = animator ?? throw new ArgumentNullException(nameof(animator));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _trail = new ChunkedBatch(host.Scene, SceneSlot.Tracks, BatchKind.Lines, LineRecord.Floats, TrailRecordsPerChunk);
         _server = new ChunkedBatch(host.Scene, SceneSlot.Tracks, BatchKind.Lines, LineRecord.Floats);
@@ -96,10 +101,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         host.Camera.BoundsChanged += _onBounds;
         host.AddStage(FramePhase.Layers, this);
     }
-
-    /// <summary>The camera animations (the view's): a move they make is not
-    /// a rest, so the server track's clip waits for them to settle.</summary>
-    public CameraAnimator? Animator { get; set; }
 
     /// <summary>The trail's segments (tests).</summary>
     internal TrackRuns Trail => _runs;
@@ -202,7 +203,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             }
             // A follow pan (no gesture, no animation) counts as a rest; a
             // drag, a fling or an animated move checks once it settles.
-            if (_host.Gestures.IsIdle && Animator?.IsActive != true) rested = true;
+            if (_host.Gestures.IsIdle && !_animator.IsActive) rested = true;
         }
         if (rested && _clipToBounds && _serverCoords is not null && !_serverSplitDirty
             && (_clip is not { } clip || !TrackSplit.Covers(clip, camera.VisibleBounds())))

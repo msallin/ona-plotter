@@ -51,7 +51,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
 
     private readonly GlEngineHost _host;
     private readonly S57Marks _marks;
-    private readonly PageCalls _page;
+    private readonly PageCalls<IMapPageCallbacks> _page;
     private readonly ILogger _logger;
     private readonly List<LimitedChart> _charts = [];
     private readonly ViewNotice _view;
@@ -71,7 +71,7 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         _marks = marks ?? throw new ArgumentNullException(nameof(marks));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _page = new PageCalls(page, logger);
+        _page = new PageCalls<IMapPageCallbacks>(page, logger, "[map]");
         _view = new ViewNotice(host, _charts);
         host.AddStage(FramePhase.Layers, this);
     }

@@ -1,13 +1,7 @@
 namespace OnaPlotter.Utilities;
 
-/// <summary>
-/// Pure helpers for approximating geographic circles as closed polygon
-/// rings. Used by <see cref="OnaPlotter.Services.Api.RegionApi"/> to
-/// emit GeoJSON-compatible circle regions; any future rendering path
-/// that needs a circle-as-polyline reuses the same builder.
-/// <para>The default vertex count lives here alongside the algorithm
-/// rather than in RegionApi, as it has nothing to do with HTTP.</para>
-/// </summary>
+/// <summary>A geographic circle as a closed GeoJSON ring: the outline of a
+/// circle region.</summary>
 public static class CircleGeometry
 {
     /// <summary>Default vertex count for circle approximation. 32 is
@@ -24,11 +18,9 @@ public static class CircleGeometry
     /// <param name="lat">Centre latitude, degrees.</param>
     /// <param name="lon">Centre longitude, degrees.</param>
     /// <param name="radiusMeters">Circle radius, metres.</param>
-    /// <param name="vertices">Vertex count. 32 is the practical default
-    /// (see <see cref="DefaultVertexCount"/>). Must be >= 3 — fewer
-    /// vertices either NPE the close-the-ring step (0) or produce a
-    /// degenerate "circle" (1, 2) that no consumer wants. We throw
-    /// rather than silently returning garbage.</param>
+    /// <param name="vertices">Corners of the ring, without the closing
+    /// point; at least 3, as fewer enclose nothing. See
+    /// <see cref="DefaultVertexCount"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when
     /// <paramref name="vertices"/> is below 3.</exception>
     public static double[][] BuildRing(double lat, double lon, double radiusMeters, int vertices)

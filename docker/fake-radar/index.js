@@ -61,18 +61,20 @@ module.exports = function fakeRadarPlugin(app) {
         app.setPluginStatus(`Radar ${radar.id}: ${source}${power}`);
     }
 
-    return {
+    const plugin = {
         id: PLUGIN_ID,
         name: 'Ona fake radar',
         description: 'Development radar for OnaPlotter: synthetic or replayed spokes on the Radar API',
         schema: { type: 'object', properties: {} },
+        // Settles when the latest start has run, failed or not.
+        started: Promise.resolve(),
         start() {
             const gen = ++generation;
             if (process.env.FAKE_RADAR !== '1') {
                 app.setPluginStatus('Idle: set FAKE_RADAR=1 on the server to serve the fake radar');
                 return;
             }
-            start(gen).catch((e) => {
+            plugin.started = start(gen).catch((e) => {
                 if (gen === generation) app.setPluginError(`Fake radar failed to start: ${e.message}`);
             });
         },
@@ -81,4 +83,5 @@ module.exports = function fakeRadarPlugin(app) {
             teardown();
         },
     };
+    return plugin;
 };

@@ -87,6 +87,27 @@ public class RegionLayerTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_Popup_Counts_A_Rings_Corners_Without_The_Closing_Point(bool closed)
+    {
+        var rig = new AnnotationRig();
+        var triangle = rig.Ring((200, 200), (400, 200), (300, 350));
+        double[][] ring = closed ? [.. triangle, triangle[0]] : triangle;
+        rig.Add("r", ring);
+        rig.Bridge.Settle();
+        rig.Regions.TryGetFocus("r", out long key, out _, out _, out _);
+        rig.Regions.TryGetShown(key, out var popup);
+
+        rig.Regions.Remove("r");
+        rig.Add("r", ring);
+        rig.Regions.TryGetShown(key, out var again);
+
+        await Assert.That(popup.VertexCount).IsEqualTo(3);
+        await Assert.That(ReferenceEquals(again, popup)).IsTrue();
+    }
+
+    [Test]
     public async Task Every_Ring_Of_A_Region_Is_Drawn_And_Taken_As_That_Region()
     {
         var rig = new AnnotationRig();

@@ -12,7 +12,7 @@ internal sealed class CurrentLayer : ICurrentLayer, IDisposable
     public CurrentLayer(GlEngineHost host, GlyphAtlas glyphs, LowerLabels? above, IVersionedObstacles? around = null)
     {
         Arrows = new FlowLayer(host, CurrentArrows.Look, FlowLayer.CurrentOrder);
-        Figures = new DriftFigures(host, glyphs, above, around);
+        Figures = new DriftFigures(host, Arrows, glyphs, above, around);
     }
 
     internal FlowLayer Arrows { get; }
@@ -22,7 +22,7 @@ internal sealed class CurrentLayer : ICurrentLayer, IDisposable
     public void Set(IReadOnlyList<FlowSymbol> symbols)
     {
         Arrows.Set(symbols);
-        Figures.Set(symbols);
+        Figures.Update();
     }
 
     public void Clear() => Set([]);

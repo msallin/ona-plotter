@@ -60,6 +60,8 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     private readonly IMapPopupHost _page;
     private readonly IPopupFrame _frame;
     private readonly ILogger _logger;
+    // The host's calls, run after the frame in the order posted.
+    private readonly PageCalls<IMapPopupHost> _calls;
     private readonly ViewLayer _view;
     private readonly IEditSessionState _edits;
     private readonly IPopupSource[] _sources;
@@ -68,13 +70,6 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     private readonly Action<IPopupFeature> _onOpened;
     private readonly Box _popup = new(tooltip: false);
     private readonly Box _tooltip = new(tooltip: true);
-
-    // The page's calls, run after the frame in the order posted. Guarded by
-    // itself: posts come from the frame and the pump runs after it, on one
-    // thread in the browser but on the pool in tests.
-    private readonly Queue<(int Id, MapAnchored? Content)> _calls = new();
-    private bool _pumping;
-    private Task _pump = Task.CompletedTask;
 
     private readonly HudBands _hud = new();
     private int _lastId;
@@ -98,6 +93,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _edits = edits ?? throw new ArgumentNullException(nameof(edits));
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
+        _calls = new PageCalls<IMapPopupHost>(page, logger, "[map]");
         _onGesture = OnGesture;
         _onHover = OnHover;
         _onOpened = Open;
@@ -112,7 +108,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     }
 
     /// <summary>Completes when every page call posted so far has run (tests).</summary>
-    internal Task CallsRun => Quiet();
+    internal Task CallsRun => _calls.Run;
 
     /// <summary>The id of the popup shown, 0 for none (tests).</summary>
     internal int PopupId => _popup.Feature is null ? 0 : _popup.Id;
@@ -318,63 +314,19 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
         _view.Show(target, Math.Max(_view.Animator.TargetZoom, minZoom));
     }
 
-    // One pump after the frame starts every call posted since, in order.
-    private void Post(int id, MapAnchored? content)
-    {
-        if (_disposed) return;
-        lock (_calls)
+    // A null content takes the box off the page.
+    private void Post(int id, MapAnchored? content) =>
+        _calls.Post(static (page, call) =>
         {
-            _calls.Enqueue((id, content));
-            if (_pumping) return;
-            _pumping = true;
-            _pump = Pump();
-        }
-    }
-
-    private async Task Pump()
-    {
-        await Task.Yield();
-        while (true)
-        {
-            (int Id, MapAnchored? Content) next;
-            lock (_calls)
-            {
-                if (!_calls.TryDequeue(out next))
-                {
-                    _pumping = false;
-                    return;
-                }
-            }
             // A Show whose box closed or was replaced meanwhile would only
             // flash.
-            if (_disposed || next.Content is not null && !IsShown(next.Id)) continue;
-            try
-            {
-                if (next.Content is { } content) _page.Show(next.Id, content);
-                else _page.Hide(next.Id);
-            }
-            // The page going away.
-            catch (ObjectDisposedException) { }
-            catch (Exception ex) { _logger.LogHandledError("[map] the popup host failed", ex); }
-        }
-    }
+            if (call.Content is not { } shown) page.Hide(call.Id);
+            else if (call.Layer.IsShown(call.Id)) page.Show(call.Id, shown);
+            return Task.CompletedTask;
+        }, (Layer: this, Id: id, Content: content), "popup host");
 
     private bool IsShown(int id) =>
         _popup.Id == id && _popup.Feature is not null || _tooltip.Id == id && _tooltip.Feature is not null;
-
-    private async Task Quiet()
-    {
-        while (true)
-        {
-            Task pump;
-            lock (_calls) pump = _pump;
-            await pump;
-            lock (_calls)
-            {
-                if (ReferenceEquals(pump, _pump) && !_pumping) return;
-            }
-        }
-    }
 
     /// <summary>Leaves the frame, the input and the page; what showed is
     /// taken down with the host's detach. Idempotent.</summary>
@@ -382,6 +334,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     {
         if (_disposed) return;
         _disposed = true;
+        _calls.Close();
         _host.Gesture -= _onGesture;
         _host.HoverChanged -= _onHover;
         foreach (var source in _sources)

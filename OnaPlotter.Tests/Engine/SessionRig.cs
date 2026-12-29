@@ -23,7 +23,7 @@ internal sealed class SessionRig
         if (bridgeLike is { } b) (Bridge.Width, Bridge.Height, Bridge.Dpr) = (b.Width, b.Height, b.Dpr);
         Bridge.ReducedMotion = true;
         Bridge.TileFile = VectorTile;
-        Session = new MapSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
+        Session = new MapSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, TimeProvider.System, gridPhaseMs: 0);
         Session.Start(TestMapInit.At(lat, lon, (int)zoom, callbacks: new FakeMapPageCallbacks(), edits: Edits, popups: Page));
         if (like is { } c) Host.MoveCamera(static (cam, l) => cam.JumpTo(l.Center, l.Zoom, l.BearingDeg), c);
     }

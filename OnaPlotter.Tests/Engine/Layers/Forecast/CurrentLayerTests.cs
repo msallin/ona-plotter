@@ -163,6 +163,19 @@ public class CurrentLayerTests
     }
 
     [Test]
+    public async Task A_Drift_The_Arrow_Does_Not_Show_Changes_The_Figure()
+    {
+        var rig = new Rig();
+        rig.Show(At(4));
+        var arrow = rig.Arrow();
+
+        rig.Show(At(5));
+
+        await Assert.That(rig.Arrow()).IsEqualTo(arrow);
+        await Assert.That(rig.Figures).IsEquivalentTo(["5.0"]);
+    }
+
+    [Test]
     [Arguments(LabelPriority.NamedVessel)]
     [Arguments(LabelPriority.Danger)]
     public async Task A_Figure_Gives_Way_To_A_Label(LabelPriority priority)

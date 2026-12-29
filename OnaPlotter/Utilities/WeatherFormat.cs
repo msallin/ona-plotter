@@ -7,8 +7,9 @@ namespace OnaPlotter.Utilities;
 /// Display formatting for Weather API values, which arrive in SI units and
 /// are written in the helm's; rain stays in millimetres.
 /// Shared by the forecast card, the route forecast and the WEATHER alarm
-/// so a forecast reads the same wherever the helm sees it. Every helper
-/// returns "--" (readings) or "" (optional columns) for a missing value.
+/// so a forecast reads the same wherever the helm sees it. The text helpers
+/// return "--" (readings) or "" (optional columns) for a missing value;
+/// <see cref="Beaufort"/> and <see cref="Tendency"/> return null.
 /// </summary>
 public static class WeatherFormat
 {

@@ -20,7 +20,7 @@ public class RegionFlawNoticesTests
     private readonly ResourceStore _store;
 
     public RegionFlawNoticesTests() => _store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(),
-        new FakeNoteApi(), _server, ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance);
+        new FakeNoteApi(), _server, ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
     [After(Test)]
     public async Task DisposeStore() => await _store.DisposeAsync();
@@ -171,7 +171,7 @@ public class RegionFlawNoticesTests
         var rule = new HazardousRegionAlarmRule(_store);
         var boat = new NavigationData();
         boat.ApplyPosition(47.45, 8.55);
-        int Alarms() => rule.CheckMany(new AlarmEvaluationContext(boat, [], new FakeSettings(), DateTime.UtcNow, _ => false)).Count();
+        int Alarms() => rule.CheckMany(new AlarmEvaluationContext(boat, [], new FakeSettings(), TestClock.FixedUtcNow, _ => false)).Count();
         void Push(string corner) => _store.HandleResourceDelta("regions", "g1", JsonDocument.Parse(
             """{"name":"Reef","isHazard":true,"feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8,47],[9,47],""" + corner + """,[8,48],[8,47]]]}}}""").RootElement);
 

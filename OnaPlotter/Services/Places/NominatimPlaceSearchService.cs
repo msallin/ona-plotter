@@ -68,11 +68,11 @@ public sealed class NominatimPlaceSearchService : IPlaceSearchService
     public NominatimPlaceSearchService(
         HttpClient http,
         ILogger<NominatimPlaceSearchService> logger,
-        TimeProvider? time = null)
+        TimeProvider time)
     {
         _http = http;
         _logger = logger;
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     public async Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)

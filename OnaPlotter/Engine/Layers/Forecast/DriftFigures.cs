@@ -1,5 +1,4 @@
 using System.Globalization;
-using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Utilities;
@@ -12,7 +11,8 @@ namespace OnaPlotter.Engine.Layers.Forecast;
 /// figure is drawn where it hides no other label and no arrow and neither a barb
 /// of the wind nor a mark of an electronic chart lies over it, and costs none its
 /// place, the names of the map included.
-/// <para>Symbols equal to the ones before cost a comparison each.</para>
+/// <para>They are those of the arrows, offered again only when one of the
+/// arrows' symbols or the unit changed.</para>
 /// </summary>
 internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDisposable
 {
@@ -23,26 +23,28 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
     private const float DotPx = 8;
 
     private readonly GlEngineHost _host;
+    private readonly FlowLayer _arrows;
     private readonly GlyphAtlas _glyphs;
     private readonly LowerLabels _labels;
     // The texts by tenths of the unit: a chart full of currents has a few dozen.
     private readonly Dictionary<int, string> _texts = [];
-    private FlowSymbol[] _symbols = [];
-    private int _count;
+    private long _symbolsVersion;
     private LabelCandidate[] _candidates = [];
     private int _candidateCount;
     private Unit _unit = UnitSystem.NauticalMetric.Speed;
     private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
+    /// <param name="arrows">The arrows the figures belong to.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
     /// <param name="above">The names of the map, which the figures go
     /// around.</param>
     /// <param name="around">What is drawn over them, which they go around
     /// too.</param>
-    public DriftFigures(GlEngineHost host, GlyphAtlas glyphs, LowerLabels? above, IVersionedObstacles? around)
+    public DriftFigures(GlEngineHost host, FlowLayer arrows, GlyphAtlas glyphs, LowerLabels? above, IVersionedObstacles? around)
     {
         _host = host;
+        _arrows = arrows;
         _glyphs = glyphs;
         glyphs.AddSource(this);
         _labels = new LowerLabels(host, this, glyphs, QuadRecord.GlyphTexture, SceneSlot.Forecast, FlowLayer.CurrentOrder + 1, above, around);
@@ -64,12 +66,10 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
 
     double? IWakeSource.NextWakeMs => _labels.NextWorkMs;
 
-    public void Set(IReadOnlyList<FlowSymbol> symbols)
+    /// <summary>Takes what the arrows show now.</summary>
+    public void Update()
     {
-        if (_disposed || IsShown(symbols)) return;
-        Buffers.EnsureCapacityDiscarding(ref _symbols, symbols.Count);
-        for (int i = 0; i < symbols.Count; i++) _symbols[i] = symbols[i];
-        _count = symbols.Count;
+        if (_disposed || _arrows.SymbolsVersion == _symbolsVersion) return;
         Offer();
     }
 
@@ -78,7 +78,7 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
         if (_disposed || ReferenceEquals(unit, _unit)) return;
         _unit = unit;
         _texts.Clear();
-        if (_count > 0) Offer();
+        if (_arrows.Count > 0) Offer();
     }
 
     void IFrameStage.Run(double t) => _labels.Draw(t);
@@ -93,32 +93,21 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
         _labels.Dispose();
     }
 
-    private bool IsShown(IReadOnlyList<FlowSymbol> symbols)
-    {
-        if (symbols.Count != _count) return false;
-        for (int i = 0; i < _count; i++)
-        {
-            if (symbols[i] != _symbols[i]) return false;
-        }
-        return true;
-    }
-
     private void Offer()
     {
-        Buffers.EnsureCapacityDiscarding(ref _candidates, _count);
-        int n = 0;
-        foreach (ref readonly var symbol in _symbols.AsSpan(0, _count))
+        _symbolsVersion = _arrows.SymbolsVersion;
+        int count = _arrows.Count;
+        Buffers.EnsureCapacityDiscarding(ref _candidates, count);
+        for (int i = 0; i < count; i++)
         {
-            // Those the chart has no arrow for.
-            if (!FlowLayer.IsDrawn(symbol, CurrentArrows.Look, out var mark)) continue;
-            var at = Projection.ToWorld(symbol.Lat, symbol.Lon);
+            var (lat, lon, at, mark, speedMs) = _arrows.SymbolAt(i);
             float size = CurrentArrows.LongestPx * mark.Scale;
-            _candidates[n++] = mark.Shape == SpriteShape.CurrentSlack
-                ? LabelCandidate.SymbolOnly(KeyOf(symbol), at, LabelPriority.Place, DotPx)
-                : new LabelCandidate(KeyOf(symbol), at, size / 2 + GapPx, 0, LabelAlign.Right, LabelPriority.Place,
-                    LabelLook.Drift, TextOf(symbol.SpeedMs), size);
+            _candidates[i] = mark.Shape == SpriteShape.CurrentSlack
+                ? LabelCandidate.SymbolOnly(KeyOf(lat, lon), at, LabelPriority.Place, DotPx)
+                : new LabelCandidate(KeyOf(lat, lon), at, size / 2 + GapPx, 0, LabelAlign.Right, LabelPriority.Place,
+                    LabelLook.Drift, TextOf(speedMs), size);
         }
-        _candidateCount = n;
+        _candidateCount = count;
         LabelVersion++;
         _host.RequestFrame();
     }
@@ -133,6 +122,6 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
 
     // The place, to a ten thousandth of a degree: a figure stays the same one
     // while the time goes on.
-    private static long KeyOf(in FlowSymbol symbol) =>
-        (long)Math.Round(symbol.Lat * 1e4) * 10_000_000 + (long)Math.Round(symbol.Lon * 1e4);
+    private static long KeyOf(double lat, double lon) =>
+        (long)Math.Round(lat * 1e4) * 10_000_000 + (long)Math.Round(lon * 1e4);
 }

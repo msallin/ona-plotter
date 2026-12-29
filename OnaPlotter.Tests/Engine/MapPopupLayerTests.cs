@@ -59,7 +59,7 @@ public class MapPopupLayerTests
     {
         public Rig()
         {
-            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
             Session.Start(TestMapInit.At(Lat, Lon, 15,
                 callbacks: PageCalls, edits: EditState, popups: Page));
             Bridge.Settle();
@@ -1280,7 +1280,7 @@ public class MapPopupLayerTests
         layer.Open(new FakeFeature());
         await layer.CallsRun;
 
-        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("the popup host failed", StringComparison.Ordinal)))
+        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("the page's popup host failed", StringComparison.Ordinal)))
             .IsEqualTo(leaving ? 0 : 1);
         await Assert.That(page.Shown.Select(s => s.Id)).IsEquivalentTo([layer.PopupId]);
 
@@ -1288,6 +1288,35 @@ public class MapPopupLayerTests
         page.Throws = new ObjectDisposedException("page");
         layer.Dispose();
         await Assert.That(page.Detaches).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task What_Was_Posted_Before_The_Teardown_Never_Reaches_The_Popup_Host()
+    {
+        var rig = new Rig();
+        var (layer, page, _) = rig.Placing();
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+
+        var before = SynchronizationContext.Current;
+        var held = new HeldContext();
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            // Takes the first one's box down and shows its own.
+            layer.Open(new FakeFeature());
+            layer.Dispose();
+            held.RunAll();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+        await layer.CallsRun;
+
+        await Assert.That(held.Ran).IsGreaterThan(0);
+        await Assert.That(page.Shown.Count).IsEqualTo(1);
+        await Assert.That(page.Hidden).IsEmpty();
     }
 
     [Test]

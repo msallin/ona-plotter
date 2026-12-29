@@ -87,7 +87,7 @@ public class FollowFuzzTests
             _host = new GlEngineHost(_bridge, new MapEngineHealth(), TileBudget.For(false), log, 0, 20);
             _host.Mount("map");
             _host.Camera.JumpTo(_boat, 13);
-            _view = new ViewLayer(_host, new FakeMapPageCallbacks(), log, new FakeEditSession(), _keys, null, _time);
+            _view = new ViewLayer(_host, new FakeMapPageCallbacks(), log, new FakeEditSession(), _time, _keys);
             _ = _view.EnableKeyboardShortcutsAsync([]);
             _view.SetFollowLookAhead(0.25);
             SetDelay(10);

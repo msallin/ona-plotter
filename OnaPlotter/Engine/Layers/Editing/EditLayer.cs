@@ -41,6 +41,8 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     private readonly GlEngineHost _host;
     private readonly Action<string> _notify;
     private readonly Action<bool> _crosshair;
+    private readonly Func<HitResult, bool> _isOwnBoat;
+    private readonly Func<HitResult, (double Lat, double Lon)?> _snapTo;
     private readonly RouteEditSession _route = new();
     private readonly PolygonEditSession _polygon = new();
     private readonly MeasureSession _measure = new();
@@ -68,11 +70,17 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     /// <param name="notify">Tells the helm why nothing happened.</param>
     /// <param name="crosshair">Shows the crosshair cursor, or the chart's
     /// own again.</param>
-    public EditLayer(GlEngineHost host, GlyphAtlas glyphs, Action<string> notify, Action<bool> crosshair)
+    /// <param name="isOwnBoat">Whether a hit is the own boat.</param>
+    /// <param name="snapTo">The position a hit has a point put on, null for
+    /// where the tap was.</param>
+    public EditLayer(GlEngineHost host, GlyphAtlas glyphs, Action<string> notify, Action<bool> crosshair,
+        Func<HitResult, bool> isOwnBoat, Func<HitResult, (double Lat, double Lon)?> snapTo)
     {
         _host = host;
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _crosshair = crosshair;
+        _isOwnBoat = isOwnBoat ?? throw new ArgumentNullException(nameof(isOwnBoat));
+        _snapTo = snapTo ?? throw new ArgumentNullException(nameof(snapTo));
         _ruler = new MeasureTool(host, glyphs, _measure, 0);
         _routeTool = new RouteEditTool(host, glyphs, _route, 1);
         _polygonTool = new PolygonEditTool(host, glyphs, _polygon, 0);
@@ -84,14 +92,6 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
         _onGesture = OnGesture;
         host.Gesture += _onGesture;
     }
-
-    /// <summary>Whether a hit is the own boat; set once the own ship's layer
-    /// is wired.</summary>
-    internal Func<HitResult, bool>? IsOwnBoat { get; set; }
-
-    /// <summary>The position a hit has a point put on, null for where the tap
-    /// was; set once the routes are wired.</summary>
-    internal Func<HitResult, (double Lat, double Lon)?>? SnapTo { get; set; }
 
     internal RouteEditSession Route => _route;
     internal PolygonEditSession Polygon => _polygon;
@@ -280,8 +280,8 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     {
         var hit = _host.HitTest(e.Position, e.Pointer);
         if (tool.IsHandle(hit)) return;
-        var (lat, lon) = SnapTo?.Invoke(hit) ?? PositionAt(e.Position);
-        if (tool == _ruler && IsOwnBoat?.Invoke(hit) == true)
+        var (lat, lon) = _snapTo(hit) ?? PositionAt(e.Position);
+        if (tool == _ruler && _isOwnBoat(hit))
         {
             // Once on the boat is enough: another point there has no length.
             if (_measure.Count > 0 && _measure.Points[^1].IsVessel) return;

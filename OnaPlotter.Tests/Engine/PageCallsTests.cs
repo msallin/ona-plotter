@@ -6,10 +6,10 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="PageCalls"/>: calls start in the order posted, never wait for
+/// <see cref="PageCalls{TPage}"/>: calls start in the order posted, never wait for
 /// an earlier one to finish (a page call
 /// awaiting the network holds back nothing), log a failure, and stop at
-/// <see cref="PageCalls.Close"/>.
+/// <see cref="PageCalls{TPage}.Close"/>.
 /// </summary>
 public class PageCallsTests
 {
@@ -91,7 +91,7 @@ public class PageCallsTests
     {
         var page = new SlowPage { Expected = 22 };
         var log = new RecordingLogger<PageCallsTests>();
-        var calls = new PageCalls(page, log);
+        var calls = new PageCalls<IMapPageCallbacks>(page, log, "[map]");
 
         calls.Post(static (p, k) => p.OnKeyShortcut(k), "m", "key");
         calls.Post(static (p, v) => p.SetFollowFromMap(v), false, "follow");
@@ -115,7 +115,7 @@ public class PageCallsTests
     {
         var page = new SlowPage();
         var log = new RecordingLogger<PageCallsTests>();
-        var calls = new PageCalls(page, log);
+        var calls = new PageCalls<IMapPageCallbacks>(page, log, "[map]");
 
         calls.Post(static (p, v) => p.SetFollowFromMap(v), true, "follow");
         await calls.Run;
@@ -137,7 +137,7 @@ public class PageCallsTests
         await calls.Run;
 
         await Assert.That(page.Started).IsEquivalentTo(["follow True"]);
-        await Assert.That(log.Entries.Single(e => e.Level == LogLevel.Error).Message).Contains("the page's follow failed");
+        await Assert.That(log.Entries.Single(e => e.Level == LogLevel.Error).Message).Contains("[map] the page's follow failed");
     }
 
     [Test]
@@ -145,7 +145,7 @@ public class PageCallsTests
     {
         var page = new SlowPage();
         var log = new RecordingLogger<PageCallsTests>();
-        var calls = new PageCalls(page, log);
+        var calls = new PageCalls<IMapPageCallbacks>(page, log, "[map]");
 
         foreach (Exception gone in new Exception[]
             { new ObjectDisposedException("page"), new Microsoft.JSInterop.JSDisconnectedException("gone"), new OperationCanceledException() })

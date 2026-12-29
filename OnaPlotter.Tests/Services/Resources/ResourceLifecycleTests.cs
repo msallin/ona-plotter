@@ -59,7 +59,7 @@ public class ResourceLifecycleTests
         var notes = new FakeNoteApi();
         var regions = new FakeRegionApi();
         var store = new ResourceStore(routes, waypoints, notes, regions, client,
-            NullLogger<ResourceStore>.Instance);
+            NullLogger<ResourceStore>.Instance, TimeProvider.System);
         return (client, store, routes, waypoints, notes, regions);
     }
 
@@ -494,7 +494,7 @@ public class ResourceLifecycleTests
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
             time: TimeProvider.System);
         var store = new ResourceStore(routeApi, waypointApi, noteApi, regionApi, client,
-            NullLogger<ResourceStore>.Instance);
+            NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         // Trigger reconnect-edge -> reconcile fires -> RouteApi throws.
         client.MarkConnectionOpened();

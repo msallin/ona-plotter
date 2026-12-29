@@ -193,8 +193,8 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     }
 
     // Logs once what of a region is not drawn, until it is read whole. The
-    // helm hears of it where the region is read from the server, for both
-    // map engines (RegionFlawNotices).
+    // helm hears of it where the region is read from the server
+    // (RegionFlawNotices).
     private void Report(string id, int given)
     {
         if (_rings.Count > 0 && _rings.Dropped == 0) _flawed.Recover(id);
@@ -300,9 +300,10 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
         bool circle = centerLat is double a && centerLon is double b && double.IsFinite(a) && double.IsFinite(b);
         if (!circle) centerLat = centerLon = radiusMeters = null;
         var was = region.Popup;
+        int corners = PolygonGeometry.OpenLength(_rings.First);
         if (was is not null && was.IsHazard == isHazard && Nullable.Equals(was.AreaSqM, areaSqM)
             && Nullable.Equals(was.CenterLat, centerLat) && Nullable.Equals(was.CenterLon, centerLon)
-            && Nullable.Equals(was.RadiusMeters, radiusMeters) && was.VertexCount == _rings.First.Length
+            && Nullable.Equals(was.RadiusMeters, radiusMeters) && was.VertexCount == corners
             && string.Equals(was.Title, title, StringComparison.Ordinal)
             && string.Equals(was.Description, description, StringComparison.Ordinal)
             && string.Equals(was.CreatedAtIso, createdAtIso, StringComparison.Ordinal)) return;
@@ -313,7 +314,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
         _cameraVersion = -1;
         if (!circle) lon = Projection.NormalizeLongitude(lon);
         region.Popup = new RegionPopup(region.Id, title, description, isHazard, areaSqM, centerLat, centerLon,
-            radiusMeters, lat, lon, _rings.First.Length, createdAtIso);
+            radiusMeters, lat, lon, corners, createdAtIso);
         if (was is null || was.IsHazard != isHazard)
         {
             MarkDirty(region);

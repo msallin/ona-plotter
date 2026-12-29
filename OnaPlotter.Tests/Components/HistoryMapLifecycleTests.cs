@@ -71,7 +71,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton(trackApi);
         ctx.Services.AddSingleton(chartApi);
         ctx.Services.AddSingleton(new ResourceStore(routes ?? new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
-            new FakeRegionApi(), signalk, NullLogger<ResourceStore>.Instance));
+            new FakeRegionApi(), signalk, NullLogger<ResourceStore>.Instance, TimeProvider.System));
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IConfirmationService>(new ConfirmationService());
@@ -82,7 +82,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton<ILogger<History>>(NullLogger<History>.Instance);
         ctx.Services.AddSingleton(sp => new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance,
             sp.GetRequiredService<NavigationManager>(), new RadarOverlayHost(), new MapSessionHolder(),
-            loadGl: _ => loadGl()));
+            new ClientCapabilitiesService(ctx.JSInterop.JSRuntime), time, ApiTestHelpers.VectorAddress(), _ => loadGl()));
         return ctx;
     }
 

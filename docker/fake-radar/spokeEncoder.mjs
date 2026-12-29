@@ -31,6 +31,8 @@
 // The encoder runs in the fake radar's spoke pump (hundreds of spokes a
 // second), so it sizes the message first and writes into one buffer.
 
+import { Reader } from './spokeDecoder.mjs';
+
 const UINT32_MAX = 0xFFFFFFFF;
 
 // Tags: (field << 3) | wire type. 0 varint, 1 64-bit, 2 length-delimited.
@@ -163,12 +165,11 @@ function writeSpokeBody(w, s) {
 /**
  * Overwrites, in place, every spoke's lat (field 6) and lon (field 7) in
  * an encoded RadarMessage with `lat` / `lon`, leaving every other byte as
- * it is: no re-encode, no copy, no allocation per field. A replayed
- * capture recorded elsewhere then draws around the position it is
- * replayed at. A spoke without the fields stays without them (the wire
- * has no room to add them in place). Stops at the first malformed field
- * and leaves the rest untouched, so a damaged frame never throws inside
- * the spoke pump.
+ * it is: no re-encode, no copy. A replayed capture recorded elsewhere then
+ * draws around the position it is replayed at. A spoke without the fields
+ * stays without them (the wire has no room to add them in place). Stops at
+ * the first malformed field and leaves the rest untouched, so a damaged
+ * frame never throws inside the spoke pump.
  *
  * Example: a frame whose one spoke carries lat 52.1 / lon 4.3, relocated to
  * (43.2, -7.6) -> the same bytes with the two 8-byte doubles replaced; returns 2.
@@ -179,75 +180,30 @@ function writeSpokeBody(w, s) {
  * @returns {number} how many fields were rewritten
  */
 export function relocateSpokes(frame, lat, lon) {
-    SCRATCH_F64[0] = lat;
-    SCRATCH_F64[1] = lon;
-    const end = frame.length;
     let rewritten = 0;
-    let p = 0;
-    while (p < end) {
-        const tag = readVarint(frame, p, end);
-        if (tag < 0) return rewritten;
-        p = varintEnd;
-        if (tag !== TAG_SPOKES) {
-            p = skipField(frame, p, tag & 7, end);
-            if (p < 0) return rewritten;
-            continue;
-        }
-        const len = readVarint(frame, p, end);
-        if (len < 0 || varintEnd + len > end) return rewritten;
-        let q = varintEnd;
-        const spokeEnd = q + len;
-        while (q < spokeEnd) {
-            const field = readVarint(frame, q, spokeEnd);
-            if (field < 0) return rewritten;
-            q = varintEnd;
-            if ((field === TAG_LAT || field === TAG_LON) && q + 8 <= spokeEnd) {
-                frame.set(field === TAG_LAT ? SCRATCH_LAT : SCRATCH_LON, q);
-                rewritten++;
+    try {
+        const message = new Reader(frame);
+        while (!message.atEnd()) {
+            const tag = message.varint();
+            if (tag !== TAG_SPOKES) {
+                message.skip(tag & 7);
+                continue;
             }
-            q = skipField(frame, q, field & 7, spokeEnd);
-            if (q < 0) return rewritten;
+            const spoke = new Reader(message.bytes());
+            while (!spoke.atEnd()) {
+                const field = spoke.varint();
+                if (field === TAG_LAT || field === TAG_LON) {
+                    spoke.view.setFloat64(spoke.take(8), field === TAG_LAT ? lat : lon, true);
+                    rewritten++;
+                } else {
+                    spoke.skip(field & 7);
+                }
+            }
         }
-        p = spokeEnd;
+    } catch {
+        // A damaged frame: what is left of it stays as it is.
     }
     return rewritten;
-}
-
-// Little-endian bytes of the two doubles relocateSpokes writes (every JS
-// engine Ona runs on is little-endian, as is the wire).
-const SCRATCH_F64 = new Float64Array(2);
-const SCRATCH_LAT = new Uint8Array(SCRATCH_F64.buffer, 0, 8);
-const SCRATCH_LON = new Uint8Array(SCRATCH_F64.buffer, 8, 8);
-
-// Offset after the varint readVarint last read; a module-level slot so
-// the walk allocates nothing per field.
-let varintEnd = 0;
-
-// The varint (up to 2^53) at `p`, setting varintEnd; -1 when it runs
-// past `end`.
-function readVarint(buf, p, end) {
-    let value = 0;
-    let scale = 1;
-    for (let i = p; i < end && i < p + 10; i++) {
-        value += (buf[i] & 0x7F) * scale;
-        if ((buf[i] & 0x80) === 0) { varintEnd = i + 1; return value; }
-        scale *= 128;
-    }
-    return -1;
-}
-
-// Offset after a field's value of wire type `wire` at `p`; -1 when the
-// value runs past `end` or the wire type is not one proto3 writes.
-function skipField(buf, p, wire, end) {
-    let next;
-    if (wire === 0) next = readVarint(buf, p, end) < 0 ? -1 : varintEnd;
-    else if (wire === 1) next = p + 8;
-    else if (wire === 2) {
-        const len = readVarint(buf, p, end);
-        next = len < 0 ? -1 : varintEnd + len;
-    } else if (wire === 5) next = p + 4;
-    else return -1;
-    return next <= end ? next : -1;
 }
 
 /** Bytes a base-128 varint of `v` takes (Number up to 2^53, or BigInt). */

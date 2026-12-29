@@ -64,10 +64,6 @@ public sealed record MapInitRequest(
 /// </summary>
 public sealed class MapSession : IMapLayerSource, IDisposable
 {
-    /// <summary>The chart's zoom step: gestures, buttons and fitting land on
-    /// half zoom levels.</summary>
-    public const double ZoomStep = 0.5;
-
     /// <summary>The camera's lowest zoom: the whole world.</summary>
     public const double MinZoom = 0;
 
@@ -75,6 +71,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     private readonly ILogger _logger;
     private readonly RadarOverlayHost _radarHost;
     private readonly Action<string> _notify;
+    private readonly TimeProvider _time;
     private readonly Action? _refreshVectorAddress;
     private readonly Func<MapLayerContext, MapLayers> _wire;
     private readonly Action<MapSession>? _onRetired;
@@ -87,6 +84,8 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     /// engine's radar layer while the engine runs.</param>
     /// <param name="notify">Tells the helm of something the chart cannot
     /// show.</param>
+    /// <param name="time">The app's clock, for the layers that wait or tell
+    /// an age.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
     /// unused with one.</param>
@@ -98,7 +97,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     /// <param name="wire">Builds the layers, <see cref="Wire"/> when null
     /// (tests stand in their own).</param>
     public MapSession(IGlBridge? bridge, ILogger logger, RadarOverlayHost radarHost,
-        Action<string> notify, double? gridPhaseMs = null, MapEngineFailure loadFailure = MapEngineFailure.NotLoaded,
+        Action<string> notify, TimeProvider time, double? gridPhaseMs = null, MapEngineFailure loadFailure = MapEngineFailure.NotLoaded,
         Action? refreshVectorAddress = null, Action<MapSession>? onRetired = null,
         Func<MapLayerContext, MapLayers>? wire = null)
     {
@@ -106,6 +105,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _onRetired = onRetired;
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _wire = wire ?? Wire;
+        _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
         _life = new MapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
@@ -141,12 +141,11 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         var host = _life.Start(request.ElementId, TileBudget.For(request.IsSlowClient), MinZoom, request.MaxZoom,
             host =>
             {
-                host.Camera.ZoomStep = ZoomStep;
                 host.NetworkOnline += _refreshVectorAddress;
                 host.VectorTiles.AddressDoubted += _refreshVectorAddress;
                 host.Camera.JumpTo(Projection.ToWorld(request.Lat, request.Lon), request.Zoom, 0);
                 var context = new MapLayerContext(host, request.ElementId, _logger, _life.Glyphs!,
-                    request.Callbacks, request.Edits, request.Popups, _notify);
+                    request.Callbacks, request.Edits, request.Popups, _notify, _time);
                 try
                 {
                     _wired = _wire(context);
@@ -173,30 +172,32 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     {
         var atons = context.Own(new AtonLayer(context.Host, context.Glyphs));
         var pois = context.Own(new MarinePoiLayer(context.Host, context.Glyphs));
-        var track = context.Own(new OwnTrackLayer(context.Host, context.Logger));
         var attribution = new MapAttribution(context.Host.Bridge);
         var view = context.Own(new ViewLayer(context.Host, context.Page, context.Logger,
-            context.Edits, BrowserPage.Keyboard(), BrowserPage.Overlay(context.ElementId, context.Logger),
+            context.Edits, context.Time, BrowserPage.Keyboard(), BrowserPage.Overlay(context.ElementId, context.Logger),
             visibility: BrowserPage.Visibility(context.Logger)));
-        track.Animator = view.Animator;
-        context.Own(new RangeScaleLayer(context.Host, view, BrowserPage.RangeScale(context.ElementId, context.Logger)));
+        var track = context.Own(new OwnTrackLayer(context.Host, view.Animator, context.Logger));
+        var rangeScale = context.Own(new RangeScaleLayer(context.Host, BrowserPage.RangeScale(context.ElementId, context.Logger)));
         var names = context.Own(new MapNames(context.Host, context.Logger, pois));
         var marks = context.Own(new S57Marks(context.Host, context.Logger));
         context.Own(new ChartLimits(context.Host, context.Page, marks, context.Logger));
         var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
-        var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs));
-        var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger,
+        var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs, context.Time));
+        var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger, time: context.Time,
             visibility: BrowserPage.Visibility(context.Logger)));
         var notes = context.Own(new NotesRegionsLayer(context.Host, context.Glyphs, view, context.Logger, context.Notify));
-        var anchor = context.Own(new AnchorLayer(context.Host, context.Glyphs));
+        var anchor = context.Own(new AnchorLayer(context.Host, context.Glyphs, context.Time));
+        // The edit asks the own ship and the routes, which are built after it
+        // and with it: no tap comes before the wiring is done.
+        OwnShipLayer ownShip = null!;
+        RouteLayer routes = null!;
         var edit = context.Own(new EditLayer(context.Host, context.Glyphs, context.Notify,
-            BrowserPage.Crosshair(context.ElementId, context.Logger)));
-        var ownShip = context.Own(new OwnShipLayer(context.Host, context.Glyphs, track, context.Logger,
+            BrowserPage.Crosshair(context.ElementId, context.Logger),
+            hit => ownShip.IsOwnBoat(hit), hit => routes.WaypointPosition(hit)));
+        ownShip = context.Own(new OwnShipLayer(context.Host, context.Glyphs, track, context.Logger,
             frameListeners: [edit, view, radar], listeners: [waypoints, ais, anchor, edit]));
-        edit.IsOwnBoat = hit => ownShip.IsOwnBoat(hit);
-        var routes = context.Own(new RouteLayer(context.Host, context.Glyphs, ownShip, context.Page, context.Edits, context.Logger,
+        routes = context.Own(new RouteLayer(context.Host, context.Glyphs, ownShip, context.Page, context.Edits, context.Logger,
             context.Notify));
-        edit.SnapTo = routes.WaypointPosition;
         context.Own(new MapPopupLayer(context.Host, context.Popups,
             BrowserPage.PopupFrame(context.ElementId, context.Logger), context.Logger, view, context.Edits,
             new OwnBoatPopups(ownShip, ais), new AisPopups(ais), new WaypointPopups(waypoints, ownShip),
@@ -206,6 +207,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         return new MapLayers
         {
             View = view,
+            RangeScale = rangeScale,
             OwnShip = ownShip,
             Track = track,
             Ais = ais,

@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Utilities;
 
@@ -62,7 +63,7 @@ public sealed class NoRangeScaleChip : IRangeScaleChip
 /// latitude, which a pan changes too), and fades <see cref="LingerMs"/> after
 /// the camera comes to rest (<see cref="MapCamera.BoundsChanged"/>). The page
 /// hides it while a card holds its place
-/// (<see cref="ViewLayer.RangeScaleHidden"/>). The chip is DOM over the
+/// (<see cref="IRangeScaleLayer.SetCovered"/>). The chip is DOM over the
 /// canvas, so it stays upright whatever the chart's bearing.
 /// <para>A Layers stage: a frame with the chip faded or the camera unmoved
 /// sends nothing, and a camera move sends only a reading that shows
@@ -70,13 +71,12 @@ public sealed class NoRangeScaleChip : IRangeScaleChip
 /// title once at the rest; the labels are one string per ladder step.
 /// Allocation free.</para>
 /// </summary>
-public sealed class RangeScaleLayer : IFrameStage, IDisposable
+public sealed class RangeScaleLayer : IRangeScaleLayer, IFrameStage, IDisposable
 {
     /// <summary>The chip's stay after a zoom ends (<c>PINCH_PREVIEW_LINGER_MS</c>).</summary>
     public const double LingerMs = 700;
 
     private readonly GlEngineHost _host;
-    private readonly ViewLayer _view;
     private readonly IRangeScaleChip _chip;
     private readonly Action<GeoBounds> _onRest;
     private double _zoom;
@@ -86,7 +86,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
     private bool _shown;
     private bool _lingering;
     private bool _rested;
-    private bool _hidden;
+    private RangeScaleCover _cover;
     private RangeScale _scale;
     private string? _label;
     private double _widthPx = double.NaN;
@@ -94,18 +94,14 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
     private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
-    /// <param name="view">The view, which holds the page's hide flag.</param>
     /// <param name="chip">The page element.</param>
-    public RangeScaleLayer(GlEngineHost host, ViewLayer view, IRangeScaleChip chip)
+    public RangeScaleLayer(GlEngineHost host, IRangeScaleChip chip)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _view = view ?? throw new ArgumentNullException(nameof(view));
         _chip = chip ?? throw new ArgumentNullException(nameof(chip));
         _zoom = host.Camera.Zoom;
         _cameraVersion = host.Camera.Version;
-        _hidden = view.RangeScaleHidden;
-        _scale = new RangeScale(view.Units);
-        if (_hidden) chip.SetHidden(true);
+        _scale = new RangeScale(UnitSystem.NauticalMetric);
         // The reading is there before the first zoom.
         Send(exact: true);
         _onRest = OnRest;
@@ -113,18 +109,23 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
         host.AddStage(FramePhase.Layers, this);
     }
 
+    public void SetCovered(RangeScaleCover card, bool covered)
+    {
+        if (_disposed) return;
+        bool hidden = _cover != RangeScaleCover.None;
+        _cover = covered ? _cover | card : _cover & ~card;
+        if (_cover != RangeScaleCover.None != hidden) _chip.SetHidden(!hidden);
+    }
+
+    public void SetUnits(UnitSystem units)
+    {
+        if (_disposed || units == _scale.Units) return;
+        _scale = new RangeScale(units);
+        Send(exact: false);
+    }
+
     void IFrameStage.Run(double t)
     {
-        if (_view.RangeScaleHidden != _hidden)
-        {
-            _hidden = _view.RangeScaleHidden;
-            _chip.SetHidden(_hidden);
-        }
-        if (_view.Units != _scale.Units)
-        {
-            _scale = new RangeScale(_view.Units);
-            Send(exact: false);
-        }
         if (_lingering && t >= _fadedMs) _shown = _lingering = false;
         var camera = _host.Camera;
         if (camera.Zoom != _zoom)

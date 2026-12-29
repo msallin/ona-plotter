@@ -18,7 +18,7 @@ internal sealed class ResourceTypeCache<T> where T : class
     private List<T>? _snapshot;
     private readonly ILogger _logger;
     private readonly string _typeLabel;
-    private readonly Func<T, T, bool>? _contentEquals;
+    private readonly Func<T, T, bool> _contentEquals;
     // The ids a delta touched since the running read began (BeginRefresh); null
     // when none runs. What the read brings may be older than these. With the
     // changes to make to it, or null when the delta had the whole entry.
@@ -35,21 +35,17 @@ internal sealed class ResourceTypeCache<T> where T : class
     /// "note", "region") used as the prefix in subscriber-throw
     /// log messages - "[resources] route changed subscriber threw".
     /// Keep it lowercase to match the surrounding log style.</param>
-    /// <param name="contentEquals">Optional equality function. When
-    /// provided, <see cref="Apply"/> and <see cref="Replace"/> skip the
-    /// <see cref="Changed"/> fire if the incoming entry is content-
-    /// equal to the cached one. Source-side dedup that suppresses the
-    /// reconnect-edge "fire Changed for every cached entry" storm
-    /// (otherwise every cached route fires on each reconnect).
-    /// <para>When null, every upsert fires <c>Changed</c>. Tests that
-    /// don't care about dedup can omit this argument.</para></param>
+    /// <param name="contentEquals">Whether two entries have the same content:
+    /// <see cref="Apply"/> and <see cref="Replace"/> do not fire
+    /// <see cref="Changed"/> for an entry equal to the cached one, or every
+    /// cached route would fire on each reconnect.</param>
     /// <param name="hasPlace">For a type whose last known place must stay on
     /// the chart when an update is of no use: whether an entry has a place.
     /// An update without one is of no use then, either.</param>
     public ResourceTypeCache(
         string typeLabel,
         ILogger logger,
-        Func<T, T, bool>? contentEquals = null,
+        Func<T, T, bool> contentEquals,
         Func<T, bool>? hasPlace = null)
     {
         _typeLabel = typeLabel;
@@ -210,7 +206,7 @@ internal sealed class ResourceTypeCache<T> where T : class
         _isUnusableChanged |= _unusable.Remove(id);
         // The known one stays, so that what was derived from it still holds.
         // Only the server's stamps can differ, which nothing reads.
-        if (isKnown && _contentEquals?.Invoke(existing!, entry) == true) return;
+        if (isKnown && _contentEquals(existing!, entry)) return;
         _byId[id] = entry;
         _snapshot = null;
         Fire(Changed, id, "changed");

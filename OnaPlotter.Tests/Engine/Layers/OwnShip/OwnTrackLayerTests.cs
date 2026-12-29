@@ -180,15 +180,17 @@ public class OwnTrackLayerTests
         rig.Run();
         int splits = track.SplitCount;
 
-        // A pan far east animates over several frames: no split until it rests.
-        rig.Session.Layers.View.PanTo(Lat, Lon + 0.3);
-        int frames = 0;
+        // A flight far east leaves the clip on its way: no split until it rests.
+        rig.Session.Layers.View.FlyToSearchResult(Lat, Lon + 0.3, 14);
+        int frames = 0, outside = 0;
         while (rig.Bridge.FrameRequested && frames++ < 200)
         {
             rig.Bridge.Frame();
-            if (((ViewLayer)rig.Session.Layers.View).Animator.IsActive)
-                await Assert.That(track.SplitCount).IsEqualTo(splits);
+            if (!((ViewLayer)rig.Session.Layers.View).Animator.IsActive) continue;
+            if (!TrackSplit.Covers(track.Clip!.Value, rig.Camera.VisibleBounds())) outside++;
+            await Assert.That(track.SplitCount).IsEqualTo(splits);
         }
+        await Assert.That(outside).IsGreaterThan(1);
         await Assert.That(track.SplitCount).IsEqualTo(splits + 1);
         await Assert.That(track.Clip!.Value).IsEqualTo(TrackSplit.ClipFor(rig.Camera.VisibleBounds()));
     }
