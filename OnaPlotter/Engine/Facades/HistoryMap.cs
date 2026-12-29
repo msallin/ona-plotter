@@ -63,11 +63,12 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     public const int ChartOrderBase = 1000;
 
     public const string BoatTooltip = "Current position";
+    public const string LastBoatTooltip = "Last position";
     public const string PlaybackTooltip = "Playback";
 
-    private sealed class Marker(string tooltip, double radiusPx, double strokePx)
+    private sealed class Marker(double radiusPx, double strokePx)
     {
-        public string Tooltip { get; } = tooltip;
+        public string Tooltip = "";
         public double RadiusPx { get; } = radiusPx;
         public double StrokePx { get; } = strokePx;
         public bool Visible;
@@ -82,8 +83,8 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     private readonly TileBudget _budget;
     private readonly ILogger _logger;
     private readonly HistoryTrackLayer _track = new();
-    private readonly Marker _boat = new(BoatTooltip, 7, 2);
-    private readonly Marker _playback = new(PlaybackTooltip, 8, 2);
+    private readonly Marker _boat = new(7, 2);
+    private readonly Marker _playback = new(8, 2);
     private readonly Dictionary<string, BatchHandle> _charts = [];
     private readonly float[] _markerRecord = new float[QuadRecord.Floats];
     private readonly MarkerHits _markerHits;
@@ -367,9 +368,11 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         catch (Exception ex) { Logged(nameof(SetView), ex); }
     }
 
-    public void SetBoatMarker(double lat, double lon, string color) => SetMarker(_boat, lat, lon, color);
+    public void SetBoatMarker(double lat, double lon, string color, bool current) =>
+        SetMarker(_boat, lat, lon, color, current ? BoatTooltip : LastBoatTooltip);
 
-    public void SetPlaybackMarker(double lat, double lon, string color) => SetMarker(_playback, lat, lon, color);
+    public void SetPlaybackMarker(double lat, double lon, string color) =>
+        SetMarker(_playback, lat, lon, color, PlaybackTooltip);
 
     public void MovePlaybackMarker(double lat, double lon)
     {
@@ -383,12 +386,29 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         catch (Exception ex) { Logged(nameof(MovePlaybackMarker), ex); }
     }
 
+    public void HidePlaybackMarker()
+    {
+        if (Live() is not { } host || !_playback.Visible) return;
+        try
+        {
+            _playback.Visible = false;
+            if (ReferenceEquals(_tooltipItem, _playback)) HideTooltip();
+            _markersDirty = true;
+            host.RequestFrame();
+        }
+        catch (Exception ex) { Logged(nameof(HidePlaybackMarker), ex); }
+    }
+
     // A marker set again lands on top.
-    private void SetMarker(Marker marker, double lat, double lon, string color)
+    private void SetMarker(Marker marker, double lat, double lon, string color, string tooltip)
     {
         if (Live() is not { } host) return;
         try
         {
+            // A tooltip on screen is otherwise written only as the hover reaches
+            // the marker.
+            if (marker.Tooltip != tooltip && ReferenceEquals(_tooltipItem, marker)) host.Bridge.SetTooltip(tooltip);
+            marker.Tooltip = tooltip;
             marker.World = Near(host, lat, lon);
             marker.ColorCss = color;
             Paint(host, marker);

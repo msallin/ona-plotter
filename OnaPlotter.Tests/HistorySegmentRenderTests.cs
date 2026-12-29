@@ -266,4 +266,15 @@ public class HistorySegmentRenderTests
         await Assert.That(HistorySegmentRender.TripPalette.Distinct().Count())
             .IsEqualTo(HistorySegmentRender.TripPalette.Count);
     }
+
+    [Test]
+    [Arguments(11, "2024-06-01 12:00 \u2192 23:00")]
+    [Arguments(69, "2024-06-01 12:00 \u2192 2024-06-04 09:00")]
+    public async Task An_End_On_Another_Day_Has_Its_Date(int hours, string when)
+    {
+        var tip = HistorySegmentRender.BuildTooltip(Seg(T0, T0.AddHours(hours), stationary: true),
+            UnitSystem.NauticalMetric, TimeZoneInfo.Utc);
+
+        await Assert.That(tip).Contains($"<br>{when}<br>");
+    }
 }

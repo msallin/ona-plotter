@@ -59,7 +59,9 @@ public interface IHistoryMap : IDisposable
 
     void SetView(double lat, double lon, int zoom);
 
-    void SetBoatMarker(double lat, double lon, string color);
+    /// <summary>The boat at a fix; one that is not
+    /// <paramref name="current"/> is told as the last one.</summary>
+    void SetBoatMarker(double lat, double lon, string color, bool current);
 
     /// <summary><paramref name="bounds"/> is <c>[west, south, east, north]</c>
     /// as the charts API gives them, null for unclipped; a zoom is 0 when
@@ -76,6 +78,9 @@ public interface IHistoryMap : IDisposable
     void SetPlaybackMarker(double lat, double lon, string color);
 
     void MovePlaybackMarker(double lat, double lon);
+
+    /// <summary>Takes the playback marker off until it is set again.</summary>
+    void HidePlaybackMarker();
 
     /// <summary>Current viewport as <c>[south, west, north, east]</c>, or
     /// null when the map is not ready or the page is tearing down.</summary>

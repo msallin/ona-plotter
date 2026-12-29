@@ -547,7 +547,7 @@ public class HistoryMapTests
     {
         var rig = new Rig();
         rig.Map.RenderSegments(Payload(dot: true), fitBounds: false);
-        rig.Map.SetBoatMarker(Lat, Lon, "boat");
+        rig.Map.SetBoatMarker(Lat, Lon, "boat", current: true);
         rig.Bridge.Settle();
         int quads = rig.Bridge.DrawOrder.Count(h => rig.Bridge.Batches[h].Kind == BatchKind.TexturedQuads);
 
@@ -695,7 +695,7 @@ public class HistoryMapTests
     public async Task Hovering_The_Boat_Marker_Shows_Current_Position()
     {
         var rig = new Rig();
-        rig.Map.SetBoatMarker(Lat, Lon - 0.01, HistorySegmentRender.BoatColor);
+        rig.Map.SetBoatMarker(Lat, Lon - 0.01, HistorySegmentRender.BoatColor, current: true);
         rig.Bridge.Frame();
 
         var p = rig.Screen(Lat, Lon - 0.01);
@@ -705,13 +705,54 @@ public class HistoryMapTests
         await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.BoatTooltip);
     }
 
+    private static string? Hover(Rig rig, double lon)
+    {
+        var p = rig.Screen(Lat, lon);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, p.X, p.Y, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
+        return rig.Bridge.Tooltip;
+    }
+
+    [Test]
+    public async Task A_Hidden_Playback_Marker_Is_Off_The_Map_Until_Set_Again()
+    {
+        var rig = new Rig();
+        rig.Map.SetPlaybackMarker(Lat, Lon + 0.01, HistorySegmentRender.PlaybackColor);
+        rig.Bridge.Frame();
+        await Assert.That(Hover(rig, Lon + 0.01)).IsEqualTo(HistoryMap.PlaybackTooltip);
+
+        rig.Map.HidePlaybackMarker();
+        await Assert.That(rig.Bridge.Tooltip).IsNull();
+        rig.Bridge.Frame();
+        Hover(rig, Lon);
+        await Assert.That(Hover(rig, Lon + 0.01)).IsNull();
+
+        rig.Map.SetPlaybackMarker(Lat, Lon + 0.01, HistorySegmentRender.PlaybackColor);
+        rig.Bridge.Frame();
+        Hover(rig, Lon);
+        await Assert.That(Hover(rig, Lon + 0.01)).IsEqualTo(HistoryMap.PlaybackTooltip);
+    }
+
+    [Test]
+    public async Task A_Tooltip_On_Screen_Follows_The_Boat_Marker()
+    {
+        var rig = new Rig();
+        rig.Map.SetBoatMarker(Lat, Lon - 0.01, HistorySegmentRender.BoatColor, current: true);
+        rig.Bridge.Frame();
+        await Assert.That(Hover(rig, Lon - 0.01)).IsEqualTo(HistoryMap.BoatTooltip);
+
+        rig.Map.SetBoatMarker(Lat, Lon - 0.01, HistorySegmentRender.BoatColor, current: false);
+
+        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.LastBoatTooltip);
+    }
+
     [Test]
     public async Task A_Finger_Reaches_A_Marker_Within_The_44_Px_Target()
     {
         // The engine's touch floor: 22 px from the boat marker's centre is
         // a hit, 23 px is not (the marker itself is 16 px across).
         var rig = new Rig();
-        rig.Map.SetBoatMarker(Lat, Lon - 0.01, HistorySegmentRender.BoatColor);
+        rig.Map.SetBoatMarker(Lat, Lon - 0.01, HistorySegmentRender.BoatColor, current: true);
         rig.Bridge.Frame();
         var p = rig.Screen(Lat, Lon - 0.01);
 
@@ -837,7 +878,7 @@ public class HistoryMapTests
     public async Task Markers_Are_Circle_Sprites_And_A_Reset_Marker_Paints_On_Top()
     {
         var rig = new Rig();
-        rig.Map.SetBoatMarker(Lat, Lon, HistorySegmentRender.BoatColor);
+        rig.Map.SetBoatMarker(Lat, Lon, HistorySegmentRender.BoatColor, current: true);
         rig.Map.RenderSegments(Payload(), fitBounds: false);
         rig.Map.SetPlaybackMarker(Lat, Lon, HistorySegmentRender.PlaybackColor);
         rig.Bridge.Frame();
@@ -848,7 +889,7 @@ public class HistoryMapTests
             [BatchKind.Lines, BatchKind.Lines, BatchKind.Lines, BatchKind.TexturedQuads, BatchKind.TexturedQuads], CollectionOrdering.Matching);
         int boat = rig.Bridge.DrawOrder[^2], playback = rig.Bridge.DrawOrder[^1];
 
-        rig.Map.SetBoatMarker(Lat, Lon, HistorySegmentRender.BoatColor);
+        rig.Map.SetBoatMarker(Lat, Lon, HistorySegmentRender.BoatColor, current: true);
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.DrawOrder[^2..]).IsEquivalentTo([playback, boat], CollectionOrdering.Matching);
     }
@@ -979,7 +1020,7 @@ public class HistoryMapTests
         rig.Bridge.ClearLog();
         rig.Map.SetView(1, 2, 3);
         rig.Map.RenderSegments(Payload(), true);
-        rig.Map.SetBoatMarker(1, 2, "red");
+        rig.Map.SetBoatMarker(1, 2, "red", current: true);
         rig.Map.AddChartLayer("c", "u", 1, 2, 1, null);
         rig.Map.Init("x", 1, 2, 3, [], rig.Page);
 
@@ -1091,14 +1132,16 @@ public class HistoryMapTests
         var bridge = new FakeGlBridge();
         var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), logger);
         map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
+        map.SetPlaybackMarker(Lat, Lon, "blue");
         bridge.Settle();
         bridge.ThrowOnResolveColor = true;
         bridge.ThrowOnRequestFrame = true;
 
         map.RenderSegments(Payload(), fitBounds: true);
-        map.SetBoatMarker(Lat, Lon, "red");
+        map.SetBoatMarker(Lat, Lon, "red", current: true);
         map.SetPlaybackMarker(Lat, Lon, "blue");
         map.MovePlaybackMarker(Lat, Lon);
+        map.HidePlaybackMarker();
         map.SetView(Lat, Lon, 12);
         map.FitSegment(0);
         map.AddChartLayer("c", "https://c/{z}/{x}/{y}", 1, 12, 1, null);
@@ -1106,7 +1149,7 @@ public class HistoryMapTests
         map.Dispose();
 
         var errors = logger.Entries.Where(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error).Select(e => e.Message).ToArray();
-        foreach (var entry in new[] { "RenderSegments", "SetMarker", "SetView", "AddChartLayer" })
+        foreach (var entry in new[] { "RenderSegments", "SetMarker", "MovePlaybackMarker", "HidePlaybackMarker", "SetView", "AddChartLayer" })
             await Assert.That(errors.Any(m => m.Contains(entry, StringComparison.Ordinal))).IsTrue();
     }
 

@@ -11,7 +11,7 @@ namespace OnaPlotter.Services.State;
 /// Lives as a Singleton in DI for the page session; cleared on a
 /// hard reload but otherwise sticky. Holds the input fields (range
 /// mode, picked timespan, custom range, resolution, daily-toggle)
-/// AND the computed result (totals + daily rows + computeAttempted
+/// AND the computed result (totals + daily rows + answered
 /// flag) so the page renders identically to where the helm left it.
 /// </para>
 /// <para>
@@ -36,10 +36,9 @@ public sealed class StatsPageState
     public DateTime CustomToLocal { get; set; }
     public string Resolution { get; set; } = "5m";
 
-    /// <summary>True when the helm tapped Compute at least once
-    /// during this session. Drives the page's empty-state vs
-    /// totals-grid render.</summary>
-    public bool ComputeAttempted { get; set; }
+    /// <summary>The server has answered a compute: without
+    /// <see cref="Totals"/>, the window was empty.</summary>
+    public bool Answered { get; set; }
 
     /// <summary>Whether the daily-breakdown table was expanded the
     /// last time the helm looked. Liveaboards/voyagers leave it
@@ -56,6 +55,9 @@ public sealed class StatsPageState
     /// underlying server data has shifted while they were on
     /// /map.</summary>
     public StatsTotals? Totals { get; set; }
+
+    /// <summary>The resolution <see cref="Totals"/> were computed at.</summary>
+    public string TotalsResolution { get; set; } = "";
 
     /// <summary>The daily rows that paired with <see cref="Totals"/>.</summary>
     public IReadOnlyList<DailyStats> Daily { get; set; } = [];

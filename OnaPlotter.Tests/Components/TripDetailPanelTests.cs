@@ -61,4 +61,46 @@ public sealed class TripDetailPanelTests
         await Assert.That(cut.FindAll(".trip-stat-value").Select(v => v.TextContent.Trim())).Contains("9.8 ft");
         await Assert.That(cut.FindAll(".trip-stat-unit").Select(u => u.TextContent).Distinct()).IsEquivalentTo(["mi", "mph", "ft"]);
     }
+
+    [Test]
+    public async Task The_Panel_Takes_The_Focus_For_Each_Trip_And_Closes_On_Esc()
+    {
+        await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var first = Points(47, 90);
+        int closed = 0;
+        var trip = Stay(first);
+        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, trip).Add(c => c.Points, new ArraySegment<TrackPoint>(first))
+            .Add(c => c.OnClose, () => closed++));
+        int Focused() => ctx.JSInterop.Invocations.Count(i => i.Identifier.EndsWith("focus", StringComparison.Ordinal));
+        await Assert.That(Focused()).IsEqualTo(1);
+
+        cut.Render(p => p.Add(c => c.Segment, trip));
+        await Assert.That(Focused()).IsEqualTo(1);
+        cut.Render(p => p.Add(c => c.Segment, Stay(Points(50, 180))));
+        await Assert.That(Focused()).IsEqualTo(2);
+
+        var panel = cut.Find("[role=dialog]");
+        await panel.KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+        await Assert.That(closed).IsEqualTo(0);
+        await panel.KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        await Assert.That(closed).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Focus_The_Browser_Refuses_Leaves_The_Panel_Usable()
+    {
+        await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        ctx.JSInterop.SetupVoid(i => i.Identifier.EndsWith("focus", StringComparison.Ordinal))
+            .SetException(new Microsoft.JSInterop.JSException("no such element"));
+        var points = Points(47, 90);
+        int closed = 0;
+
+        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, Stay(points))
+            .Add(c => c.Points, new ArraySegment<TrackPoint>(points)).Add(c => c.OnClose, () => closed++));
+        await cut.Find("[aria-label=Close]").ClickAsync(new());
+
+        await Assert.That(closed).IsEqualTo(1);
+    }
 }

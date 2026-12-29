@@ -32,11 +32,13 @@ public sealed class StatsPageTests
     private readonly FakeTimeProvider _time = new(TestClock.FixedUtcNow);
     private readonly HistoryApi _api = new();
 
+    private readonly FakeToastService _toasts = new();
+
     private BunitContext NewContext()
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        var toasts = new FakeToastService();
+        var toasts = _toasts;
         ctx.Services.AddSingleton<ITrackApi>(_api);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
@@ -134,6 +136,82 @@ public sealed class StatsPageTests
         var rows = cut.FindAll("tbody tr").Select(row => row.QuerySelectorAll("td"));
         await Assert.That(rows.Select(cells => (cells[0].TextContent[^10..], cells[^1].TextContent)))
             .IsEquivalentTo([("2025-01-02", "0.5\u00a0h"), ("2025-01-01", "0.5\u00a0h")], CollectionOrdering.Matching);
+    }
+
+    private static TrackPoint[] Sailed() =>
+        [.. Enumerable.Range(0, 60).Select(i => new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), 47 + i * 0.002, 8, 4,
+            null, null, null, null, null))];
+
+    [Test]
+    public async Task While_Computing_The_Former_Totals_Stay_Or_The_Page_Says_It_Loads()
+    {
+        await using var ctx = NewContext();
+        var answer = new TaskCompletionSource<ApiResult<TrackPoint[]>>();
+        _api.Answer = ct => answer.Task.WaitAsync(ct);
+        var cut = ctx.Render<Stats>();
+
+        var first = ComputeAsync(cut);
+        await Assert.That(cut.Find(".loading-state-label").TextContent).IsEqualTo("Computing totals...");
+        await Assert.That(cut.FindAll(".empty-state")).IsEmpty();
+        answer.SetResult(ApiResult<TrackPoint[]>.Ok(Sailed()));
+        await first;
+
+        answer = new();
+        var second = ComputeAsync(cut);
+        await Assert.That(Tile(cut, "Trips")).IsEqualTo("1");
+        await Assert.That(cut.FindAll(".loading-state").Count).IsEqualTo(1);
+        answer.SetResult(ApiResult<TrackPoint[]>.Fail("no luck", 500));
+        await second;
+
+        await Assert.That(Tile(cut, "Trips")).IsEqualTo("1");
+        await Assert.That(_toasts.Shown.Single().Message).Contains("former ones stay: no luck");
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok([]));
+        await ComputeAsync(cut);
+        await Assert.That(cut.Find(".empty-state-title").TextContent).IsEqualTo("No track data for this window");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Page_Left_During_A_Compute_Cancels_It_And_Keeps_What_It_Had(bool answersAllTheSame)
+    {
+        await using var ctx = NewContext();
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok(Sailed()));
+        var cut = ctx.Render<Stats>();
+        await ComputeAsync(cut);
+        var state = ctx.Services.GetRequiredService<StatsPageState>();
+
+        var answer = new TaskCompletionSource<ApiResult<TrackPoint[]>>();
+        CancellationToken token = default;
+        _api.Answer = ct =>
+        {
+            token = ct;
+            return answersAllTheSame ? answer.Task : answer.Task.WaitAsync(ct);
+        };
+        var compute = ComputeAsync(cut);
+        await ctx.DisposeComponentsAsync();
+        var kept = state.Totals;
+        answer.SetResult(ApiResult<TrackPoint[]>.Ok([]));
+        await compute;
+
+        await Assert.That(token.IsCancellationRequested).IsTrue();
+        await Assert.That(kept).IsNotNull();
+        await Assert.That(state.Totals).IsEqualTo(kept);
+        await Assert.That((state.Failure, _toasts.Shown.Count)).IsEqualTo((null, 0));
+        await Assert.That(Tile(ctx.Render<Stats>(), "Trips")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task The_Link_To_The_Trips_Names_The_Resolution_They_Were_Cut_At()
+    {
+        await using var ctx = NewContext();
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok(Sailed()));
+        var cut = ctx.Render<Stats>();
+        await ComputeAsync(cut);
+
+        await cut.FindAll("select")[^1].ChangeAsync(new() { Value = "15m" });
+
+        await Assert.That(cut.Find("a[href^='history?']").GetAttribute("href")).Contains("&resolution=5m&view=table");
     }
 
     [Test]
