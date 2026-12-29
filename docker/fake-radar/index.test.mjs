@@ -29,9 +29,6 @@ function fakeApp() {
     return { app, calls };
 }
 
-// Lets the provider's dynamic import resolve and every start continue.
-const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
-
 // FAKE_RADAR=1 (plus `extra`) for the test, the environment restored after it.
 function withEnv(fn, extra = {}) {
     const env = { FAKE_RADAR: '1', FAKE_RADAR_POWER: undefined, ...extra };
@@ -54,9 +51,10 @@ test('start, stop, start: only the latest start registers and pumps', () => with
     const plugin = fakeRadarPlugin(app);
     try {
         plugin.start();
+        const superseded = plugin.started;
         plugin.stop();
         plugin.start();
-        await settle();
+        await Promise.all([superseded, plugin.started]);
         assert.equal(calls.register, 1);
         assert.deepEqual(calls.errors, []);
     } finally {
@@ -70,7 +68,7 @@ test('a stop before the import resolves leaves nothing registered', () => withEn
     const plugin = fakeRadarPlugin(app);
     plugin.start();
     plugin.stop();
-    await settle();
+    await plugin.started;
     assert.equal(calls.register, 0);
 }));
 
@@ -79,9 +77,9 @@ test('a second start without a stop replaces the running radar', () => withEnv(a
     const plugin = fakeRadarPlugin(app);
     try {
         plugin.start();
-        await settle();
+        await plugin.started;
         plugin.start();
-        await settle();
+        await plugin.started;
         assert.equal(calls.register, 2);
         assert.equal(calls.unRegister, 1, 'the first radar was torn down first');
     } finally {
@@ -90,12 +88,25 @@ test('a second start without a stop replaces the running radar', () => withEnv(a
     assert.equal(calls.unRegister, 2);
 }));
 
+test('a start that fails is reported, not thrown', () => withEnv(async () => {
+    const { app, calls } = fakeApp();
+    app.radarApi.register = () => { throw new Error('no radar API'); };
+    const plugin = fakeRadarPlugin(app);
+    try {
+        plugin.start();
+        await plugin.started;
+        assert.deepEqual(calls.errors, ['Fake radar failed to start: no radar API']);
+    } finally {
+        plugin.stop();
+    }
+}));
+
 test('the status names a radar that starts in standby', () => withEnv(async () => {
     const { app, calls } = fakeApp();
     const plugin = fakeRadarPlugin(app);
     try {
         plugin.start();
-        await settle();
+        await plugin.started;
         assert.match(calls.status.at(-1), /, started in standby$/);
     } finally {
         plugin.stop();
@@ -107,7 +118,7 @@ test('a transmitting radar\'s status says nothing about power', () => withEnv(as
     const plugin = fakeRadarPlugin(app);
     try {
         plugin.start();
-        await settle();
+        await plugin.started;
         assert.doesNotMatch(calls.status.at(-1), /started in/);
     } finally {
         plugin.stop();

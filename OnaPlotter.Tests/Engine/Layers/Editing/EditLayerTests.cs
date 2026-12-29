@@ -41,7 +41,8 @@ public class EditLayerTests
             glyphs.Attach(Host);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(lat, lon), zoom, bearing);
-            Edit = new EditLayer(Host, glyphs, Notices.Add, Crosshairs.Add);
+            // No own boat and no waypoint to snap to: PageRig has both.
+            Edit = new EditLayer(Host, glyphs, Notices.Add, Crosshairs.Add, _ => false, _ => null);
             Run();
         }
 
@@ -837,7 +838,7 @@ public class EditLayerTests
         {
             Bridge.ReducedMotion = true;
             Session = new MapSession(Bridge, new RecordingLogger<EditLayerTests>(), new RadarOverlayHost(),
-                Notices.Add, gridPhaseMs: 0);
+                Notices.Add, TimeProvider.System, gridPhaseMs: 0);
             Session.Start(TestMapInit.At(Lat, Lon, 14, callbacks: Calls, edits: Edits));
             Run();
         }

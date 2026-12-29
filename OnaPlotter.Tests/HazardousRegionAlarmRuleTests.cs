@@ -61,7 +61,7 @@ public class HazardousRegionAlarmRuleTests
         new(data,
             Array.Empty<AisVessel>(),
             settings ?? new FakeSettings(),
-            DateTime.UtcNow,
+            TestClock.FixedUtcNow,
             _ => false);
 
     private static NavigationData NavAt(double? lat, double? lon)

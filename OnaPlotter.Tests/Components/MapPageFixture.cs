@@ -215,7 +215,8 @@ internal sealed class MapPageFixture : IAsyncDisposable
             sp.GetRequiredService<ILogger<MapEngineFactory>>(), sp.GetRequiredService<NavigationManager>(),
             sp.GetRequiredService<RadarOverlayHost>(),
             sp.GetRequiredService<MapSessionHolder>(), sp.GetRequiredService<IClientCapabilities>(),
-            loadGl: async _ => { await EngineGate; return Bridge; }, Time)
+            Time, ApiTestHelpers.VectorAddress(),
+            loadGl: async _ => { await EngineGate; return Bridge; })
         {
             Wire = context =>
             {

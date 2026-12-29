@@ -22,7 +22,7 @@ public class AnchorDragAlarmRuleTests
     }
 
     private static AlarmEvaluationContext Ctx(NavigationData nav) =>
-        new(nav, [], new FakeSettings(), DateTime.UtcNow, _ => false);
+        new(nav, [], new FakeSettings(), TestClock.FixedUtcNow, _ => false);
 
     [Test]
     [Arguments(false, 30d, 40)] // not anchored

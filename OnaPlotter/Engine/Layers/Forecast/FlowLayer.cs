@@ -63,11 +63,23 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
     /// <summary>The symbols on the chart.</summary>
     public int Count => _count;
 
-    /// <summary>Changes whenever one of them does.</summary>
+    /// <summary>Changes whenever what is drawn does: a place or a look.</summary>
     public long MarksVersion { get; private set; }
+
+    /// <summary>Changes with <see cref="MarksVersion"/>, and when only a speed
+    /// does, which the symbol may not show.</summary>
+    public long SymbolsVersion { get; private set; }
 
     /// <summary>One of them: where it stands, and what it is drawn as.</summary>
     public (WorldPoint World, FlowMark Look) MarkAt(int i) => (_marks[i].World, _marks[i].Look);
+
+    /// <summary>One of them: its position, in degrees and in the world, what it
+    /// is drawn as and how fast it flows.</summary>
+    public (double Lat, double Lon, WorldPoint World, FlowMark Look, float SpeedMs) SymbolAt(int i)
+    {
+        ref readonly var mark = ref _marks[i];
+        return (mark.Lat, mark.Lon, mark.World, mark.Look, mark.SpeedMs);
+    }
 
     /// <summary>The symbols' batch (tests).</summary>
     internal BatchHandle Batch { get; }
@@ -78,6 +90,7 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         Buffers.EnsureCapacityKeeping(ref _marks, symbols.Count);
         int n = 0;
         bool changed = false;
+        bool speedChanged = false;
         // By index: a foreach over the interface allocates its enumerator.
         for (int i = 0; i < symbols.Count; i++)
         {
@@ -91,6 +104,11 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
                 (mark.Lat, mark.Lon, mark.World) = (symbol.Lat, symbol.Lon, new WorldPoint(Projection.WrapX(world.X), world.Y));
                 changed = true;
             }
+            if (!held || mark.SpeedMs != symbol.SpeedMs)
+            {
+                mark.SpeedMs = symbol.SpeedMs;
+                speedChanged = true;
+            }
             if (held && mark.Look == look) continue;
             mark.Look = look;
             mark.Sprite = SpriteOf(look.Shape);
@@ -98,6 +116,7 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         }
         changed |= n != _count;
         _count = n;
+        if (changed || speedChanged) SymbolsVersion++;
         if (!changed) return;
         MarksVersion++;
         _dirty = true;
@@ -208,6 +227,7 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         // The X it was last written at, its world copy included.
         public double DrawnX;
         public FlowMark Look;
+        public float SpeedMs;
         public Sprite Sprite;
     }
 

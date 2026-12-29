@@ -26,7 +26,7 @@ internal sealed class ViewRig
         Host.Camera.ZoomStep = 0.5;
         Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 12, bearing);
         if (keyboard) Keys = new FakeKeyboardInput();
-        View = new ViewLayer(Host, Page, Log, Edits, Keys, Overlay, Time, Visibility);
+        View = new ViewLayer(Host, Page, Log, Edits, Time, Keys, Overlay, Visibility);
         if (settle) Bridge.Settle();
     }
 

@@ -28,13 +28,19 @@ internal static class ApiTestHelpers
     /// without internet unless <paramref name="http"/> gives it.</summary>
     public static OnaPlotter.Services.Map.VectorBaseMap VectorBase(FakeSettings settings, HttpClient? http = null)
     {
-        var map = new OnaPlotter.Services.Map.VectorBaseMap(settings, new OnaPlotter.Services.Map.OpenFreeMapSource(
-            http ?? MockClient(_ => throw new HttpRequestException("no internet")), settings, new FakeSignalkClient(),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Map.OpenFreeMapSource>.Instance,
-            new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow)));
+        var map = new OnaPlotter.Services.Map.VectorBaseMap(settings, VectorAddress(settings, http));
         _ = map.StartAsync(CancellationToken.None);
         return map;
     }
+
+    /// <summary>Where the vector tiles' address comes from, not started,
+    /// without internet unless <paramref name="http"/> gives it.</summary>
+    public static OnaPlotter.Services.Map.OpenFreeMapSource VectorAddress(FakeSettings? settings = null,
+        HttpClient? http = null) => new(
+        http ?? MockClient(_ => throw new HttpRequestException("no internet")), settings ?? new FakeSettings(),
+        new FakeSignalkClient(),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Map.OpenFreeMapSource>.Instance,
+        new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow));
 
     public static ISignalKBaseUrl FixedBaseUrl(string baseUrl = TestBase) => new FakeBaseUrl(baseUrl);
 

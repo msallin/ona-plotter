@@ -37,7 +37,7 @@ public class MapPageForecastTests
         (IReadOnlyList<FlowSymbol>?)page.Log.LastOrDefault(c => c.Function == "Set")?.Arguments[0] ?? [];
 
     private static (RangeScaleCover, bool) Covers(MapPageFixture page) =>
-        page.LastCall("SetRangeScaleCovered") is [RangeScaleCover card, bool covered] ? (card, covered) : default;
+        page.LastCall("SetCovered") is [RangeScaleCover card, bool covered] ? (card, covered) : default;
 
     private static bool Bar(MapPageFixture page) => page.Cut.FindAll(".forecast-bar").Count == 1;
 

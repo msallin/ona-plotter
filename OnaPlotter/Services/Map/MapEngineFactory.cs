@@ -29,23 +29,22 @@ public sealed class MapEngineFactory
     private readonly NavigationManager _nav;
     private readonly RadarOverlayHost _radarHost;
     private readonly MapSessionHolder _holder;
-    private readonly IClientCapabilities? _clientCaps;
+    private readonly IClientCapabilities _clientCaps;
     private readonly Func<ILogger, Task<IGlBridge>> _loadGl;
     private readonly TimeProvider _time;
-    private readonly OpenFreeMapSource? _vectorAddress;
+    private readonly OpenFreeMapSource _vectorAddress;
 
-    /// <param name="clientCaps">Sizes the History map's texture budget;
-    /// absent reads as a fast client.</param>
-    /// <param name="loadGl">Loads the renderer with its GPU context (tests
-    /// pass a fake); defaults to the browser's.</param>
-    /// <param name="time">The clock of <see cref="GlLoadTimeout"/>; the
-    /// system's when null.</param>
+    /// <param name="clientCaps">Sizes the History map's texture budget.</param>
+    /// <param name="time">The clock of <see cref="GlLoadTimeout"/> and of the
+    /// chart's layers.</param>
     /// <param name="vectorAddress">Where the vector base map's tile address
     /// comes from; its maps ask it to look again.</param>
+    /// <param name="loadGl">Loads the renderer with its GPU context (tests
+    /// pass a fake); defaults to the browser's.</param>
     public MapEngineFactory(IToastService toasts, ILogger<MapEngineFactory> logger, NavigationManager nav,
         RadarOverlayHost radarHost, MapSessionHolder holder,
-        IClientCapabilities? clientCaps = null, Func<ILogger, Task<IGlBridge>>? loadGl = null,
-        TimeProvider? time = null, OpenFreeMapSource? vectorAddress = null)
+        IClientCapabilities clientCaps, TimeProvider time, OpenFreeMapSource vectorAddress,
+        Func<ILogger, Task<IGlBridge>>? loadGl = null)
     {
         _toasts = toasts;
         _logger = logger;
@@ -54,7 +53,7 @@ public sealed class MapEngineFactory
         _holder = holder;
         _clientCaps = clientCaps;
         _loadGl = loadGl ?? LoadBrowserGlAsync;
-        _time = time ?? TimeProvider.System;
+        _time = time;
         _vectorAddress = vectorAddress;
     }
 
@@ -68,8 +67,8 @@ public sealed class MapEngineFactory
     public async Task<MapSession> CreateAsync(ILogger mapLogger)
     {
         var (bridge, failure) = await TryLoadGlAsync(mapLogger);
-        return new MapSession(bridge, mapLogger, _radarHost, _toasts.Warning, loadFailure: failure,
-            refreshVectorAddress: _vectorAddress is { } address ? address.Refresh : null,
+        return new MapSession(bridge, mapLogger, _radarHost, _toasts.Warning, _time, loadFailure: failure,
+            refreshVectorAddress: _vectorAddress.Refresh,
             onRetired: _holder.Withdraw, wire: Wire);
     }
 
@@ -87,9 +86,9 @@ public sealed class MapEngineFactory
     public async Task<IHistoryMap> CreateHistoryMapAsync(ILogger pageLogger)
     {
         var (bridge, failure) = await TryLoadGlAsync(pageLogger);
-        return new HistoryMap(bridge, TileBudget.For(_clientCaps?.IsSlowClient ?? false), pageLogger,
+        return new HistoryMap(bridge, TileBudget.For(_clientCaps.IsSlowClient), pageLogger,
             loadFailure: failure,
-            refreshVectorAddress: _vectorAddress is { } address ? address.Refresh : null);
+            refreshVectorAddress: _vectorAddress.Refresh);
     }
 
     // No renderer when it did not load or the browser gives it no fitting

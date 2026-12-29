@@ -1184,7 +1184,7 @@ public class ChartLayersTests
     {
         var bridge = new FakeGlBridge();
         var session = new MapSession(bridge, new RecordingLogger<ChartLayersTests>(), new RadarOverlayHost(),
-            _ => { }, gridPhaseMs: 0);
+            _ => { }, TimeProvider.System, gridPhaseMs: 0);
         session.Start(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
         var controller = new ChartLayerController(session, settings, settings,

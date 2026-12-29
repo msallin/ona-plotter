@@ -242,9 +242,12 @@ named below hold the thresholds.
 - **Page callbacks** (`PageCalls`). They run after the frame, start in the
   order posted and never wait for each other. Nothing reaches the page after
   the session's `MarkDisposed` (`ViewLayer.ClosePage`), also what was posted
-  already. The page is the Map page (§10, page callbacks).
+  already. The page is the Map page (§10, page callbacks). The popup host
+  (§10.6) and the History map queue their calls the same way, each closed by
+  its own `Dispose`.
 - **Range scale** (`RangeScaleLayer`, `js/gl/glRangeScale.js`). A DOM chip in
-  the upright `.map-viewport`; only a changed reading crosses to JS. Each
+  the upright `.map-viewport`; only a changed reading crosses to JS. The page
+  tells it the units and which cards take its place (`IRangeScaleLayer`). Each
   mount answers an id every later call names, so a chart torn down after the
   next one mounted leaves the new chip alone. Outside the browser it is
   `NoRangeScaleChip`.
@@ -1421,7 +1424,7 @@ the same for the data and the link, once per waking.
   no outline stays on the chart or in the alarm that the server no longer
   has (`ResourceNormalizer.Region`). A region not read whole is not
   editable (`SignalkRegion.IsEditable`). `RegionFlawNotices` tells the
-  helm of a hazard missing or partial, on either map engine;
+  helm of a hazard missing or partial;
   `UnusableResourceNotices` of a route, note or waypoint the server changed
   to data Ona cannot use (a waypoint, which may be a person overboard,
   stays where it was: `ResourceStore.Unusable`).

@@ -6,6 +6,9 @@ namespace OnaPlotter.Tests;
 
 public class NoteApiTests
 {
+    private static NoteApi Api(HttpClient http) =>
+        new(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<NoteApi>.Instance);
+
     [Test]
     public async Task Create_EmitsBarePositionObject()
     {
@@ -25,7 +28,7 @@ public class NoteApiTests
                 Content = new StringContent("""{ "state": "COMPLETED", "statusCode": 200, "id": "n-42" }""")
             };
         });
-        var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var api = Api(http);
 
         var r = await api.CreateAsync(new("n-42", "Kelp patch", "Watch the prop here", 47.4, 8.5));
 
@@ -56,8 +59,7 @@ public class NoteApiTests
             sent = (req.Content!.Headers.ContentType?.ToString(), req.Content.ReadAsStringAsync().Result);
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var time = TestClock.New();
-        var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), time, NullLogger<NoteApi>.Instance);
+        var api = Api(http);
 
         await api.CreateAsync(new("n1", "Kelp", description, 47.4, 8.5));
 
@@ -80,7 +82,7 @@ public class NoteApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var api = Api(http);
 
         var notes = await api.GetAllAsync();
 
@@ -107,7 +109,7 @@ public class NoteApiTests
             capturedUrl = req.RequestUri?.AbsoluteUri;
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
-        var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var api = Api(http);
 
         var r = await api.DeleteAsync("id with space");
 

@@ -17,9 +17,13 @@ public class TickFailureReporterTests
 
     public TickFailureReporterTests() => _sut = new(_logger, _toasts);
 
-    private static void Break() => throw new InvalidOperationException("x");
+    private static void Break(bool fails)
+    {
+        if (fails) throw new InvalidOperationException("x");
+    }
 
-    private static Task BreakLater() => Task.FromException(new InvalidOperationException("x"));
+    private static Task BreakLater(bool fails) =>
+        fails ? Task.FromException(new InvalidOperationException("x")) : Task.CompletedTask;
 
     [Test]
     [Arguments(false)]
@@ -41,8 +45,8 @@ public class TickFailureReporterTests
 
         Task StepAsync(bool fails)
         {
-            if (isAsync) return _sut.RunAsync("draw", fails ? BreakLater : () => Task.CompletedTask);
-            _sut.Run("draw", fails ? Break : () => { });
+            if (isAsync) return _sut.RunAsync("draw", fails, BreakLater);
+            _sut.Run("draw", fails, Break);
             return Task.CompletedTask;
         }
     }
@@ -52,8 +56,8 @@ public class TickFailureReporterTests
     {
         for (int i = 0; i < 3; i++)
         {
-            _sut.Run("draw", Break);
-            _sut.Run("route", i == 1 ? Break : () => { });
+            _sut.Run("draw", true, Break);
+            _sut.Run("route", i == 1, Break);
         }
 
         await Assert.That(_logger.Entries.Select(e => e.Message))
@@ -61,31 +65,9 @@ public class TickFailureReporterTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task A_Step_Over_Its_State_Gets_It_And_Fails_Like_Any_Other(bool isAsync)
-    {
-        var seen = new List<int>();
-
-        if (isAsync)
-        {
-            await _sut.RunAsync("draw", seen, static s => { s.Add(1); return Task.CompletedTask; });
-            await _sut.RunAsync("draw", 0, static _ => BreakLater());
-        }
-        else
-        {
-            _sut.Run("draw", seen, static s => s.Add(1));
-            _sut.Run("draw", 0, static _ => Break());
-        }
-
-        await Assert.That(seen).IsEquivalentTo([1]);
-        await Assert.That(_logger.Entries.Select(e => e.Message)).IsEquivalentTo(["[data tick] draw failed"]);
-    }
-
-    [Test]
     public async Task A_Page_That_Left_During_A_Step_Is_No_Failure()
     {
-        _sut.Run("draw", () => throw new ObjectDisposedException("page"));
+        _sut.Run("draw", "page", static name => throw new ObjectDisposedException(name));
 
         await Assert.That(_logger.Entries).IsEmpty();
         await Assert.That(_toasts.Shown).IsEmpty();

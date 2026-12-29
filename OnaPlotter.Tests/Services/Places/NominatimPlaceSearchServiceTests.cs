@@ -128,7 +128,7 @@ public class NominatimPlaceSearchServiceTests
     public async Task SearchAsync_Empty_Query_Returns_Empty_Without_Calling_Http()
     {
         var http = new HttpClient(new ThrowingHandler());
-        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance);
+        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance, TimeProvider.System);
 
         var r = await svc.SearchAsync("   ");
         await Assert.That(r.Count).IsEqualTo(0);
@@ -139,7 +139,7 @@ public class NominatimPlaceSearchServiceTests
     {
         var handler = new RecordingHandler("[]");
         var http = new HttpClient(handler);
-        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance);
+        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance, TimeProvider.System);
 
         await svc.SearchAsync("Berlin");
 
@@ -156,7 +156,7 @@ public class NominatimPlaceSearchServiceTests
     {
         var handler = new RecordingHandler("[]");
         var http = new HttpClient(handler);
-        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance);
+        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance, TimeProvider.System);
 
         await svc.SearchAsync("New York");
 
@@ -199,7 +199,7 @@ public class NominatimPlaceSearchServiceTests
         """;
         var handler = new RecordingHandler(body);
         var http = new HttpClient(handler);
-        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance);
+        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance, TimeProvider.System);
 
         var results = await svc.SearchAsync("Berlin");
 
@@ -222,7 +222,7 @@ public class NominatimPlaceSearchServiceTests
             _ => new RecordingHandler("{not-json"),
         };
         var svc = new NominatimPlaceSearchService(
-            new HttpClient(handler), NullLogger<NominatimPlaceSearchService>.Instance);
+            new HttpClient(handler), NullLogger<NominatimPlaceSearchService>.Instance, TimeProvider.System);
 
         var r = await svc.SearchAsync("Berlin");
 

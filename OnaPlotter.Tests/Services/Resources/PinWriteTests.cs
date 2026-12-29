@@ -43,7 +43,7 @@ public class PinWriteTests
                 type == "routes" ? new RouteApi(http, url, NullLogger<RouteApi>.Instance) : new FakeRouteApi(),
                 type == "waypoints" ? new WaypointApi(http, url, TimeProvider.System, NullLogger<WaypointApi>.Instance) : new FakeWaypointApi(),
                 type == "notes" ? new NoteApi(http, url, TimeProvider.System, NullLogger<NoteApi>.Instance) : new FakeNoteApi(),
-                new FakeRegionApi(), ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance);
+                new FakeRegionApi(), ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         }
 
         public static async Task<Boat> LoadedAsync(string type, string? stored = null)

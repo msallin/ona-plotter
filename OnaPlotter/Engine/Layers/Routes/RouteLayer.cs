@@ -79,7 +79,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     private readonly IEditSessionState _edits;
     private readonly ILogger _logger;
     private readonly Action<string> _notify;
-    private readonly PageCalls _calls;
+    private readonly PageCalls<IMapPageCallbacks> _calls;
     private readonly SavedRoutes _saved;
     private readonly ActiveRoute _active;
     private readonly PlacedLabelBatch _label;
@@ -125,7 +125,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
         _edits = edits ?? throw new ArgumentNullException(nameof(edits));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
-        _calls = new PageCalls(page, logger);
+        _calls = new PageCalls<IMapPageCallbacks>(page, logger, "[map]");
         _saved = new SavedRoutes(host.Scene);
         _active = new ActiveRoute(host);
         _colors = new ThemeColors(host, OnColors, RouteToken, OwnShipColors.BearingToken, PassedToken);
@@ -146,7 +146,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     internal SavedRoutes Saved => _saved;
     internal ActiveRoute Active => _active;
     internal PlacedLabelBatch Label => _label;
-    internal PageCalls Calls => _calls;
+    internal PageCalls<IMapPageCallbacks> Calls => _calls;
 
     long ILabelSource.LabelVersion => _labelVersion;
 

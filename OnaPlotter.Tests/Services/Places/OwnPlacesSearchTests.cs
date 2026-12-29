@@ -145,7 +145,7 @@ public class OwnPlacesSearchTests
     public OwnPlacesSearchTests()
     {
         _store = new ResourceStore(new FakeRouteApi(), _waypoints, _notes, _regions,
-            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance);
+            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         _search = new OwnPlacesSearch(_store);
     }
 

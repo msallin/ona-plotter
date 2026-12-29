@@ -20,9 +20,8 @@ public interface IShowsUnits
     void SetUnits(UnitSystem units);
 }
 
-/// <summary>Camera, follow, orientation, the keyboard and the range
-/// scale.</summary>
-public interface IViewLayer : IShowsUnits
+/// <summary>Camera, follow, orientation and the keyboard.</summary>
+public interface IViewLayer
 {
     /// <summary>Set the map orientation. North up is the default; the
     /// other two rotate the chart so the boat icon stays pointing up.</summary>
@@ -72,18 +71,16 @@ public interface IViewLayer : IShowsUnits
     /// Follow stays as it is.</summary>
     void ZoomToBoat();
 
-    /// <summary>One zoom step (the map's zoom delta, half a level) in or
-    /// out. Keyboard +/-.</summary>
+    /// <summary>One zoom step (half a level) in or out.</summary>
     void ZoomByStep(bool zoomIn);
 
-    /// <summary>Zoom in or out by <paramref name="levels"/> whole zoom
-    /// levels. Topbar +/- buttons.</summary>
+    /// <summary>Zooms in or out by <paramref name="levels"/> zoom levels; a
+    /// value that is not finite and above 0 does nothing.</summary>
     void ZoomByLevels(bool zoomIn, double levels);
 
-    /// <summary>Pan + zoom to fit the given bounding box, in the part of the
-    /// chart <paramref name="insets"/> leaves
-    /// (<see cref="HudLayout.FreeAreaAsync"/>). Used by the FocusRoute deep
-    /// link and "Fit track".</summary>
+    /// <summary>Pans and zooms to fit the box in the part of the chart
+    /// <paramref name="insets"/> leaves
+    /// (<see cref="HudLayout.FreeAreaAsync"/>).</summary>
     void FitBounds(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets);
 
     /// <summary>Fly to a place-search result and drop the search pin
@@ -101,16 +98,17 @@ public interface IViewLayer : IShowsUnits
     /// attached; one that fails to attach is logged.</summary>
     Task EnableKeyboardShortcutsAsync(string[] keys);
 
-    /// <summary>The current map centre. Null
-    /// when the chart has torn down or hasn't initialised yet; callers fall
-    /// back to the previous target. Used by the FAB menu's "Create at map
-    /// centre" actions to seed the same target fields the long-press
-    /// context-menu handlers already write.</summary>
+    /// <summary>The centre of the chart; null before it has started and after
+    /// it is torn down.</summary>
     (double Lat, double Lon)? GetMapCenter();
+}
 
+/// <summary>The range scale at the bottom centre of the chart.</summary>
+public interface IRangeScaleLayer : IShowsUnits
+{
     /// <summary>Says whether <paramref name="card"/> sits in the slot of the
-    /// bottom-centre range scale, which shows while none does.</summary>
-    void SetRangeScaleCovered(RangeScaleCover card, bool covered);
+    /// range scale, which shows while none does.</summary>
+    void SetCovered(RangeScaleCover card, bool covered);
 }
 
 /// <summary>The cards that take the place of the range scale.</summary>
@@ -140,14 +138,9 @@ public interface IOwnShipLayer : IShowsUnits
     /// waiting for the next frame.</summary>
     void SetShipLinesVisible(bool enabled);
 
-    /// <summary>Push the helm-configured distance-rings config to the
-    /// chart layer. Rings are concentric grey circles on own boat at
-    /// <c>baseNm × {1..count}</c>; pure visual scaffolding with no
-    /// alarm semantics. Separate from the radar range rings (which
-    /// live on the radar overlay and scale with the radar's current
-    /// range) - distance rings stay fixed at the helm's chosen radii
-    /// and render even without a radar source. The chart redraws
-    /// on the next tick.</summary>
+    /// <summary>Draws grey circles around the own boat at
+    /// <paramref name="baseNm"/> times 1 to <paramref name="count"/>, or takes
+    /// them off. They are a scale only, with no alarm and no radar.</summary>
     void SetDistanceRings(bool enabled, double baseNm, int count);
 
     /// <summary>How far ahead the own boat's COG vector reaches. The
@@ -159,14 +152,12 @@ public interface IOwnShipLayer : IShowsUnits
     /// the next waypoint), which <see cref="ApplyFrame"/> draws.</summary>
     void ClearCourseLine();
 
-    /// <summary>The own vessel's MMSI, once the SignalK hello resolves it:
-    /// the own boat's popup fetches the country flag with it, from the
-    /// endpoint the AIS markers use.</summary>
+    /// <summary>The own vessel's MMSI: the own boat's popup shows it, with the
+    /// flag of its country.</summary>
     void SetOwnMmsi(string mmsi);
 
-    /// <summary>The own vessel's VHF callsign, for the own boat's popup: the
-    /// helm reads MMSI and callsign onto the VHF in distress without leaving
-    /// the chart.</summary>
+    /// <summary>The own vessel's VHF callsign, which the own boat's popup shows
+    /// with the MMSI, to be read out on the radio.</summary>
     void SetOwnCallsign(string callsign);
 }
 
@@ -246,9 +237,7 @@ public interface IAtonLayer
 /// <summary>Marine points of interest.</summary>
 public interface IMarinePoiLayer
 {
-    /// <summary>Draws the snapshot, filtered to the view and the enabled
-    /// categories. The layer diffs by id and adds, moves and removes
-    /// markers accordingly.</summary>
+    /// <summary>Draws these points in place of the ones before.</summary>
     void SetMarinePois(MarinePoiPayload[] pois);
 
     /// <summary>Shows or hides the layer. The markers stay, so a re-show
@@ -302,8 +291,8 @@ public interface IChartLayers : IShowsUnits
     /// stays drawn until that one covers the view.</summary>
     void RemoveChartLayer(string id, string? coveredBy = null);
 
-    /// <summary>Push the chart-stack draw order, the helm's order in the
-    /// charts panel.</summary>
+    /// <summary>Draws the charts in this order, bottom to top; an id that is
+    /// not drawn is skipped, and a chart not named keeps its place.</summary>
     void SetChartLayerOrder(string[] orderedIds);
 
     /// <summary>Sets the contrast, saturation and brightness of every chart;
@@ -363,8 +352,8 @@ public interface IWeatherLayer
     /// nor for a call that shows the first one or clears.</summary>
     event Action? DrawnChanged;
 
-    /// <summary>Live-update opacity of the active weather overlay
-    /// without a full layer rebuild. Slider drag tick path.</summary>
+    /// <summary>Sets the opacity of the picture on the chart, without loading
+    /// it anew.</summary>
     void SetWeatherOverlayOpacity(double opacity);
 
     /// <summary>Drop the weather overlay layer entirely.</summary>
@@ -424,8 +413,7 @@ public interface INotesRegionsLayer
     /// and opens its popup.</summary>
     void FocusRegion(string id, FitInsets insets);
 
-    /// <summary>Draws or moves the circle of the new-region dialog while the
-    /// helm sets the radius.</summary>
+    /// <summary>Draws or moves the preview circle of a new region.</summary>
     void SetCirclePreview(double lat, double lon, double radiusMeters);
 
     /// <summary>Takes the circle preview off.</summary>
@@ -452,18 +440,17 @@ public interface IRouteLayer
     /// <summary>Remove a previously-added saved-route polyline.</summary>
     void RemoveRoute(string id);
 
-    /// <summary>Render the active course overlay - the leg polyline +
-    /// next-WP marker. <paramref name="wpIndex"/> is the
-    /// 0-based index of the leg currently being navigated; the chart
-    /// dims earlier legs as "passed". <paramref name="totalMeters"/> is the
-    /// route length shown in the tap-the-line popup. <paramref name="stopping"/>
-    /// draws it dimmed for a pending Stop Navigation.</summary>
+    /// <summary>Draws the active course over the chart: its line, the legs
+    /// before <paramref name="wpIndex"/> (the 0-based index of the one
+    /// navigated) dimmed as passed, and the next waypoint's marker.
+    /// <paramref name="totalMeters"/> is the route's length in its popup;
+    /// <paramref name="stopping"/> draws it dimmed, for a stop that is not
+    /// confirmed yet.</summary>
     void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalMeters,
         bool stopping);
 
-    /// <summary>Clear the active course overlay (used on
-    /// deactivation, edit-end, page dispose). Drops the waypoint
-    /// forecast labels too.</summary>
+    /// <summary>Takes the active course off the chart, the forecasts at its
+    /// waypoints with it.</summary>
     void ClearActiveRoute();
 
     /// <summary>Forecast text per waypoint of the active route, indexed
@@ -473,74 +460,58 @@ public interface IRouteLayer
     /// route.</summary>
     void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels);
 
-    /// <summary>Hide / show the active-route overlay without dropping
-    /// state. Used during in-place route edit so the edit polyline
-    /// doesn't double-draw with the active overlay.</summary>
+    /// <summary>Hides or shows the drawn active course; what was set is
+    /// kept.</summary>
     void SetActiveOverlayHidden(bool hidden);
 
-    /// <summary>Dim the drawn active route while a Stop Navigation
-    /// request is in flight; restored by passing <c>false</c> when the
-    /// SK delta confirms (or the watchdog times out). The course line's
-    /// dim rides on the frame (<c>FrameCourseLine.Stopping</c>).</summary>
+    /// <summary>Dims the drawn active course, or restores it: its stop is not
+    /// confirmed yet. The course line's dim comes with the frame
+    /// (<c>FrameCourseLine.Stopping</c>).</summary>
     void SetActiveRouteStopping(bool stopping);
 }
 
 /// <summary>The anchor watch: pin, watch circle, swing trail and the move handle.</summary>
 public interface IAnchorLayer
 {
-    /// <summary>Drop the anchor at the given lat/lon with the
-    /// stated swing-watch radius (metres). <paramref name="incomplete"/>
-    /// draws the "radius not set" look in the same call (no ring flash
-    /// when the page opens mid-gap).</summary>
+    /// <summary>Draws the anchor with its watch circle of
+    /// <paramref name="radiusMeters"/> in place of the one drawn;
+    /// <paramref name="incomplete"/> draws it from the start as
+    /// <see cref="SetAnchorIncomplete"/> does.</summary>
     void SetAnchor(double lat, double lon, double radiusMeters, bool incomplete);
 
-    /// <summary>Clear the on-map anchor marker, ring, and trail.</summary>
+    /// <summary>Takes the anchor, its watch circle and the swing trail
+    /// off.</summary>
     void ClearAnchor();
 
-    /// <summary>Visually mark the anchor as "raising" while waiting
-    /// for the server's cleared-anchor delta to land. Dims the
-    /// marker + ring + trail without removing them so the helm sees
-    /// the action took effect before the server confirms.</summary>
+    /// <summary>Dims the pin, the circle and the trail, or restores them: the
+    /// anchor is being raised and that is not confirmed yet.</summary>
     void SetAnchorRaising(bool raising);
 
-    /// <summary>Update the swing-watch radius (metres) without
-    /// re-dropping the anchor. Used when the helm dials the radius
-    /// up after dropping.</summary>
+    /// <summary>Sets the watch circle's radius (metres); the trail stays. On an
+    /// incomplete anchor it is a preview.</summary>
     void UpdateAnchorRadius(double radiusMeters);
 
-    /// <summary>Visually mark the anchor as "drop committed but
-    /// radius not yet set" - amber pulsing pin + dashed ring
-    /// placeholder. Mirrors v2.0.0+'s two-step flow: once the helm
-    /// taps Drop, the SK plugin's Incomplete Anchor Alarm starts
-    /// ticking server-side, so the dropped-but-unarmed state needs to
-    /// LOOK incomplete on the chart; otherwise the helm may walk away
-    /// thinking they're done. The AnchorEditPanel
-    /// SetRadius dialog is the helm-facing instruction surface
-    /// during this state.</summary>
+    /// <summary>Marks the anchor as down without a radius: an amber pulsing pin
+    /// and a dashed ring, so that the watch does not look armed. False marks it
+    /// armed.</summary>
     void SetAnchorIncomplete(bool incomplete);
 
-    /// <summary>Toggle manual-move mode. When enabled, a draggable
-    /// handle is overlaid on the pin; dragging it repositions the
-    /// pin + watch circle + radius line live (visual preview only -
-    /// the PUT happens via <c>IAnchorAlarmApi.SetPositionAsync</c>
-    /// when the helm commits). When disabled, the handle is removed;
-    /// callers that disable without committing also call
-    /// <see cref="SetAnchorPosition"/> to snap the visuals back
-    /// to the server position.</summary>
+    /// <summary>Puts a handle on the pin to drag it, or takes it off. A drag
+    /// moves only what is drawn. Off puts a dragged pin that
+    /// <see cref="GetAnchorMovedLatLng"/> never read back where it was last
+    /// set.</summary>
     void SetAnchorMoveMode(bool enable);
 
-    /// <summary>Reposition the pin, watch circle and radius line to a
-    /// new anchor position without tearing the overlay down, so the
-    /// swing trail survives (a server move, the move-cancel revert). In
-    /// move mode the handle follows and the drag is dropped, so Set sends
-    /// no position until the helm drags again.</summary>
+    /// <summary>Moves the pin and the watch circle; the swing trail stays. In
+    /// move mode the handle follows and the drag is dropped, so
+    /// <see cref="GetAnchorMovedLatLng"/> gives nothing until the next
+    /// drag.</summary>
     void SetAnchorPosition(double lat, double lon);
 
-    /// <summary>Read the latest dragged position while move mode is
-    /// active, or null when move mode is off / nothing was dragged since
-    /// the pin was last placed.
-    /// The page reads this on Set to decide whether the position
-    /// actually moved before committing a PUT.</summary>
+    /// <summary>Where the handle was dragged to; null when move mode is off or
+    /// nothing was dragged since the pin was last placed. A position read here
+    /// counts as taken: <see cref="SetAnchorMoveMode"/> off then leaves the pin
+    /// there.</summary>
     AnchorLatLng? GetAnchorMovedLatLng();
 
     /// <summary>The same position for a look in between, also while the finger
@@ -560,33 +531,24 @@ public interface IRadarLayer : IShowsUnits
     /// (<see cref="Services.Radar.RadarOverlayManager"/>'s calls).</summary>
     Services.Radar.IRadarOverlayHost Overlays { get; }
 
-    /// <summary>Push the range-rings config (enabled + ring count) to every
-    /// active radar overlay. Rings are concentric circles on own boat at
-    /// evenly-spaced fractions of the radar's current range, helping the helm
-    /// read "how far is the sweep showing me" at a glance. The chart
-    /// refreshes each overlay so the rings appear / disappear / re-count on
-    /// the next render tick.</summary>
+    /// <summary>Draws <paramref name="count"/> rings around the own boat at even
+    /// fractions of each radar's range, or takes them off.</summary>
     void SetRadarRangeRings(bool enabled, int count);
 
-    /// <summary>Push the helm's "Trust wire bearing" opt-in to every
-    /// active radar overlay so a live toggle takes effect on the next
-    /// sweep without needing the helm to disable + re-enable the
-    /// overlay. See <see cref="Services.Settings.IMapDisplaySettings.RadarUseWireBearing"/>
-    /// for what the flag does.</summary>
+    /// <summary>Whether a spoke is placed by the bearing the radar sends with it
+    /// rather than by its angle and the boat's heading, from the next sweep on.
+    /// See
+    /// <see cref="Services.Settings.IMapDisplaySettings.RadarUseWireBearing"/>.</summary>
     void SetRadarUseWireBearing(bool value);
 
-    /// <summary>Push the helm's "Hide weak radar returns" setting to
-    /// every active radar overlay; their palettes change at once and
-    /// already painted weak echoes clear as the sweep passes. See
+    /// <summary>Hides weak radar returns or shows them: the palettes change at
+    /// once, weak echoes already painted clear as the sweep passes. See
     /// <see cref="Services.Settings.IMapDisplaySettings.RadarClutterFilter"/>.</summary>
     void SetRadarClutterFilter(bool enabled);
 
-    /// <summary>Push the helm's bearing-correction trim (degrees) to
-    /// every active radar overlay so the picture re-rotates on the
-    /// next sweep. Lets the helm tune visually against the chart with
-    /// immediate feedback. See
-    /// <see cref="Services.Settings.IMapDisplaySettings.RadarBearingCorrectionDeg"/>
-    /// for the use case.</summary>
+    /// <summary>Turns each radar's picture by this many degrees, from the next
+    /// sweep on. See
+    /// <see cref="Services.Settings.IMapDisplaySettings.RadarBearingCorrectionDeg"/>.</summary>
     void SetRadarBearingCorrection(double degrees);
 }
 
@@ -620,16 +582,15 @@ public interface IEditLayer : IShowsUnits
     /// handler. The ruler does not raise it.</summary>
     event Action? DrawingChanged;
 
-    /// <summary>Enter route-edit mode (fresh route). Hooks click-to-add
-    /// + drag-to-reposition handlers on the map.</summary>
+    /// <summary>Starts editing a new, empty route: taps on the chart add points
+    /// and a point can be dragged.</summary>
     void StartRouteEdit();
 
-    /// <summary>Exit route-edit mode. Removes the edit overlay + click
-    /// handlers; safe to call when not in edit mode.</summary>
+    /// <summary>Ends the route edit and takes its drawing off; nothing without
+    /// one.</summary>
     void StopRouteEdit();
 
-    /// <summary>Seed the route-edit overlay with an existing route's
-    /// vertices so the user can mutate in place.</summary>
+    /// <summary>Starts editing a route with these points.</summary>
     void LoadRouteForEdit(double[][] coords);
 
     /// <summary>Remove the waypoint at the given 0-based index from
@@ -647,27 +608,24 @@ public interface IEditLayer : IShowsUnits
     /// each vertex's index in the route as loaded (-1 when added during
     /// the edit), read in one call so the two always describe the same
     /// edit step. Null when no route is being edited, and once the
-    /// chart is torn down. The page derives the stats (count + total
-    /// NM) from the coords via <c>RouteProgress.TotalDistanceMeters</c>; the
-    /// origins feed <c>RoutePointMetaMerge.Apply</c>.</summary>
+    /// chart is torn down. The origins are what
+    /// <c>RoutePointMetaMerge.Apply</c> takes.</summary>
     RouteEditState? GetEditRouteState();
 
-    /// <summary>Enter polygon-edit mode (fresh region). Hooks
-    /// click-to-add-vertex + drag-to-reposition handlers.</summary>
+    /// <summary>Starts editing a new, empty polygon: taps on the chart add
+    /// vertices and a vertex can be dragged.</summary>
     void StartPolygonEdit();
 
-    /// <summary>Seed the polygon-edit overlay with an existing region's
-    /// outer ring so the user can mutate vertices in place. Caller
-    /// drops the closing duplicate vertex first.</summary>
+    /// <summary>Starts editing a polygon with this outer ring, given open: no
+    /// closing duplicate.</summary>
     void LoadPolygonForEdit(double[][] coords);
 
-    /// <summary>Exit polygon-edit mode. Removes the edit overlay +
-    /// click handlers.</summary>
+    /// <summary>Ends the polygon edit and takes its drawing off; nothing without
+    /// one.</summary>
     void StopPolygonEdit();
 
-    /// <summary>Drop the most-recently-added vertex from the
-    /// polygon-edit overlay. Bound to the Undo button on the edit
-    /// bar.</summary>
+    /// <summary>Removes the polygon's last vertex; during a drag it cancels the
+    /// drag instead.</summary>
     void UndoLastPolygonVertex();
 
     /// <summary>Remove the vertex at the given 0-based index from the
@@ -679,19 +637,17 @@ public interface IEditLayer : IShowsUnits
     /// when the chart has torn down.</summary>
     double[][]? GetPolygonEditCoords();
 
-    /// <summary>Toggle the bearing-line measure tool. While active,
-    /// taps drop ruler points and the map renders a multi-leg
-    /// polyline with leg-distance labels.</summary>
+    /// <summary>Switches the ruler on or off. While on, taps add its points and
+    /// the chart shows each leg's bearing and length; off clears it.</summary>
     void SetMeasureMode(bool active);
 
-    /// <summary>Drop a fresh two-point measurement: own boat as the
-    /// moving anchor, the given lat/lon as the fixed endpoint.</summary>
+    /// <summary>Switches the ruler on with one leg from the own boat, which it
+    /// follows, to this position. Without a boat position it starts at the
+    /// position, and the helm is told.</summary>
     void MeasureFromVesselTo(double lat, double lon);
 
-    /// <summary>Activate the measure tool and seed a single fixed
-    /// point at the given lat/lon. The helm's next tap on the chart
-    /// adds the second point and the running tooltip kicks in. Used
-    /// by "Measure from here" in the map context menu.</summary>
+    /// <summary>Switches the ruler on with a first point here; the next tap adds
+    /// the second.</summary>
     void MeasureFromPoint(double lat, double lon);
 }
 
@@ -711,10 +667,12 @@ public interface IEditLayer : IShowsUnits
 /// <see cref="Edits"/> and <see cref="Popups"/> are the page's callbacks,
 /// its edit in progress and its popup host, as in
 /// <see cref="MapInitRequest"/>. <see cref="Notify"/> tells the helm of
-/// something the chart cannot show (a toast).
+/// something the chart cannot show (a toast). <see cref="Time"/> is the
+/// app's clock.
 /// </summary>
 public sealed record MapLayerContext(GlEngineHost Host, string ElementId, ILogger Logger, GlyphAtlas Glyphs,
-    IMapPageCallbacks Page, IEditSessionState Edits, IMapPopupHost Popups, Action<string> Notify)
+    IMapPageCallbacks Page, IEditSessionState Edits, IMapPopupHost Popups, Action<string> Notify,
+    TimeProvider Time)
 {
     private readonly List<IDisposable> _owned = [];
 
@@ -746,6 +704,7 @@ public sealed record MapLayers
     public static MapLayers Silent { get; } = All(NoOpLayers.Silent);
 
     public required IViewLayer View { get; init; }
+    public required IRangeScaleLayer RangeScale { get; init; }
     public required IOwnShipLayer OwnShip { get; init; }
     public required ITrackLayer Track { get; init; }
     public required IAisLayer Ais { get; init; }
@@ -771,7 +730,7 @@ public sealed record MapLayers
     /// (<see cref="Figure"/>).</summary>
     public void SetUnits(UnitSystem units)
     {
-        View.SetUnits(units);
+        RangeScale.SetUnits(units);
         OwnShip.SetUnits(units);
         Current.SetUnits(units);
         Charts.SetUnits(units);
@@ -786,7 +745,7 @@ public sealed record MapLayers
 
     private static MapLayers All(NoOpLayers layers) => new()
     {
-        View = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
+        View = layers, RangeScale = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
         Charts = layers, Weather = layers, Wind = layers, Current = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
         Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };

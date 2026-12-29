@@ -67,7 +67,7 @@ public class ResourceStoreTests
 
         var store = new ResourceStore(
             routeApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         await store.RefreshAllAsync();
 
@@ -86,7 +86,7 @@ public class ResourceStoreTests
 
         var store = new ResourceStore(
             routeApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         await store.RefreshAllAsync();
 
@@ -110,7 +110,7 @@ public class ResourceStoreTests
         foreach (var id in new[] { "edited", "deleted", "untouched", "gone" }) routeApi.Routes.Add(NewRoute(id, "old"));
         var store = new ResourceStore(
             routeApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
         void Push(string id, string json) =>
             store.HandleResourceDelta("routes", id, JsonDocument.Parse(json).RootElement);
@@ -139,7 +139,7 @@ public class ResourceStoreTests
     {
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         var changedFired = new List<string>();
         store.OnRouteChanged += changedFired.Add;
@@ -161,7 +161,7 @@ public class ResourceStoreTests
         // skip rather than blow up the parser.
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         var doc = """{"name":"NotALine","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[]}}}""";
         store.HandleResourceDelta("routes", "p1", JsonDocument.Parse(doc).RootElement);
@@ -177,7 +177,7 @@ public class ResourceStoreTests
 
         var store = new ResourceStore(
             routeApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
         await Assert.That(store.GetRoute("r1")).IsNotNull();
 
@@ -203,7 +203,7 @@ public class ResourceStoreTests
 
         var store = new ResourceStore(
             routeApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
         await Assert.That(store.GetRoute("r1")?.Name).IsEqualTo("Berlin");
 
@@ -226,7 +226,7 @@ public class ResourceStoreTests
     {
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         var told = new List<int>();
         foreach (var subscribe in new Action<Action<string>>[]
                  {
@@ -252,7 +252,7 @@ public class ResourceStoreTests
         // know about: log + drop, don't throw.
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         var doc = """{"foo":"bar"}""";
         store.HandleResourceDelta("charts", "c1", JsonDocument.Parse(doc).RootElement);
@@ -271,7 +271,7 @@ public class ResourceStoreTests
         // handler.
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         // A number where a SignalkRoute object is expected. JsonElement
         // .Deserialize<SignalkRoute>() throws JsonException; the handler
@@ -289,7 +289,7 @@ public class ResourceStoreTests
         // populated from feature.geometry.coordinates (Point [lon,lat]).
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         var doc = """{"name":"Anchorage","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[-81.1,24.7]},"properties":{"description":"Quiet bay"}}}""";
         store.HandleResourceDelta("waypoints", "w1", JsonDocument.Parse(doc).RootElement);
@@ -312,7 +312,7 @@ public class ResourceStoreTests
         // render a real MOB as a regular dot after a reconnect.
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         var doc = """{"name":"MOB: 14:32:07","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.5,47.5]},"properties":{"isMob":true,"isActive":true,"mobAlarmId":"alarm-id-abc"}}}""";
         store.HandleResourceDelta("waypoints", "mob1", JsonDocument.Parse(doc).RootElement);
@@ -333,7 +333,7 @@ public class ResourceStoreTests
         // waypoint as a MOB.
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         var doc = """{"name":"Buoy","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.5,47.5]},"properties":{"description":""}}}""";
         store.HandleResourceDelta("waypoints", "buoy1", JsonDocument.Parse(doc).RootElement);
@@ -355,7 +355,7 @@ public class ResourceStoreTests
 
         var store = new ResourceStore(
             routeApi, waypointApi, new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         await store.RefreshAllAsync();
 
@@ -376,7 +376,7 @@ public class ResourceStoreTests
         // reference. After a delta lands, the next read rebuilds.
         var store = new ResourceStore(
             new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
         var doc = """{"name":"Berlin","feature":{"type":"Feature","geometry":{"type":"LineString","coordinates":[[13.4,52.5],[13.5,52.6]]}}}""";
         store.HandleResourceDelta("routes", "r1", JsonDocument.Parse(doc).RootElement);
@@ -409,7 +409,7 @@ public class ResourceStoreTests
 
         var store = new ResourceStore(
             routeApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
 
         var before = store.Routes;
@@ -424,7 +424,7 @@ public class ResourceStoreTests
 
     internal static ResourceStore NewStore() => new(
         new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-        NewStubClient(), NullLogger<ResourceStore>.Instance);
+        NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
 
     [Test]
     public async Task Delta_Apply_Adds_Note_With_Position()
@@ -525,7 +525,7 @@ public class ResourceStoreTests
         var routes = new FakeRouteApi { LoadHook = () => answer };
         var store = new ResourceStore(routes, new FakeWaypointApi(), new FakeNoteApi(),
             new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
 
         body = body.Replace("47.5", "47.9");
@@ -553,7 +553,7 @@ public class ResourceStoreTests
         var http = ApiTestHelpers.JsonClient(_ => body);
         var store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
             new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
 
         body = """{"g1":{"name":"\ud800"},"g3":{"name":"New"}}""";
@@ -573,7 +573,7 @@ public class ResourceStoreTests
             : new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
         var store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
             new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
 
         isDown = true;
@@ -604,7 +604,7 @@ public class ResourceStoreTests
         api.Routes.Add(NewRoute("r1", "Berlin"));
         await using var store = new ResourceStore(
             api, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance);
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
         await store.RefreshAllAsync();
         await Assert.That(store.ReadOnceAsync("routes").IsCompleted).IsTrue();
 

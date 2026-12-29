@@ -5,6 +5,8 @@ using Microsoft.JSInterop;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine.Map.Labels;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine;
@@ -31,6 +33,12 @@ public class MapEngineFactoryTests
         public Task OpenTripDetailFromMap(int segmentIndex) => Task.CompletedTask;
     }
 
+    private sealed class FastClient : IClientCapabilities
+    {
+        public bool IsSlowClient => false;
+        public Task InitializeAsync() => Task.CompletedTask;
+    }
+
     private sealed record Rig(MapEngineFactory Factory, FakeToastService Toasts, RecordingLogger<MapEngineFactory> Log,
         RadarOverlayHost Radar, MapSessionHolder Holder);
 
@@ -40,7 +48,8 @@ public class MapEngineFactoryTests
         var log = new RecordingLogger<MapEngineFactory>();
         var radar = new RadarOverlayHost();
         var holder = new MapSessionHolder();
-        return new(new(toasts, log, new FakeNav(), radar, holder, loadGl: loadGl, time: time), toasts, log, radar, holder);
+        return new(new(toasts, log, new FakeNav(), radar, holder, new FastClient(), time ?? TimeProvider.System,
+            ApiTestHelpers.VectorAddress(), loadGl), toasts, log, radar, holder);
     }
 
     private static readonly ILogger MapLog = new RecordingLogger<MapEngineFactoryTests>();
@@ -65,6 +74,22 @@ public class MapEngineFactoryTests
         using var surfaces = await rig.Factory.CreateAsync(MapLog);
         surfaces.Start(Init());
         return surfaces.Health.Failure;
+    }
+
+    [Test]
+    public async Task A_Mobs_Elapsed_Time_Follows_The_Apps_Clock()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var bridge = new FakeGlBridge();
+        var rig = Make(Gl(bridge), time);
+        using var map = await rig.Factory.CreateAsync(MapLog);
+        map.Start(Init());
+
+        map.Layers.Waypoints.AddWaypointMarker("mob", 60.1, 24.9, null, "2026-03-01T11:58:30Z", isMob: true, isActive: true);
+        bridge.Frame();
+
+        string label = ((ILabelSource)map.Layers.Waypoints).LabelCandidates[0].Text;
+        await Assert.That(label).Contains("T+1m");
     }
 
     [Test]

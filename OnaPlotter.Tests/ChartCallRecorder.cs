@@ -34,6 +34,7 @@ internal sealed class ChartCallRecorder
     public MapLayers Around(MapLayers layers) => layers with
     {
         View = Recording(layers.View),
+        RangeScale = Recording(layers.RangeScale),
         OwnShip = Recording(layers.OwnShip),
         Track = Recording(layers.Track),
         Ais = Recording(layers.Ais),

@@ -5,8 +5,8 @@ namespace OnaPlotter.Services;
 
 /// <summary>
 /// Tells the helm of the hazard areas the server has but Ona cannot use,
-/// whole or in part: they are not on the chart, on either map engine, and
-/// the hazard alarm does not cover them. One notice names them all and stays
+/// whole or in part: they are not on the chart, and the hazard alarm does not
+/// cover them. One notice names them all and stays
 /// until it is tapped away or no longer true. A tapped one comes back only
 /// for a hazard that has lost more than when last read, however often the
 /// regions are read again. Of a region that is no hazard only the log says

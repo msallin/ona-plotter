@@ -9,6 +9,9 @@ namespace OnaPlotter.Tests;
 
 public class RegionApiTests
 {
+    private static RegionApi Api(HttpClient http) =>
+        new(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<RegionApi>.Instance);
+
     private static SignalkRegion Triangle() =>
         new() { Id = "rgn-1", OuterRings = [[[47.40, 8.50], [47.41, 8.51], [47.42, 8.50], [47.40, 8.50]]] };
 
@@ -29,7 +32,7 @@ public class RegionApiTests
                 Content = new StringContent("\"rgn-new-1\""),
             };
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var r = await api.CreateCircleAsync(new NewRegion("rgn-new-1", "Anchorage", "Holds well"), 47.4, 8.5, 300);
 
@@ -87,7 +90,7 @@ public class RegionApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var regions = await api.GetAllAsync();
 
@@ -126,7 +129,7 @@ public class RegionApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var regions = await api.GetAllAsync();
 
@@ -155,7 +158,7 @@ public class RegionApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var regions = await api.GetAllAsync();
         await Assert.That(regions.Count).IsEqualTo(4);
@@ -189,7 +192,7 @@ public class RegionApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var regions = await api.GetAllAsync();
 
@@ -211,7 +214,7 @@ public class RegionApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var region = (await api.GetAllAsync()).Single();
 
@@ -237,7 +240,7 @@ public class RegionApiTests
                 Content = new StringContent($$"""{ "rgn-1": { "feature": { "type": "Feature", "geometry": {{geometry}} } } }"""),
             };
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
         var region = (await api.GetAllAsync()).Single();
 
         var result = await api.UpdatePolygonAsync(region, new RegionEdit(
@@ -262,7 +265,7 @@ public class RegionApiTests
                 Content = new StringContent("\"rgn-poly-1\""),
             };
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var vertices = new[]
         {
@@ -326,7 +329,7 @@ public class RegionApiTests
             body = req.Content!.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
         var region = (await api.GetAllAsync()).Single();
 
         await api.UpdatePolygonAsync(region, new RegionEdit(
@@ -343,7 +346,7 @@ public class RegionApiTests
         // that later GetAllAsync would drop anyway; fail fast here.
         var http = ApiTestHelpers.MockClient(_ =>
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"never\"") });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var two = new[] { new[] { 47.4, 8.5 }, new[] { 47.5, 8.5 } };
         await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Too short", ""), two)).Success).IsFalse();
@@ -365,7 +368,7 @@ public class RegionApiTests
             requests++;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"never\"") };
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
         double[][] vertices = [.. latLon.Chunk(2)];
 
         await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Line", "", IsHazard: true), vertices)).Success).IsFalse();
@@ -391,7 +394,7 @@ public class RegionApiTests
             sent = $"{req.Method} {req.RequestUri!.Segments[^1]}";
             return status is { } s ? new HttpResponseMessage(s) : throw new HttpRequestException("reset");
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var r = await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Reef", ""), Triangle().OuterRings[0]);
 
@@ -407,7 +410,7 @@ public class RegionApiTests
         // mid-request; reject before we send.
         var http = ApiTestHelpers.MockClient(_ =>
             new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"never\"") });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var bad = new[]
         {
@@ -435,7 +438,7 @@ public class RegionApiTests
                 Content = new StringContent("\"rgn-hazard\""),
             };
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var vertices = new[]
         {
@@ -474,7 +477,7 @@ public class RegionApiTests
                 Content = new StringContent("\"rgn-decor\""),
             };
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var vertices = new[]
         {
@@ -500,7 +503,7 @@ public class RegionApiTests
             bodies.Add(req.Content?.ReadAsStringAsync().Result ?? "");
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var setOn = await api.UpdatePolygonAsync(Triangle(), new RegionEdit(null, [], IsHazard: true));
         var setOff = await api.UpdatePolygonAsync(Triangle(), new RegionEdit(null, [], IsHazard: false));
@@ -545,7 +548,7 @@ public class RegionApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var regions = await api.GetAllAsync();
         await Assert.That(regions.Count).IsEqualTo(2);
@@ -570,7 +573,7 @@ public class RegionApiTests
             capturedUrl = req.RequestUri?.AbsoluteUri;
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var r = await api.DeleteAsync("id with space");
 
@@ -589,7 +592,7 @@ public class RegionApiTests
             """)));
         int requests = 0;
         var http = ApiTestHelpers.MockClient(_ => { requests++; return new HttpResponseMessage(HttpStatusCode.OK); });
-        var api = new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = Api(http);
 
         var r = await api.UpdatePolygonAsync(stored, new RegionEdit(null, [stored.OuterRings[0]], IsHazard: true));
 

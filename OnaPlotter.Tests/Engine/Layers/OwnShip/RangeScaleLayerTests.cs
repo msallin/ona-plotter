@@ -5,6 +5,7 @@ using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 
@@ -52,15 +53,13 @@ public class RangeScaleLayerTests
                 log, 0, ChartUpscale.MapMaxZoom, gridPhaseMs: 0);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(lat, 24.95), zoom, 0);
-            View = new ViewLayer(Host, new FakeMapPageCallbacks(), log, new FakeEditSession());
-            Layer = new RangeScaleLayer(Host, View, Chip);
+            Layer = new RangeScaleLayer(Host, Chip);
             Bridge.Settle();
             Chip.Calls.Clear();
         }
 
         public FakeGlBridge Bridge { get; } = new();
         public GlEngineHost Host { get; }
-        public ViewLayer View { get; }
         public Chip Chip { get; } = new();
         public RangeScaleLayer Layer { get; }
     }
@@ -122,19 +121,31 @@ public class RangeScaleLayerTests
     }
 
     [Test]
-    public async Task A_Pan_Does_Not_Show_It_And_The_Page_Flag_Hides_It()
+    public async Task A_Pan_Does_Not_Show_It_And_A_Disposed_One_Takes_No_Calls()
     {
         var rig = new Rig();
         rig.Host.MoveCamera(static (cam, d) => cam.PanByScreen(d, 0), 120.0);
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls).IsEmpty();
 
-        rig.View.SetRangeScaleCovered(RangeScaleCover.RouteCard, true);
-        rig.Bridge.Frame();
+        rig.Layer.Dispose();
+        rig.Layer.SetCovered(RangeScaleCover.RouteCard, true);
+        rig.Layer.SetUnits(UnitSystem.Metric);
+        await Assert.That(rig.Chip.Calls).IsEquivalentTo(new[] { "dispose" });
+    }
+
+    [Test]
+    public async Task The_Range_Scale_Is_Hidden_While_Any_Card_Covers_It()
+    {
+        var rig = new Rig();
+
+        rig.Layer.SetCovered(RangeScaleCover.RouteCard, true);
+        rig.Layer.SetCovered(RangeScaleCover.ForecastBar, true);
+        rig.Layer.SetCovered(RangeScaleCover.RouteCard, false);
         await Assert.That(rig.Chip.Calls).IsEquivalentTo(new[] { "hidden True" });
 
-        rig.Layer.Dispose();
-        await Assert.That(rig.Chip.Calls[^1]).IsEqualTo("dispose");
+        rig.Layer.SetCovered(RangeScaleCover.ForecastBar, false);
+        await Assert.That(rig.Chip.Calls).IsEquivalentTo(new[] { "hidden True", "hidden False" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -187,8 +198,8 @@ public class RangeScaleLayerTests
     public async Task Another_Unit_Rewrites_The_Reading_Without_Showing_The_Chip()
     {
         var rig = new Rig();
-        rig.View.SetUnits(UnitSystem.Metric);
-        rig.Bridge.Frame();
+        rig.Layer.SetUnits(UnitSystem.Metric);
+        rig.Layer.SetUnits(UnitSystem.Metric);
         var pick = new RangeScale(UnitSystem.Metric).ForCamera(rig.Host.Camera);
         await Assert.That(rig.Chip.Calls).IsEquivalentTo([$"update {pick.Label} {pick.WidthPx} 14"]);
         await Assert.That(pick.Label).EndsWith(" km");

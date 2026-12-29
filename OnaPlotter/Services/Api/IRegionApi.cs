@@ -27,9 +27,8 @@ public interface IRegionApi
     /// Creates a freeform polygon region, like
     /// <see cref="CreateCircleAsync"/>, from a list of <c>[lat, lon]</c>
     /// vertices. The first vertex is automatically repeated at the end to
-    /// close the ring, per GeoJSON. Requires at least 3 distinct vertices;
-    /// fails otherwise with an "invalid input" error so the caller can toast
-    /// the reason.
+    /// close the ring, per GeoJSON. Refused, saying why, with fewer than 3
+    /// vertices, all on one line, or not on the chart.
     /// </summary>
     Task<ResourceWriteResult<SignalkRegion>> CreatePolygonAsync(NewRegion region,
         double[][] vertices, CancellationToken ct = default);

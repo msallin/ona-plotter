@@ -179,13 +179,13 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it (its label metrics).</param>
     /// <param name="clock">The UTC clock, its timers and the local time zone
-    /// of a MOB's raise time and the time since (the system's when null).</param>
+    /// of a MOB's raise time and the time since.</param>
     /// <exception cref="InvalidOperationException">The host places no
     /// labels.</exception>
-    public WaypointLayer(GlEngineHost host, GlyphAtlas glyphs, TimeProvider? clock = null)
+    public WaypointLayer(GlEngineHost host, GlyphAtlas glyphs, TimeProvider clock)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _clock = clock ?? TimeProvider.System;
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _labelStage = new LabelStage(this);
         _copies.Clear();
         _hits = new Hits(this);

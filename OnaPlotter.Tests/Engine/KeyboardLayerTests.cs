@@ -51,7 +51,7 @@ public class KeyboardLayerTests
         var input = new SlowKeyboardInput();
         var r = new ViewRig(keyboard: false);
         var log = new RecordingLogger<KeyboardLayerTests>();
-        var view = new ViewLayer(r.Host, r.Page, log, r.Edits, input);
+        var view = new ViewLayer(r.Host, r.Page, log, r.Edits, TimeProvider.System, input);
 
         var enable = view.EnableKeyboardShortcutsAsync(["f"]);
         view.Dispose();
@@ -96,7 +96,7 @@ public class KeyboardLayerTests
         var r = new ViewRig(keyboard: false);
         var log = new RecordingLogger<KeyboardLayerTests>();
         var input = new FakeKeyboardInput { DetachThrows = true };
-        var view = new ViewLayer(r.Host, r.Page, log, r.Edits, input);
+        var view = new ViewLayer(r.Host, r.Page, log, r.Edits, TimeProvider.System, input);
         await view.EnableKeyboardShortcutsAsync(["f"]);
 
         view.Dispose();

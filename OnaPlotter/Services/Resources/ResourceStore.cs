@@ -101,7 +101,7 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
         IRegionApi regions,
         ISignalkClient signalk,
         ILogger<ResourceStore> logger,
-        TimeProvider? time = null)
+        TimeProvider time)
     {
         _routesApi = routes;
         _waypointsApi = waypoints;
@@ -109,7 +109,7 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
         _regionsApi = regions;
         _signalk = signalk;
         _logger = logger;
-        _time = time ?? TimeProvider.System;
+        _time = time;
 
         // Per-cache content-equality functions enable source-side
         // dedup: a reconnect-edge reconcile that finds the server's

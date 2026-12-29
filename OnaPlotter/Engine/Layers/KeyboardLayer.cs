@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Engine.Layers;
 
@@ -44,7 +45,7 @@ public sealed class KeyboardLayer : IDisposable
     private readonly IKeyboardInput? _input;
     private readonly MapCamera _camera;
     private readonly CameraAnimator _animator;
-    private readonly PageCalls _page;
+    private readonly PageCalls<IMapPageCallbacks> _page;
     private readonly ILogger _logger;
     private readonly Action _touched;
     private readonly Action<string, bool> _onKey;
@@ -54,7 +55,7 @@ public sealed class KeyboardLayer : IDisposable
 
     /// <param name="touched">Told of each bound key: the helm is at the
     /// chart.</param>
-    public KeyboardLayer(IKeyboardInput? input, MapCamera camera, CameraAnimator animator, PageCalls page, ILogger logger, Action touched)
+    public KeyboardLayer(IKeyboardInput? input, MapCamera camera, CameraAnimator animator, PageCalls<IMapPageCallbacks> page, ILogger logger, Action touched)
     {
         _input = input;
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));

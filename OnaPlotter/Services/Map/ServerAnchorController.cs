@@ -125,7 +125,7 @@ public sealed class ServerAnchorController
     /// <summary>
     /// Makes the next <see cref="Sync"/> push the anchor's position,
     /// radius and incomplete look even if they match what it pushed last.
-    /// For a change the page drew itself (a committed drag) that the
+    /// For a change the chart drew itself (a committed drag) that the
     /// server may answer with the values it already had.
     /// </summary>
     public void InvalidateDrawn() => _redraw = true;
@@ -160,7 +160,7 @@ public sealed class ServerAnchorController
             // AnchorActive guarantees both coordinates are set.
             double lat = data.AnchorLatitude!.Value;
             double lon = data.AnchorLongitude!.Value;
-            // A redraw re-pushes the server's state over whatever the page
+            // A redraw re-pushes the server's state over whatever the chart
             // drew itself.
             bool redraw = _redraw;
             _redraw = false;
