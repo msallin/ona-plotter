@@ -1,5 +1,7 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests;
 
@@ -36,10 +38,73 @@ public class TrackSegmenterTests
     private static readonly DateTime T0 =
         new(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc);
 
+    private static readonly TimeSpan OneMinute = TimeSpan.FromMinutes(1);
+
+    /// <summary>A boat on its way north or at rest, one point each
+    /// <paramref name="step"/> minutes, <paramref name="first"/> and
+    /// <paramref name="last"/> included.</summary>
+    private static IEnumerable<TrackPoint> Leg(double sog, int first, int last, int step = 1)
+    {
+        for (int minute = first; minute <= last; minute += step)
+            yield return Pt(T0, TimeSpan.FromMinutes(minute), 47 + (sog > 1 ? minute * 0.001 : 0), 8.5, sog: sog);
+    }
+
+    [Test]
+    [Arguments(3.0)]
+    [Arguments(0.1)]
+    public async Task Time_Without_Data_Is_In_No_Segment(double sog)
+    {
+        const int Until = 60, Again = Until + 15 * 60;
+        List<TrackPoint> before = [.. Leg(sog, 0, Until)], after = [.. Leg(sog, Again, Again + 60)];
+
+        var segs = TrackSegmenter.Segment([.. before, .. after], OneMinute);
+
+        // Nothing is taken across the gap either.
+        await Assert.That(segs.Select(s => (s.StartUtc, s.EndUtc))).IsEquivalentTo(
+            [(before[0].Timestamp, before[^1].Timestamp), (after[0].Timestamp, after[^1].Timestamp)], CollectionOrdering.Matching);
+        await Assert.That(segs.All(s => s.IsStationary == sog < 1)).IsTrue();
+        await Assert.That(segs[0].DistanceMetres).IsEqualTo(segs[1].DistanceMetres).Within(0.01);
+    }
+
+    [Test]
+    [Arguments(5, 10, 1)] // one row is missing
+    [Arguments(5, 15, 1)] // three steps
+    [Arguments(5, 16, 2)]
+    [Arguments(60, 120, 1)]
+    [Arguments(1, 10, 1)] // a few minutes without a fix
+    [Arguments(1, 11, 2)]
+    public async Task Some_Missing_Rows_Are_No_Gap(int samplingMinutes, int missingMinutes, int segments)
+    {
+        int until = 10 * samplingMinutes, again = until + missingMinutes;
+        List<TrackPoint> track = [.. Leg(3, 0, until, samplingMinutes), .. Leg(3, again, again + until, samplingMinutes)];
+
+        await Assert.That(TrackSegmenter.Segment(track, TimeSpan.FromMinutes(samplingMinutes)).Length).IsEqualTo(segments);
+    }
+
+    [Test]
+    public async Task A_Single_Point_Between_Two_Gaps_Is_In_No_Segment()
+    {
+        var segs = TrackSegmenter.Segment([.. Leg(0.1, 0, 60), .. Leg(3, 600, 600), .. Leg(0.1, 1200, 1260)], OneMinute);
+
+        await Assert.That(segs.Select(s => (s.IsStationary, s.PointCount))).IsEquivalentTo([(true, 61), (true, 61)]);
+    }
+
+    [Test]
+    public async Task Without_Sog_The_Way_Across_A_Gap_Tells_No_Speed()
+    {
+        // Moved to another berth while the server was off.
+        var berth = Leg(0.1, 0, 60).Select(p => p with { SpeedOverGround = null });
+        var next = Leg(0.1, 200, 260).Select(p => p with { SpeedOverGround = null, Latitude = 49 });
+
+        var segs = TrackSegmenter.Segment([.. berth, .. next], OneMinute);
+
+        await Assert.That(segs.Select(s => s.IsStationary)).IsEquivalentTo([true, true]);
+    }
+
     [Test]
     public async Task EmptyInput_ReturnsEmpty()
     {
-        var segs = TrackSegmenter.Segment([]);
+        var segs = TrackSegmenter.Segment([], OneMinute);
         await Assert.That(segs.Length).IsEqualTo(0);
     }
 
@@ -50,7 +115,7 @@ public class TrackSegmenterTests
         // classification possible.
         var segs = TrackSegmenter.Segment([
             Pt(T0, TimeSpan.Zero, 47.4, 8.5, sog: 3.0)
-        ]);
+        ], OneMinute);
         await Assert.That(segs.Length).IsEqualTo(0);
     }
 
@@ -62,7 +127,7 @@ public class TrackSegmenterTests
         for (int i = 0; i <= 30; i++)
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5, sog: 0.1));
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsTrue();
@@ -87,7 +152,7 @@ public class TrackSegmenterTests
             lat += 0.00138;
         }
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsFalse();
@@ -115,14 +180,13 @@ public class TrackSegmenterTests
             lat += 0.00161;       // ~5.8 kn
         }
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(2);
         await Assert.That(segs[0].IsStationary).IsTrue();
         await Assert.That(segs[1].IsStationary).IsFalse();
-        // First segment ends at sample 19 (20 min); second begins at 20.
         await Assert.That(segs[0].PointCount).IsEqualTo(20);
-        await Assert.That(segs[1].PointCount).IsEqualTo(40);
+        await Assert.That(segs[1].PointCount).IsEqualTo(41); // and the last one at anchor
     }
 
     [Test]
@@ -147,7 +211,7 @@ public class TrackSegmenterTests
             lat += 0.00161;
         }
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsFalse();
@@ -165,7 +229,7 @@ public class TrackSegmenterTests
         for (int i = 31; i < 60; i++)
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5, sog: 0.1));
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsTrue();
@@ -186,7 +250,7 @@ public class TrackSegmenterTests
             lat += 0.00162;
         }
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsFalse();
@@ -211,7 +275,7 @@ public class TrackSegmenterTests
             Pt(T0, TimeSpan.FromMinutes(5),  47.40805, 8.5, sog: 2.0),
         };
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         var s = segs[0];
@@ -229,7 +293,7 @@ public class TrackSegmenterTests
             Pt(T0, TimeSpan.FromMinutes(5), 47.41, 8.5, sog: 4, tws: 6, aws: 7, depth: 9.2, extremes: new(1, 7, 14, 12, 1.5, 11)),
             Pt(T0, TimeSpan.FromMinutes(10), 47.42, 8.5, sog: 5, tws: 7, aws: 8, depth: 10.8, extremes: new()),
             Pt(T0, TimeSpan.FromMinutes(15), 47.43, 8.5, sog: 4, tws: 6, aws: 7, depth: 10, extremes: new(3, 5, 10, 9, 8, 13)),
-        ]);
+        ], OneMinute);
 
         var s = segs.Single();
         await Assert.That((s.SogMinMs, s.SogMaxMs, s.WindSpeedApparentMaxMs, s.WindSpeedTrueMaxMs, s.DepthMinM, s.DepthMaxM))
@@ -243,7 +307,7 @@ public class TrackSegmenterTests
         var segs = TrackSegmenter.Segment([
             Pt(T0, TimeSpan.FromMinutes(0), 47.40, 8.5, sog: 3, tws: 5, aws: 6, depth: 10),
             Pt(T0, TimeSpan.FromMinutes(5), 47.41, 8.5, sog: 5, tws: 7, aws: 8, depth: 12),
-        ]);
+        ], OneMinute);
 
         var s = segs.Single();
         await Assert.That((s.SogMinMs, s.SogMaxMs, s.WindSpeedApparentMaxMs, s.WindSpeedTrueMaxMs, s.DepthMinM, s.DepthMaxM))
@@ -264,7 +328,7 @@ public class TrackSegmenterTests
             Pt(T0, TimeSpan.FromMinutes(3),  47.40483, 8.5, sog: 3.0, tws: 9.0),
         };
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         // Average of 5, 7, 9 = 7.0
@@ -280,75 +344,81 @@ public class TrackSegmenterTests
             Pt(T0, TimeSpan.FromMinutes(1),  47.5, 8.5, sog: 3.0),
         };
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs[0].WindSpeedAvgMs).IsNull();
     }
 
+    /// <summary>The helm steps on the throttle at the berth: 90 seconds, four
+    /// points.</summary>
     [Test]
-    public async Task SegmentBoundsAndPointCountConsistent()
+    public async Task A_Few_Moving_Points_At_The_Berth_Are_No_Trip()
     {
-        // 10 stationary + 50 moving samples → two segments whose point
-        // counts sum to the input length, and whose Start/End coincide
-        // with the boundary samples.
-        var pts = new List<TrackPoint>();
-        for (int i = 0; i < 10; i++)
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5, sog: 0.1));
-        double lat = 47.4;
-        for (int i = 10; i < 60; i++)
-        {
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 3.0));
-            lat += 0.00161;
-        }
+        IEnumerable<TrackPoint> burst = Enumerable.Range(0, 4).Select(i =>
+            Pt(T0, TimeSpan.FromSeconds(1800 + i * 30), 47, 8.5, sog: 3));
 
-        var segs = TrackSegmenter.Segment(pts);
-        await Assert.That(segs.Length).IsEqualTo(2);
-        await Assert.That(segs[0].PointCount + segs[1].PointCount).IsEqualTo(60);
-        // First segment starts at first sample.
-        await Assert.That(segs[0].StartUtc).IsEqualTo(pts[0].Timestamp);
-        // Last segment ends at last sample.
-        await Assert.That(segs[1].EndUtc).IsEqualTo(pts[^1].Timestamp);
+        var segs = TrackSegmenter.Segment([.. Leg(0.1, 0, 29), .. burst, .. Leg(0.1, 32, 61)], OneMinute);
+
+        await Assert.That(segs.Select(s => (s.IsStationary, s.PointCount))).IsEquivalentTo([(true, 64)]);
     }
 
     [Test]
-    public async Task BriefMovingSpot_BelowMinSegmentDuration_AbsorbedIntoStationary()
+    [Arguments(3.0, 0.1)]
+    [Arguments(0.1, 3.0)]
+    public async Task One_Odd_Point_At_The_Start_Belongs_To_What_Follows(double odd, double sog)
     {
-        // 30 min stationary at anchor, then a 90-second moving blip
-        // (4 SOG-elevated samples), then back to stationary for 30
-        // more minutes. The middle blip survives the 3-min debounce
-        // (because the candidate flips back too fast for the segmenter
-        // to NOT commit it - actually it gets committed once the run
-        // accumulates DebounceWindow's worth, so a single blip never
-        // gets that far). The merge pass is what saves us: the
-        // resulting "moving" segment is sub-MinSegmentDuration (2 min)
-        // so it gets absorbed.
-        //
-        // Pinned because a check for only "fewer than 2 points" lets
-        // multi-point blips survive - exactly the "14-second moving
-        // trip the helm caused by
-        // stepping on the throttle" case the constant comment warns
-        // about.
-        var pts = new List<TrackPoint>();
-        // 30 min stationary
-        for (int i = 0; i < 30; i++)
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5, sog: 0.1));
-        // 90-second moving spike: 30s, 60s, 90s into the blip from
-        // minute 30. We use shorter cadence here than the 1-min outer
-        // pattern so the blip has multiple samples but stays under
-        // MinSegmentDuration once the debounce committed it.
-        for (int i = 0; i < 4; i++)
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(30) + TimeSpan.FromSeconds(i * 30), 47.4, 8.5, sog: 3.0));
-        // 30 min stationary again, starting at minute 32
-        for (int i = 32; i < 62; i++)
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5, sog: 0.1));
+        // At the start of the window, and again after a gap.
+        var segs = TrackSegmenter.Segment(
+            [.. Leg(odd, 0, 0), .. Leg(sog, 1, 60), .. Leg(odd, 600, 600), .. Leg(sog, 601, 660)], OneMinute);
 
-        var segs = TrackSegmenter.Segment(pts);
+        await Assert.That(segs.Select(s => (s.IsStationary, s.PointCount))).IsEquivalentTo([(sog < 1, 61), (sog < 1, 61)]);
+    }
 
-        // The blip should NOT survive as its own segment. Either we
-        // see one merged stationary segment, or two stationary
-        // segments separated by the (absorbed) blip - both outcomes
-        // mean no spurious "moving" trip.
-        await Assert.That(segs.All(s => s.IsStationary)).IsTrue();
+    [Test]
+    public async Task Segments_That_Meet_At_One_Time_Have_The_Points_Of_The_Track()
+    {
+        TrackPoint[] track = [.. Leg(0.1, 0, 30), .. Leg(3, 30, 60)];
+
+        var segs = TrackSegmenter.Segment(track, OneMinute);
+
+        // The trip starts at the last point of the stay.
+        await Assert.That(segs[0].PointsIn(track)).IsEquivalentTo(track[..31], CollectionOrdering.Matching);
+        await Assert.That(segs[1].PointsIn(track)).IsEquivalentTo(track[30..], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task The_Way_From_And_To_A_Stay_Is_In_The_Trip()
+    {
+        // The boat leaves and arrives within a step of ten minutes.
+        TrackPoint At(int minute, double lat, double sog) =>
+            Pt(T0, TimeSpan.FromMinutes(minute), lat, 8.5, sog: sog, tws: sog, aws: sog, depth: sog, extremes: new(sog, sog, sog, sog, sog, sog));
+        TrackPoint[] track =
+        [
+            At(0, 47, 0.1), At(10, 47, 0.1), At(20, 47.01, 3), At(30, 47.02, 3), At(40, 47.03, 3),
+            At(50, 47.04, 0.1), At(60, 47.04, 0.1),
+        ];
+
+        var segs = TrackSegmenter.Segment(track, TimeSpan.FromMinutes(10));
+
+        await Assert.That(segs.Select(s => s.IsStationary)).IsEquivalentTo([true, false, true], CollectionOrdering.Matching);
+        await Assert.That(segs.Sum(s => s.Duration.TotalMinutes)).IsEqualTo(60);
+        var trip = segs[1];
+        await Assert.That((trip.StartUtc, trip.StartLat, trip.EndUtc, trip.EndLat))
+            .IsEqualTo((track[1].Timestamp, 47, track[5].Timestamp, 47.04));
+        await Assert.That(trip.PointsIn(track)).IsEquivalentTo(track[1..6], CollectionOrdering.Matching);
+        await Assert.That(trip.DistanceMetres).IsEqualTo(GeoMath.HaversineMeters(47, 8.5, 47.04, 8.5)).Within(0.01);
+        await Assert.That((trip.SogMinMs, trip.SogAvgMs, trip.DepthMinM, trip.WindSpeedAvgMs)).IsEqualTo((3, 3, 3, 3));
+    }
+
+    [Test]
+    [Arguments(2, 1)]
+    [Arguments(3, 2)] // as long as the debounce
+    public async Task What_The_Track_Starts_With_Is_A_Segment_Once_It_Lasts(int minutes, int segments)
+    {
+        var segs = TrackSegmenter.Segment([.. Leg(3, 0, minutes), .. Leg(0.1, minutes + 1, 60)], OneMinute);
+
+        await Assert.That(segs.Length).IsEqualTo(segments);
+        await Assert.That(segs[^1].IsStationary).IsTrue();
     }
 
     [Test]
@@ -364,7 +434,7 @@ public class TrackSegmenterTests
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5,
                 sog: TrackSegmenter.MovingThresholdMs));
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsTrue();
@@ -382,7 +452,7 @@ public class TrackSegmenterTests
             lat += 0.00014;       // matches ~0.258 m/s
         }
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsFalse();
@@ -404,7 +474,7 @@ public class TrackSegmenterTests
         };
 
         // Should not throw on the divide-by-zero path.
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         // Single segment, classified as stationary.
         await Assert.That(segs.Length).IsEqualTo(1);
@@ -425,7 +495,7 @@ public class TrackSegmenterTests
         for (int i = 30; i < 30 + minutesAtAnchor; i++)
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 0.1));
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
 
         await Assert.That(segs.Select(s => s.IsStationary).SequenceEqual(splits ? [false, true] : [false])).IsTrue();
     }
@@ -445,7 +515,7 @@ public class TrackSegmenterTests
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4 + dLat, 8.5, sog: 0.1));
         }
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
         await Assert.That(segs.Length).IsEqualTo(1);
         await Assert.That(segs[0].IsStationary).IsTrue();
         await Assert.That(segs[0].DistanceMetres).IsGreaterThan(0);
@@ -490,7 +560,7 @@ public class TrackSegmenterTests
             lat += 0.0001;   // walk position so distance > 0
         }
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
         await Assert.That(segs.Length).IsEqualTo(1);
         var s = segs[0];
         await Assert.That(s.IsStationary).IsFalse();
@@ -514,6 +584,15 @@ public class TrackSegmenterTests
     }
 
     [Test]
+    public async Task The_Mean_Wind_Direction_Is_Between_0_And_360_Degrees()
+    {
+        var trip = TrackSegmenter.Segment(
+            [.. Leg(3, 0, 9).Select((p, i) => p with { WindDirectionTrue = (i % 2 == 0 ? 260 : 280) * GeoMath.DegToRad })], OneMinute).Single();
+
+        await Assert.That(trip.WindDirectionTrueAvgRad!.Value * GeoMath.RadToDeg).IsEqualTo(270).Within(1e-6);
+    }
+
+    [Test]
     public async Task Aggregates_NullWind_LeavesAggregatesNull()
     {
         // A leg where the points carry no wind samples at all (boat
@@ -525,7 +604,7 @@ public class TrackSegmenterTests
         for (int i = 0; i <= 20; i++)
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4 + i * 0.001, 8.5, sog: 3.0));
 
-        var segs = TrackSegmenter.Segment(pts);
+        var segs = TrackSegmenter.Segment(pts, OneMinute);
         await Assert.That(segs.Length).IsEqualTo(1);
         var s = segs[0];
 

@@ -18,7 +18,7 @@ public sealed class TripDetailPanelTests
 
     private static TrackSegment Stay(TrackPoint[] points) =>
         new(points[0].Timestamp, points[^1].Timestamp, points[0].Latitude, points[0].Longitude,
-            points[^1].Latitude, points[^1].Longitude, 0, null, null, null, null, IsStationary: true, points.Length);
+            points[^1].Latitude, points[^1].Longitude, 0, null, null, null, null, IsStationary: true, 0, points.Length);
 
     private static string FullBucket(IRenderedComponent<TripDetailPanel> cut) =>
         cut.FindAll(".trip-heading-bucket").Single(b => b.GetAttribute("title")!.Contains("(4 points")).TextContent.Trim();
@@ -29,16 +29,16 @@ public sealed class TripDetailPanelTests
         await using var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         var first = Points(47, 90);
-        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, Stay(first)).Add(c => c.Points, first));
+        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, Stay(first)).Add(c => c.Points, new ArraySegment<TrackPoint>(first)));
         await Assert.That(FullBucket(cut)).IsEqualTo("E");
         await Assert.That(cut.Markup).Contains(CoordinateText.Position(47.03, 8, CoordinateFormat.Ddm));
 
-        cut.Render(p => p.Add(c => c.Segment, Stay(first)).Add(c => c.Points, first));
+        cut.Render(p => p.Add(c => c.Segment, Stay(first)).Add(c => c.Points, new ArraySegment<TrackPoint>(first)));
         await Assert.That(FullBucket(cut)).IsEqualTo("E");
         await Assert.That(cut.Markup).Contains(CoordinateText.Position(47.03, 8, CoordinateFormat.Ddm));
 
         var second = Points(50, 180);
-        cut.Render(p => p.Add(c => c.Segment, Stay(second)).Add(c => c.Points, second));
+        cut.Render(p => p.Add(c => c.Segment, Stay(second)).Add(c => c.Points, new ArraySegment<TrackPoint>(second)));
         await Assert.That(FullBucket(cut)).IsEqualTo("S");
         await Assert.That(cut.Markup).Contains(CoordinateText.Position(50.03, 8, CoordinateFormat.Ddm));
     }
@@ -55,7 +55,7 @@ public sealed class TripDetailPanelTests
             IsStationary = false, DistanceMetres = 5000, SogAvgMs = 2, SogMaxMs = 3, SogMinMs = 1, WindSpeedAvgMs = 5,
             WindSpeedTrueMaxMs = 8, WindSpeedApparentAvgMs = 6, WindSpeedApparentMaxMs = 9, DepthAvgM = 10, DepthMinM = 3, DepthMaxM = 20,
         };
-        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, trip).Add(c => c.Points, points));
+        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, trip).Add(c => c.Points, new ArraySegment<TrackPoint>(points)));
         string text = cut.Markup;
         await Assert.That(text).Contains("Trip · 3.11 mi");
         await Assert.That(cut.FindAll(".trip-stat-value").Select(v => v.TextContent.Trim())).Contains("9.8 ft");

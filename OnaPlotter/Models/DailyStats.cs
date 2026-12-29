@@ -7,28 +7,23 @@ namespace OnaPlotter.Models;
 /// in the helm's local timezone.
 /// <para>
 /// Why local-day rather than UTC: the helm reads "Saturday April 19"
-/// and expects the row to cover the activities they did on that day
-/// of their wall clock, not a UTC-midnight bucket that splits an
-/// evening passage across two rows. Aggregator converts segment
-/// timestamps to local before binning.
+/// and expects the row to cover what they did on that day of their wall
+/// clock. A stay or a trip over midnight is on each of its days with its
+/// share, so no day has more hours than it has.
 /// </para>
 /// </summary>
-/// <param name="LocalDate">The calendar date in the helm's chosen
-/// timezone (UTC midnight of that local day, kind=Unspecified so the
-/// UI renders without re-converting).</param>
-/// <param name="TripCount">Moving segments whose START fell on this
-/// day. A segment crossing midnight is attributed to the start day
-/// only; clipping by date would need a uniform-speed assumption
-/// inside the segment, deferred until a real case proves it matters.</param>
-/// <param name="MovingDurationSeconds">Sum of moving-segment
-/// durations attributed to this day.</param>
-/// <param name="StationaryDurationSeconds">Sum of stationary-segment
-/// durations attributed to this day.</param>
-/// <param name="DistanceMetres">Sum of moving-segment distances on
-/// this day. Stationary distance excluded - same discipline as
+/// <param name="LocalDate">The calendar date in the helm's timezone
+/// (midnight, kind=Unspecified so the UI renders without
+/// re-converting).</param>
+/// <param name="TripCount">Trips that started on this day. One that goes on
+/// from the day before is not counted again.</param>
+/// <param name="MovingDurationSeconds">Time under way on this day.</param>
+/// <param name="StationaryDurationSeconds">Time at rest on this day.</param>
+/// <param name="DistanceMetres">Distance under way on this day. Stays
+/// excluded - same discipline as
 /// <see cref="StatsTotals.TotalDistanceMetres"/>.</param>
 /// <param name="MaxSogMs">Peak SOG observed on this day. Considers
-/// all segments (a momentary surge inside a stationary "ferry-wash"
+/// stays too (a momentary surge inside a stationary "ferry-wash"
 /// segment is still a real reading), matching the page-level
 /// MaxSogMs definition.</param>
 /// <param name="AvgSogMs">Distance over moving time for this day.

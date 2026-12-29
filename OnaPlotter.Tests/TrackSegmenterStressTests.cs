@@ -4,40 +4,27 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// <see cref="TrackSegmenter"/> on long tracks: every input point is covered,
-/// segments do not overlap, and a pure dwell or a pure passage is not
+/// <see cref="TrackSegmenter"/> on long tracks: every step is in one segment, and a pure dwell or a pure passage is not
 /// fragmented.
 /// </summary>
 public class TrackSegmenterStressTests
 {
+    private static readonly TimeSpan OneMinute = TimeSpan.FromMinutes(1);
+
     [Test]
-    public async Task Segment_ALongPassage_CoversEveryPointWithoutOverlap()
+    public async Task Segment_ALongPassage_CoversEveryPointAndStep()
     {
         // Eight phases of 50 minutes, dwell and passage in turn.
         var points = SyntheticTrack(12_000, seed: 12345);
 
-        var segments = TrackSegmenter.Segment(points);
+        var segments = TrackSegmenter.Segment(points, OneMinute);
 
         await Assert.That(segments.Length).IsGreaterThan(1);
 
-        // Coverage: every input point sits inside exactly one output
-        // segment (or in the merge-prefix that gets dropped, which
-        // shouldn't happen because we generate clean dwell+passage
-        // patterns longer than the 2-min merge floor). Sum of
-        // PointCount across segments should equal total input.
-        int totalPoints = 0;
-        for (int i = 0; i < segments.Length; i++) totalPoints += segments[i].PointCount;
-        await Assert.That(totalPoints)
-            .IsEqualTo(points.Count)
-            .Because("every input point should land in some segment");
-
-        // No two segments overlap in time. Each segment's start strictly
-        // succeeds the previous segment's end.
+        // Each segment starts at the point where the one before it ends.
+        await Assert.That((segments[0].FirstPoint, segments[^1].FirstPoint + segments[^1].PointCount)).IsEqualTo((0, points.Count));
         for (int i = 1; i < segments.Length; i++)
-        {
-            await Assert.That(segments[i].StartUtc)
-                .IsGreaterThanOrEqualTo(segments[i - 1].EndUtc);
-        }
+            await Assert.That(segments[i].FirstPoint).IsEqualTo(segments[i - 1].FirstPoint + segments[i - 1].PointCount - 1);
     }
 
     [Test]
@@ -61,12 +48,8 @@ public class TrackSegmenterStressTests
                 CourseOverGround: null, Heading: null,
                 WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null));
         }
-        var segs = TrackSegmenter.Segment(points);
-        // Should be exactly one (or maybe two if the merge boundary
-        // catches the head). All segments should be IsStationary.
-        await Assert.That(segs.Length).IsLessThanOrEqualTo(2);
-        for (int i = 0; i < segs.Length; i++)
-            await Assert.That(segs[i].IsStationary).IsTrue();
+        var segs = TrackSegmenter.Segment(points, OneMinute);
+        await Assert.That(segs.Single().IsStationary).IsTrue();
     }
 
     [Test]
@@ -89,16 +72,13 @@ public class TrackSegmenterStressTests
                 CourseOverGround: null, Heading: null,
                 WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null));
         }
-        var segs = TrackSegmenter.Segment(points);
-        await Assert.That(segs.Length).IsLessThanOrEqualTo(2);
-        for (int i = 0; i < segs.Length; i++)
-            await Assert.That(segs[i].IsStationary).IsFalse();
+        var segs = TrackSegmenter.Segment(points, OneMinute);
+        await Assert.That(segs.Single().IsStationary).IsFalse();
     }
 
     /// <summary>
     /// Generate a synthetic track that alternates between dwell (anchor /
-    /// harbour) and passage (cruising) phases. Each phase is at least
-    /// 30 minutes so both pass the merge floor cleanly.
+    /// harbour) and passage (cruising) phases of 50 minutes.
     /// </summary>
     private static List<TrackPoint> SyntheticTrack(int count, int seed)
     {
@@ -106,7 +86,6 @@ public class TrackSegmenterStressTests
         var t = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var points = new List<TrackPoint>(count);
         double lat = 47.4, lon = 8.5;
-        // Alternate phase every ~1800 s of timeline.
         bool moving = false;
         int phaseSamples = 1500;
         int phaseCount = 0;

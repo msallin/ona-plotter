@@ -191,6 +191,7 @@ public class TripSummaryTests
             SogMinMs: sogMinMs,
             WindSpeedAvgMs: twsAvgMs,
             IsStationary: false,
+            FirstPoint: 0,
             PointCount: 100,
             DepthMinM: depthMinM,
             WindSpeedTrueMaxMs: twsMaxMs,
@@ -203,7 +204,7 @@ public class TripSummaryTests
     public async Task InFeetAndMiles_NothingStaysInOnasOwnUnits()
     {
         var s = new TrackSegment(TestClock.FixedUtcNow, TestClock.FixedUtcNow.AddHours(1), 47, 8, 47.1, 8, 11_000, 3, 4, 2, 6,
-            false, 60, 10, 20, 4, 9, 7, 10, 1);
+            false, 0, 60, 10, 20, 4, 9, 7, 10, 1);
         string text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm, UnitSystem.ImperialUk);
         await Assert.That(text).Contains("Distance: 6.84 mi");
         await Assert.That(text).Contains("SOG: avg 6.7 mph, min 4.5 mph, max 8.9 mph");

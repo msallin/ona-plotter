@@ -12,6 +12,11 @@ namespace OnaPlotter.Models;
 /// m/s. Conversion to nautical miles + knots happens at the UI layer
 /// via <c>OnaPlotter.Utilities.Format</c>.
 /// </para>
+/// <para>
+/// A trip starts at the last sample of the stay before it and ends at the
+/// first of the stay after it, so those two are in both. Averages and extremes
+/// are without them.
+/// </para>
 /// </summary>
 /// <param name="StartUtc">Timestamp of the first sample in the segment.</param>
 /// <param name="EndUtc">Timestamp of the last sample in the segment.</param>
@@ -39,8 +44,9 @@ namespace OnaPlotter.Models;
 /// <param name="IsStationary">Classification: true = boat dwelled
 /// (anchor / berth / drifting under threshold); false = moving (under
 /// way). Drives the History-page colouring and the table-view filter.</param>
-/// <param name="PointCount">Number of underlying samples. Mostly for
-/// debugging: a segment with one point is suspect.</param>
+/// <param name="FirstPoint">Index of the first sample in the track that was
+/// segmented.</param>
+/// <param name="PointCount">Number of samples, two or more.</param>
 /// <param name="DepthAvgM">Mean depth over samples whose
 /// <c>environment.depth.belowTransducer</c> was present. Null when
 /// no depth samples landed (boat without a transducer; or out-of-
@@ -81,6 +87,7 @@ public sealed record TrackSegment(
     double? SogMinMs,
     double? WindSpeedAvgMs,
     bool IsStationary,
+    int FirstPoint,
     int PointCount,
     double? DepthAvgM = null,
     double? DepthMaxM = null,
@@ -93,4 +100,8 @@ public sealed record TrackSegment(
     /// <summary>Wall-clock duration. Computed; kept off the parameter
     /// list because <c>StartUtc</c> + <c>EndUtc</c> already carry it.</summary>
     public TimeSpan Duration => EndUtc - StartUtc;
+
+    /// <summary>The samples of the segment in <paramref name="track"/>, the one
+    /// it was made of.</summary>
+    public ArraySegment<TrackPoint> PointsIn(TrackPoint[] track) => new(track, FirstPoint, PointCount);
 }

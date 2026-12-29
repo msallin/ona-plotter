@@ -264,11 +264,11 @@
            the page's theme tokens cleanly without the modal-backdrop
            opacity logic getting in the way. *@
         @if (tripDetailIdx is int detailIdx
-             && segments is { Length: > 0 }
+             && points is not null && segments is { Length: > 0 }
              && detailIdx >= 0 && detailIdx < segments.Length)
         {
             <TripDetailPanel Segment="segments[detailIdx]"
-                             Points="SegmentPoints(segments[detailIdx])"
+                             Points="segments[detailIdx].PointsIn(points)"
                              PositionFormat="Settings.PositionFormat"
                              OnClose="CloseTripDetail"
                              OnOpenOnMap="@(() => OpenSegmentOnMap(detailIdx))"
@@ -846,15 +846,16 @@
     /// existing route picker is then a one-click "Activate" away
     /// from re-running it.
     /// <para>
-    /// Coords come from slicing the chronological <c>points</c>
-    /// array by the segment's [StartUtc, EndUtc] window. Default name =
-    /// "Trip yyyy-MM-dd HH:mm" so saved trips list naturally; the helm
-    /// can rename later via the Resources page or the Layers panel.
+    /// Default name = "Trip yyyy-MM-dd HH:mm" so saved trips list
+    /// naturally; the helm can rename later via the Resources page or the
+    /// Layers panel.
     /// </para>
     /// </summary>
     private async Task SaveSegmentAsRouteAsync(TrackSegment s)
     {
         if (points is null) return;
+        // Read now: a load may bring another track while the helm types a name.
+        var track = s.PointsIn(points);
 
         // Suggest a name, let the helm tweak before commit. Cancel
         // = abort. Whitespace-only = use the suggestion.
@@ -867,20 +868,13 @@
         if (chosen is null) return;
         string name = string.IsNullOrWhiteSpace(chosen) ? suggested : chosen;
 
-        var coords = SegmentPoints(s).Select(p => new[] { p.Latitude, p.Longitude }).ToList();
-        if (coords.Count < 2)
-        {
-            Toasts.Error("Trip has fewer than 2 points - can't save as a route.");
-            return;
-        }
-
         // Thin the dense GPS sample stream down to a waypoint set that
         // preserves the leg's shape but is sane to push to a chart-
         // plotter or replay later. 10 m perpendicular tolerance keeps
         // headland turns and channel kinks while collapsing GPS-noise
         // wiggle on straight runs. Endpoints always survive so the
         // saved route still starts / ends where the trip did.
-        coords = RouteSimplify.Rdp(coords, RouteSimplify.TrackToRouteToleranceMeters);
+        var coords = RouteSimplify.Rdp([.. track.Select(p => new[] { p.Latitude, p.Longitude })], RouteSimplify.TrackToRouteToleranceMeters);
 
         if (!_routeSaves.Add(s.StartUtc))
         {
@@ -938,46 +932,15 @@
         tripDetailIdx = null;
     }
 
-    /// <summary>Slice the chronological <c>points</c> array by the
-    /// supplied segment's [StartUtc, EndUtc] window. Used by the
-    /// trip-detail panel + by the per-trip Export / Share /
-    /// Save-as-route paths so they share one slicing rule. Returns
-    /// an empty array when <c>points</c> is null (lifecycle race).
-    /// The same trip of the same load returns the same list, so the
-    /// open panel keeps its figures through a playback step; a new
-    /// load brings new arrays and with them a new slice.
-    /// </summary>
-    private IReadOnlyList<TrackPoint> SegmentPoints(TrackSegment s)
-    {
-        if (points is null || points.Length == 0) return [];
-        if (ReferenceEquals(_sliceSegment, s) && ReferenceEquals(_sliceSource, points)) return _slice;
-        var slice = new List<TrackPoint>();
-        foreach (var p in points)
-        {
-            if (p.Timestamp < s.StartUtc) continue;
-            if (p.Timestamp > s.EndUtc) break;
-            slice.Add(p);
-        }
-        (_sliceSegment, _sliceSource, _slice) = (s, points, slice);
-        return slice;
-    }
-
-    private TrackSegment? _sliceSegment;
-    private TrackPoint[]? _sliceSource;
-    private IReadOnlyList<TrackPoint> _slice = [];
-
     /// <summary>GPX or GeoJSON download of the trip. The format
     /// chooser uses the shared confirmation modal so the helm sees
     /// the same dialog they use for waypoints / routes / regions on
     /// the Resources page; cancel = abort.</summary>
     private async Task ExportSegmentAsync(TrackSegment s)
     {
-        var pts = SegmentPoints(s);
-        if (pts.Count < 2)
-        {
-            Toasts.Error("Trip has fewer than 2 points - nothing to export.");
-            return;
-        }
+        if (points is null) return;
+        // Read now: a load may bring another track while the helm picks a format.
+        var track = s.PointsIn(points);
 
         const string FormatGpx = "GPX";
         const string FormatGeoJson = "GeoJSON";
@@ -1014,8 +977,8 @@
 
         string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH-mm}";
         string? content = picked == FormatGpx
-            ? ResourceExporter.TripGpx(suggested, pts, gpxOptions)
-            : ResourceExporter.TripGeoJson(suggested, s, pts);
+            ? ResourceExporter.TripGpx(suggested, track, gpxOptions)
+            : ResourceExporter.TripGeoJson(suggested, s, track);
         if (content is null)
         {
             Toasts.Error("Couldn't build export - trip has no usable geometry.");
@@ -1045,12 +1008,6 @@
     /// the raw geometry use the Export button alongside.</summary>
     private async Task ShareSegmentAsync(TrackSegment s)
     {
-        var pts = SegmentPoints(s);
-        if (pts.Count < 2)
-        {
-            Toasts.Error("Trip has fewer than 2 points - nothing to share.");
-            return;
-        }
         string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
         string content = TripSummary.Build(suggested, s, Settings.PositionFormat, Units);
         await ShareService.ShareTextAsync(suggested, content);
@@ -1213,21 +1170,18 @@
         // draws with distinct styling + per-segment hover tooltips.
         // CT lets the helm cancel a slow sat-link fetch via the
         // Loading…/Cancel button.
+        var samplingStep = TrackChoices.SpanOf(resolution, fallback: TimeSpan.FromMinutes(5));
         var answer = await TrackApi.GetServerTrackPointsAsync(
-            from: fromUtc, to: toUtc, window: window,
-            resolution: TrackChoices.SpanOf(resolution, fallback: TimeSpan.FromMinutes(5)), ct: ct);
+            from: fromUtc, to: toUtc, window: window, resolution: samplingStep, ct: ct);
         loadFailure = answer.Success ? null : ApiResult.Fail(answer.Error, answer.StatusCode);
         points = answer.Value;
-        segments = points is { Length: > 0 } ? TrackSegmenter.Segment(points) : null;
+        segments = points is { Length: > 0 } ? TrackSegmenter.Segment(points, samplingStep) : null;
         playbackIndex = 0;
         playing = false;
         playTimer?.Dispose();
         playTimer = null;
 
-        if (points is { Length: > 0 } && segments is { Length: > 0 })
-        {
-            RenderMapSegments(fitBounds: true);
-        }
+        RenderMapSegments(fitBounds: true);
         DrawBoatMarker();
         StateHasChanged();
     }
@@ -1241,10 +1195,9 @@
     /// chosen pan / zoom survives the re-render).</summary>
     private void RenderMapSegments(bool fitBounds)
     {
-        if (points is null || points.Length == 0
-            || segments is null || segments.Length == 0) return;
-
-        if (_map is null) return;
+        // Points with gaps all around them are in no segment: the map then
+        // shows the playback marker and no former track.
+        if (points is not { Length: > 0 } || segments is null || _map is null) return;
         _mapUnits = Units;
         // Style, colour and tooltip are all decided by HistorySegmentRender;
         // the map only draws the payload.

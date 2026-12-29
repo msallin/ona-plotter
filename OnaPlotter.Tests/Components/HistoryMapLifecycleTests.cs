@@ -85,16 +85,18 @@ public class HistoryMapLifecycleTests
 
     private static Func<Task<IGlBridge>> Loaded(FakeGlBridge gl) => () => Task.FromResult<IGlBridge>(gl);
 
-    /// <summary>An hour under way, from <see cref="StartLatitude"/>.</summary>
+    /// <summary>Under way, from <see cref="StartLatitude"/>: 60 points, one
+    /// each <see cref="Step"/>.</summary>
     private sealed class OneTripApi : ITrackApi
     {
         public double StartLatitude { get; set; } = 47;
+        public TimeSpan Step { get; set; } = TimeSpan.FromMinutes(1);
 
         public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
             TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
             => Task.FromResult(ApiResult<TrackPoint[]>.Ok([.. Enumerable.Range(0, 60).Select(i =>
-                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), StartLatitude + i * 0.002, 8, 4, null, null, null, null, null))]));
+                new TrackPoint(TestClock.FixedUtcNow + (i - 60) * Step, StartLatitude + i * 0.002, 8, 4, null, null, null, null, null))]));
     }
 
     /// <summary>A server without track history.</summary>
@@ -471,18 +473,38 @@ public class HistoryMapLifecycleTests
         var cut = ctx.Render<History>();
         await Eventually.Is(() => gl.Events is not null && cut.FindAll(".history-trip-row").Count == 1);
         await cut.InvokeAsync(() => cut.Find(".history-trip-row").ClickAsync(new()));
-        IReadOnlyList<TrackPoint> Shown() =>
+        ArraySegment<TrackPoint> Shown() =>
             cut.FindComponent<Bunit.TestDoubles.Stub<TripDetailPanel>>().Instance.Parameters.Get(p => p.Points);
 
         var opened = Shown();
         await Assert.That(opened.Count).IsEqualTo(60);
         cut.Render();
-        await Assert.That(ReferenceEquals(Shown(), opened)).IsTrue();
+        await Assert.That(Shown() == opened).IsTrue();
 
         api.StartLatitude = 50;
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
         await Eventually.Is(() => Shown()[0].Latitude == 50);
         await Assert.That(Shown().Count).IsEqualTo(60);
+    }
+
+    [Test]
+    public async Task Points_With_Gaps_All_Around_Them_Leave_No_Trip_On_The_Map()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new OneTripApi { Step = TimeSpan.FromHours(4) }, new FakeChartApi());
+        ctx.Services.GetRequiredService<HistoryPageState>().Resolution = "4h";
+        var cut = ctx.Render<History>();
+        int Lines()
+        {
+            gl.Settle();
+            return gl.DrawOrder.Count(h => gl.Batches[h].Kind == BatchKind.Lines);
+        }
+        await Eventually.Is(() => gl.Events is not null && Lines() == 1);
+
+        await cut.InvokeAsync(() => cut.Find("[aria-label='Sampling resolution']").ChangeAsync(new() { Value = "5m" }));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
+
+        await Eventually.Is(() => Lines() == 0);
     }
 
     [Test]
@@ -521,6 +543,32 @@ public class HistoryMapLifecycleTests
 
         await Assert.That(sent).IsEquivalentTo([(sent[0].Id, "Out"), (sent[0].Id, "Out and back")]);
         await Assert.That(Guid.Parse(sent[0].Id).Version).IsEqualTo(4);
+    }
+
+    [Test]
+    [Arguments("Save")]
+    [Arguments("Export")]
+    public async Task A_Load_While_The_Helm_Is_Asked_Does_Not_Change_The_Trip_They_Chose(string action)
+    {
+        var api = new OneTripApi();
+        var routes = new FakeRouteApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi(), routes: routes);
+        var files = ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
+        files.Mode = JSRuntimeMode.Loose;
+        var asked = ctx.Services.GetRequiredService<IConfirmationService>();
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
+
+        var done = cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Single(b => b.TextContent == action).ClickAsync(new()));
+        api.StartLatitude = 50;
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
+        if (asked.IsChoice) asked.Pick("GeoJSON");
+        else asked.Resolve(true);
+        await done;
+
+        if (action == "Save") await Assert.That(routes.CreatedLatLon[0][0]).IsEqualTo(47);
+        else await Assert.That((string)files.Invocations["triggerFileDownload"].Single().Arguments[1]!).Contains("47.002");
     }
 
     [Test]
