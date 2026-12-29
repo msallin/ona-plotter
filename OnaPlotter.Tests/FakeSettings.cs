@@ -130,6 +130,7 @@ internal sealed class FakeSettings : IAppSettings
     // commonly mutate them inline before the SUT's first read), so
     // drive the wire explicitly when a test needs to.
     public event Action? OnSettingsChanged;
+    public bool HasSettingsSubscribers => OnSettingsChanged is not null;
     public void InvokeOnSettingsChanged() => OnSettingsChanged?.Invoke();
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -264,12 +265,18 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetMarinePoiChandleryEnabledAsync(bool v) { MarinePoiChandleryEnabled = v; return Task.CompletedTask; }
     public Task SetMarinePoiDrinkingWaterEnabledAsync(bool v) { MarinePoiDrinkingWaterEnabled = v; return Task.CompletedTask; }
     public Task SetMarinePoiPumpOutEnabledAsync(bool v) { MarinePoiPumpOutEnabled = v; return Task.CompletedTask; }
-    public Task SetAlarmRuleDisabledAsync(string title, bool disabled)
+    public Task SetAlarmRuleDisabledAsync(string persistedKey, bool disabled)
+        => SetAlarmRulesDisabledAsync([persistedKey], disabled);
+
+    public Task SetAlarmRulesDisabledAsync(IReadOnlyCollection<string> persistedKeys, bool disabled)
     {
-        var key = (title ?? string.Empty).Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(key)) return Task.CompletedTask;
-        if (disabled) DisabledAlarmRulesSet.Add(key);
-        else DisabledAlarmRulesSet.Remove(key);
+        foreach (var persistedKey in persistedKeys)
+        {
+            var key = persistedKey.Trim().ToUpperInvariant();
+            if (disabled) DisabledAlarmRulesSet.Add(key);
+            else DisabledAlarmRulesSet.Remove(key);
+        }
+        InvokeOnSettingsChanged();
         return Task.CompletedTask;
     }
     public Task SetMapViewAsync(double lat, double lon, int zoom)

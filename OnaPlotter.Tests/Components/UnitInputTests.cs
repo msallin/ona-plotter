@@ -88,7 +88,7 @@ public class UnitInputTests
         {
             _limit = limit;
             Units = new FakeUnitPreferences(units);
-            Settings = new AppSettingsService(Storage);
+            Settings = SettingsServiceFactory.Create(Storage);
             if (stored is double v) limit.Set(Settings, v).GetAwaiter().GetResult();
             _ctx.Services.AddSingleton<IAppSettings>(Settings);
             // As Program.cs has it.
@@ -115,7 +115,7 @@ public class UnitInputTests
         /// them.</summary>
         public async Task<double> AfterReload()
         {
-            var next = new AppSettingsService(Storage);
+            var next = SettingsServiceFactory.Create(Storage);
             await next.InitializeAsync();
             return _limit.Get(next);
         }
@@ -404,7 +404,7 @@ public class UnitInputTests
         // The setting's own limits are its setter's.
         var copy = new InMemoryKv();
         foreach (var (key, stored) in rig.Storage.Values) copy.Values[key] = stored;
-        var settings = new AppSettingsService(copy);
+        var settings = SettingsServiceFactory.Create(copy);
         settings.InitializeAsync().GetAwaiter().GetResult();
         limit.Set(settings, unit.To(limit.StoredIn, value)).GetAwaiter().GetResult();
         return limit.Get(settings);

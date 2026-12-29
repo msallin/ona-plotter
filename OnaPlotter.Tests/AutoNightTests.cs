@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests;
 public class AutoNightTests
 {
     private readonly FakeTimeProvider _clock = new(TestClock.FixedUtcNow);
-    private readonly AppSettingsService _settings = new(new InMemoryKv());
+    private readonly AppSettingsService _settings = SettingsServiceFactory.Create(new InMemoryKv());
 
     private async Task<AutoNight> NewAsync(bool auto = true)
     {

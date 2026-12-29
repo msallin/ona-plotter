@@ -17,7 +17,7 @@ public class HarborModeSettingsTests
     public async Task HarborMode_DefaultsFalse_OnFreshInitialize()
     {
         var kv = new RecordingKv();
-        var s = new AppSettingsService(kv);
+        var s = SettingsServiceFactory.Create(kv);
         await s.InitializeAsync();
         await Assert.That(s.HarborMode).IsFalse();
     }
@@ -26,7 +26,7 @@ public class HarborModeSettingsTests
     public async Task SetHarborModeAsync_FlipsFlag_WithoutPersisting()
     {
         var kv = new RecordingKv();
-        var s = new AppSettingsService(kv);
+        var s = SettingsServiceFactory.Create(kv);
         await s.InitializeAsync();
 
         await s.SetHarborModeAsync(true);
@@ -50,7 +50,7 @@ public class HarborModeSettingsTests
         // flag would change; the rest of the bundle would lag until
         // the next unrelated settings tick.
         var kv = new RecordingKv();
-        var s = new AppSettingsService(kv);
+        var s = SettingsServiceFactory.Create(kv);
         await s.InitializeAsync();
 
         int fired = 0;
@@ -78,7 +78,7 @@ public class HarborModeSettingsTests
         kv.Values["harborMode.v1"] = "true";
         kv.Values["harbor"] = "true";
 
-        var s = new AppSettingsService(kv);
+        var s = SettingsServiceFactory.Create(kv);
         await s.InitializeAsync();
         await Assert.That(s.HarborMode).IsFalse();
     }
@@ -94,7 +94,7 @@ public class HarborModeSettingsTests
         // the moment a load path appears, not after a helm complains
         // their forgotten Harbor mode came back on next sail.
         var kv = new RecordingKv();
-        var s = new AppSettingsService(kv);
+        var s = SettingsServiceFactory.Create(kv);
         await s.InitializeAsync();
 
         bool anyHarborKey = kv.Reads.Any(k =>

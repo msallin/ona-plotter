@@ -81,7 +81,7 @@ public class SettingLimitsTests
             var kv = new InMemoryKv();
             foreach (var (other, value) in c.Given) await kv.SetAsync(other, value);
             await kv.SetAsync(key, entered.ToString(CultureInfo.InvariantCulture));
-            var settings = new AppSettingsService(kv);
+            var settings = SettingsServiceFactory.Create(kv);
 
             await settings.InitializeAsync();
 
@@ -99,7 +99,7 @@ public class SettingLimitsTests
         {
             var kv = new InMemoryKv();
             foreach (var (other, value) in c.Given) await kv.SetAsync(other, value);
-            var settings = new AppSettingsService(kv);
+            var settings = SettingsServiceFactory.Create(kv);
             await settings.InitializeAsync();
 
             await c.Set(settings, entered);
@@ -118,7 +118,7 @@ public class SettingLimitsTests
     {
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.MapView, stored);
-        var settings = new AppSettingsService(kv);
+        var settings = SettingsServiceFactory.Create(kv);
 
         await settings.InitializeAsync();
 

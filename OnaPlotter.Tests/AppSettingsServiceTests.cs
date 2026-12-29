@@ -6,9 +6,28 @@ namespace OnaPlotter.Tests;
 public class AppSettingsServiceTests
 {
     [Test]
+    public async Task SeveralAlarmRules_AreSwitchedWithOneSaveAndOneEvent()
+    {
+        var kv = new RecordingKv();
+        var svc = SettingsServiceFactory.Create(kv);
+        int events = 0;
+        svc.OnSettingsChanged += () => events++;
+
+        await svc.SetAlarmRulesDisabledAsync([" shallow ", "CPA", ""], disabled: true);
+
+        await Assert.That(svc.DisabledAlarmRules).IsEquivalentTo(new HashSet<string> { "SHALLOW", "CPA" });
+        await Assert.That((kv.Writes.Count, events)).IsEqualTo((1, 1));
+
+        await svc.SetAlarmRulesDisabledAsync(["CPA", "SHALLOW"], disabled: true);
+        await svc.SetAlarmRulesDisabledAsync([], disabled: false);
+
+        await Assert.That((kv.Writes.Count, events)).IsEqualTo((1, 1));
+    }
+
+    [Test]
     public async Task Defaults_WhenStorageEmpty()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
 
         await Assert.That(svc.NightMode).IsFalse();
@@ -41,7 +60,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync(SettingKeys.MapOrientation, "course");
         await kv.SetAsync(SettingKeys.DepthAlarmThreshold, "5.5");
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.NightMode).IsTrue();
@@ -53,11 +72,11 @@ public class AppSettingsServiceTests
     public async Task ThePassword_IsKeptForItsServerOnly()
     {
         var kv = new InMemoryKv();
-        var before = new AppSettingsService(kv);
+        var before = SettingsServiceFactory.Create(kv);
         await before.InitializeAsync();
         await before.SetStoredPasswordAsync("http://boat.local:3000", "pass  word ");
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.StoredPasswordFor("http://boat.local:3000")).IsEqualTo("pass  word ");
         await Assert.That(svc.StoredPasswordFor("http://boat.local:300")).IsEqualTo("");
@@ -75,7 +94,7 @@ public class AppSettingsServiceTests
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.RememberPassword, "true");
         await kv.SetAsync("standalonePassword.v1", "pwd");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         await svc.InitializeAsync();
 
@@ -96,7 +115,7 @@ public class AppSettingsServiceTests
         var kv = new InMemoryKv();
         await kv.SetAsync("standaloneMode.v1", "true");
         await kv.SetAsync("standaloneServerUrl.v1", "http://openplotter.local:3000");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         int fired = 0;
         svc.OnSettingsChanged += () => fired++;
 
@@ -113,7 +132,7 @@ public class AppSettingsServiceTests
         // The double-init guard short-circuits the second call entirely;
         // a second fan-out would surprise subscribers that paid the
         // first-load cost and don't expect a second pass on a no-op.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         int fired = 0;
         svc.OnSettingsChanged += () => fired++;
@@ -127,7 +146,7 @@ public class AppSettingsServiceTests
     public async Task SetPersists()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetNightModeAsync(true);
@@ -147,7 +166,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task WeatherOverlayOpacity_DefaultsTo0_5()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(0.5);
     }
@@ -163,7 +182,7 @@ public class AppSettingsServiceTests
         // a paint index modulo n anyway, but pinning the clamp here
         // catches a future drift in the setter.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.RadarBearingCorrectionDeg).IsEqualTo(0.0);
 
@@ -184,7 +203,7 @@ public class AppSettingsServiceTests
     public async Task SetWeatherOverlayOpacity_ClampsAndStores(double set, double clamped, string stored)
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetWeatherOverlayOpacityAsync(set);
@@ -196,7 +215,7 @@ public class AppSettingsServiceTests
     public async Task SetWeatherOverlayOpacity_InRange_KeepsValue_AndFires()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         int fires = 0;
@@ -214,7 +233,7 @@ public class AppSettingsServiceTests
         // service has - a de-CH / fr-FR helm flipping the slider must
         // store "0.7", not "0,7".
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetWeatherOverlayOpacityAsync(0.7);
@@ -226,7 +245,7 @@ public class AppSettingsServiceTests
     {
         var kv = new InMemoryKv();
         await kv.SetAsync("weatherOverlayOpacity.v1", "banana");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(0.5);
     }
@@ -236,7 +255,7 @@ public class AppSettingsServiceTests
     {
         // Ensures persisted doubles use '.' regardless of OS locale.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetCpaAlarmNmAsync(0.75);
 
@@ -258,7 +277,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync(SettingKeys.TcpaAlarmMin, "12,5");               // comma locale
         await kv.SetAsync(SettingKeys.WindShiftAlarmThreshold, "garbage"); // corrupt
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.CpaAlarmNm).IsEqualTo(0.42);
@@ -271,7 +290,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task OnSettingsChanged_Fires()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         int calls = 0;
         svc.OnSettingsChanged += () => calls++;
@@ -286,12 +305,12 @@ public class AppSettingsServiceTests
     public async Task EnabledCharts_RoundTrip()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetEnabledChartsAsync(["OSM", "OpenSeaMap", "chart_x"]);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
 
         await Assert.That(svc2.EnabledChartIds.Count).IsEqualTo(3);
@@ -362,7 +381,7 @@ public class AppSettingsServiceTests
 
     private static async Task<AppSettingsService> LoadAsync(InMemoryKv kv)
     {
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         return svc;
     }
@@ -374,7 +393,7 @@ public class AppSettingsServiceTests
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.EnabledChartIds, "");
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.EnabledChartIds.Count).IsEqualTo(0);
@@ -383,7 +402,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task Theme_DefaultsToSystem()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.Theme).IsEqualTo("system");
     }
@@ -392,12 +411,12 @@ public class AppSettingsServiceTests
     public async Task Theme_RoundTrips()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetThemeAsync("light");
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.Theme).IsEqualTo("light");
     }
@@ -407,7 +426,7 @@ public class AppSettingsServiceTests
     {
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.Theme, "banana");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.Theme).IsEqualTo("system");
     }
@@ -416,12 +435,12 @@ public class AppSettingsServiceTests
     public async Task WindShiftLookback_RoundTrip()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetWindShiftLookbackMinutesAsync(2);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.WindShiftLookbackMinutes).IsEqualTo(2);
     }
@@ -430,12 +449,12 @@ public class AppSettingsServiceTests
     public async Task TcpaAlarmMin_RoundTrip()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetTcpaAlarmMinAsync(15);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.TcpaAlarmMin).IsEqualTo(15);
     }
@@ -444,14 +463,14 @@ public class AppSettingsServiceTests
     public async Task AnchorChainLength_RoundTrip_AndClampsNegativeToZero()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         // Default is 0 ("not entered").
         await Assert.That(svc.AnchorChainLengthMeters).IsEqualTo(0.0);
 
         await svc.SetAnchorChainLengthMetersAsync(45);
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.AnchorChainLengthMeters).IsEqualTo(45.0);
 
@@ -465,7 +484,7 @@ public class AppSettingsServiceTests
     public async Task EnabledRoutes_Overwrite()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetEnabledRoutesAsync(["a", "b"]);
@@ -480,7 +499,7 @@ public class AppSettingsServiceTests
     {
         // Race condition test: many pages call InitializeAsync simultaneously.
         var kv = new RecordingKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         var tasks = Enumerable.Range(0, 20).Select(_ => svc.InitializeAsync()).ToArray();
         await Task.WhenAll(tasks);
@@ -499,7 +518,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task MarinePoi_Defaults_AllFalse()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.MarinePoiFuelEnabled).IsFalse();
         await Assert.That(svc.MarinePoiMarinaEnabled).IsFalse();
@@ -516,7 +535,7 @@ public class AppSettingsServiceTests
     public async Task MarinePoi_Set_PersistsCanonicalString()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetMarinePoiFuelEnabledAsync(true);
@@ -536,7 +555,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync("marinePoi.fuel.v1", "true");
         await kv.SetAsync("marinePoi.pumpOut.v1", "true");
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.MarinePoiFuelEnabled).IsTrue();
@@ -551,7 +570,7 @@ public class AppSettingsServiceTests
         // Controller listens via OnSettingsChanged; if the setter
         // skipped the broadcast, a category checkbox flip wouldn't
         // re-render or refetch.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
@@ -572,7 +591,7 @@ public class AppSettingsServiceTests
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.OwnCogVectorMinutes, stored);
         await kv.SetAsync(SettingKeys.AisCogVectorMinutes, stored);
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         await svc.InitializeAsync();
 
@@ -590,7 +609,7 @@ public class AppSettingsServiceTests
     {
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.SnoozeDurationMinutes, stored);
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         await svc.InitializeAsync();
 
@@ -604,7 +623,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync(SettingKeys.WindShiftMinTrueWindSpeed, "-4");
         await kv.SetAsync(SettingKeys.AnchorAutoRadiusSafetyMargin, "-1");
         await kv.SetAsync(SettingKeys.AnchorChainLengthMeters, "-20");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         await svc.InitializeAsync();
 
@@ -618,11 +637,11 @@ public class AppSettingsServiceTests
     {
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.WeatherOverlayOpacity, "12.5");
-        var high = new AppSettingsService(kv);
+        var high = SettingsServiceFactory.Create(kv);
         await high.InitializeAsync();
 
         await kv.SetAsync(SettingKeys.WeatherOverlayOpacity, "-1");
-        var low = new AppSettingsService(kv);
+        var low = SettingsServiceFactory.Create(kv);
         await low.InitializeAsync();
 
         await Assert.That(high.WeatherOverlayOpacity).IsEqualTo(OnaPlotter.Utilities.WeatherOpacity.MaxFraction);
@@ -636,7 +655,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync(SettingKeys.DistanceRingsBaseNm, "NaN");
         await kv.SetAsync(SettingKeys.DistanceRingsCount, "NaN");
         await kv.SetAsync(SettingKeys.RadarRangeRingsCount, "NaN");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
 
         await svc.InitializeAsync();
 
@@ -650,7 +669,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task SailingMode_DefaultsToCruise()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.SailingMode).IsEqualTo("cruise");
     }
@@ -661,13 +680,13 @@ public class AppSettingsServiceTests
     public async Task SailingMode_RoundTripsKnownValues(string mode)
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetSailingModeAsync(mode);
         await Assert.That(await kv.GetAsync(SettingKeys.SailingMode)).IsEqualTo(mode);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.SailingMode).IsEqualTo(mode);
     }
@@ -682,7 +701,7 @@ public class AppSettingsServiceTests
     public async Task SailingMode_RejectsUnknownValues_FallsBackToCruise(string input)
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetSailingModeAsync(input);
@@ -698,7 +717,7 @@ public class AppSettingsServiceTests
         // throw and must pick a safe default.
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.SailingMode, "supersail3000");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.SailingMode).IsEqualTo("cruise");
     }
@@ -710,12 +729,12 @@ public class AppSettingsServiceTests
         // ChartOrder is an ordered list because the user explicitly
         // asked for a specific draw stack. Reload has to preserve it.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetChartOrderAsync(["base", "seamap", "harbour"]);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
 
         await Assert.That(svc2.ChartOrder.Count).IsEqualTo(3);
@@ -730,7 +749,7 @@ public class AppSettingsServiceTests
         // Defensive: a reorder path with duplicates or a stray empty id
         // would otherwise persist garbage. Dedupe on write so reload is
         // deterministic.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
 
         await svc.SetChartOrderAsync(["a", "b", "a", "", "c", "b"]);
@@ -744,7 +763,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task ChartOrder_Empty_By_Default()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.ChartOrder.Count).IsEqualTo(0);
     }
@@ -763,7 +782,7 @@ public class AppSettingsServiceTests
         // This test passes Settings.ChartOrder.Append(x) straight to
         // SetChartOrderAsync - exactly the pattern Map.ToggleChart
         // uses - and asserts the accumulated list is preserved.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
 
         await svc.SetChartOrderAsync(["a"]);
@@ -781,7 +800,7 @@ public class AppSettingsServiceTests
     {
         // Same aliasing footgun applies to HashSet-backed setters.
         // Defensive materialise is in place; this test pins it.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
 
         await svc.SetEnabledChartsAsync(["a"]);
@@ -797,7 +816,7 @@ public class AppSettingsServiceTests
     {
         // A plotter that goes to sleep in the middle of a watch, or an approach
         // nobody watches: both are switched off by choice only.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.KeepScreenAwake).IsTrue();
         await Assert.That(svc.ServerSideApproachAlarms).IsTrue();
@@ -807,11 +826,11 @@ public class AppSettingsServiceTests
     public async Task KeepScreenAwake_RoundTrip()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetKeepScreenAwakeAsync(false);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.KeepScreenAwake).IsFalse();
     }
@@ -821,7 +840,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task MapView_DefaultsToNull_WhenStorageEmpty()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.MapViewLat).IsNull();
         await Assert.That(svc.MapViewLon).IsNull();
@@ -832,11 +851,11 @@ public class AppSettingsServiceTests
     public async Task MapView_RoundTrip()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetMapViewAsync(47.5231, -122.6402, 14);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.MapViewLat).IsEqualTo(47.5231);
         await Assert.That(svc2.MapViewLon).IsEqualTo(-122.6402);
@@ -847,9 +866,9 @@ public class AppSettingsServiceTests
     public async Task MapView_SomeTurnsRoundTheWorld_OpensThereAgain()
     {
         var kv = new InMemoryKv();
-        await new AppSettingsService(kv).SetMapViewAsync(10, 179 + 720, 8);
+        await SettingsServiceFactory.Create(kv).SetMapViewAsync(10, 179 + 720, 8);
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That((svc.MapViewLat, svc.MapViewLon)).IsEqualTo((10, 179));
@@ -863,7 +882,7 @@ public class AppSettingsServiceTests
         // its own defaults.
         var kv = new InMemoryKv();
         await kv.SetAsync("mapView.v1", "not-a-tuple");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.MapViewLat).IsNull();
         await Assert.That(svc.MapViewLon).IsNull();
@@ -876,7 +895,7 @@ public class AppSettingsServiceTests
         // Latitude clearly outside [-90, 90] -> treat as corrupt.
         var kv = new InMemoryKv();
         await kv.SetAsync("mapView.v1", "999.0|0.0|5");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.MapViewLat).IsNull();
     }
@@ -887,7 +906,7 @@ public class AppSettingsServiceTests
         // Persisted doubles must use '.' separators so a round-trip
         // works on any OS locale.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetMapViewAsync(47.5, -122.25, 12);
 
@@ -901,7 +920,7 @@ public class AppSettingsServiceTests
     public async Task ApplyLargeScreenFirstRunDefaults_OnHelmScreenFirstRun_TurnsBigTypeOn()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.ApplyLargeScreenFirstRunDefaultsAsync(isLargeTouchScreen: true);
@@ -914,7 +933,7 @@ public class AppSettingsServiceTests
     public async Task ApplyLargeScreenFirstRunDefaults_OnOtherScreens_IsNoOp()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.ApplyLargeScreenFirstRunDefaultsAsync(isLargeTouchScreen: false);
@@ -930,7 +949,7 @@ public class AppSettingsServiceTests
         // next visit must not switch it back on.
         var kv = new InMemoryKv();
         await kv.SetAsync("bigType.v1", "false");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.ApplyLargeScreenFirstRunDefaultsAsync(isLargeTouchScreen: true);
@@ -942,7 +961,7 @@ public class AppSettingsServiceTests
     public async Task ApplyLargeScreenFirstRunDefaults_AfterToggleInSession_IsNoOp()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetBigTypeAsync(false);
 
@@ -957,7 +976,7 @@ public class AppSettingsServiceTests
     public async Task ApplyMobileFirstRunDefaults_OnPhoneFirstRun_CollapsesAndPersists()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: true);
@@ -972,7 +991,7 @@ public class AppSettingsServiceTests
         // Same fresh-init flow but collapseRail=false: should be a no-op so
         // the desktop user lands in the expanded rail.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: false);
@@ -989,7 +1008,7 @@ public class AppSettingsServiceTests
         // explicit user choice wins.
         var kv = new InMemoryKv();
         await kv.SetAsync("sidebarCollapsed.v1", "false");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: true);
@@ -1005,7 +1024,7 @@ public class AppSettingsServiceTests
         // viewport hint.
         var kv = new InMemoryKv();
         await kv.SetAsync("sidebarCollapsed.v1", "true");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.ApplyMobileFirstRunDefaultsAsync(collapseRail: false);
@@ -1021,7 +1040,7 @@ public class AppSettingsServiceTests
         // or re-write the same value - the second call sees the
         // explicit flag now true and bails out.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
@@ -1041,7 +1060,7 @@ public class AppSettingsServiceTests
         // though the stored value happens to match what the auto-
         // default would set.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetSidebarCollapsedAsync(false);
@@ -1062,7 +1081,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync(SettingKeys.EnabledChartIds, "OSM\nOpenSeaMap\nCustomChart");
         await kv.SetAsync("quickBarChartIds.v1", "OSM");
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.QuickBarChartIds.Count).IsEqualTo(1);
@@ -1078,7 +1097,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync(SettingKeys.EnabledChartIds, "OSM\nOpenSeaMap");
         await kv.SetAsync("quickBarChartIds.v1", "");
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.QuickBarChartIds.Count).IsEqualTo(0);
@@ -1094,7 +1113,7 @@ public class AppSettingsServiceTests
         // event hook (which is what made the toolbar stop updating
         // when the quick-bar set changes).
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
@@ -1105,7 +1124,7 @@ public class AppSettingsServiceTests
         await Assert.That(fires).IsEqualTo(1);
 
         // Reload: persisted set comes back unchanged.
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.QuickBarChartIds.Count).IsEqualTo(3);
     }
@@ -1118,7 +1137,7 @@ public class AppSettingsServiceTests
         // backing collection. A caller passing
         //   svc.SetQuickBarChartsAsync(svc.QuickBarChartIds.Append("x"))
         // must end up with the existing entries plus x, not just x.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await svc.SetQuickBarChartsAsync(["a"]);
         await svc.SetQuickBarChartsAsync(svc.QuickBarChartIds.Append("b"));
@@ -1136,14 +1155,14 @@ public class AppSettingsServiceTests
     public async Task SetWindHeroMode_RoundTripsAndFires()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
 
         await svc.SetWindHeroModeAsync("true");
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.WindHeroMode).IsEqualTo("true");
         await Assert.That(fires).IsEqualTo(1);
@@ -1156,7 +1175,7 @@ public class AppSettingsServiceTests
         // input must collapse to the safe default rather than poison
         // localStorage with a value the renderer can't draw against.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetWindHeroModeAsync("relative");
         await Assert.That(svc.WindHeroMode).IsEqualTo("apparent");
@@ -1169,7 +1188,7 @@ public class AppSettingsServiceTests
         // event fire matters because the renderer subscribes and
         // re-projects on every change.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
@@ -1188,13 +1207,13 @@ public class AppSettingsServiceTests
         // design - both are observed via @bind in their consuming
         // pages, not via OnSettingsChanged).
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetFollowBoatAsync(false);
         await svc.SetLaylinesVisibleAsync(true);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.FollowBoat).IsFalse();
         await Assert.That(svc2.LaylinesVisible).IsTrue();
@@ -1204,7 +1223,7 @@ public class AppSettingsServiceTests
     public async Task SetAtonsVisible_RoundTrips_AndFires()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
@@ -1214,7 +1233,7 @@ public class AppSettingsServiceTests
         await Assert.That(svc.AtonsVisible).IsFalse();
         await Assert.That(fires).IsEqualTo(1);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.AtonsVisible).IsFalse();
     }
@@ -1229,7 +1248,7 @@ public class AppSettingsServiceTests
         // refactor breaks here loudly, prompting the auditor to
         // re-justify the change.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetHarborModeAsync(true);
@@ -1238,7 +1257,7 @@ public class AppSettingsServiceTests
         await Assert.That(await kv.GetAsync("harborMode.v1")).IsNull();
 
         // Fresh load -> back to default false.
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.HarborMode).IsFalse();
     }
@@ -1250,7 +1269,7 @@ public class AppSettingsServiceTests
         // current value must not fire OnSettingsChanged. Without the
         // early-return guard, every NoOp tap would cascade through
         // every settings subscriber for nothing.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
@@ -1273,7 +1292,7 @@ public class AppSettingsServiceTests
         // a runaway high value (negative cosmic-ray flip on a wire)
         // would silence an alarm for days after a reload.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         // Below floor.
@@ -1299,12 +1318,12 @@ public class AppSettingsServiceTests
         // helm who set "0 day, 15 night" doesn't see one of them flip
         // to a default after a reload.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetDeadmanTimeoutMinutesAsync(0);
         await svc.SetDeadmanNightMinutesAsync(20);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.DeadmanTimeoutMinutes).IsEqualTo(0);
         await Assert.That(svc2.DeadmanNightMinutes).IsEqualTo(20);
@@ -1314,12 +1333,12 @@ public class AppSettingsServiceTests
     public async Task AnchorIncompleteAlarmMinutes_DefaultsTo5_RoundTrips_AndClamps()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.AnchorIncompleteAlarmMinutes).IsEqualTo(5);
 
         await svc.SetAnchorIncompleteAlarmMinutesAsync(8);
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(8);
 
@@ -1350,16 +1369,16 @@ public class AppSettingsServiceTests
         // reload, not silently revert to whichever direction the
         // refactor of the day "forgot" to write.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetServerSideApproachAlarmsAsync(false);
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.ServerSideApproachAlarms).IsFalse();
 
         await svc2.SetServerSideApproachAlarmsAsync(true);
-        var svc3 = new AppSettingsService(kv);
+        var svc3 = SettingsServiceFactory.Create(kv);
         await svc3.InitializeAsync();
         await Assert.That(svc3.ServerSideApproachAlarms).IsTrue();
     }
@@ -1373,7 +1392,7 @@ public class AppSettingsServiceTests
         // (keepScreenAwake.v1, showAutopilotHud.v1, ...). Drift here
         // means a working helm override gets ignored on next boot.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetServerSideApproachAlarmsAsync(false);
 
@@ -1389,18 +1408,18 @@ public class AppSettingsServiceTests
         // Default on: one alarm per boat, the plugin's thresholds on every
         // plotter. A helm who turns it off must get that back after reload.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.UseServerCollisionAlerts).IsTrue();
 
         await svc.SetUseServerCollisionAlertsAsync(false);
         await Assert.That(await kv.GetAsync("useServerCollisionAlerts.v1")).IsEqualTo("false");
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.UseServerCollisionAlerts).IsFalse();
 
         await svc2.SetUseServerCollisionAlertsAsync(true);
-        var svc3 = new AppSettingsService(kv);
+        var svc3 = SettingsServiceFactory.Create(kv);
         await svc3.InitializeAsync();
         await Assert.That(svc3.UseServerCollisionAlerts).IsTrue();
     }
@@ -1411,12 +1430,12 @@ public class AppSettingsServiceTests
         // Compass / GPS preferences feed back into NavigationData.
         // Two independent toggles to round-trip, both starting false.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetPreferMagneticHeadingAsync(true);
         await svc.SetCogReadoutSourceAsync("magneticSmoothed");
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.PreferMagneticHeading).IsTrue();
         await Assert.That(svc2.PreferMagneticCourse).IsTrue();
@@ -1429,16 +1448,16 @@ public class AppSettingsServiceTests
         // "on a leg crossing, jump to the next waypoint". A regression
         // that flipped the default would silently remove the helm's
         // expected behaviour.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await Assert.That(svc.AutoAdvanceWaypoints).IsTrue();
 
         var kv = new InMemoryKv();
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await svc2.SetAutoAdvanceWaypointsAsync(false);
 
-        var svc3 = new AppSettingsService(kv);
+        var svc3 = SettingsServiceFactory.Create(kv);
         await svc3.InitializeAsync();
         await Assert.That(svc3.AutoAdvanceWaypoints).IsFalse();
     }
@@ -1447,13 +1466,13 @@ public class AppSettingsServiceTests
     public async Task PositionFormat_Is_The_Charts_By_Default_And_Is_Kept()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.PositionFormat).IsEqualTo(CoordinateFormat.Ddm);
 
         await svc.SetPositionFormatAsync(CoordinateFormat.Dms);
 
-        var next = new AppSettingsService(kv);
+        var next = SettingsServiceFactory.Create(kv);
         await next.InitializeAsync();
         await Assert.That(next.PositionFormat).IsEqualTo(CoordinateFormat.Dms);
     }
@@ -1466,14 +1485,14 @@ public class AppSettingsServiceTests
     public async Task ChartTheme_Is_Stored_By_Name_And_Kept(ChartThemeChoice choice, string stored)
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.ChartTheme).IsEqualTo(ChartThemeChoice.SameAsApp);
 
         await svc.SetChartThemeAsync(choice);
 
         await Assert.That(await kv.GetAsync(SettingKeys.ChartTheme)).IsEqualTo(stored);
-        var next = new AppSettingsService(kv);
+        var next = SettingsServiceFactory.Create(kv);
         await next.InitializeAsync();
         await Assert.That(next.ChartTheme).IsEqualTo(choice);
     }
@@ -1483,7 +1502,7 @@ public class AppSettingsServiceTests
     {
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.ChartTheme, "sepia");
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.ChartTheme).IsEqualTo(ChartThemeChoice.SameAsApp);
@@ -1497,13 +1516,13 @@ public class AppSettingsServiceTests
         // (e.g. a copy-paste setter using the wrong key string)
         // surfaces as a single test failure.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetBigTypeAsync(true);
         await svc.SetExpandAllHudAsync(true);
         await svc.SetShowKeyboardHintsAsync(true);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.BigType).IsTrue();
         await Assert.That(svc2.ExpandAllHud).IsTrue();
@@ -1514,12 +1533,12 @@ public class AppSettingsServiceTests
     public async Task ShowAutopilotHud_ShowRadarHud_RoundTrip()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetShowAutopilotHudAsync(true);
         await svc.SetShowRadarHudAsync(true);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.ShowAutopilotHud).IsTrue();
         await Assert.That(svc2.ShowRadarHud).IsTrue();
@@ -1529,11 +1548,11 @@ public class AppSettingsServiceTests
     public async Task SetWindShiftAlarmThreshold_RoundTrips()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetWindShiftAlarmThresholdAsync(20);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.WindShiftAlarmThreshold).IsEqualTo(20);
     }
@@ -1542,11 +1561,11 @@ public class AppSettingsServiceTests
     public async Task SetAnchorTideSafetyMargin_RoundTrips()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetAnchorTideSafetyMarginAsync(0.75);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.AnchorTideSafetyMargin).IsEqualTo(0.75);
     }
@@ -1562,7 +1581,7 @@ public class AppSettingsServiceTests
         // and "storage disabled" are the same outcome from the
         // service's perspective.
         var kv = new ThrowingKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();   // must not throw
         await Assert.That(svc.NightMode).IsFalse();
         await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(2.0);
@@ -1575,7 +1594,7 @@ public class AppSettingsServiceTests
         // catch block). The user sees nothing persisted, but the app
         // keeps running. Pin so the catch isn't accidentally narrowed.
         var kv = new ThrowingKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         // Should not throw - the in-memory state still updates even
@@ -1588,12 +1607,12 @@ public class AppSettingsServiceTests
     public async Task MarkManualNightToggleAsync_PersistsTheSunCluster()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.MarkManualNightToggleAsync(sunCluster: "day");
         await Assert.That(svc.LastManualNightOverrideSunCluster).IsEqualTo("day");
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.LastManualNightOverrideSunCluster).IsEqualTo("day");
 
@@ -1601,7 +1620,7 @@ public class AppSettingsServiceTests
         // null the persisted cluster so a fresh load doesn't reapply
         // a stale suppression.
         await svc2.ClearManualNightOverrideAsync();
-        var svc3 = new AppSettingsService(kv);
+        var svc3 = SettingsServiceFactory.Create(kv);
         await svc3.InitializeAsync();
         await Assert.That(svc3.LastManualNightOverrideSunCluster).IsNull();
     }
@@ -1614,7 +1633,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task ChartUpscale_DefaultsWhenStorageEmpty()
     {
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         // Default master flag ON so a fresh helm gets readable tiles past a
         // chart's native max out of the box (otherwise charts with maxzoom <
@@ -1630,13 +1649,13 @@ public class AppSettingsServiceTests
     public async Task ChartUpscale_RoundTrips()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetChartUpscaleEnabledAsync(true);
         await svc.SetChartUpscaleLevelsAsync(3);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.ChartUpscaleEnabled).IsTrue();
         await Assert.That(svc2.ChartUpscaleLevels).IsEqualTo(3);
@@ -1662,13 +1681,13 @@ public class AppSettingsServiceTests
         // would silently get re-enabled if the early-return shortcut
         // were ever introduced and the default flipped again.
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetChartUpscaleEnabledAsync(enabled);
         await svc.SetChartUpscaleLevelsAsync(levels);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.ChartUpscaleEnabled).IsEqualTo(enabled);
         await Assert.That(svc2.ChartUpscaleLevels).IsEqualTo(levels);
@@ -1682,7 +1701,7 @@ public class AppSettingsServiceTests
         // the session) but swallow the persistence failure. Without
         // this, a fresh user toggling the master flag in private mode
         // would freeze the Settings page on a JSException bubble-up.
-        var svc = new AppSettingsService(new ThrowingKv());
+        var svc = SettingsServiceFactory.Create(new ThrowingKv());
         await svc.InitializeAsync();
 
         await svc.SetChartUpscaleEnabledAsync(false);
@@ -1693,7 +1712,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task SetChartUpscaleLevelsAsync_StorageThrows_KeepsInMemoryStateAndDoesNotCrash()
     {
-        var svc = new AppSettingsService(new ThrowingKv());
+        var svc = SettingsServiceFactory.Create(new ThrowingKv());
         await svc.InitializeAsync();
 
         await svc.SetChartUpscaleLevelsAsync(3);
@@ -1707,7 +1726,7 @@ public class AppSettingsServiceTests
     public async Task SetChartUpscaleLevels_ClampsAndStores(int set, int clamped, string stored)
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await svc.SetChartUpscaleLevelsAsync(set);
@@ -1753,7 +1772,7 @@ public class AppSettingsServiceTests
         // load path: truncation first, the range's clamp beside it.
         var kv = new InMemoryKv();
         await kv.SetAsync("chartUpscaleLevels.v1", stored);
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(expected);
     }
@@ -1766,7 +1785,7 @@ public class AppSettingsServiceTests
         // either knob. Without the event the chart would keep
         // rendering with stale upscale levels until the next chart
         // toggle.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
@@ -1801,7 +1820,7 @@ public class AppSettingsServiceTests
         // ChartUpscaleEnabled.
         var kv = new InMemoryKv();
         await kv.SetAsync("chartUpscaleEnabled.v1", stored);
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.ChartUpscaleEnabled).IsFalse();
     }
@@ -1810,14 +1829,14 @@ public class AppSettingsServiceTests
     public async Task MarkChartsSeededAsync_PersistsAndReflects()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.ChartsSeeded).IsFalse();
 
         await svc.MarkChartsSeededAsync();
         await Assert.That(svc.ChartsSeeded).IsTrue();
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.ChartsSeeded).IsTrue();
     }
@@ -1829,7 +1848,7 @@ public class AppSettingsServiceTests
         // chart, not a bullseye. The defaults pair the toggle (off)
         // with sensible spacing + count so flipping it on once is
         // enough to see useful rings.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
 
         await Assert.That(svc.DistanceRingsEnabled).IsFalse();
@@ -1841,13 +1860,13 @@ public class AppSettingsServiceTests
     public async Task DistanceRings_RoundTripsPersistedValues()
     {
         var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await svc.SetDistanceRingsEnabledAsync(true);
         await svc.SetDistanceRingsBaseNmAsync(0.25);
         await svc.SetDistanceRingsCountAsync(6);
 
-        var svc2 = new AppSettingsService(kv);
+        var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
         await Assert.That(svc2.DistanceRingsEnabled).IsTrue();
         await Assert.That(svc2.DistanceRingsBaseNm).IsEqualTo(0.25);
@@ -1860,7 +1879,7 @@ public class AppSettingsServiceTests
         // Defence against a UI binding that lets a typed-in 0 / 99 /
         // negative slip past the input's min/max attribute. The
         // setter is the canonical clamp - the input is just a hint.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await svc.SetDistanceRingsCountAsync(0);
         await Assert.That(svc.DistanceRingsCount).IsEqualTo(1);
@@ -1878,7 +1897,7 @@ public class AppSettingsServiceTests
         // paint outside any reasonable chart (huge). Pin to the
         // supported band on set so a corrupted bind can't degrade
         // the feature silently.
-        var svc = new AppSettingsService(new InMemoryKv());
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
         await svc.SetDistanceRingsBaseNmAsync(0.0);
         await Assert.That(svc.DistanceRingsBaseNm).IsEqualTo(0.05);
@@ -1902,7 +1921,7 @@ public class AppSettingsServiceTests
         await kv.SetAsync("distanceRingsCount.v1", "banana");      // garbage
         await kv.SetAsync("distanceRingsEnabled.v1", "true");
 
-        var svc = new AppSettingsService(kv);
+        var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
         await Assert.That(svc.DistanceRingsEnabled).IsTrue();

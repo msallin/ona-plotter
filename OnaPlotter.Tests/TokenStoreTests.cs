@@ -215,7 +215,7 @@ public class TokenStoreTests
         kv.Values[SettingKeys.StandaloneMode] = "true";
         kv.Values[SettingKeys.StandaloneServerUrl] = Server;
 
-        var settings = new AppSettingsService(kv);
+        var settings = SettingsServiceFactory.Create(kv);
         var store = new TokenStore(kv, SignalKBaseUrlTests.OnPage("http://static.example/", settings), time);
         await settings.InitializeAsync();
         await store.LoadAsync();

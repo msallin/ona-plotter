@@ -642,13 +642,13 @@ public sealed class AppSettingsService : IAppSettings
 
     public event Action? OnSettingsChanged;
 
-    public AppSettingsService(IKeyValueStore store, ILogger<AppSettingsService>? logger = null)
+    public AppSettingsService(IKeyValueStore store, ILogger<AppSettingsService> logger)
     {
         _store = store;
         _logger = logger;
     }
 
-    private readonly ILogger<AppSettingsService>? _logger;
+    private readonly ILogger<AppSettingsService> _logger;
 
     /// <summary>The keys <see cref="InitializeAsync"/> reads by hand,
     /// besides those of <see cref="Persisted"/>. One missing here is still
@@ -1007,19 +1007,20 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetAnchorAutoRadiusSafetyMarginAsync(double value) => SetAsync(_anchorAutoRadiusSafetyMargin, value);
 
-    public async Task SetAlarmRuleDisabledAsync(string title, bool disabled)
+    public Task SetAlarmRuleDisabledAsync(string persistedKey, bool disabled)
+        => SetAlarmRulesDisabledAsync([persistedKey], disabled);
+
+    public async Task SetAlarmRulesDisabledAsync(IReadOnlyCollection<string> persistedKeys, bool disabled)
     {
-        // Trim + uppercase normalisation: a UI binding's stray
-        // whitespace or a future rename to mixed-case can't desync
-        // the persisted set from AlarmRuleIds.PersistedKey (which is
-        // uppercase). Empty title is a no-op so a binding
-        // that fires on its initial empty render doesn't poison the
-        // set with "".
-        var key = (title ?? string.Empty).Trim().ToUpperInvariant();
-        if (string.IsNullOrEmpty(key)) return;
-        bool changed = disabled
-            ? _disabledAlarmRules.Add(key)
-            : _disabledAlarmRules.Remove(key);
+        bool changed = false;
+        foreach (var persistedKey in persistedKeys)
+        {
+            // Normalised as AlarmRuleIds.PersistedKey writes them. An empty
+            // key would poison the set with "".
+            var key = (persistedKey ?? string.Empty).Trim().ToUpperInvariant();
+            if (key.Length == 0) continue;
+            changed |= disabled ? _disabledAlarmRules.Add(key) : _disabledAlarmRules.Remove(key);
+        }
         if (!changed) return;
         await Save(SettingKeys.DisabledAlarmRules,
             string.Join('\n', _disabledAlarmRules));
@@ -1275,14 +1276,14 @@ public sealed class AppSettingsService : IAppSettings
         var parts = raw.Split('|');
         if (parts.Length < 3)
         {
-            _logger?.LogWarning("[settings] mapView.v1 ignored: expected 'lat|lon|zoom', got '{Raw}'", raw);
+            _logger.LogWarning("[settings] mapView.v1 ignored: expected 'lat|lon|zoom', got '{Raw}'", raw);
             return;
         }
         if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
             || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var lon)
             || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var zoom))
         {
-            _logger?.LogWarning("[settings] mapView.v1 ignored: '{Raw}' is not three numbers", raw);
+            _logger.LogWarning("[settings] mapView.v1 ignored: '{Raw}' is not three numbers", raw);
             return;
         }
         // Basic sanity bounds; out-of-range likely means a corrupt
@@ -1291,7 +1292,7 @@ public sealed class AppSettingsService : IAppSettings
         // Written to fail for "NaN", which parses.
         if (lat is not (>= -90 and <= 90) || lon is not (>= -540 and <= 540) || zoom is < 0 or > 25)
         {
-            _logger?.LogWarning("[settings] mapView.v1 ignored: '{Raw}' is out of range", raw);
+            _logger.LogWarning("[settings] mapView.v1 ignored: '{Raw}' is out of range", raw);
             return;
         }
         MapViewLat = lat;
