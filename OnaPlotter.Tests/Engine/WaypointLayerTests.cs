@@ -437,6 +437,25 @@ public class WaypointLayerTests
     }
 
     [Test]
+    public async Task The_Ping_Follows_The_Reduced_Motion_Setting_Under_An_Active_Mob()
+    {
+        var rig = new Rig();
+        rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
+
+        rig.Bridge.ReducedMotion = true;
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsFalse();
+
+        rig.Bridge.ReducedMotion = false;
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
+    }
+
+    [Test]
     public async Task Under_Reduced_Motion_A_Mob_Has_No_Ping_And_The_Loop_Rests()
     {
         var rig = new Rig();
@@ -444,7 +463,6 @@ public class WaypointLayerTests
         rig.Bridge.Frame();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
 
-        // The setting is read again with each alarm.
         rig.Bridge.ReducedMotion = true;
         rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Settle();
