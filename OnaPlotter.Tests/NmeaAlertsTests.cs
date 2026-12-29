@@ -27,7 +27,7 @@ public class NmeaAlertsTests
         public Rig()
         {
             _store = new ServerNotificationStore(_time);
-            _client = new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
+            _client = new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
                 new AisStore(), new HttpClient(), new FakeSettings(), _store, new AtonStore(),
                 new RadarStateStore(_time, new FakeBaseUrl()), _time);
             Alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(_store, NoopNotificationsApi.Instance,

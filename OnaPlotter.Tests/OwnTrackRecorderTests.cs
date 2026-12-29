@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Signalk;
@@ -16,8 +15,9 @@ public class OwnTrackRecorderTests
     private static (NavigationData, TrackBuffer, OwnTrackRecorder) New()
     {
         var data = new NavigationData();
-        var track = new TrackBuffer();
-        return (data, track, new OwnTrackRecorder(data, track, new FakeTimeProvider(TestClock.FixedUtcNow)));
+        var clock = TestClock.New();
+        var track = new TrackBuffer(clock);
+        return (data, track, new OwnTrackRecorder(data, track, clock));
     }
 
     [Test]

@@ -31,7 +31,10 @@ public class MapPageShipTrackTests
         public bool HistoryFails { get; set; }
         /// <summary>Only the request for the fine end of a coarse track fails.</summary>
         public bool FineEndFails { get; set; }
-        public int Fetches { get; private set; }
+        public int Fetches => Asked.Count;
+        /// <summary>The windows asked for, and their time between two
+        /// points.</summary>
+        public List<(TimeSpan Window, TimeSpan Every)> Asked { get; } = [];
 
         private DateTime ServerNow => Page.Time.GetUtcNow().UtcDateTime - behind;
 
@@ -39,7 +42,7 @@ public class MapPageShipTrackTests
 
         private TrackPoint[]? History(TimeSpan window, TimeSpan every)
         {
-            Fetches++;
+            Asked.Add((window, every));
             if (HistoryFails || (FineEndFails && every != _resolution)) return null;
             var points = new List<TrackPoint>();
             var from = ServerNow - window;
@@ -152,6 +155,34 @@ public class MapPageShipTrackTests
         await IsOneLine(passage, "between two fetches");
         while (passage.Fetches == opened) await passage.SailAsync(TimeSpan.FromMinutes(1));
         await IsOneLine(passage, "refreshed");
+    }
+
+    /// <summary>A boat's whole history on every refresh stalls the chart for
+    /// as long as it takes to read.</summary>
+    [Test]
+    public async Task Asks_For_The_Whole_History_Once()
+    {
+        var passage = new Passage("15m", behind: TimeSpan.FromMinutes(10));
+        await using var page = passage.Page;
+        await passage.OpenAsync();
+        await passage.SailAsync(TimeSpan.FromMinutes(16));
+        await IsOneLine(passage, "refreshed");
+
+        await page.LeaveAsync();
+        page.Time.Advance(TimeSpan.FromMinutes(30));
+        var answer = new TaskCompletionSource();
+        page.Track.Gate = answer.Task;
+        await page.RenderAsync();
+        await Assert.That((await passage.DrawnAsync())[0].From).IsGreaterThan(TimeSpan.FromHours(23).TotalSeconds)
+            .Because("the points of the first visit are drawn at once");
+        await page.Cut.InvokeAsync(answer.SetResult);
+        await passage.SailAsync(TimeSpan.FromSeconds(30));
+        await IsOneLine(passage, "on the second visit");
+
+        var coarse = passage.Asked.Where(a => a.Every == TimeSpan.FromMinutes(15)).Select(a => a.Window).ToList();
+        await Assert.That(coarse.Count).IsEqualTo(3);
+        await Assert.That(coarse[0]).IsEqualTo(TimeSpan.FromDays(1));
+        await Assert.That(coarse.Skip(1).Max()).IsLessThan(TimeSpan.FromHours(2));
     }
 
     [Test]

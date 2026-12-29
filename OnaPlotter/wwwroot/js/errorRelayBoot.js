@@ -21,33 +21,35 @@
     if (window.__onaErrorRelay) return; // already installed
 
     // ---- Constants ----------------------------------------------------
-    // 200 ms is tight enough to throttle a render-error loop (~5/sec
-    // cap) but loose enough that the console.error and follow-up
-    // banner signal for the SAME error both make it to the server.
+    // At most five reports a second, so a render loop does not flood the
+    // log. The banner of an error whose console.error was just sent is
+    // dropped: it adds nothing.
     var MIN_INTERVAL_MS = 200;
-    // Caps on the wire payload so a misbehaving client can't flood
-    // the SignalK log with a megabyte of minified stack. The server
-    // also caps at 8 KB total per entry; these match.
+    // The server cuts each field too (npm/index.js).
     var MAX_MESSAGE_CHARS = 800;
     var MAX_STACK_CHARS = 8000;
     var MAX_BANNER_CHARS = 2000;
 
-    var lastSendMs = 0;
+    // The gates run on performance.now(): a system clock set back must not
+    // silence the relay.
+    var lastSendMs = -Infinity;
+    var pausedUntilMs = 0;
     var relayUrl = null;
     // Re-entrancy guard: any path inside the wrapper that ends up
     // triggering another console.error (very unlikely but possible
     // if a future contributor adds logging to formatErrorLike or
     // sendOnce) would otherwise crash-loop.
     var inWrapper = false;
-    // Disable the relay outright after the first non-OK response so
-    // we don't keep firing POSTs that the browser will log as
-    // "Failed to load resource: 400/404" on every error - which
-    // happens in dev / CI where OnaPlotter runs standalone (no
-    // SignalK plugin mount, so /log doesn't exist) and would
-    // otherwise fail the browser tests, which collect errors. In
-    // production (PWA mounted under /signalk-onaplotter/) /log is
-    // wired up by npm/index.js and this stays false.
+    // A server that refuses (no plugin, standalone host, not signed in) is
+    // not asked again: each post would add a "Failed to load resource" line.
+    var REFUSALS = [400, 401, 403, 404, 405];
     var relayDisabled = false;
+    // Any other failure passes: the link drops, or the server is busy.
+    var PAUSE_MS = 60000;
+
+    function pause() {
+        pausedUntilMs = performance.now() + PAUSE_MS;
+    }
 
     function resolveRelayUrl() {
         if (relayUrl) return relayUrl;
@@ -64,7 +66,7 @@
     }
 
     function sendOnce(message, stack) {
-        if (relayDisabled) return;
+        if (relayDisabled || performance.now() < pausedUntilMs) return;
         try {
             fetch(resolveRelayUrl(), {
                 method: 'POST',
@@ -75,24 +77,16 @@
                     stack: stack,
                     url: window.location.href,
                     userAgent: navigator.userAgent || '',
-                    ts: new Date().toISOString(),
                 }),
                 // keepalive lets the request finish even if the page
                 // is unloading mid-crash; otherwise an onerror during
                 // tab close would silently drop. Firefox needs >= 116.
                 keepalive: true,
             }).then(function (resp) {
-                // Auto-disable on a server reject (404 - plugin not
-                // installed; 400 - standalone dev host; 401/403 -
-                // auth lapse). One 400 still leaks a "Failed to load
-                // resource" console.error from the browser's network
-                // stack, but no more after that.
-                if (resp && !resp.ok) relayDisabled = true;
-            }).catch(function () {
-                // Network error (offline, DNS, CORS): same disable
-                // policy. The page can recover without us hammering.
-                relayDisabled = true;
-            });
+                if (resp.ok) return;
+                if (REFUSALS.indexOf(resp.status) >= 0) relayDisabled = true;
+                else pause();
+            }).catch(pause);
         } catch (_) { /* best-effort */ }
     }
 
@@ -101,7 +95,7 @@
     // building the payload so we don't allocate strings + scan
     // arguments on every dropped event during a render-error storm.
     function throttleOk() {
-        var now = Date.now();
+        var now = performance.now();
         if (now - lastSendMs < MIN_INTERVAL_MS) return false;
         lastSendMs = now;
         return true;

@@ -3,15 +3,17 @@ using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
 /// Pins the server-track contract: fetch + push on enable
-/// or duration change, no re-fetch on within-bounds toggle, "all"
-/// asks for a hundred years, empty / null result clears the
-/// drawn track + surfaces the "no history" hint but keeps the
-/// helm's toggle ON.
+/// or duration change, only the new end on a refresh and a later visit,
+/// no re-fetch on within-bounds toggle, "all" asks for a hundred years,
+/// empty / null result clears the drawn track + surfaces the "no history"
+/// hint but keeps the helm's toggle ON.
 /// </summary>
 public class ServerTrackControllerTests
 {
@@ -21,7 +23,7 @@ public class ServerTrackControllerTests
         public int Clears { get; private set; }
         public List<bool> ClipFlags { get; } = [];
 
-        public void SetColoredTrack(OnaPlotter.Utilities.TrackPolylineRun[] runs) { }
+        public void SetColoredTrack(TrackPolylineRun[] runs) { }
         public void SetServerTrack(double[][] coords, bool clipToBounds) => ServerSets.Add((coords, clipToBounds));
         public void SetServerTrackClipToBounds(bool enabled) => ClipFlags.Add(enabled);
         public void ClearServerTrack() => Clears++;
@@ -34,12 +36,12 @@ public class ServerTrackControllerTests
         public TrackPoint[]? Result { get; set; } =
         [
             new TrackPoint(
-                Timestamp: DateTime.UtcNow.AddMinutes(-2),
+                Timestamp: TestClock.FixedUtcNow.AddMinutes(-2),
                 Latitude: 54.5, Longitude: 11.2,
                 SpeedOverGround: 2.1, CourseOverGround: null, Heading: null,
                 WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null),
             new TrackPoint(
-                Timestamp: DateTime.UtcNow.AddMinutes(-1),
+                Timestamp: TestClock.FixedUtcNow.AddMinutes(-1),
                 Latitude: 54.6, Longitude: 11.3,
                 SpeedOverGround: 2.4, CourseOverGround: null, Heading: null,
                 WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null),
@@ -67,7 +69,7 @@ public class ServerTrackControllerTests
         /// their answer.</summary>
         public List<(TimeSpan span, TimeSpan resolution)> RecentCalls { get; } = [];
         public TrackPoint[]? Recent { get; set; } =
-            [new(DateTime.UtcNow, 54.7, 11.4, 2, null, null, null, null, null)];
+            [new(TestClock.FixedUtcNow, 54.7, 11.4, 2, null, null, null, null, null)];
 
         /// <summary>Holds the answers from here on back.</summary>
         public TaskCompletionSource<TrackPoint[]?>? Pending { get; set; }
@@ -75,13 +77,23 @@ public class ServerTrackControllerTests
 
     private readonly FakeTimeProvider _time = new(TestClock.FixedUtcNow);
 
+    private readonly FakeBaseUrl _server = new();
+    private readonly ServerTrackStore _store;
+
+    public ServerTrackControllerTests() => _store = new(_server);
+
+    /// <summary>The controller of one visit; all visits share the store.</summary>
+    /// <param name="behind">How far the server's clock is behind this
+    /// device's.</param>
     private (ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, List<string> infos)
-        New()
+        New(TimeSpan behind = default)
     {
         var layer = new FakeTracks();
         var api = new FakeTrackApi();
         var infos = new List<string>();
-        var ctrl = new ServerTrackController(new FakeMapLayers(MapLayers.Silent with { Track = layer }), api, _time, msg => infos.Add(msg));
+        var ctrl = new ServerTrackController(new FakeMapLayers(MapLayers.Silent with { Track = layer }), api, _store, _time,
+            utc => _time.GetUtcNow().UtcDateTime - behind - utc, msg => infos.Add(msg),
+            initialDuration: "1d", initialResolution: "1m", initialWithinBounds: false);
         return (ctrl, layer, api, infos);
     }
 
@@ -100,7 +112,7 @@ public class ServerTrackControllerTests
     {
         var (ctrl, layer, api, _) = New();
 
-        await Assert.That(await ctrl.ToggleAsync(true)).IsTrue();
+        await ctrl.ToggleAsync(true);
 
         await Assert.That(api.Calls.Count).IsEqualTo(1);
         await Assert.That(api.Calls[0].span).IsEqualTo(TimeSpan.FromDays(1));
@@ -116,7 +128,7 @@ public class ServerTrackControllerTests
         var (ctrl, layer, api, _) = New();
         await ctrl.ToggleAsync(true);
 
-        await Assert.That(await ctrl.ToggleAsync(false)).IsTrue();
+        await ctrl.ToggleAsync(false);
 
         await Assert.That(layer.Clears).IsEqualTo(1);
         await Assert.That(ctrl.Visible).IsFalse();
@@ -181,21 +193,12 @@ public class ServerTrackControllerTests
         var (ctrl, layer, api, infos) = New();
         api.Result = failed ? null : [];
 
-        await Assert.That(await ctrl.ToggleAsync(true)).IsFalse();
+        await ctrl.ToggleAsync(true);
 
         await Assert.That(ctrl.Visible).IsTrue();
         await Assert.That(layer.Clears).IsEqualTo(1);
         await Assert.That(infos.Count).IsEqualTo(1);
         await Assert.That(infos[0]).Contains("No history points");
-    }
-
-    [Test]
-    public async Task RefreshAsync_Returns_True_When_Visible_And_Points_Land()
-    {
-        var (ctrl, _, _, _) = New();
-        await ctrl.ToggleAsync(true);
-        bool got = await RefreshAsync(ctrl);
-        await Assert.That(got).IsTrue();
     }
 
     [Test]
@@ -237,31 +240,6 @@ public class ServerTrackControllerTests
 
         await Assert.That(layer.Clears).IsEqualTo(2);
         await Assert.That(infos.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task SetDurationAsync_Returns_Bool_From_Reload()
-    {
-        var (ctrl, _, api, _) = New();
-        await ctrl.ToggleAsync(true);
-        api.Result = [];
-        bool got = await ctrl.SetDurationAsync("7d");
-        await Assert.That(got).IsFalse();
-    }
-
-    [Test]
-    public async Task SetDurationAsync_NoChange_Returns_True_Without_Refetch()
-    {
-        // Helm picks the same duration again: the controller short-
-        // circuits without firing the HTTP round-trip. The bool result
-        // is true because no failure happened (and no fetch happened).
-        var (ctrl, _, api, _) = New();
-        await ctrl.ToggleAsync(true);
-        int callsBefore = api.Calls.Count;
-        bool got = await ctrl.SetDurationAsync(ctrl.Duration);
-        await Assert.That(got).IsTrue();
-        await Assert.That(api.Calls.Count).IsEqualTo(callsBefore)
-            .Because("unchanged duration must not re-fetch");
     }
 
     [Test]
@@ -345,7 +323,7 @@ public class ServerTrackControllerTests
         var (ctrl, _, api, _) = New();
         await ctrl.ToggleAsync(true);
 
-        await RefreshAsync(ctrl);
+        await Assert.That(await RefreshAsync(ctrl)).IsTrue();
 
         await Assert.That(api.Calls.Count).IsEqualTo(2);
     }
@@ -446,7 +424,7 @@ public class ServerTrackControllerTests
 
         await Assert.That(api.RecentCalls).IsEquivalentTo([(TimeSpan.FromHours(8), TimeSpan.FromSeconds(30))]);
         await Assert.That(layer.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo(
-            [1, 2, 2.5, 4, 5], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            [1, 2, 2.5, 4, 5], CollectionOrdering.Matching);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
     }
 
@@ -513,12 +491,13 @@ public class ServerTrackControllerTests
     [Test]
     public async Task A_Clock_Set_Back_Does_Not_Hold_Up_The_Refresh()
     {
-        var (ctrl, _, _, _) = New();
+        var (ctrl, _, api, _) = New();
         await ctrl.ToggleAsync(true);
 
         _time.AdjustTime(_time.GetUtcNow() - TimeSpan.FromHours(2));
 
         await Assert.That(await ctrl.RefreshIfDueAsync()).IsTrue();
+        await Assert.That(api.Calls[1].span).IsEqualTo(TimeSpan.FromDays(1)).Because("the drawn track ends in the future");
     }
 
     [Test]
@@ -626,5 +605,191 @@ public class ServerTrackControllerTests
 
         await Assert.That(layer.ServerSets).IsEmpty();
         await Assert.That(ctrl.DrawnEnd).IsNull();
+    }
+
+    // --- Only the new end --------------------------------------------------
+
+    private static IEnumerable<double> Latitudes(FakeTracks layer) => layer.ServerSets[^1].coords.Select(c => c[0]);
+
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
+    /// <summary>A visit that drew the points 1, 2, 3 and 4, a minute apart
+    /// and the last one half a minute old.</summary>
+    private async Task<(ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, List<string> infos)> NewShownAsync(TimeSpan behind = default)
+    {
+        var made = New(behind);
+        made.api.Result = [.. Enumerable.Range(1, 4).Select(i => At((4.5 - i) * Minute + behind, i))];
+        await made.ctrl.ToggleAsync(true);
+        return made;
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(10)]
+    public async Task A_Refresh_Asks_For_The_End_And_Joins_It_Without_A_Double_Or_A_Missing_Point(int serverBehindMinutes)
+    {
+        var behind = serverBehindMinutes * Minute;
+        var (ctrl, layer, api, _) = await NewShownAsync(behind);
+        // The server restates the last points: the newest was not over.
+        api.Result = [At(1.5 * Minute + behind, 3), At(0.5 * Minute + behind, 4.5), At(-0.5 * Minute + behind, 5)];
+
+        _time.Advance(ServerTrackController.MinRefreshInterval + TimeSpan.FromMilliseconds(100));
+        await Assert.That(await ctrl.RefreshIfDueAsync()).IsTrue();
+
+        // Two steps before the last point, in whole seconds.
+        await Assert.That(api.Calls[1].span).IsEqualTo(7.5 * Minute + TimeSpan.FromSeconds(1));
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1, 2, 3, 4.5, 5], CollectionOrdering.Matching);
+        await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task A_Refresh_Drops_What_Left_The_Window()
+    {
+        var (ctrl, layer, api, _) = New();
+        await ctrl.SetDurationAsync("1h");
+        api.Result = [At(60 * Minute, 1), At(56 * Minute, 2), At(55 * Minute, 3), At(Minute, 4)];
+        await ctrl.ToggleAsync(true);
+        api.Result = [At(Minute, 4), At(-4 * Minute, 5)];
+
+        _time.Advance(ServerTrackController.MinRefreshInterval);
+        await ctrl.RefreshIfDueAsync();
+
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([3.0, 4, 5], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task After_A_Failed_Refresh_The_Next_One_Asks_From_The_Same_Point()
+    {
+        var (ctrl, layer, api, _) = await NewShownAsync();
+        var shown = api.Result;
+        api.Result = null;
+        _time.Advance(ServerTrackController.MinRefreshInterval);
+        await ctrl.RefreshIfDueAsync();
+        api.Result = shown;
+
+        _time.Advance(ServerTrackController.MinRefreshInterval);
+        await ctrl.RefreshIfDueAsync();
+
+        await Assert.That(api.Calls.Skip(1).Select(c => c.span)).IsEquivalentTo([7.5 * Minute, 12.5 * Minute], CollectionOrdering.Matching);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task The_Whole_Window_Is_Loaded_When_The_End_Does_Not_Reach_Back_To_The_Kept_Points()
+    {
+        // The server's clock was set forward, or its history lost.
+        var (ctrl, layer, api, _) = await NewShownAsync();
+        api.Result = [At(-Minute, 8), At(-2 * Minute, 9)];
+
+        await RefreshAsync(ctrl);
+
+        await Assert.That(api.Calls.Count).IsEqualTo(3);
+        await Assert.That(api.Calls[2].span).IsEqualTo(TimeSpan.FromDays(1));
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([8.0, 9], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task The_Drawn_Track_Stays_When_The_Whole_Window_Then_Fails()
+    {
+        var (ctrl, layer, api, _) = await NewShownAsync();
+        var end = api.Pending = new();
+        var refresh = RefreshAsync(ctrl);
+        (api.Pending, api.Result) = (null, null);
+
+        end.SetResult([At(Minute, 8), At(TimeSpan.Zero, 9)]);
+
+        await Assert.That(await refresh).IsFalse();
+        await Assert.That(api.Calls.Count).IsEqualTo(3);
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(layer.Clears).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task The_Next_Visit_Draws_The_Kept_Points_At_Once_And_Asks_For_The_End()
+    {
+        await NewShownAsync();
+        _time.Advance(10 * Minute);
+        var (ctrl, layer, api, _) = New();
+        var answer = api.Pending = new();
+
+        var visit = ctrl.ToggleAsync(true);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
+        await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(4);
+
+        answer.SetResult([At(10.5 * Minute, 4), At(Minute, 5)]);
+        await visit;
+        await Assert.That(api.Calls.Single().span).IsEqualTo(12.5 * Minute);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4, 5], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Visit_Without_An_Answer_Keeps_The_Kept_Points(bool failed)
+    {
+        await NewShownAsync();
+        var (ctrl, layer, api, infos) = New();
+        api.Result = failed ? null : [];
+
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
+        await Assert.That(layer.Clears).IsEqualTo(0);
+        await Assert.That(infos).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Visit_After_More_Than_The_Window_Starts_Empty()
+    {
+        await NewShownAsync();
+        _time.Advance(TimeSpan.FromDays(1));
+        var (ctrl, layer, api, _) = New();
+        api.Result = [At(Minute, 7), At(TimeSpan.Zero, 8)];
+
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(api.Calls.Single().span).IsEqualTo(TimeSpan.FromDays(1));
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([7.0, 8], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments("http://other.local", "1d", "1m")]
+    [Arguments("http://test.local", "3d", "1m")]
+    [Arguments("http://test.local", "1d", "30s")]
+    public async Task Another_Server_Window_Or_Resolution_Starts_Empty(string server, string duration, string resolution)
+    {
+        await NewShownAsync();
+        _server.BaseUrl = server;
+        var (ctrl, layer, api, _) = New();
+        await ctrl.SetDurationAsync(duration);
+        await ctrl.SetResolutionAsync(resolution);
+        api.Result = api.Recent = [At(Minute, 7), At(TimeSpan.Zero, 8)];
+
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([7.0, 8], CollectionOrdering.Matching);
+        await Assert.That(api.Calls.Select(c => c.span).Concat(api.RecentCalls.Select(c => c.span)))
+            .IsEquivalentTo([TrackChoices.SpanOf(duration, TimeSpan.Zero)]);
+    }
+
+    [Test]
+    public async Task A_Late_Answer_Of_Another_Server_Is_Not_Kept()
+    {
+        var (left, _, api, _) = New();
+        var answer = api.Pending = new();
+        var load = left.ToggleAsync(true);
+        _server.BaseUrl = "http://other.local";
+        var (ctrl, layer, other, _) = New();
+        other.Result = null;
+        await ctrl.ToggleAsync(true);
+
+        answer.SetResult(api.Result);
+        await load;
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(layer.ServerSets).IsEmpty();
+        await Assert.That(other.Calls[1].span).IsEqualTo(TimeSpan.FromDays(1));
     }
 }

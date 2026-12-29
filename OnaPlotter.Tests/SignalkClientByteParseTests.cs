@@ -25,7 +25,7 @@ public class SignalkClientByteParseTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: log ?? NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(),
+            track: new TrackBuffer(TimeProvider.System),
             ais: store ?? new AisStore(),
             http: new HttpClient(),
             settings: new FakeSettings(),

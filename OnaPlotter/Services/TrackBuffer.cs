@@ -15,9 +15,6 @@ public sealed class TrackBuffer
 
     private readonly TimeProvider _time;
 
-    /// <summary>System clock; DI resolves <see cref="TrackBuffer(TimeProvider, int)"/>.</summary>
-    public TrackBuffer(int capacity = 1000) : this(TimeProvider.System, capacity) { }
-
     public TrackBuffer(TimeProvider time, int capacity = 1000)
     {
         _time = time;
@@ -62,11 +59,6 @@ public sealed class TrackBuffer
     public TrackPoint? Newest
     {
         get { lock (_lock) { return _count == 0 ? null : _buffer[(_head - 1 + _buffer.Length) % _buffer.Length]; } }
-    }
-
-    public int Count
-    {
-        get { lock (_lock) { return _count; } }
     }
 
     /// <summary>

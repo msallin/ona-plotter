@@ -29,7 +29,8 @@
 // error listeners that POST to this endpoint. We forward each
 // payload through app.error() so the entry appears in the
 // standard SignalK log (journalctl -u signalk / /var/log/signalk).
-// Throttled on the client to 1 Hz; the server-side is stateless.
+// Each client sends at most five a second; the server takes
+// LOG_ENTRIES_PER_MINUTE from all of them together.
 //
 // Finally the plugin serves precompressed .br / .gz siblings for
 // _framework/, js/ and css/. express.static only ever sends the
@@ -172,13 +173,34 @@ function useBeforeStatic(app, mountPath, middleware, probePath) {
 /** Static directories under public/ served with precompressed siblings. */
 const PRECOMPRESSED_DIRS = ['_framework', 'js', 'css'];
 
+/** What the error log takes a minute; more is answered with 429. */
+const LOG_ENTRIES_PER_MINUTE = 60;
+
+/** A client's text as part of one line of the server's log: cut, and without
+ *  control characters, which could forge or overwrite lines.
+ *    "a\r\nb\u001b[2J" -> "a b [2J"
+ */
+function logLine(text, maxChars) {
+    return String(text || '').slice(0, maxChars).replace(/\p{Cc}+/gu, ' ');
+}
+
+/** A stack keeps its lines, the following ones indented so that none passes
+ *  for a line of the server's own. */
+function logStack(stack) {
+    const MAX_STACK_CHARS = 8 * 1024;
+    return String(stack || '').slice(0, MAX_STACK_CHARS)
+        .split(/\r\n|\r|\n/)
+        .map((line) => logLine(line, MAX_STACK_CHARS))
+        .join('\n  ');
+}
+
 /** Per-app registration state, shared by every plugin instance on it. */
 const appStates = new WeakMap();
 
 function stateFor(app) {
     let state = appStates.get(app);
     if (!state) {
-        state = { running: false, registered: false };
+        state = { running: false, registered: false, logWindowStart: -Infinity, logCount: 0 };
         appStates.set(app, state);
     }
     return state;
@@ -199,9 +221,10 @@ module.exports = function (app) {
 /**
  * Builds the plugin object. baseDir holds public/ (the deployed webapp
  * bundle); its folder name is the package name, so the shim stays
- * portable across scoped / renamed installs.
+ * portable across scoped / renamed installs. uptimeMs is a clock that is
+ * never set back, so a corrected system time cannot close the error log.
  */
-function createPlugin(app, baseDir) {
+function createPlugin(app, baseDir, uptimeMs = () => performance.now()) {
     const PACKAGE_NAME = path.basename(baseDir);
     const INDEX_HTML = path.join(baseDir, 'public', 'index.html');
     const ROUTE_PREFIX = '/' + PACKAGE_NAME;
@@ -243,27 +266,26 @@ function createPlugin(app, baseDir) {
     };
 
     function registerRoutes() {
-        // Error relay: POST /<pkg>/log. Accepts JSON bodies of the
-        // shape { message, stack?, url?, userAgent?, ts? } and
-        // forwards to the SignalK server log. We cap the payload
-        // size so a misbehaving client can't flood the log with
-        // a minified stack the size of the world.
-        //
-        // SignalK's webapp HTTP surface already applies the admin
-        // auth middleware before our handlers run, so only an
-        // authenticated user can reach this endpoint. No CORS
-        // needed because the Blazor client is same-origin.
-        const MAX_BYTES = 8 * 1024;
+        // Error relay: POST /<pkg>/log with { message, stack?, url?,
+        // userAgent? }, forwarded to the SignalK server log. Open to any
+        // device on the network on purpose, as errors before the login
+        // matter too; hence the limits. No CORS: the client is same-origin.
         app.post(ROUTE_PREFIX + '/log', whileRunning(state, (req, res) => {
+            const uptime = uptimeMs();
+            if (uptime - state.logWindowStart >= 60_000) {
+                state.logWindowStart = uptime;
+                state.logCount = 0;
+            }
+            if (state.logCount >= LOG_ENTRIES_PER_MINUTE) return res.status(429).json({ ok: false });
+            state.logCount++;
             try {
                 const body = req.body || {};
-                const message = String(body.message || 'no message').slice(0, 800);
-                const stack   = String(body.stack   || '').slice(0, MAX_BYTES);
-                const url     = String(body.url     || '').slice(0, 400);
-                const ua      = String(body.userAgent || '').slice(0, 200);
-                const ts      = String(body.ts      || new Date().toISOString());
+                const message = logLine(body.message || 'no message', 800);
+                const stack = logStack(body.stack);
+                const url = logLine(body.url, 400);
+                const ua = logLine(body.userAgent, 200);
                 app.error(
-                    '[onaplotter] client-error ' + ts + ' ' + ua + ' | ' +
+                    '[onaplotter] client-error ' + new Date().toISOString() + ' ' + ua + ' | ' +
                     message + (stack ? ' | ' + stack : '') +
                     (url ? ' | at ' + url : '')
                 );

@@ -50,7 +50,7 @@ public sealed partial class ClientCapabilitiesService : IClientCapabilities
 
     public async Task InitializeAsync()
     {
-        // Both signals in one round-trip (index.html). Any interop error
+        // Both signals in one round-trip (js/pageHelpers.js). Any interop error
         // leaves the desktop-class default (IsSlowClient = false).
         try
         {
@@ -63,5 +63,5 @@ public sealed partial class ClientCapabilitiesService : IClientCapabilities
     }
 }
 
-/// <summary>What <c>readNavigator</c> in index.html returns.</summary>
+/// <summary>What <c>readNavigator</c> in js/pageHelpers.js returns.</summary>
 internal sealed record NavigatorProbe(int HardwareConcurrency, string UserAgent);

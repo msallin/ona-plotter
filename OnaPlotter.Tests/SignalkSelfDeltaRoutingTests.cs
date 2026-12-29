@@ -114,15 +114,15 @@ public class SignalkSelfDeltaRoutingTests
     {
         var r = NewRig();
         r.Self("navigation.position", """{"latitude":1,"longitude":2}""");
-        await Assert.That(r.Track.Count).IsEqualTo(1);
+        await Assert.That(r.Track.GetSnapshot().Length).IsEqualTo(1);
 
         r.Time.Advance(TimeSpan.FromSeconds(4.9));
         r.Self("navigation.position", """{"latitude":1.1,"longitude":2}""");
-        await Assert.That(r.Track.Count).IsEqualTo(1);
+        await Assert.That(r.Track.GetSnapshot().Length).IsEqualTo(1);
 
         r.Time.Advance(TimeSpan.FromSeconds(0.1));
         r.Self("navigation.speedOverGround", "3.5");
-        await Assert.That(r.Track.Count).IsEqualTo(2);
+        await Assert.That(r.Track.GetSnapshot().Length).IsEqualTo(2);
 
         var last = r.Track.GetSnapshot()[^1];
         await Assert.That(last.Timestamp).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(5));
@@ -135,12 +135,12 @@ public class SignalkSelfDeltaRoutingTests
     {
         var r = NewRig();
         r.Self("navigation.speedOverGround", "3.5");
-        await Assert.That(r.Track.Count).IsEqualTo(0);
+        await Assert.That(r.Track.GetSnapshot().Length).IsEqualTo(0);
 
         r.Self("navigation.position", """{"latitude":1,"longitude":2}""");
         r.Time.Advance(TimeSpan.FromSeconds(10));
         r.Self("some.unknown.path", "1");
-        await Assert.That(r.Track.Count).IsEqualTo(1);
+        await Assert.That(r.Track.GetSnapshot().Length).IsEqualTo(1);
     }
 
     [Test]
@@ -154,7 +154,7 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.Data.IsPositionStale).IsTrue();
 
         r.Self("navigation.speedThroughWater", "2.0");
-        await Assert.That(r.Track.Count).IsEqualTo(1);
+        await Assert.That(r.Track.GetSnapshot().Length).IsEqualTo(1);
     }
 
     // --- instrument freshness --------------------------------------------

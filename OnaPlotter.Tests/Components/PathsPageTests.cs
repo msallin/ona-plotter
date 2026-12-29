@@ -45,7 +45,7 @@ public class PathsPageTests
             var notifications = new ServerNotificationStore();
             var radar = new RadarStateStore(Time, baseUrl);
             Data = new NavigationData(Time);
-            var client = new SignalkClient(baseUrl, NullLoggerFactory.Instance, Data, new TrackBuffer(), ais,
+            var client = new SignalkClient(baseUrl, NullLoggerFactory.Instance, Data, new TrackBuffer(TimeProvider.System), ais,
                 new HttpClient(), settings, notifications, new AtonStore(), radar, Time);
             Resources = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
                 new FakeRegionApi(), client, NullLogger<ResourceStore>.Instance, Time);

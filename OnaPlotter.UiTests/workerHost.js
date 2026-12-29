@@ -1,8 +1,8 @@
-// A server of a spec's own for the repository's service worker and
-// index.html's script: no app, no Signal K. For what a real connection
-// shows and Playwright's routing bypasses (a hung request, a server that is
-// gone). The worker is installed like a published build's, so its page comes
-// from the worker's cache.
+// A server of a spec's own for the repository's service worker, index.html's
+// registration of it and the page helpers: no app, no Signal K. For what a
+// real connection shows and Playwright's routing bypasses (a hung request, a
+// server that is gone). The worker is installed like a published build's, so
+// its page comes from the worker's cache.
 
 import { expect } from './fixtures.js';
 import { readFileSync } from 'node:fs';
@@ -10,7 +10,8 @@ import http from 'node:http';
 
 const read = (name) => readFileSync(new URL(`../OnaPlotter/wwwroot/${name}`, import.meta.url), 'utf8');
 const WORKER = read('service-worker.js').replace('const PUBLISHED_ASSETS = [];', "const PUBLISHED_ASSETS = ['app.js'];");
-const PAGE_SCRIPT = read('index.html').match(/<script>(?:(?!<\/script>)[\s\S])*serviceWorker\.register[\s\S]*?<\/script>/)[0];
+const PAGE_SCRIPT = read('index.html').match(/<script>(?:(?!<\/script>)[\s\S])*serviceWorker\.register[\s\S]*?<\/script>/)[0]
+    + `<script>${read('js/pageHelpers.js')}</script>`;
 
 /** Type and body of a file as a host of the app sends it. The worker installs
  *  nothing else (service-worker.js, fetchGood): the page boots the app, the

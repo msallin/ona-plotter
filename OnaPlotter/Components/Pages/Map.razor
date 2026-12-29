@@ -36,6 +36,7 @@
 @inject IAutopilotApi AutopilotApi
 @inject IAnchorAlarmApi AnchorAlarmApi
 @inject ITrackApi TrackApi
+@inject ServerTrackStore ServerTracks
 @inject ISignalKBaseUrl SkBaseUrl
 @inject IBuddyListApi BuddyListApi
 @inject IPolarService Polar
@@ -629,10 +630,10 @@
                      LaylinesVisible="Settings.LaylinesVisible"
                      OnToggleLaylines="OnToggleLaylinesPersist"
                      ShowKeyboardHints="@Settings.ShowKeyboardHints"
-                     ServerTrackVisible="@(_serverTrack?.Visible ?? false)"
-                     ServerTrackDuration="@(_serverTrack?.Duration ?? "1d")"
-                     ServerTrackResolution="@(_serverTrack?.Resolution ?? "1m")"
-                     ServerTrackWithinBounds="@(_serverTrack?.WithinBounds ?? false)"
+                     ServerTrackVisible="@(_serverTrack?.Visible ?? Settings.ServerTrackVisible)"
+                     ServerTrackDuration="@(_serverTrack?.Duration ?? Settings.ServerTrackDuration)"
+                     ServerTrackResolution="@(_serverTrack?.Resolution ?? Settings.ServerTrackResolution)"
+                     ServerTrackWithinBounds="@(_serverTrack?.WithinBounds ?? Settings.ServerTrackWithinBounds)"
                      WeatherOverlayVisible="@(_weather?.Visible ?? false)"
                      WeatherOverlayStatus="@_weather?.Status"
                      WeatherOverlayOpacityPercent="@((int)Math.Round(Settings.WeatherOverlayOpacity * 100))"
@@ -1346,7 +1347,7 @@
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new ServerTrackController(
-            map, TrackApi, Time, msg => Toasts.Info(msg),
+            map, TrackApi, ServerTracks, Time, AisStore.AgeOf, msg => Toasts.Info(msg),
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);

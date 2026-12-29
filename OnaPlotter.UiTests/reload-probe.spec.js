@@ -1,7 +1,7 @@
-// index.html's onaReloadWouldFail tells whether a reload would end on an
+// pageHelpers.js's onaReloadWouldFail tells whether a reload would end on an
 // error page: the Reload of the chart notice asks it first
-// (module-import-failure.spec.js). The repository's worker and index.html's
-// script, on a server of the spec's own (workerHost.js).
+// (module-import-failure.spec.js). The repository's worker and helpers, on a
+// server of the spec's own (workerHost.js).
 
 import { test, expect } from './fixtures.js';
 import { openUnderWorker, startWorkerHost } from './workerHost.js';
