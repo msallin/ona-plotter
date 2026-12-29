@@ -375,8 +375,7 @@ public class GeoJsonBuilderTests
     {
         // MOB-as-waypoint composition: isMob/isActive/mobAlarmId must
         // ride INSIDE feature.properties so the post-deserialise lift
-        // in WaypointApi.GetAllAsync + ResourceStore.HandleWaypointDelta
-        // (both read from feature.properties) round-trips.
+        // in ResourceNormalizer.Waypoint round-trips.
         var body = GeoJsonBuilder.FeatureBody(
             "MOB: 14:32:07",
             GeoJsonBuilder.Point(47.5, 8.5),

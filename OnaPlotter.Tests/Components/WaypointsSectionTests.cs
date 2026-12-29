@@ -1,5 +1,6 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web.Virtualization;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
@@ -33,6 +34,22 @@ public class WaypointsSectionTests
         using var _ctx = ctx;
         var cut = ctx.Render<WaypointsSection>();
         await Assert.That(cut.Markup.Trim()).IsEqualTo("");
+    }
+
+    // Some hundred waypoints are no rarity, and the panel renders every few
+    // seconds while it is open.
+    [Test]
+    public async Task TheRows_AreRenderedAsTheyComeIntoView()
+    {
+        var (ctx, _) = Context();
+        using var _ctx = ctx;
+        var cut = ctx.Render<WaypointsSection>(p => p.Add(x => x.Waypoints, new[] { Wp("w1", "Alpha"), Wp("w2", "Bravo") }));
+        cut.Find(".section-toggle").Click();
+
+        var list = cut.FindComponent<Virtualize<SignalkWaypoint>>().Instance;
+        await Assert.That(list.ItemSize).IsEqualTo(56);
+        await Assert.That(string.Join(",", cut.FindAll(".chart-item-virtual .chart-name").Select(n => n.TextContent)))
+            .IsEqualTo("Alpha,Bravo");
     }
 
     [Test]

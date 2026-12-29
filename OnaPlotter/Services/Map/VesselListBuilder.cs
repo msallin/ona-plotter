@@ -12,8 +12,8 @@ namespace OnaPlotter.Services.Map;
 /// <para>Band, CPA figures and COLREGS duty come from
 /// <see cref="TargetThreats"/>, as on the chart.</para>
 ///
-/// <para>Cached: the panel binding runs on every page render, so the list
-/// is rebuilt only when own ship moved more than ~50 m / 1 deg / 0.1 m/s,
+/// <para>Cached: an open section of the panel asks on every page render, so
+/// the list is rebuilt only when own ship moved more than ~50 m / 1 deg / 0.1 m/s,
 /// a setting, snooze or server alarm changed, or the 3 s bucket rolled over. AIS changes
 /// ride the bucket rather than the store version: in traffic the version
 /// moves on every AIS value, which would rebuild the 200-vessel list on
@@ -102,7 +102,7 @@ public sealed class VesselListBuilder
                 SogKn: v.SpeedOverGround * Format.MsToKnots,
                 IsBuddy: v.IsBuddy,
                 ColregsLabel: threat.Colregs is { } c ? Colregs.ShortLabel(c.Category) : null,
-                ColregsRole: threat.Colregs is { } r ? Colregs.RoleLabel(r.Role) : null,
+                ColregsRole: threat.Colregs?.Role ?? Colregs.Role.None,
                 LengthOverallMeters: v.LengthOverallMeters,
                 BeamMeters: v.BeamMeters,
                 Threat: threat.Band));

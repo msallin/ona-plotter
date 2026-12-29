@@ -591,7 +591,7 @@ public class ResourceLifecycleTests
         // The Map.razor region layer renders OuterRings ([lat, lon]) - not
         // the wire-shape feature.geometry.coordinates ([lon, lat]).
         // RegionApi.GetAllAsync hoists the rings on REST results;
-        // ResourceStore's HandleRegionDelta must do the same on delta-fed
+        // a delta must do the same on delta-fed
         // entries so a remote-edit lands a region the chart can actually draw.
         var (client, store, _, _, _, _) = BuildHarness();
 
@@ -676,7 +676,7 @@ public class ResourceLifecycleTests
     public async Task RemoteNoteEdit_WithoutPosition_IsFiltered()
     {
         // SK note resources without a position aren't renderable on the
-        // chart. ResourceStore.HandleNoteDelta must filter them, mirroring
+        // chart. A delta must filter them, mirroring
         // NoteApi.GetAllAsync's filter - otherwise a position-less
         // remote-edit would land in the cache and trip a Map.razor
         // marker draw with null lat/lon.

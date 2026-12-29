@@ -5,7 +5,6 @@ using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Engine.Vector;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -13,16 +12,13 @@ namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// <see cref="IHistoryMap"/> on the engine: the History page's map drawn by
-/// <see cref="GlEngineHost"/>: base layers and chart layers (in paint order,
-/// each at its own opacity), the vector base map with its names
-/// (<see cref="MapNames"/>), the trip segments with hover tooltips (depth at
-/// the nearest fix) and click-to-open, the boat and playback markers, fit to
-/// all or one segment, and the viewport callback after every settled move.
-/// Where the page starts with no known vector address, a raster map stands in
-/// until the vector one covers the view. The camera steps in whole zoom
-/// levels: the wheel, a pinch's end, a double-tap, the zoom buttons and
-/// fitting, so tiles are drawn 1:1 at rest. A fit goes no closer than
-/// <see cref="MaxFitZoom"/>.
+/// <see cref="GlEngineHost"/>: the base layers (<see cref="HistoryBaseMap"/>),
+/// the chart layers (each at its own opacity), the trip segments with hover
+/// tooltips (depth at the nearest fix) and click-to-open, the boat and playback
+/// markers, fit to all or one segment, and the viewport callback after every
+/// settled move. The camera steps in whole zoom levels: the wheel, a pinch's
+/// end, a double-tap, the zoom buttons and fitting, so tiles are drawn 1:1 at
+/// rest. A fit goes no closer than <see cref="MaxFitZoom"/>.
 /// <para>Hits follow the engine's one rule (<see cref="HitResult.Beats"/>,
 /// <c>docs/engine/contract.md</c> section 7): among the features within
 /// reach the top slot wins, then the nearest, then the one painted on top.
@@ -40,7 +36,7 @@ namespace OnaPlotter.Engine.Facades;
 /// <para>Every page-facing call is an entry point: a renderer failure is
 /// logged and the call returns, so nothing reaches Blazor's error UI.</para>
 /// </summary>
-public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
+public sealed class HistoryMap : IHistoryMap, IFrameStage
 {
     /// <summary>The margin a fitted trip or segment keeps on every
     /// side.</summary>
@@ -90,25 +86,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     private readonly MarkerHits _markerHits;
     private readonly Action? _refreshVectorAddress;
     private SlotColorFilters? _filters;
-    private MapAttribution? _credits;
-    private MapNames? _names;
-    private MapStyleLayer? _style;
-    // The vector base layer: what Init was given, and its batch once it has an
-    // address. The address asked for last and the one drawn differ while a new
-    // edition is staged.
-    private (HistoryBaseLayer Layer, int Order)? _vector;
-    private BatchHandle _vectorBatch = BatchHandle.None;
-    private string? _vectorUrl, _drawnUrl;
-    private bool _swapPending;
-    // A stalled address, to stage again at the next sign that it may load.
-    private StalledSwapRetry? _retry;
-    private string? _stalledUrl;
-    private StalledAddress _stall;
-    // The raster map in its place, until the vector map covers the view.
-    private (BatchHandle Batch, string Attribution)? _standIn;
-    // Whether a base layer of images stays under everything.
-    private bool _rasterBase;
-    private double _ranAtMs;
+    private HistoryBaseMap? _base;
     // The calls to the page; null before the map starts.
     private PageCalls<IHistoryMapCallbacks>? _calls;
     private int _nextOrder = 1;
@@ -151,7 +129,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     internal GlEngineHost? Host => _life.Host;
 
     /// <summary>The vector map's names, once made (tests).</summary>
-    internal MapNames? Names => _names;
+    internal MapNames? Names => _base?.Names;
 
     public void Init(string elementId, double lat, double lon, int zoom,
         IReadOnlyList<HistoryBaseLayer> baseLayers, IHistoryMapCallbacks callbacks)
@@ -174,27 +152,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
             // The zoom buttons are there with the map; the frame stage only
             // follows the limits from here.
             UpdateZoomButtons(host);
-            _credits = new MapAttribution(host.Bridge);
-            bool vectorKnown = baseLayers.Any(b => b.Vector && b.Url.Length > 0);
-            for (int i = 0; i < baseLayers.Count; i++)
-            {
-                var b = baseLayers[i];
-                // The vector map's batch comes with its address (AttachVector),
-                // and so does its credit where the address comes later.
-                if (b.Vector)
-                {
-                    _vector = (b, i);
-                    if (b.Url.Length > 0) _credits.Add(b.Attribution);
-                }
-                else if (string.IsNullOrEmpty(b.Url) || (b.StandIn && vectorKnown)) continue;
-                else
-                {
-                    var batch = AddBaseLayer(host, b, i);
-                    if (b.StandIn) _standIn = (batch, b.Attribution);
-                    _credits.Add(b.Attribution);
-                }
-            }
-            _rasterBase = baseLayers.Any(b => b is { Vector: false, Overlay: false, StandIn: false, Url.Length: > 0 });
+            _base = new HistoryBaseMap(host, baseLayers, _logger, _refreshVectorAddress);
             FollowRaster(host);
             // The opening view is not a move: the first report is the first
             // settled move after it.
@@ -207,135 +165,27 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
             host.AddStage(FramePhase.Layers, this);
             host.AddHitSource(_track);
             host.AddHitSource(_markerHits);
-            if (_vector is { } vector) AttachVector(host, vector.Layer.Url);
+            _base.StartVector();
         }, placesLabels: baseLayers.Any(b => b.Vector));
-    }
-
-    private void AttachVector(GlEngineHost host, string url)
-    {
-        _names = new MapNames(host, _logger);
-        try
-        {
-            // Keeps the names' looks in step with the theme and the big type,
-            // for as long as the engine whose theme it follows.
-            _style = new MapStyleLayer([_names.Glyphs], host.Theme);
-            host.NetworkOnline += _refreshVectorAddress;
-            host.VectorTiles.AddressDoubted += _refreshVectorAddress;
-            host.AddWakeSource(this);
-            _retry = new StalledSwapRetry(host);
-            SetVectorUrl(host, url);
-        }
-        catch
-        {
-            // Its atlas listens to the health, which outlives a start that
-            // failed.
-            _names.Dispose();
-            throw;
-        }
     }
 
     public void SetVectorTileUrl(string url)
     {
-        if (Live() is not { } host) return;
-        try { SetVectorUrl(host, url); }
+        if (Live() is null) return;
+        try { _base!.SetUrl(url); }
         catch (Exception ex) { Logged(nameof(SetVectorTileUrl), ex); }
     }
 
     public void SetBigType(bool enabled)
     {
         if (Live() is null) return;
-        try { _style?.SetBigType(enabled); }
+        try { _base!.SetBigType(enabled); }
         catch (Exception ex) { Logged(nameof(SetBigType), ex); }
     }
 
-    private void SetVectorUrl(GlEngineHost host, string url)
-    {
-        if (_vector is not { } vector || string.IsNullOrEmpty(url)) return;
-        // One that took over since the last frame is the drawn one.
-        if (_swapPending && !host.Tiles.IsSwapPending(_vectorBatch)) SettleSwap(host);
-        if (url == _vectorUrl)
-        {
-            ForgetStalled();
-            return;
-        }
-        var source = VectorTiles.SourceOf(OsmBaseStyle.Chart, 0, OsmBaseStyle.MaxZoom, null);
-        if (_vectorBatch.IsNone)
-        {
-            _vectorBatch = host.Tiles.Add(url, source, SceneSlot.BaseCharts, vector.Order, vector.Layer.Opacity, OsmBaseStyle.Chart);
-            if (vector.Layer.Url.Length == 0) _credits!.Add(vector.Layer.Attribution);
-            _drawnUrl = url;
-        }
-        else
-        {
-            // One edition staged at most, as TileLayers wants it.
-            if (_swapPending)
-            {
-                host.Tiles.CancelReplacement(_vectorBatch);
-                _vectorUrl = _drawnUrl;
-                _swapPending = false;
-            }
-            if (url != _drawnUrl)
-            {
-                host.Tiles.ReplaceUrl(_vectorBatch, url, host.Bridge.Now(), source);
-                _swapPending = true;
-            }
-        }
-        _vectorUrl = url;
-        // Only now: a call that threw leaves it waiting.
-        ForgetStalled();
-        host.RequestFrame();
-    }
-
-    // What was asked for last is what counts.
-    private void ForgetStalled()
-    {
-        _stalledUrl = null;
-        _retry!.Waiting = false;
-    }
-
-    // A replacement that took over is the drawn address; a stalled one is
-    // dropped and waits for a sign that it may load.
-    private void SettleSwap(GlEngineHost host)
-    {
-        switch (host.Tiles.SettleSwap(_vectorBatch))
-        {
-            case SwapState.Done:
-                _drawnUrl = _vectorUrl;
-                break;
-            case SwapState.Cancelled:
-                _stalledUrl = _vectorUrl;
-                _retry!.Waiting = true;
-                _vectorUrl = _drawnUrl;
-                if (_stall.Url != _stalledUrl)
-                    _logger.LogWarning("[history] the vector map's new tiles did not load; the ones drawn stay");
-                _stall = _stall.Stalled(_stalledUrl!, _ranAtMs);
-                break;
-            default:
-                return;
-        }
-        _swapPending = false;
-    }
-
-    // The raster map goes once the vector map covers the view.
-    private bool StandInMayGo(GlEngineHost host) =>
-        _standIn is not null && !_vectorBatch.IsNone && host.Tiles.CoversView(_vectorBatch);
-
-    // The next frame, when the vector map came to cover the view in this one:
-    // nothing else may ask for it.
-    double? IWakeSource.NextWakeMs => Live() is { } host && StandInMayGo(host) ? _ranAtMs + 1 : null;
-
     // The lines' casing is there while images lie under them.
     private void FollowRaster(GlEngineHost host) =>
-        host.Theme.SetRaster(_rasterBase || _standIn is not null || _charts.Count > 0);
-
-    // Native tiles up to maxZoom. The seamark overlay answers 404 for a tile
-    // with no seamark on it, so it must not read 404s as a native-zoom cap
-    // (the downshift would ratchet it down to its lowest zoom): it takes the
-    // Freshness policy, under which a 404 is "no data", asked again in a long
-    // backoff, never a cap.
-    private static BatchHandle AddBaseLayer(GlEngineHost host, HistoryBaseLayer b, int order) => b.Overlay
-        ? host.Tiles.Add(b.Url, 0, b.MaxZoom, 0, null, SceneSlot.ChartOverlays, order, b.Opacity, policy: SwapPolicy.Freshness)
-        : host.Tiles.Add(b.Url, 0, b.MaxZoom, 0, null, SceneSlot.BaseCharts, order, b.Opacity);
+        host.Theme.SetRaster(_base!.HasImages || _charts.Count > 0);
 
     public void SetNightMode(bool enabled)
     {
@@ -497,11 +347,9 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
     void IFrameStage.Run(double t)
     {
         var host = _life.Host!;
-        _ranAtMs = t;
         _filters!.FollowTheme();
-        if (_swapPending) SettleSwap(host);
-        if (_retry is { } retry && _stall.MayAsk(retry.Take(), t) && !host.Tiles.IsOffline(_stalledUrl!))
-            SetVectorUrl(host, _stalledUrl!);
+        _base!.Run(t);
+        FollowRaster(host);
         if (host.Theme.Version != _themeVersion)
         {
             _themeVersion = host.Theme.Version;
@@ -509,14 +357,6 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
             if (_boat.Visible) Paint(host, _boat);
             if (_playback.Visible) Paint(host, _playback);
             _trackDirty = _markersDirty = true;
-        }
-        if (StandInMayGo(host))
-        {
-            var (batch, attribution) = _standIn!.Value;
-            _standIn = null;
-            host.Tiles.Remove(batch);
-            _credits!.Remove(attribution);
-            FollowRaster(host);
         }
         bool atlasMoved = host.Atlas.Version != _atlasVersion;
         _atlasVersion = host.Atlas.Version;
@@ -699,11 +539,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
         host.RemoveStage(FramePhase.Layers, this);
         host.RemoveHitSource(_track);
         host.RemoveHitSource(_markerHits);
-        host.NetworkOnline -= _refreshVectorAddress;
-        host.VectorTiles.AddressDoubted -= _refreshVectorAddress;
-        host.RemoveWakeSource(this);
-        _retry?.Dispose();
-        _names?.Dispose();
+        _base?.Dispose();
     }
 }
 

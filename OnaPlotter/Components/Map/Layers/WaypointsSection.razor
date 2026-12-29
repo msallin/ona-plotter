@@ -10,6 +10,7 @@
              Title="Waypoints"
              Items="Waypoints"
              ItemKey="w => w.Id"
+             RowHeight="RowHeight"
              LayerFilter="@LayerFilter"
              MatchesFilter="MatchesWaypoint">
     <RowTemplate Context="wp">
@@ -40,6 +41,9 @@
 </CrudSection>
 
 @code {
+    // A helm has hundreds of waypoints, and their names do not wrap.
+    private const float RowHeight = 56;
+
     [Parameter, EditorRequired] public IReadOnlyList<SignalkWaypoint> Waypoints { get; set; } = [];
     /// <summary>Center the map on the waypoint's lat/lon and open its
     /// popup. Mirrors the Notes section's Focus + the Routes section's

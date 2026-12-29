@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Utilities;
 
@@ -15,10 +16,11 @@ public class LiveTrailTests
 
     private static async Task Draws(int[] local, int? serverEnd, params double[][] lines)
     {
-        var runs = LiveTrail.After([.. local.Select(At)], serverEnd is { } s ? At(s) : null, MaxJoin, MaxGap);
-        await Assert.That(runs.Length).IsEqualTo(lines.Length);
-        for (int i = 0; i < runs.Length; i++)
-            await Assert.That(runs[i].Coords.Select(c => c[0])).IsEquivalentTo(lines[i], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        var fixes = LiveTrail.After([.. local.Select(At)], serverEnd is { } s ? At(s) : null, MaxJoin, MaxGap);
+        await Assert.That(fixes.Select(f => f.Lat)).IsEquivalentTo(lines.SelectMany(l => l), CollectionOrdering.Matching);
+        // A line leads to every fix but the first of each stretch.
+        await Assert.That(fixes.Skip(1).Where(f => !f.HasLine).Select(f => f.Lat))
+            .IsEquivalentTo(lines.Skip(1).Select(l => l[0]), CollectionOrdering.Matching);
     }
 
     [Test]

@@ -19,11 +19,23 @@ public class BuddiesSectionTests
         new(Context: ctx, DisplayName: name, Mmsi: mmsi,
             CpaNm: null, TcpaMin: null, DistanceNm: distNm, Bearing: null,
             SogKn: null, IsBuddy: true,
-            ColregsLabel: null, ColregsRole: null);
+            ColregsLabel: null, ColregsRole: Colregs.Role.None);
 
     // Sections start collapsed; expand before asserting on inner rows.
     private static void Expand(IRenderedComponent<BuddiesSection> cut) =>
         cut.Find(".section-toggle").Click();
+
+    [Test]
+    public async Task Collapsed_TheVesselListIsNotAskedFor()
+    {
+        using var ctx = new Bunit.BunitContext();
+        int asked = 0;
+        ctx.Render<BuddiesSection>(p => p
+            .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1234", "Friend") })
+            .Add(x => x.Vessels, () => { asked++; return []; }));
+
+        await Assert.That(asked).IsEqualTo(0);
+    }
 
     [Test]
     public async Task BuddyWithNoMatchingVessel_Shows_NotInAisRange()
@@ -31,7 +43,7 @@ public class BuddiesSectionTests
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<BuddiesSection>(p => p
             .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1234", "Friend") })
-            .Add(x => x.Vessels, Array.Empty<VesselListEntry>()));
+            .Add(x => x.Vessels, () => []));
         Expand(cut);
 
         await Assert.That(cut.Markup).Contains("Friend");
@@ -44,9 +56,8 @@ public class BuddiesSectionTests
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<BuddiesSection>(p => p
             .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1234", "Friend") })
-            .Add(x => x.Vessels, new[] {
-                Vessel("vessels.urn:mrn:imo:mmsi:1234", "Friend Live", "1234", distNm: 2.4)
-            }));
+            .Add(x => x.Vessels, () => [
+                Vessel("vessels.urn:mrn:imo:mmsi:1234", "Friend Live", "1234", distNm: 2.4)]));
         Expand(cut);
 
         await Assert.That(cut.Markup).Contains("2.4 nm");
@@ -62,9 +73,8 @@ public class BuddiesSectionTests
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<BuddiesSection>(p => p
             .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:9999", "Boat 1234 Doe") })
-            .Add(x => x.Vessels, new[] {
-                Vessel("vessels.urn:mrn:imo:mmsi:1234", "Different Boat", "1234", distNm: 5.0)
-            }));
+            .Add(x => x.Vessels, () => [
+                Vessel("vessels.urn:mrn:imo:mmsi:1234", "Different Boat", "1234", distNm: 5.0)]));
         Expand(cut);
 
         // Different vessel's distance must NOT leak into the buddy row.
@@ -81,7 +91,7 @@ public class BuddiesSectionTests
         SignalkBuddy[] tenders = [Buddy("urn:mrn:signalk:uuid:1", "Tender"), Buddy("urn:mrn:signalk:uuid:2", "Tender")];
         var cut = ctx.Render<BuddiesSection>(p => p
             .Add(x => x.Buddies, tenders)
-            .Add(x => x.Vessels, Array.Empty<VesselListEntry>()));
+            .Add(x => x.Vessels, () => []));
         Expand(cut);
         cut.Render(p => p.Add(x => x.Buddies, [.. tenders.Reverse()]));
 
@@ -98,7 +108,7 @@ public class BuddiesSectionTests
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<BuddiesSection>(p => p
             .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1", "A") })
-            .Add(x => x.Vessels, Array.Empty<VesselListEntry>()));
+            .Add(x => x.Vessels, () => []));
 
         await Assert.That(cut.FindAll("button[title='Re-fetch the buddy list from the plugin']").Count)
             .IsEqualTo(0);
@@ -111,7 +121,7 @@ public class BuddiesSectionTests
         ctx.ShowIn(UnitSystem.Metric);
         var cut = ctx.Render<BuddiesSection>(p => p
             .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1234", "Friend") })
-            .Add(x => x.Vessels, new[] { Vessel("vessels.urn:mrn:imo:mmsi:1234", "Friend", "1234", distNm: 2) with { SogKn = 5 } }));
+            .Add(x => x.Vessels, () => [Vessel("vessels.urn:mrn:imo:mmsi:1234", "Friend", "1234", distNm: 2) with { SogKn = 5 }]));
         Expand(cut);
         await Assert.That(cut.Find(".chart-desc").TextContent).Contains("3.7 km");
         await Assert.That(cut.Find(".chart-desc").TextContent).Contains("9.3 km/h");

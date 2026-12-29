@@ -78,7 +78,7 @@ public class OwnShipLayerTests
 
     internal static FramePayload Frame(double lat = Lat, double lon = Lon, double? icon = 0.5, double? cog = 0.5, double? sog = 3,
         bool stale = false, FrameCourseLine? course = null, FrameCurrentArrow? current = null,
-        FrameLaylines? laylines = null, double[]? track = null, bool fix = true) =>
+        FrameLaylines? laylines = null, FrameTrack? track = null, bool fix = true) =>
         new(fix ? new FramePos(lat, lon, icon, cog, sog, icon, new FrameReadout("--°", "--°"), stale) : null, track, course,
             current, laylines, default, new FrameRotation(icon, cog, SettledCourseRad: cog));
 
@@ -662,9 +662,9 @@ public class OwnShipLayerTests
         rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 2);
         // The trail as the page seeds it (frames add no segment here).
         boat.Builder.SuppressLocalTrack = true;
-        TrackPolylineRun[] runs = [new() { Bucket = 2, Coords = [[Lat - 0.002, Lon], [Lat - 0.001, Lon], [Lat, Lon]] }];
-        double[][] server = [[Lat - 0.01, Lon, 1], [Lat - 0.005, Lon, 2], [Lat, Lon, 3]];
-        rig.Session.Layers.Track.SetColoredTrack(runs);
+        TrackFix[] trail = [new(Lat - 0.002, Lon, 2), new(Lat - 0.001, Lon, 2), new(Lat, Lon, 2)];
+        TrackFix[] server = [new(Lat - 0.01, Lon, 1), new(Lat - 0.005, Lon, 2), new(Lat, Lon, 3)];
+        rig.Session.Layers.Track.SetColoredTrack(trail);
         rig.Session.Layers.Track.SetServerTrack(server, false);
         rig.Apply(boat.Builder.Build(boat.Nav));
         rig.Run();

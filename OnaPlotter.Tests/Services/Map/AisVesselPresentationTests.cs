@@ -55,11 +55,13 @@ public class AisVesselPresentationTests
     }
 
     [Test]
-    public async Task Subtitle_OnlyLengthOrBeam()
-    {
-        await Assert.That(AisVesselPresentation.Subtitle(null, null, null, 32.0, null, Unit.Meters)).IsEqualTo("L 32.0 m");
-        await Assert.That(AisVesselPresentation.Subtitle(null, null, null, null, 6.24, Unit.Meters)).IsEqualTo("B 6.2 m");
-    }
+    [Arguments(12.5, 4.2, "12.5 × 4.2 m")]
+    [Arguments(32.0, null, "L 32.0 m")]
+    [Arguments(null, 6.24, "B 6.2 m")]
+    [Arguments(null, null, null)]
+    [Arguments(double.NaN, double.PositiveInfinity, null)]
+    public async Task Dimensions_NameWhatIsKnown(double? loa, double? beam, string? expected) =>
+        await Assert.That(AisVesselPresentation.Dimensions(loa, beam, Unit.Meters)).IsEqualTo(expected);
 
     [Test]
     public async Task Subtitle_NonFiniteDimensionsIgnored_NothingKnownIsNull()

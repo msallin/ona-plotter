@@ -22,13 +22,13 @@ public class ShipTrackTests
         public double? TrailFrom { get; private set; }
         public int TrailsDrawn { get; private set; }
 
-        public void SetColoredTrack(TrackPolylineRun[] runs)
+        public void SetColoredTrack(TrackFix[] fixes)
         {
             TrailsDrawn++;
-            TrailFrom = runs.Length == 0 ? null : Math.Round(runs[0].Coords[0][0], 6);
+            TrailFrom = fixes.Length < 2 ? null : Math.Round(fixes[0].Lat, 6);
         }
 
-        public void SetServerTrack(double[][] coords, bool clipToBounds) { }
+        public void SetServerTrack(TrackFix[] fixes, bool clipToBounds) { }
         public void ClearServerTrack() { }
         public void SetServerTrackClipToBounds(bool enabled) => throw new NotSupportedException();
     }

@@ -11,23 +11,16 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// <paramref name="Start"/>.</param>
 /// <param name="Bucket">Index into the speed palette
 /// (<see cref="SpeedBuckets"/>, <c>SpeedColor</c>'s ramp).</param>
-/// <param name="JoinsPrevious">This segment continues the one before it in
-/// the same stroke: same bucket, and it starts where that one ended. False
-/// where a new stroke starts: at a colour change, after a gap, and at each
-/// seeded run. It describes the segment as it was recorded, so the oldest
-/// live segment can carry true after the one it joined has been
-/// dropped.</param>
-public readonly record struct TrackSegment(WorldPoint Start, WorldPoint End, int Bucket, bool JoinsPrevious);
+public readonly record struct TrackStroke(WorldPoint Start, WorldPoint End, int Bucket);
 
 /// <summary>
-/// The own-track trail: the segments seeded from the C#-grouped runs
-/// (<see cref="TrackPolylineGrouping"/>) and appended one per emitted
+/// The own-track trail: the segments between the fixes it is seeded with
+/// (<see cref="LiveTrail"/>), then one more per emitted
 /// <see cref="FramePayload.Track"/>, capped at the size it is made with
 /// by dropping the oldest.
 ///
 /// <para><b>Storage.</b> A line batch draws segments, so the trail is a ring
-/// buffer of <see cref="TrackSegment"/> and the run boundaries are
-/// <see cref="TrackSegment.JoinsPrevious"/>. Segments are numbered from the
+/// buffer of <see cref="TrackStroke"/>. Segments are numbered from the
 /// first ever stored and the numbering never restarts, not even on a reseed,
 /// so a layer that remembers the <see cref="End"/> it last drew knows exactly
 /// what is new (<c>[its End, End)</c>, read by number through the indexer)
@@ -49,19 +42,16 @@ public sealed class TrackRuns
     /// minutes, the span of the C# track buffer.</summary>
     public const int SegmentCap = 1000;
 
-    private readonly TrackSegment[] _ring;
+    private readonly TrackStroke[] _ring;
     // Array index of the oldest live segment.
     private int _head;
-    // The last stored fix as received, for the "continues the run" test.
-    private double _endLat;
-    private double _endLon;
 
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxSegments"/>
     /// is not positive.</exception>
     public TrackRuns(int maxSegments)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSegments);
-        _ring = new TrackSegment[maxSegments];
+        _ring = new TrackStroke[maxSegments];
     }
 
     /// <summary>Live segments.</summary>
@@ -76,7 +66,7 @@ public sealed class TrackRuns
     /// <summary>The live segment numbered <paramref name="number"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The number is below
     /// <see cref="First"/> or at or past <see cref="End"/>.</exception>
-    public ref readonly TrackSegment this[long number]
+    public ref readonly TrackStroke this[long number]
     {
         get
         {
@@ -87,106 +77,65 @@ public sealed class TrackRuns
     }
 
     /// <summary>
-    /// Replaces the trail with seeded runs, oldest first, keeping the
-    /// newest up to the cap. Each run of two or more coords
-    /// starts its own stroke, even where it continues the previous run;
-    /// shorter runs draw nothing. A live <see cref="Append"/> continues the
-    /// last run. Seeding nothing clears the trail. Segments past the cap
-    /// are skipped without being projected.
+    /// Replaces the trail with the lines between <paramref name="fixes"/>,
+    /// oldest first, keeping the newest up to the cap. None clear it.
     /// </summary>
-    /// <param name="runs">Runs of <c>[lat, lon]</c> coords; adjacent runs
-    /// share their bridge coord.</param>
-    /// <exception cref="ArgumentException">A coord has fewer than two
-    /// values. The trail is then empty.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A bucket is negative,
-    /// or a kept coord is not finite. The trail is then empty.</exception>
-    public void Seed(ReadOnlySpan<TrackPolylineRun> runs)
+    /// <exception cref="ArgumentOutOfRangeException">A fix is not finite. The
+    /// trail is then empty.</exception>
+    public void Seed(ReadOnlySpan<TrackFix> fixes)
     {
-        // Empty and consistent first, so a throw below leaves no half trail.
-        First = End;
-        Count = 0;
-        _head = 0;
-
-        long total = 0;
-        foreach (var run in runs)
+        Clear();
+        try
         {
-            ArgumentOutOfRangeException.ThrowIfNegative(run.Bucket, nameof(runs));
-            foreach (var coord in run.Coords)
-                if (coord.Length < 2) throw new ArgumentException("a coord is [lat, lon]", nameof(runs));
-            if (run.Coords.Length >= 2) total += run.Coords.Length - 1;
+            WorldPoint? previous = null;
+            foreach (var fix in fixes)
+            {
+                var p = Place(fix.Lat, fix.Lon, previous);
+                if (fix.HasLine && previous is { } start) Add(new TrackStroke(start, p, fix.Bucket));
+                previous = p;
+            }
         }
-        long skip = Math.Max(0, total - _ring.Length);
-        long start = First;
-
-        int kept = 0;
-        WorldPoint? previous = null;
-        foreach (var run in runs)
+        catch
         {
-            var coords = run.Coords;
-            int segments = coords.Length - 1;
-            if (segments < 1) continue;
-            if (skip >= segments)
-            {
-                skip -= segments;
-                continue;
-            }
-            int from = 1 + (int)skip;
-            skip = 0;
-            var point = Place(coords[from - 1][0], coords[from - 1][1], previous);
-            for (int j = from; j <= segments; j++)
-            {
-                var next = Place(coords[j][0], coords[j][1], point);
-                _ring[kept++] = new TrackSegment(point, next, run.Bucket, JoinsPrevious: j > 1);
-                point = next;
-            }
-            previous = point;
-            _endLat = coords[segments][0];
-            _endLon = coords[segments][1];
+            Clear();
+            throw;
         }
-        First = start + (total - kept);
-        Count = kept;
     }
 
     /// <summary>
-    /// Appends the segment <c>prev -> (lat, lon)</c>. It continues the
-    /// newest run when it is in the same bucket and starts where the
-    /// trail ends (the exact coords last stored); otherwise it starts a
-    /// new stroke at <c>prev</c>, so a trail resumed after a gap draws no
-    /// chord across it. Past the cap the oldest segment is dropped.
+    /// Appends the segment from the previous position to
+    /// <paramref name="fix"/>; past the cap the oldest is dropped. The previous
+    /// position need not be the trail's end, so a trail resumed after a gap
+    /// draws no chord across it. A fix without a line adds nothing.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The bucket is
-    /// negative or a coord is not finite; nothing is appended.</exception>
-    public void Append(double lat, double lon, int bucket, double prevLat, double prevLon)
+    /// <exception cref="ArgumentOutOfRangeException">A coord is not finite;
+    /// nothing is appended.</exception>
+    public void Append(TrackFix fix, double prevLat, double prevLon)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(bucket);
-        TrackSegment segment;
-        if (Count > 0 && Newest.Bucket == bucket && _endLat.Equals(prevLat) && _endLon.Equals(prevLon))
-        {
-            var start = Newest.End;
-            segment = new TrackSegment(start, Place(lat, lon, start), bucket, JoinsPrevious: true);
-        }
-        else
-        {
-            var start = Place(prevLat, prevLon, Count > 0 ? Newest.End : null);
-            segment = new TrackSegment(start, Place(lat, lon, start), bucket, JoinsPrevious: false);
-        }
-
-        if (Count == _ring.Length)
-        {
-            _ring[_head] = segment;
-            _head = (_head + 1) % _ring.Length;
-            First++;
-        }
-        else
-        {
-            _ring[(_head + Count) % _ring.Length] = segment;
-            Count++;
-        }
-        _endLat = lat;
-        _endLon = lon;
+        if (!fix.HasLine) return;
+        var start = Place(prevLat, prevLon, Count > 0 ? this[End - 1].End : null);
+        Add(new TrackStroke(start, Place(fix.Lat, fix.Lon, start), fix.Bucket));
     }
 
-    private ref readonly TrackSegment Newest => ref _ring[(_head + Count - 1) % _ring.Length];
+    private void Add(TrackStroke segment)
+    {
+        _ring[(_head + Count) % _ring.Length] = segment;
+        if (Count < _ring.Length)
+        {
+            Count++;
+            return;
+        }
+        _head = (_head + 1) % _ring.Length;
+        First++;
+    }
+
+    // The numbering goes on from the end.
+    private void Clear()
+    {
+        First = End;
+        Count = 0;
+        _head = 0;
+    }
 
     // Projects a fix into the world copy nearest `near` (the previous
     // point), or as is for the first point of a trail.
@@ -194,129 +143,5 @@ public sealed class TrackRuns
     {
         var p = Projection.ToWorld(lat, lon);
         return near is { } n ? WorldWrap.Continue(p, n.X) : p;
-    }
-}
-
-/// <summary>
-/// The server track split into drawable segments: one stroke per run of
-/// consecutive same-bucket segments, broken wherever a point lies outside
-/// the clip, so no chord is drawn across the gap. A segment takes the
-/// bucket of its end point, and adjacent strokes share the bridge point,
-/// so the line stays continuous where only the colour changes.
-///
-/// <para>Example (clip lat &lt; 3): <c>[0,0,1] [1,1,1] [2,2,2] [3,3,2]
-/// [4,4,2] [2,5,2] [1,6,2]</c> gives the segments (0,0)-(1,1) bucket 1,
-/// (1,1)-(2,2) bucket 2 starting a stroke, and (2,5)-(1,6) bucket 2
-/// starting a stroke after the gap.</para>
-///
-/// <para><b>Clip.</b> The clip is the view padded by half its size each way
-/// (<see cref="ClipFor"/>), and the split is redone only once the view leaves
-/// that box (<see cref="Covers"/>), so pans and zoom-ins inside it, follow
-/// mode included, cost nothing.</para>
-///
-/// <para><b>Placement.</b> Each kept point is placed in the
-/// world copy nearest the previous one, and the clip compares longitudes
-/// the short way round, so a track or a view across the antimeridian is
-/// neither drawn across the world nor clipped away.</para>
-/// </summary>
-public static class TrackSplit
-{
-    /// <summary>
-    /// Writes every segment of <paramref name="coords"/> into
-    /// <paramref name="destination"/>; returns how many.
-    /// </summary>
-    /// <param name="coords"><c>[lat, lon, bucket]</c> samples, oldest
-    /// first (<c>ServerTrackController</c>'s payload).</param>
-    /// <param name="destination">At least <c>coords.Length - 1</c> long.</param>
-    /// <exception cref="ArgumentException"><paramref name="destination"/>
-    /// is too short, or a coord has fewer than three values.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">A coord is not finite
-    /// or its bucket is not a whole number from 0.</exception>
-    public static int Split(ReadOnlySpan<double[]> coords, Span<TrackSegment> destination) =>
-        Split(coords, clip: null, destination);
-
-    /// <summary>
-    /// <see cref="Split(ReadOnlySpan{double[]}, Span{TrackSegment})"/>
-    /// keeping only the points inside <paramref name="clip"/> (edges
-    /// included).
-    /// </summary>
-    public static int Split(ReadOnlySpan<double[]> coords, GeoBounds clip, Span<TrackSegment> destination) =>
-        Split(coords, (GeoBounds?)clip, destination);
-
-    /// <summary>The clip for a view: the view padded by half its height
-    /// and half its width each way.</summary>
-    public static GeoBounds ClipFor(GeoBounds view)
-    {
-        double padLat = Math.Abs(view.North - view.South) * 0.5;
-        double padLon = Math.Abs(view.East - view.West) * 0.5;
-        return new GeoBounds(view.South - padLat, view.West - padLon, view.North + padLat, view.East + padLon);
-    }
-
-    /// <summary>Whether <paramref name="view"/> still lies inside the
-    /// <paramref name="clip"/> the track was last split for; once it does
-    /// not, the layer splits again for <see cref="ClipFor"/> the view.</summary>
-    public static bool Covers(GeoBounds clip, GeoBounds view)
-    {
-        double shift = ShiftNear(0.5 * (view.West + view.East), 0.5 * (clip.West + clip.East));
-        return view.South >= clip.South && view.North <= clip.North
-            && view.West + shift >= clip.West && view.East + shift <= clip.East;
-    }
-
-    private static int Split(ReadOnlySpan<double[]> coords, GeoBounds? clip, Span<TrackSegment> destination)
-    {
-        if (destination.Length < coords.Length - 1)
-            throw new ArgumentException($"needs room for {coords.Length - 1} segments", nameof(destination));
-        int count = 0;
-        // The last kept point, or null after an excluded one; placement
-        // continues from `anchor` across gaps so the whole track stays in
-        // one world copy.
-        WorldPoint? previous = null;
-        WorldPoint? anchor = null;
-        // The stroke the next segment may continue; a gap closes it.
-        bool runOpen = false;
-        int runBucket = 0;
-        foreach (var c in coords)
-        {
-            if (c.Length < 3) throw new ArgumentException("a coord is [lat, lon, bucket]", nameof(coords));
-            double lat = c[0], lon = c[1];
-            VectorGeometry.ThrowIfNotFinite(lat, nameof(coords));
-            VectorGeometry.ThrowIfNotFinite(lon, nameof(coords));
-            int bucket = ToBucket(c[2]);
-            if (clip is { } box && !Contains(box, lat, lon))
-            {
-                previous = null;
-                runOpen = false;
-                continue;
-            }
-            var p = Projection.ToWorld(lat, lon);
-            if (anchor is { } a) p = WorldWrap.Continue(p, a.X);
-            if (previous is { } start)
-            {
-                destination[count++] = new TrackSegment(start, p, bucket, JoinsPrevious: runOpen && runBucket == bucket);
-                runOpen = true;
-                runBucket = bucket;
-            }
-            previous = p;
-            anchor = p;
-        }
-        return count;
-    }
-
-    private static bool Contains(GeoBounds clip, double lat, double lon)
-    {
-        double near = lon + ShiftNear(lon, 0.5 * (clip.West + clip.East));
-        return lat >= clip.South && lat <= clip.North && near >= clip.West && near <= clip.East;
-    }
-
-    // Whole turns (degrees) that move `lon` within half a turn of
-    // `reference`: the world-copy rule in degrees (one world is 360).
-    private static double ShiftNear(double lon, double reference) =>
-        -360.0 * VectorGeometry.WorldsAway(lon / 360.0, reference / 360.0);
-
-    private static int ToBucket(double value)
-    {
-        if (!(value >= 0 && value <= int.MaxValue) || value != Math.Floor(value))
-            throw new ArgumentOutOfRangeException("coords", value, "a speed bucket is a whole number from 0");
-        return (int)value;
     }
 }

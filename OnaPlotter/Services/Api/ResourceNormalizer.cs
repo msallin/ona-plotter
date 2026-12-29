@@ -10,7 +10,7 @@ namespace OnaPlotter.Services.Api;
 /// <summary>
 /// Turns a deserialised SignalK resource into the shape the helm-facing
 /// surface consumes. The REST clients (<c>*Api.GetAllAsync</c>) and the
-/// WebSocket delta handlers in <c>ResourceStore</c> both go through
+/// WebSocket deltas (<c>ResourceSet</c>) both go through
 /// these, so a resource looks the same whichever path delivered it.
 /// A method returns null when the resource can't be rendered and must be
 /// dropped; a region never is.

@@ -28,13 +28,15 @@ internal sealed class LayerLists(ResourceStore store)
     /// changed.</summary>
     /// <param name="charts">All charts, front to back, as they are listed.</param>
     /// <param name="view">What the chart shows; null when not known yet.</param>
-    /// <param name="filter">The text to look for, empty for none.</param>
+    /// <param name="filter">The text to look for, empty for none; spaces
+    /// around it do not count.</param>
     /// <param name="allCharts">Also lists the charts out of view.</param>
     /// <param name="activeRouteHref">The route followed; null for none. A
     /// temporary route is listed only as that one.</param>
     public void Update(IReadOnlyList<SignalkChart> charts, GeoBounds? view, string filter, bool allCharts,
         string? activeRouteHref)
     {
+        filter = filter.Trim();
         var from = (charts, Rounded(view), filter, allCharts, activeRouteHref, store.Version);
         if (_madeFrom == from) return;
         _madeFrom = from;

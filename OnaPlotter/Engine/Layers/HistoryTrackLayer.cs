@@ -1,6 +1,7 @@
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers;
@@ -34,7 +35,8 @@ internal sealed class HistoryTrackLayer : IHitSource
     {
         public required int Index;
         public required string Tooltip;
-        public required double?[]? Depths;
+        /// <summary>The fixes of <see cref="World"/>.</summary>
+        public required ReadOnlyMemory<TrackPoint> Points;
         public required Unit DepthUnit;
         public required WorldPoint[] World;
         public required WorldPoint Min;
@@ -74,11 +76,12 @@ internal sealed class HistoryTrackLayer : IHitSource
         int order = firstOrder;
         foreach (var s in payload)
         {
-            if (s.Coords is not { Length: > 0 }) continue;
-            var world = new WorldPoint[s.Coords.Length];
-            for (int i = 0; i < s.Coords.Length; i++)
+            var points = s.Points.Span;
+            if (points.IsEmpty) continue;
+            var world = new WorldPoint[points.Length];
+            for (int i = 0; i < world.Length; i++)
             {
-                var p = Projection.ToWorld(s.Coords[i][0], s.Coords[i][1]);
+                var p = Projection.ToWorld(points[i].Latitude, points[i].Longitude);
                 // The first fix in the world copy on screen (zoomed out and
                 // turned, not always the one nearest the centre on X), every
                 // next one continuing from the one before.
@@ -87,18 +90,11 @@ internal sealed class HistoryTrackLayer : IHitSource
             var (min, max) = Polylines.Bounds(world);
             bool dot = s.Style == HistorySegmentRender.StyleStationaryDot;
             bool stationary = s.Style == HistorySegmentRender.StyleStationaryLine;
-            if (dot)
-            {
-                // The dwell is marked at its middle fix.
-                int mid = s.Coords.Length / 2;
-                world = [world[mid]];
-                min = max = world[0];
-            }
             var segment = new Segment
             {
                 Index = s.Index,
                 Tooltip = s.Tooltip,
-                Depths = s.Depths,
+                Points = s.Points,
                 DepthUnit = s.DepthUnit,
                 World = world,
                 Min = min,
@@ -286,9 +282,7 @@ internal sealed class HistoryTrackLayer : IHitSource
     /// "&lt;b&gt;Trip&lt;/b&gt;&lt;br&gt;Depth here: 3.1 m".</summary>
     public static string TooltipAt(Segment s, int point)
     {
-        if (s.Depths is null || point < 0 || point >= s.Depths.Length || s.Depths[point] is not { } depth
-            || !double.IsFinite(depth))
-            return s.Tooltip;
+        if (point < 0 || s.Points.Span[point].Depth is not { } depth) return s.Tooltip;
         return $"{s.Tooltip}<br>Depth here: {s.DepthUnit.Text(depth)} {s.DepthUnit.Symbol}";
     }
 }

@@ -56,6 +56,7 @@ function hasAncestorState(selector) {
 const ALLOWED_PAIRS = new Map([
     // A collapsed waypoint list drops the open sheet's height cap.
     ['.map-container .route-edit-list => .route-edit-list.collapsed', { props: ['max-height'], reason: 'collapsed chip has no height cap' }],
+    ['.chart-item => .chart-item.chart-item-virtual', { props: ['padding'], reason: 'a fixed row height holds the 44 px button, centred, on every screen' }],
     // The menu button is hidden on wide screens; the compact-device block
     // shows it again with its own !important rule.
     ['.topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'menu button re-shown by the compact !important rule'],

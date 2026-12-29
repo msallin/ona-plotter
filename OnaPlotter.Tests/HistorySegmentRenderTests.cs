@@ -115,9 +115,8 @@ public class HistorySegmentRenderTests
     {
         // Three contiguous segments: [0..9 stationary], [10..19 moving],
         // [20..29 stationary]. The slicer must produce exactly three
-        // payloads with point counts matching the source segments,
-        // AND the seam between adjacent segments must be clean (no
-        // overlap that would render as a tiny "spike").
+        // payloads with the points of the source segments, no more and
+        // no fewer: an overlap at the seam would render as a tiny "spike".
         var pts = new TrackPoint[30];
         for (int i = 0; i < 30; i++) pts[i] = Pt(TimeSpan.FromMinutes(i), 47.4 + i * 0.001, 8.5);
 
@@ -128,22 +127,15 @@ public class HistorySegmentRenderTests
             Part(pts, 20, 29, stationary: true),
         };
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric, stationaryAsDot: false);
 
         await Assert.That(payloads.Select(p => p.Index)).IsEquivalentTo([0, 1, 2], CollectionOrdering.Matching);
-        await Assert.That(payloads[0].Coords.Length).IsEqualTo(10);
-        await Assert.That(payloads[1].Coords.Length).IsEqualTo(10);
-        await Assert.That(payloads[2].Coords.Length).IsEqualTo(10);
-        await Assert.That(payloads[0].Style).IsEqualTo(HistorySegmentRender.StyleStationaryDot);
+        await Assert.That(payloads[0].Points.ToArray()).IsEquivalentTo(pts[..10], CollectionOrdering.Matching);
+        await Assert.That(payloads[1].Points.ToArray()).IsEquivalentTo(pts[10..20], CollectionOrdering.Matching);
+        await Assert.That(payloads[2].Points.ToArray()).IsEquivalentTo(pts[20..], CollectionOrdering.Matching);
+        await Assert.That(payloads[0].Style).IsEqualTo(HistorySegmentRender.StyleStationaryLine);
         await Assert.That(payloads[1].Style).IsEqualTo(HistorySegmentRender.StyleMoving);
-        await Assert.That(payloads[2].Style).IsEqualTo(HistorySegmentRender.StyleStationaryDot);
-        // Seam: segment 0 ends at point 9, segment 1 starts at point
-        // 10. The latitudes are unique (47.4 + i*0.001) so a one-coord
-        // overlap would show up as the same value at both seam ends.
-        await Assert.That(payloads[0].Coords[^1][0]).IsEqualTo(pts[9].Latitude);
-        await Assert.That(payloads[1].Coords[0][0]).IsEqualTo(pts[10].Latitude);
-        await Assert.That(payloads[1].Coords[^1][0]).IsEqualTo(pts[19].Latitude);
-        await Assert.That(payloads[2].Coords[0][0]).IsEqualTo(pts[20].Latitude);
+        await Assert.That(payloads[2].Style).IsEqualTo(HistorySegmentRender.StyleStationaryLine);
     }
 
     [Test]
@@ -194,24 +186,16 @@ public class HistorySegmentRenderTests
     }
 
     [Test]
-    public async Task BuildSegmentPayload_CoordsAreLatLonOrder()
+    [Arguments(2, 2)]
+    [Arguments(5, 3)]
+    public async Task A_Stay_As_A_Dot_Carries_Its_Middle_Fix_Alone(int stay, int middle)
     {
-        // Pin the [lat, lon] order: the chart takes [lat, lon], GeoJSON
-        // (which the SignalK API uses) is [lon, lat]. The payload builder
-        // must swap them.
-        var pts = new[]
-        {
-            Pt(TimeSpan.FromMinutes(0), 47.4, 8.5),
-            Pt(TimeSpan.FromMinutes(1), 47.5, 8.6),
-        };
-        var segs = new[] {
-            Part(pts, 0, 1, stationary: false)
-        };
+        TrackPoint[] pts = [.. Enumerable.Range(0, 7).Select(i => Pt(TimeSpan.FromMinutes(i), 47.4 + i * 0.001, 8.5))];
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(
+            pts, [Part(pts, 1, stay, stationary: true)], UnitSystem.NauticalMetric, stationaryAsDot: true);
 
-        await Assert.That(payloads[0].Coords[0][0]).IsEqualTo(47.4);   // lat
-        await Assert.That(payloads[0].Coords[0][1]).IsEqualTo(8.5);    // lon
+        await Assert.That(payloads.Single().Points.ToArray()).IsEquivalentTo([pts[middle]]);
     }
 
     [Test]

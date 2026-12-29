@@ -401,7 +401,7 @@ public class ResourceStoreTests
     [Test]
     public async Task Routes_Snapshot_Invalidates_On_Delete_Delta()
     {
-        // Delete branch of HandleRouteDelta also nulls the snapshot
+        // A delete delta also nulls the snapshot
         // cache. Without that, a "removed" route would keep showing
         // up in subsequent Routes reads until the next add/update.
         var routeApi = new FakeRouteApi();
@@ -595,6 +595,13 @@ public class ResourceStoreTests
         store.HandleResourceDelta(type, "x1", JsonDocument.Parse("42").RootElement);
 
         await Assert.That(store.Routes.Count + store.Waypoints.Count + store.Notes.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ReadOnceAsync_OfATypeThereIsNot_Throws()
+    {
+        await using var store = new ResourceServer().Store;
+        await Assert.That(() => store.ReadOnceAsync("charts")).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]

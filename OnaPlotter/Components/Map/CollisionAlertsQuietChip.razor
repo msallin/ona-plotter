@@ -14,7 +14,7 @@
     @if (Quiet == CollisionAlertsQuiet.Paused)
     {
         <button class="harbor-chip collision-quiet-chip @CpaOffClass" @onclick="OnTap"
-                title="@(Headline(Quiet)); @LocalLine(HarborMode, LocalCpaOff). Tap to resume the server's alarms.">
+                title="@(Headline(Quiet, Stale)); @LocalLine(HarborMode, LocalCpaOff). Tap to resume the server's alarms.">
             <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
             <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
         </button>
@@ -22,7 +22,7 @@
     else
     {
         <div class="harbor-chip collision-quiet-chip @CpaOffClass" role="status"
-             title="@(Headline(Quiet)); @LocalLine(HarborMode, LocalCpaOff).">
+             title="@(Headline(Quiet, Stale)); @LocalLine(HarborMode, LocalCpaOff).">
             <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
             <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
         </div>

@@ -16,7 +16,7 @@ public class VesselsSectionTests
     private static VesselListEntry V(
         string ctx, string name, string? mmsi = null,
         double? cpa = null, double? tcpa = null, bool buddy = false,
-        string? colregsLabel = null, string? colregsRole = null,
+        string? colregsLabel = null, Colregs.Role colregsRole = Colregs.Role.None,
         double? loa = null, double? beam = null,
         double? distNm = null, Cpa.Threat threat = Cpa.Threat.None) =>
         new(Context: ctx, DisplayName: name, Mmsi: mmsi,
@@ -44,7 +44,7 @@ public class VesselsSectionTests
         // threshold, so list, chip and banner agree.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Near", cpa: 0.3, tcpa: 5, threat: Cpa.Threat.Alarm) }));
+            .Vessels(V("c1", "Near", cpa: 0.3, tcpa: 5, threat: Cpa.Threat.Alarm)));
         Expand(cut);
 
         await Assert.That(cut.Markup).Contains("vessel-danger");
@@ -56,7 +56,7 @@ public class VesselsSectionTests
     {
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Nearish", cpa: 0.8, tcpa: 15, threat: Cpa.Threat.Warn) }));
+            .Vessels(V("c1", "Nearish", cpa: 0.8, tcpa: 15, threat: Cpa.Threat.Warn)));
         Expand(cut);
 
         await Assert.That(cut.Markup).Contains("vessel-warn");
@@ -69,7 +69,7 @@ public class VesselsSectionTests
         // astern is no threat.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Safe", cpa: 0.1, tcpa: 3) }));
+            .Vessels(V("c1", "Safe", cpa: 0.1, tcpa: 3)));
         Expand(cut);
 
         await Assert.That(cut.Markup).DoesNotContain("vessel-danger");
@@ -81,7 +81,7 @@ public class VesselsSectionTests
     {
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Morning Star", buddy: true) }));
+            .Vessels(V("c1", "Morning Star", buddy: true)));
         Expand(cut);
 
         // U+2605 is the black star used as the buddy glyph.
@@ -89,18 +89,16 @@ public class VesselsSectionTests
     }
 
     [Test]
-    public async Task ColregsRow_Shows_GiveWay_WithDangerColor()
+    [Arguments(Colregs.Role.GiveWay, "Give way", "colregs-giveway")]
+    [Arguments(Colregs.Role.StandOn, "Stand on", "colregs-standon")]
+    public async Task ColregsRow_SaysTheDuty_InItsColour(Colregs.Role role, string text, string css)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] {
-                V("c1", "Ship", colregsLabel: "Crossing (S)", colregsRole: "Give way")
-            }));
+        var cut = ctx.Render<VesselsSection>(p => p.Vessels(V("c1", "Ship", colregsLabel: "Crossing (S)", colregsRole: role)));
         Expand(cut);
 
-        await Assert.That(cut.Markup).Contains("Crossing (S)");
-        await Assert.That(cut.Markup).Contains("Give way");
-        await Assert.That(cut.Markup).Contains("colregs-giveway");
+        await Assert.That(cut.Find(".vessel-colregs").TextContent).Contains("Crossing (S)");
+        await Assert.That(cut.Find("." + css).TextContent).Contains(text);
     }
 
     [Test]
@@ -113,7 +111,7 @@ public class VesselsSectionTests
         // unrelated edit flows.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Near", cpa: 0.2, tcpa: 4, threat: Cpa.Threat.Alarm) }));
+            .Vessels(V("c1", "Near", cpa: 0.2, tcpa: 4, threat: Cpa.Threat.Alarm)));
         await Assert.That(cut.FindAll(".vessel-row").Count).IsEqualTo(0);
 
         cut.Find(".section-toggle").Click();
@@ -128,7 +126,7 @@ public class VesselsSectionTests
         // view stays compact just like threat view does.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("c1", "Safe", cpa: 3.0, tcpa: 30) }));
+            .Vessels(V("c1", "Safe", cpa: 3.0, tcpa: 30)));
         await Assert.That(cut.FindAll(".vessel-row").Count).IsEqualTo(0);
     }
 
@@ -138,7 +136,7 @@ public class VesselsSectionTests
         using var ctx = new Bunit.BunitContext();
         string? focused = null;
         var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] { V("vessels.ctx1", "Foo") })
+            .Vessels(V("vessels.ctx1", "Foo"))
             .Add(x => x.OnFocus, EventCallback.Factory.Create<string>(this, s => focused = s)));
         Expand(cut);
 
@@ -147,80 +145,16 @@ public class VesselsSectionTests
         await Assert.That(focused).IsEqualTo("vessels.ctx1");
     }
 
-    // --- LOA / Beam dimension chip ------------------------------------
-    //
-    // The row appends a single dot-separated dimensions segment to the
-    // existing distance / SOG line. Four branches matter:
-    //   1. LOA + Beam present    -> "32.5 × 6.2 m"
-    //   2. LOA only              -> "L 32.5 m"
-    //   3. Beam only             -> "B 6.2 m"
-    //   4. Neither               -> no dimensions span at all
-    // All four are exercised below. Reaching the fallback branch is
-    // important because most class-B targets never broadcast Type 24 -
-    // a regression that defaulted those to "0.0 × 0.0 m" would render
-    // a misleading chip on the most common harbour traffic.
-
     [Test]
-    public async Task Dimensions_Both_Render_As_Joined_Chip()
-    {
-        // Helm is looking at a class-A target with full static; the
-        // "32.5 × 6.2 m" chip lets them eyeball the size without
-        // opening the popup.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] {
-                V("c1", "Big Ship", distNm: 1.0, loa: 32.5, beam: 6.2)
-            }));
-        Expand(cut);
-
-        await Assert.That(cut.Markup).Contains("32.5 × 6.2 m");  // U+00D7 = ×
-        // None of the single-axis fallback prefixes should appear when
-        // both dimensions are present - otherwise the row renders both
-        // the joined chip AND a stray "L"/"B" segment.
-        await Assert.That(cut.Markup).DoesNotContain("L 32.5 m");
-        await Assert.That(cut.Markup).DoesNotContain("B 6.2 m");
-    }
-
-    /// <summary>AIS sends each dimension on its own; the letter says which one is
-    /// shown.</summary>
-    [Test]
-    [Arguments("Long Boat", 32.5, null, "L 32.5 m")]
-    [Arguments("Wide Boat", null, 6.2, "B 6.2 m")]
-    public async Task Dimensions_OnlyOneKnown_IsNamedInTheChip(string name, double? loa, double? beam, string chip)
+    [Arguments(32.5, 6.2, " · 32.5 × 6.2 m")]
+    [Arguments(null, null, "")]
+    public async Task TheDimensions_EndTheRowsFigures(double? loa, double? beam, string chip)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] {
-                V("c1", name, distNm: 1.0, loa: loa, beam: beam)
-            }));
+        var cut = ctx.Render<VesselsSection>(p => p.Vessels(V("c1", "Ship", loa: loa, beam: beam)));
         Expand(cut);
 
-        await Assert.That(cut.Markup).Contains(chip);
-        await Assert.That(cut.Markup).DoesNotContain("×");
-    }
-
-    [Test]
-    public async Task Dimensions_NeitherSet_RendersNoChip()
-    {
-        // The common case for class-B traffic: never broadcast Type 24,
-        // so both LOA and beam stay null. The dimensions segment must
-        // be entirely absent - no "0.0 m", no "L  m", no separator dot
-        // adding visual noise to the row.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] {
-                V("c1", "Small Boat", distNm: 1.0, loa: null, beam: null)
-            }));
-        Expand(cut);
-
-        // None of the dimension markers should leak through.
-        await Assert.That(cut.Markup).DoesNotContain("×");
-        await Assert.That(cut.Markup).DoesNotContain("L 0");
-        await Assert.That(cut.Markup).DoesNotContain("B 0");
-        // " m" alone is too generic (the SOG segment uses " kn"; no
-        // " m" appears anywhere else on the row when dimensions are
-        // absent), so its absence is a sharper sentinel for the chip.
-        await Assert.That(cut.Markup).DoesNotContain(" m</span>");
+        await Assert.That(cut.Find(".chart-desc").TextContent.Trim()).IsEqualTo(chip.Trim());
     }
 
     [Test]
@@ -231,7 +165,7 @@ public class VesselsSectionTests
         {
             Bearing = new DirectionReading(350 * Math.PI / 180, NorthReference.Magnetic),
         };
-        var cut = ctx.Render<VesselsSection>(p => p.Add(x => x.Vessels, new[] { entry }));
+        var cut = ctx.Render<VesselsSection>(p => p.Vessels(entry));
         Expand(cut);
 
         await Assert.That(cut.Markup).Contains("2.0 nm 350°<span class=\"\">M</span>");
@@ -242,11 +176,9 @@ public class VesselsSectionTests
     {
         using var ctx = new Bunit.BunitContext();
         ctx.ShowIn(UnitSystem.ImperialUs);
-        var cut = ctx.Render<VesselsSection>(p => p.Add(x => x.Vessels, new[]
-        {
+        var cut = ctx.Render<VesselsSection>(p => p.Vessels(
             V("c1", "Near", cpa: 0.25, tcpa: 5, loa: 10, beam: 3) with { SogKn = 10 },
-            V("c2", "Far", distNm: 2, loa: 20),
-        }));
+            V("c2", "Far", distNm: 2, loa: 20)));
         Expand(cut);
         await Assert.That(cut.Markup).Contains("CPA 0.29 mi");
         await Assert.That(cut.Markup).Contains("11.5 mph");
@@ -254,4 +186,58 @@ public class VesselsSectionTests
         await Assert.That(cut.Markup).Contains("2.3 mi");
         await Assert.That(cut.Markup).Contains("L 65.6 ft");
     }
+
+    [Test]
+    public async Task Collapsed_TheHeaderCounts_AndTheListIsNotAskedFor()
+    {
+        using var ctx = new Bunit.BunitContext();
+        int asked = 0;
+        var cut = ctx.Render<VesselsSection>(p => p
+            .Add(x => x.Vessels, () => { asked++; return []; })
+            .Add(x => x.VesselCount, 12));
+
+        cut.Render(p => p.Add(x => x.VesselCount, 13));
+
+        await Assert.That(cut.Find(".section-count").TextContent).IsEqualTo("13");
+        await Assert.That(asked).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Open_RowsAreDrawnAgain_OnlyForANewList()
+    {
+        using var ctx = new Bunit.BunitContext();
+        IReadOnlyList<VesselListEntry> list = [V("c1", "First")];
+        var cut = ctx.Render<VesselsSection>(p => p
+            .Add(x => x.Vessels, () => list)
+            .Add(x => x.VesselCount, 1));
+        Expand(cut);
+        int drawn = cut.RenderCount;
+
+        cut.Render(p => p.Add(x => x.VesselCount, 1));
+        await Assert.That(cut.RenderCount).IsEqualTo(drawn);
+
+        list = [V("c1", "Second")];
+        cut.Render(p => p.Add(x => x.VesselCount, 1));
+        await Assert.That(cut.Find(".chart-name").TextContent).IsEqualTo("Second");
+    }
+
+    [Test]
+    public async Task Open_OtherUnits_DrawTheRowsAgain()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
+        var cut = ctx.Render<VesselsSection>(p => p.Vessels(V("c1", "Far", distNm: 2)));
+        Expand(cut);
+
+        await cut.InvokeAsync(() => units.Set(UnitSystem.Metric));
+
+        await Assert.That(cut.Find(".chart-desc").TextContent).Contains("3.7 km");
+    }
+}
+
+file static class VesselListParameters
+{
+    public static ComponentParameterCollectionBuilder<VesselsSection> Vessels(
+        this ComponentParameterCollectionBuilder<VesselsSection> parameters, params VesselListEntry[] list) =>
+        parameters.Add(x => x.Vessels, () => list).Add(x => x.VesselCount, list.Length);
 }

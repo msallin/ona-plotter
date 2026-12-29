@@ -205,7 +205,7 @@ public class MapFrameBuilderFreshnessTests
         nav.ApplyPosition(54.051, 11.0);
         var seg = b.Build(nav).Track;
         await Assert.That(seg).IsNotNull();
-        await Assert.That(seg![3]).IsEqualTo(54.05);
+        await Assert.That(seg!.Value.PrevLat).IsEqualTo(54.05);
     }
 
     [Test]

@@ -1,17 +1,19 @@
 @using OnaPlotter.Models
+@using OnaPlotter.Services.Map
+@using OnaPlotter.Utilities
 
 @* All tracked AIS vessels, in the order of VesselListBuilder. Buddies get a
    star, and the row is tinted red/amber in the alarm/warning band. A third
    descriptive line shows the COLREGS classification + give-way role. *@
 
-@if (Vessels.Count == 0) return;
+@if (VesselCount == 0) return;
 
-<SectionHeader Title="Vessels" Count="@Vessels.Count"
+<SectionHeader Title="Vessels" Count="@VesselCount"
                Expanded="@expanded"
                OnToggle="ToggleExpanded" />
-@if (expanded)
+@if (_shown.Rows is { } rows)
 {
-    @foreach (var vessel in Vessels)
+    @foreach (var vessel in rows)
     {
         <div @key="vessel.Context"
              class="chart-item vessel-row @VesselRowClass(vessel)"
@@ -35,35 +37,19 @@
                     {
                         <span> · @Units.Speed.Text(Unit.Knots.ToSi(vessel.SogKn.Value)) @Units.Speed.Symbol</span>
                     }
-                    @* AIS-static dimensions (LOA + beam). Same
-                       "show nothing if absent" rule the popup uses -
-                       most class-B targets never broadcast Type 24, so
-                       the chip stays hidden for the majority of harbour
-                       traffic. Appended to the existing distance / SOG
-                       line so a row that has dimensions doesn't grow
-                       another text line; just one extra dot-separated
-                       segment. *@
-                    @if (vessel.LengthOverallMeters is double loa && vessel.BeamMeters is double beam)
+                    @if (AisVesselPresentation.Dimensions(vessel.LengthOverallMeters, vessel.BeamMeters, Units.Length) is { } size)
                     {
-                        <span> · @Units.Length.Text(loa) × @Units.Length.Text(beam) @Units.Length.Symbol</span>
-                    }
-                    else if (vessel.LengthOverallMeters is double loaOnly)
-                    {
-                        <span> · L @Units.Length.Text(loaOnly) @Units.Length.Symbol</span>
-                    }
-                    else if (vessel.BeamMeters is double beamOnly)
-                    {
-                        <span> · B @Units.Length.Text(beamOnly) @Units.Length.Symbol</span>
+                        <span> · @size</span>
                     }
                 </div>
                 @if (vessel.ColregsLabel is not null)
                 {
                     <div class="chart-desc vessel-colregs">
                         <span>@vessel.ColregsLabel</span>
-                        @if (vessel.ColregsRole is not null)
+                        @if (Colregs.RoleLabel(vessel.ColregsRole) is { } role)
                         {
-                            <span class="colregs-role @(vessel.ColregsRole == "Give way" ? "colregs-giveway" : "colregs-standon")">
-                                · @vessel.ColregsRole
+                            <span class="colregs-role @(vessel.ColregsRole == Colregs.Role.GiveWay ? "colregs-giveway" : "colregs-standon")">
+                                · @role
                             </span>
                         }
                     </div>
@@ -76,7 +62,11 @@
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
-    [Parameter, EditorRequired] public IReadOnlyList<VesselListEntry> Vessels { get; set; } = [];
+    /// <summary>The list, asked for only while the section is open: it
+    /// rates every target.</summary>
+    [Parameter, EditorRequired] public Func<IReadOnlyList<VesselListEntry>> Vessels { get; set; } = null!;
+    /// <summary>The number in the header.</summary>
+    [Parameter, EditorRequired] public int VesselCount { get; set; }
     [Parameter] public EventCallback<string> OnFocus { get; set; }
 
     // Collapsed by default and stays that way until the user taps to
@@ -87,7 +77,30 @@
     // threat; the Vessels list is purely a drill-down.
     private bool expanded = false;
 
-    private void ToggleExpanded() => expanded = !expanded;
+    // What the rows are drawn from; the panel renders far more often than
+    // these change.
+    private (IReadOnlyList<VesselListEntry>? Rows, int Count, UnitSystem? Units) _shown;
+    private bool _changed;
+
+    protected override void OnParametersSet() => Take();
+
+    protected override bool ShouldRender() => _changed;
+
+    protected override void OnAfterRender(bool firstRender) => _changed = false;
+
+    private void Take()
+    {
+        var now = (expanded ? Vessels() : null, VesselCount, Units);
+        if (now == _shown) return;
+        _shown = now;
+        _changed = true;
+    }
+
+    private void ToggleExpanded()
+    {
+        expanded = !expanded;
+        Take();
+    }
 
     // Enter / Space on a row does what a click does. Matches the
     // implicit-button behaviour keyboard users expect from a

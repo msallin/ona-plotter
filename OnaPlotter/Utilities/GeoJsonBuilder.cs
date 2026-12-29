@@ -38,9 +38,8 @@ internal static class GeoJsonBuilder
     {
         var properties = new JsonObject { ["name"] = name, ["description"] = description ?? "" };
         // MOB metadata rides INSIDE feature.properties only. The
-        // post-deserialise lift in WaypointApi.GetAllAsync +
-        // ResourceStore.HandleWaypointDelta reads from there; nothing
-        // reads a top-level copy. Conditional emit so non-MOB waypoints
+        // post-deserialise lift in ResourceNormalizer.Waypoint reads from
+        // there; nothing reads a top-level copy. Conditional emit so non-MOB waypoints
         // don't carry empty MOB keys on the wire.
         if (isMob is not null || isActive is not null || mobAlarmId is not null)
         {

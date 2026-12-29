@@ -145,8 +145,7 @@ public sealed class MapFrameBuilder
             : null;
         bool fix = pos is not null && !positionStale;
 
-        // Track segment: [lat, lon, speedBucket, prevLat, prevLon]. The
-        // bucket indexes SpeedBuckets.Buckets. Emitted only when BOTH
+        // Track segment. Emitted only when BOTH
         // endpoints are known AND the configured cadence has elapsed since
         // the last emit. Without the cadence gate the trail's segment cap is
         // used up in 1-2 minutes on bursty feeds and the helm sees only the
@@ -154,7 +153,7 @@ public sealed class MapFrameBuilder
         // EMIT, not on every fix, so the next emitted segment connects
         // end-to-end with the previous one (no gaps and no zigzag from
         // intermediate skipped fixes).
-        double[]? track = null;
+        FrameTrack? track = null;
         long nowTicks = TimeProvider.GetUtcNow().UtcTicks;
         long intervalTicks = (long)TrackEmitIntervalMs * TimeSpan.TicksPerMillisecond;
         bool gatePassed = LastTrackEmitTicks == 0
@@ -164,12 +163,9 @@ public sealed class MapFrameBuilder
             && gatePassed
             && !SuppressLocalTrack)
         {
-            track = new[]
-            {
-                bLat!.Value, bLon!.Value,
-                SpeedBuckets.Bucket(data.SpeedOverGround),
-                PrevLat.Value, PrevLon.Value
-            };
+            track = new FrameTrack(
+                new TrackFix(bLat!.Value, bLon!.Value, SpeedBuckets.Bucket(data.SpeedOverGround)),
+                PrevLat.Value, PrevLon.Value);
             PrevLat = bLat;
             PrevLon = bLon;
             LastTrackEmitTicks = nowTicks;
@@ -263,12 +259,16 @@ public sealed class MapFrameBuilder
 /// (<see cref="NavigationData.ShownReference"/>).</param>
 public readonly record struct FramePayload(
     FramePos? Pos,
-    double[]? Track,
+    FrameTrack? Track,
     FrameCourseLine? Course,
     FrameCurrentArrow? Current,
     FrameLaylines? Laylines,
     ShownReference BearingRef,
     FrameRotation Rotation);
+
+/// <summary>The trail's next segment, from the last one's end to
+/// <paramref name="Fix"/>.</summary>
+public readonly record struct FrameTrack(TrackFix Fix, double PrevLat, double PrevLon);
 
 /// <summary>
 /// Own-boat part of the frame. The three angles are radians from TRUE

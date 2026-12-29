@@ -40,6 +40,20 @@ public class ResourceServerTests
         await Assert.That((region.IsHazard, region.OuterRings.Count)).IsEqualTo((true, 1));
     }
 
+    [Test]
+    public async Task AFieldThatCannotBeWritten_LeavesTheHazard_AndReadsItAnew()
+    {
+        _server.Push("regions", "g1", Hazard);
+        _server["regions"]["g1"] = Hazard.Replace("Kelp", "Rocks");
+
+        // A name that is no valid Unicode.
+        _server.Delta("regions", "g1.\ud800", "1");
+        await Assert.That(_server.Store.GetRegion("g1")!.IsHazard).IsTrue();
+        await ReReadAsync();
+
+        await Assert.That(_server.Store.GetRegion("g1")!.Name).IsEqualTo("Rocks");
+    }
+
     private static readonly string[] s_eachOnce = ["routes", "waypoints", "notes", "regions"];
 
     [Test]

@@ -135,6 +135,25 @@ public class RegionsSectionTests
         }
     }
 
+    // A real button takes Enter and Space itself; a control inside it would
+    // fold the section when used.
+    [Test]
+    public async Task Header_IsAButton_WithShowBesideIt()
+    {
+        var (ctx, _) = Context();
+        using var _ctx = ctx;
+        var cut = ctx.Render<RegionsSection>(p => p.Add(x => x.Regions, new[] { Region("r1", "Anchorage") }));
+        var button = () => cut.Find("button.section-toggle[type=button]");
+        await Assert.That(button().GetAttribute("aria-expanded")).IsEqualTo("false");
+        await Assert.That(button().QuerySelectorAll("input")).IsEmpty();
+        await Assert.That(cut.FindAll(".section-header input[type=checkbox]").Count).IsEqualTo(1);
+
+        button().Click();
+
+        await Assert.That(button().GetAttribute("aria-expanded")).IsEqualTo("true");
+        await Assert.That(cut.Markup).Contains("Anchorage");
+    }
+
     [Test]
     public async Task VisibleToggle_InvokesCallback()
     {

@@ -6,7 +6,7 @@ namespace OnaPlotter.Utilities;
 /// <summary>
 /// Pure-function helpers used by the History page to turn
 /// <see cref="TrackPoint"/>+<see cref="TrackSegment"/> pairs into the
-/// per-segment payload the History map draws: coordinate slice, render
+/// per-segment payload the History map draws: its points, render
 /// style, colour and pre-formatted hover tooltip. Every styling decision
 /// lives here; the map only draws the payload.
 /// </summary>
@@ -47,25 +47,21 @@ public static class HistorySegmentRender
     /// <summary>One segment as the History map draws it.
     /// <para><c>Index</c> is the segment's position in the segments array,
     /// reported back on a map click so that the trip panel opens for it.</para>
-    /// <para><c>Coords</c> is <c>[[lat, lon], ...]</c>. <c>Tooltip</c> is
+    /// <para><c>Points</c> are the segment's part of the track; a dot has the
+    /// middle one alone. The hover's "Depth here" line has the depth of the
+    /// nearest, in <c>DepthUnit</c>. <c>Tooltip</c> is
     /// rendered as HTML, so the formatter only emits plain text plus
-    /// <c>&lt;br&gt;</c> / <c>&lt;b&gt;</c>.</para>
-    /// <para><c>Depths</c> is the parallel per-point depth array (m, null
-    /// element when a point had no depth sample) used for the "Depth here"
-    /// hover line; null for a segment with no depth at all, so the hover
-    /// skips the per-point lookup. <c>DepthUnit</c> is the unit it is
-    /// written in.</para></summary>
+    /// <c>&lt;br&gt;</c> / <c>&lt;b&gt;</c>.</para></summary>
     public sealed record SegmentPayload(
         int Index,
-        double[][] Coords,
+        ReadOnlyMemory<TrackPoint> Points,
         string Style,
         string Color,
         string Tooltip,
-        double?[]? Depths,
         Unit DepthUnit);
 
     /// <summary>The <paramref name="segments"/> of the track
-    /// <paramref name="points"/>, each with its coordinates, style, colour and
+    /// <paramref name="points"/>, each with its points, style, colour and
     /// tooltip.
     /// <para>
     /// <paramref name="tooltipTimeZone"/> defaults to the host's local
@@ -83,18 +79,12 @@ public static class HistorySegmentRender
         for (int segIdx = 0; segIdx < segments.Length; segIdx++)
         {
             var s = segments[segIdx];
-            var slice = s.PointsIn(points);
-            var coords = new double[slice.Count][];
-            double?[]? depths = s.DepthAvgM is null ? null : new double?[slice.Count];
-            for (int i = 0; i < slice.Count; i++)
-            {
-                coords[i] = [slice[i].Latitude, slice[i].Longitude];
-                if (depths is not null) depths[i] = slice[i].Depth;
-            }
+            ReadOnlyMemory<TrackPoint> drawn = s.PointsIn(points);
             string style, color;
             if (s.IsStationary)
             {
                 style = stationaryAsDot ? StyleStationaryDot : StyleStationaryLine;
+                if (stationaryAsDot) drawn = drawn.Slice(drawn.Length / 2, 1);
                 color = StationaryColor;
             }
             else
@@ -107,11 +97,10 @@ public static class HistorySegmentRender
             }
             output.Add(new SegmentPayload(
                 Index: segIdx,
-                Coords: coords,
+                Points: drawn,
                 Style: style,
                 Color: color,
                 Tooltip: BuildTooltip(s, units, tz),
-                Depths: depths,
                 DepthUnit: units.Depth));
         }
         return output;

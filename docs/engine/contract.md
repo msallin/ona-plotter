@@ -23,7 +23,8 @@ rule, the rule names it. "Frame time" is always the `t` from JS
   references the app (Services, Components, Models), ASP.NET Core or JS
   interop, but for three namespaces whose job is to meet the app: `.Layers`
   (layers that draw app data), `.Facades` (the maps the pages open:
-  `HistoryMap`, `MapSession` with `MapLayers`, `MapLifetime`, `NoOpLayers`)
+  `HistoryMap` with `HistoryBaseMap`, `MapSession` with `MapLayers`,
+  `MapLifetime`, `NoOpLayers`)
   and `.Interop` (`GlBridge`, `[JSImport]`/`[JSExport]`).
   `EngineLayeringTests` enforces it; there is no exception list.
 - Data both sides share lives below both, in `OnaPlotter.Utilities`: the

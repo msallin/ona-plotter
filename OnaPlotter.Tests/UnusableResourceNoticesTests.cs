@@ -32,6 +32,7 @@ public class UnusableResourceNoticesTests
     [Arguments("routes", GoodRoute, "42", "", "route Home (no longer shown)")]
     [Arguments("routes", GoodRoute, """{"feature":{"geometry":{"type":"Polygon","coordinates":[]}}}""", "", "route Home (no longer shown)")]
     [Arguments("routes", GoodRoute, """{"name":"Home","feature":{"type":"Feature"}}""", ".feature.geometry", "route Home (no longer shown)")]
+    [Arguments("routes", """{"feature":{"geometry":{"type":"LineString","coordinates":[]}}}""", "42", "", "route x1 (no longer shown)")]
     [Arguments("notes", GoodNote, """{"title":"Rocks"}""", "", "note Reef (no longer shown)")]
     [Arguments("waypoints", GoodWaypoint, "42", "", "waypoint MOB (still shown as it was)")]
     [Arguments("waypoints", GoodWaypoint, """{"name":"MOB"}""", "", "waypoint MOB (still shown as it was)")]

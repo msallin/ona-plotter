@@ -18,17 +18,12 @@
                     Message="Not connected to the SignalK server. Sections below show the last cached data; reconnect to refresh." />
     }
     @{
-        // Counts the lists the filter actually targets: charts,
-        // routes, waypoints (bbox-filtered), notes (bbox-filtered),
-        // regions. The waypoints / notes counts use the filtered
-        // collections so the filter input shows up only when there's
-        // enough nearby content to warrant it; a chart full of
-        // distant pins doesn't surface a search the helm doesn't
-        // need.
         int filterableTotal = AvailableCharts.Count + AvailableRoutes.Count
             + FilteredWaypoints.Count + FilteredNotes.Count + LoadedRegions.Count;
     }
-    @if (filterableTotal > ListFilter.ShownAbove)
+    @* Shown once the lists it searches hold more than six items, and as long
+       as it has text: the counts are the filtered ones. *@
+    @if (LayerFilter.Length > 0 || filterableTotal > ListFilter.ShownAbove)
     {
         <input type="text" class="layer-search"
                placeholder="Filter charts, routes, waypoints, notes, regions"
@@ -123,6 +118,7 @@
                     OnFocus="OnFocusVessel" />
 
     <VesselsSection Vessels="Vessels"
+                    VesselCount="VesselCount"
                     OnFocus="OnFocusVessel" />
 
     @* HUD visibility toggles - mirrors the Settings page so the
@@ -208,7 +204,9 @@
     /// relevance cue, so there is no global "Show" toggle.</summary>
     [Parameter] public IReadOnlyList<SignalkNote> FilteredNotes { get; set; } = [];
     [Parameter] public IReadOnlyList<SignalkRegion> LoadedRegions { get; set; } = [];
-    [Parameter] public IReadOnlyList<VesselListEntry> Vessels { get; set; } = [];
+    /// <summary>The vessel list, for the sections that are open.</summary>
+    [Parameter] public Func<IReadOnlyList<VesselListEntry>> Vessels { get; set; } = static () => [];
+    [Parameter] public int VesselCount { get; set; }
     [Parameter] public IReadOnlyList<SignalkBuddy> Buddies { get; set; } = [];
     [Parameter, EditorRequired] public HashSet<string> EnabledCharts { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlySet<string> EnabledRoutes { get; set; } = new HashSet<string>();

@@ -64,8 +64,8 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetOwnCallsign(string callsign) { }
 
     // Tracks.
-    public void SetColoredTrack(TrackPolylineRun[] runs) { }
-    public void SetServerTrack(double[][] coords, bool clipToBounds) { }
+    public void SetColoredTrack(TrackFix[] fixes) { }
+    public void SetServerTrack(TrackFix[] fixes, bool clipToBounds) { }
     public void SetServerTrackClipToBounds(bool enabled) { }
     public void ClearServerTrack() { }
 

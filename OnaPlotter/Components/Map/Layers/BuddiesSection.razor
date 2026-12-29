@@ -11,13 +11,14 @@
                OnToggle="() => expanded = !expanded" />
 @if (expanded)
 {
+    var vessels = Vessels();
     @foreach (var buddy in Buddies)
     {
         // Match on the canonical MMSI slot, not a substring search - a buddy
         // whose display name happens to contain the MMSI would otherwise
         // false-match a different vessel.
         var live = buddy.Mmsi is not null
-            ? Vessels.FirstOrDefault(v => v.Mmsi == buddy.Mmsi)
+            ? vessels.FirstOrDefault(v => v.Mmsi == buddy.Mmsi)
             : null;
         <div @key="buddy.Urn"
              class="chart-item vessel-row vessel-buddy"
@@ -51,7 +52,8 @@
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
     [Parameter, EditorRequired] public IReadOnlyList<SignalkBuddy> Buddies { get; set; } = [];
-    [Parameter, EditorRequired] public IReadOnlyList<VesselListEntry> Vessels { get; set; } = [];
+    /// <summary>The list, asked for only while the section is open.</summary>
+    [Parameter, EditorRequired] public Func<IReadOnlyList<VesselListEntry>> Vessels { get; set; } = null!;
     [Parameter] public EventCallback<string> OnFocus { get; set; }
 
     private bool expanded = false;

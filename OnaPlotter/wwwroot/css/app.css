@@ -1001,7 +1001,7 @@ a, .btn-link {
 }
 .btn:focus-visible, .map-btn:focus-visible, .ctrl-btn:focus-visible,
 .chart-quick-chip:focus-visible, .route-action-btn:focus-visible,
-.position-format-option:focus-visible, [role="button"]:focus-visible {
+.position-format-option:focus-visible, .section-toggle:focus-visible, [role="button"]:focus-visible {
     outline: 2px solid var(--sk-accent);
     outline-offset: 2px;
     box-shadow: none;
@@ -5983,6 +5983,10 @@ html:fullscreen .chart-panel {
     .chart-item input[type="checkbox"] { width: 28px; height: 28px; }
 }
 
+/* The rows of a virtual list are all one height, the section's RowHeight
+   (WaypointsSection), room for a 44 px button. */
+.chart-item.chart-item-virtual { height: 56px; padding-block: 0; }
+
 .chart-name {
     flex: 1;
     white-space: nowrap;
@@ -6145,19 +6149,35 @@ html:fullscreen .chart-panel {
     .layer-search { min-height: 44px; padding: 10px 12px; font-size: 0.9rem; }
 }
 
-/* Section toggle headers */
-.section-toggle {
-    cursor: pointer;
+/* Section headers of the Layers panel: the button that folds the section
+   takes the row, and reads as the header around it. */
+.section-header {
     display: flex;
     align-items: center;
     gap: 6px;
+}
+.section-toggle {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
     user-select: none;
 }
 .section-toggle:hover { color: var(--sk-text); }
-/* Section headers (Charts / Routes / Waypoints / Notes / Regions) need a
-   fat tap target or the expand/collapse chevron feels unreliable. */
+/* A fat tap target, or folding and unfolding feels unreliable. */
 @media (pointer: coarse) {
-    .section-toggle { min-height: 48px; padding: 12px 4px; font-size: 0.85rem; }
+    .section-header { font-size: 0.85rem; padding-right: 4px; }
+    .section-toggle { min-height: 48px; padding: 12px 0 12px 4px; }
 }
 
 .toggle-arrow {
@@ -6167,26 +6187,13 @@ html:fullscreen .chart-panel {
     opacity: 0.5;
 }
 
-/* When CrudSection wraps a SectionHeader and the parent passes a
-   null HeaderExtras, Blazor still renders <span class="section-header-
-   extra"></span> as an empty element. The flex parent's `gap: 6px`
-   then reserves a 6 px slot to the right of the count, pushing the
-   count's right edge inward and making CrudSection-based rows
-   (Routes / Waypoints / Notes / Regions) appear ~6 px less indented
-   than direct-SectionHeader rows (Charts / Radars / Buddies / Vessels).
-   `:empty` matches a span with no children at all so it drops out
-   of the layout entirely; the count then sits flush at the right. */
-.section-header-extra:empty { display: none; }
-
 .section-count {
     font-size: 0.65rem;
     opacity: 0.5;
     margin-left: auto;
 }
 
-/* Extra per-section controls rendered inside the SectionHeader. Sits
-   to the right of the count; stops propagation so a click doesn't
-   collapse the section. */
+/* A section's own control, beside the header's button. */
 .section-header-extra {
     margin-left: 8px;
     font-size: 0.7rem;
@@ -7926,8 +7933,7 @@ button.hud-card-progress {
 .page.page-big-type .ctrl-btn .ctrl-lbl { font-size: 1rem; }
 /* Layers panel at helm size: wider, with readable section headers. */
 .page.page-big-type .chart-panel { --layers-panel-max-w: 30rem; font-size: 1.05rem; }
-.page.page-big-type .chart-panel-header,
-.page.page-big-type .section-toggle { font-size: 0.95rem; }
+.page.page-big-type .chart-panel-header { font-size: 0.95rem; }
 .page.page-big-type .ctrl-more-item {
     min-height: 52px;
     font-size: 1rem;
