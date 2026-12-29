@@ -115,13 +115,32 @@ public class ActiveRouteControllerTests
             Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
     }
 
+    /// <summary>What the controller asked of the page.</summary>
+    private sealed class PageCalls
+    {
+        /// <summary>Ids of the saved lines to be put back.</summary>
+        public List<string> Restored { get; } = [];
+        /// <summary>How often the helm was told that the route is
+        /// missing.</summary>
+        public int Missing { get; set; }
+        /// <summary>Putting a line back throws, after it is noted.</summary>
+        public bool IsRestoreFailing { get; set; }
+
+        public void Restore(string id)
+        {
+            Restored.Add(id);
+            if (IsRestoreFailing) throw new InvalidOperationException("the chart failed");
+        }
+    }
+
     private static (
         ActiveRouteController sync,
         FakeRoutes layer,
         FakeRouteApi api,
         ChartCallRecorder chart,
         System.Runtime.CompilerServices.StrongBox<bool> stopPending,
-        FakeTimeProvider time)
+        FakeTimeProvider time,
+        PageCalls page)
     NewSync()
     {
         var layer = new FakeRoutes();
@@ -130,12 +149,15 @@ public class ActiveRouteControllerTests
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         // Stands in for StopNavigationFlow.StopInProgress.
         var stopPending = new System.Runtime.CompilerServices.StrongBox<bool>(false);
+        var page = new PageCalls();
         var sync = new ActiveRouteController(
             new FakeMapLayers(chart.Around(MapLayers.Silent) with { Routes = layer }), api,
             isCourseStopping: () => stopPending.Value,
+            onRestoreSavedRoute: page.Restore,
+            onRouteMissing: () => page.Missing++,
             time: time,
             logger: NullLogger<ActiveRouteController>.Instance);
-        return (sync, layer, api, chart, stopPending, time);
+        return (sync, layer, api, chart, stopPending, time, page);
     }
 
     private static NavigationData ActiveRoute(string href, double nextLat, double nextLon, int? pointIndex = 0,
@@ -155,7 +177,7 @@ public class ActiveRouteControllerTests
     {
         // Helm activates route; controller fetches the coords once,
         // resolves the leg index, and draws the route.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
         var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
 
@@ -185,7 +207,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Route_The_Store_Has_Is_Drawn_Without_Asking_The_Server_And_Follows_Its_Changes()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
 
         await sync.SyncAsync(data, new HashSet<string>(), [Stored("r1", "[[11.2, 54.5], [11.3, 54.6]]")]);
@@ -205,7 +227,7 @@ public class ActiveRouteControllerTests
     [Arguments("[[11.2, 54.5], [11.3, 54.6]]", true)]   // the server's word is asked for
     public async Task A_Route_The_Store_Cannot_Give_Is_Fetched(string stored, bool force)
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
 
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(),
@@ -219,7 +241,7 @@ public class ActiveRouteControllerTests
     public async Task Repeat_Sync_Same_Href_And_Wp_No_Refetch_No_Redraw()
     {
         // Diff state: once drawn, an unchanged tick is a full no-op.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
 
@@ -235,7 +257,7 @@ public class ActiveRouteControllerTests
     {
         // Leg advance: same href, different next-WP coords. Reuses
         // cached coords (no second HTTP) but redraws with the new idx.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
 
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
@@ -252,7 +274,7 @@ public class ActiveRouteControllerTests
         // pointIndex landing before nextPoint.position on page reload:
         // the redraw mustn't wait for nextPoint.position. A pointIndex
         // delta with the same next-WP coords should still fire.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
 
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
@@ -266,7 +288,7 @@ public class ActiveRouteControllerTests
     {
         // Route deactivated (StopNavigation, server clears href);
         // controller clears the polyline + course line.
-        var (sync, layer, api, chart, _, _) = NewSync();
+        var (sync, layer, api, chart, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
 
@@ -285,7 +307,7 @@ public class ActiveRouteControllerTests
         // forces a refresh; the server answers 503 (API returns null).
         // The route the helm is following must stay on the chart, and a
         // later ordinary tick (nothing in the course moved) fetches again.
-        var (sync, layer, api, _, _, time) = NewSync();
+        var (sync, layer, api, _, _, time, _) = NewSync();
         const string href = "/resources/routes/r1";
         double[][] original = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
         api.CoordsByHref[href] = original;
@@ -328,7 +350,7 @@ public class ActiveRouteControllerTests
     {
         // Server down for a while: each retry that fails again must not
         // push the same geometry, or the route blinks every 5 s.
-        var (sync, layer, api, _, _, time) = NewSync();
+        var (sync, layer, api, _, _, time, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = [[54.5, 11.2], [54.6, 11.3]];
         var data = ActiveRoute(href, 54.6, 11.3, pointIndex: 1);
@@ -359,7 +381,7 @@ public class ActiveRouteControllerTests
         // the next point moves and a second tick redraws the old geometry.
         // A "make WP n next" press must not resolve against that geometry:
         // its indices may no longer match the route the server holds.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
@@ -368,6 +390,7 @@ public class ActiveRouteControllerTests
         api.Gate = new TaskCompletionSource();
         var forced = sync.SyncAsync(data, new HashSet<string>(), [], force: true);
         await Assert.That(forced.IsCompleted).IsFalse();
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)).IsNull();
 
         var moved = ActiveRoute(href, 48.02, 7.84, pointIndex: 2);
         int draws = layer.ActiveRoutes.Count;
@@ -384,7 +407,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Route_Stopped_During_Its_Fetch_Is_Not_Drawn()
     {
-        var (sync, layer, api, chart, _, _) = NewSync();
+        var (sync, layer, api, chart, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var gate = api.Gate = new TaskCompletionSource();
@@ -402,7 +425,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Former_Routes_Late_Failure_Leaves_The_Next_One_Alone()
     {
-        var (sync, _, api, _, _, time) = NewSync();
+        var (sync, _, api, _, _, time, _) = NewSync();
         const string next = "/resources/routes/r2";
         api.CoordsByHref[next] = PressRoute;
         var gate = api.Gate = new TaskCompletionSource();
@@ -425,7 +448,7 @@ public class ActiveRouteControllerTests
     [Arguments(false)]
     public async Task A_Route_Switched_During_Its_Fetch_Draws_Only_The_Next_One(bool nextAnswersFirst)
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string first = "/resources/routes/r1";
         const string next = "/resources/routes/r2";
         double[][] nextCoords = [[48.10, 7.80], [48.11, 7.82]];
@@ -468,7 +491,7 @@ public class ActiveRouteControllerTests
     [Arguments("SetActiveRoute")]
     public async Task A_Failed_Chart_Call_Of_A_Switch_Is_Made_Up_For_By_The_Next_Tick(string failing)
     {
-        var (sync, layer, api, chart, _, _) = NewSync();
+        var (sync, layer, api, chart, _, _, _) = NewSync();
         const string next = "/resources/routes/r2";
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         api.CoordsByHref[next] = [[48.10, 7.80], [48.11, 7.82]];
@@ -494,7 +517,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Failed_Clear_Of_A_Stopped_Route_Is_Repeated()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82), new HashSet<string>(), []);
         layer.Failing = nameof(layer.ClearActiveRoute);
@@ -512,7 +535,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Switch_Found_By_A_Forced_Sync_Clears_The_Former_Route_Even_If_The_Fetch_Fails()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82), new HashSet<string>(), []);
 
@@ -526,7 +549,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Saved_Line_Shown_Between_Two_Activations_Is_Hidden_By_The_Second()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         await sync.SyncAsync(ActiveRoute(href, 48.01, 7.82), new HashSet<string>(), []);
@@ -540,7 +563,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Failed_Chart_Call_Of_A_Refetch_Leaves_The_Route_Drawn_While_The_Server_Is_Down()
     {
-        var (sync, layer, api, chart, _, _) = NewSync();
+        var (sync, layer, api, chart, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
@@ -564,7 +587,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Failed_Draw_Resolves_No_Press_And_The_Next_Tick_Drops_Old_Labels()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         await sync.SyncAsync(ActiveRoute(href, 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
@@ -591,7 +614,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Failed_Clear_And_Fetch_Of_A_Switch_Do_Not_Leave_The_Former_Route_Drawn()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82), new HashSet<string>(), []);
         layer.Failing = nameof(layer.ClearActiveRoute);
@@ -612,7 +635,7 @@ public class ActiveRouteControllerTests
     [Arguments(false)]
     public async Task A_Failed_Clear_Of_Edited_Geometry_Is_Repeated_Whether_Or_Not_The_Leg_Is_Known(bool legKnown)
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         api.MetaByHref[href] = [new RoutePointMeta("Buoy A", null), null, null];
@@ -643,7 +666,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Failed_Label_Push_Is_Repeated_While_The_Leg_Is_Unknown()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         await sync.SyncAsync(ActiveRoute(href, 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
@@ -666,7 +689,7 @@ public class ActiveRouteControllerTests
     {
         // An edit of the active route ended: its overlay, dropped while
         // hidden, must be drawn again even though the server is down.
-        var (sync, layer, api, chart, _, time) = NewSync();
+        var (sync, layer, api, chart, _, time, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
@@ -688,7 +711,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task The_Leg_Drawn_Is_The_One_At_The_Answer_Not_At_The_Request()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
@@ -707,7 +730,7 @@ public class ActiveRouteControllerTests
     public async Task An_Answer_After_The_Course_Moved_On_Draws_Only_If_The_Course_Is_Back()
     {
         // The course changed, but no tick has brought it here yet.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
@@ -725,7 +748,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Leg_Change_While_The_Next_Route_Is_Fetched_Does_Not_Draw_The_Former_One()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string next = "/resources/routes/r2";
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         api.CoordsByHref[next] = [[48.10, 7.80], [48.11, 7.82]];
@@ -748,7 +771,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Switch_Forgets_The_Total_Of_The_Route_Before()
     {
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82), new HashSet<string>(), []);
         await Assert.That(sync.ActiveRouteDistanceTotal).IsNotNull();
@@ -762,7 +785,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task Force_Refresh_Fetch_Throws_Keeps_Overlay()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         double[][] original = [[54.5, 11.2], [54.6, 11.3]];
         api.CoordsByHref["/resources/routes/r1"] = original;
         var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
@@ -779,7 +802,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task Force_Refresh_Succeeds_Replaces_Overlay()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         api.MetaByHref["/resources/routes/r1"] = [null, new RoutePointMeta(null, "old")];
         var data = ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1);
@@ -801,7 +824,7 @@ public class ActiveRouteControllerTests
     {
         // A different route activated: the old drawing is the wrong
         // route, so it goes at once even though the new fetch fails.
-        var (sync, layer, api, _, _, time) = NewSync();
+        var (sync, layer, api, _, _, time, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
         int clears = layer.ActiveRouteClears;
@@ -827,7 +850,7 @@ public class ActiveRouteControllerTests
         // The same id as a saved-route polyline + a brand-new active
         // route: the controller takes the regular polyline off the chart
         // so the active overlay doesn't double-stroke.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         var enabled = new HashSet<string> { "r1" };
 
@@ -844,7 +867,7 @@ public class ActiveRouteControllerTests
     {
         // Active changes from r1 to r2; r1's regular polyline gets
         // restored via the page callback so the helm sees it again.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, page) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         api.CoordsByHref["/resources/routes/r2"] = [[55.0, 12.0], [55.1, 12.1]];
         var enabled = new HashSet<string> { "r1", "r2" };
@@ -853,13 +876,11 @@ public class ActiveRouteControllerTests
             new() { Id = "r1", Name = "First" },
             new() { Id = "r2", Name = "Second" },
         };
-        var restored = new List<string>();
-        sync.OnRestoreSuppressedRoute = restored.Add;
 
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), enabled, available);
         await sync.SyncAsync(ActiveRoute("/resources/routes/r2", 55.1, 12.1, pointIndex: 1), enabled, available);
 
-        await Assert.That(restored).IsEquivalentTo(["r1"]);
+        await Assert.That(page.Restored).IsEquivalentTo(["r1"]);
         await Assert.That(sync.ActiveRouteRegularSuppressed).IsEqualTo("r2");
     }
 
@@ -868,7 +889,7 @@ public class ActiveRouteControllerTests
     {
         // The leg advances while a stop is pending: the redrawn route
         // carries the dim from StopNavigationFlow.
-        var (sync, layer, api, _, stopPending, _) = NewSync();
+        var (sync, layer, api, _, stopPending, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
         await Assert.That(layer.ActiveRoutes[^1].stopping).IsFalse();
@@ -886,7 +907,7 @@ public class ActiveRouteControllerTests
         // Active route name from delta is null; controller looks up
         // the human-readable name in availableRoutes so the popup
         // never reads "Route abc-12".
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         var available = new List<SignalkRoute> { new() { Id = "r1", Name = "Friday Sail" } };
         var data = new NavigationData();
@@ -913,7 +934,7 @@ public class ActiveRouteControllerTests
         // the WASM runtime ("Assert failed: .NET runtime already exited
         // with 1"). A raw `await _routeApi.GetGeometryAsync(href)`
         // with no try/catch is enough to trigger it.
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.ThrowOnFetch = () => timeout
             ? new TaskCanceledException("net_http_request_timedout, 8")
             : new HttpRequestException("Connection refused");
@@ -937,7 +958,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Reversed_Route_Is_Drawn_Labelled_And_Pressed_In_Travel_Order()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = [.. PressRoute, [48.03, 7.86]];
         api.MetaByHref[href] = [new RoutePointMeta("Home", null), null, null, null];
@@ -961,7 +982,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task Turning_Round_Redraws_The_Route_The_Other_Way_Without_A_Fetch()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         api.MetaByHref[href] = [new RoutePointMeta("Home", null), null, null];
@@ -990,11 +1011,9 @@ public class ActiveRouteControllerTests
     [Arguments(200)]
     public async Task A_Route_The_Server_No_Longer_Has_Or_That_Cannot_Be_Read_Is_Taken_Off_And_Told_Once(int status)
     {
-        var (sync, layer, api, _, _, time) = NewSync();
+        var (sync, layer, api, _, _, time, page) = NewSync();
         api.MissingStatus = status;
         const string href = "/resources/routes/r1";
-        int told = 0;
-        sync.OnRouteMissing = () => told++;
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
@@ -1012,7 +1031,7 @@ public class ActiveRouteControllerTests
         time.Advance(TimeSpan.FromSeconds(30));
         await sync.SyncAsync(data, new HashSet<string>(), []);
         await Assert.That(api.FetchCount).IsEqualTo(3);
-        await Assert.That(told).IsEqualTo(1);
+        await Assert.That(page.Missing).IsEqualTo(1);
         await Assert.That(layer.ActiveRoutes.Count).IsEqualTo(1);
 
         // The server was only starting up.
@@ -1025,24 +1044,21 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Saved_Line_That_Failed_To_Come_Back_Is_Tried_Again()
     {
-        var (sync, _, api, _, _, time) = NewSync();
+        var (sync, _, api, _, _, time, page) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var enabled = new HashSet<string> { "r1" };
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82), enabled, []);
-        int calls = 0;
-        sync.OnRestoreSuppressedRoute = _ =>
-        {
-            if (++calls == 1) throw new InvalidOperationException("the chart failed");
-        };
+        page.IsRestoreFailing = true;
         var none = new NavigationData();
 
         // After a while, not on the next tick.
         for (int i = 0; i < 2; i++) await sync.SyncAsync(none, enabled, []);
-        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(page.Restored.Count).IsEqualTo(1);
+        page.IsRestoreFailing = false;
         time.Advance(TimeSpan.FromSeconds(5));
         for (int i = 0; i < 2; i++) await sync.SyncAsync(none, enabled, []);
 
-        await Assert.That(calls).IsEqualTo(2);
+        await Assert.That(page.Restored.Count).IsEqualTo(2);
     }
 
     // --- Waypoint forecast labels ---------------------------------------
@@ -1057,7 +1073,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task ForecastLabels_PushedOnceTheGeometryIsDrawn_IndexedLikeTheCoords()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         // The forecast can land before the route is drawn.
         sync.SetWaypointForecast("/resources/routes/r1", false, [Leg(1, "14:20"), Leg(2, "15:40")]);
@@ -1074,7 +1090,7 @@ public class ActiveRouteControllerTests
     {
         // Imported PredictWind route activated with the forecast off:
         // the points' decoded names still reach the chart tooltips.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         api.MetaByHref["/resources/routes/r1"] =
             [new RoutePointMeta("WP1", "2026-12-15 16:00 · TWS 13.9 kn"), new RoutePointMeta("WP2", null), new RoutePointMeta("Buoy C", null)];
@@ -1091,7 +1107,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task PointLabels_CombineWithTheForecast()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         api.MetaByHref["/resources/routes/r1"] = [null, new RoutePointMeta(null, "Buoy B"), null];
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
@@ -1106,7 +1122,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task PointLabels_GoneAfterSwitchingToARouteWithout()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         api.MetaByHref["/resources/routes/r1"] = [new RoutePointMeta(null, "a"), null, null];
         api.CoordsByHref["/resources/routes/r2"] = R1;
@@ -1122,7 +1138,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task ForecastLabels_UnchangedAreNotPushedAgain()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
 
@@ -1136,7 +1152,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task ForecastLabels_ForAnotherRoute_AreNotShown()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
 
@@ -1149,7 +1165,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task ForecastLabels_AfterAnInPlaceEdit_OnlyWaypointsStillInPlaceKeepTheirs()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
         sync.SetWaypointForecast("/resources/routes/r1", false, [Leg(1, "WP2 fc"), Leg(2, "WP3 fc")]);
@@ -1174,7 +1190,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task ForecastLabels_SwitchedOff_ClearsThem_AndARouteChangeStartsClean()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         api.CoordsByHref["/resources/routes/r2"] = [[55.5, 11.2], [55.6, 11.3]];
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
@@ -1201,7 +1217,7 @@ public class ActiveRouteControllerTests
     public async Task Pressed_Waypoint_Resolves_On_The_Drawn_Route()
     {
         // Typical use: next WP is WP 2, the helm long-presses WP 3.
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
@@ -1216,7 +1232,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task Pressed_Waypoint_Null_Before_Any_Route_Is_Drawn()
     {
-        var (sync, _, _, _, _, _) = NewSync();
+        var (sync, _, _, _, _, _, _) = NewSync();
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
 
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
@@ -1227,7 +1243,7 @@ public class ActiveRouteControllerTests
     {
         // The course switched to r2 (delta landed) but SyncAsync has not
         // refetched yet: r1's geometry must not resolve an index for r2.
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
 
@@ -1239,7 +1255,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task Pressed_Waypoint_Null_After_Deactivation()
     {
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
         var none = new NavigationData();
@@ -1253,7 +1269,7 @@ public class ActiveRouteControllerTests
     {
         // A server pointIndex past the end (geometry shortened) draws the
         // marker on the last WP; that one is next for the menu too.
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.02, 7.84, pointIndex: 5);
         await sync.SyncAsync(data, new HashSet<string>(), []);
@@ -1267,7 +1283,7 @@ public class ActiveRouteControllerTests
     {
         // Stop tapped, server not yet cleared: re-routing now could revive
         // the course the helm just stopped.
-        var (sync, _, api, _, stopPending, _) = NewSync();
+        var (sync, _, api, _, stopPending, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
@@ -1283,7 +1299,7 @@ public class ActiveRouteControllerTests
     {
         // Geometry fetched, but neither pointIndex nor the next point has
         // arrived: nothing is drawn, so there is nothing to press on.
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = new NavigationData();
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
@@ -1299,7 +1315,7 @@ public class ActiveRouteControllerTests
     {
         // Drawn with WP 2 as next; a later state without pointIndex or next
         // point (same href) still knows the marked waypoint.
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
         var later = new NavigationData();
@@ -1314,7 +1330,7 @@ public class ActiveRouteControllerTests
     {
         // Forced refresh (route edited in place) whose fetch fails: the old
         // overlay stays drawn but is stale, so no press resolves on it.
-        var (sync, _, api, _, _, _) = NewSync();
+        var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
@@ -1338,6 +1354,8 @@ public class ActiveRouteControllerTests
             new FakeMapLayers(layer.Around(MapLayers.Silent)),
             api,
             isCourseStopping: () => stopPending.Value,
+            onRestoreSavedRoute: _ => { },
+            onRouteMissing: () => { },
             time: new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)),
             logger: NullLogger<ActiveRouteController>.Instance);
         return (sync, layer, api, stopPending);
@@ -1385,12 +1403,11 @@ public class ActiveRouteControllerTests
     [Arguments("[[7.80,48.00],[null],[7.95,48.05]]", false)]
     public async Task A_Changed_Route_Is_Taken_From_The_Store_When_The_Server_Does_Not_Answer(string points, bool readable)
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, page) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.05, 7.95, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
-        int fetches = api.FetchCount, clears = layer.ActiveRouteClears, missing = 0;
-        sync.OnRouteMissing = () => missing++;
+        int fetches = api.FetchCount, clears = layer.ActiveRouteClears;
         api.ThrowOnFetch = () => new HttpRequestException("down");
         var changed = StoredRoute(points);
 
@@ -1398,7 +1415,7 @@ public class ActiveRouteControllerTests
         int draws = layer.ActiveRoutes.Count;
         sync.Redraw();
 
-        await Assert.That((api.FetchCount, layer.ActiveRouteClears, missing)).IsEqualTo((fetches, clears + 1, readable ? 0 : 1));
+        await Assert.That((api.FetchCount, layer.ActiveRouteClears, page.Missing)).IsEqualTo((fetches, clears + 1, readable ? 0 : 1));
         // A redraw sends the new points; those that cannot be read are no
         // plan to steer by.
         await Assert.That(layer.ActiveRoutes.Count).IsEqualTo(readable ? draws + 1 : draws);
@@ -1410,7 +1427,7 @@ public class ActiveRouteControllerTests
     [Arguments(true)]
     public async Task A_Changed_Route_Outlives_A_Failed_Chart_Call_And_Replaces_A_Fetch_On_Its_Way(bool reverse)
     {
-        var (sync, layer, api, chart, _, _) = NewSync();
+        var (sync, layer, api, chart, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.05, 7.95, pointIndex: 1, reverse: reverse);
         await sync.SyncAsync(data, new HashSet<string>(), []);
@@ -1434,7 +1451,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Changed_Route_Is_Not_Drawn_As_The_Next_One()
     {
-        var (sync, layer, api, chart, _, _) = NewSync();
+        var (sync, layer, api, chart, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = api.CoordsByHref["/resources/routes/r2"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.05, 7.95, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
@@ -1453,25 +1470,24 @@ public class ActiveRouteControllerTests
     [Arguments(true)]
     public async Task A_Route_The_Store_Dropped_Goes_Off_The_Chart_While_The_Server_Does_Not_Answer(bool force)
     {
-        var (sync, layer, api, _, _, time) = NewSync();
+        var (sync, layer, api, _, _, time, page) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
-        int clears = layer.ActiveRouteClears, draws = layer.ActiveRoutes.Count, told = 0;
-        sync.OnRouteMissing = () => told++;
+        int clears = layer.ActiveRouteClears, draws = layer.ActiveRoutes.Count;
         api.ThrowOnFetch = () => new HttpRequestException("503");
 
         sync.KeepChanged("r1", null);
         await sync.SyncAsync(data, new HashSet<string>(), [], force);
-        await Assert.That((layer.ActiveRouteClears, told)).IsEqualTo((clears + 1, 1));
+        await Assert.That((layer.ActiveRouteClears, page.Missing)).IsEqualTo((clears + 1, 1));
         await Assert.That(sync.ActiveRouteDistanceTotal).IsNull();
 
         // No answer to the next question does not bring it back either.
         time.Advance(TimeSpan.FromSeconds(30));
         await sync.SyncAsync(data, new HashSet<string>(), []);
         sync.Redraw();
-        await Assert.That((layer.ActiveRoutes.Count, told)).IsEqualTo((draws, 1));
+        await Assert.That((layer.ActiveRoutes.Count, page.Missing)).IsEqualTo((draws, 1));
 
         // The store has it again: another plotter put it back.
         await sync.SyncAsync(data, new HashSet<string>(), [], changed: StoredRoute("[[7.80,48.00],[7.95,48.05]]"));
@@ -1483,7 +1499,7 @@ public class ActiveRouteControllerTests
     [Arguments(true)]
     public async Task A_Route_Changed_While_The_Course_Was_Elsewhere_Is_Drawn_As_Changed(bool whileFetching)
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.05, 7.95, pointIndex: 1);
@@ -1505,7 +1521,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Route_Gone_While_The_Course_Was_Elsewhere_Is_Not_Drawn_From_A_Kept_Change()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.05, 7.95, pointIndex: 1);
@@ -1523,7 +1539,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Failed_Redraw_Has_The_Next_Tick_Send_The_Labels_Again()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
@@ -1544,7 +1560,7 @@ public class ActiveRouteControllerTests
     [Test]
     public async Task A_Failed_Redraw_Has_The_Next_Tick_Draw()
     {
-        var (sync, layer, api, _, _, _) = NewSync();
+        var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82);
         await sync.SyncAsync(data, new HashSet<string>(), []);

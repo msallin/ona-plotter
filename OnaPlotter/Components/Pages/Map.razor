@@ -273,8 +273,7 @@
            edited is the same one driving the helm's active course.
            Hides the redundant "Save & Go" button (saving the active
            route IS keeping it active; the two operations are the
-           same). _activeRouteRegularSuppressed already tracks the
-           active route id elsewhere on the page so we reuse it. *@
+           same). *@
         <RouteEditPanel Name="@routeEditName"
                         NameChanged="v => routeEditName = v"
                         Stats="@routeEditStats"
@@ -1191,20 +1190,15 @@
             map,
             RouteApi,
             isCourseStopping: () => CourseStopping,
-            time: Time,
-            logger: ActiveRouteLogger)
-        {
-            // When the active route changes, restore the previously-
-            // suppressed regular polyline if it's still enabled. The
-            // page has the routes, so the controller calls back through here.
-            OnRestoreSuppressedRoute = id =>
+            // The page has the routes, so the controller calls back through here.
+            onRestoreSavedRoute: id =>
             {
-                var prevRoute = _routes.Find(id);
-                if (prevRoute is not null) _savedRoutes!.Draw(prevRoute);
+                if (_routes.Find(id) is { } former) _savedRoutes!.Draw(former);
             },
-            OnRouteMissing = () => Toasts.Warning(
+            onRouteMissing: () => Toasts.Warning(
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
-        };
+            time: Time,
+            logger: ActiveRouteLogger);
         _aisController = new AisLayerController(
             map, AisStore, MooredVessels, Threats, Settings, UnitPreferences, Time, AisLayerLogger);
         _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);

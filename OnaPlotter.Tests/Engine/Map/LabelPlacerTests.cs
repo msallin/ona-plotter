@@ -972,7 +972,7 @@ public class LabelPlacerTests
         var placer = Placer(camera, Stepping(1));
         placer.AddSource(new FakeLabelSource(Grid(camera, 100, LabelPriority.Poi)));
         await Assert.That(placer.Tick(0)).IsFalse();
-        await Assert.That(placer.DeferredCount).IsEqualTo(100 - 4 * LabelPlacer.ClockCheckInterval);
+        await Assert.That(placer.DeferredCount).IsEqualTo(100 - 4 * LabelPass.ClockCheckInterval);
         await Assert.That(placer.Placed.Length).IsEqualTo(0);
         await Assert.That(placer.IsComplete).IsFalse();
         await Assert.That(placer.Tick(0)).IsFalse();
@@ -999,7 +999,7 @@ public class LabelPlacerTests
         placer.AddSource(new FakeLabelSource(labels));
         await Assert.That(placer.Tick(0)).IsTrue();
         await Assert.That(placer.Placed.Length).IsEqualTo(30);
-        await Assert.That(placer.DeferredCount).IsEqualTo(60 - LabelPlacer.ClockCheckInterval);
+        await Assert.That(placer.DeferredCount).IsEqualTo(60 - LabelPass.ClockCheckInterval);
         // 52 POI labels left, 8 per tick: 7 more ticks.
         int ticks = RunToCompletion(placer);
         await Assert.That(ticks).IsEqualTo(7);

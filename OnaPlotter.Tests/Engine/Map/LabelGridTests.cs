@@ -17,6 +17,13 @@ public class LabelGridTests
         return grid;
     }
 
+    private static BlockedInterval[] Column(LabelGrid grid, double left, double right, double top, double bottom)
+    {
+        BlockedInterval[] into = [];
+        int count = grid.AddBlockedInColumn(left, right, top, bottom, ref into, 0);
+        return into[..count];
+    }
+
     [Test]
     [Arguments(0.0, 0.0, 10.0, 10.0, true)]       // the same box
     [Arguments(9.99, 0.0, 20.0, 10.0, true)]
@@ -64,37 +71,54 @@ public class LabelGridTests
     }
 
     [Test]
-    public async Task BlockedInColumn_BoxesThatOverlapTheColumn_SortedByStart()
+    public async Task AddBlockedInColumn_BoxesThatOverlapTheColumn()
     {
         // Column x 10..60: boxes at x 0..50 and 40..90 overlap it, one at
-        // x 60..80 only touches its edge, one far right does not; an
-        // ignored owner's box is left out.
+        // x 60..80 only touches its edge, one far right does not.
         var grid = Grid(
             new LabelBox(40, 90, 90, 130, 1),
             new LabelBox(0, 100, 50, 114, 0),
             new LabelBox(60, 0, 80, 500, 2),
-            new LabelBox(200, 0, 250, 500, 3),
-            new LabelBox(20, 300, 30, 310, 7));
-        var blocked = grid.BlockedInColumn(10, 60, 0, 1024, ignoreOwner: 7).ToArray();
-        await Assert.That(blocked).IsEquivalentTo(
-            [new BlockedInterval(90, 130), new BlockedInterval(100, 114)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+            new LabelBox(200, 0, 250, 500, 3));
+        await Assert.That(Column(grid, 10, 60, 0, 1024)).IsEquivalentTo(
+            [new BlockedInterval(90, 130), new BlockedInterval(100, 114)]);
     }
 
     [Test]
-    public async Task BlockedInColumn_SegmentBlocksItsStretchInsideTheColumn_PlusClearance()
+    public async Task AddBlockedInColumn_SegmentBlocksItsStretchInsideTheColumn_PlusClearance()
     {
         // A leader from (0, 0) to (100, 100); the column x 40..60 sees the
         // part between x 39 and 61 (the clearance either side): y 39..61,
         // widened by the clearance to 38..62.
         var grid = Grid(LabelBox.Segment(0, 0, 100, 100, 0), LabelBox.Segment(100, 0, 100, 40, 1));
-        var blocked = grid.BlockedInColumn(40, 60, 0, 1024, -1).ToArray();
+        var blocked = Column(grid, 40, 60, 0, 1024);
         double c = LabelGrid.SegmentClearancePx;
         await Assert.That(blocked.Length).IsEqualTo(1);
         await Assert.That(blocked[0].Start).IsEqualTo(40 - 2 * c).Within(1e-9);
         await Assert.That(blocked[0].End).IsEqualTo(60 + 2 * c).Within(1e-9);
         // A vertical segment blocks a column it lies in, by its length.
-        var vertical = grid.BlockedInColumn(90, 110, -10, 1024, -1).ToArray();
+        var vertical = Column(grid, 90, 110, -10, 1024);
         await Assert.That(vertical.Any(b => b.Start == 0 - c && b.End == 40 + c)).IsTrue();
+    }
+
+    [Test]
+    public async Task AddBlockedInColumn_AppendsFromTheCount_ThroughGrowth()
+    {
+        // One array filled from several grids: what is in it stays, an empty
+        // grid adds nothing, and 40 stretches outgrow it.
+        var into = new[] { new BlockedInterval(1, 2) };
+        var full = new LabelGrid();
+        full.Reset(1366, 1024);
+        for (int i = 0; i < 40; i++) full.Add(new LabelBox(0, 20 * i, 10, 20 * i + 10, i));
+
+        int count = Grid().AddBlockedInColumn(0, 10, 0, 1024, ref into, 1);
+        await Assert.That(count).IsEqualTo(1);
+        count = full.AddBlockedInColumn(0, 10, 0, 1024, ref into, count);
+
+        await Assert.That(count).IsEqualTo(41);
+        await Assert.That(into[0]).IsEqualTo(new BlockedInterval(1, 2));
+        await Assert.That(into[1..count].Select(b => b.Start).Order()).IsEquivalentTo(
+            Enumerable.Range(0, 40).Select(i => 20.0 * i), TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -169,17 +193,17 @@ public class LabelGridTests
         for (int i = 0; i < 2000; i++) grid.Add(new LabelBox(i % 50 * 20, i / 50 * 20, i % 50 * 20 + 10, i / 50 * 20 + 10, i));
         await Assert.That(grid.Count).IsEqualTo(2000);
         await Assert.That(grid.Overlaps(new LabelBox(985, 785, 995, 795, -1), -1)).IsTrue();
-        await Assert.That(grid.BlockedInColumn(985, 995, 0, 1024, -1).ToArray().Select(b => b.Start)).Contains(780.0);
+        await Assert.That(Column(grid, 985, 995, 0, 1024).Select(b => b.Start)).Contains(780.0);
         await Assert.That(grid.Overlaps(new LabelBox(11, 11, 19, 19, -1), -1)).IsFalse();
     }
 
     [Test]
-    public async Task BlockedInColumn_A_Leader_Beside_The_Column_Blocks_Nothing_Of_It()
+    public async Task AddBlockedInColumn_A_Leader_Beside_The_Column_Blocks_Nothing_Of_It()
     {
         // Within the same cell: one slanting down to x 20, one straight down
         // at x 50, the column between them.
         var grid = Grid(LabelBox.Segment(5, 5, 20, 40, 0), LabelBox.Segment(50, 5, 50, 40, 1));
-        await Assert.That(grid.BlockedInColumn(25, 45, 0, 60, -1).Length).IsEqualTo(0);
-        await Assert.That(grid.BlockedInColumn(15, 45, 0, 60, -1).Length).IsEqualTo(1);
+        await Assert.That(Column(grid, 25, 45, 0, 60).Length).IsEqualTo(0);
+        await Assert.That(Column(grid, 15, 45, 0, 60).Length).IsEqualTo(1);
     }
 }

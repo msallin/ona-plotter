@@ -7,8 +7,8 @@ namespace OnaPlotter.Tests.Engine.Map.Ais;
 
 /// <summary>
 /// Builders for the <see cref="AisUpdatePayload"/> sequences the AIS
-/// scene tests replay, and readers that copy scene state out of spans
-/// so async tests can assert on it.
+/// scene tests replay, and readers that copy scene state out of refs
+/// and spans so async tests can assert on it.
 /// </summary>
 internal static class AisPayloads
 {
@@ -105,7 +105,7 @@ internal static class AisPayloads
         return [.. head, .. tail];
     }
 
-    public static WorldPoint PositionOf(AisScene scene, string context) => scene.Positions[SlotOf(scene, context)];
+    public static WorldPoint PositionOf(AisScene scene, string context) => scene[SlotOf(scene, context)].Position;
 
     /// <summary>The contexts held, sorted.</summary>
     public static string[] Contexts(AisScene scene)

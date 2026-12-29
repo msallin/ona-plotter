@@ -72,46 +72,35 @@ public sealed class AisTrailBuffer
     }
 
     /// <summary>
-    /// Records a new fix for <paramref name="context"/>. Returns
-    /// <c>true</c> when the trail's visible geometry changed: a fresh
-    /// point was appended, or points expired out of the window.
+    /// Records a new fix for <paramref name="context"/> and drops the
+    /// points that have expired out of the window.
     ///
     /// <para>Position dedup: a fix whose lat / lon match the most recent
     /// point is not appended, so a moored vessel pinging the same
     /// coordinates doesn't grow its trail.</para>
     /// </summary>
-    public bool Push(string context, double lat, double lon, DateTime nowUtc)
+    public void Push(string context, double lat, double lon, DateTime nowUtc)
     {
         if (!_trails.TryGetValue(context, out var trail))
         {
             trail = new TrailHistory();
             _trails[context] = trail;
         }
-        bool pushed = false;
         if (trail.Points.Count == 0
             || trail.Last.Lat != lat || trail.Last.Lon != lon)
         {
             trail.Append(new TrailPoint(lat, lon, nowUtc.Ticks));
-            pushed = true;
         }
         long cutoff = nowUtc.Ticks - _maxAge.Ticks;
-        bool trimmed = false;
         while (trail.Points.Count > 0 && trail.Points.Peek().TicksUtc < cutoff)
         {
             trail.Points.Dequeue();
             trail.TrimmedSinceEmit++;
-            trimmed = true;
         }
         // Liveness for the current sweep, whether or not the geometry
         // changed: a moored vessel is still live.
         trail.SweepGen = _sweepGen;
-        return pushed || trimmed;
     }
-
-    /// <summary>Test-only / inspection: trail length for
-    /// <paramref name="context"/>, or 0 if the vessel isn't tracked.</summary>
-    internal int CountFor(string context)
-        => _trails.TryGetValue(context, out var trail) ? trail.Points.Count : 0;
 
     /// <summary>
     /// The whole trail as a flat <c>[lat0, lon0, lat1, lon1, ...]</c>

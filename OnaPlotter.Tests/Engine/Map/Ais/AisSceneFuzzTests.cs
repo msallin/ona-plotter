@@ -126,7 +126,8 @@ public class AisSceneFuzzTests
 
     // Every field by value, the identity and payload records by reference.
     private static bool Same(VesselState a, VesselState b) =>
-        Differences(a, b) == AisSceneChange.None && ReferenceEquals(a.Static, b.Static);
+        Differences(a, b) == AisSceneChange.None && a.Label == b.Label
+        && ReferenceEquals(a.Static, b.Static) && ReferenceEquals(a.Payload, b.Payload);
 
     // --- the stream ------------------------------------------------------
 
@@ -313,11 +314,11 @@ public class AisSceneFuzzTests
                     p.MarkerTone, p.VectorTone, p.Pulse,
                     (float)p.Opacity,
                     p.Label,
-                    vector, vector ? Projection.ToWorld(p.VectorEndLat!.Value, p.VectorEndLon!.Value) : default,
+                    vector ? Projection.ToWorld(p.VectorEndLat!.Value, p.VectorEndLon!.Value) : null,
                     p.CpaThreat,
                     cpa ? p.CpaOverlay : AisCpaOverlay.None,
-                    cpa ? Projection.ToWorld(p.CpaPointLat!.Value, p.CpaPointLon!.Value) : default,
-                    own, own ? Projection.ToWorld(p.OwnCpaPointLat!.Value, p.OwnCpaPointLon!.Value) : default,
+                    cpa ? Projection.ToWorld(p.CpaPointLat!.Value, p.CpaPointLon!.Value) : null,
+                    own ? Projection.ToWorld(p.OwnCpaPointLat!.Value, p.OwnCpaPointLon!.Value) : null,
                     held.Static, p,
                     held.First, [.. held.Trail.Select(t => Projection.ToWorld(t.Lat, t.Lon))]);
             }
@@ -338,16 +339,18 @@ public class AisSceneFuzzTests
     /// <summary>Everything the scene holds for one vessel.</summary>
     private sealed record VesselState(
         WorldPoint Position, double Rotation, AisTone MarkerTone, AisTone VectorTone, bool Pulse, float Opacity,
-        AisLabel Label, bool HasVector, WorldPoint VectorEnd, Cpa.Threat Band, AisCpaOverlay Overlay, WorldPoint CpaPoint,
-        bool HasOwnCpaPoint, WorldPoint OwnCpaPoint, AisVesselStatic Static, AisVesselPayload Payload,
+        AisLabel Label, WorldPoint? VectorEnd, Cpa.Threat Band, AisCpaOverlay Overlay, WorldPoint? CpaPoint,
+        WorldPoint? OwnCpaPoint, AisVesselStatic Static, AisVesselPayload Payload,
         long TrailFirst, WorldPoint[] Trail);
 
-    private static VesselState StateOf(AisScene scene, int slot) => new(
-        scene.Positions[slot], scene.Rotations[slot], scene.MarkerTones[slot], scene.VectorTones[slot],
-        scene.Pulses[slot], scene.Opacities[slot], scene.Labels[slot], scene.HasVector[slot],
-        scene.VectorEnds[slot], scene.CpaBands[slot], scene.CpaOverlays[slot], scene.CpaPoints[slot], scene.HasOwnCpaPoint[slot],
-        scene.OwnCpaPoints[slot], scene.Static(slot), scene.Payload(slot),
-        scene.Trail(slot).First, AisPayloads.Points(scene.Trail(slot)));
+    private static VesselState StateOf(AisScene scene, int slot)
+    {
+        var drawn = scene[slot];
+        var payload = scene.Payload(slot);
+        return new(drawn.Position, drawn.Rotation, payload.MarkerTone, payload.VectorTone, payload.Pulse, drawn.Opacity,
+            payload.Label, drawn.VectorEnd, payload.CpaThreat, drawn.CpaOverlay, drawn.CpaPoint, drawn.OwnCpaPoint,
+            scene.Static(slot), payload, scene.Trail(slot).First, AisPayloads.Points(scene.Trail(slot)));
+    }
 
     private static SortedDictionary<string, VesselState> Capture(AisScene scene)
     {
@@ -366,7 +369,7 @@ public class AisSceneFuzzTests
 
     private static string Describe(VesselState s) => string.Create(CultureInfo.InvariantCulture,
         $"pos {s.Position} rot {s.Rotation:R} tones {s.MarkerTone}/{s.VectorTone} pulse {s.Pulse} op {s.Opacity:R} "
-        + $"label {s.Label} vec {s.HasVector}:{s.VectorEnd} cpa {s.Band}/{s.Overlay}:{s.CpaPoint} own {s.HasOwnCpaPoint}:{s.OwnCpaPoint} "
+        + $"label {s.Label} vec {s.VectorEnd} cpa {s.Band}/{s.Overlay}:{s.CpaPoint} own {s.OwnCpaPoint} "
         + $"static #{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(s.Static)} "
         + $"payload #{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(s.Payload)} "
         + $"trail {s.TrailFirst}:[{string.Join(" ", s.Trail)}]");
@@ -430,21 +433,19 @@ public class AisSceneFuzzTests
     private static AisSceneChange Differences(VesselState a, VesselState b)
     {
         var d = AisSceneChange.None;
-        if (a.Position != b.Position || !a.Rotation.Equals(b.Rotation) || a.HasVector != b.HasVector || a.VectorEnd != b.VectorEnd)
+        if (a.Position != b.Position || !a.Rotation.Equals(b.Rotation) || a.VectorEnd != b.VectorEnd)
             d |= AisSceneChange.Position;
         if (a.MarkerTone != b.MarkerTone || a.VectorTone != b.VectorTone || a.Pulse != b.Pulse || a.Opacity != b.Opacity
             || a.Static.ShipColor != b.Static.ShipColor || a.Static.Beacon != b.Static.Beacon
             || a.Static.Radar != b.Static.Radar || a.Static.GlyphCategory != b.Static.GlyphCategory)
             d |= AisSceneChange.Appearance;
-        if (a.Label != b.Label || a.Static.DisplayName != b.Static.DisplayName) d |= AisSceneChange.Label;
         // The figures are chip text, so they count while an overlay is drawn.
         bool chip = a.Overlay != AisCpaOverlay.None || b.Overlay != AisCpaOverlay.None;
-        if (a.Band != b.Band || a.Overlay != b.Overlay || a.CpaPoint != b.CpaPoint || a.HasOwnCpaPoint != b.HasOwnCpaPoint
+        if (a.Band != b.Band || a.Overlay != b.Overlay || a.CpaPoint != b.CpaPoint
             || a.OwnCpaPoint != b.OwnCpaPoint || a.Static.Title != b.Static.Title
             || (chip && (a.Payload.Cpa != b.Payload.Cpa || a.Payload.TcpaMin != b.Payload.TcpaMin)))
             d |= AisSceneChange.Cpa;
         if (a.TrailFirst != b.TrailFirst || !a.Trail.SequenceEqual(b.Trail)) d |= AisSceneChange.Trail;
-        if (!ReferenceEquals(a.Payload, b.Payload)) d |= AisSceneChange.Payload;
         return d;
     }
 

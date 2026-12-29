@@ -120,9 +120,7 @@ internal sealed class LowerLabelPlacer : ILabelObstacles
     {
         foreach (ref readonly var label in labels)
         {
-            var at = _camera.WorldToScreen(label.Anchor);
-            double left = at.X + label.OffsetX, top = at.Y + label.OffsetY;
-            Add(grid, new LabelBox(left, top, left + label.Width, top + label.Height, LabelLayout.NoOwner));
+            Add(grid, LabelLayout.BoxOf(label, _camera.WorldToScreen(label.Anchor)));
         }
     }
 

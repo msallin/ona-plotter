@@ -307,8 +307,7 @@ internal sealed class DangerLabels : ILabelObstacles
         ref readonly var w = ref _work[index];
         ref readonly var c = ref w.Candidate;
         var key = (w.Source, c.Key);
-        bool pending = !metrics.TryMeasure(c.Text, c.Look, out float width, out float height)
-            || !float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0;
+        bool pending = !LabelLayout.TryMeasure(metrics, c, out float width, out float height);
         if (pending)
         {
             (width, height) = _sizes.TryGetValue(key, out var last) ? last : metrics.LookMetrics(c.Look).Estimate(c.Text);
@@ -495,20 +494,12 @@ internal sealed class DangerLabels : ILabelObstacles
     // clear of, merged and sorted by start.
     private ReadOnlySpan<BlockedInterval> Blocked(double left, double right, double top, double bottom, Against against)
     {
-        int n = Append(_distress, 0, left, right, top, bottom);
-        if (against != Against.Distress) n = Append(_symbols, n, left, right, top, bottom);
-        if (against == Against.All) n = Append(_labels, n, left, right, top, bottom);
+        int n = _distress.AddBlockedInColumn(left, right, top, bottom, ref _blocked, 0);
+        if (against != Against.Distress) n = _symbols.AddBlockedInColumn(left, right, top, bottom, ref _blocked, n);
+        if (against == Against.All) n = _labels.AddBlockedInColumn(left, right, top, bottom, ref _blocked, n);
         var all = _blocked.AsSpan(0, n);
         all.Sort();
         return all;
-    }
-
-    private int Append(LabelGrid grid, int n, double left, double right, double top, double bottom)
-    {
-        var part = grid.BlockedInColumn(left, right, top, bottom, NoOwner);
-        if (_blocked.Length < n + part.Length) Array.Resize(ref _blocked, Math.Max(n + part.Length, _blocked.Length * 2));
-        part.CopyTo(_blocked.AsSpan(n));
-        return n + part.Length;
     }
 
     // A free stretch of tops [first, last]: the lowest top at or below

@@ -439,7 +439,7 @@ public class AisLayerTests
         var ring = Rig.Quad(animated, 1);
         await Assert.That(rig.SpriteOf(beacon).Shape).IsEqualTo(SpriteShape.SartBeacon);
         await Assert.That((double)beacon[QuadRecord.OffsetW]).IsEqualTo(SidePx(beacon));
-        await Assert.That(ring[QuadRecord.OffsetW]).IsEqualTo((float)(SidePx(ring) * AisPulse.StillRingScale / AisPulse.RingMaxScale));
+        await Assert.That(ring[QuadRecord.OffsetW]).IsEqualTo((float)(SidePx(ring) * AisPulse.StillRingScale / AisSymbols.RingMaxScale));
         await Assert.That(Alpha(ring)).IsEqualTo(255);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
@@ -621,6 +621,19 @@ public class AisLayerTests
         await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(Rig.Line(leaders, 0))[LineRecord.Color])).IsEqualTo(AlarmLine);
         var order = rig.Bridge.DrawOrder.ToList();
         await Assert.That(order.IndexOf(rig.Layer.Labels.Leaders.Value)).IsLessThan(order.IndexOf(rig.Layer.Markers.Markers.Value));
+    }
+
+    [Test]
+    public async Task A_New_Name_Is_Drawn_Though_Nothing_Else_About_The_Target_Changed()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon, "211000001")));
+        rig.Run();
+
+        rig.Push(Delta(2, 1, [Target(A, Lat, Lon, identity: Identity("Freya", title: "211000001"))]));
+        rig.Run();
+
+        await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Freya"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

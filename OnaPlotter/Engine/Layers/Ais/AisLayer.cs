@@ -218,7 +218,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         // Through the animator: it eases to a near vessel, and lands on the
         // zoom a running move goes to, where a jump would stop between two
         // zoom steps.
-        _animator.PanTo(WorldWrap.NearView(Scene.Positions[slot], _host.Camera));
+        _animator.PanTo(WorldWrap.NearView(Scene[slot].Position, _host.Camera));
         VesselFocused?.Invoke(context);
         return true;
     }
@@ -247,10 +247,8 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
 
     private bool HasOwnCpaOverlay()
     {
-        var overlays = Scene.CpaOverlays;
-        var hasOwn = Scene.HasOwnCpaPoint;
         for (int slot = 0; slot < Scene.SlotCount; slot++)
-            if (Scene.IsLive(slot) && overlays[slot] != AisCpaOverlay.None && hasOwn[slot]) return true;
+            if (Scene.IsLive(slot) && Scene[slot].OwnCpaPoint is not null) return true;
         return false;
     }
 
@@ -292,7 +290,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         if (!Candidates.TryResolve(label.Key, out int slot, out var kind) || kind == AisLabelKind.CpaChip) return;
         var generations = _markers.Generations;
         if (slot < generations.Length && generations[slot] == Scene.Generation(slot)) anchor = _markers.Drawn[slot];
-        if (kind == AisLabelKind.Name) tint = Rgba.White.WithOpacity(Scene.Opacities[slot]);
+        if (kind == AisLabelKind.Name) tint = Rgba.White.WithOpacity(Scene[slot].Opacity);
     }
 
     /// <summary>When the next alarm ring starts, while no frame is due
@@ -353,12 +351,11 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         const AisSceneChange drawn = AisSceneChange.Added | AisSceneChange.Position | AisSceneChange.Appearance
             | AisSceneChange.Cpa;
         bool geometry = !changes.Removed.IsEmpty;
-        var overlays = Scene.CpaOverlays;
         foreach (ref readonly var c in changes.Changed)
         {
             if (c.What.Has(drawn)) geometry = true;
             // A chip opened on a warning shuts when the target leaves the band.
-            if (c.What.Has(AisSceneChange.Cpa) && overlays[c.Slot] != AisCpaOverlay.Warn)
+            if (c.What.Has(AisSceneChange.Cpa) && Scene[c.Slot].CpaOverlay != AisCpaOverlay.Warn)
             {
                 string context = Scene.Context(c.Slot);
                 if (string.Equals(context, _pinnedChip, StringComparison.Ordinal)) _pinnedChip = null;
@@ -431,7 +428,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     {
         var hit = _host.HitTest(at, pointer);
         return TryResolveHit(hit, out var context, out var part) && part != AisHitPart.Marker
-            && Scene.TryGetSlot(context, out int slot) && Scene.CpaOverlays[slot] == AisCpaOverlay.Warn ? context : null;
+            && Scene.TryGetSlot(context, out int slot) && Scene[slot].CpaOverlay == AisCpaOverlay.Warn ? context : null;
     }
 
     /// <summary>Leaves the frame, the hits and the placer, and takes every

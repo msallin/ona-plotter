@@ -3,12 +3,11 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Map.Ais;
 
 /// <summary>
-/// The AIS picture as plain data: every vessel the chart
-/// draws, as <c>AisLayerController</c> shaped it, in world units
-/// and laid out struct-of-arrays so a layer packs sprites, lines and
-/// labels straight from spans. It renders nothing and decides nothing:
-/// classification, colour roles, opacity, label visibility and the CPA
-/// band all arrive on the payload; the scene only applies them.
+/// The AIS picture as plain data: every vessel the chart draws, as
+/// <c>AisLayerController</c> shaped it, one slot per vessel with its places
+/// in world units (<see cref="AisSlot"/>). It renders nothing and decides
+/// nothing: classification, colour roles, opacity, label visibility and the
+/// CPA band all arrive on the payload; the scene only applies them.
 ///
 /// <para><b>Protocol.</b> <see cref="Apply"/> takes the
 /// <see cref="AisUpdatePayload"/> stream of <c>AisLayerController</c>
@@ -35,21 +34,21 @@ namespace OnaPlotter.Engine.Map.Ais;
 /// without applying.</para>
 ///
 /// <para><b>Fading labels.</b> A stale target fades by
-/// <see cref="Opacities"/>; the layer fades the target's labels with it,
-/// resolving a placed label's key to its slot
+/// <see cref="AisSlot.Opacity"/>; the layer fades the target's labels with
+/// it, resolving a placed label's key to its slot
 /// (<see cref="AisLabelCandidates.TryResolve"/>).</para>
 ///
-/// <para><b>Slots.</b> Each vessel lives in a slot, an index into every
-/// per-vessel span. A slot keeps its index for the vessel's life; a
-/// removed vessel's slot is reused by a later one, which bumps
-/// <see cref="Generation"/>. Spans are <see cref="SlotCount"/> long and
-/// free slots hold defaults, so readers skip slots that are not
-/// <see cref="IsLive"/>.</para>
+/// <para><b>Slots.</b> Each vessel lives in a slot and keeps its index for
+/// life; a removed vessel's slot is reused by a later one, which bumps
+/// <see cref="Generation"/>. A reader walks the slots below
+/// <see cref="SlotCount"/> and skips those that are not
+/// <see cref="IsLive"/>: a free one has nothing to read.</para>
 ///
 /// <para><b>Changes.</b> The scene records what changed per slot until
 /// <see cref="TakeChanges"/>, so a layer rebuilds only what moved and an
-/// unchanged vessel costs nothing. <see cref="Version"/> changes with any
-/// change, for readers that only need to know whether to look.</para>
+/// unchanged vessel costs nothing. <see cref="Version"/> changes with
+/// every vessel an update carries, for readers that only need to know
+/// whether to look.</para>
 ///
 /// <para><b>Costs.</b> Applying a delta costs its entries and removals;
 /// a full snapshot also sweeps the slots once. Once the arrays and
@@ -66,63 +65,41 @@ public sealed class AisScene
 
     private const int InitialSlots = 16;
 
-    private readonly Dictionary<string, int> _slotOf = new(StringComparer.Ordinal);
-    private int[] _free = [];
-    private int _freeCount;
+    /// <summary>Everything held for the vessel in one slot.</summary>
+    private struct Slot
+    {
+        /// <summary>Null for a free slot.</summary>
+        public string? Context;
+        public int Generation;
+        public AisVesselStatic? Static;
+        public AisVesselPayload? Payload;
+        public AisSlot Derived;
+        /// <summary>Null until the slot's first vessel, then reused.</summary>
+        public AisTrail? Trail;
+        /// <summary>The last full snapshot that listed the vessel, by
+        /// <see cref="_snapshots"/>.</summary>
+        public long ListedIn;
+    }
 
-    // Per-slot state. _context is null for a free slot.
-    private string?[] _context = [];
-    private int[] _generation = [];
-    private AisVesselStatic?[] _static = [];
-    private AisVesselPayload?[] _payload = [];
-    private WorldPoint[] _position = [];
-    private double[] _rotation = [];
-    private AisTone[] _markerTone = [];
-    private AisTone[] _vectorTone = [];
-    private bool[] _pulse = [];
-    private float[] _opacity = [];
-    private AisLabel[] _label = [];
-    private bool[] _hasVector = [];
-    private WorldPoint[] _vectorEnd = [];
-    private Cpa.Threat[] _cpaBand = [];
-    private AisCpaOverlay[] _cpaOverlay = [];
-    private WorldPoint[] _cpaPoint = [];
-    private bool[] _hasOwnCpaPoint = [];
-    private WorldPoint[] _ownCpaPoint = [];
-    private AisTrail?[] _trail = [];
+    private readonly Dictionary<string, int> _slotOf = new(StringComparer.Ordinal);
+    private readonly Stack<int> _free = new();
+    private Slot[] _slots = [];
+    private long _snapshots;
 
     private readonly AisSceneChangeLog _changes = new();
-
-    // The stamp that marks the slots a full snapshot lists.
-    private int[] _listedStamp = [];
-    private int _stamp;
-
-    /// <summary>An entry's values in world units, the form the scene holds.</summary>
-    private struct Derived
-    {
-        public WorldPoint Position;
-        public double Rotation;
-        public float Opacity;
-        public bool HasVector;
-        public WorldPoint VectorEnd;
-        public AisCpaOverlay Overlay;
-        public WorldPoint CpaPoint;
-        public bool HasOwnCpaPoint;
-        public WorldPoint OwnCpaPoint;
-    }
 
     /// <summary>Sequence of the last accepted update, or
     /// <see cref="NoSequence"/> before the first and after a refusal.</summary>
     public int HeldSeq { get; private set; } = NoSequence;
 
-    /// <summary>Changes whenever any vessel is added, removed or changed.</summary>
+    /// <summary>Changes whenever a vessel is added, removed or carried by
+    /// an update, also one that says what is held.</summary>
     public long Version { get; private set; }
 
     /// <summary>Vessels held.</summary>
     public int Count => _slotOf.Count;
 
-    /// <summary>Length of every per-slot span: one past the highest slot
-    /// ever used.</summary>
+    /// <summary>One past the highest slot ever used.</summary>
     public int SlotCount { get; private set; }
 
     /// <summary>Applies an update if the scene can; see the protocol in
@@ -160,266 +137,158 @@ public sealed class AisScene
     public bool TryGetSlot(string context, out int slot) => _slotOf.TryGetValue(context, out slot);
 
     /// <summary>True when <paramref name="slot"/> holds a vessel.</summary>
-    public bool IsLive(int slot) => (uint)slot < (uint)SlotCount && _context[slot] is not null;
+    public bool IsLive(int slot) => (uint)slot < (uint)SlotCount && _slots[slot].Context is not null;
 
     /// <summary>The vessel's SignalK context.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
-    public string Context(int slot) => _context[LiveSlot(slot)]!;
+    public string Context(int slot) => _slots[LiveSlot(slot)].Context!;
 
     /// <summary>Counts the vessels that have held the slot; a new value
     /// means another vessel, even under the same context.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
-    public int Generation(int slot) => _generation[LiveSlot(slot)];
+    public int Generation(int slot) => _slots[LiveSlot(slot)].Generation;
 
     /// <summary>The identity fields held (the last <c>Static</c> sent).</summary>
     /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
-    public AisVesselStatic Static(int slot) => _static[LiveSlot(slot)]!;
+    public AisVesselStatic Static(int slot) => _slots[LiveSlot(slot)].Static!;
 
-    /// <summary>The last payload record for the vessel, for popup values
-    /// the scene does not model. Its <c>Static</c> and trail fields are
-    /// wire deltas: read <see cref="Static(int)"/> and
-    /// <see cref="Trail(int)"/> instead.</summary>
+    /// <summary>The last payload record for the vessel: tones, pulse, label,
+    /// CPA band and popup values. Its <c>Static</c> and trail fields are wire
+    /// deltas, and what <see cref="AisSlot"/> has is there in the form that
+    /// is drawn: read <see cref="Static(int)"/>, <see cref="Trail(int)"/> and
+    /// <see cref="this[int]"/> instead.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
-    public AisVesselPayload Payload(int slot) => _payload[LiveSlot(slot)]!;
+    public AisVesselPayload Payload(int slot) => _slots[LiveSlot(slot)].Payload!;
 
     /// <summary>The vessel's trail.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
-    public AisTrail Trail(int slot) => _trail[LiveSlot(slot)]!;
+    public AisTrail Trail(int slot) => _slots[LiveSlot(slot)].Trail!;
 
-    /// <summary>Marker positions in world units (X in 0..1, not unwrapped).</summary>
-    public ReadOnlySpan<WorldPoint> Positions => _position.AsSpan(0, SlotCount);
-
-    /// <summary>Marker rotation in radians (COG, else heading), NaN for
-    /// a marker that is not rotated (SART beacons, targets with
-    /// neither).</summary>
-    public ReadOnlySpan<double> Rotations => _rotation.AsSpan(0, SlotCount);
-
-    public ReadOnlySpan<AisTone> MarkerTones => _markerTone.AsSpan(0, SlotCount);
-
-    public ReadOnlySpan<AisTone> VectorTones => _vectorTone.AsSpan(0, SlotCount);
-
-    /// <summary>CPA-alarm pulse ring around the marker.</summary>
-    public ReadOnlySpan<bool> Pulses => _pulse.AsSpan(0, SlotCount);
-
-    /// <summary>Marker opacity 0..1 (1 for a fresh target).</summary>
-    public ReadOnlySpan<float> Opacities => _opacity.AsSpan(0, SlotCount);
-
-    /// <summary>The sender's name label: hidden, drawn subject to the
-    /// chart-wide gates (harbour mode, the labels toggle, zoom) a label
-    /// source applies on top, or drawn through them
-    /// (<see cref="AisLabel.Always"/>, a distress beacon's).</summary>
-    public ReadOnlySpan<AisLabel> Labels => _label.AsSpan(0, SlotCount);
-
-    /// <summary>Whether a COG vector is drawn (<see cref="VectorEnds"/>).</summary>
-    public ReadOnlySpan<bool> HasVector => _hasVector.AsSpan(0, SlotCount);
-
-    /// <summary>COG-vector end in world units where <see cref="HasVector"/>.</summary>
-    public ReadOnlySpan<WorldPoint> VectorEnds => _vectorEnd.AsSpan(0, SlotCount);
-
-    /// <summary>The CPA threat band; it drives label priority, and may be
-    /// raised with no overlay drawn.</summary>
-    public ReadOnlySpan<Cpa.Threat> CpaBands => _cpaBand.AsSpan(0, SlotCount);
-
-    /// <summary>Closing-encounter overlay drawn: red for
-    /// <see cref="AisCpaOverlay.Alarm"/>, amber for
-    /// <see cref="AisCpaOverlay.Warn"/>.</summary>
-    public ReadOnlySpan<AisCpaOverlay> CpaOverlays => _cpaOverlay.AsSpan(0, SlotCount);
-
-    /// <summary>The target's position at TCPA where the overlay is not
-    /// <see cref="AisCpaOverlay.None"/>.</summary>
-    public ReadOnlySpan<WorldPoint> CpaPoints => _cpaPoint.AsSpan(0, SlotCount);
-
-    /// <summary>Whether the own ship's CPA point is known
-    /// (<see cref="OwnCpaPoints"/>); without it the overlay draws the
-    /// target side only.</summary>
-    public ReadOnlySpan<bool> HasOwnCpaPoint => _hasOwnCpaPoint.AsSpan(0, SlotCount);
-
-    /// <summary>The own ship's position at the same TCPA where
-    /// <see cref="HasOwnCpaPoint"/>.</summary>
-    public ReadOnlySpan<WorldPoint> OwnCpaPoints => _ownCpaPoint.AsSpan(0, SlotCount);
+    /// <summary>Where the vessel is drawn, and what of it.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
+    public ref readonly AisSlot this[int slot] => ref _slots[LiveSlot(slot)].Derived;
 
     /// <summary>
     /// The changes since the previous call, and a fresh start for the
     /// next window. The spans are valid until the next call.
     /// </summary>
-    public AisSceneChanges TakeChanges() => _changes.Take(_trail.AsSpan(0, SlotCount));
+    public AisSceneChanges TakeChanges() => _changes.Take();
 
     // --- applying -------------------------------------------------------
 
-    private static Derived Derive(AisVesselPayload v)
+    private static AisSlot Derive(AisVesselPayload v)
     {
-        var d = new Derived
+        var cpaPoint = v.CpaOverlay == AisCpaOverlay.None ? null : World(v.CpaPointLat, v.CpaPointLon);
+        return new AisSlot
         {
             Position = Projection.ToWorld(v.Lat, v.Lon),
             Rotation = v.RotationRad ?? double.NaN,
             Opacity = (float)v.Opacity,
+            VectorEnd = World(v.VectorEndLat, v.VectorEndLon),
+            CpaOverlay = cpaPoint is null ? AisCpaOverlay.None : v.CpaOverlay,
+            CpaPoint = cpaPoint,
+            OwnCpaPoint = cpaPoint is null ? null : World(v.OwnCpaPointLat, v.OwnCpaPointLon),
         };
-        if (TryWorld(v.VectorEndLat, v.VectorEndLon, out d.VectorEnd)) d.HasVector = true;
-        if (v.CpaOverlay != AisCpaOverlay.None && TryWorld(v.CpaPointLat, v.CpaPointLon, out d.CpaPoint))
-        {
-            d.Overlay = v.CpaOverlay;
-            d.HasOwnCpaPoint = TryWorld(v.OwnCpaPointLat, v.OwnCpaPointLon, out d.OwnCpaPoint);
-        }
-        return d;
     }
 
-    private static bool TryWorld(double? lat, double? lon, out WorldPoint point)
-    {
-        if (lat is double la && lon is double lo)
-        {
-            point = Projection.ToWorld(la, lo);
-            return true;
-        }
-        point = default;
-        return false;
-    }
+    private static WorldPoint? World(double? lat, double? lon) =>
+        lat is double la && lon is double lo ? Projection.ToWorld(la, lo) : null;
 
     /// <summary>Removes every vessel a full snapshot does not list.</summary>
     private void RemoveUnlisted(AisVesselPayload[] vessels)
     {
-        if (++_stamp == int.MaxValue)
-        {
-            Array.Clear(_listedStamp);
-            _stamp = 1;
-        }
+        _snapshots++;
         foreach (var v in vessels)
         {
-            if (_slotOf.TryGetValue(v.Context, out int listed)) _listedStamp[listed] = _stamp;
+            if (_slotOf.TryGetValue(v.Context, out int listed)) _slots[listed].ListedIn = _snapshots;
         }
         for (int slot = 0; slot < SlotCount; slot++)
         {
-            if (_context[slot] is not null && _listedStamp[slot] != _stamp) RemoveSlot(slot);
+            if (IsLive(slot) && _slots[slot].ListedIn != _snapshots) RemoveSlot(slot);
         }
     }
 
-    private void Add(AisVesselPayload v, in Derived d)
+    private void Add(AisVesselPayload v, in AisSlot derived)
     {
         var identity = v.Static
             ?? throw new ArgumentException($"AIS vessel {v.Context} is new to the chart but came without its identity", nameof(v));
-        int slot = _freeCount > 0 ? _free[--_freeCount] : NewSlot();
-        _context[slot] = v.Context;
-        _generation[slot]++;
+        int slot = _free.TryPop(out int free) ? free : NewSlot();
         _slotOf.Add(v.Context, slot);
-        _static[slot] = identity;
-        _payload[slot] = v;
-        _position[slot] = d.Position;
-        _rotation[slot] = d.Rotation;
-        _markerTone[slot] = v.MarkerTone;
-        _vectorTone[slot] = v.VectorTone;
-        _pulse[slot] = v.Pulse;
-        _opacity[slot] = d.Opacity;
-        _label[slot] = v.Label;
-        _hasVector[slot] = d.HasVector;
-        _vectorEnd[slot] = d.VectorEnd;
-        _cpaBand[slot] = v.CpaThreat;
-        _cpaOverlay[slot] = d.Overlay;
-        _cpaPoint[slot] = d.CpaPoint;
-        _hasOwnCpaPoint[slot] = d.HasOwnCpaPoint;
-        _ownCpaPoint[slot] = d.OwnCpaPoint;
-        var trail = _trail[slot] ??= new AisTrail();
-        trail.Clear();
-        ApplyTrail(trail, v);
+        ref var held = ref _slots[slot];
+        held.Context = v.Context;
+        held.Generation++;
+        held.Static = identity;
+        held.Payload = v;
+        held.Derived = derived;
+        held.Trail ??= new AisTrail();
+        ApplyTrail(held.Trail, v, out _);
         Mark(slot, AisSceneChangeExtensions.Everything, 0);
     }
 
-    private void Update(int slot, AisVesselPayload v, in Derived d)
+    private void Update(int slot, AisVesselPayload v, in AisSlot derived)
     {
-        var what = AisSceneChange.Payload;
-        var previous = _payload[slot]!;
+        ref var held = ref _slots[slot];
+        var before = held.Payload!;
+        ref readonly var drawn = ref held.Derived;
+        var what = AisSceneChange.None;
 
-        if (v.Static is { } identity && !ReferenceEquals(identity, _static[slot]))
+        if (v.Static is { } identity && !ReferenceEquals(identity, held.Static))
         {
-            var held = _static[slot]!;
-            if (identity.ShipColor != held.ShipColor || identity.Beacon != held.Beacon
-                || identity.Radar != held.Radar || identity.GlyphCategory != held.GlyphCategory)
+            var known = held.Static!;
+            if (identity.ShipColor != known.ShipColor || identity.Beacon != known.Beacon
+                || identity.Radar != known.Radar || identity.GlyphCategory != known.GlyphCategory)
                 what |= AisSceneChange.Appearance;
-            if (identity.DisplayName != held.DisplayName) what |= AisSceneChange.Label;
-            if (identity.Title != held.Title) what |= AisSceneChange.Cpa;
-            _static[slot] = identity;
+            if (identity.Title != known.Title) what |= AisSceneChange.Cpa;
+            held.Static = identity;
         }
-        _payload[slot] = v;
 
-        if (_position[slot] != d.Position || !_rotation[slot].Equals(d.Rotation)
-            || _hasVector[slot] != d.HasVector || _vectorEnd[slot] != d.VectorEnd)
-        {
+        if (drawn.Position != derived.Position || !drawn.Rotation.Equals(derived.Rotation)
+            || drawn.VectorEnd != derived.VectorEnd)
             what |= AisSceneChange.Position;
-            _position[slot] = d.Position;
-            _rotation[slot] = d.Rotation;
-            _hasVector[slot] = d.HasVector;
-            _vectorEnd[slot] = d.VectorEnd;
-        }
 
-        if (_markerTone[slot] != v.MarkerTone || _vectorTone[slot] != v.VectorTone
-            || _pulse[slot] != v.Pulse || _opacity[slot] != d.Opacity)
-        {
+        if (before.MarkerTone != v.MarkerTone || before.VectorTone != v.VectorTone
+            || before.Pulse != v.Pulse || drawn.Opacity != derived.Opacity)
             what |= AisSceneChange.Appearance;
-            _markerTone[slot] = v.MarkerTone;
-            _vectorTone[slot] = v.VectorTone;
-            _pulse[slot] = v.Pulse;
-            _opacity[slot] = d.Opacity;
-        }
-
-        if (_label[slot] != v.Label)
-        {
-            what |= AisSceneChange.Label;
-            _label[slot] = v.Label;
-        }
 
         // The figures only show on a chip, so they count only with an overlay.
-        bool chipFigures = (_cpaOverlay[slot] != AisCpaOverlay.None || d.Overlay != AisCpaOverlay.None)
-            && (previous.Cpa != v.Cpa || !Nullable.Equals(previous.TcpaMin, v.TcpaMin));
-        if (_cpaBand[slot] != v.CpaThreat || _cpaOverlay[slot] != d.Overlay || _cpaPoint[slot] != d.CpaPoint
-            || _hasOwnCpaPoint[slot] != d.HasOwnCpaPoint || _ownCpaPoint[slot] != d.OwnCpaPoint || chipFigures)
-        {
+        bool chipFigures = (drawn.CpaOverlay != AisCpaOverlay.None || derived.CpaOverlay != AisCpaOverlay.None)
+            && (before.Cpa != v.Cpa || !Nullable.Equals(before.TcpaMin, v.TcpaMin));
+        if (before.CpaThreat != v.CpaThreat || drawn.CpaOverlay != derived.CpaOverlay || drawn.CpaPoint != derived.CpaPoint
+            || drawn.OwnCpaPoint != derived.OwnCpaPoint || chipFigures)
             what |= AisSceneChange.Cpa;
-            _cpaBand[slot] = v.CpaThreat;
-            _cpaOverlay[slot] = d.Overlay;
-            _cpaPoint[slot] = d.CpaPoint;
-            _hasOwnCpaPoint[slot] = d.HasOwnCpaPoint;
-            _ownCpaPoint[slot] = d.OwnCpaPoint;
-        }
 
-        long trailFrom = ApplyTrail(_trail[slot]!, v);
-        if (trailFrom != long.MaxValue) what |= AisSceneChange.Trail;
+        held.Payload = v;
+        held.Derived = derived;
+        if (ApplyTrail(held.Trail!, v, out long trailFrom)) what |= AisSceneChange.Trail;
         Mark(slot, what, trailFrom);
     }
 
-    /// <summary>Applies an entry's trail fields; returns the number of
-    /// the first point that may have changed, the trail's end when only
-    /// points were trimmed, or <see cref="long.MaxValue"/> when nothing
-    /// changed.</summary>
-    private static long ApplyTrail(AisTrail trail, AisVesselPayload v)
+    /// <summary>Applies an entry's trail fields; returns whether the trail
+    /// changed, and in <paramref name="from"/> the number of the first point
+    /// that may have: the end it had unless it was replaced.</summary>
+    private static bool ApplyTrail(AisTrail trail, AisVesselPayload v, out long from)
     {
-        if (v.Trail is { } whole) return trail.Replace(whole) ? 0 : long.MaxValue;
-        long end = trail.End;
+        from = trail.End;
+        if (v.Trail is { } whole)
+        {
+            if (!trail.Replace(whole)) return false;
+            from = 0;
+            return true;
+        }
         int trimmed = trail.TrimHead(v.TrailTrim);
         int appended = v.TrailAppend is { } append ? trail.Append(append) : 0;
-        return appended > 0 ? end : trimmed > 0 ? trail.End : long.MaxValue;
+        return trimmed > 0 || appended > 0;
     }
 
     private void RemoveSlot(int slot)
     {
-        string context = _context[slot]!;
+        ref var held = ref _slots[slot];
+        string context = held.Context!;
+        held.Trail!.Clear();
+        // What the slot's next vessel takes over; the rest is this one's.
+        held = new Slot { Generation = held.Generation, Trail = held.Trail };
         _slotOf.Remove(context);
-        _context[slot] = null;
-        _static[slot] = null;
-        _payload[slot] = null;
-        _position[slot] = default;
-        _rotation[slot] = default;
-        _markerTone[slot] = default;
-        _vectorTone[slot] = default;
-        _pulse[slot] = default;
-        _opacity[slot] = default;
-        _label[slot] = default;
-        _hasVector[slot] = default;
-        _vectorEnd[slot] = default;
-        _cpaBand[slot] = default;
-        _cpaOverlay[slot] = default;
-        _cpaPoint[slot] = default;
-        _hasOwnCpaPoint[slot] = default;
-        _ownCpaPoint[slot] = default;
-        _trail[slot]!.Clear();
-        _free[_freeCount++] = slot;
+        _free.Push(slot);
 
         _changes.Removed(slot, context);
         Version++;
@@ -427,42 +296,18 @@ public sealed class AisScene
 
     private void Mark(int slot, AisSceneChange what, long trailFrom)
     {
-        _changes.Mark(slot, what, trailFrom);
+        if (what != AisSceneChange.None) _changes.Mark(slot, what, trailFrom);
         Version++;
     }
 
     private int NewSlot()
     {
-        int slot = SlotCount;
-        if (slot == _context.Length) GrowSlots(Math.Max(InitialSlots, slot * 2));
-        SlotCount = slot + 1;
-        return slot;
-    }
-
-    private void GrowSlots(int capacity)
-    {
-        Array.Resize(ref _free, capacity);
-        Array.Resize(ref _context, capacity);
-        Array.Resize(ref _generation, capacity);
-        Array.Resize(ref _static, capacity);
-        Array.Resize(ref _payload, capacity);
-        Array.Resize(ref _position, capacity);
-        Array.Resize(ref _rotation, capacity);
-        Array.Resize(ref _markerTone, capacity);
-        Array.Resize(ref _vectorTone, capacity);
-        Array.Resize(ref _pulse, capacity);
-        Array.Resize(ref _opacity, capacity);
-        Array.Resize(ref _label, capacity);
-        Array.Resize(ref _hasVector, capacity);
-        Array.Resize(ref _vectorEnd, capacity);
-        Array.Resize(ref _cpaBand, capacity);
-        Array.Resize(ref _cpaOverlay, capacity);
-        Array.Resize(ref _cpaPoint, capacity);
-        Array.Resize(ref _hasOwnCpaPoint, capacity);
-        Array.Resize(ref _ownCpaPoint, capacity);
-        Array.Resize(ref _trail, capacity);
-        Array.Resize(ref _listedStamp, capacity);
-        _changes.Grow(capacity);
+        if (SlotCount == _slots.Length)
+        {
+            Array.Resize(ref _slots, Math.Max(InitialSlots, SlotCount * 2));
+            _changes.Grow(_slots.Length);
+        }
+        return SlotCount++;
     }
 
     private int LiveSlot(int slot) =>

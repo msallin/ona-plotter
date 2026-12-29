@@ -163,9 +163,6 @@ public sealed class LabelPlacer : IDisposable
     /// <summary>Clear space kept between any two boxes, in CSS pixels.</summary>
     public const double GapPx = 2.0;
 
-    /// <summary>Labels placed between two reads of the clock.</summary>
-    public const int ClockCheckInterval = LabelPass.ClockCheckInterval;
-
     private readonly MapCamera _camera;
     private readonly ILabelMetrics _metrics;
     private readonly TimeProvider _budgetClock;
@@ -425,9 +422,7 @@ public sealed class LabelPlacer : IDisposable
                 // Raised to Danger since that pass: one label is enough.
                 if (_danger.HasPlaced(p.Source, p.Key)) continue;
                 var anchor = LabelLayout.DrawnAnchor(p.Anchor, p.AnchorIsPlaced, _camera);
-                var screen = _camera.WorldToScreen(anchor);
-                double left = screen.X + p.OffsetX, top = screen.Y + p.OffsetY;
-                var padded = Padded(new LabelBox(left, top, left + p.Width, top + p.Height, NoOwner));
+                var padded = Padded(BoxOf(p, _camera.WorldToScreen(anchor)));
                 int own = _danger.SymbolOwnerOf(p.Source, p.Key);
                 if (_danger.BlocksLower(padded, own)) continue;
                 _composing[n++] = p with { Anchor = anchor };

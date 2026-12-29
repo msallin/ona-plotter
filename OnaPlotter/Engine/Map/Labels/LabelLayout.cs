@@ -4,8 +4,9 @@ namespace OnaPlotter.Engine.Map.Labels;
 
 /// <summary>
 /// The box rules the Danger stage (<see cref="DangerLabels"/>), the budgeted
-/// pass (<see cref="LabelPass"/>) and the per-frame composition in
-/// <see cref="LabelPlacer"/> share, so a label is the same box in all three.
+/// pass (<see cref="LabelPass"/>), the per-frame composition in
+/// <see cref="LabelPlacer"/> and <see cref="LowerLabelPlacer"/> share, so a
+/// label is the same box in all of them.
 /// Boxes are CSS pixels in screen axes; a padded box is the label grown by
 /// half the gap on every side, so two padded boxes that do not overlap keep
 /// <see cref="LabelPlacer.GapPx"/> between their labels.
@@ -56,6 +57,12 @@ internal static class LabelLayout
     /// <summary>A candidate that reserves its symbol and draws no label.</summary>
     public static bool IsSymbolOnly(in LabelCandidate c) => c.Text.Length == 0;
 
+    /// <summary>A candidate's measured size, when the metrics have one a box
+    /// can be made of: finite, with an area.</summary>
+    public static bool TryMeasure(ILabelMetrics metrics, in LabelCandidate c, out float width, out float height) =>
+        metrics.TryMeasure(c.Text, c.Look, out width, out height)
+        && float.IsFinite(width) && float.IsFinite(height) && width > 0 && height > 0;
+
     /// <summary>
     /// Top-left of the label box relative to the anchor's screen point.
     /// Example: Right, offset (18, 0), 80 x 14 gives (18, -7); Above,
@@ -74,6 +81,14 @@ internal static class LabelLayout
     {
         double half = sizePx / 2.0;
         return new LabelBox(anchor.X - half, anchor.Y - half, anchor.X + half, anchor.Y + half, owner);
+    }
+
+    /// <summary>The box of a placed label with its anchor at this screen
+    /// point, as an obstacle no label may ignore.</summary>
+    public static LabelBox BoxOf(in PlacedLabel label, ScreenPoint anchor)
+    {
+        double left = anchor.X + label.OffsetX, top = anchor.Y + label.OffsetY;
+        return new LabelBox(left, top, left + label.Width, top + label.Height, NoOwner);
     }
 
     public static LabelBox Padded(in LabelBox box) =>

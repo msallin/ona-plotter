@@ -12,18 +12,16 @@ public sealed class AisTrailBufferTests
     private static readonly DateTime T0 = new(2026, 5, 12, 12, 0, 0, DateTimeKind.Utc);
 
     [Test]
-    public async Task Push_FirstFix_AddsPoint_AndReportsChange()
+    public async Task Push_FirstFix_AddsPoint()
     {
         var buf = new AisTrailBuffer();
-        bool changed = buf.Push("v.A", 54.0, 11.0, T0);
+        buf.Push("v.A", 54.0, 11.0, T0);
 
-        await Assert.That(changed).IsTrue();
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(1);
         await Assert.That(buf.ConsumeDelta("v.A").Append).IsEquivalentTo(new[] { 54.0, 11.0 });
     }
 
     [Test]
-    public async Task Push_SamePosition_IsDedupedAndReportsNoChange()
+    public async Task Push_SamePosition_IsDeduped()
     {
         // A moored vessel pinging the same coords every 3 s shouldn't
         // grow its trail.
@@ -31,10 +29,9 @@ public sealed class AisTrailBufferTests
         buf.Push("v.A", 54.0, 11.0, T0);
         _ = buf.ConsumeDelta("v.A");                     // renderer caught up
 
-        bool changed = buf.Push("v.A", 54.0, 11.0, T0.AddSeconds(3));
+        buf.Push("v.A", 54.0, 11.0, T0.AddSeconds(3));
 
-        await Assert.That(changed).IsFalse();
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(1);
+        await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 54.0, 11.0 });
         await Assert.That(buf.ConsumeDelta("v.A").IsEmpty).IsTrue();
     }
 
@@ -45,10 +42,9 @@ public sealed class AisTrailBufferTests
         buf.Push("v.A", 54.0, 11.0, T0);
         _ = buf.ConsumeDelta("v.A");
 
-        bool changed = buf.Push("v.A", 54.1, 11.1, T0.AddSeconds(10));
+        buf.Push("v.A", 54.1, 11.1, T0.AddSeconds(10));
 
-        await Assert.That(changed).IsTrue();
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(2);
+        await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 54.0, 11.0, 54.1, 11.1 });
         var delta = buf.ConsumeDelta("v.A");
         await Assert.That(delta.Append).IsEquivalentTo(new[] { 54.1, 11.1 });
         await Assert.That(delta.Trim).IsEqualTo(0);
@@ -66,10 +62,9 @@ public sealed class AisTrailBufferTests
         buf.Push("v.A", 54.1, 11.1, T0.AddSeconds(30));
         _ = buf.ConsumeDelta("v.A");
 
-        bool changed = buf.Push("v.A", 54.2, 11.2, T0.AddMinutes(6).AddSeconds(30));
+        buf.Push("v.A", 54.2, 11.2, T0.AddMinutes(6).AddSeconds(30));
 
-        await Assert.That(changed).IsTrue();
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(1);
+        await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 54.2, 11.2 });
         var delta = buf.ConsumeDelta("v.A");
         await Assert.That(delta.Trim).IsEqualTo(2);
         await Assert.That(delta.Append).IsEquivalentTo(new[] { 54.2, 11.2 });
@@ -84,7 +79,7 @@ public sealed class AisTrailBufferTests
         buf.Push("v.A", 54.0, 11.0, T0);
         buf.Push("v.A", 54.1, 11.1, T0.AddMinutes(5));
 
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(2);
+        await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 54.0, 11.0, 54.1, 11.1 });
     }
 
     [Test]
@@ -169,7 +164,7 @@ public sealed class AisTrailBufferTests
         var delta = buf.ConsumeDelta("v.A");
         await Assert.That(delta.Trim).IsEqualTo(3);
         await Assert.That(delta.Append).IsEquivalentTo(new[] { 54.3, 11.3 });
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(1);
+        await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 54.3, 11.3 });
     }
 
     [Test]
@@ -207,7 +202,6 @@ public sealed class AisTrailBufferTests
         buf.EndSweep();
         buf.EndSweep();
 
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(0);
         await Assert.That(buf.GetCoords("v.A")).IsNull();
         await Assert.That(buf.ConsumeDelta("v.A").IsEmpty).IsTrue();
     }
@@ -225,9 +219,9 @@ public sealed class AisTrailBufferTests
         buf.Push("v.C", 56.0, 13.0, T0.AddSeconds(3));
         buf.EndSweep();
 
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(1);
-        await Assert.That(buf.CountFor("v.B")).IsEqualTo(0);
-        await Assert.That(buf.CountFor("v.C")).IsEqualTo(1);
+        await Assert.That(buf.GetCoords("v.A")).IsNotNull();
+        await Assert.That(buf.GetCoords("v.B")).IsNull();
+        await Assert.That(buf.GetCoords("v.C")).IsNotNull();
     }
 
     [Test]
@@ -237,11 +231,10 @@ public sealed class AisTrailBufferTests
         buf.Push("v.A", 54.0, 11.0, T0);
         buf.EndSweep();
 
-        bool changed = buf.Push("v.A", 54.0, 11.0, T0.AddSeconds(3));
+        buf.Push("v.A", 54.0, 11.0, T0.AddSeconds(3));
         buf.EndSweep();
 
-        await Assert.That(changed).IsFalse();
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(1);
+        await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 54.0, 11.0 });
     }
 
     [Test]
@@ -256,8 +249,8 @@ public sealed class AisTrailBufferTests
         buf.Push("v.B", 55.0, 12.0, T0.AddSeconds(3));
         buf.EndSweep();
 
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(1);
-        await Assert.That(buf.CountFor("v.B")).IsEqualTo(1);
+        await Assert.That(buf.GetCoords("v.A")).IsNotNull();
+        await Assert.That(buf.GetCoords("v.B")).IsNotNull();
     }
 
     [Test]
@@ -269,9 +262,8 @@ public sealed class AisTrailBufferTests
         buf.EndSweep();
         buf.EndSweep();
 
-        bool changed = buf.Push("v.A", 60.0, 20.0, T0.AddMinutes(10));
+        buf.Push("v.A", 60.0, 20.0, T0.AddMinutes(10));
 
-        await Assert.That(changed).IsTrue();
         await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 60.0, 20.0 });
     }
 }
