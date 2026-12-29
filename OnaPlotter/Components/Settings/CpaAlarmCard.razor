@@ -6,6 +6,7 @@
 
 @using System.Globalization
 @using OnaPlotter.Models
+@using OnaPlotter.Services.Settings
 @implements IDisposable
 @inject IAppSettings AppSettings
 
@@ -33,32 +34,28 @@
                 <span>Alarm within</span>
                 <div class="input-group">
                     <UnitInput Id="cpa-alarm-nm" Label="Alarm distance"
-                               StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="5"
+                               StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="@SettingDefaults.CpaAlarmNm.Min" Max="@SettingDefaults.CpaAlarmNm.Max"
                                Value="AppSettings.CpaAlarmNm" OnChange="AppSettings.SetCpaAlarmNmAsync">@LengthHint(AppSettings.CpaAlarmNm)</UnitInput>
                 </div>
                 <div class="input-group">
                     <span class="input-group-text">ahead in</span>
-                    <input type="number" class="form-control" step="1" min="1" max="120"
-                           id="cpa-alarm-min" aria-label="Alarm time in minutes"
-                           value="@Min(AppSettings.TcpaAlarmMin)"
-                           @onchange="e => SetNumAsync(e, AppSettings.SetTcpaAlarmMinAsync)" />
-                    <span class="input-group-text">min</span>
+                    <NumberInput Id="cpa-alarm-min" Label="Alarm time in minutes" UnitText="min"
+                                 Range="SettingDefaults.TcpaAlarmMin"
+                                 Value="AppSettings.TcpaAlarmMin" OnChange="AppSettings.SetTcpaAlarmMinAsync" />
                 </div>
             </div>
             <div class="cpa-tier cpa-tier-warn">
                 <span>Warning within</span>
                 <div class="input-group">
                     <UnitInput Id="cpa-warn-nm" Label="Warning distance"
-                               StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="10"
+                               StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="@SettingDefaults.CpaWarnNm.Min" Max="@SettingDefaults.CpaWarnNm.Max"
                                Value="AppSettings.CpaWarnNm" OnChange="AppSettings.SetCpaWarnNmAsync">@LengthHint(AppSettings.CpaWarnNm)</UnitInput>
                 </div>
                 <div class="input-group">
                     <span class="input-group-text">ahead in</span>
-                    <input type="number" class="form-control" step="1" min="1" max="120"
-                           id="cpa-warn-min" aria-label="Warning time in minutes"
-                           value="@Min(AppSettings.TcpaWarnMin)"
-                           @onchange="e => SetNumAsync(e, AppSettings.SetTcpaWarnMinAsync)" />
-                    <span class="input-group-text">min</span>
+                    <NumberInput Id="cpa-warn-min" Label="Warning time in minutes" UnitText="min"
+                                 Range="SettingDefaults.TcpaWarnMin"
+                                 Value="AppSettings.TcpaWarnMin" OnChange="AppSettings.SetTcpaWarnMinAsync" />
                 </div>
             </div>
         }
@@ -135,13 +132,6 @@
     /// <summary>" (50 m)" after a custom value below 0.1 nm.</summary>
     private string LengthHint(double nm) => nm < 0.1 ? $" ({Length(nm * Format.MetersPerNm)})" : "";
     private static string Min(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
-
-    /// <summary>Non-numeric input keeps the existing value; the service
-    /// applies floors and the warning &gt;= alarm rule.</summary>
-    private static Task SetNumAsync(ChangeEventArgs e, Func<double, Task> set)
-        => double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
-            ? set(v)
-            : Task.CompletedTask;
 
     protected override void OnInitialized() => AppSettings.OnSettingsChanged += Changed;
 

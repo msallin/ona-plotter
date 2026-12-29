@@ -222,7 +222,8 @@ public interface IMapDisplaySettings
     /// to the stale-floor opacity and hides its name label. The threshold
     /// is keyed off <see cref="OnaPlotter.Models.AisVessel.LastAisSeen"/>
     /// so plugin-emitted derivative paths (sensors.ais.*, distance-to-self)
-    /// don't disguise the silence. Default 5 min; clamp 1..240. Pairs with
+    /// don't disguise the silence. Default and range:
+    /// <see cref="SettingDefaults.AisInactiveMinutes"/>. Pairs with
     /// <see cref="AisRemoveMinutes"/>, which must always be greater than or
     /// equal so the inactive band exists before the remove band kicks in.
     /// </summary>
@@ -233,8 +234,8 @@ public interface IMapDisplaySettings
     /// <see cref="OnaPlotter.Models.AisVessel.LastAisSeen"/> is older than
     /// this is dropped from <see cref="OnaPlotter.Services.AisStore"/>
     /// entirely so it disappears from the chart, alarms, and HUD lists.
-    /// Default 10 min; clamp 1..240. Lower bound enforced at &gt;=
-    /// <see cref="AisInactiveMinutes"/> at the setter; a remove window
+    /// Default and range: <see cref="SettingDefaults.AisRemoveMinutes"/>;
+    /// at least <see cref="AisInactiveMinutes"/>, as a remove window
     /// below inactive would skip the faded "still on chart" band and look
     /// like a flicker to the helm.
     /// </summary>

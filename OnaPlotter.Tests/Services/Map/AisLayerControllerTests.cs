@@ -973,7 +973,8 @@ public class AisLayerControllerTests
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, time.GetUtcNow().UtcDateTime.AddSeconds(-83));
         var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, time: time);
+        var settings = new FakeSettings { AisInactiveMinutes = 5, AisRemoveMinutes = 10 };
+        var svc = NewService(store, layer, settings, time: time);
 
         svc.Push(new NavigationData());
         time.Advance(TimeSpan.FromSeconds(17));
@@ -1076,7 +1077,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
         var layer = new FakeAisLayer();
-        NewService(store, layer).Push(OwnAt(ownLat, ownLon));
+        NewService(store, layer, new FakeSettings { OwnVesselType = "power" }).Push(OwnAt(ownLat, ownLon));
 
         var v = layer.V(0)[0];
         await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
@@ -1315,7 +1316,7 @@ public class AisLayerControllerTests
         own.Apply("navigation.courseOverGroundMagnetic", 0.0);
         own.Apply("navigation.magneticVariation", 0.0);
         own.Apply("navigation.speedOverGround", 5.0);
-        NewService(store, layer).Push(own);
+        NewService(store, layer, new FakeSettings { OwnVesselType = "power" }).Push(own);
 
         var v = layer.V(0)[0];
         await Assert.That(v.OwnCpaPointLat).IsNotNull();

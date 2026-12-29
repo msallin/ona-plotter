@@ -4,6 +4,7 @@
 @implements IAsyncDisposable
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Api
+@using OnaPlotter.Services.Settings
 @inject IAppSettings AppSettings
 @inject IPolarService Polar
 @inject IToastService Toasts
@@ -118,7 +119,7 @@
                     <ChildContent>
                         <div class="input-group">
                             <UnitInput Id="depth-alarm" Label="Depth alarm threshold"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.5" Max="50"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.5" Max="@SettingDefaults.DepthAlarmThresholdM.Max"
                                        Value="AppSettings.DepthAlarmThreshold"
                                        OnChange="AppSettings.SetDepthAlarmThresholdAsync" />
                         </div>
@@ -208,11 +209,9 @@
                 <SettingField Name="By day" For="deadman-day">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="deadman-day" type="number" class="form-control" step="1" min="0" max="120"
-                                   aria-label="Deadman watch timer in minutes, 0 disables"
-                                   value="@AppSettings.DeadmanTimeoutMinutes"
-                                   @onchange="(e) => OnDeadmanTimeoutChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="deadman-day" Label="Deadman watch timer in minutes, 0 disables" UnitText="min"
+                                         Range="SettingDefaults.DeadmanTimeoutMinutes"
+                                         Value="AppSettings.DeadmanTimeoutMinutes" OnChange="AppSettings.SetDeadmanTimeoutMinutesAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -222,11 +221,9 @@
                 <SettingField Name="In Night Mode" For="deadman-night">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="deadman-night" type="number" class="form-control" step="1" min="0" max="120"
-                                   aria-label="Night-mode deadman timer in minutes, 0 uses day value"
-                                   value="@AppSettings.DeadmanNightMinutes"
-                                   @onchange="(e) => OnDeadmanNightChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="deadman-night" Label="Night-mode deadman timer in minutes, 0 uses day value" UnitText="min"
+                                         Range="SettingDefaults.DeadmanNightMinutes"
+                                         Value="AppSettings.DeadmanNightMinutes" OnChange="AppSettings.SetDeadmanNightMinutesAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -257,22 +254,18 @@
                 <SettingField Name="Change of more than" For="wind-shift-angle">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="wind-shift-angle" type="number" class="form-control" step="5" min="5" max="90"
-                                   aria-label="Wind shift alarm threshold in degrees"
-                                   value="@AppSettings.WindShiftAlarmThreshold"
-                                   @onchange="(e) => OnWindShiftChanged(e)" />
-                            <span class="input-group-text">deg</span>
+                            <NumberInput Id="wind-shift-angle" Label="Wind shift alarm threshold in degrees" UnitText="deg" Step="5"
+                                         Range="SettingDefaults.WindShiftAlarmThresholdDeg"
+                                         Value="AppSettings.WindShiftAlarmThreshold" OnChange="AppSettings.SetWindShiftAlarmThresholdAsync" />
                         </div>
                     </ChildContent>
                 </SettingField>
                 <SettingField Name="Compared over" For="wind-shift-lookback">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="wind-shift-lookback" type="number" class="form-control" step="1" min="1" max="30"
-                                   aria-label="Wind shift lookback window in minutes"
-                                   value="@AppSettings.WindShiftLookbackMinutes"
-                                   @onchange="(e) => OnWindShiftLookbackChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="wind-shift-lookback" Label="Wind shift lookback window in minutes" UnitText="min"
+                                         Range="SettingDefaults.WindShiftLookbackMinutes"
+                                         Value="AppSettings.WindShiftLookbackMinutes" OnChange="AppSettings.SetWindShiftLookbackMinutesAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -283,7 +276,7 @@
                     <ChildContent>
                         <div class="input-group">
                             <UnitInput Id="wind-shift-min" Label="Wind shift minimum true wind speed"
-                                       StoredIn="Unit.Knots" Quantity="u => u.Speed" Step="0.5" Max="20"
+                                       StoredIn="Unit.Knots" Quantity="u => u.Speed" Step="0.5" Max="@SettingDefaults.WindShiftMinTrueWindKn.Max"
                                        Value="AppSettings.WindShiftMinTrueWindSpeed"
                                        OnChange="AppSettings.SetWindShiftMinTrueWindSpeedAsync" />
                         </div>
@@ -359,11 +352,10 @@
                 <SettingField Name="Snooze duration" For="snooze-duration">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="snooze-duration" type="number" class="form-control" step="1" min="1" max="120"
-                                   aria-label="Snooze duration in minutes"
-                                   value="@AppSettings.SnoozeDurationMinutes"
-                                   @onchange="(e) => OnSnoozeDurationChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="snooze-duration" Label="Snooze duration in minutes" UnitText="min" Whole="true"
+                                         Range="SettingDefaults.SnoozeDurationMinutes"
+                                         Value="AppSettings.SnoozeDurationMinutes"
+                                         OnChange="v => AppSettings.SetSnoozeDurationMinutesAsync((int)v)" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -410,12 +402,11 @@
                     <ChildContent>
                         <div class="input-group">
                             <span class="input-group-text">After</span>
-                            <input type="number" id="anchor-incomplete-minutes"
-                                   class="form-control" step="1" min="1" max="60"
-                                   aria-label="Minutes after dropping without a radius before the anchor-not-armed alarm"
-                                   @bind:get="AnchorIncompleteMinutesText"
-                                   @bind:set="OnAnchorIncompleteMinutesSetAsync" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="anchor-incomplete-minutes" UnitText="min" Whole="true"
+                                         Label="Minutes after dropping without a radius before the anchor-not-armed alarm"
+                                         Range="SettingDefaults.AnchorIncompleteAlarmMinutes"
+                                         Value="AppSettings.AnchorIncompleteAlarmMinutes"
+                                         OnChange="AppSettings.SetAnchorIncompleteAlarmMinutesAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -450,7 +441,7 @@
                     <ChildContent>
                         <div class="input-group">
                             <UnitInput Id="anchor-tide-margin" Label="Anchor tide safety margin"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.1" Max="5"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.1" Max="@SettingDefaults.AnchorTideSafetyMarginM.Max"
                                        Value="AppSettings.AnchorTideSafetyMargin"
                                        OnChange="AppSettings.SetAnchorTideSafetyMarginAsync" />
                         </div>
@@ -462,12 +453,9 @@
                 <SettingField Name="Look-ahead" For="anchor-tide-horizon">
                     <ChildContent>
                         <div class="input-group">
-                            <input type="number" id="anchor-tide-horizon"
-                                   class="form-control" step="1" min="1" max="168"
-                                   aria-label="Anchor tide look-ahead in hours"
-                                   @bind:get="AnchorTideHorizonText"
-                                   @bind:set="OnAnchorTideHorizonSetAsync" />
-                            <span class="input-group-text">h</span>
+                            <NumberInput Id="anchor-tide-horizon" Label="Anchor tide look-ahead in hours" UnitText="h" Whole="true"
+                                         Range="SettingDefaults.AnchorTideHorizonHours"
+                                         Value="AppSettings.AnchorTideHorizonHours" OnChange="AppSettings.SetAnchorTideHorizonHoursAsync" />
                         </div>
                         <div class="anchor-tide-check small">
                             @if (SignalkClient.Data.TideHeightNow is not null)
@@ -508,7 +496,7 @@
                     <ChildContent>
                         <div class="input-group">
                             <UnitInput Id="anchor-auto-margin" Label="Anchor auto radius safety margin"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="0.5" Max="20"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="0.5" Max="@SettingDefaults.AnchorAutoRadiusSafetyMarginM.Max"
                                        Value="AppSettings.AnchorAutoRadiusSafetyMargin"
                                        OnChange="AppSettings.SetAnchorAutoRadiusSafetyMarginAsync" />
                         </div>
@@ -517,7 +505,7 @@
                         Added when you tap Auto on the anchor panel. Enter your chain length there, or tap Auto after the boat has swung.
                     </Hint>
                     <More>
-                        <p>Default @Length(5); raise it in windy anchorages. Auto circle = swing + fall of tide + this margin, rounded up to @Length(5) and at least @Length(20).</p>
+                        <p>Default @Length(SettingDefaults.AnchorAutoRadiusSafetyMarginM.Default); raise it in windy anchorages. Auto circle = swing + fall of tide + this margin, rounded up to @Length(AnchorRadiusHeuristic.AutoStepMeters) and at least @Length(AnchorRadiusHeuristic.AutoFloorMeters).</p>
                         <ul class="mb-0 ps-3">
                             <li>Swing: the furthest the boat has been from the anchor since the drop, or what the chain length allows if that is more.</li>
                             <li>Fall of tide: from now to the lowest low tide within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h). 0 without tide data.</li>
@@ -880,15 +868,10 @@
                         <div class="mt-2 d-flex align-items-center gap-2"
                              style="@(AppSettings.ChartUpscaleEnabled ? "" : "opacity:0.5;")">
                             <label class="form-label mb-0" for="chart-upscale-levels">Levels:</label>
-                            <input id="chart-upscale-levels"
-                                   type="number" class="form-control form-control-sm"
-                                   style="width:5rem;"
-                                   min="@OnaPlotter.Utilities.ChartUpscale.MinLevels"
-                                   max="@OnaPlotter.Utilities.ChartUpscale.MaxLevels"
-                                   step="1"
-                                   disabled="@(!AppSettings.ChartUpscaleEnabled)"
-                                   value="@AppSettings.ChartUpscaleLevels"
-                                   @onchange="OnChartUpscaleLevelsChanged" />
+                            <NumberInput Id="chart-upscale-levels" Whole="true" CssClass="form-control form-control-sm" Style="width:5rem;"
+                                         Range="SettingDefaults.ChartUpscaleLevels" Disabled="@(!AppSettings.ChartUpscaleEnabled)"
+                                         Value="AppSettings.ChartUpscaleLevels"
+                                         OnChange="v => AppSettings.SetChartUpscaleLevelsAsync((int)v)" />
                             <small class="text-muted">
                                 @(AppSettings.ChartUpscaleLevels switch
                                 {
@@ -1090,11 +1073,9 @@
                 <SettingField Name="Own COG vector length" For="own-cog-vector">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="own-cog-vector" type="number" class="form-control" step="1" min="1" max="60"
-                                   aria-label="Own-vessel COG vector look-ahead in minutes"
-                                   value="@AppSettings.OwnCogVectorMinutes"
-                                   @onchange="(e) => OnOwnCogVectorChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="own-cog-vector" Label="Own-vessel COG vector look-ahead in minutes" UnitText="min"
+                                         Range="SettingDefaults.OwnCogVectorMinutes"
+                                         Value="AppSettings.OwnCogVectorMinutes" OnChange="AppSettings.SetOwnCogVectorMinutesAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -1111,11 +1092,9 @@
                 <SettingField Name="AIS COG vector length" For="ais-cog-vector">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="ais-cog-vector" type="number" class="form-control" step="1" min="1" max="60"
-                                   aria-label="AIS target COG vector look-ahead in minutes"
-                                   value="@AppSettings.AisCogVectorMinutes"
-                                   @onchange="(e) => OnAisCogVectorChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="ais-cog-vector" Label="AIS target COG vector look-ahead in minutes" UnitText="min"
+                                         Range="SettingDefaults.AisCogVectorMinutes"
+                                         Value="AppSettings.AisCogVectorMinutes" OnChange="AppSettings.SetAisCogVectorMinutesAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -1133,19 +1112,15 @@
                     <ChildContent>
                         <div class="input-group mb-2">
                             <span class="input-group-text">Fade after</span>
-                            <input type="number" class="form-control" step="1" min="1" max="240"
-                                   aria-label="AIS inactive threshold in minutes"
-                                   value="@AppSettings.AisInactiveMinutes"
-                                   @onchange="(e) => OnAisInactiveChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="ais-inactive" Label="AIS inactive threshold in minutes" UnitText="min"
+                                         Range="SettingDefaults.AisInactiveMinutes"
+                                         Value="AppSettings.AisInactiveMinutes" OnChange="AppSettings.SetAisInactiveMinutesAsync" />
                         </div>
                         <div class="input-group">
                             <span class="input-group-text">Remove after</span>
-                            <input type="number" class="form-control" step="1" min="1" max="240"
-                                   aria-label="AIS remove threshold in minutes"
-                                   value="@AppSettings.AisRemoveMinutes"
-                                   @onchange="(e) => OnAisRemoveChanged(e)" />
-                            <span class="input-group-text">min</span>
+                            <NumberInput Id="ais-remove" Label="AIS remove threshold in minutes" UnitText="min"
+                                         Range="SettingDefaults.AisRemoveMinutes"
+                                         Value="AppSettings.AisRemoveMinutes" OnChange="AppSettings.SetAisRemoveMinutesAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -1178,18 +1153,18 @@
                         <div class="input-group mb-2">
                             <span class="input-group-text">Spacing</span>
                             <UnitInput Id="distance-ring-spacing" Label="Distance ring spacing"
-                                       StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.1" Min="0.05" Max="50"
+                                       StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.1" Min="@SettingDefaults.DistanceRingsBaseNm.Min"
+                                       Max="@SettingDefaults.DistanceRingsBaseNm.Max"
                                        Disabled="@(!AppSettings.DistanceRingsEnabled)"
                                        Value="AppSettings.DistanceRingsBaseNm"
                                        OnChange="AppSettings.SetDistanceRingsBaseNmAsync" />
                         </div>
                         <div class="input-group">
                             <span class="input-group-text">Rings</span>
-                            <input type="number" class="form-control" step="1" min="1" max="8"
-                                   aria-label="Number of distance rings"
-                                   value="@AppSettings.DistanceRingsCount"
-                                   disabled="@(!AppSettings.DistanceRingsEnabled)"
-                                   @onchange="(e) => OnDistanceRingsCountChanged(e)" />
+                            <NumberInput Id="distance-rings-count" Label="Number of distance rings" Whole="true"
+                                         Range="SettingDefaults.DistanceRingsCount" Disabled="@(!AppSettings.DistanceRingsEnabled)"
+                                         Value="AppSettings.DistanceRingsCount"
+                                         OnChange="v => AppSettings.SetDistanceRingsCountAsync((int)v)" />
                         </div>
                     </ChildContent>
                 </SettingField>
@@ -1215,11 +1190,10 @@
                     <ChildContent>
                         <div class="input-group">
                             <span class="input-group-text">Rings</span>
-                            <input type="number" class="form-control" step="1" min="1" max="8"
-                                   aria-label="Number of radar range rings"
-                                   value="@AppSettings.RadarRangeRingsCount"
-                                   disabled="@(!AppSettings.RadarRangeRingsEnabled)"
-                                   @onchange="(e) => OnRadarRangeRingsCountChanged(e)" />
+                            <NumberInput Id="radar-range-rings-count" Label="Number of radar range rings" Whole="true"
+                                         Range="SettingDefaults.RadarRangeRingsCount" Disabled="@(!AppSettings.RadarRangeRingsEnabled)"
+                                         Value="AppSettings.RadarRangeRingsCount"
+                                         OnChange="v => AppSettings.SetRadarRangeRingsCountAsync((int)v)" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -1269,12 +1243,9 @@
                 <SettingField Name="Radar bearing trim" For="radar-bearing-correction">
                     <ChildContent>
                         <div class="input-group">
-                            <input type="number" class="form-control" id="radar-bearing-correction"
-                                   step="0.5" min="-180" max="180"
-                                   aria-label="Radar bearing correction in degrees"
-                                   value="@AppSettings.RadarBearingCorrectionDeg.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)"
-                                   @onchange="OnRadarBearingCorrectionChanged" />
-                            <span class="input-group-text">°</span>
+                            <NumberInput Id="radar-bearing-correction" Label="Radar bearing correction in degrees" UnitText="°" Step="0.5"
+                                         Range="SettingDefaults.RadarBearingCorrectionDeg"
+                                         Value="AppSettings.RadarBearingCorrectionDeg" OnChange="AppSettings.SetRadarBearingCorrectionDegAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -1327,7 +1298,8 @@
                     <ChildContent>
                         <div class="input-group">
                             <UnitInput Id="arrival-circle-input" Label="Arrival circle"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Min="5" Max="1000"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Min="@SettingDefaults.ArrivalCircleMeters.Min"
+                                       Max="@SettingDefaults.ArrivalCircleMeters.Max"
                                        Value="AppSettings.ArrivalCircleMeters"
                                        OnChange="AppSettings.SetArrivalCircleMetersAsync" />
                         </div>
@@ -1336,7 +1308,7 @@
                         Counts as arrived within this distance. Applies from the next destination or route, on every plotter.
                     </Hint>
                     <More>
-                        Default @Length(50), range @Units.Length.Brief(5)-@Length(1000). Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
+                        Default @Length(SettingDefaults.ArrivalCircleMeters.Default), range @Units.Length.Brief(SettingDefaults.ArrivalCircleMeters.Min)-@Length(SettingDefaults.ArrivalCircleMeters.Max). Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
                     </More>
                 </SettingField>
             </div>
@@ -1663,7 +1635,7 @@
             <div class="card">
                 <div class="card-body">
                     <strong class="d-block">Send test notification</strong>
-                    <small class="text-muted d-block mb-2">Shows a test warning on every plotter on board. Clears after 60 s.</small>
+                    <small class="text-muted d-block mb-2">Shows a test warning, with sound, on every plotter on board, until someone dismisses it.</small>
                     <button class="btn btn-sm btn-outline-secondary"
                             disabled="@testNotificationInFlight"
                             @onclick="SendTestNotification">
@@ -1754,13 +1726,9 @@
 
     private async Task OnStandaloneServerUrlCommit()
     {
-        // Persist on blur. Empty string is allowed and clears the
-        // field; a malformed input that NormalizeStandaloneUrl can't
-        // parse is also persisted as "" (we surface the error inline
-        // via .is-invalid + invalid-feedback so the helm sees they
-        // need to fix it). This matches the resolver's "empty falls
-        // back to auto-detected origin" contract: a bad value can't
-        // brick the app.
+        // Persist on blur; an empty field clears the setting. An invalid
+        // address is not stored: it stays in the field with its message.
+        if (StandaloneUrlInvalid) return;
         var normalised = standaloneUrlEdit.Trim();
         if (string.Equals(normalised, AppSettings.StandaloneServerUrl, StringComparison.Ordinal))
             return;
@@ -1913,8 +1881,8 @@
 
     /// <summary>Raises a synthetic alarm at
     /// <c>notifications.onaplotter.test</c> via the SK v2 Notifications
-    /// API. Verifies the publish + ack path end-to-end - the alarm
-    /// appears on every connected plotter, and Acknowledge round-trips
+    /// API. Verifies the publish + dismiss path end-to-end - the alarm
+    /// appears on every connected plotter and stays until it is dismissed,
     /// through the same v2 endpoint local rules use.</summary>
     private async Task SendTestNotification()
     {
@@ -1932,11 +1900,11 @@
             var payload = new NotificationPayload(
                 State: "warn",
                 Method: ["visual", "sound"],
-                Message: $"OnaPlotter test alarm @ build {OnaPlotter.BuildInfo.CommitHash}. Tap Acknowledge to confirm round-trip.");
+                Message: $"OnaPlotter test alarm @ build {OnaPlotter.BuildInfo.CommitHash}. Tap Dismiss to clear it.");
             var result = await NotificationsApi.RaiseAsync(testPath, payload);
             if (result.Success)
             {
-                Toasts.Success("Test notification sent. Watch the banner here + on other plotters; tap Acknowledge to round-trip.");
+                Toasts.Success("Test notification sent. Watch the banner here + on other plotters; tap Dismiss to clear it.");
             }
             else
             {
@@ -1969,45 +1937,15 @@
 
     private static bool IsOn(ChangeEventArgs e) => e.Value is bool b && b;
 
-    // InvariantGlobalization is on, so the culture is fixed; the explicit
-    // invariant parse documents that the input is a number-input value.
-    private static bool TryNum(ChangeEventArgs e, out double val)
-        => double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture, out val);
-
-    private static bool TryInt(ChangeEventArgs e, out int val)
-        => int.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out val);
-
-    /// <summary>Parses a number input and hands it to the setter. Non-numeric
-    /// input, or a value below <paramref name="min"/>, keeps the existing
-    /// value rather than zeroing it; the service clamps the rest.</summary>
-    private static Task SetNumAsync(ChangeEventArgs e, Func<double, Task> set, double? min = null)
-    {
-        if (!TryNum(e, out double val)) return Task.CompletedTask;
-        if (min is { } lo && !(val >= lo)) return Task.CompletedTask;
-        return set(val);
-    }
-
-    private static Task SetIntAsync(ChangeEventArgs e, Func<int, Task> set)
-        => TryInt(e, out int val) ? set(val) : Task.CompletedTask;
-
     // The service maps an unknown value to a known one, so a dropdown
-    // passes its text through unchecked.
+    // passes its value through unchecked. InvariantGlobalization is on, so
+    // the culture is fixed.
+    private static Task SetIntAsync(ChangeEventArgs e, Func<int, Task> set)
+        => int.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out int value) ? set(value) : Task.CompletedTask;
+
     private static Task SetTextAsync(ChangeEventArgs e, Func<string, Task> set)
         => set(e.Value?.ToString() ?? "");
-
-    /// <summary>Deadman minutes: clamp to 0..120 here and toast the
-    /// adjustment so the input does not show a value the setting never took.</summary>
-    private async Task SetDeadmanMinutesAsync(ChangeEventArgs e, Func<double, Task> set)
-    {
-        if (!TryNum(e, out double raw)) return;
-        double clamped = System.Math.Clamp(raw, 0, 120);
-        if (System.Math.Abs(clamped - raw) > 0.001)
-            Toasts.Show($"Clamped to {clamped:F0} min (range 0–120)");
-        await set(clamped);
-    }
-
 
     private async Task OnHeadingPrefChanged(bool magnetic)
         => await AppSettings.SetPreferMagneticHeadingAsync(magnetic);
@@ -2063,97 +2001,17 @@
         }
     }
 
-    private Task OnDeadmanTimeoutChanged(ChangeEventArgs e)
-        => SetDeadmanMinutesAsync(e, AppSettings.SetDeadmanTimeoutMinutesAsync);
-
-    private Task OnDeadmanNightChanged(ChangeEventArgs e)
-        => SetDeadmanMinutesAsync(e, AppSettings.SetDeadmanNightMinutesAsync);
-
-    private async Task OnSnoozeDurationChanged(ChangeEventArgs e)
-    {
-        if (!TryInt(e, out int raw)) return;
-        int clamped = System.Math.Clamp(raw, 1, 120);
-        if (clamped != raw)
-            Toasts.Show($"Clamped to {clamped} min (range 1–120)");
-        await AppSettings.SetSnoozeDurationMinutesAsync(clamped);
-    }
-
-    private Task OnWindShiftChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetWindShiftAlarmThresholdAsync, min: 5);
-
-    private Task OnWindShiftLookbackChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetWindShiftLookbackMinutesAsync, min: 1);
-
-    private Task OnOwnCogVectorChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetOwnCogVectorMinutesAsync);
-
-    private Task OnAisCogVectorChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetAisCogVectorMinutesAsync);
-
-    private Task OnAisInactiveChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetAisInactiveMinutesAsync);
-
-    private Task OnAisRemoveChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetAisRemoveMinutesAsync);
-
     private Task OnRadarRangeRingsEnabledChanged(ChangeEventArgs e)
         => AppSettings.SetRadarRangeRingsEnabledAsync(IsOn(e));
 
-    private Task OnRadarRangeRingsCountChanged(ChangeEventArgs e)
-        => SetIntAsync(e, AppSettings.SetRadarRangeRingsCountAsync);
-
     private Task OnDistanceRingsEnabledChanged(ChangeEventArgs e)
         => AppSettings.SetDistanceRingsEnabledAsync(IsOn(e));
-
-    private Task OnDistanceRingsCountChanged(ChangeEventArgs e)
-        => SetIntAsync(e, AppSettings.SetDistanceRingsCountAsync);
 
     private Task OnRadarUseWireBearingChanged(ChangeEventArgs e)
         => AppSettings.SetRadarUseWireBearingAsync(IsOn(e));
 
     private Task OnRadarClutterFilterChanged(ChangeEventArgs e)
         => AppSettings.SetRadarClutterFilterAsync(IsOn(e));
-
-    private Task OnRadarBearingCorrectionChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetRadarBearingCorrectionDegAsync);
-
-    // Whole hours, 1..168 like the setting's own normalisation; say so
-    // when the entry was changed so the input never shows a value the
-    // setting didn't take.
-    // Bound (not a plain value attribute) so Blazor re-renders the
-    // field with the stored value when it differs from what was typed:
-    // entering 24.4 over a stored 24 shows 24 again.
-    private string AnchorTideHorizonText =>
-        AppSettings.AnchorTideHorizonHours.ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
-
-    private async Task OnAnchorTideHorizonSetAsync(string? text)
-    {
-        if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out double raw)
-            || !double.IsFinite(raw))
-            return;
-        double hours = System.Math.Clamp(System.Math.Round(raw, System.MidpointRounding.AwayFromZero), 1, 168);
-        if (System.Math.Abs(hours - raw) > 0.001)
-            Toasts.Show($"Set to {hours:F0} h (whole hours, range 1–168)");
-        await AppSettings.SetAnchorTideHorizonHoursAsync(hours);
-    }
-
-    // Whole minutes, 1..60 like the setting's own normalisation; bound
-    // for the same reason as the tide look-ahead above.
-    private string AnchorIncompleteMinutesText =>
-        AppSettings.AnchorIncompleteAlarmMinutes.ToString("F0", System.Globalization.CultureInfo.InvariantCulture);
-
-    private async Task OnAnchorIncompleteMinutesSetAsync(string? text)
-    {
-        if (!double.TryParse(text, System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out double raw)
-            || !double.IsFinite(raw))
-            return;
-        double minutes = System.Math.Clamp(System.Math.Round(raw, System.MidpointRounding.AwayFromZero), 1, 60);
-        if (System.Math.Abs(minutes - raw) > 0.001)
-            Toasts.Show($"Set to {minutes:F0} min (whole minutes, range 1–60)");
-        await AppSettings.SetAnchorIncompleteAlarmMinutesAsync(minutes);
-    }
 
     private async Task OnOwnVesselTypeChanged(string value)
         => await AppSettings.SetOwnVesselTypeAsync(value);
@@ -2178,24 +2036,6 @@
 
     private Task OnChartUpscaleEnabledChanged(ChangeEventArgs e)
         => AppSettings.SetChartUpscaleEnabledAsync(IsOn(e));
-
-    private async Task OnChartUpscaleLevelsChanged(ChangeEventArgs e)
-    {
-        // Defensive parse: a malformed input keeps the previous value.
-        // Clamp here AND toast on out-of-range so the helm sees the
-        // adjustment immediately - matches the OnSnoozeDurationChanged
-        // pattern. The setter clamps too as
-        // belt-and-braces against future call paths and corrupted
-        // localStorage; the in-handler clamp is purely for UX so the
-        // input doesn't display "99" while the persisted value is 5.
-        if (!TryInt(e, out int raw)) return;
-        int clamped = OnaPlotter.Utilities.ChartUpscale.ClampLevels(raw);
-        if (clamped != raw)
-            Toasts.Show($"Clamped to {clamped} (range " +
-                $"{OnaPlotter.Utilities.ChartUpscale.MinLevels}-" +
-                $"{OnaPlotter.Utilities.ChartUpscale.MaxLevels})");
-        await AppSettings.SetChartUpscaleLevelsAsync(clamped);
-    }
 
     private static readonly (string val, string label, string tip)[] SailingModes =
     [

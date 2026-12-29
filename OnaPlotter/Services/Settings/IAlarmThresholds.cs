@@ -21,7 +21,9 @@ public interface IAlarmThresholds
 
     /// <summary>The helm's sailing area for the CPA alarm. A preset
     /// (harbour / coastal / offshore) fixes all limits; editing any of the
-    /// four numbers switches to <see cref="CpaSailingArea.Custom"/>.</summary>
+    /// four numbers switches to <see cref="CpaSailingArea.Custom"/>.
+    /// Defaults and ranges of every number here are in
+    /// <see cref="SettingDefaults"/>.</summary>
     CpaSailingArea CpaSailingArea { get; }
 
     /// <summary>Alarm tier distance (nautical miles): a boat crossing ahead
@@ -45,7 +47,7 @@ public interface IAlarmThresholds
     CpaZones.ZoneSet CpaZoneSet { get; }
 
     /// <summary>When true a local CPA warning beeps (the soft 3 s pulse);
-    /// default false: it shows on the banner and the chart silently. The
+    /// else it shows on the banner and the chart silently. The
     /// alarm tier always sounds.</summary>
     bool CpaWarnAudible { get; }
 
@@ -63,7 +65,7 @@ public interface IAlarmThresholds
     /// evaluation and forgets the wind so far. Reason: TWD is derived from
     /// AWS + heading + SOG; in light air, heading and SOG noise
     /// dominate and small errors blow up to 30-60 deg "shifts" with
-    /// no real wind change. Default 3 kn. 0 disables the gate. The
+    /// no real wind change. 0 disables the gate. The
     /// gate is also bypassed when the server doesn't publish
     /// <c>environment.wind.speedTrue</c>, so a missing path can't
     /// suppress every shift.</summary>
@@ -75,20 +77,19 @@ public interface IAlarmThresholds
     double AnchorTideSafetyMargin { get; }
 
     /// <summary>How far ahead (hours) the tide-aware anchor alarm and
-    /// the Auto radius look for the lowest low water. Default 24 so a
-    /// night at anchor with two unequal lows plans for the lower one.
-    /// Clamped to 1..168 (the tides resource holds 7 days).</summary>
+    /// the Auto radius look for the lowest low water. A day, so a night at
+    /// anchor with two unequal lows plans for the lower one.</summary>
     double AnchorTideHorizonHours { get; }
 
     /// <summary>Minutes an anchor may sit dropped without an alarm
     /// radius before the ANCHOR NOT ARMED alarm sounds (the plugin does
-    /// no drag check until the radius is set). Default 5, whole minutes,
-    /// clamped to 1..60; the rule's Settings switch turns it off.</summary>
+    /// no drag check until the radius is set). Whole minutes; the rule's
+    /// Settings switch turns it off.</summary>
     double AnchorIncompleteAlarmMinutes { get; }
 
     /// <summary>Pad added on top of swing + tide-drop in the
     /// "Auto" anchor-radius preview shown on the Drop / Set panel
-    /// (metres). Default 5; raise for soft-mud anchorages where
+    /// (metres). Raise for soft-mud anchorages where
     /// the boat's actual swing exceeds the chain-catenary
     /// projection, or for a wider buffer against single-step swing
     /// noise. Display string in the panel + Settings reads
@@ -99,12 +100,12 @@ public interface IAlarmThresholds
     /// (metres). Feeds the Auto radius: the chain's horizontal
     /// projection at the current depth floors the swing component, so
     /// the alarm accounts for how far the boat CAN swing on the rode
-    /// that's out, not just how far it has swung so far. 0 (default)
+    /// that's out, not just how far it has swung so far. 0
     /// means "not entered" - the chain term drops out and Auto falls
     /// back to observed swing + tide + margin.</summary>
     double AnchorChainLengthMeters { get; }
 
-    /// <summary>When true (default), the APPROACH alarm goes by the
+    /// <summary>When true, the APPROACH alarm goes by the
     /// server's course provider: a waypoint is reached when its
     /// <c>arrivalCircleEntered</c> or <c>perpendicularPassed</c> becomes
     /// true, the same moment auto-advance goes by. When false this plotter
@@ -113,7 +114,7 @@ public interface IAlarmThresholds
     /// <c>WaypointApproachAlarmRule</c>.</summary>
     bool ServerSideApproachAlarms { get; }
 
-    /// <summary>When true (default), targets the server's Signal K
+    /// <summary>When true, targets the server's Signal K
     /// Collision Alerts plugin is currently reporting are left to its
     /// alarms, and the local CPA rule covers only the rest: one alarm per
     /// boat, with the same thresholds on every plotter. When false the
@@ -131,7 +132,7 @@ public interface IAlarmThresholds
     double DeadmanNightMinutes { get; }
 
     /// <summary>How long a snooze silences a specific alarm target,
-    /// in minutes. Manager clamps to 1+.</summary>
+    /// in minutes.</summary>
     int SnoozeDurationMinutes { get; }
 
     /// <summary>Set of alarm sources the helm has switched off.

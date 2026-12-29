@@ -1,0 +1,61 @@
+@* A plain number the helm enters (a count, a time, an angle), held to the range
+   of its setting; a value with a unit of the helm's goes through UnitInput.
+
+   - An entry outside the range, or with a fraction where only whole numbers
+     count, is changed to one that counts, and a toast says so.
+   - What is no finite number is not taken.
+   - The field then shows the stored value, also when that did not change:
+     bound with get and set, Blazor writes it over what was typed. *@
+
+@using System.Globalization
+@using OnaPlotter.Services.Settings
+@inject IToastService Toasts
+
+<input id="@Id" type="number" class="@CssClass" style="@Style" disabled="@Disabled" aria-label="@Label"
+       step="@Step" min="@Range.Min" max="@Range.Max"
+       @bind:get="Text(Value)" @bind:set="EnterAsync" />
+@if (UnitText is not null)
+{
+    <span class="input-group-text">@UnitText</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public double Value { get; set; }
+    [Parameter, EditorRequired] public NumberRange Range { get; set; }
+    [Parameter, EditorRequired] public EventCallback<double> OnChange { get; set; }
+
+    /// <summary>What the field's arrows add.</summary>
+    [Parameter] public double Step { get; set; } = 1;
+
+    /// <summary>Only whole numbers count.</summary>
+    [Parameter] public bool Whole { get; set; }
+
+    [Parameter] public string? UnitText { get; set; }
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>What the value is, for a screen reader.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string CssClass { get; set; } = "form-control";
+    [Parameter] public string? Style { get; set; }
+
+    private async Task EnterAsync(string? typed)
+    {
+        if (!double.TryParse(typed, NumberStyles.Float, CultureInfo.InvariantCulture, out double entered)
+            || !double.IsFinite(entered))
+        {
+            return;
+        }
+        double value = Range.Hold(Whole ? Math.Round(entered, MidpointRounding.AwayFromZero) : entered);
+        if (value != entered)
+        {
+            string unit = UnitText is null ? "" : $" {UnitText}";
+            string whole = Whole ? "whole numbers, " : "";
+            Toasts.Show($"Set to {Text(value)}{unit} ({whole}range {Text(Range.Min)}–{Text(Range.Max)})");
+        }
+        await OnChange.InvokeAsync(value);
+    }
+
+    private static string Text(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+}

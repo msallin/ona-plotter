@@ -1,10 +1,12 @@
 using OnaPlotter.Services;
+using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Shared IAppSettings stub for alarm-rule + service tests. Mutable
+/// Shared IAppSettings stub for alarm-rule + service tests. It starts with
+/// the app's defaults (<see cref="SettingDefaults"/>); mutable
 /// property setters so each test can customise the values it cares
 /// about without redeclaring the interface surface. The no-op
 /// Set*Async methods and empty OnSettingsChanged keep the interface
@@ -13,106 +15,101 @@ namespace OnaPlotter.Tests;
 /// </summary>
 internal sealed class FakeSettings : IAppSettings
 {
-    public bool NightMode { get; set; }
-    public bool NightModeAuto { get; set; }
+    public bool NightMode { get; set; } = SettingDefaults.NightMode;
+    public bool NightModeAuto { get; set; } = SettingDefaults.NightModeAuto;
     public string? LastManualNightOverrideSunCluster { get; set; }
-    public bool ChartsSeeded { get; set; }
-    public string Theme { get; set; } = "dark";
-    public string WindHeroMode { get; set; } = "apparent";
-    public string MapOrientation { get; set; } = "north";
-    public string ShipOrientationSource { get; set; } = "headingTrue";
-    public int FollowLookAheadPercent { get; set; } = 25;
-    public int FollowResumeSeconds { get; set; }
-    public bool FollowBoat { get; set; } = true;
-    public bool LaylinesVisible { get; set; }
-    public bool ShipLinesVisible { get; set; } = true;
-    public bool ServerTrackVisible { get; set; } = true;
-    public string ServerTrackDuration { get; set; } = "all";
-    public string ServerTrackResolution { get; set; } = "15m";
-    public bool ServerTrackWithinBounds { get; set; } = true;
-    public bool RadarRangeRingsEnabled { get; set; } = true;
-    public int RadarRangeRingsCount { get; set; } = 4;
-    public bool DistanceRingsEnabled { get; set; } = false;
-    public double DistanceRingsBaseNm { get; set; } = 0.5;
-    public int DistanceRingsCount { get; set; } = 4;
-    public bool RadarUseWireBearing { get; set; } = false;
-    public bool RadarClutterFilter { get; set; } = false;
-    public double RadarBearingCorrectionDeg { get; set; } = 0.0;
-    public bool TideVisible { get; set; } = true;
-    public bool AtonsVisible { get; set; } = true;
-    public bool AisLabelsVisible { get; set; } = true;
-    public bool ChartUpscaleEnabled { get; set; }
-    public int ChartUpscaleLevels { get; set; } = 2;
-    public string VectorBaseTileUrl { get; set; } = "";
-    public double WeatherOverlayOpacity { get; set; } = 0.5;
-    public int ChartContrastPercent { get; set; } = 100;
-    public int ChartSaturationPercent { get; set; } = 100;
-    public int ChartBrightnessPercent { get; set; } = 100;
-    public bool HarborMode { get; set; }
-    public bool SidebarCollapsed { get; set; }
-    public double DepthAlarmThreshold { get; set; } = 3.0;
-    // CPA: the Coastal preset, as in production. The numbers count only
-    // with CpaSailingArea = Custom.
-    public CpaSailingArea CpaSailingArea { get; set; } = CpaSailingArea.Coastal;
-    public double CpaAlarmNm { get; set; } = 0.25;
-    public double TcpaAlarmMin { get; set; } = 6.0;
-    public double CpaWarnNm { get; set; } = 0.5;
-    public double TcpaWarnMin { get; set; } = 12.0;
+    public bool ChartsSeeded { get; set; } = SettingDefaults.ChartsSeeded;
+    public string Theme { get; set; } = SettingDefaults.Theme;
+    public string WindHeroMode { get; set; } = SettingDefaults.WindHeroMode;
+    public string MapOrientation { get; set; } = SettingDefaults.MapOrientation;
+    public string ShipOrientationSource { get; set; } = SettingDefaults.ShipOrientationSource;
+    public int FollowLookAheadPercent { get; set; } = (int)SettingDefaults.FollowLookAheadPercent.Default;
+    public int FollowResumeSeconds { get; set; } = (int)SettingDefaults.FollowResumeSeconds.Default;
+    public bool FollowBoat { get; set; } = SettingDefaults.FollowBoat;
+    public bool LaylinesVisible { get; set; } = SettingDefaults.LaylinesVisible;
+    public bool ShipLinesVisible { get; set; } = SettingDefaults.ShipLinesVisible;
+    public bool ServerTrackVisible { get; set; } = SettingDefaults.ServerTrackVisible;
+    public string ServerTrackDuration { get; set; } = SettingDefaults.ServerTrackDuration;
+    public string ServerTrackResolution { get; set; } = SettingDefaults.ServerTrackResolution;
+    public bool ServerTrackWithinBounds { get; set; } = SettingDefaults.ServerTrackWithinBounds;
+    public bool RadarRangeRingsEnabled { get; set; } = SettingDefaults.RadarRangeRingsEnabled;
+    public int RadarRangeRingsCount { get; set; } = (int)SettingDefaults.RadarRangeRingsCount.Default;
+    public bool DistanceRingsEnabled { get; set; } = SettingDefaults.DistanceRingsEnabled;
+    public double DistanceRingsBaseNm { get; set; } = SettingDefaults.DistanceRingsBaseNm.Default;
+    public int DistanceRingsCount { get; set; } = (int)SettingDefaults.DistanceRingsCount.Default;
+    public bool RadarUseWireBearing { get; set; } = SettingDefaults.RadarUseWireBearing;
+    public bool RadarClutterFilter { get; set; } = SettingDefaults.RadarClutterFilter;
+    public double RadarBearingCorrectionDeg { get; set; } = SettingDefaults.RadarBearingCorrectionDeg.Default;
+    public bool TideVisible { get; set; } = SettingDefaults.TideVisible;
+    public bool AtonsVisible { get; set; } = SettingDefaults.AtonsVisible;
+    public bool AisLabelsVisible { get; set; } = SettingDefaults.AisLabelsVisible;
+    public bool ChartUpscaleEnabled { get; set; } = SettingDefaults.ChartUpscaleEnabled;
+    public int ChartUpscaleLevels { get; set; } = (int)SettingDefaults.ChartUpscaleLevels.Default;
+    public string VectorBaseTileUrl { get; set; } = SettingDefaults.VectorBaseTileUrl;
+    public double WeatherOverlayOpacity { get; set; } = SettingDefaults.WeatherOverlayOpacity.Default;
+    public int ChartContrastPercent { get; set; } = (int)SettingDefaults.ChartContrastPercent.Default;
+    public int ChartSaturationPercent { get; set; } = (int)SettingDefaults.ChartSaturationPercent.Default;
+    public int ChartBrightnessPercent { get; set; } = (int)SettingDefaults.ChartBrightnessPercent.Default;
+    public bool HarborMode { get; set; } = SettingDefaults.HarborMode;
+    public bool SidebarCollapsed { get; set; } = SettingDefaults.SidebarCollapsed;
+    public double DepthAlarmThreshold { get; set; } = SettingDefaults.DepthAlarmThresholdM.Default;
+    // The CPA numbers count only with CpaSailingArea = Custom.
+    public CpaSailingArea CpaSailingArea { get; set; } = SettingDefaults.SailingArea;
+    public double CpaAlarmNm { get; set; } = SettingDefaults.CpaAlarmNm.Default;
+    public double TcpaAlarmMin { get; set; } = SettingDefaults.TcpaAlarmMin.Default;
+    public double CpaWarnNm { get; set; } = SettingDefaults.CpaWarnNm.Default;
+    public double TcpaWarnMin { get; set; } = SettingDefaults.TcpaWarnMin.Default;
     public CpaZones.ZoneSet CpaZoneSet
         => CpaZones.ForArea(CpaSailingArea, CpaWarnNm, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin);
-    public bool CpaWarnAudible { get; set; }
-    public double WindShiftAlarmThreshold { get; set; } = 15.0;
-    public double WindShiftLookbackMinutes { get; set; } = 5.0;
-    public double WindShiftMinTrueWindSpeed { get; set; } = 3.0;
-    public double AnchorTideSafetyMargin { get; set; } = 1.0;
-    public double AnchorTideHorizonHours { get; set; } = 24.0;
-    public double AnchorIncompleteAlarmMinutes { get; set; } = 5.0;
-    public double AnchorAutoRadiusSafetyMargin { get; set; } = 5.0;
-    public double AnchorChainLengthMeters { get; set; } = 0.0;
-    public double DeadmanTimeoutMinutes { get; set; } = 0.0;
-    public double DeadmanNightMinutes { get; set; } = 15.0;
-    public int SnoozeDurationMinutes { get; set; } = 10;
-    public bool BigType { get; set; } = false;
-    public CoordinateFormat PositionFormat { get; set; } = CoordinateFormats.Default;
-    public UnitChoice Units { get; set; }
-    public ChartThemeChoice ChartTheme { get; set; }
-    public bool ExpandAllHud { get; set; } = false;
-    public string SailingMode { get; set; } = "cruise";
-    public string OwnVesselType { get; set; } = "power";
-    public bool KeepScreenAwake { get; set; } = true;
-    // Production's default, so a test that does not think about the setting
-    // runs what the helm runs.
-    public bool ServerSideApproachAlarms { get; set; } = true;
-    public bool UseServerCollisionAlerts { get; set; } = true;
-    public bool ShowKeyboardHints { get; set; } = false;
-    public bool ShowAutopilotHud { get; set; } = false;
-    public bool ShowRadarHud { get; set; } = false;
-    public bool ShowWeatherHud { get; set; } = true;
-    public bool RouteForecastLabels { get; set; } = true;
-    public bool WindForecastVisible { get; set; }
-    public bool TidalCurrentVisible { get; set; }
-    public bool ShowDefaultHud { get; set; } = true;
-    public double OwnCogVectorMinutes { get; set; } = 10.0;
-    public double AisCogVectorMinutes { get; set; } = 10.0;
-    public double AisInactiveMinutes { get; set; } = 5.0;
-    public double AisRemoveMinutes { get; set; } = 10.0;
-    public bool PreferMagneticHeading { get; set; } = false;
+    public bool CpaWarnAudible { get; set; } = SettingDefaults.CpaWarnAudible;
+    public double WindShiftAlarmThreshold { get; set; } = SettingDefaults.WindShiftAlarmThresholdDeg.Default;
+    public double WindShiftLookbackMinutes { get; set; } = SettingDefaults.WindShiftLookbackMinutes.Default;
+    public double WindShiftMinTrueWindSpeed { get; set; } = SettingDefaults.WindShiftMinTrueWindKn.Default;
+    public double AnchorTideSafetyMargin { get; set; } = SettingDefaults.AnchorTideSafetyMarginM.Default;
+    public double AnchorTideHorizonHours { get; set; } = SettingDefaults.AnchorTideHorizonHours.Default;
+    public double AnchorIncompleteAlarmMinutes { get; set; } = SettingDefaults.AnchorIncompleteAlarmMinutes.Default;
+    public double AnchorAutoRadiusSafetyMargin { get; set; } = SettingDefaults.AnchorAutoRadiusSafetyMarginM.Default;
+    public double AnchorChainLengthMeters { get; set; } = SettingDefaults.AnchorChainLengthM.Default;
+    public double DeadmanTimeoutMinutes { get; set; } = SettingDefaults.DeadmanTimeoutMinutes.Default;
+    public double DeadmanNightMinutes { get; set; } = SettingDefaults.DeadmanNightMinutes.Default;
+    public int SnoozeDurationMinutes { get; set; } = (int)SettingDefaults.SnoozeDurationMinutes.Default;
+    public bool BigType { get; set; } = SettingDefaults.BigType;
+    public CoordinateFormat PositionFormat { get; set; } = SettingDefaults.PositionFormat;
+    public UnitChoice Units { get; set; } = SettingDefaults.Units;
+    public ChartThemeChoice ChartTheme { get; set; } = SettingDefaults.ChartTheme;
+    public bool ExpandAllHud { get; set; } = SettingDefaults.ExpandAllHud;
+    public string SailingMode { get; set; } = SettingDefaults.SailingMode;
+    public string OwnVesselType { get; set; } = SettingDefaults.OwnVesselType;
+    public bool KeepScreenAwake { get; set; } = SettingDefaults.KeepScreenAwake;
+    public bool ServerSideApproachAlarms { get; set; } = SettingDefaults.ServerSideApproachAlarms;
+    public bool UseServerCollisionAlerts { get; set; } = SettingDefaults.UseServerCollisionAlerts;
+    public bool ShowKeyboardHints { get; set; } = SettingDefaults.ShowKeyboardHints;
+    public bool ShowAutopilotHud { get; set; } = SettingDefaults.ShowAutopilotHud;
+    public bool ShowRadarHud { get; set; } = SettingDefaults.ShowRadarHud;
+    public bool ShowWeatherHud { get; set; } = SettingDefaults.ShowWeatherHud;
+    public bool RouteForecastLabels { get; set; } = SettingDefaults.RouteForecastLabels;
+    public bool WindForecastVisible { get; set; } = SettingDefaults.WindForecastVisible;
+    public bool TidalCurrentVisible { get; set; } = SettingDefaults.TidalCurrentVisible;
+    public bool ShowDefaultHud { get; set; } = SettingDefaults.ShowDefaultHud;
+    public double OwnCogVectorMinutes { get; set; } = SettingDefaults.OwnCogVectorMinutes.Default;
+    public double AisCogVectorMinutes { get; set; } = SettingDefaults.AisCogVectorMinutes.Default;
+    public double AisInactiveMinutes { get; set; } = SettingDefaults.AisInactiveMinutes.Default;
+    public double AisRemoveMinutes { get; set; } = SettingDefaults.AisRemoveMinutes.Default;
+    public bool PreferMagneticHeading { get; set; } = SettingDefaults.PreferMagneticHeading;
     public bool PreferMagneticCourse { get; set; } = false;
-    public bool AutoAdvanceWaypoints { get; set; } = true;
-    public double ArrivalCircleMeters { get; set; } = 50.0;
-    public string CogReadoutSource { get; set; } =
-        OnaPlotter.Utilities.CogSourceResolver.DefaultSetting;
-    public string OwnCogVectorSource { get; set; } =
-        OnaPlotter.Utilities.CogSourceResolver.DefaultSetting;
-    public bool MarinePoiFuelEnabled { get; set; } = false;
-    public bool MarinePoiMarinaEnabled { get; set; } = false;
-    public bool MarinePoiHarbourEnabled { get; set; } = false;
-    public bool MarinePoiMooringEnabled { get; set; } = false;
-    public bool MarinePoiSlipwayEnabled { get; set; } = false;
-    public bool MarinePoiPierEnabled { get; set; } = false;
-    public bool MarinePoiChandleryEnabled { get; set; } = false;
-    public bool MarinePoiDrinkingWaterEnabled { get; set; } = false;
-    public bool MarinePoiPumpOutEnabled { get; set; } = false;
+    public bool AutoAdvanceWaypoints { get; set; } = SettingDefaults.AutoAdvanceWaypoints;
+    public double ArrivalCircleMeters { get; set; } = SettingDefaults.ArrivalCircleMeters.Default;
+    public string CogReadoutSource { get; set; } = SettingDefaults.CogReadoutSource;
+    public string OwnCogVectorSource { get; set; } = SettingDefaults.OwnCogVectorSource;
+    public bool MarinePoiFuelEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiMarinaEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiHarbourEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiMooringEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiSlipwayEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiPierEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiChandleryEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiDrinkingWaterEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public bool MarinePoiPumpOutEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
     public IReadOnlySet<string> EnabledChartIds { get; set; } = new HashSet<string>();
     public IReadOnlySet<string> EnabledRouteIds { get; set; } = new HashSet<string>();
     public IReadOnlySet<string> QuickBarChartIds => new HashSet<string>();
@@ -284,13 +281,13 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetEnabledRoutesAsync(IEnumerable<string> ids) { EnabledRouteIds = ids.ToHashSet(); return Task.CompletedTask; }
     public Task SetQuickBarChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
     public Task SetChartOrderAsync(IEnumerable<string> ids) { ChartOrder = [.. ids]; return Task.CompletedTask; }
-    public bool StandaloneMode { get; set; }
-    public string StandaloneServerUrl { get; set; } = "";
+    public bool StandaloneMode { get; set; } = SettingDefaults.StandaloneMode;
+    public string StandaloneServerUrl { get; set; } = SettingDefaults.StandaloneServerUrl;
     public Task SetStandaloneModeAsync(bool v) { StandaloneMode = v; return Task.CompletedTask; }
     public Task SetStandaloneServerUrlAsync(string v) { StandaloneServerUrl = v; return Task.CompletedTask; }
-    public bool RememberSession { get; set; } = true;
-    public bool RememberPassword { get; set; }
-    public string StoredUsername { get; set; } = "";
+    public bool RememberSession { get; set; } = SettingDefaults.RememberSession;
+    public bool RememberPassword { get; set; } = SettingDefaults.RememberPassword;
+    public string StoredUsername { get; set; } = SettingDefaults.StoredUsername;
     public (string Server, string Password)? StoredPassword { get; set; }
     public string StoredPasswordFor(string server) =>
         StoredPassword is { } stored && stored.Server == server ? stored.Password : "";

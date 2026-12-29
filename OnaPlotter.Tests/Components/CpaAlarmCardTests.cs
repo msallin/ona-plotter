@@ -20,6 +20,7 @@ public class CpaAlarmCardTests
     {
         settings ??= new FakeSettings();
         ctx.Services.AddSingleton<IAppSettings>(settings);
+        ctx.Services.AddSingleton<IToastService>(new FakeToastService());
         ctx.Services.AddSingleton<ICollisionAlertSource>(new FakeCollisionAlertSource());
         ctx.Services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
         ctx.Services.AddSingleton<WeatherForecastStore>();

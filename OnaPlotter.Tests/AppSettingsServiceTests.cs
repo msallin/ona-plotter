@@ -641,8 +641,8 @@ public class AppSettingsServiceTests
         await svc.InitializeAsync();
 
         await Assert.That(svc.DistanceRingsBaseNm).IsEqualTo(0.5);
-        await Assert.That(svc.DistanceRingsCount).IsEqualTo(1);
-        await Assert.That(svc.RadarRangeRingsCount).IsEqualTo(1);
+        await Assert.That(svc.DistanceRingsCount).IsEqualTo(4);
+        await Assert.That(svc.RadarRangeRingsCount).IsEqualTo(4);
     }
 
     // --- Sailing mode ----------------------------------------------
@@ -1733,16 +1733,16 @@ public class AppSettingsServiceTests
     [Arguments("-2.7", 0)]          // truncation gives -2 then clamp -> 0
     [Arguments("-0.4", 0)]
     // -------------------- pinned-by-clamp cases --------------------
-    // (LoadDouble accepts these; the clamp catches the overflow)
-    [Arguments("Infinity", 5)]      // (int)+Inf saturates to int.MaxValue, clamp -> 5
-    [Arguments("-Infinity", 0)]     // (int)-Inf saturates to int.MinValue, clamp -> 0
+    // Finite, so held to the range.
     [Arguments("1e308", 5)]         // double-overflow region
     [Arguments("-1e308", 0)]
     [Arguments("9999999999999", 5)] // long > int.MaxValue, cast then clamp
     [Arguments("-9999999999999", 0)]
-    [Arguments("NaN", 0)]           // parses, and (int)NaN is 0
-    // Not a number at all: the default, not 0, which would switch the
+    // No finite number: the default, not 0, which would switch the
     // overzoom off for a helm who has it on.
+    [Arguments("NaN", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
+    [Arguments("Infinity", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
+    [Arguments("-Infinity", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     [Arguments("banana", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     [Arguments("", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     [Arguments("2,5", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
@@ -1750,14 +1750,7 @@ public class AppSettingsServiceTests
         string stored, int expected)
     {
         // Feeds literal localStorage values through the InitializeAsync
-        // load path. Covers the "(int)await LoadDouble" cast plus the
-        // ClampLevels guard. The arguments are split into two visual
-        // groups by the comments above: the first group is "pinned by
-        // cast semantics" (a refactor that switched to Math.Floor or
-        // dropped IsFinite would surface); the second is "pinned by
-        // clamp" (LoadDouble currently accepts these but ClampLevels
-        // catches the result - a regression that drops Math.Clamp
-        // would surface).
+        // load path: truncation first, the range's clamp beside it.
         var kv = new InMemoryKv();
         await kv.SetAsync("chartUpscaleLevels.v1", stored);
         var svc = new AppSettingsService(kv);

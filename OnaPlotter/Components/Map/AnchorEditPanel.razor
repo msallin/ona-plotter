@@ -103,7 +103,7 @@
                title="Deployed chain / rode length - feeds the Auto radius">
             <span class="anchor-edit-chain-label">Chain</span>
             <UnitInput CssClass="anchor-edit-chain-input" UnitCssClass="hud-unit"
-                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Max="300"
+                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Max="@OnaPlotter.Services.Settings.SettingDefaults.AnchorChainLengthM.Max"
                        IsZeroEmpty="true" Placeholder="–" Disabled="@Busy"
                        Value="ChainLengthMeters" OnChange="OnChainLengthChanged" />
         </label>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
@@ -75,28 +76,31 @@ public sealed class AppSettingsService : IAppSettings
         /// ("F1", "F2"); null stores the shortest round-trip text. A value
         /// that is entered in the helm's units takes none: 10 ft is 3.048 m,
         /// and a limit must not change by being stored.</summary>
-        public static Setting<double> Number(string key, double @default,
-            Func<double, double>? normalize = null, string? format = null) => new(key, @default,
-            s => ParseNumber(s, @default),
-            v => v.ToString(format, CultureInfo.InvariantCulture), normalize);
+        public static Setting<double> Number(string key, NumberRange range,
+            string? format = null, bool whole = false) => new(key, range.Default,
+            s => ParseNumber(s, range.Default),
+            v => v.ToString(format, CultureInfo.InvariantCulture),
+            whole ? v => Math.Round(range.Hold(v), MidpointRounding.AwayFromZero) : range.Hold);
 
         /// <summary>Stored as an integer but read through the double parser
         /// (truncating), so a hand-edited "2.7" still loads.</summary>
-        public static Setting<int> Whole(string key, int @default,
-            Func<int, int>? normalize = null) => new(key, @default,
-            s => (int)ParseNumber(s, @default),
-            v => v.ToString(CultureInfo.InvariantCulture), normalize);
+        public static Setting<int> Whole(string key, NumberRange range,
+            Func<int, int>? normalize = null) => new(key, (int)range.Default,
+            s => (int)range.Hold(ParseNumber(s, range.Default)),
+            v => v.ToString(CultureInfo.InvariantCulture),
+            normalize is null ? v => (int)range.Hold(v) : v => normalize((int)range.Hold(v)));
 
         public static Setting<string> Text(string key, string @default,
             Func<string, string>? normalize = null) => new(key, @default,
             s => s ?? @default,
             v => v, normalize);
-
-        private static double ParseNumber(string? stored, double fallback)
-            => stored is not null
-                && double.TryParse(stored, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
-                ? d : fallback;
     }
+
+    // "NaN" and "Infinity" parse: whoever reads a number holds it to its range.
+    private static double ParseNumber(string? stored, double fallback)
+        => stored is not null
+            && double.TryParse(stored, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
+            ? d : fallback;
 
     /// <summary>Every descriptor Initialize loads generically. Settings with
     /// their own load rules (cross-field invariants, raw presence checks) are
@@ -213,66 +217,64 @@ public sealed class AppSettingsService : IAppSettings
     }
 
     public bool NightMode => _nightMode.Value;
-    private readonly Setting<bool> _nightMode = Setting.Bool(SettingKeys.NightMode, false);
+    private readonly Setting<bool> _nightMode = Setting.Bool(SettingKeys.NightMode, SettingDefaults.NightMode);
     public bool NightModeAuto => _nightModeAuto.Value;
-    private readonly Setting<bool> _nightModeAuto = Setting.Bool(SettingKeys.NightModeAuto, false);
+    private readonly Setting<bool> _nightModeAuto = Setting.Bool(SettingKeys.NightModeAuto, SettingDefaults.NightModeAuto);
     public string? LastManualNightOverrideSunCluster { get; private set; }
     public bool ChartsSeeded => _chartsSeeded.Value;
-    private readonly Setting<bool> _chartsSeeded = Setting.Bool(SettingKeys.ChartsSeeded, false);
+    private readonly Setting<bool> _chartsSeeded = Setting.Bool(SettingKeys.ChartsSeeded, SettingDefaults.ChartsSeeded);
     public string Theme => _theme.Value;
     private readonly Setting<string> _theme = Setting.Text(
-        SettingKeys.Theme, "system", normalize: NormalizeTheme);
+        SettingKeys.Theme, SettingDefaults.Theme, normalize: NormalizeTheme);
     public string WindHeroMode => _windHeroMode.Value;
     private readonly Setting<string> _windHeroMode = Setting.Text(
-        SettingKeys.WindHeroMode, "apparent", normalize: NormalizeWindHeroMode);
+        SettingKeys.WindHeroMode, SettingDefaults.WindHeroMode, normalize: NormalizeWindHeroMode);
     public string MapOrientation => _mapOrientation.Value;
-    private readonly Setting<string> _mapOrientation = Setting.Text(SettingKeys.MapOrientation, "north");
+    private readonly Setting<string> _mapOrientation = Setting.Text(SettingKeys.MapOrientation, SettingDefaults.MapOrientation);
     public string ShipOrientationSource => _shipOrientationSource.Value;
     // Normalise via the resolver so an unknown string from a
     // forged dropdown call doesn't break later round-trips.
     private readonly Setting<string> _shipOrientationSource = Setting.Text(
         SettingKeys.ShipOrientationSource,
-        OnaPlotter.Utilities.ShipOrientationResolver.DefaultSetting,
+        SettingDefaults.ShipOrientationSource,
         normalize: v => OnaPlotter.Utilities.ShipOrientationResolver.ToSetting(OnaPlotter.Utilities.ShipOrientationResolver.Parse(v)));
     public bool FollowBoat => _followBoat.Value;
-    private readonly Setting<bool> _followBoat = Setting.Bool(SettingKeys.FollowBoat, true);
+    private readonly Setting<bool> _followBoat = Setting.Bool(SettingKeys.FollowBoat, SettingDefaults.FollowBoat);
     public int FollowLookAheadPercent => _followLookAheadPercent.Value;
     private readonly Setting<int> _followLookAheadPercent = Setting.Whole(
-        SettingKeys.FollowLookAheadPercent, FollowChoices.DefaultLookAheadPercent, normalize: FollowChoices.LookAhead);
+        SettingKeys.FollowLookAheadPercent, SettingDefaults.FollowLookAheadPercent, normalize: FollowChoices.LookAhead);
     public int FollowResumeSeconds => _followResumeSeconds.Value;
     private readonly Setting<int> _followResumeSeconds = Setting.Whole(
-        SettingKeys.FollowResumeSeconds, 0, normalize: FollowChoices.Resume);
+        SettingKeys.FollowResumeSeconds, SettingDefaults.FollowResumeSeconds, normalize: FollowChoices.Resume);
     public bool LaylinesVisible => _laylinesVisible.Value;
-    private readonly Setting<bool> _laylinesVisible = Setting.Bool(SettingKeys.LaylinesVisible, false);
+    private readonly Setting<bool> _laylinesVisible = Setting.Bool(SettingKeys.LaylinesVisible, SettingDefaults.LaylinesVisible);
     /// <summary>Master gate for own-ship indicator lines on the chart
-    /// (COG vector, tidal current arrow). Default true.</summary>
+    /// (COG vector, tidal current arrow).</summary>
     public bool ShipLinesVisible => _shipLinesVisible.Value;
-    private readonly Setting<bool> _shipLinesVisible = Setting.Bool(SettingKeys.ShipLinesVisible, true);
+    private readonly Setting<bool> _shipLinesVisible = Setting.Bool(SettingKeys.ShipLinesVisible, SettingDefaults.ShipLinesVisible);
 
     /// <summary>Master ship-track visibility (gates BOTH the local
     /// in-memory SOG trail AND the SignalK history polyline; see
     /// <see cref="Settings.IMapDisplaySettings.ServerTrackVisible"/> for the
-    /// unification rationale). Default true.</summary>
+    /// unification rationale).</summary>
     public bool ServerTrackVisible => _serverTrackVisible.Value;
-    private readonly Setting<bool> _serverTrackVisible = Setting.Bool(SettingKeys.ServerTrackVisible, true);
-    /// <summary>Helm-picked window (1h..7d / all). Default "all".</summary>
+    private readonly Setting<bool> _serverTrackVisible = Setting.Bool(SettingKeys.ServerTrackVisible, SettingDefaults.ServerTrackVisible);
+    /// <summary>Helm-picked window (1h..7d / all).</summary>
     public string ServerTrackDuration => _serverTrackDuration.Value;
     private readonly Setting<string> _serverTrackDuration = Setting.Text(
-        SettingKeys.ServerTrackDuration, "all", normalize: NormalizeServerTrackDuration);
-    /// <summary>Sampling resolution (1s..4h). Default "15m" so the
-    /// "all time" window stays loadable on first paint.</summary>
+        SettingKeys.ServerTrackDuration, SettingDefaults.ServerTrackDuration, normalize: NormalizeServerTrackDuration);
+    /// <summary>Sampling resolution (1s..4h).</summary>
     public string ServerTrackResolution => _serverTrackResolution.Value;
     private readonly Setting<string> _serverTrackResolution = Setting.Text(
-        SettingKeys.ServerTrackResolution, "15m", normalize: NormalizeServerTrackResolution);
+        SettingKeys.ServerTrackResolution, SettingDefaults.ServerTrackResolution, normalize: NormalizeServerTrackResolution);
     /// <summary>Clip the rendered polyline to the current viewport
-    /// (re-clipped on pan/zoom without a re-fetch). Default true.</summary>
+    /// (re-clipped on pan/zoom without a re-fetch).</summary>
     public bool ServerTrackWithinBounds => _serverTrackWithinBounds.Value;
-    private readonly Setting<bool> _serverTrackWithinBounds = Setting.Bool(
-        SettingKeys.ServerTrackWithinBounds, true);
+    private readonly Setting<bool> _serverTrackWithinBounds = Setting.Bool(SettingKeys.ServerTrackWithinBounds, SettingDefaults.ServerTrackWithinBounds);
     public bool AtonsVisible => _atonsVisible.Value;
-    private readonly Setting<bool> _atonsVisible = Setting.Bool(SettingKeys.AtonsVisible, true);
+    private readonly Setting<bool> _atonsVisible = Setting.Bool(SettingKeys.AtonsVisible, SettingDefaults.AtonsVisible);
     /// <summary>AIS vessel name labels (per-target tooltips on the chart).
-    /// Default true. Independent of <see cref="HarborMode"/>: harbor mode
+    /// Independent of <see cref="HarborMode"/>: harbor mode
     /// also suppresses labels for as long as it's on, but the helm-set
     /// AisLabelsVisible flag is the persistent preference. Effective
     /// rule: labels render only when <c>AisLabelsVisible AND
@@ -280,326 +282,226 @@ public sealed class AppSettingsService : IAppSettings
     /// renders. Toggling harbor mode off does NOT silently
     /// resurrect labels the helm previously hid via this setting.</summary>
     public bool AisLabelsVisible => _aisLabelsVisible.Value;
-    private readonly Setting<bool> _aisLabelsVisible = Setting.Bool(SettingKeys.AisLabelsVisible, true);
+    private readonly Setting<bool> _aisLabelsVisible = Setting.Bool(SettingKeys.AisLabelsVisible, SettingDefaults.AisLabelsVisible);
     public double WeatherOverlayOpacity => _weatherOverlayOpacity.Value;
-    // Floor / ceiling pulled from the shared WeatherOpacity helper
-    // so the slider, the service, and the chart layer all
-    // share one source of truth. Belt-and-suspenders clamp here
-    // protects against a bad caller / future API path that
-    // bypasses the slider's min/max attributes.
     private readonly Setting<double> _weatherOverlayOpacity = Setting.Number(
-        SettingKeys.WeatherOverlayOpacity,
-        OnaPlotter.Utilities.WeatherOpacity.DefaultFraction,
-        normalize: OnaPlotter.Utilities.WeatherOpacity.ClampFraction);
+        SettingKeys.WeatherOverlayOpacity, SettingDefaults.WeatherOverlayOpacity);
     /// <summary>Chart-display filter percentages - helm boosts /
     /// dampens contrast / saturation / brightness from the Layers panel
-    /// to read washed-out raster charts. Defaults are identity (100 =
-    /// no filter); see <see cref="OnaPlotter.Utilities.ChartFilter"/>
-    /// for clamp limits + format.</summary>
+    /// to read washed-out raster charts. 100 is no filter; see
+    /// <see cref="OnaPlotter.Utilities.ChartFilter"/>.</summary>
     public int ChartContrastPercent => _chartContrastPercent.Value;
-    // Same belt-and-suspenders pattern as the other clamp-on-set
-    // settings. The slider's min/max attributes are the helm's
-    // fence; this clamp catches a JS-bridge override or a future
-    // programmatic caller bypassing it.
     private readonly Setting<int> _chartContrastPercent = Setting.Whole(
-        SettingKeys.ChartContrastPercent,
-        OnaPlotter.Utilities.ChartFilter.DefaultPercent,
-        normalize: OnaPlotter.Utilities.ChartFilter.ClampContrastSaturation);
+        SettingKeys.ChartContrastPercent, SettingDefaults.ChartContrastPercent);
     public int ChartSaturationPercent => _chartSaturationPercent.Value;
     private readonly Setting<int> _chartSaturationPercent = Setting.Whole(
-        SettingKeys.ChartSaturationPercent,
-        OnaPlotter.Utilities.ChartFilter.DefaultPercent,
-        normalize: OnaPlotter.Utilities.ChartFilter.ClampContrastSaturation);
+        SettingKeys.ChartSaturationPercent, SettingDefaults.ChartSaturationPercent);
     public int ChartBrightnessPercent => _chartBrightnessPercent.Value;
     private readonly Setting<int> _chartBrightnessPercent = Setting.Whole(
-        SettingKeys.ChartBrightnessPercent,
-        OnaPlotter.Utilities.ChartFilter.DefaultPercent,
-        normalize: OnaPlotter.Utilities.ChartFilter.ClampBrightness);
-    // Defaults ON so a fresh helm gets readable tiles past a chart's
-    // native max out of the box. Without this, a chart that declares
-    // (or quietly downshifts to) maxzoom 16 leaves the helm staring at
-    // grey tiles at z17/z18 with no 404 in the network panel - the
-    // chart fetches nothing above a layer's maxZoom. The
-    // helm's escape hatch (Settings -> Display -> Chart upscale) still
-    // works either direction. OSM + OpenSeaMap opt out via AllowUpscale
-    // = false so the basemap doesn't compete with a GPU-upscaled SK
-    // chart on top: the two flicker against each other.
+        SettingKeys.ChartBrightnessPercent, SettingDefaults.ChartBrightnessPercent);
+    // The escape hatch is Settings -> Display -> Chart upscale. OSM and
+    // OpenSeaMap opt out (AllowUpscale = false) so the base map does not
+    // flicker against an upscaled Signal K chart on top of it.
     //
-    // Setting.Bool reads any stored value other than the literal "true"
-    // as false, not as the default: a corrupted or hand-edited entry
-    // lands the helm in upscale-OFF, which they can undo with the
-    // master flag in Settings.
+    // Setting.Bool reads any stored value other than "true" as false, not as
+    // the default: a corrupted entry lands the helm in upscale-off, which the
+    // switch in Settings undoes.
     public bool ChartUpscaleEnabled => _chartUpscaleEnabled.Value;
-    private readonly Setting<bool> _chartUpscaleEnabled = Setting.Bool(SettingKeys.ChartUpscaleEnabled, true);
+    private readonly Setting<bool> _chartUpscaleEnabled = Setting.Bool(SettingKeys.ChartUpscaleEnabled, SettingDefaults.ChartUpscaleEnabled);
     public int ChartUpscaleLevels => _chartUpscaleLevels.Value;
-    // Clamp via the shared helper so a future caller / corrupted
-    // localStorage value can't drive the chart's upscaling out of
-    // its range.
     private readonly Setting<int> _chartUpscaleLevels = Setting.Whole(
-        SettingKeys.ChartUpscaleLevels,
-        OnaPlotter.Utilities.ChartUpscale.DefaultLevels,
-        normalize: OnaPlotter.Utilities.ChartUpscale.ClampLevels);
-    private readonly Setting<bool> _vectorBaseSwitch = Setting.Bool(SettingKeys.VectorBaseSwitch, false);
+        SettingKeys.ChartUpscaleLevels, SettingDefaults.ChartUpscaleLevels);
+    private readonly Setting<bool> _vectorBaseSwitch = Setting.Bool(SettingKeys.VectorBaseSwitch, SettingDefaults.VectorBaseSwitch);
     public string VectorBaseTileUrl => _vectorBaseTileUrl.Value;
-    private readonly Setting<string> _vectorBaseTileUrl = Setting.Text(SettingKeys.VectorBaseTileUrl, "");
+    private readonly Setting<string> _vectorBaseTileUrl = Setting.Text(SettingKeys.VectorBaseTileUrl, SettingDefaults.VectorBaseTileUrl);
     /// <summary>In-memory only - never persisted, never restored.
     /// See IAppSettings.HarborMode for the rationale (a forgotten
     /// Harbor mode silently riding into open water is the worst-case
     /// scenario, so every fresh visit starts with collision alarms
     /// armed).</summary>
-    public bool HarborMode { get; private set; }
-    public bool SidebarCollapsed { get; private set; }
-    // First-install alarm defaults lean less sensitive so they don't
-    // nag, while staying conservative for the use case:
-    //   SHALLOW         2.0 m:  3 m would trip on every chop in
-    //                           typical 4-5 m anchorages.
-    //   ANCHOR TIDE     0.5 m:  1 m clearance fires hours before
-    //                           any real risk.
-    //   WIND SHIFT      30 deg: 15 deg is normal sailing oscillation;
-    //                           30 deg matches the helm-noticeable
-    //                           threshold.
-    //   WIND lookback   10 min: a longer averaging window cuts
-    //                           short-gust false positives.
-    //   WIND min TWS    5 kn:   suppresses wobble in light air where
-    //                           TWD is noisy.
+    public bool HarborMode { get; private set; } = SettingDefaults.HarborMode;
+    public bool SidebarCollapsed { get; private set; } = SettingDefaults.SidebarCollapsed;
     public double DepthAlarmThreshold => _depthAlarmThreshold.Value;
     private readonly Setting<double> _depthAlarmThreshold = Setting.Number(
-        SettingKeys.DepthAlarmThreshold, 2.0);
-    /// <summary>CPA sailing area; Coastal until the helm picks another.</summary>
-    public CpaSailingArea CpaSailingArea { get; private set; } = CpaSailingArea.Coastal;
-    public double CpaAlarmNm { get; private set; } = 0.25;
-    public double TcpaAlarmMin { get; private set; } = 6.0;
-    public double CpaWarnNm { get; private set; } = 0.5;
-    public double TcpaWarnMin { get; private set; } = 12.0;
+        SettingKeys.DepthAlarmThreshold, SettingDefaults.DepthAlarmThresholdM);
+    public CpaSailingArea CpaSailingArea { get; private set; } = SettingDefaults.SailingArea;
+    public double CpaAlarmNm { get; private set; } = SettingDefaults.CpaAlarmNm.Default;
+    public double TcpaAlarmMin { get; private set; } = SettingDefaults.TcpaAlarmMin.Default;
+    public double CpaWarnNm { get; private set; } = SettingDefaults.CpaWarnNm.Default;
+    public double TcpaWarnMin { get; private set; } = SettingDefaults.TcpaWarnMin.Default;
     public CpaZones.ZoneSet CpaZoneSet
         => CpaZones.ForArea(CpaSailingArea, CpaWarnNm, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin);
-    /// <summary>Default off: the warning tier is a silent heads-up; a
-    /// helm who wants an ear on it turns the soft pulse on.</summary>
+    /// <summary>The warning tier is a silent heads-up; a helm who wants an
+    /// ear on it turns the soft pulse on.</summary>
     public bool CpaWarnAudible => _cpaWarnAudible.Value;
-    private readonly Setting<bool> _cpaWarnAudible = Setting.Bool(SettingKeys.CpaWarnAudible, false);
+    private readonly Setting<bool> _cpaWarnAudible = Setting.Bool(SettingKeys.CpaWarnAudible, SettingDefaults.CpaWarnAudible);
     public double WindShiftAlarmThreshold => _windShiftAlarmThreshold.Value;
     private readonly Setting<double> _windShiftAlarmThreshold = Setting.Number(
-        SettingKeys.WindShiftAlarmThreshold, 30.0, format: "F1");
+        SettingKeys.WindShiftAlarmThreshold, SettingDefaults.WindShiftAlarmThresholdDeg, format: "F1");
     public double WindShiftLookbackMinutes => _windShiftLookbackMinutes.Value;
     private readonly Setting<double> _windShiftLookbackMinutes = Setting.Number(
-        SettingKeys.WindShiftLookbackMinutes, 10.0, format: "F1");
+        SettingKeys.WindShiftLookbackMinutes, SettingDefaults.WindShiftLookbackMinutes, format: "F1");
     public double WindShiftMinTrueWindSpeed => _windShiftMinTrueWindSpeed.Value;
-    // Clamp at 0 (negative TWS is meaningless and would re-introduce
-    // the noise the gate is there to keep out). No upper clamp - a
-    // user who sets 50 kn has effectively disabled the alarm, which
-    // is a legitimate choice.
     private readonly Setting<double> _windShiftMinTrueWindSpeed = Setting.Number(
-        SettingKeys.WindShiftMinTrueWindSpeed, 5.0, normalize: v => Math.Max(0, v));
+        SettingKeys.WindShiftMinTrueWindSpeed, SettingDefaults.WindShiftMinTrueWindKn);
     // Boat draft is read from SignalK (design.draft.current / .maximum)
     // via NavigationData.DraftFromSignalK; no manual override here.
     public double AnchorTideSafetyMargin => _anchorTideSafetyMargin.Value;
     private readonly Setting<double> _anchorTideSafetyMargin = Setting.Number(
-        SettingKeys.AnchorTideSafetyMargin, 0.5);
+        SettingKeys.AnchorTideSafetyMargin, SettingDefaults.AnchorTideSafetyMarginM);
     public double AnchorTideHorizonHours => _anchorTideHorizonHours.Value;
-    // Whole hours, as the Settings input steps. Below 1 h the alarm
-    // would miss a low it is about to reach; past 168 h the tides
-    // resource (7 days) has nothing left to offer.
     private readonly Setting<double> _anchorTideHorizonHours = Setting.Number(
-        SettingKeys.AnchorTideHorizonHours, TidePrediction.DefaultHorizonHours,
-        normalize: v => Math.Clamp(
-            double.IsFinite(v) ? Math.Round(v, MidpointRounding.AwayFromZero) : TidePrediction.DefaultHorizonHours,
-            1.0, 168.0));
+        SettingKeys.AnchorTideHorizonHours, SettingDefaults.AnchorTideHorizonHours, whole: true);
     /// <summary>Pad added on top of swing + tide-drop in the
-    /// auto-anchor-radius preview. 5 m is the helm-tested cushion;
-    /// raise for soft-mud anchorages.</summary>
+    /// auto-anchor-radius preview; raise it for soft-mud anchorages.</summary>
     public double AnchorAutoRadiusSafetyMargin => _anchorAutoRadiusSafetyMargin.Value;
-    // Clamp at 0; negative would let the auto preview round
-    // BELOW the swing + tide-drop sum, which defeats the
-    // purpose of the pad. Helm input box should already cap
-    // at sensible ranges; this is the model-level guard.
     private readonly Setting<double> _anchorAutoRadiusSafetyMargin = Setting.Number(
-        SettingKeys.AnchorAutoRadiusSafetyMargin, 5.0, normalize: v => Math.Max(0, v));
+        SettingKeys.AnchorAutoRadiusSafetyMargin, SettingDefaults.AnchorAutoRadiusSafetyMarginM);
     /// <summary>Helm-entered deployed rode length (metres). 0 = not
     /// entered; the Auto radius then ignores the chain term.</summary>
     public double AnchorChainLengthMeters => _anchorChainLengthMeters.Value;
-    // Clamp at 0: a negative rode length is meaningless and would
-    // feed a NaN into the chain projection's sqrt. The helm input
-    // is a length, so 0 ("none entered") is the floor.
     private readonly Setting<double> _anchorChainLengthMeters = Setting.Number(
-        SettingKeys.AnchorChainLengthMeters, 0.0, normalize: v => Math.Max(0, v));
+        SettingKeys.AnchorChainLengthMeters, SettingDefaults.AnchorChainLengthM);
     public double AnchorIncompleteAlarmMinutes => _anchorIncompleteAlarmMinutes.Value;
-    // Whole minutes, as the Settings input steps. At least 1 so the alarm
-    // can't fire on the drop tick itself, at most 60: a longer gap with
-    // no drag check is no longer a reminder.
     private readonly Setting<double> _anchorIncompleteAlarmMinutes = Setting.Number(
-        SettingKeys.AnchorIncompleteAlarmMinutes, DefaultAnchorIncompleteAlarmMinutes,
-        normalize: v => Math.Clamp(
-            double.IsFinite(v) ? Math.Round(v, MidpointRounding.AwayFromZero) : DefaultAnchorIncompleteAlarmMinutes,
-            1.0, 60.0));
-    private const double DefaultAnchorIncompleteAlarmMinutes = 5.0;
+        SettingKeys.AnchorIncompleteAlarmMinutes, SettingDefaults.AnchorIncompleteAlarmMinutes, whole: true);
     public double DeadmanTimeoutMinutes => _deadmanTimeoutMinutes.Value;
     private readonly Setting<double> _deadmanTimeoutMinutes = Setting.Number(
-        SettingKeys.DeadmanTimeoutMinutes, 0.0, format: "F1");
+        SettingKeys.DeadmanTimeoutMinutes, SettingDefaults.DeadmanTimeoutMinutes, format: "F1");
     public double DeadmanNightMinutes => _deadmanNightMinutes.Value;
     private readonly Setting<double> _deadmanNightMinutes = Setting.Number(
-        SettingKeys.DeadmanNightMinutes, 15.0, format: "F1");
+        SettingKeys.DeadmanNightMinutes, SettingDefaults.DeadmanNightMinutes, format: "F1");
     public int SnoozeDurationMinutes => _snoozeDurationMinutes.Value;
-    // Clamp 1 min minimum (zero would snooze forever - that's dismiss).
-    // Upper bound 120 to keep a runaway value from locking an alarm
-    // quiet for days after a power cycle.
     private readonly Setting<int> _snoozeDurationMinutes = Setting.Whole(
-        SettingKeys.SnoozeDurationMinutes, 10, normalize: v => Math.Clamp(v, 1, 120));
+        SettingKeys.SnoozeDurationMinutes, SettingDefaults.SnoozeDurationMinutes);
     public bool BigType => _bigType.Value;
-    private readonly Setting<bool> _bigType = Setting.Bool(SettingKeys.BigType, false);
+    private readonly Setting<bool> _bigType = Setting.Bool(SettingKeys.BigType, SettingDefaults.BigType);
     public CoordinateFormat PositionFormat => _positionFormat.Value;
     private readonly Setting<CoordinateFormat> _positionFormat = new(SettingKeys.PositionFormat,
-        CoordinateFormats.Default, CoordinateFormats.Parse, CoordinateFormats.ToSetting,
-        normalize: v => Enum.IsDefined(v) ? v : CoordinateFormats.Default);
+        SettingDefaults.PositionFormat, CoordinateFormats.Parse, CoordinateFormats.ToSetting,
+        normalize: v => Enum.IsDefined(v) ? v : SettingDefaults.PositionFormat);
 
     public ChartThemeChoice ChartTheme => _chartTheme.Value;
     private readonly Setting<ChartThemeChoice> _chartTheme = new(SettingKeys.ChartTheme,
-        ChartThemeChoices.Default, ChartThemeChoices.Parse, ChartThemeChoices.ToSetting,
-        choice => Enum.IsDefined(choice) ? choice : ChartThemeChoices.Default);
+        SettingDefaults.ChartTheme, ChartThemeChoices.Parse, ChartThemeChoices.ToSetting,
+        choice => Enum.IsDefined(choice) ? choice : SettingDefaults.ChartTheme);
     public UnitChoice Units => _units.Value;
     private readonly Setting<UnitChoice> _units = new(SettingKeys.Units,
-        UnitChoice.Server, UnitChoices.Parse, UnitChoices.ToSetting,
-        normalize: v => Enum.IsDefined(v) ? v : UnitChoice.Server);
+        SettingDefaults.Units, UnitChoices.Parse, UnitChoices.ToSetting,
+        normalize: v => Enum.IsDefined(v) ? v : SettingDefaults.Units);
     public bool ExpandAllHud => _expandAllHud.Value;
-    private readonly Setting<bool> _expandAllHud = Setting.Bool(SettingKeys.ExpandAllHud, false);
+    private readonly Setting<bool> _expandAllHud = Setting.Bool(SettingKeys.ExpandAllHud, SettingDefaults.ExpandAllHud);
     public string SailingMode => _sailingMode.Value;
     private readonly Setting<string> _sailingMode = Setting.Text(
-        SettingKeys.SailingMode, "cruise", normalize: NormalizeSailingMode);
+        SettingKeys.SailingMode, SettingDefaults.SailingMode, normalize: NormalizeSailingMode);
     /// <summary>Own propulsion category for COLREGS Rule 18 priority.
-    /// "sail" (default) or "power". Stored as a string rather than an
+    /// "sail" or "power". Stored as a string rather than an
     /// enum so persistence + the Settings select bind directly.</summary>
     public string OwnVesselType => _ownVesselType.Value;
     private readonly Setting<string> _ownVesselType = Setting.Text(
-        SettingKeys.OwnVesselType, "sail", normalize: NormalizeOwnVesselType);
+        SettingKeys.OwnVesselType, SettingDefaults.OwnVesselType, normalize: NormalizeOwnVesselType);
     public bool KeepScreenAwake => _keepScreenAwake.Value;
-    private readonly Setting<bool> _keepScreenAwake = Setting.Bool(SettingKeys.KeepScreenAwake, true);
+    private readonly Setting<bool> _keepScreenAwake = Setting.Bool(SettingKeys.KeepScreenAwake, SettingDefaults.KeepScreenAwake);
     /// <inheritdoc/>
     public bool ServerSideApproachAlarms => _serverSideApproachAlarms.Value;
-    private readonly Setting<bool> _serverSideApproachAlarms = Setting.Bool(
-        SettingKeys.ServerSideApproachAlarms, true);
-    /// <summary>Default true: leave the targets the server's Collision
+    private readonly Setting<bool> _serverSideApproachAlarms = Setting.Bool(SettingKeys.ServerSideApproachAlarms, SettingDefaults.ServerSideApproachAlarms);
+    /// <summary>Leave the targets the server's Collision
     /// Alerts plugin reports to its alarms. See
     /// <see cref="Settings.IAlarmThresholds.UseServerCollisionAlerts"/>.</summary>
     public bool UseServerCollisionAlerts => _useServerCollisionAlerts.Value;
-    private readonly Setting<bool> _useServerCollisionAlerts = Setting.Bool(
-        SettingKeys.UseServerCollisionAlerts, true);
+    private readonly Setting<bool> _useServerCollisionAlerts = Setting.Bool(SettingKeys.UseServerCollisionAlerts, SettingDefaults.UseServerCollisionAlerts);
     public bool ShowKeyboardHints => _showKeyboardHints.Value;
-    private readonly Setting<bool> _showKeyboardHints = Setting.Bool(SettingKeys.ShowKeyboardHints, false);
+    private readonly Setting<bool> _showKeyboardHints = Setting.Bool(SettingKeys.ShowKeyboardHints, SettingDefaults.ShowKeyboardHints);
     public bool ShowAutopilotHud => _showAutopilotHud.Value;
-    private readonly Setting<bool> _showAutopilotHud = Setting.Bool(SettingKeys.ShowAutopilotHud, false);
+    private readonly Setting<bool> _showAutopilotHud = Setting.Bool(SettingKeys.ShowAutopilotHud, SettingDefaults.ShowAutopilotHud);
     public bool ShowRadarHud => _showRadarHud.Value;
-    private readonly Setting<bool> _showRadarHud = Setting.Bool(SettingKeys.ShowRadarHud, false);
-    // Defaults true: the card hides itself until the server has a weather
-    // provider, so it only appears where it has something to show.
+    private readonly Setting<bool> _showRadarHud = Setting.Bool(SettingKeys.ShowRadarHud, SettingDefaults.ShowRadarHud);
     public bool ShowWeatherHud => _showWeatherHud.Value;
-    private readonly Setting<bool> _showWeatherHud = Setting.Bool(SettingKeys.ShowWeatherHud, true);
+    private readonly Setting<bool> _showWeatherHud = Setting.Bool(SettingKeys.ShowWeatherHud, SettingDefaults.ShowWeatherHud);
     public bool RouteForecastLabels => _routeForecastLabels.Value;
-    private readonly Setting<bool> _routeForecastLabels = Setting.Bool(SettingKeys.RouteForecastLabels, true);
+    private readonly Setting<bool> _routeForecastLabels = Setting.Bool(SettingKeys.RouteForecastLabels, SettingDefaults.RouteForecastLabels);
     public bool WindForecastVisible => _windForecastVisible.Value;
-    private readonly Setting<bool> _windForecastVisible = Setting.Bool(SettingKeys.WindForecastVisible, false);
+    private readonly Setting<bool> _windForecastVisible = Setting.Bool(SettingKeys.WindForecastVisible, SettingDefaults.WindForecastVisible);
 
     public bool TidalCurrentVisible => _tidalCurrentVisible.Value;
-    private readonly Setting<bool> _tidalCurrentVisible = Setting.Bool(SettingKeys.TidalCurrentVisible, false);
-    // Defaults true so existing installs see the same four corner
-    // panels they always did; toggle is for helms running external
-    // instruments or wanting a clean screenshot.
+    private readonly Setting<bool> _tidalCurrentVisible = Setting.Bool(SettingKeys.TidalCurrentVisible, SettingDefaults.TidalCurrentVisible);
+    // Off for helms running external instruments or wanting a clean chart.
     public bool ShowDefaultHud => _showDefaultHud.Value;
-    private readonly Setting<bool> _showDefaultHud = Setting.Bool(SettingKeys.ShowDefaultHud, true);
+    private readonly Setting<bool> _showDefaultHud = Setting.Bool(SettingKeys.ShowDefaultHud, SettingDefaults.ShowDefaultHud);
     /// <summary>How far ahead own-vessel COG vector projects (minutes).
-    /// Default 10 covers harbour entry + coastal pilotage; helms doing
-    /// long passages bump to 20-30 for forward-planning, helms in
+    /// Helms doing long passages bump to 20-30 for forward-planning, helms in
     /// thick traffic shorten to 3-5 to declutter their own predictor.</summary>
     public double OwnCogVectorMinutes => _ownCogVectorMinutes.Value;
-    // Clamp to a sensible range. 1 min is the floor where the
-    // dashed predictor reads as a vector at all; 60 min is the
-    // ceiling beyond which the line crosses the chart's pan
-    // budget and the helm loses spatial context. Storage
-    // corruption / a malformed import lands at the default.
     private readonly Setting<double> _ownCogVectorMinutes = Setting.Number(
-        SettingKeys.OwnCogVectorMinutes,
-        10.0,
-        normalize: v => Math.Clamp(double.IsFinite(v) ? v : 10.0, 1.0, 60.0));
+        SettingKeys.OwnCogVectorMinutes, SettingDefaults.OwnCogVectorMinutes);
     /// <summary>Same look-ahead horizon for AIS targets. Independent
     /// of own-vessel so a busy-harbour helm can shorten target vectors
     /// without losing their own predictor's reach.</summary>
     public double AisCogVectorMinutes => _aisCogVectorMinutes.Value;
     private readonly Setting<double> _aisCogVectorMinutes = Setting.Number(
-        SettingKeys.AisCogVectorMinutes,
-        10.0,
-        normalize: v => Math.Clamp(double.IsFinite(v) ? v : 10.0, 1.0, 60.0));
+        SettingKeys.AisCogVectorMinutes, SettingDefaults.AisCogVectorMinutes);
 
     /// <summary>Helm-configured "AIS inactive" threshold in minutes. When a
     /// target's last AIS-evidence delta is older than this, the chart fades
     /// the marker to the stale-floor opacity and hides its name label.
-    /// Default 10 min; clamp 1..240. See
+    /// See
     /// <see cref="Settings.IMapDisplaySettings.AisInactiveMinutes"/>.</summary>
-    public double AisInactiveMinutes { get; private set; } = 10.0;
+    public double AisInactiveMinutes { get; private set; } = SettingDefaults.AisInactiveMinutes.Default;
 
     /// <summary>Helm-configured "AIS remove" threshold in minutes. When a
     /// target's last AIS-evidence delta is older than this, the store
-    /// drops it entirely so it vanishes from the chart and alarms. Default
-    /// 30 min; clamp 1..240. Setter clamps to &gt;= AisInactiveMinutes so
-    /// the faded band always exists before removal.</summary>
-    public double AisRemoveMinutes { get; private set; } = 30.0;
+    /// drops it entirely so it vanishes from the chart and alarms.
+    /// Setter clamps to &gt;= AisInactiveMinutes so the faded band always
+    /// exists before removal.</summary>
+    public double AisRemoveMinutes { get; private set; } = SettingDefaults.AisRemoveMinutes.Default;
 
     /// <summary>Show the tide row + extras on the depth HUD +
-    /// Dashboard. Default true.</summary>
+    /// Dashboard.</summary>
     public bool TideVisible => _tideVisible.Value;
-    private readonly Setting<bool> _tideVisible = Setting.Bool(SettingKeys.TideVisible, true);
+    private readonly Setting<bool> _tideVisible = Setting.Bool(SettingKeys.TideVisible, SettingDefaults.TideVisible);
 
-    /// <summary>Helm-configured distance-ring overlay enabled. Default
-    /// false (opt-in from Settings -> Display). Independent of the
+    /// <summary>Helm-configured distance-ring overlay enabled (opt-in from
+    /// Settings -> Display). Independent of the
     /// radar-range-rings flag below and of any alarm setting.</summary>
     public bool DistanceRingsEnabled => _distanceRingsEnabled.Value;
-    private readonly Setting<bool> _distanceRingsEnabled = Setting.Bool(
-        SettingKeys.DistanceRingsEnabled, false);
-    /// <summary>Base distance-ring radius in nautical miles. Default
-    /// 0.5 nm; Nth ring sits at BaseNm × N. Clamped 0.05..50 on the
-    /// setter.</summary>
+    private readonly Setting<bool> _distanceRingsEnabled = Setting.Bool(SettingKeys.DistanceRingsEnabled, SettingDefaults.DistanceRingsEnabled);
+    /// <summary>Base distance-ring radius in nautical miles; the Nth ring
+    /// sits at BaseNm × N.</summary>
     public double DistanceRingsBaseNm => _distanceRingsBaseNm.Value;
-    // NaN / negative / zero would collapse every ring to a single
-    // point or vanish them entirely; pin into the supported range
-    // so a corrupted bind / paste lands on a usable value.
     private readonly Setting<double> _distanceRingsBaseNm = Setting.Number(
-        SettingKeys.DistanceRingsBaseNm,
-        0.5,
-        normalize: v => Math.Clamp(double.IsFinite(v) ? v : 0.5, 0.05, 50.0));
-    /// <summary>How many concentric distance rings to draw. Default
-    /// 4 (so the default config draws rings at 0.5/1.0/1.5/2.0 nm).
-    /// Clamped 1..8 on the setter.</summary>
+        SettingKeys.DistanceRingsBaseNm, SettingDefaults.DistanceRingsBaseNm);
+    /// <summary>How many concentric distance rings to draw.</summary>
     public int DistanceRingsCount => _distanceRingsCount.Value;
     private readonly Setting<int> _distanceRingsCount = Setting.Whole(
-        SettingKeys.DistanceRingsCount, 4, normalize: v => Math.Clamp(v, 1, 8));
+        SettingKeys.DistanceRingsCount, SettingDefaults.DistanceRingsCount);
 
-    /// <summary>Radar range-ring overlay enabled. Default true.</summary>
+    /// <summary>Radar range-ring overlay enabled.</summary>
     public bool RadarRangeRingsEnabled => _radarRangeRingsEnabled.Value;
-    private readonly Setting<bool> _radarRangeRingsEnabled = Setting.Bool(
-        SettingKeys.RadarRangeRingsEnabled, true);
-    /// <summary>How many concentric range rings to draw. Default 4
-    /// (quarter / half / three-quarter / full radar range).</summary>
+    private readonly Setting<bool> _radarRangeRingsEnabled = Setting.Bool(SettingKeys.RadarRangeRingsEnabled, SettingDefaults.RadarRangeRingsEnabled);
+    /// <summary>How many concentric range rings to draw.</summary>
     public int RadarRangeRingsCount => _radarRangeRingsCount.Value;
     private readonly Setting<int> _radarRangeRingsCount = Setting.Whole(
-        SettingKeys.RadarRangeRingsCount, 4, normalize: v => Math.Clamp(v, 1, 8));
+        SettingKeys.RadarRangeRingsCount, SettingDefaults.RadarRangeRingsCount);
     /// <summary>Trust the wire spoke <c>bearing</c> field as true-north
-    /// (opt-in). Default false; see <see cref="Settings.IMapDisplaySettings.RadarUseWireBearing"/>
+    /// (opt-in); see <see cref="Settings.IMapDisplaySettings.RadarUseWireBearing"/>
     /// for why most installs should leave it off.</summary>
     public bool RadarUseWireBearing => _radarUseWireBearing.Value;
-    private readonly Setting<bool> _radarUseWireBearing = Setting.Bool(SettingKeys.RadarUseWireBearing, false);
+    private readonly Setting<bool> _radarUseWireBearing = Setting.Bool(SettingKeys.RadarUseWireBearing, SettingDefaults.RadarUseWireBearing);
     /// <summary>Hide normal radar returns below the legend's
-    /// medium-return level. Default false; see
+    /// medium-return level; see
     /// <see cref="Settings.IMapDisplaySettings.RadarClutterFilter"/>.</summary>
     public bool RadarClutterFilter => _radarClutterFilter.Value;
-    private readonly Setting<bool> _radarClutterFilter = Setting.Bool(SettingKeys.RadarClutterFilter, false);
+    private readonly Setting<bool> _radarClutterFilter = Setting.Bool(SettingKeys.RadarClutterFilter, SettingDefaults.RadarClutterFilter);
     /// <summary>Helm-side bearing trim in degrees, added to every spoke's
     /// canvas index on top of the radar's installation
-    /// <c>bearingAlignment</c>. Default 0; clamped to -180..180. See
+    /// <c>bearingAlignment</c>. See
     /// <see cref="Settings.IMapDisplaySettings.RadarBearingCorrectionDeg"/>.</summary>
     public double RadarBearingCorrectionDeg => _radarBearingCorrectionDeg.Value;
     private readonly Setting<double> _radarBearingCorrectionDeg = Setting.Number(
-        SettingKeys.RadarBearingCorrection, 0.0, normalize: v => Math.Clamp(v, -180.0, 180.0));
+        SettingKeys.RadarBearingCorrection, SettingDefaults.RadarBearingCorrectionDeg);
 
     public bool PreferMagneticHeading => _preferMagneticHeading.Value;
-    private readonly Setting<bool> _preferMagneticHeading = Setting.Bool(
-        SettingKeys.PreferMagneticHeading, false);
+    private readonly Setting<bool> _preferMagneticHeading = Setting.Bool(SettingKeys.PreferMagneticHeading, SettingDefaults.PreferMagneticHeading);
 
     /// <summary>Helm-picked source for the HUD numerical COG
     /// readout. Persisted as <c>cogReadoutSource.v1</c>.
@@ -607,7 +509,7 @@ public sealed class AppSettingsService : IAppSettings
     /// the reference, derives from this.</summary>
     public string CogReadoutSource => _cogReadoutSource.Value;
     private readonly Setting<string> _cogReadoutSource = Setting.Text(
-        SettingKeys.CogReadoutSource, OnaPlotter.Utilities.CogSourceResolver.DefaultSetting,
+        SettingKeys.CogReadoutSource, SettingDefaults.CogReadoutSource,
         normalize: CanonicalCogSource);
 
     /// <summary>Helm-picked source for the on-map own-COG vector.
@@ -616,7 +518,7 @@ public sealed class AppSettingsService : IAppSettings
     /// vector while keeping the HUD readout smoothed.</summary>
     public string OwnCogVectorSource => _ownCogVectorSource.Value;
     private readonly Setting<string> _ownCogVectorSource = Setting.Text(
-        SettingKeys.OwnCogVectorSource, OnaPlotter.Utilities.CogSourceResolver.DefaultSetting,
+        SettingKeys.OwnCogVectorSource, SettingDefaults.OwnCogVectorSource,
         normalize: CanonicalCogSource);
 
     // Round-trip through the parser so an unknown / corrupted value falls
@@ -631,46 +533,41 @@ public sealed class AppSettingsService : IAppSettings
         OnaPlotter.Utilities.CogSourceResolver.IsMagnetic(
             OnaPlotter.Utilities.CogSourceResolver.Parse(CogReadoutSource));
     public bool AutoAdvanceWaypoints => _autoAdvanceWaypoints.Value;
-    private readonly Setting<bool> _autoAdvanceWaypoints = Setting.Bool(SettingKeys.AutoAdvanceWaypoints, true);
+    private readonly Setting<bool> _autoAdvanceWaypoints = Setting.Bool(SettingKeys.AutoAdvanceWaypoints, SettingDefaults.AutoAdvanceWaypoints);
     /// <summary>Helm-configured arrival-circle radius (metres) sent
     /// to the SignalK v2 Course API on Set-Destination /
     /// Set-Active-Route requests so the server adopts it as the
-    /// effective <c>navigation.course.arrivalCircle</c>. 50 m is the
-    /// helm-friendly default - within sight of the casualty / mooring
-    /// without triggering APPROACH on every nearby buoy. Read sites
+    /// effective <c>navigation.course.arrivalCircle</c>. Read sites
     /// for the EFFECTIVE circle (HUD ring, APPROACH alarm, auto-
     /// advance) keep using NavigationData.CourseArrivalCircleMeters
     /// (sourced from the SK delta) so a peer plotter changing it
     /// mid-passage still propagates here.</summary>
     public double ArrivalCircleMeters => _arrivalCircleMeters.Value;
     private readonly Setting<double> _arrivalCircleMeters = Setting.Number(
-        SettingKeys.ArrivalCircleMeters, 50.0, normalize: v => Math.Clamp(v, 5.0, 1000.0));
+        SettingKeys.ArrivalCircleMeters, SettingDefaults.ArrivalCircleMeters);
 
-    // OSM marine-POI overlay categories. All default false so a fresh
-    // helm doesn't trigger Overpass round-trips on first chart load;
-    // each is opt-in from Layers > Marine services. The overlay is
-    // implicitly visible whenever at least one category is enabled -
-    // no separate master flag.
+    // OSM marine-POI overlay categories. Off, so a fresh helm doesn't
+    // trigger Overpass round-trips on first chart load; each is opt-in from
+    // Layers > Marine services. The overlay is implicitly visible whenever
+    // at least one category is enabled - no separate master flag.
     public bool MarinePoiFuelEnabled => _marinePoiFuelEnabled.Value;
-    private readonly Setting<bool> _marinePoiFuelEnabled = Setting.Bool(SettingKeys.MarinePoiFuel, false);
+    private readonly Setting<bool> _marinePoiFuelEnabled = Setting.Bool(SettingKeys.MarinePoiFuel, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiMarinaEnabled => _marinePoiMarinaEnabled.Value;
-    private readonly Setting<bool> _marinePoiMarinaEnabled = Setting.Bool(SettingKeys.MarinePoiMarina, false);
+    private readonly Setting<bool> _marinePoiMarinaEnabled = Setting.Bool(SettingKeys.MarinePoiMarina, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiHarbourEnabled => _marinePoiHarbourEnabled.Value;
-    private readonly Setting<bool> _marinePoiHarbourEnabled = Setting.Bool(SettingKeys.MarinePoiHarbour, false);
+    private readonly Setting<bool> _marinePoiHarbourEnabled = Setting.Bool(SettingKeys.MarinePoiHarbour, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiMooringEnabled => _marinePoiMooringEnabled.Value;
-    private readonly Setting<bool> _marinePoiMooringEnabled = Setting.Bool(SettingKeys.MarinePoiMooring, false);
+    private readonly Setting<bool> _marinePoiMooringEnabled = Setting.Bool(SettingKeys.MarinePoiMooring, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiSlipwayEnabled => _marinePoiSlipwayEnabled.Value;
-    private readonly Setting<bool> _marinePoiSlipwayEnabled = Setting.Bool(SettingKeys.MarinePoiSlipway, false);
+    private readonly Setting<bool> _marinePoiSlipwayEnabled = Setting.Bool(SettingKeys.MarinePoiSlipway, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiPierEnabled => _marinePoiPierEnabled.Value;
-    private readonly Setting<bool> _marinePoiPierEnabled = Setting.Bool(SettingKeys.MarinePoiPier, false);
+    private readonly Setting<bool> _marinePoiPierEnabled = Setting.Bool(SettingKeys.MarinePoiPier, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiChandleryEnabled => _marinePoiChandleryEnabled.Value;
-    private readonly Setting<bool> _marinePoiChandleryEnabled = Setting.Bool(
-        SettingKeys.MarinePoiChandlery, false);
+    private readonly Setting<bool> _marinePoiChandleryEnabled = Setting.Bool(SettingKeys.MarinePoiChandlery, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiDrinkingWaterEnabled => _marinePoiDrinkingWaterEnabled.Value;
-    private readonly Setting<bool> _marinePoiDrinkingWaterEnabled = Setting.Bool(
-        SettingKeys.MarinePoiDrinkingWater, false);
+    private readonly Setting<bool> _marinePoiDrinkingWaterEnabled = Setting.Bool(SettingKeys.MarinePoiDrinkingWater, SettingDefaults.MarinePoiEnabled);
     public bool MarinePoiPumpOutEnabled => _marinePoiPumpOutEnabled.Value;
-    private readonly Setting<bool> _marinePoiPumpOutEnabled = Setting.Bool(SettingKeys.MarinePoiPumpOut, false);
+    private readonly Setting<bool> _marinePoiPumpOutEnabled = Setting.Bool(SettingKeys.MarinePoiPumpOut, SettingDefaults.MarinePoiEnabled);
 
     private readonly HashSet<string> _enabledChartIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enabledRouteIds = new(StringComparer.Ordinal);
@@ -695,11 +592,11 @@ public sealed class AppSettingsService : IAppSettings
 
     /// <summary>Standalone-mode flag - when on, the SignalK base URL
     /// resolves to <see cref="StandaloneServerUrl"/> instead of the
-    /// page origin. See <see cref="Settings.IServerSettings"/>. Default off so
+    /// page origin. See <see cref="Settings.IServerSettings"/>. Off by default so
     /// the bundled-webapp install path (the common case) keeps its
     /// origin-matches-server behaviour without any helm action.</summary>
     public bool StandaloneMode => _standaloneMode.Value;
-    private readonly Setting<bool> _standaloneMode = Setting.Bool(SettingKeys.StandaloneMode, false);
+    private readonly Setting<bool> _standaloneMode = Setting.Bool(SettingKeys.StandaloneMode, SettingDefaults.StandaloneMode);
 
     /// <summary>Origin of the SignalK server when standalone mode is
     /// on. Empty until the helm fills the field on Settings >
@@ -713,23 +610,23 @@ public sealed class AppSettingsService : IAppSettings
     // SignalKBaseUrl falls back to the auto-detected origin in
     // that case rather than throwing.
     private readonly Setting<string> _standaloneServerUrl = Setting.Text(
-        SettingKeys.StandaloneServerUrl, "", normalize: NormalizeStandaloneUrl);
+        SettingKeys.StandaloneServerUrl, SettingDefaults.StandaloneServerUrl, normalize: NormalizeStandaloneUrl);
 
     /// <summary>Persist the JWT across tab reloads. Default true: most
     /// helms expect "remember me" semantics out of the box and the JWT
     /// is rotated server-side at expiry anyway.</summary>
     public bool RememberSession => _rememberSession.Value;
-    private readonly Setting<bool> _rememberSession = Setting.Bool(SettingKeys.RememberSession, true);
+    private readonly Setting<bool> _rememberSession = Setting.Bool(SettingKeys.RememberSession, SettingDefaults.RememberSession);
 
     /// <summary>OPT-IN to persist the password too. Off by default.
     /// See <see cref="Settings.IServerSettings.RememberPassword"/> for the risk
     /// trade-off.</summary>
     public bool RememberPassword => _rememberPassword.Value;
-    private readonly Setting<bool> _rememberPassword = Setting.Bool(SettingKeys.RememberPassword, false);
+    private readonly Setting<bool> _rememberPassword = Setting.Bool(SettingKeys.RememberPassword, SettingDefaults.RememberPassword);
 
     /// <summary>Last-used standalone username. Persisted unconditionally.</summary>
     public string StoredUsername => _storedUsername.Value;
-    private readonly Setting<string> _storedUsername = Setting.Text(SettingKeys.StandaloneUsername, "");
+    private readonly Setting<string> _storedUsername = Setting.Text(SettingKeys.StandaloneUsername, SettingDefaults.StoredUsername);
 
     /// <summary>Helm password for auto-login. Empty when
     /// <see cref="RememberPassword"/> is off or the password was given to
@@ -741,7 +638,7 @@ public sealed class AppSettingsService : IAppSettings
     // Server and password in one value, so that two tabs saving at once cannot
     // pair one's password with the other's server. The address has no space:
     // "http://boat.local:3000 pass word" -> "pass word" for that server.
-    private readonly Setting<string> _storedPassword = Setting.Text(SettingKeys.StandalonePassword, "");
+    private readonly Setting<string> _storedPassword = Setting.Text(SettingKeys.StandalonePassword, SettingDefaults.StoredPassword);
 
     public event Action? OnSettingsChanged;
 
@@ -822,10 +719,8 @@ public sealed class AppSettingsService : IAppSettings
             // clamped to >= inactive so a corrupt or hand-edited storage
             // entry can't end up with remove < inactive (which would skip
             // the faded "still on chart" band entirely).
-            AisInactiveMinutes = Math.Clamp(
-                await LoadDouble(SettingKeys.AisInactiveMinutes, 10.0), 1.0, 240.0);
-            AisRemoveMinutes = Math.Clamp(
-                await LoadDouble(SettingKeys.AisRemoveMinutes, 30.0), 1.0, 240.0);
+            AisInactiveMinutes = await LoadDouble(SettingKeys.AisInactiveMinutes, SettingDefaults.AisInactiveMinutes);
+            AisRemoveMinutes = await LoadDouble(SettingKeys.AisRemoveMinutes, SettingDefaults.AisRemoveMinutes);
             if (AisRemoveMinutes < AisInactiveMinutes) AisRemoveMinutes = AisInactiveMinutes;
             LoadIdsInto(await LoadString(SettingKeys.EnabledChartIds), _enabledChartIds);
             ForgetVectorBaseSwitchedOff(_enabledChartIds);
@@ -902,7 +797,7 @@ public sealed class AppSettingsService : IAppSettings
     private static string NormalizeTheme(string? raw) => raw switch
     {
         "light" or "dark" or "system" or "high-contrast" => raw,
-        _ => "system",
+        _ => SettingDefaults.Theme,
     };
 
     public Task SetWindHeroModeAsync(string value) => SetAsync(_windHeroMode, value);
@@ -910,7 +805,7 @@ public sealed class AppSettingsService : IAppSettings
     private static string NormalizeWindHeroMode(string? raw) => raw switch
     {
         "apparent" or "true" => raw,
-        _ => "apparent",
+        _ => SettingDefaults.WindHeroMode,
     };
 
     public Task SetMapOrientationAsync(string value) => SetAsync(_mapOrientation, value);
@@ -943,7 +838,7 @@ public sealed class AppSettingsService : IAppSettings
     private static string NormalizeServerTrackDuration(string? raw) => raw switch
     {
         "1h" or "6h" or "1d" or "3d" or "7d" or "all" => raw,
-        _ => "all",
+        _ => SettingDefaults.ServerTrackDuration,
     };
 
     /// <summary>Same whitelist pattern for the resolution ladder;
@@ -951,7 +846,7 @@ public sealed class AppSettingsService : IAppSettings
     private static string NormalizeServerTrackResolution(string? raw) => raw switch
     {
         "1s" or "30s" or "1m" or "5m" or "15m" or "30m" or "1h" or "4h" => raw,
-        _ => "15m",
+        _ => SettingDefaults.ServerTrackResolution,
     };
 
     public Task SetAtonsVisibleAsync(bool value) => SetAsync(_atonsVisible, value);
@@ -1020,8 +915,10 @@ public sealed class AppSettingsService : IAppSettings
     {
         CpaSailingArea = ParseArea(await LoadString(SettingKeys.CpaSailingArea));
         var n = CpaZones.PresetNumbers(CpaSailingArea)
-            ?? (await LoadDouble(SettingKeys.CpaWarnNm, 0.5), await LoadDouble(SettingKeys.TcpaWarnMin, 12.0),
-                await LoadDouble(SettingKeys.CpaAlarmNm, 0.25), await LoadDouble(SettingKeys.TcpaAlarmMin, 6.0));
+            ?? (await LoadDouble(SettingKeys.CpaWarnNm, SettingDefaults.CpaWarnNm),
+                await LoadDouble(SettingKeys.TcpaWarnMin, SettingDefaults.TcpaWarnMin),
+                await LoadDouble(SettingKeys.CpaAlarmNm, SettingDefaults.CpaAlarmNm),
+                await LoadDouble(SettingKeys.TcpaAlarmMin, SettingDefaults.TcpaAlarmMin));
         AssignCpaNumbers(n.WarnNm, n.WarnMin, n.AlarmNm, n.AlarmMin);
     }
 
@@ -1042,17 +939,14 @@ public sealed class AppSettingsService : IAppSettings
         _ => throw new ArgumentOutOfRangeException(nameof(area), area, null),
     };
 
-    /// <summary>Sets the four numbers with floors (a non-finite or
-    /// non-positive value would leave a tier dark) and warning &gt;= alarm
-    /// on both axes.</summary>
+    /// <summary>Sets the four numbers, each held to its range, and warning
+    /// &gt;= alarm on both axes.</summary>
     private void AssignCpaNumbers(double warnNm, double warnMin, double alarmNm, double alarmMin)
     {
-        CpaAlarmNm = FloorAt(alarmNm, CpaZones.MinCpaNm);
-        TcpaAlarmMin = FloorAt(alarmMin, CpaZones.MinTcpaMin);
-        CpaWarnNm = Math.Max(FloorAt(warnNm, CpaZones.MinCpaNm), CpaAlarmNm);
-        TcpaWarnMin = Math.Max(FloorAt(warnMin, CpaZones.MinTcpaMin), TcpaAlarmMin);
-
-        static double FloorAt(double v, double min) => double.IsFinite(v) && v > min ? v : min;
+        CpaAlarmNm = SettingDefaults.CpaAlarmNm.Hold(alarmNm);
+        TcpaAlarmMin = SettingDefaults.TcpaAlarmMin.Hold(alarmMin);
+        CpaWarnNm = Math.Max(SettingDefaults.CpaWarnNm.Hold(warnNm), CpaAlarmNm);
+        TcpaWarnMin = Math.Max(SettingDefaults.TcpaWarnMin.Hold(warnMin), TcpaAlarmMin);
     }
 
     private async Task SaveCpaAsync()
@@ -1159,8 +1053,7 @@ public sealed class AppSettingsService : IAppSettings
 
     public async Task SetAisInactiveMinutesAsync(double value)
     {
-        if (!double.IsFinite(value)) value = 5.0;
-        value = Math.Clamp(value, 1.0, 240.0);
+        value = SettingDefaults.AisInactiveMinutes.Hold(value);
         AisInactiveMinutes = value;
         // Inactive raised past current Remove would skip the faded band.
         // Bump Remove in lockstep so the invariant Inactive <= Remove holds
@@ -1176,8 +1069,7 @@ public sealed class AppSettingsService : IAppSettings
 
     public async Task SetAisRemoveMinutesAsync(double value)
     {
-        if (!double.IsFinite(value)) value = 10.0;
-        value = Math.Clamp(value, 1.0, 240.0);
+        value = SettingDefaults.AisRemoveMinutes.Hold(value);
         // Remove < Inactive would mean targets get pruned before they ever
         // hit the faded band. Clamp up so the helm-visible state stays
         // ordered; the inverse direction is handled in SetAisInactive.
@@ -1260,13 +1152,13 @@ public sealed class AppSettingsService : IAppSettings
     private static string NormalizeSailingMode(string? raw) => raw switch
     {
         "cruise" or "race" => raw,
-        _ => "cruise",
+        _ => SettingDefaults.SailingMode,
     };
 
     private static string NormalizeOwnVesselType(string? raw) => raw switch
     {
         "power" or "sail" => raw,
-        _ => "sail",
+        _ => SettingDefaults.OwnVesselType,
     };
 
     public Task SetOwnVesselTypeAsync(string value) => SetAsync(_ownVesselType, value);
@@ -1333,12 +1225,11 @@ public sealed class AppSettingsService : IAppSettings
 
     // --- storage helpers: swallow read errors (missing key = default), propagate write errors ---
 
-    /// <summary>Whether the value was stored; most settings go on without.</summary>
-    private async Task<bool> Save(string key, string value)
+    private async Task Save(string key, string value)
     {
-        try { await _store.SetAsync(key, value); return true; }
-        catch (Microsoft.JSInterop.JSException) { return false; /* storage full or disabled - user sees nothing persisted; acceptable. */ }
-        catch (Microsoft.JSInterop.JSDisconnectedException) { return false; /* page tear-down race; tab closing while a settings toggle is in flight. */ }
+        try { await _store.SetAsync(key, value); }
+        catch (Microsoft.JSInterop.JSException) { /* storage full or disabled - user sees nothing persisted; acceptable. */ }
+        catch (Microsoft.JSInterop.JSDisconnectedException) { /* page tear-down race; tab closing while a settings toggle is in flight. */ }
     }
 
     private async Task RemoveKey(string key)
@@ -1356,24 +1247,11 @@ public sealed class AppSettingsService : IAppSettings
         catch (Microsoft.JSInterop.JSDisconnectedException) { return null; }
     }
 
-    private async Task<double> LoadDouble(string key, double fallback)
-    {
-        var v = await LoadString(key);
-        return v is not null && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
-            ? d : fallback;
-    }
+    private async Task<double> LoadDouble(string key, NumberRange range)
+        => range.Hold(ParseNumber(await LoadString(key), range.Default));
 
-    private static void LoadIdsInto(string? raw, HashSet<string> target)
-    {
-        target.Clear();
-        if (string.IsNullOrEmpty(raw)) return;
-        foreach (var id in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            target.Add(id);
-    }
-
-    // Ordered variant: preserves list order (unlike HashSet) so
-    // `chartOrder.v1` round-trips the user's chosen draw order exactly.
-    private static void LoadIdsInto(string? raw, List<string> target)
+    // A list keeps the stored order: the helm's draw order of the charts.
+    private static void LoadIdsInto(string? raw, ICollection<string> target)
     {
         target.Clear();
         if (string.IsNullOrEmpty(raw)) return;
@@ -1410,7 +1288,8 @@ public sealed class AppSettingsService : IAppSettings
         // Basic sanity bounds; out-of-range likely means a corrupt
         // entry rather than a legitimate pick. World-wrapping at 180
         // is handled by the chart itself.
-        if (lat < -90 || lat > 90 || lon < -540 || lon > 540 || zoom < 0 || zoom > 25)
+        // Written to fail for "NaN", which parses.
+        if (lat is not (>= -90 and <= 90) || lon is not (>= -540 and <= 540) || zoom is < 0 or > 25)
         {
             _logger?.LogWarning("[settings] mapView.v1 ignored: '{Raw}' is out of range", raw);
             return;

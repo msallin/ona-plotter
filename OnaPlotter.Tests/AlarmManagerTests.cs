@@ -35,7 +35,8 @@ public class AlarmManagerTests
     private static (AlarmManager mgr, MutableClock clock, FakeSettings settings, int fires) NewMgr()
     {
         var clock = new MutableClock();
-        var settings = new FakeSettings();
+        // The depth readings of these tests are chosen around 3 m.
+        var settings = new FakeSettings { DepthAlarmThreshold = 3.0 };
         IAlarmRule[] rules =
         [
             new ShallowAlarmRule(),

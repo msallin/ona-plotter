@@ -208,6 +208,69 @@ public sealed class SettingsPageTests
         }
     }
 
+    [Test]
+    public async Task EveryNumberField_SetsItsOwnSetting_AndNeverPastItsLimit()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        await settings.SetCpaSailingAreaAsync(OnaPlotter.Utilities.CpaSailingArea.Custom);
+        await settings.SetDistanceRingsEnabledAsync(true);
+        var page = ctx.Render<Settings>();
+        (string Id, string Typed, string Shown, Func<double> Stored)[] fields =
+        [
+            ("deadman-day", "500", "120", () => settings.DeadmanTimeoutMinutes),
+            ("deadman-night", "20", "20", () => settings.DeadmanNightMinutes),
+            ("wind-shift-angle", "900", "90", () => settings.WindShiftAlarmThreshold),
+            ("wind-shift-angle", "3", "5", () => settings.WindShiftAlarmThreshold),
+            ("wind-shift-lookback", "90", "30", () => settings.WindShiftLookbackMinutes),
+            ("snooze-duration", "0", "1", () => settings.SnoozeDurationMinutes),
+            ("anchor-incomplete-minutes", "7.6", "8", () => settings.AnchorIncompleteAlarmMinutes),
+            ("anchor-tide-horizon", "500", "168", () => settings.AnchorTideHorizonHours),
+            ("chart-upscale-levels", "99", "5", () => settings.ChartUpscaleLevels),
+            ("own-cog-vector", "30", "30", () => settings.OwnCogVectorMinutes),
+            ("ais-cog-vector", "90", "60", () => settings.AisCogVectorMinutes),
+            ("ais-inactive", "20", "20", () => settings.AisInactiveMinutes),
+            // Never below "Fade after".
+            ("ais-remove", "5", "20", () => settings.AisRemoveMinutes),
+            ("distance-rings-count", "12", "8", () => settings.DistanceRingsCount),
+            ("radar-range-rings-count", "2", "2", () => settings.RadarRangeRingsCount),
+            ("radar-bearing-correction", "-200", "-180", () => settings.RadarBearingCorrectionDeg),
+            ("cpa-alarm-min", "500", "120", () => settings.TcpaAlarmMin),
+            ("cpa-warn-min", "500", "120", () => settings.TcpaWarnMin),
+        ];
+
+        foreach (var (id, typed, shown, stored) in fields)
+        {
+            await page.Find("#" + id).ChangeAsync(new() { Value = typed });
+
+            await Assert.That(page.Find("#" + id).GetAttribute("value")).IsEqualTo(shown).Because(id);
+            await Assert.That(stored()).IsEqualTo(double.Parse(shown, System.Globalization.CultureInfo.InvariantCulture))
+                .Because(id);
+        }
+    }
+
+    [Test]
+    public async Task AMistypedServerAddress_KeepsTheSavedOne_AndStaysToBeCorrected()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        await settings.SetStandaloneModeAsync(true);
+        await settings.SetStandaloneServerUrlAsync("http://boat.local:3000");
+        var page = ctx.Render<Settings>();
+        await page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+        await page.Find("#standaloneUrlInput").InputAsync(new() { Value = "boat local" });
+        await page.Find("#standaloneUrlInput").BlurAsync(new());
+
+        await Assert.That(settings.StandaloneServerUrl).IsEqualTo("http://boat.local:3000");
+        await Assert.That(page.Find("#standaloneUrlInput").GetAttribute("value")).IsEqualTo("boat local");
+        await Assert.That(page.FindAll(".invalid-feedback")).IsNotEmpty();
+
+        await page.Find("#standaloneUrlInput").InputAsync(new() { Value = "" });
+        await page.Find("#standaloneUrlInput").BlurAsync(new());
+
+        await Assert.That(settings.StandaloneServerUrl).IsEqualTo("");
+    }
+
     private static AppSettingsService AddServices(BunitContext ctx)
     {
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;

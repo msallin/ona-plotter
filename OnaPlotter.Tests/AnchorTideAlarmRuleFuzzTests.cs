@@ -194,6 +194,8 @@ public class AnchorTideAlarmRuleFuzzTests
         var rng = new Random(Seed ^ 6);
         var rule = new AnchorTideAlarmRule();
         var now = FixedNow;
+        // A margin at which the random depths cross the limit often enough.
+        var settings = new FakeSettings { AnchorTideSafetyMargin = 1.0 };
         int upgraded = 0;
         for (int i = 0; i < Iterations; i++)
         {
@@ -218,8 +220,8 @@ public class AnchorTideAlarmRuleFuzzTests
             var withForecast = BuildNav(anchored: true, depth, heightNow, heightLow, now.AddHours(hoursToLw), draft);
             withForecast.ApplyTideForecast(new TideForecast("CD", "Fuzz", extremes));
 
-            var a = rule.Check(Ctx(bare, new FakeSettings(), now));
-            var b = rule.Check(Ctx(withForecast, new FakeSettings(), now));
+            var a = rule.Check(Ctx(bare, settings, now));
+            var b = rule.Check(Ctx(withForecast, settings, now));
             if (a is null) { if (b is not null) upgraded++; continue; }
             await Assert.That(b).IsNotNull();
             await Assert.That(b!.Severity >= a.Severity).IsTrue();
