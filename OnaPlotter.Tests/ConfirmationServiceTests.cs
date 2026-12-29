@@ -3,13 +3,12 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Coverage for the three-flavour <see cref="ConfirmationService"/>:
-/// ConfirmAsync (yes/no), PromptAsync (text input), and ChooseAsync
-/// (N-option chooser) share the same modal host but resolve different
-/// return types and have to handle cross-flavour cancellation
+/// Coverage for <see cref="ConfirmationService"/>:
+/// ConfirmAsync (yes/no), PromptAsync (text input), ChooseAsync and
+/// MultiChooseAsync share the same modal host but resolve different
+/// return types and have to cancel one another
 /// cleanly. These tests pin the contract the dialog and call sites
-/// depend on, so a future refactor that splits the service into
-/// separate interfaces still preserves behaviour.
+/// depend on.
 /// </summary>
 public class ConfirmationServiceTests
 {
@@ -19,14 +18,13 @@ public class ConfirmationServiceTests
         var svc = new ConfirmationService();
         var task = svc.ConfirmAsync("Delete file?");
         await Assert.That(svc.IsPending).IsTrue();
-        await Assert.That(svc.IsTextPrompt).IsFalse();
-        await Assert.That(svc.Message).IsEqualTo("Delete file?");
+        await Assert.That(svc.Pending).IsTypeOf<YesNoQuestion>();
+        await Assert.That(svc.Pending!.Message).IsEqualTo("Delete file?");
 
         svc.Resolve(true);
 
         await Assert.That(await task).IsTrue();
         await Assert.That(svc.IsPending).IsFalse();
-        await Assert.That(svc.Message).IsEqualTo("");
     }
 
     [Test]
@@ -43,11 +41,11 @@ public class ConfirmationServiceTests
     {
         var svc = new ConfirmationService();
         var task = svc.PromptAsync("Rename to?", initialValue: "old");
-        await Assert.That(svc.IsTextPrompt).IsTrue();
-        await Assert.That(svc.TextValue).IsEqualTo("old");
+        var question = (TextQuestion)svc.Pending!;
+        await Assert.That(question.Text).IsEqualTo("old");
 
         // Simulate the dialog binding the user's edit through.
-        svc.TextValue = "  new name  ";
+        question.Text = "  new name  ";
         svc.Resolve(true);
 
         await Assert.That(await task).IsEqualTo("new name");
@@ -58,7 +56,7 @@ public class ConfirmationServiceTests
     {
         var svc = new ConfirmationService();
         var task = svc.PromptAsync("Rename to?", "old");
-        svc.TextValue = "anything";
+        ((TextQuestion)svc.Pending!).Text = "anything";
         svc.Resolve(false);
         await Assert.That(await task).IsNull();
     }
@@ -75,7 +73,7 @@ public class ConfirmationServiceTests
         // clobber the existing name.
         var svc = new ConfirmationService();
         var task = svc.PromptAsync("Rename to?", "old");
-        svc.TextValue = text;
+        ((TextQuestion)svc.Pending!).Text = text;
         svc.Resolve(true);
         await Assert.That(await task).IsNull();
     }
@@ -95,7 +93,7 @@ public class ConfirmationServiceTests
         await Assert.That(firstTask.IsCompleted).IsTrue();
         await Assert.That(await firstTask).IsFalse();
 
-        svc.TextValue = "y";
+        ((TextQuestion)svc.Pending!).Text = "y";
         svc.Resolve(true);
         await Assert.That(await secondTask).IsEqualTo("y");
     }
@@ -112,6 +110,44 @@ public class ConfirmationServiceTests
 
         svc.Resolve(true);
         await Assert.That(await secondTask).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Second_Question_Of_The_Same_Kind_Cancels_The_First()
+    {
+        var svc = new ConfirmationService();
+        var yesNo = svc.ConfirmAsync("a?");
+        _ = svc.ConfirmAsync("a?");
+        await Assert.That(await yesNo).IsFalse();
+
+        var text = svc.PromptAsync("a?", "x");
+        _ = svc.PromptAsync("a?", "x");
+        await Assert.That(await text).IsNull();
+
+        var choice = svc.ChooseAsync("a?", ["A"]);
+        _ = svc.ChooseAsync("a?", ["A"]);
+        await Assert.That(await choice).IsNull();
+
+        var multi = svc.MultiChooseAsync("a?", ["A"], ["A"]);
+        _ = svc.MultiChooseAsync("a?", ["A"], ["A"]);
+        await Assert.That(await multi).IsNull();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Question_Without_Options_Ends_The_Pending_One(bool multi)
+    {
+        var svc = new ConfirmationService();
+        var first = svc.ConfirmAsync("first?");
+        int changes = 0;
+        svc.OnChanged += () => changes++;
+
+        if (multi) await svc.MultiChooseAsync("none", [], []);
+        else await svc.ChooseAsync("none", []);
+
+        await Assert.That(await first).IsFalse();
+        await Assert.That((svc.IsPending, changes)).IsEqualTo((false, 1));
     }
 
     [Test]
@@ -137,39 +173,33 @@ public class ConfirmationServiceTests
         // "every confirm is a delete" usage; explicit false is for
         // non-destructive prompts ("Save changes?" etc.).
         var svc = new ConfirmationService();
-        var task = svc.ConfirmAsync("delete?");
-        await Assert.That(svc.Destructive).IsTrue();
-        svc.Resolve(false);
-        await task;
+        _ = svc.ConfirmAsync("delete?");
+        var delete = (YesNoQuestion)svc.Pending!;
+        _ = svc.ConfirmAsync("save?", destructive: false);
+        var save = (YesNoQuestion)svc.Pending!;
+
+        await Assert.That((delete.Destructive, delete.ConfirmLabel, delete.CancelLabel))
+            .IsEqualTo((true, "Confirm", "Cancel"));
+        await Assert.That((save.Destructive, save.ConfirmLabel)).IsEqualTo((false, "OK"));
     }
 
     [Test]
     public async Task PromptAsync_Always_NonDestructive()
     {
-        // Text prompts use the primary palette because rename / edit
-        // is almost never destructive; the service forces this so
-        // call sites can't accidentally pass destructive: true and
-        // get a red OK button on a rename dialog.
+        // A rename never takes the danger palette.
         var svc = new ConfirmationService();
-        var task = svc.PromptAsync("rename?", "x");
-        await Assert.That(svc.Destructive).IsFalse();
-        svc.Resolve(false);
-        await task;
+        _ = svc.PromptAsync("rename?", "x");
+        var question = (TextQuestion)svc.Pending!;
+        await Assert.That((question.Destructive, question.ConfirmLabel)).IsEqualTo((false, "OK"));
     }
 
     [Test]
     public async Task ConfirmAsync_Custom_Labels_Surface_To_UI()
     {
-        // The dialog host reads ConfirmLabel / CancelLabel directly.
-        // Verbs match the question are the recommended pattern
-        // ("Discard / Keep editing" instead of "Confirm / Cancel")
-        // so the service stores them verbatim.
         var svc = new ConfirmationService();
-        var task = svc.ConfirmAsync("Discard?", confirmLabel: "Discard", cancelLabel: "Keep editing");
-        await Assert.That(svc.ConfirmLabel).IsEqualTo("Discard");
-        await Assert.That(svc.CancelLabel).IsEqualTo("Keep editing");
-        svc.Resolve(false);
-        await task;
+        _ = svc.ConfirmAsync("Discard?", confirmLabel: "Discard", cancelLabel: "Keep editing");
+        var question = (YesNoQuestion)svc.Pending!;
+        await Assert.That((question.ConfirmLabel, question.CancelLabel)).IsEqualTo(("Discard", "Keep editing"));
     }
 
     // ---------------- ChooseAsync ----------------------------------
@@ -179,18 +209,14 @@ public class ConfirmationServiceTests
     {
         var svc = new ConfirmationService();
         var task = svc.ChooseAsync("Export as:", ["GPX", "GeoJSON"]);
-        await Assert.That(svc.IsPending).IsTrue();
-        await Assert.That(svc.IsChoice).IsTrue();
-        await Assert.That(svc.IsTextPrompt).IsFalse();
-        await Assert.That(svc.Options.Count).IsEqualTo(2);
-        await Assert.That(svc.Options[1]).IsEqualTo("GeoJSON");
+        var question = (ChoiceQuestion)svc.Pending!;
+        await Assert.That(question.Options).IsEquivalentTo(["GPX", "GeoJSON"]);
+        await Assert.That(question.CancelLabel).IsEqualTo("Cancel");
 
         svc.Pick("GeoJSON");
 
         await Assert.That(await task).IsEqualTo("GeoJSON");
         await Assert.That(svc.IsPending).IsFalse();
-        await Assert.That(svc.IsChoice).IsFalse();
-        await Assert.That(svc.Options.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -216,22 +242,6 @@ public class ConfirmationServiceTests
         var result = await svc.ChooseAsync("?", []);
         await Assert.That(result).IsNull();
         await Assert.That(svc.IsPending).IsFalse();
-    }
-
-    [Test]
-    public async Task ChooseAsync_NonDestructive_NoConfirmLabel()
-    {
-        // Choosers don't have a single "confirm" button - each option
-        // is its own button - so ConfirmLabel is null. The dialog
-        // host branches on IsChoice and renders the option buttons
-        // instead of a primary button.
-        var svc = new ConfirmationService();
-        var task = svc.ChooseAsync("?", ["A", "B"]);
-        await Assert.That(svc.Destructive).IsFalse();
-        await Assert.That(svc.ConfirmLabel).IsNull();
-        await Assert.That(svc.CancelLabel).IsEqualTo("Cancel");
-        svc.Resolve(false);
-        await task;
     }
 
     [Test]
@@ -289,10 +299,9 @@ public class ConfirmationServiceTests
             "Pick fields", ["Speed", "Course", "Depth"],
             defaults: ["Speed", "Course", "Depth"]);
 
-        await Assert.That(svc.IsPending).IsTrue();
-        await Assert.That(svc.IsMultiChoice).IsTrue();
-        await Assert.That(svc.IsChoice).IsFalse();
-        await Assert.That(svc.MultiChoiceSelected.Count).IsEqualTo(3);
+        var question = (MultiChoiceQuestion)svc.Pending!;
+        await Assert.That(question.Selected.Count).IsEqualTo(3);
+        await Assert.That(question.ConfirmLabel).IsEqualTo("Export");
 
         svc.Resolve(true);
         var result = await task;
@@ -301,7 +310,7 @@ public class ConfirmationServiceTests
         await Assert.That(result.Contains("Speed")).IsTrue();
         await Assert.That(result.Contains("Course")).IsTrue();
         await Assert.That(result.Contains("Depth")).IsTrue();
-        await Assert.That(svc.IsMultiChoice).IsFalse();
+        await Assert.That(svc.IsPending).IsFalse();
     }
 
     [Test]
@@ -323,14 +332,15 @@ public class ConfirmationServiceTests
             defaults: ["Speed"]);
 
         // Default seeded one option only.
-        await Assert.That(svc.MultiChoiceSelected.Contains("Speed")).IsTrue();
-        await Assert.That(svc.MultiChoiceSelected.Contains("Course")).IsFalse();
+        var question = (MultiChoiceQuestion)svc.Pending!;
+        await Assert.That(question.Selected.Contains("Speed")).IsTrue();
+        await Assert.That(question.Selected.Contains("Course")).IsFalse();
 
-        svc.ToggleMultiChoice("Course", true);
-        await Assert.That(svc.MultiChoiceSelected.Contains("Course")).IsTrue();
+        question.Select("Course", true);
+        await Assert.That(question.Selected.Contains("Course")).IsTrue();
 
-        svc.ToggleMultiChoice("Speed", false);
-        await Assert.That(svc.MultiChoiceSelected.Contains("Speed")).IsFalse();
+        question.Select("Speed", false);
+        await Assert.That(question.Selected.Contains("Speed")).IsFalse();
 
         svc.Resolve(true);
         var result = await task;
@@ -350,9 +360,8 @@ public class ConfirmationServiceTests
             "Pick", ["Speed", "Course"],
             defaults: ["Speed", "NotAnOption"]);
 
-        await Assert.That(svc.MultiChoiceSelected.Count).IsEqualTo(1);
-        await Assert.That(svc.MultiChoiceSelected.Contains("Speed")).IsTrue();
-        await Assert.That(svc.MultiChoiceSelected.Contains("NotAnOption")).IsFalse();
+        var question = (MultiChoiceQuestion)svc.Pending!;
+        await Assert.That(question.Selected).IsEquivalentTo(["Speed"]);
 
         svc.Resolve(true);
         var result = await task;
@@ -388,24 +397,6 @@ public class ConfirmationServiceTests
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Count).IsEqualTo(0);
         await Assert.That(svc.IsPending).IsFalse();
-    }
-
-    [Test]
-    public async Task MultiChooseAsync_Toggle_Unknown_Option_IsNoOp()
-    {
-        // Defensive: the dialog host two-way-binds against the
-        // current Options list. A stale render that toggles a
-        // non-option key must not leak into the resolved set.
-        var svc = new ConfirmationService();
-        var task = svc.MultiChooseAsync(
-            "Pick", ["A"], defaults: []);
-
-        svc.ToggleMultiChoice("Z", true);
-        await Assert.That(svc.MultiChoiceSelected.Contains("Z")).IsFalse();
-
-        svc.Resolve(true);
-        var result = await task;
-        await Assert.That(result!.Count).IsEqualTo(0);
     }
 
     [Test]

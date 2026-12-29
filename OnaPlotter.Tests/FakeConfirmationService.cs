@@ -20,11 +20,6 @@ internal sealed class FakeConfirmationService : IConfirmationService
     /// open.</summary>
     public Action? WhileAsked { get; set; }
 
-    // Interface members added to support the Blazor-modal host. Tests
-    // that don't exercise the modal just ignore these.
-    public event Action? OnChanged { add { } remove { } }
-    public string Message => LastMessage ?? "";
-    public bool Destructive { get; private set; }
     public string? ConfirmLabel { get; private set; }
     public string? CancelLabel { get; private set; }
     /// <summary>A yes / no question stays open until <see cref="Resolve"/>,
@@ -32,31 +27,20 @@ internal sealed class FakeConfirmationService : IConfirmationService
     public bool Holds { get; set; }
     private TaskCompletionSource<bool>? _held;
     public bool IsPending => _held is not null;
-    public bool IsTextPrompt { get; private set; }
-    public bool IsChoice { get; private set; }
-    public bool IsMultiChoice { get; private set; }
-    public IReadOnlyList<string> Options { get; private set; } = [];
-    public IReadOnlySet<string> MultiChoiceSelected { get; private set; } =
-        new HashSet<string>(StringComparer.Ordinal);
-    public string TextValue { get; set; } = "";
     public void Resolve(bool ok)
     {
         var held = _held;
         _held = null;
         held?.SetResult(ok);
     }
-    public void Pick(string option) { /* tests resolve synchronously via AutoChooseValue */ }
-    public void ToggleMultiChoice(string option, bool value) { /* tests resolve via AutoMultiChooseValue */ }
 
     public Task<bool> ConfirmAsync(string message, bool destructive = true,
         string? confirmLabel = null, string? cancelLabel = null)
     {
         CallCount++;
         LastMessage = message;
-        Destructive = destructive;
         ConfirmLabel = confirmLabel;
         CancelLabel = cancelLabel;
-        IsTextPrompt = false;
         WhileAsked?.Invoke();
         if (!Holds) return Task.FromResult(AutoConfirm);
         _held = new TaskCompletionSource<bool>();
@@ -74,13 +58,8 @@ internal sealed class FakeConfirmationService : IConfirmationService
     {
         CallCount++;
         LastMessage = message;
-        Destructive = false;
         ConfirmLabel = confirmLabel;
         CancelLabel = cancelLabel;
-        IsTextPrompt = true;
-        IsChoice = false;
-        Options = [];
-        TextValue = initialValue;
         return Task.FromResult(AutoConfirm ? AutoPromptValue : null);
     }
 
@@ -94,14 +73,8 @@ internal sealed class FakeConfirmationService : IConfirmationService
     {
         CallCount++;
         LastMessage = message;
-        Destructive = false;
         ConfirmLabel = null;
         CancelLabel = "Cancel";
-        IsTextPrompt = false;
-        IsChoice = true;
-        IsMultiChoice = false;
-        Options = options;
-        TextValue = "";
         return Task.FromResult(AutoConfirm ? AutoChooseValue : null);
     }
 
@@ -120,16 +93,8 @@ internal sealed class FakeConfirmationService : IConfirmationService
     {
         CallCount++;
         LastMessage = message;
-        Destructive = false;
         ConfirmLabel = confirmLabel ?? "Export";
         CancelLabel = "Cancel";
-        IsTextPrompt = false;
-        IsChoice = false;
-        IsMultiChoice = true;
-        Options = options;
-        MultiChoiceSelected = AutoMultiChooseValue
-            ?? new HashSet<string>(defaults ?? [], StringComparer.Ordinal);
-        TextValue = "";
         return Task.FromResult(AutoConfirm
             ? AutoMultiChooseValue ?? new HashSet<string>(defaults ?? [], StringComparer.Ordinal)
             : null);

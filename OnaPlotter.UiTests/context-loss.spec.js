@@ -180,6 +180,8 @@ test.describe('context loss on the chart', () => {
             await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
             await page.mouse.down();
             await expect(hold).toHaveClass(/alarm-holding/, { timeout: 1_000 });
+            // The bar fills in the hold's own time.
+            expect(await hold.evaluate(el => getComputedStyle(el, '::after').animationDuration)).toBe('0.6s');
             await page.mouse.up();
             await expect(hold).not.toHaveClass(/alarm-holding/);
             expect(await page.evaluate(() => window.__onaMap.restoreContext())).toBe(true);

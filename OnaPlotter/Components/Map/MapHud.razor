@@ -556,22 +556,25 @@
             @* Engaging the autopilot into any non-standby mode is potentially
                dangerous on a charter boat where crew can knock a button in
                passing. Stby stays an instant tap (that's the "safety"
-               direction). Auto / Wind / Route require a 600 ms hold; an
-               accidental tap does nothing. *@
+               direction). Auto / Wind / Route require a hold
+               (HoldToConfirm); an accidental tap does nothing. *@
             <div class="ap-modes">
                 <button class="ap-mode-btn @(AutopilotStates.IsStandby(Data.AutopilotState) ? "active" : "")"
                         @onclick='() => SetAutopilotStateAsync("standby")'>Stby</button>
                 @if (EngageButtonsShown)
                 {
                     <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.IsAuto(Data.AutopilotState) ? "active" : "") @(holding == "auto" ? "holding" : "")"
+                            style="@HoldToConfirm.Style"
                             @onpointerdown='@(() => ApHoldStart("auto"))'
                             @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
                             @onpointercancel="ApHoldEnd" title="Hold to engage Auto">Auto</button>
                     <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.IsWind(Data.AutopilotState) ? "active" : "") @(holding == "wind" ? "holding" : "")"
+                            style="@HoldToConfirm.Style"
                             @onpointerdown='@(() => ApHoldStart("wind"))'
                             @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
                             @onpointercancel="ApHoldEnd" title="Hold to engage Wind">Wind</button>
                     <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.Is(Data.AutopilotState, "route") ? "active" : "") @(holding == "route" ? "holding" : "")"
+                            style="@HoldToConfirm.Style"
                             @onpointerdown='@(() => ApHoldStart("route"))'
                             @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
                             @onpointercancel="ApHoldEnd" title="Hold to engage Route">Route</button>
@@ -1476,10 +1479,7 @@
         => new(SvgText.Element(x, y, letter, cssClass: cls, fontSize: 7, coordFormat: null));
 
     // --- Autopilot hold-to-engage ---
-    // 600 ms is long enough that an accidental brush does nothing, short
-    // enough that an intentional press feels responsive. The CSS `.holding`
-    // class draws a progress sweep during the wait.
-    private const int ApHoldMs = 600;
+    // The CSS `.holding` class draws the bar during the wait.
     private string? holding;
     private CancellationTokenSource? _apHoldCts;
 
@@ -1541,7 +1541,7 @@
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(ApHoldMs), Time, ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(HoldToConfirm.Ms), Time, ct);
             // Second line of defence behind OnAfterRender: the parameters
             // or the data may already have taken the buttons away before
             // the HUD repainted.

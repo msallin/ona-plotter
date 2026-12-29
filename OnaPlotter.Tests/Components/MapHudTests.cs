@@ -1553,6 +1553,24 @@ public class MapHudTests
     }
 
     [Test]
+    public async Task ApHold_The_Bar_Fills_In_The_Time_The_Hold_Takes()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+        await Assert.That(cut.FindAll(".ap-engage-btn").Select(b => b.GetAttribute("style")!))
+            .IsEquivalentTo(Enumerable.Repeat("--hold-ms: 600ms", 3));
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(599));
+        await SettleAsync(ctx);
+        await Assert.That(ap.States).IsEmpty();
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEquivalentTo(new[] { "auto" });
+    }
+
+    [Test]
     [Arguments("Stby", 403, "Autopilot refused standby: no")]
     [Arguments("Stby", null, "Autopilot: no answer to standby. Check the pilot")]
     [Arguments("Stby while editing", 403, "Autopilot refused standby: no")]

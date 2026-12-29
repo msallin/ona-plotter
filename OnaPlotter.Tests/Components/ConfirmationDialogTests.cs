@@ -1,7 +1,9 @@
 using Bunit;
 using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Services;
 using OnaPlotter.Services.State;
@@ -10,19 +12,197 @@ namespace OnaPlotter.Tests.Components;
 
 public class ConfirmationDialogTests
 {
+    private const string Viewport = "./js/platform/viewport.js";
+
+    private sealed class Rig : IDisposable
+    {
+        public Bunit.BunitContext Ctx { get; } = new();
+        public ConfirmationService Confirmations { get; } = new();
+        public ChartHold Chart { get; } = new();
+        public BunitJSModuleInterop Module { get; }
+        public IRenderedComponent<ConfirmationDialog> Cut { get; }
+
+        public Rig()
+        {
+            Ctx.Services.AddSingleton<IPendingQuestion>(Confirmations);
+            Ctx.Services.AddSingleton(Chart);
+            Ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+            Module = Ctx.JSInterop.SetupModule(Viewport);
+            Module.Mode = JSRuntimeMode.Loose;
+            Ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("map");
+            Cut = Ctx.Render<ConfirmationDialog>();
+        }
+
+        // By element reference id. The markup carries one only when the
+        // element is new, so each question's are noted as it opens.
+        private readonly Dictionary<string, string> _controls = [];
+
+        /// <summary>Asks on the renderer, as a component does.</summary>
+        public async Task<T> AskAsync<T>(Func<ConfirmationService, T> ask)
+        {
+            T asked = default!;
+            await Cut.InvokeAsync(() => asked = ask(Confirmations));
+            foreach (var element in Cut.FindAll("button, input"))
+            {
+                if (element.Attributes.FirstOrDefault(a => a.Name.EndsWith("elementreference", StringComparison.OrdinalIgnoreCase))
+                    is { Value.Length: > 0 } reference)
+                {
+                    _controls[reference.Value] = element.TagName == "INPUT" ? "input" : element.TextContent.Trim();
+                }
+            }
+            return asked;
+        }
+
+        /// <summary>Which of the dialog's controls the last focus call named.</summary>
+        public string Focused()
+            => _controls[((ElementReference)Ctx.JSInterop.Invocations["Blazor._internal.domWrapper.focus"][^1].Arguments[0]!).Id];
+
+        public int FocusCalls => Ctx.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count;
+
+        public Task PressOnDialogAsync(string key)
+            => Cut.InvokeAsync(() => Cut.Find(".confirm-dialog").KeyDownAsync(new KeyboardEventArgs { Key = key }));
+
+        /// <summary>A key on the focused control, which bubbles to the dialog.
+        /// A button answers Enter with a click of its own.</summary>
+        public Task PressAsync(string selector, string key)
+            => Cut.InvokeAsync(() => Cut.Find(selector).KeyDownAsync(new KeyboardEventArgs { Key = key }));
+
+        public void Dispose() => Ctx.Dispose();
+    }
+
+    [Test]
+    public async Task Enter_On_Cancel_Refuses_The_Question()
+    {
+        using var rig = new Rig();
+        var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete waypoint 'A'?"));
+
+        // The browser turns Enter on a button into the key press, then the click.
+        await rig.PressAsync(".confirm-btn-cancel", "Enter");
+        await Assert.That(asked.IsCompleted).IsFalse();
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-cancel").ClickAsync(new()));
+
+        await Assert.That(await asked).IsFalse();
+    }
+
+    [Test]
+    public async Task Enter_On_Cancel_Picks_No_Fields()
+    {
+        using var rig = new Rig();
+        var asked = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed"], ["Speed"]));
+
+        await rig.PressAsync(".confirm-btn-cancel", "Enter");
+        await Assert.That(asked.IsCompleted).IsFalse();
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-cancel").ClickAsync(new()));
+
+        await Assert.That(await asked).IsNull();
+    }
+
+    [Test]
+    public async Task Enter_In_The_Input_Answers_With_The_Text()
+    {
+        using var rig = new Rig();
+        var asked = await rig.AskAsync(c => c.PromptAsync("Rename to?", "old"));
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-input").InputAsync(new() { Value = "new" }));
+
+        await rig.PressAsync(".confirm-input", "Enter");
+
+        await Assert.That(await asked).IsEqualTo("new");
+    }
+
+    [Test]
+    [Arguments("confirm")]
+    [Arguments("prompt")]
+    [Arguments("choose")]
+    [Arguments("multi")]
+    public async Task Escape_Cancels(string kind)
+    {
+        using var rig = new Rig();
+        Task asked = await rig.AskAsync<Task>(c => kind switch
+        {
+            "confirm" => c.ConfirmAsync("?"),
+            "prompt" => c.PromptAsync("?"),
+            "choose" => c.ChooseAsync("?", ["A"]),
+            _ => c.MultiChooseAsync("?", ["A"], ["A"]),
+        });
+
+        await rig.PressOnDialogAsync("Escape");
+
+        await asked;
+        await Assert.That(rig.Confirmations.IsPending).IsFalse();
+        await Assert.That(asked switch
+        {
+            Task<bool> yesNo => !yesNo.Result,
+            Task<string?> text => text.Result is null,
+            Task<IReadOnlySet<string>?> set => set.Result is null,
+            _ => false,
+        }).IsTrue();
+    }
+
+    [Test]
+    public async Task Every_Question_Takes_The_Focus_And_Holds_It()
+    {
+        using var rig = new Rig();
+
+        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
+        await Assert.That(rig.Focused()).IsEqualTo("Cancel");
+        await Assert.That(rig.Module.Invocations["attachFocusTrap"].Count).IsEqualTo(1);
+
+        // One question in place of another, the dialog staying up.
+        _ = await rig.AskAsync(c => c.PromptAsync("Rename to?"));
+        await Assert.That(rig.Focused()).IsEqualTo("input");
+
+        var fields = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed"], []));
+        await Assert.That(rig.Focused()).IsEqualTo("Cancel");
+
+        // Ticking a box leaves the focus where the helm put it.
+        int calls = rig.FocusCalls;
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find("input[type=checkbox]").ChangeAsync(new() { Value = true }));
+        await Assert.That(rig.FocusCalls).IsEqualTo(calls);
+        await Assert.That(fields.IsCompleted).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Buttons_And_Fields_Answer_The_Question_Shown()
+    {
+        using var rig = new Rig();
+        var yes = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
+        await Assert.That(rig.Cut.Find(".confirm-btn-danger").TextContent.Trim()).IsEqualTo("Confirm");
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-danger").ClickAsync(new()));
+        await Assert.That(await yes).IsTrue();
+
+        var picked = await rig.AskAsync(c => c.ChooseAsync("Export as:", ["GPX", "GeoJSON"]));
+        await rig.Cut.InvokeAsync(() => rig.Cut.FindAll(".confirm-btn-primary")[1].ClickAsync(new()));
+        await Assert.That(await picked).IsEqualTo("GeoJSON");
+
+        var fields = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed", "Depth"], ["Speed"]));
+        var group = rig.Cut.Find("[role=group]");
+        await Assert.That(rig.Cut.Find($"#{group.GetAttribute("aria-labelledby")}").TextContent).IsEqualTo("Export with:");
+        await rig.Cut.InvokeAsync(() => rig.Cut.FindAll("input[type=checkbox]")[0].ChangeAsync(new() { Value = false }));
+        await rig.Cut.InvokeAsync(() => rig.Cut.FindAll("input[type=checkbox]")[1].ChangeAsync(new() { Value = true }));
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-primary").ClickAsync(new()));
+        await Assert.That(await fields).IsEquivalentTo(["Depth"]);
+        await Assert.That(rig.Cut.FindAll(".confirm-dialog")).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Failing_Focus_Trap_Leaves_The_Question_Answerable()
+    {
+        using var rig = new Rig();
+        rig.Module.SetupVoid("attachFocusTrap", _ => true).SetException(new JSException("gone"));
+
+        var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
+        await rig.PressOnDialogAsync("Escape");
+
+        await Assert.That(await asked).IsFalse();
+    }
+
     [Test]
     public async Task A_Question_Goes_With_The_Page_That_Asked_It()
     {
-        using var ctx = new Bunit.BunitContext();
-        var confirmations = new ConfirmationService();
-        ctx.Services.AddSingleton<IConfirmationService>(confirmations);
-        var chart = new ChartHold();
-        ctx.Services.AddSingleton(chart);
-        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        var navigation = ctx.Services.GetRequiredService<NavigationManager>();
-        navigation.NavigateTo("map");
-        ctx.Render<ConfirmationDialog>();
-        var asked = confirmations.ChooseAsync("Restore?", ["Restore", "Discard"]);
+        using var rig = new Rig();
+        var (confirmations, chart) = (rig.Confirmations, rig.Chart);
+        var navigation = rig.Ctx.Services.GetRequiredService<NavigationManager>();
+        var asked = await rig.AskAsync(c => c.ChooseAsync("Restore?", ["Restore", "Discard"]));
 
         // The page's own query leaves it open.
         navigation.NavigateTo("map?focus=route:r1");

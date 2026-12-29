@@ -3745,8 +3745,26 @@ html, body {
     font-weight: 600;
 }
 
-/* Danger-alarm body: hold-to-dismiss. Same sweep pattern as the
-   autopilot engage button so the interaction grammar matches. The
+/* The bar of a hold-to-confirm, over a held danger alarm, its button in the
+   log and the autopilot's engage buttons; each gives its fill. The element
+   carries the hold's time, --hold-ms (HoldToConfirm.Style). A full-size layer
+   is scaled, not grown, so the sweep stays on the compositor. */
+.alarm-body-hold.alarm-holding::after,
+.alarm-action-danger.alarm-holding::after,
+.ap-mode-btn.ap-engage-btn.holding::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform-origin: left center;
+    animation: hold-fill var(--hold-ms) linear forwards;
+    pointer-events: none;
+}
+@keyframes hold-fill {
+    from { transform: scaleX(0); }
+    to   { transform: scaleX(1); }
+}
+
+/* Danger-alarm body: hold-to-dismiss, as the autopilot engages. The
    "hold to dismiss" hint is muted unless the user is pressing;
    it becomes louder during the hold so the helmsman knows something
    is happening. */
@@ -3770,23 +3788,10 @@ html, body {
     opacity: 1;
 }
 .alarm-body-hold.alarm-holding::after {
-    content: "";
-    position: absolute;
-    inset: 0;
     /* Banner ink at low alpha so the sweep follows the theme and
        night palettes instead of painting white. */
     background: currentColor;
     opacity: 0.24;
-    /* Scale a full-size layer instead of growing width so the sweep
-       stays on the compositor. Duration matches
-       MainLayout.AlarmHoldMs - keep in sync. */
-    transform-origin: left center;
-    animation: alarm-hold-fill 600ms linear forwards;
-    pointer-events: none;
-}
-@keyframes alarm-hold-fill {
-    from { transform: scaleX(0); }
-    to   { transform: scaleX(1); }
 }
 .alarm-snooze,
 .alarm-action {
@@ -4763,15 +4768,8 @@ html, body {
     position: relative;
     overflow: hidden;
 }
-/* Hold-to-dismiss progress, same sweep as the banner body. */
 .alarm-action-danger.alarm-holding::after {
-    content: "";
-    position: absolute;
-    inset: 0;
     background: rgba(var(--sev-danger-rgb), 0.3);
-    transform-origin: left center;
-    animation: alarm-hold-fill 600ms linear forwards;
-    pointer-events: none;
 }
 
 /* Compact-tier blink on the topbar button while alarms are active. The
@@ -7782,28 +7780,18 @@ button.hud-card-progress {
     box-shadow: inset 0 0 0 1px rgba(var(--sk-accent-rgb), 0.3);
 }
 
-/* Hold-to-engage: Auto / Wind / Route require a 600 ms press. The
-   .holding class draws a horizontal fill sweep so the captain sees
-   the progress; animation duration mirrors MapHud.ApHoldMs. */
+/* Hold-to-engage: Auto / Wind / Route. */
 .ap-mode-btn.ap-engage-btn {
     position: relative;
     overflow: hidden;
 }
 .ap-mode-btn.ap-engage-btn.holding::after {
-    content: "";
-    position: absolute;
-    inset: 0;
     background: rgba(var(--sk-accent-rgb), 0.30);
-    transform-origin: left center;
-    animation: alarm-hold-fill 600ms linear forwards;
-    pointer-events: none;
 }
 
 /* Radar HUD card. Shares the autopilot card's chrome (.ap-engaged
-   border tint when transmitting; .ap-mode-btn for the power buttons;
-   the .holding sweep on the Transmit button via .ap-engage-btn) so
-   the helm reads "this is a hold-to-confirm" without learning new
-   visual language. Sits at the top of the bottom-right HUD stack. */
+   border tint when transmitting; .ap-mode-btn for the power button).
+   Sits at the top of the bottom-right HUD stack. */
 .radar-hud-panel { min-width: 160px; text-align: center; }
 
 /* Picker shown only when more than one radar is detected. Sized like

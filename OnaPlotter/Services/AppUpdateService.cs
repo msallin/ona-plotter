@@ -70,8 +70,7 @@ public sealed class AppUpdateService : IAsyncDisposable
             _selfRef ??= DotNetObjectReference.Create(this);
             HasServiceWorker = await _module.InvokeAsync<bool>(
                 "watchForUpdate", _selfRef, nameof(OnUpdateReady), nameof(OnInstallFailed));
-            StoragePersistence = ParsePersistence(await _module.InvokeAsync<string>("requestPersistentStorage"));
-            _logger.LogInformation("[storage] persistent storage: {Persistence}", StoragePersistence);
+            await RequestPersistentStorageAsync(_module);
             OnChanged?.Invoke();
         }
         catch (JSDisconnectedException) { }
@@ -80,6 +79,20 @@ public sealed class AppUpdateService : IAsyncDisposable
             _logger.LogWarning(ex, "[update] service worker update watch unavailable");
             await _module.DisposeQuietlyAsync();
             _module = null;
+        }
+    }
+
+    // On its own: its failure says nothing about the update watch.
+    private async Task RequestPersistentStorageAsync(IJSObjectReference module)
+    {
+        try
+        {
+            StoragePersistence = ParsePersistence(await module.InvokeAsync<string>("requestPersistentStorage"));
+            _logger.LogInformation("[storage] persistent storage: {Persistence}", StoragePersistence);
+        }
+        catch (JSException ex)
+        {
+            _logger.LogWarning(ex, "[storage] asking for persistent storage failed");
         }
     }
 
@@ -118,7 +131,14 @@ public sealed class AppUpdateService : IAsyncDisposable
     /// none is waiting, asks the browser to fetch the new worker. A failed or
     /// interrupted install is retried so too, ever more rarely, as each try
     /// downloads again.</summary>
-    public async Task PollAsync(string? newBuild) => await _module.InvokeVoidQuietAsync("poll", newBuild);
+    public async Task PollAsync(string? newBuild)
+    {
+        try { await _module.InvokeVoidQuietAsync("poll", newBuild); }
+        catch (JSException ex)
+        {
+            _logger.LogWarning(ex, "[update] the update check failed");
+        }
+    }
 
     /// <summary>Lets the waiting build take over and reloads this page into
     /// it. False when no build is waiting (or the module is missing), so
