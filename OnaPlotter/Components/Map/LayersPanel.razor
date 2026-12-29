@@ -169,6 +169,7 @@
                            OnTogglePumpOut="OnToggleMarinePoiPumpOut" />
 
     <WeatherSection WeatherVisible="WeatherOverlayVisible"
+                    WeatherStatus="@WeatherOverlayStatus"
                     WeatherOpacityPercent="WeatherOverlayOpacityPercent"
                     WindForecastVisible="WindForecastVisible"
                     TidalCurrentVisible="TidalCurrentVisible"
@@ -234,6 +235,8 @@
     [Parameter] public bool ShowKeyboardHints { get; set; }
     [Parameter] public bool ServerTrackVisible { get; set; }
     [Parameter] public bool WeatherOverlayVisible { get; set; }
+    /// <summary>See <see cref="WeatherOverlayController.Status"/>.</summary>
+    [Parameter] public string? WeatherOverlayStatus { get; set; }
     [Parameter] public int WeatherOverlayOpacityPercent { get; set; } = 50;
     [Parameter] public bool RegionsVisible { get; set; } = true;
     [Parameter] public bool AtonsVisible { get; set; } = true;

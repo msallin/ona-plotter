@@ -114,6 +114,43 @@ public class MapPageLayersPanelTests
         ("Forecast on route waypoints", nameof(FakeSettings.RouteForecastLabels)));
 
     [Test]
+    public async Task The_Rain_Radar_Says_In_Its_Row_Of_When_The_Rain_On_The_Chart_Is()
+    {
+        await using var page = new MapPageFixture();
+        page.Answer = request => request.RequestUri!.ToString() != RainRadarSource.IndexUrl ? null
+            : Task.FromResult(new HttpResponseMessage
+            {
+                Content = new StringContent($$$"""
+                    {"host":"https://tiles.example","radar":{"past":[{"time":{{{page.Time.GetUtcNow().ToUnixTimeSeconds() - 600}}},"path":"/v2/radar/a"}]}}
+                    """),
+            });
+        await page.RenderAsync();
+
+        await page.ToggleLayerAsync("Weather", "Rain radar", true);
+        await page.Until(() =>
+        {
+            page.Bridge.LoadAll();
+            if (page.Bridge.FrameRequested) page.Bridge.Frame();
+            return page.Cut.FindAll(".weather-status").SingleOrDefault()?.TextContent == "Rain at 11:50";
+        });
+
+        await page.ToggleLayerAsync("Weather", "Rain radar", false);
+        await Assert.That(page.Cut.FindAll(".weather-status")).IsEmpty();
+        await Assert.That(page.Layers.Weather.Drawn).IsNull();
+    }
+
+    [Test]
+    public async Task A_Rain_Radar_That_Cannot_Be_Had_Is_Said_While_The_Page_Is_There()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.ToggleLayerAsync("Weather", "Rain radar", true);
+        await page.Until(() => page.Told.Contains("Rain radar unavailable"));
+
+        await page.LeaveAsync();
+        await Assert.That(page.Told).DoesNotContain("Rain radar unavailable");
+    }
+
+    [Test]
     public async Task The_Choices_Of_The_Ship_Track()
     {
         await using var page = await new MapPageFixture().RenderAsync();

@@ -1075,7 +1075,12 @@ the same for the data and the link, once per waking.
   under the first such chart in Layers and in the map legend, in the helm's unit
   (`Unit.DepthText`); they say nothing of a draught or of safety.
 - **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
-  `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.
+  `SwapPolicy.Freshness`, native to zoom 7. A frame has an address and a time
+  of its own, and the layer has no clock: `WeatherOverlayController` hands new
+  frames over and takes old ones off. `Drawn` is the frame on the chart, never
+  the staged one, and `DrawnInFull` is false while its tiles do not cover the
+  view as it is: a missing tile is not "no rain". `DrawnChanged` tells when they
+  do again, not when they cease to; the controller gives a pan 30 s.
 - **Filter and night** are slot chains (§5.5, `SlotColorFilters`). The
   History map has the night chain but no chart filter and no wash.
 - **The History map's base** is the vector map and its names, big type

@@ -46,7 +46,7 @@ public class ContextRestoreTests
             c => c.Session.Layers.Charts.SetChartLayerOrder(v == 0 ? ["b", "a", "base"] : ["a", "b", "base"]));
         yield return ("S-57 chart, with its marks", c => c.AddChart("enc", v, vector: true, style: S57Style.Id));
         yield return ("chart overlay", c => c.AddChart("seamarks", v, overlay: true));
-        yield return ("weather", c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
+        yield return ("weather", c => c.Session.Layers.Weather.SetWeatherOverlay(new($"/rain{v}/{{z}}/{{x}}/{{y}}", TestClock.FixedUtcNow), 0.5));
         yield return ("wind forecast", c => c.Session.Layers.Wind.Set([new FlowSymbol(Lat + d, Lon + 0.001, 8 + 3 * v, 1)]));
         yield return ("tidal current", c => c.Session.Layers.Current.Set([new FlowSymbol(Lat - d, Lon + 0.002, 0.5f + v, 2)]));
         yield return ("chart filter", c => c.Session.Layers.Charts.SetChartFilter(new ChartFilter(120 + v, 100, 100)));

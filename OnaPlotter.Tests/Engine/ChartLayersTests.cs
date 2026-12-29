@@ -31,7 +31,7 @@ public class ChartLayersTests
     private const int TileX = 8653, TileY = 5255;
     private const string Grid = "grid/{z}/{x}/{y}";
     private const string Overlay = "seamark/{z}/{x}/{y}";
-    private const string Rain = "rain/{z}/{x}/{y}";
+    private static readonly WeatherFrame Rain = new("rain/{z}/{x}/{y}", TestClock.FixedUtcNow);
     private const string Vector = "https://v1/{z}/{x}/{y}.pbf";
 
     // The lines' casing goes by it, so neither an overlay, which is
