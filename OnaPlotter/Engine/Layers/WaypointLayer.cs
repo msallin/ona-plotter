@@ -29,7 +29,7 @@ namespace OnaPlotter.Engine.Layers;
 /// Both are the alarm chip (<see cref="LabelLook.CpaDanger"/>, a red
 /// border, the first line bold), the look of a label the helm must read.
 /// The disc stays drawn under the ping, so the casualty never blinks out. A
-/// device set to reduced motion (read when a MOB is added) shows no ping.</item>
+/// device set to reduced motion (read each frame with an active MOB) shows no ping.</item>
 /// </list>
 ///
 /// <para><b>Slots.</b> An active MOB's disc is drawn, and hit, in
@@ -168,7 +168,6 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
 
     private readonly CameraOrigin _cameraOrigin = new();
     private DrawnCopies _copies;
-    private bool _reducedMotion;
     private bool _pinsDirty = true;
     private bool _circlesDirty = true;
     private bool _linesDirty = true;
@@ -264,7 +263,6 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         pin.CreatedAtIso = createdAtIso;
         if (pin.Kind == PinKind.ActiveMob)
         {
-            _reducedMotion = _host.Bridge.PrefersReducedMotion();
             if (!TryParseUtc(createdAtIso, out var raised) && !_raisedAt.TryGetValue(id, out raised)) raised = _clock.GetUtcNow();
             _raisedAt[id] = raised;
             var now = _clock.GetUtcNow();
@@ -409,8 +407,9 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         }
         // The ping runs while it can be seen; a camera move or resize that
         // brings it back asks for a frame of its own. Under reduced motion it
-        // has no sprite, so none is drawn.
-        var ping = _reducedMotion ? default : _pulseSprite.Rect;
+        // has no sprite, so none is drawn. The device's setting can change at
+        // any time, so it is read while there is an alarm.
+        var ping = ActiveMobs.Count > 0 && _host.Bridge.PrefersReducedMotion() ? default : _pulseSprite.Rect;
         if (_overlay.WritePulses(ActiveMobs, ping, t, _cameraOrigin.Value, camera, MobDiameterPx))
             _host.RequestPulseFrame(t);
     }
