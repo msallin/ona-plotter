@@ -67,7 +67,7 @@ function fake2d() {
 
 const NET_EXPORTS = [
     'Frame', 'Wake', 'NetworkOnline', 'RendererFailed', 'CameraStep', 'CameraEnd', 'CameraPanBy', 'CameraJump',
-    'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ZoomButton', 'TileLoaded', 'TileFailed', 'TileBytesReady', 'ContextLost', 'ContextRestored',
+    'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ReducedMotion', 'ZoomButton', 'TileLoaded', 'TileFailed', 'TileBytesReady', 'ContextLost', 'ContextRestored',
 ];
 
 function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
@@ -98,7 +98,7 @@ function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
     };
     doc.getElementById = (id) => (id === 'map' ? parent : null);
     const win = new FakeElement('window');
-    const reducedMotion = { matches: false };
+    const reducedMotion = Object.assign(new FakeElement('mql'), { matches: false });
     win.matchMedia = (query) => (query === '(prefers-reduced-motion: reduce)'
         ? reducedMotion : { addEventListener() {}, removeEventListener() {} });
     const theme = { background: 'rgb(221, 221, 221)' };
@@ -773,6 +773,22 @@ test('reduced motion is the system\'s prefers-reduced-motion, as it changes', ()
     assert.equal(r.renderer.prefersReducedMotion(), true);
     r.reducedMotion.matches = false;
     assert.equal(r.renderer.prefersReducedMotion(), false);
+});
+
+test('a change of prefers-reduced-motion is reported to C# while mounted', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const reported = () => r.net.calls.filter(([name]) => name === 'ReducedMotion').map(([, value]) => value);
+
+    r.reducedMotion.matches = true;
+    r.reducedMotion.fire('change');
+    r.reducedMotion.matches = false;
+    r.reducedMotion.fire('change');
+    assert.deepEqual(reported(), [true, false]);
+
+    r.renderer.unmount();
+    r.reducedMotion.fire('change');
+    assert.deepEqual(reported(), [true, false]);
 });
 
 test('the label atlas keeps within the GPU\'s largest texture', () => {

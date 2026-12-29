@@ -400,6 +400,27 @@ public class AisLayerTests
     }
 
     [Test]
+    public async Task A_Change_Of_The_Reduced_Motion_Setting_Stops_And_Starts_The_Rings()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger }));
+        rig.Run();
+        float Width() => Rig.Quad(rig.Records(rig.Layer.Markers.Animated), 0)[QuadRecord.OffsetW];
+
+        rig.Bridge.ChangeReducedMotion(true);
+        rig.Bridge.Settle();
+        float still = Width();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        // It wakes the chart at rest, and the ring moves again.
+        rig.Bridge.ChangeReducedMotion(false);
+        rig.Bridge.Frame(stepMs: 100);
+        float first = Width();
+        rig.Bridge.WakeFrame(100);
+        await Assert.That((first == still, Width() == first)).IsEqualTo((false, false));
+    }
+
+    [Test]
     public async Task Under_Reduced_Motion_The_Ring_And_The_Beacon_Hold_Still()
     {
         // app.css's prefers-reduced-motion: the ring stays at 1.8x, opaque,

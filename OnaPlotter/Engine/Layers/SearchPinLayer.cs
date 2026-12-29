@@ -77,7 +77,7 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
         {
             _dirty = true;
             _start = t;
-            _pulsing = _view.SearchPin is not null && !_host.Bridge.PrefersReducedMotion();
+            _pulsing = _view.SearchPin is not null;
             _pinVersion = _view.SearchPinVersion;
         }
         if (_view.SearchPin is not { } pin)
@@ -94,7 +94,8 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
         {
             double p = (t - _start) / PulseMs;
             _dirty = true;
-            if (p >= Pulses) _pulsing = false;
+            // Reduced motion ends it, for good.
+            if (p >= Pulses || _host.ReducedMotion) _pulsing = false;
             else pulse = Easing.ThereAndBack(Easing.Phase(p, 1));
         }
         if (!_dirty) return;
