@@ -1,0 +1,180 @@
+using OnaPlotter.Models;
+using OnaPlotter.Services.Mob;
+
+namespace OnaPlotter.Tests.Services.Mob;
+
+/// <summary>
+/// The pin of a MOB raised here, from the press to history: one per MOB,
+/// whatever a reload interrupts.
+/// </summary>
+public class MobPinTests
+{
+    private const double Lat = 54.5, Lon = 10.2;
+
+    [Test]
+    public async Task Reload_Between_The_Pins_Answer_And_The_Raises_Leaves_One_Pin()
+    {
+        using var boat = new MobBoat { HoldRequests = true };
+        boat.Connect();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
+        var id = boat.ServerPins.Single().Id;
+        boat.Reload();
+        await Assert.That(boat.Chart.Waypoints.Single().Id).IsEqualTo(id);
+
+        boat.Settle();
+        var pin = boat.ServerPins.Single();
+        await Assert.That(pin.Id).IsEqualTo(id);
+        await Assert.That(pin.MobAlarmId).IsEqualTo(boat.ServerMobs.Single().Tail);
+        await Assert.That(boat.SentCount("PIN")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Chart_That_Fails_At_Every_Pin_Keeps_No_Mob_No_Pin_And_No_Cancel_From_The_Server()
+    {
+        using var boat = new MobBoat { ChartThrows = true };
+        boat.Connect();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        await Assert.That(boat.ServerMobs.Single().Message).IsEqualTo("A");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.ServerMobs).IsEmpty();
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Pin_Is_Set_Inactive_While_The_Server_Does_Not_Answer_The_Delete()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.HoldRequests = true;
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.InFlight.Any(r => r.Verb == "LIST")).IsTrue();
+        boat.InFlight.Single(r => r.Verb == "UNPIN").Complete(MobBoat.Outcome.Ok);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Pin_Of_A_Mob_Ended_Elsewhere_Is_Set_Inactive_After_Requests_That_Threw()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.RequestsThrow = true;
+        boat.Store.Clear(MobPath.Of(id));
+        boat.RequestsThrow = false;
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+        boat.Clock.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    /// <summary>The pin another device gave the MOBs it raises at the
+    /// plugin's path.</summary>
+    private static SignalkWaypoint PinOfTheBeacon(string name, double? lat = Lat) => new()
+    {
+        Id = "beacon-pin", Name = name, Latitude = lat, Longitude = Lon,
+        IsMob = true, IsMobActive = true, MobAlarmId = "beacon",
+    };
+
+    [Test]
+    public async Task Pin_Changed_While_Its_Deactivate_Is_Out_Is_Written_Again_By_The_Next_Cancel()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        boat.Chart.Load([PinOfTheBeacon("first")]);
+        boat.HoldRequests = true;
+        boat.RaiseFromPlugin("A");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        var first = boat.InFlight.Single(r => r.Verb == "UNPIN");
+
+        boat.Chart.Load([PinOfTheBeacon("second")]);
+        boat.RaiseFromPlugin("B");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(1);
+
+        boat.HoldRequests = false;
+        first.Complete(MobBoat.Outcome.Ok);
+        await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(2);
+        await Assert.That(boat.ServerPins.Single().Name).IsEqualTo("second");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        boat.Settle();
+        await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Pin_Without_A_Position_Goes_Inactive_Here_And_Is_Not_Sent()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        boat.Chart.Load([PinOfTheBeacon("pin", lat: null)]);
+        boat.RaiseFromPlugin("A");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Pin_That_Lost_Its_Position_Elsewhere_Is_Set_Inactive_Where_It_Was_Raised()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Chart.Load([new SignalkWaypoint
+        {
+            Id = boat.ServerPins.Single().Id, Name = "A", IsMob = true, IsMobActive = true,
+            Stored = System.Text.Json.JsonElement.Parse("{}"),
+        }]);
+        await boat.Service.ClearAllAsync();
+        var pin = boat.ServerPins.Single();
+        await Assert.That(pin.IsMobActive).IsFalse();
+        await Assert.That((pin.Latitude, pin.Longitude)).IsEqualTo((Lat, Lon));
+    }
+
+    [Test]
+    public async Task Cancel_An_Earlier_Version_Saved_In_One_Record_Goes_On()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Drop();
+        // What that version would have left on the disk.
+        foreach (var key in (string[])["mob.pendingPin.v1", "mob.active.v1"]) await boat.Disk.RemoveAsync(key);
+        const string old = "mob.pendingClear.v1";
+        await boat.Disk.SetAsync(old, $$"""
+            [{"NotificationId":"{{id}}","NotificationDeletePending":true,"WaypointId":"{{boat.ServerPins.Single().Id}}",
+              "WaypointDeactivatePending":true,"WaypointName":"MOB: 12:00:00","WaypointLat":54.5,"WaypointLon":10.2,
+              "WaypointMobAlarmId":"{{id}}","WaypointCreatedAt":"2026-05-03T12:00:00Z"}]
+            """);
+        boat.Reload();
+        await Assert.That(await boat.Disk.GetAsync(old)).IsNull();
+        // Still without a link when the page closes again.
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+
+        boat.Settle();
+        await Assert.That(boat.ServerMobs).IsEmpty();
+        var pin = boat.ServerPins.Single();
+        await Assert.That(pin.IsMobActive).IsFalse();
+        await Assert.That(pin.Name).IsEqualTo("MOB: 12:00:00");
+        await Assert.That(pin.CreatedAt).IsEqualTo(new DateTime(2026, 5, 3, 12, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Test]
+    public async Task Reload_With_Only_The_Raise_Saved_Pins_The_Mob_At_The_Time_It_Was_Raised()
+    {
+        using var boat = new MobBoat();
+        var raisedAt = boat.Clock.GetUtcNow().UtcDateTime;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        await boat.Disk.RemoveAsync("mob.pendingPin.v1");
+        boat.Clock.Advance(TimeSpan.FromMinutes(10));
+        boat.Reload();
+
+        boat.Settle();
+        await Assert.That(boat.ServerPins.Single().CreatedAt).IsEqualTo(raisedAt);
+    }
+}

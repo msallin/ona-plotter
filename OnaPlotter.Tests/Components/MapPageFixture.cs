@@ -176,7 +176,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IWeatherApi, WeatherApi>();
 
         s.AddSingleton<ResourceStore>();
-        s.AddSingleton<IWaypointReader>(sp => sp.GetRequiredService<ResourceStore>());
+        s.AddSingleton<IWaypointCache>(sp => sp.GetRequiredService<ResourceStore>());
         s.AddSingleton<ResolvedPositionStore>();
         s.AddSingleton<IMobService, MobService>();
         s.AddSingleton<MobRaiseTime>();

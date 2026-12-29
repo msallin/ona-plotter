@@ -5,7 +5,6 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Mob;
-using OnaPlotter.Services.Resources;
 using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests.Services.Mob;
@@ -77,7 +76,7 @@ internal sealed class MobBoat : IDisposable
     // The page. Replaced as a whole by a reload.
     public MobService Service { get; private set; } = null!;
     public ServerNotificationStore Store { get; private set; } = null!;
-    public WaypointCache Chart { get; private set; } = null!;
+    public FakeWaypointCache Chart { get; private set; } = null!;
     public FakeToastService Toasts { get; } = new();
     public ResolvedPositionStore Positions { get; private set; } = null!;
     private FakeSignalkClient _signalk = null!;
@@ -117,6 +116,8 @@ internal sealed class MobBoat : IDisposable
     /// <summary>A part of the page fails at every change of an
     /// alarm.</summary>
     public bool SubscriberThrows { get; init; }
+    /// <summary>A part of the page fails at every change of a pin.</summary>
+    public bool ChartThrows { get; init; }
     /// <summary>The server refuses a raise at a path of the caller's
     /// choice, and names the path after the alarm.</summary>
     public bool MobEndpointOnly { get; init; }
@@ -305,7 +306,7 @@ internal sealed class MobBoat : IDisposable
 
     private void JoinServer()
     {
-        Chart.Load(ServerPins);
+        Chart.Load(ServerPins.Select(Copy));
         RepeatStream();
         _signalk.Connect();
     }
@@ -357,8 +358,8 @@ internal sealed class MobBoat : IDisposable
     private void OpenPage()
     {
         Store = new ServerNotificationStore(Clock);
-        if (SubscriberThrows) Store.OnPathChanged += _ => throw new InvalidOperationException("subscriber");
-        Chart = new WaypointCache();
+        Store.OnPathChanged += _ => { if (SubscriberThrows) throw new InvalidOperationException("subscriber"); };
+        Chart = new FakeWaypointCache { Changed = () => { if (ChartThrows) throw new InvalidOperationException("chart"); } };
         _signalk = new FakeSignalkClient { SelfContext = LateHello ? null : FakeSignalkClient.OwnContext };
         Positions = new ResolvedPositionStore(Disk);
         Service = new MobService(new Notifications(this), Store, Disk, Positions, Clock,
@@ -534,36 +535,6 @@ internal sealed class MobBoat : IDisposable
         Id = w.Id, Name = w.Name, Latitude = w.Latitude, Longitude = w.Longitude, CreatedAt = w.CreatedAt,
         IsMob = w.IsMob, IsMobActive = w.IsMobActive, MobAlarmId = w.MobAlarmId,
     };
-
-    /// <summary>The page's waypoint cache.</summary>
-    internal sealed class WaypointCache : IWaypointReader
-    {
-        private readonly List<SignalkWaypoint> _items = [];
-        public IReadOnlyList<SignalkWaypoint> Waypoints => _items;
-        public SignalkWaypoint? GetWaypoint(string id) => _items.Find(w => w.Id == id);
-
-        /// <summary>Pins shown on the page's word alone, which stay until
-        /// the server has confirmed them once.</summary>
-        public HashSet<string> Unconfirmed { get; } = [];
-
-        public void ApplyLocal(SignalkWaypoint wp)
-        {
-            if (GetWaypoint(wp.Id) is null) Unconfirmed.Add(wp.Id);
-            _items.RemoveAll(w => w.Id == wp.Id);
-            _items.Add(wp);
-        }
-
-        public void ConfirmLocal(string id) => Unconfirmed.Remove(id);
-
-        public void Load(IEnumerable<SignalkWaypoint> pins)
-        {
-            foreach (var pin in pins)
-            {
-                ApplyLocal(Copy(pin));
-                ConfirmLocal(pin.Id);
-            }
-        }
-    }
 
     /// <summary>Browser storage, shared by every page of the test.</summary>
     internal sealed class Storage : IKeyValueStore
