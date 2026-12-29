@@ -205,6 +205,22 @@ public class MapPageResourcesTests
     }
 
     [Test]
+    public async Task Focusing_A_Hidden_Region_Shows_The_Regions_Again()
+    {
+        await using var page = await WithOneOfEachAsync();
+        await OpenAsync(page, "Regions");
+        bool Shown() => page.Cut.Find(".notes-visible-toggle input").HasAttribute("checked");
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".notes-visible-toggle input").ChangeAsync(new() { Value = false }));
+        await Assert.That(await page.Cut.InvokeAsync(Shown)).IsFalse();
+
+        await page.ClickInLayersAsync("Regions", "Reef", "Zoom the map to this region");
+
+        await Assert.That(page.CallsFor("g1").TakeLast(2)).IsEquivalentTo(["AddRegion", "FocusRegion"]);
+        await OpenAsync(page, "Regions");
+        await Assert.That(await page.Cut.InvokeAsync(Shown)).IsTrue();
+    }
+
+    [Test]
     public async Task A_Page_Left_Right_After_A_Deletion_Does_Not_Touch_The_Chart()
     {
         await using var page = await WithOneOfEachAsync();

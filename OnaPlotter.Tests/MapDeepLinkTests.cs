@@ -16,7 +16,7 @@ public class MapDeepLinkTests
         var t = MapDeepLink.Parse("?focus=route:abc123");
         await Assert.That(t).IsNotNull();
         var hit = t!.Value;
-        await Assert.That(hit.Kind).IsEqualTo("route");
+        await Assert.That(hit.Kind).IsEqualTo(ResourceKind.Route);
         await Assert.That(hit.Id).IsEqualTo("abc123");
         await Assert.That(hit.IsEdit).IsFalse();
     }
@@ -27,7 +27,7 @@ public class MapDeepLinkTests
         var t = MapDeepLink.Parse("?edit=region:xyz");
         await Assert.That(t).IsNotNull();
         var hit = t!.Value;
-        await Assert.That(hit.Kind).IsEqualTo("region");
+        await Assert.That(hit.Kind).IsEqualTo(ResourceKind.Region);
         await Assert.That(hit.Id).IsEqualTo("xyz");
         await Assert.That(hit.IsEdit).IsTrue();
     }
@@ -41,7 +41,7 @@ public class MapDeepLinkTests
         // the "set focus, then overwrite with edit" path.
         var t = MapDeepLink.Parse("?focus=route:r1&edit=region:r2");
         var hit = t!.Value;
-        await Assert.That(hit.Kind).IsEqualTo("region");
+        await Assert.That(hit.Kind).IsEqualTo(ResourceKind.Region);
         await Assert.That(hit.Id).IsEqualTo("r2");
         await Assert.That(hit.IsEdit).IsTrue();
     }
@@ -54,7 +54,7 @@ public class MapDeepLinkTests
         // must produce the same answer or the precedence is leaky.
         var t = MapDeepLink.Parse("?edit=region:r1&focus=route:r2");
         var hit = t!.Value;
-        await Assert.That(hit.Kind).IsEqualTo("region");
+        await Assert.That(hit.Kind).IsEqualTo(ResourceKind.Region);
         await Assert.That(hit.Id).IsEqualTo("r1");
         await Assert.That(hit.IsEdit).IsTrue();
     }
@@ -65,7 +65,7 @@ public class MapDeepLinkTests
         // Some callers (Uri.Query) include the '?', some don't. The
         // parser should accept both shapes.
         var t = MapDeepLink.Parse("focus=note:n1");
-        await Assert.That(t!.Value.Kind).IsEqualTo("note");
+        await Assert.That(t!.Value.Kind).IsEqualTo(ResourceKind.Note);
         await Assert.That(t!.Value.Id).IsEqualTo("n1");
     }
 
@@ -75,7 +75,7 @@ public class MapDeepLinkTests
         // Foreign query params (analytics, third-party redirects) must
         // not derail the parse - only focus / edit are meaningful.
         var t = MapDeepLink.Parse("?utm_source=email&focus=waypoint:w1&ref=share");
-        await Assert.That(t!.Value.Kind).IsEqualTo("waypoint");
+        await Assert.That(t!.Value.Kind).IsEqualTo(ResourceKind.Waypoint);
         await Assert.That(t!.Value.Id).IsEqualTo("w1");
     }
 
@@ -122,17 +122,55 @@ public class MapDeepLinkTests
         // Split on the FIRST colon only so the id keeps every later
         // segment intact.
         var t = MapDeepLink.Parse("?focus=waypoint:urn:mrn:plotter:w1");
-        await Assert.That(t!.Value.Kind).IsEqualTo("waypoint");
+        await Assert.That(t!.Value.Kind).IsEqualTo(ResourceKind.Waypoint);
         await Assert.That(t!.Value.Id).IsEqualTo("urn:mrn:plotter:w1");
     }
 
     [Test]
-    [Arguments("route", "abc 1", false)]
-    [Arguments("waypoint", "urn:mrn:plotter&w=1", true)]
-    public async Task Href_IsRelative_AndParsesBackToItsTarget(string kind, string id, bool edit)
+    public async Task Parse_UnknownKind_ReturnsNull()
     {
-        string href = MapDeepLink.Href(kind, id, edit);
-        await Assert.That(href).StartsWith("map?");
-        await Assert.That(MapDeepLink.Parse(href[3..])).IsEqualTo(new MapDeepLink.Target(kind, id, edit));
+        await Assert.That(MapDeepLink.Parse("?focus=anchorage:a1")).IsNull();
+        await Assert.That(MapDeepLink.Parse("?focus=Route:r1")).IsNull();
     }
+
+    [Test]
+    [Arguments("?welcome=1")]
+    [Arguments("welcome=1")]
+    [Arguments("?welcome=1&other=foo")]
+    [Arguments("?other=foo&welcome=1")]
+    [Arguments("?welcome=1&focus=route:r1")]
+    public async Task AsksForWelcome_ForWelcomeEqualsOne(string query) =>
+        await Assert.That(MapDeepLink.AsksForWelcome(query)).IsTrue();
+
+    [Test]
+    [Arguments("?welcome=0")]
+    [Arguments("?welcome=true")]
+    [Arguments("?welcome=")]
+    [Arguments("?welcome")]
+    [Arguments("?other=welcome=1")]
+    [Arguments("?id=welcome=1abc")]
+    [Arguments("?notwelcome=1")]
+    [Arguments("?welcomes=1")]
+    // A doubled key is a mangled link.
+    [Arguments("?welcome=1&welcome=1")]
+    [Arguments("")]
+    [Arguments(null)]
+    public async Task AsksForWelcome_ForNothingElse(string? query) =>
+        await Assert.That(MapDeepLink.AsksForWelcome(query)).IsFalse();
+
+    [Test]
+    [MethodDataSource(nameof(Kinds))]
+    public async Task Href_IsRelative_AndParsesBackToItsTarget(ResourceKind kind)
+    {
+        const string id = "urn:mrn:plotter&w=1 a";
+        string href = MapDeepLink.Href(kind, id, edit: true);
+        await Assert.That(href).StartsWith("map?");
+        await Assert.That(MapDeepLink.Parse(href[3..])).IsEqualTo(new MapDeepLink.Target(kind, id, true));
+    }
+
+    [Test]
+    public async Task ANumberThatIsNoKind_HasNoNames() =>
+        await Assert.That(() => ((ResourceKind)99).Names()).Throws<ArgumentOutOfRangeException>();
+
+    public static IEnumerable<ResourceKind> Kinds() => Enum.GetValues<ResourceKind>();
 }

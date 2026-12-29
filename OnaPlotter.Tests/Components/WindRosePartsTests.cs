@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using OnaPlotter.Components.Wind;
 using OnaPlotter.Utilities;
@@ -10,32 +11,40 @@ public sealed class WindRosePartsTests
 {
     private static readonly DateTime Start = new(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc);
 
-    private static WindDot Dot(int second) => new(Start.AddSeconds(second), second, 0, "#fff");
-
-    private static string[] DrawnX(IRenderedComponent<WindRoseDots> cut)
-        => [.. cut.FindAll("circle").Select(c => c.GetAttribute("cx")!)];
+    /// <summary>The speed of the drawn samples in knots, read back from how
+    /// far below the centre they are.</summary>
+    private static int[] Drawn(IRenderedComponent<WindRoseDots> cut) => [.. cut.FindAll("circle").Select(c =>
+        (int)Math.Round((double.Parse(c.GetAttribute("cy")!, CultureInfo.InvariantCulture) - WindRoseScale.Center)
+            / WindRoseScale.MaxRadius * WindRoseScale.MaxSpeedKn))];
 
     [Test]
     public async Task Dots_FollowTheSamplesInTheWindow_AndOnlyThoseRenderThem()
     {
         using var ctx = new BunitContext();
-        var buffer = new WindDotBuffer();
-        buffer.Add(Dot(0));
-        buffer.Add(Dot(5));
-        var cut = ctx.Render<WindRoseDots>(p => p.Add(c => c.Dots, buffer).Add(c => c.Range, buffer.Visible(Start, 100)));
-        await Assert.That(DrawnX(cut).SequenceEqual(["0", "5"])).IsTrue();
+        var clock = TestClock.New();
+        var minute = TimeSpan.FromMinutes(1);
+        var buffer = new ApparentWindBuffer(TimeSpan.FromHours(1), clock);
+        // The wind from astern, so the dots lie straight below the centre.
+        void Sample(double knots) => buffer.Add(Math.PI, Unit.Knots.ToSi(knots));
+        Sample(5);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Sample(10);
+        var cut = ctx.Render<WindRoseDots>(p => p.Add(c => c.Samples, buffer).Add(c => c.Range, buffer.Visible(minute, 100)));
+        await Assert.That(Drawn(cut).SequenceEqual([5, 10])).IsTrue();
+        await Assert.That(cut.FindAll("circle").Select(c => c.GetAttribute("fill")).Distinct().Count()).IsEqualTo(2);
         int renders = cut.RenderCount;
 
-        cut.Render(p => p.Add(c => c.Range, buffer.Visible(Start, 100)));
+        cut.Render(p => p.Add(c => c.Range, buffer.Visible(minute, 100)));
         await Assert.That(cut.RenderCount).IsEqualTo(renders);
 
-        buffer.Add(Dot(10));
-        cut.Render(p => p.Add(c => c.Range, buffer.Visible(Start.AddSeconds(1), 100)));
-        await Assert.That(DrawnX(cut).SequenceEqual(["5", "10"])).IsTrue();
+        clock.Advance(TimeSpan.FromSeconds(31));
+        Sample(40);
+        cut.Render(p => p.Add(c => c.Range, buffer.Visible(minute, 100)));
+        await Assert.That(Drawn(cut).SequenceEqual([10, 30])).IsTrue().Because("what is faster than the scale is on the outer ring");
 
-        buffer.Prepend([Dot(-5)]);
-        cut.Render(p => p.Add(c => c.Range, buffer.Visible(Start.AddSeconds(-60), 100)));
-        await Assert.That(DrawnX(cut).SequenceEqual(["-5", "0", "5", "10"])).IsTrue();
+        buffer.Seed([new(clock.GetUtcNow().UtcDateTime.AddSeconds(-20), Math.PI, Unit.Knots.ToSi(20))], TimeSpan.FromSeconds(5));
+        cut.Render(p => p.Add(c => c.Range, buffer.Visible(minute, 100)));
+        await Assert.That(Drawn(cut).SequenceEqual([10, 20, 30])).IsTrue();
     }
 
     private static ChartSeries Series(params double[] values)

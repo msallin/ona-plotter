@@ -7,7 +7,7 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Draws the user-placed resources (waypoints, notes and regions) and
-/// shows or hides each kind.
+/// shows or hides the regions.
 /// The CRUD flows themselves stay on Map.razor.cs (they need the
 /// dialog state which belongs to the page).
 ///
@@ -19,11 +19,7 @@ public sealed class MapResourceController
     private readonly IMapLayerSource _map;
     private readonly MobRaiseTime _mobRaiseTime;
     private readonly Action<Exception, string> _report;
-    private bool _notesVisible = true;
     private bool _regionsVisible = true;
-
-    /// <summary>Whether the notes layer is currently shown (tests).</summary>
-    internal bool NotesVisible => _notesVisible;
 
     /// <summary>Whether the regions layer is currently shown.</summary>
     public bool RegionsVisible => _regionsVisible;
@@ -72,10 +68,10 @@ public sealed class MapResourceController
 
     // Notes use a bare position (not a GeoJSON Feature); GetAllAsync
     // already filters out entries without a position so the nullability
-    // check is just defensive. Nothing is added to a hidden layer.
+    // check is just defensive.
     private void AddNote(SignalkNote n)
     {
-        if (!_notesVisible || n.Position is null) return;
+        if (n.Position is null) return;
         _map.Layers.NotesRegions.AddNoteMarker(
             n.Id, n.Position.Latitude, n.Position.Longitude,
             n.Title, n.Description,
@@ -84,7 +80,8 @@ public sealed class MapResourceController
 
     // Region polygons: OuterRings is in [lat, lon] order already,
     // one ring per polygon (MultiPolygon produces multiple). Without a valid
-    // one there is nothing to draw; RegionFlawNotices tells the helm.
+    // one there is nothing to draw; RegionFlawNotices tells the helm. Nothing
+    // is added to a hidden layer.
     private void AddRegion(SignalkRegion r)
     {
         if (!_regionsVisible || r.OuterRings.Count == 0) return;
@@ -133,20 +130,18 @@ public sealed class MapResourceController
         AddWaypoint(wp);
     }
 
-    /// <summary>Re-render a note marker after a store delta. Skipped
-    /// while the notes layer is hidden - the helm hid them on
-    /// purpose; a remote edit shouldn't pop them back into view.</summary>
+    /// <summary>Re-render a note marker after a store delta.</summary>
     public void RedrawNote(SignalkNote note)
     {
-        if (!_notesVisible) return;
         if (note.Position is null) return;
         _map.Layers.NotesRegions.RemoveNoteMarker(note.Id);
         AddNote(note);
     }
 
-    /// <summary>Re-render a region polygon after a store delta. Same
-    /// hidden-layer guard as notes. One that no longer has a valid outline
-    /// leaves the chart, as it leaves the hazard alarm.</summary>
+    /// <summary>Re-render a region polygon after a store delta. Skipped
+    /// while the regions are hidden - the helm hid them on purpose; a remote
+    /// edit shouldn't pop them back into view. One that no longer has a valid
+    /// outline leaves the chart, as it leaves the hazard alarm.</summary>
     public void RedrawRegion(SignalkRegion region)
     {
         if (!_regionsVisible) return;
@@ -173,26 +168,9 @@ public sealed class MapResourceController
         _map.Layers.NotesRegions.RemoveRegion(id);
     }
 
-    /// <summary>
-    /// Show / hide the notes layer. Hide takes every marker off
-    /// the chart; show re-pushes the supplied collection (the
-    /// page passes its current notes since the controller
-    /// doesn't own that state).
-    /// </summary>
-    public void SetNotesVisible(bool visible, IEnumerable<SignalkNote> notes)
-    {
-        _notesVisible = visible;
-        if (visible)
-        {
-            DrawAll([], notes, []);
-        }
-        else
-        {
-            _map.Layers.NotesRegions.ClearNotes();
-        }
-    }
-
-    /// <summary>Show / hide the regions layer. Same pattern as notes.</summary>
+    /// <summary>Show / hide the regions layer. Hide takes every region off
+    /// the chart; show re-pushes the supplied collection (the page passes its
+    /// current regions since the controller doesn't own that state).</summary>
     public void SetRegionsVisible(bool visible, IEnumerable<SignalkRegion> regions)
     {
         _regionsVisible = visible;

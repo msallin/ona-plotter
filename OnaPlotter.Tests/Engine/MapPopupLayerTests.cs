@@ -513,7 +513,7 @@ public class MapPopupLayerTests
         await rig.Calls();
         await Assert.That(rig.Page.Shown).Contains((id, (MapAnchored)(expected with { Description = "Moved buoy" })));
 
-        rig.Notes.ClearNotes();
+        rig.Notes.RemoveNoteMarker("n1");
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).Contains(id);

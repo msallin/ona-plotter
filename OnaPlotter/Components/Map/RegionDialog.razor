@@ -1,0 +1,87 @@
+@* The dialog for a new region. A circle is saved from here, at one of the
+   preset radii. A polygon is drawn on the chart: the dialog asks the same
+   first, so the helm does not find out halfway through that the hazard flag
+   is missing. *@
+
+<div class="waypoint-dialog note-dialog">
+    <div class="hud-label" style="margin-bottom:8px;">Add Region</div>
+    <div class="region-mode-toggle" role="tablist" aria-label="Region shape">
+        @foreach (var shape in s_shapes)
+        {
+            <button class="map-btn @(Draft.Shape == shape ? "active" : "")"
+                    role="tab" aria-selected="@(Draft.Shape == shape)"
+                    @onclick="() => SetShapeAsync(shape)" type="button">@shape</button>
+        }
+    </div>
+    <input type="text" class="route-name-input" aria-label="Region title"
+           placeholder="Title" @bind="Draft.Title" @bind:event="oninput" />
+    <textarea class="route-name-input note-dialog-body" aria-label="Region description"
+              placeholder="Description (optional)" rows="3"
+              @bind="Draft.Description" @bind:event="oninput"></textarea>
+    @if (Draft.Shape == RegionShape.Circle)
+    {
+        <div class="hud-label" style="margin-top:10px;">Radius</div>
+        <div class="region-radius-chips">
+            @foreach (double meters in RegionDraft.RadiusPresets)
+            {
+                <button class="map-btn @(Draft.RadiusMeters == meters ? "active" : "")"
+                        @onclick="() => SetRadiusAsync(meters)" type="button">@RadiusLabel(meters)</button>
+            }
+        </div>
+    }
+    <label class="route-edit-hazard" style="margin-top:10px;"
+           title="Raise an alarm whenever own-ship is inside this region">
+        <input type="checkbox" @bind="Draft.IsHazard" />
+        <span>Hazard</span>
+    </label>
+    <div class="dialog-actions">
+        @if (Draft.Shape == RegionShape.Circle)
+        {
+            <button class="map-btn active" @onclick="OnSave"
+                    disabled="@Saving">@(Saving ? "Saving..." : "Save")</button>
+        }
+        else
+        {
+            <button class="map-btn active" @onclick="OnStartDrawing"
+                    disabled="@Saving">Start drawing</button>
+        }
+        <button class="map-btn" @onclick="OnCancel">Cancel</button>
+    </div>
+</div>
+
+@code {
+    private static readonly RegionShape[] s_shapes = Enum.GetValues<RegionShape>();
+
+    /// <summary>What is entered. A dialog is for one draft: give it the draft
+    /// as its key.</summary>
+    [Parameter, EditorRequired] public RegionDraft Draft { get; set; } = default!;
+
+    /// <summary>A save is under way.</summary>
+    [Parameter] public bool Saving { get; set; }
+
+    /// <summary>The shape or the radius of the draft changed.</summary>
+    [Parameter] public EventCallback OnShapeChanged { get; set; }
+
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnStartDrawing { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    private Task SetShapeAsync(RegionShape shape)
+    {
+        Draft.Shape = shape;
+        return OnShapeChanged.InvokeAsync();
+    }
+
+    private Task SetRadiusAsync(double meters)
+    {
+        Draft.RadiusMeters = meters;
+        return OnShapeChanged.InvokeAsync();
+    }
+
+    // The presets are round in metres and miles: "250 m", "1 nm"; "820 ft".
+    private string RadiusLabel(double meters) => UnitSystem.IsNear(meters)
+        ? $"{Units.Length.Text(meters, 0)} {Units.Length.Symbol}"
+        : $"{Units.Distance.Brief(meters)} {Units.Distance.Symbol}";
+}

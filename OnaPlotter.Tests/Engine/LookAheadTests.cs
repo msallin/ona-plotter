@@ -127,8 +127,9 @@ public class LookAheadTests
         {
             var rng = new Random(seed);
             var clock = TestClock.New();
-            using var averages = new NavigationAverages(clock);
             var data = new NavigationData();
+            var client = new FakeSignalkClient { Data = data };
+            using var averages = new NavigationAverages(client, new FakeTrackApi(), clock);
             var look = new LookAhead { Fraction = 0.25 };
             var moves = new List<(int Second, ScreenPoint To)>();
             for (int second = -60; second < 180; second++)
@@ -138,7 +139,7 @@ public class LookAheadTests
                     + yawDeg * Math.Sin(Math.Tau * second / 8 + seed) + noise);
                 data.Apply("navigation.speedOverGround", 5 * Knot);
                 data.Apply("navigation.courseOverGroundTrue", course);
-                averages.SampleForTest(data);
+                client.RaiseDataChanged();
                 var at = look.Place(W, H, default);
                 look.Update(course, averages.CogTrueSettled, 5 * Knot, aheadIsUp: false);
                 if (second >= 0 && look.Place(W, H, default) != at) moves.Add((second - turnSeconds, look.Place(W, H, default)));

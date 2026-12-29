@@ -722,7 +722,7 @@ public class ResourceDataFuzzTests
             var controller = new MapResourceController(Session,
                 new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)),
                 (ex, _) => ExceptionDispatchInfo.Throw(ex));
-            controller.SetNotesVisible(true, notes);
+            controller.DrawAll([], notes, []);
             Settle();
             var layer = ((NotesRegionsLayer)Session.Layers.NotesRegions).Notes;
             if (layer.Set.Count != expected.Values.Count(e => e is not null))
@@ -734,7 +734,7 @@ public class ResourceDataFuzzTests
                 if (layer.TryResolveHit(TapAt(p), out _)) Reached.Add("note hit");
                 else Fail($"note {id} is not where it was given");
             }
-            controller.SetNotesVisible(false, notes);
+            foreach (var id in expected.Keys) controller.DropNote(id);
             Settle();
         }
 

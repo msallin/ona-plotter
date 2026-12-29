@@ -41,7 +41,7 @@ public sealed class RollingDirectionSeries
     /// the buffer and skip rebuilding it while nothing changed.</summary>
     public long Version => _buffer.Version;
 
-    public RollingDirectionSeries(TimeSpan maxRetention, TimeProvider? time = null)
+    public RollingDirectionSeries(TimeSpan maxRetention, TimeProvider time)
         => _buffer = new TimeWindowBuffer<Sample>(maxRetention, time);
 
     /// <summary>Append a sample. Non-finite or negative-weight
@@ -57,23 +57,15 @@ public sealed class RollingDirectionSeries
         _buffer.Add(new Sample(_buffer.Now, angleRadians, weight));
     }
 
-    /// <summary>
-    /// Pre-load past samples in monotonic-ascending timestamp order
-    /// (history seed). All seeded samples carry weight 1.0; the
-    /// stationary-COG suppression used by live ingest doesn't apply
-    /// to history because the server already aggregated.
-    ///
-    /// <para>Same merge contract as <see cref="RollingScalarSeries.Seed"/>:
-    /// inserts in the gap BEFORE the oldest existing live sample so
-    /// the buffer stays monotonic-ascending even when live ingest has
-    /// already populated the tail.</para>
-    /// </summary>
-    public void Seed(IEnumerable<(DateTime Ts, double AngleRad)> samples)
+    /// <summary>Fills the holes with recorded samples, oldest first, by the
+    /// rule of <see cref="TimeWindowBuffer{T}.Seed"/>. Each has weight 1;
+    /// non-finite angles are dropped.</summary>
+    public void Seed(IEnumerable<(DateTime Ts, double AngleRad)> samples, TimeSpan minGap)
     {
         ArgumentNullException.ThrowIfNull(samples);
         _buffer.Seed(samples
             .Where(s => double.IsFinite(s.AngleRad))
-            .Select(s => new Sample(s.Ts, s.AngleRad, 1.0)));
+            .Select(s => new Sample(s.Ts, s.AngleRad, 1.0)), minGap);
     }
 
     public int Count => _buffer.Count;
@@ -168,60 +160,38 @@ public sealed class RollingDirectionSeries
     /// <summary>
     /// Signed shift rate over <paramref name="window"/>, in degrees
     /// per minute. Positive = veering (clockwise on a compass);
-    /// negative = backing. Computed by unwrapping the sample series
-    /// (so 359° -&gt; 1° reads as +2°, not -358°) and fitting a
-    /// linear regression slope. Null on fewer than 5 samples or
-    /// warmup not satisfied - a 2-sample slope is too noisy to
-    /// publish.
+    /// negative = backing. The slope of a linear regression over the
+    /// unwrapped series (359° -&gt; 1° reads as +2°, not -358°). Null on
+    /// fewer than 5 samples and until those inside the window cover
+    /// <paramref name="warmupRatio"/> of it: over a few seconds the scatter
+    /// of a steady wind has a slope of many degrees a minute.
     /// </summary>
     public double? ShiftRateDegPerMin(TimeSpan window, double warmupRatio = RollingScalarSeries.DefaultWarmupRatio)
     {
         if (!_buffer.TryPrepareQuery(window, warmupRatio, out var cutoff)) return null;
-        // First pass (newest -> oldest with break): find the in-window
-        // range. Then unwrap forward (oldest -> newest) and fit the
-        // regression - two passes total, both bounded by the in-window
-        // count, not the full retention.
         int firstIdx = _buffer.FirstIndexSince(cutoff);
         int n = _buffer.End - firstIdx;
         if (n < 5) return null;
+        var first = _buffer[firstIdx];
+        // The buffer's own check counts samples from before a gap as well.
+        if (cutoff + window - first.Ts < window * warmupRatio) return null;
 
-        // Unwrap around the first sample so 359 -> 1 reads as +2°,
-        // not -358°. Each step is at most ±180° from the previous;
-        // anything bigger must have wrapped.
-        var times = new double[n];
-        var values = new double[n];
-        double prev = _buffer[firstIdx].AngleRad * GeoMath.RadToDeg;
-        double baseline = prev;
-        double running = prev;
-        var t0 = _buffer[firstIdx].Ts;
-        times[0] = 0;
-        values[0] = 0;
-        for (int k = 1; k < n; k++)
+        // t in minutes and v in degrees from the first sample. A step is the
+        // short way round: what is more than 180° has wrapped.
+        double previousDeg = first.AngleRad * GeoMath.RadToDeg;
+        double v = 0, sumT = 0, sumV = 0, sumTT = 0, sumTV = 0;
+        for (int i = firstIdx + 1; i < _buffer.End; i++)
         {
-            int i = firstIdx + k;
-            double d = _buffer[i].AngleRad * GeoMath.RadToDeg;
-            double delta = d - prev;
-            if (delta > 180) delta -= 360;
-            else if (delta < -180) delta += 360;
-            running += delta;
-            times[k] = (_buffer[i].Ts - t0).TotalMinutes;
-            values[k] = running - baseline;
-            prev = d;
+            double deg = _buffer[i].AngleRad * GeoMath.RadToDeg;
+            v += Angle.Delta(previousDeg, deg);
+            previousDeg = deg;
+            double t = (_buffer[i].Ts - first.Ts).TotalMinutes;
+            sumT += t;
+            sumV += v;
+            sumTT += t * t;
+            sumTV += t * v;
         }
-
-        // Linear regression slope: Σ(x-x̄)(y-ȳ) / Σ(x-x̄)²
-        double tMean = 0, vMean = 0;
-        for (int i = 0; i < n; i++) { tMean += times[i]; vMean += values[i]; }
-        tMean /= n;
-        vMean /= n;
-        double num = 0, den = 0;
-        for (int i = 0; i < n; i++)
-        {
-            double tDev = times[i] - tMean;
-            num += tDev * (values[i] - vMean);
-            den += tDev * tDev;
-        }
-        if (den <= 0) return null;
-        return num / den;   // °/min
+        double spread = n * sumTT - sumT * sumT;
+        return spread > 0 ? (n * sumTV - sumT * sumV) / spread : null;
     }
 }

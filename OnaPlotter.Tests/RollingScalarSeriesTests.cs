@@ -129,7 +129,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Constructor_NonPositiveRetention_Throws()
     {
-        await Assert.That(() => new RollingScalarSeries(TimeSpan.Zero))
+        await Assert.That(() => new RollingScalarSeries(TimeSpan.Zero, TestClock.New()))
             .Throws<ArgumentOutOfRangeException>();
     }
 
@@ -207,7 +207,7 @@ public class RollingScalarSeriesTests
             (now - TimeSpan.FromMinutes(30), 6.0),
             (now - TimeSpan.FromMinutes(20), 8.0),
             (now - TimeSpan.FromMinutes(10), 10.0),
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(3);
         // Warmup ratio 0 because the seed itself answers "we have data
@@ -228,7 +228,7 @@ public class RollingScalarSeriesTests
         {
             (now - TimeSpan.FromMinutes(5), 5.0),
             (now + TimeSpan.FromMinutes(1), 999.0),
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(1);
         await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(5.0);
@@ -250,7 +250,7 @@ public class RollingScalarSeriesTests
             (now - TimeSpan.FromMinutes(20), 20.0),  // earlier than the previous -> dropped
             (now - TimeSpan.FromMinutes(10), 99.0),  // duplicate ts -> dropped
             (now - TimeSpan.FromMinutes(5),  30.0),
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(2);
         await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(20.0);
@@ -266,7 +266,7 @@ public class RollingScalarSeriesTests
         {
             (now - TimeSpan.FromMinutes(15), 99.0),   // older than retention -> dropped
             (now - TimeSpan.FromMinutes(5),   5.0),
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(1);
     }
@@ -282,7 +282,7 @@ public class RollingScalarSeriesTests
             (now - TimeSpan.FromMinutes(3), 5.0),
             (now - TimeSpan.FromMinutes(2), double.NaN),
             (now - TimeSpan.FromMinutes(1), double.PositiveInfinity),
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(1);
     }
@@ -300,7 +300,7 @@ public class RollingScalarSeriesTests
         {
             (now - TimeSpan.FromMinutes(10), 4.0),
             (now - TimeSpan.FromSeconds(30), 6.0),
-        });
+        }, TimeSpan.FromSeconds(5));
         // Live sample arrives a moment later.
         clock.Advance(TimeSpan.FromSeconds(1));
         s.Add(8.0);
@@ -313,8 +313,6 @@ public class RollingScalarSeriesTests
     public async Task Seed_TwiceIsIdempotent()
     {
         // A second seed call with the same data must not double-count.
-        // Each sample's timestamp <= existing newest fails the order
-        // check, so re-seeding is a no-op.
         var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
@@ -323,8 +321,8 @@ public class RollingScalarSeriesTests
             (now - TimeSpan.FromMinutes(10), 4.0),
             (now - TimeSpan.FromMinutes(5),  6.0),
         };
-        s.Seed(batch);
-        s.Seed(batch);
+        s.Seed(batch, TimeSpan.FromSeconds(5));
+        s.Seed(batch, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(2);
         await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(5.0);
@@ -447,7 +445,7 @@ public class RollingScalarSeriesTests
         _ = s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0);
         _ = s.ChartIn(TimeSpan.FromSeconds(30), 600);
         long v3 = s.Version;
-        s.Seed([(clock.GetUtcNow().UtcDateTime.AddSeconds(-10), 5.0)]);
+        s.Seed([(clock.GetUtcNow().UtcDateTime.AddSeconds(-10), 5.0)], TimeSpan.FromSeconds(5));
         long v4 = s.Version;
         clock.Advance(TimeSpan.FromMinutes(2));
         _ = s.Count;                      // evicts both samples

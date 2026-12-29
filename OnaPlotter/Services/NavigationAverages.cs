@@ -5,134 +5,79 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// Default <see cref="INavigationAverages"/>. Subscribes to
-/// <see cref="SignalkClient.OnDataChanged"/>; on each tick samples
-/// the live values from <see cref="SignalkClient.Data"/> and feeds
-/// them into the rolling buffers below.
-///
-/// <para>One singleton for the whole app - buffers live for the
-/// lifetime of the WASM process. Disposed at host shutdown so the
-/// event subscription doesn't leak across hot-reloads in dev.</para>
+/// Default <see cref="INavigationAverages"/>: samples the live values at each
+/// <see cref="ISignalkClient.OnDataChanged"/> into the rolling buffers below.
+/// One singleton, so the buffers live as long as the app.
 /// </summary>
 public sealed class NavigationAverages : INavigationAverages, IDisposable
 {
-    /// <summary>SOG threshold below which COG samples are dropped
-    /// (~0.5 kn). When a boat is drifting in a current with the
-    /// engine off, the GPS noise floor produces COG that flips
-    /// 360° per fix; including those poisons the rolling mean.</summary>
-    public const double StationarySogMs = 0.25;
+    /// <summary>SOG (m/s, ~0.5 kn) below which COG samples have no weight.
+    /// On a boat drifting with the engine off, the GPS noise floor flips the
+    /// COG by 360° per fix, which would poison the rolling mean.</summary>
+    private const double StationarySogMs = 0.25;
 
-    /// <summary>Wind-buffer retention (minutes) for TWS / AWS / TWD /
-    /// AWA. Matches the Wind page's longest unified history window
-    /// (24 h) so the helm can scrub the full day without falling off
-    /// the back of the buffer.</summary>
-    public const int WindRetentionMin = 1440;
+    /// <summary>The longest window of the Wind page.</summary>
+    private static readonly TimeSpan WindRetention = TimeSpan.FromHours(24);
 
-    /// <summary>Period between live sample additions for the four
-    /// 24 h-retention wind channels (Tws / Aws / Twd / Awa). SignalK
-    /// publishes wind deltas at 5-10 Hz on a well-instrumented vessel,
-    /// which would push 432 000+ samples per channel into the 24 h
-    /// buffer in a day and bloat the Wind page's per-render sample-set
-    /// walk past the throttled render budget. 5 s matches the seed
-    /// fetch's resolution so the chart's "N samples" reading stays
-    /// stable instead of growing with the delta rate; chips and stats
-    /// still compute over enough samples (12/min × window) for
-    /// meaningful gust / lull / sigma. TWA (HUD dial only, 5 min
-    /// retention) uses the faster <see cref="LiveMotionSamplePeriodMs"/>
-    /// gate instead: dial smoothness matters more than memory there.</summary>
-    public const int LiveWindSamplePeriodMs = 5_000;
+    /// <summary>The HUD smooths over 30 s to 1 min; the rest is
+    /// headroom.</summary>
+    private static readonly TimeSpan MotionRetention = TimeSpan.FromMinutes(5);
 
-    /// <summary>Period between live sample additions for the 5 min
-    /// boat-motion channels (SOG with its COG companions, STW, TWA).
-    /// Self deltas arrive in bursts of 25-35 per second, unevenly spread
-    /// across paths; sampling every delta would weight each mean by how
-    /// bursty the feed happened to be. One sample per second makes the
-    /// 30 s / 1 min means time-weighted and caps each 5 min buffer at
-    /// 300 entries.</summary>
-    public const int LiveMotionSamplePeriodMs = 1_000;
+    /// <summary>Time between two samples of a channel the Wind page charts,
+    /// live and from the server's history. Wind comes at 5-10 Hz on a
+    /// well-instrumented boat, more than 432 000 samples in 24 h; at 5 s the
+    /// gust, lull and sigma of a window still have enough of them.</summary>
+    internal static readonly TimeSpan WindSamplePeriod = TimeSpan.FromSeconds(5);
 
-    private readonly ISignalkClient? _client;
+    /// <summary>Time between two live samples of the boat-motion channels
+    /// (SOG with its COG companions, STW) and of TWA, which moves the HUD's
+    /// dial. Self deltas come in uneven bursts of 25-35 a second; one sample
+    /// a second makes the means time-weighted instead of burst-weighted.</summary>
+    private static readonly TimeSpan MotionSamplePeriod = TimeSpan.FromSeconds(1);
+
+    private readonly ISignalkClient _client;
+    private readonly ITrackApi _trackApi;
     private readonly TimeProvider _time;
-    private bool _disposed;
 
-    // Per-channel timestamps of the last accepted live add, for the
-    // 5 s gate on the four long-retention wind channels. Per-channel
-    // (not a single shared gate) so that a delta carrying only AWS
-    // doesn't starve TWS the next time its delta arrives within the
-    // window.
-    private DateTime _twsGateUtc = DateTime.MinValue;
-    private DateTime _awsGateUtc = DateTime.MinValue;
-    private DateTime _twdGateUtc = DateTime.MinValue;
-    private DateTime _awaGateUtc = DateTime.MinValue;
-    private DateTime _sogGateUtc = DateTime.MinValue;
-    private DateTime _stwGateUtc = DateTime.MinValue;
-    private DateTime _twaGateUtc = DateTime.MinValue;
+    // When each channel took its last live sample. Per channel, so that a
+    // delta carrying only AWS doesn't keep out the TWS that comes a second
+    // later.
+    private DateTime _twsAt, _awsAt, _twdAt, _awaAt, _apparentAt, _twaAt, _sogAt, _stwAt;
 
     public RollingScalarSeries Tws { get; }
     public RollingScalarSeries Aws { get; }
     public RollingDirectionSeries Twd { get; }
     public RollingDirectionSeries Awa { get; }
+    public ApparentWindBuffer ApparentWind { get; }
     public RollingDirectionSeries Twa { get; }
     public RollingScalarSeries Sog { get; }
     public RollingScalarSeries Stw { get; }
-    /// <summary>Per-axis COG buffers. Sample directly off the raw
-    /// <c>CourseOverGroundTrue</c> / <c>CourseOverGroundMagnetic</c>
-    /// fields so the helm's CogReadoutSource / OwnCogVectorSource
-    /// pick can mix true-smoothed and magnetic-smoothed without one
-    /// buffer's pre-flip samples poisoning the other after a pick
-    /// change.</summary>
+    /// <summary>COG has a buffer per axis, fed from the raw fields and not
+    /// from the helm's true or magnetic pick: after a change of it one buffer
+    /// would mix the two.</summary>
     public RollingDirectionSeries CogTrue { get; }
     public RollingDirectionSeries CogMagnetic { get; }
 
-    /// <summary>The live data the convenience means are gated on; null in
-    /// the test seam without one (means then never gate).</summary>
-    private readonly NavigationData? _live;
-
-    public NavigationAverages(ISignalkClient client, TimeProvider time)
-        : this(time, (client ?? throw new ArgumentNullException(nameof(client))).Data)
+    public NavigationAverages(ISignalkClient client, ITrackApi trackApi, TimeProvider time)
     {
         _client = client;
-        _client.OnDataChanged += HandleDataChanged;
+        _trackApi = trackApi;
+        _time = time;
+
+        Tws = new RollingScalarSeries(WindRetention, time);
+        Aws = new RollingScalarSeries(WindRetention, time);
+        Twd = new RollingDirectionSeries(WindRetention, time);
+        Awa = new RollingDirectionSeries(WindRetention, time);
+        ApparentWind = new ApparentWindBuffer(WindRetention, time);
+
+        Sog = new RollingScalarSeries(MotionRetention, time);
+        Stw = new RollingScalarSeries(MotionRetention, time);
+        CogTrue = new RollingDirectionSeries(MotionRetention, time);
+        CogMagnetic = new RollingDirectionSeries(MotionRetention, time);
+        Twa = new RollingDirectionSeries(MotionRetention, time);
+
+        _client.OnDataChanged += Sample;
     }
-
-    /// <summary>Test seam: buffers and sampling without a SignalK
-    /// subscription; tests drive <see cref="SampleForTest"/>. With
-    /// <paramref name="live"/> the convenience means gate on it as in
-    /// production.</summary>
-    internal NavigationAverages(TimeProvider? time, NavigationData? live = null)
-    {
-        _time = time ?? TimeProvider.System;
-        _live = live;
-
-        // Wind: 1440 min (24 h) retention - covers the Wind page's
-        // longest unified history window. Same retention for AWA so
-        // an apparent-direction chart can be backfilled from server
-        // history (WindSeed includes environment.wind.angleApparent).
-        Tws = new RollingScalarSeries(TimeSpan.FromMinutes(WindRetentionMin), _time);
-        Aws = new RollingScalarSeries(TimeSpan.FromMinutes(WindRetentionMin), _time);
-        Twd = new RollingDirectionSeries(TimeSpan.FromMinutes(WindRetentionMin), _time);
-        Awa = new RollingDirectionSeries(TimeSpan.FromMinutes(WindRetentionMin), _time);
-
-        // Boat motion: 5 min retention. The HUD wants 30 s smoothing;
-        // 5 min leaves room for a future "what's my last 5 min mean"
-        // chip without re-instrumenting the sampler.
-        Sog = new RollingScalarSeries(TimeSpan.FromMinutes(5), _time);
-        Stw = new RollingScalarSeries(TimeSpan.FromMinutes(5), _time);
-        // Per-axis, 5 min retention; sampled off the raw True / Magnetic
-        // fields independently of the helm's PreferMagneticCourse pick.
-        CogTrue = new RollingDirectionSeries(TimeSpan.FromMinutes(5), _time);
-        CogMagnetic = new RollingDirectionSeries(TimeSpan.FromMinutes(5), _time);
-
-        // TWA stays HUD-only: bow-relative true wind angle for the
-        // dial arrow smoothing, no history-chart consumer.
-        Twa = new RollingDirectionSeries(TimeSpan.FromMinutes(5), _time);
-    }
-
-    /// <summary>Test seam: feed a NavigationData snapshot directly
-    /// without going through SignalkClient. Production callers
-    /// should not use this - the OnDataChanged subscription
-    /// handles sampling automatically.</summary>
-    internal void SampleForTest(NavigationData data) => Sample(data);
 
     // ---- Convenience props -------------------------------------
     // Each mean stands in for a live reading (`Avg.SogMean30Sec ??
@@ -141,25 +86,24 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     // must not keep the HUD showing a number. The buffers themselves
     // keep their history for the charts.
 
-    public double? TwsMean1Min => WhileLive(_live?.WindSpeedTrue, Tws, TimeSpan.FromMinutes(1));
-    public double? AwsMean1Min => WhileLive(_live?.WindSpeedApparent, Aws, TimeSpan.FromMinutes(1));
-    public double? SogMean30Sec => WhileLive(_live?.SpeedOverGround, Sog, TimeSpan.FromSeconds(30));
-    public double? StwMean30Sec => WhileLive(_live?.SpeedThroughWater, Stw, TimeSpan.FromSeconds(30));
-    public double? CogTrueMean30Sec => WhileLive(_live?.CourseOverGroundTrue, CogTrue, TimeSpan.FromSeconds(30));
-    public double? CogMagneticMean30Sec => WhileLive(_live?.CourseOverGroundMagnetic, CogMagnetic, TimeSpan.FromSeconds(30));
-    public double? CogTrueSettled => Settled(_live?.CourseOverGroundTrue, CogTrue);
-    public double? CogMagneticSettled => Settled(_live?.CourseOverGroundMagnetic, CogMagnetic);
-    public double? AwaMean30Sec => WhileLive(_live?.WindAngleApparent, Awa, TimeSpan.FromSeconds(30));
-    public double? TwaMean30Sec => WhileLive(_live?.WindAngleTrue, Twa, TimeSpan.FromSeconds(30));
+    public double? TwsMean1Min => WhileLive(_client.Data.WindSpeedTrue, Tws, TimeSpan.FromMinutes(1));
+    public double? AwsMean1Min => WhileLive(_client.Data.WindSpeedApparent, Aws, TimeSpan.FromMinutes(1));
+    public double? SogMean30Sec => WhileLive(_client.Data.SpeedOverGround, Sog, TimeSpan.FromSeconds(30));
+    public double? StwMean30Sec => WhileLive(_client.Data.SpeedThroughWater, Stw, TimeSpan.FromSeconds(30));
+    public double? CogTrueMean30Sec => WhileLive(_client.Data.CourseOverGroundTrue, CogTrue, TimeSpan.FromSeconds(30));
+    public double? CogMagneticMean30Sec => WhileLive(_client.Data.CourseOverGroundMagnetic, CogMagnetic, TimeSpan.FromSeconds(30));
+    public double? CogTrueSettled => Settled(_client.Data.CourseOverGroundTrue, CogTrue);
+    public double? CogMagneticSettled => Settled(_client.Data.CourseOverGroundMagnetic, CogMagnetic);
+    public double? AwaMean30Sec => WhileLive(_client.Data.WindAngleApparent, Awa, TimeSpan.FromSeconds(30));
+    public double? TwaMean30Sec => WhileLive(_client.Data.WindAngleTrue, Twa, TimeSpan.FromSeconds(30));
 
     /// <summary>The mean over <paramref name="window"/> while the reading
-    /// it smooths is live (<paramref name="live"/> non-null); always the
-    /// mean without live data to gate on.</summary>
+    /// it smooths is live (<paramref name="live"/> non-null).</summary>
     private double? WhileLive(double? live, RollingScalarSeries series, TimeSpan window) =>
-        _live is null || live is not null ? series.Mean(window) : null;
+        live is not null ? series.Mean(window) : null;
 
     private double? WhileLive(double? live, RollingDirectionSeries series, TimeSpan window) =>
-        _live is null || live is not null ? series.Mean(window) : null;
+        live is not null ? series.Mean(window) : null;
 
     // Long enough that the yaw of a boat running before a sea and the noise of
     // its GPS cancel out, and that a turn of a minute shows as a turn.
@@ -167,131 +111,68 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
     private const double SettledWithinRad = 6 * GeoMath.DegToRad;
 
     private double? Settled(double? live, RollingDirectionSeries series) =>
-        _live is null || live is not null ? series.Settled(SettledSpan, SettledWithinRad) : null;
+        live is not null ? series.Settled(SettledSpan, SettledWithinRad) : null;
 
     // ---- Sampling pipeline -------------------------------------
 
-    private void HandleDataChanged()
+    private void Sample()
     {
-        if (_disposed || _client is null) return;
-        Sample(_client.Data);
-    }
-
-    private void Sample(NavigationData d)
-    {
+        var d = _client.Data;
         var now = _time.GetUtcNow().UtcDateTime;
-        if (d.WindSpeedTrue is double tws && WindGatePassed(_twsGateUtc, now))
+        if (d.WindSpeedTrue is double tws && IsDue(ref _twsAt, now, WindSamplePeriod)) Tws.Add(tws);
+        if (d.WindSpeedApparent is double aws && IsDue(ref _awsAt, now, WindSamplePeriod)) Aws.Add(aws);
+        if (d.WindDirectionTrue is double twd && IsDue(ref _twdAt, now, WindSamplePeriod)) Twd.Add(twd);
+        if (d.WindAngleApparent is double awa && IsDue(ref _awaAt, now, WindSamplePeriod)) Awa.Add(awa);
+        if (d is { WindAngleApparent: double angle, WindSpeedApparent: double speed }
+            && IsDue(ref _apparentAt, now, WindSamplePeriod)) ApparentWind.Add(angle, speed);
+        if (d.WindAngleTrue is double twa && IsDue(ref _twaAt, now, MotionSamplePeriod)) Twa.Add(twa);
+        if (d.SpeedThroughWater is double stw && IsDue(ref _stwAt, now, MotionSamplePeriod)) Stw.Add(stw);
+        if (d.SpeedOverGround is double sog && IsDue(ref _sogAt, now, MotionSamplePeriod))
         {
-            Tws.Add(tws);
-            _twsGateUtc = now;
-        }
-        if (d.WindSpeedApparent is double aws && WindGatePassed(_awsGateUtc, now))
-        {
-            Aws.Add(aws);
-            _awsGateUtc = now;
-        }
-        if (d.WindDirectionTrue is double twd && WindGatePassed(_twdGateUtc, now))
-        {
-            Twd.Add(twd);
-            _twdGateUtc = now;
-        }
-        if (d.WindAngleApparent is double awa && WindGatePassed(_awaGateUtc, now))
-        {
-            Awa.Add(awa);
-            _awaGateUtc = now;
-        }
-        if (d.WindAngleTrue is double twa && GatePassed(_twaGateUtc, now, LiveMotionSamplePeriodMs))
-        {
-            Twa.Add(twa);
-            _twaGateUtc = now;
-        }
-        if (d.SpeedThroughWater is double stw && GatePassed(_stwGateUtc, now, LiveMotionSamplePeriodMs))
-        {
-            Stw.Add(stw);
-            _stwGateUtc = now;
-        }
-        if (d.SpeedOverGround is double sog && GatePassed(_sogGateUtc, now, LiveMotionSamplePeriodMs))
-        {
-            _sogGateUtc = now;
             Sog.Add(sog);
-            // COG only contributes when actually moving - zero-weight
-            // sample below the stationary threshold so the buffer
-            // entry exists (for warmup coverage) but doesn't pull
-            // the mean toward the GPS-noise direction. Same weight
-            // applied to all three buffers (combined + per-axis).
-            var weight = sog >= StationarySogMs ? 1.0 : 0.0;
+            // At rest the sample counts for warmup coverage, not for the mean.
+            double weight = sog >= StationarySogMs ? 1.0 : 0.0;
             if (d.CourseOverGroundTrue is double cogTrue) CogTrue.Add(cogTrue, weight);
             if (d.CourseOverGroundMagnetic is double cogMag) CogMagnetic.Add(cogMag, weight);
         }
     }
 
-    private static bool WindGatePassed(DateTime last, DateTime now) =>
-        GatePassed(last, now, LiveWindSamplePeriodMs);
-
-    private static bool GatePassed(DateTime last, DateTime now, int periodMs) =>
-        (now - last).TotalMilliseconds >= periodMs;
-
-    /// <inheritdoc/>
-    public Task<TrackPoint[]?> SeedWindAsync(
-        ITrackApi trackApi,
-        TimeSpan? window = null,
-        TimeSpan? resolution = null,
-        CancellationToken ct = default)
+    /// <summary>Whether a channel last sampled at <paramref name="last"/>
+    /// takes a sample now; notes the time when it does. A clock that was set
+    /// back is no reason to wait until it has caught up.</summary>
+    private static bool IsDue(ref DateTime last, DateTime now, TimeSpan period)
     {
-        if (_disposed) return Task.FromResult<TrackPoint[]?>(null);
-        return SeedWindBuffersAsync(
-            Aws, Tws, Twd, Awa,
-            trackApi,
-            window ?? TimeSpan.FromHours(1),
-            resolution ?? TimeSpan.FromSeconds(5),
-            ct);
+        if (now >= last && now - last < period) return false;
+        last = now;
+        return true;
     }
 
-    /// <summary>Production + test entry point: fetch wind history,
-    /// feed the supplied buffers, and return the parsed points so the
-    /// caller (WindRose) can render the polar scatter from the same
-    /// fetch without a second round-trip. Static so unit tests can
-    /// drive the pipeline with their own buffers + a stub
-    /// <see cref="ITrackApi"/> without standing up a full
-    /// <see cref="SignalkClient"/>.</summary>
-    internal static async Task<TrackPoint[]?> SeedWindBuffersAsync(
-        RollingScalarSeries aws,
-        RollingScalarSeries tws,
-        RollingDirectionSeries twd,
-        RollingDirectionSeries awa,
-        ITrackApi trackApi,
-        TimeSpan window,
-        TimeSpan resolution,
-        CancellationToken ct)
+    /// <inheritdoc/>
+    public async Task<bool> SeedWindAsync(TimeSpan window, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(trackApi);
-
         ApiResult<TrackPoint[]> answer;
         try
         {
-            answer = await trackApi.GetServerTrackPointsAsync(
+            answer = await _trackApi.GetServerTrackPointsAsync(
                 from: null, to: null,
                 window: window,
-                resolution: resolution,
+                resolution: WindSamplePeriod,
                 pathSet: TrackFetchPathSet.WindSeed,
                 ct: ct);
         }
-        catch (OperationCanceledException) { return null; }
+        catch (OperationCanceledException) { return false; }
 
-        if (answer.Value is not { Length: > 0 } points) return null;
+        if (answer.Value is not { Length: > 0 } points) return false;
 
-        // Each buffer gets only the samples it can use. The rolling
-        // buffers themselves drop out-of-order / future / past-retention
-        // samples so the projection here is unconditional.
-        aws.Seed(SelectScalar(points, p => p.WindSpeedApparent));
-        tws.Seed(SelectScalar(points, p => p.WindSpeedTrue));
-        twd.Seed(SelectAngle(points, p => p.WindDirectionTrue));
-        awa.Seed(SelectAngle(points, p => p.WindAngleApparent));
-
-        return points;
+        Aws.Seed(Select(points, p => p.WindSpeedApparent), WindSamplePeriod);
+        Tws.Seed(Select(points, p => p.WindSpeedTrue), WindSamplePeriod);
+        Twd.Seed(Select(points, p => p.WindDirectionTrue), WindSamplePeriod);
+        Awa.Seed(Select(points, p => p.WindAngleApparent), WindSamplePeriod);
+        ApparentWind.Seed(ApparentWindOf(points), WindSamplePeriod);
+        return true;
     }
 
-    private static IEnumerable<(DateTime Ts, double Value)> SelectScalar(
+    private static IEnumerable<(DateTime Ts, double Value)> Select(
         TrackPoint[] points, Func<TrackPoint, double?> pick)
     {
         foreach (var p in points)
@@ -300,19 +181,14 @@ public sealed class NavigationAverages : INavigationAverages, IDisposable
         }
     }
 
-    private static IEnumerable<(DateTime Ts, double AngleRad)> SelectAngle(
-        TrackPoint[] points, Func<TrackPoint, double?> pick)
+    private static IEnumerable<ApparentWindSample> ApparentWindOf(TrackPoint[] points)
     {
         foreach (var p in points)
         {
-            if (pick(p) is double v) yield return (p.Timestamp, v);
+            if (p is { WindAngleApparent: double angle, WindSpeedApparent: double speed })
+                yield return new ApparentWindSample(p.Timestamp, angle, speed);
         }
     }
 
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        if (_client is not null) _client.OnDataChanged -= HandleDataChanged;
-    }
+    public void Dispose() => _client.OnDataChanged -= Sample;
 }

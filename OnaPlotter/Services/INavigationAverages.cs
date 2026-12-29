@@ -1,5 +1,3 @@
-using OnaPlotter.Models;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
@@ -10,8 +8,8 @@ namespace OnaPlotter.Services;
 /// at a retention long enough to satisfy every consumer (HUD,
 /// WindRose chips, future trend chips, ...) so the same sample
 /// stream backs both the HUD's fixed 30 s SOG mean and a helm-picked
-/// 60 min wind-stats query on the WindRose page - no parallel
-/// buffers, no drift between renderers.
+/// 60 min wind-stats query on the WindRose page, and no page samples
+/// for itself.
 ///
 /// <para>Convenience properties expose the canonical windows the HUD
 /// renders today; <see cref="Tws"/> and friends expose the underlying
@@ -33,6 +31,11 @@ public interface INavigationAverages
     /// Drives the smoothed AW arrow on the chart-HUD wind dial and
     /// the Wind page history chart in apparent-direction mode.</summary>
     RollingDirectionSeries Awa { get; }
+
+    /// <summary>Apparent wind as pairs of angle and speed, for the wind rose -
+    /// 24 h retention. <see cref="Awa"/> and <see cref="Aws"/> can't be paired
+    /// afterwards: each takes its samples at times of its own.</summary>
+    ApparentWindBuffer ApparentWind { get; }
 
     // ---- Convenience properties (canonical HUD windows) --------
 
@@ -70,36 +73,20 @@ public interface INavigationAverages
     double? TwaMean30Sec { get; }
 
     /// <summary>
-    /// Pre-warm the wind rolling buffers (<see cref="Tws"/>,
-    /// <see cref="Aws"/>, <see cref="Twd"/>) from server history. Run
-    /// once on /wind page mount so the helm sees the recent shift
-    /// trend + gust/lull chips immediately instead of waiting for live
-    /// deltas to fill the windows.
-    ///
-    /// <para>Idempotent: each rolling buffer's Seed drops samples
-    /// older or equal to its newest existing timestamp, so repeated
-    /// calls (page-navigated-away-and-back, reconnect) merge cleanly
-    /// without double-counting.</para>
+    /// Fills the wind buffers from the server's history where they have no
+    /// samples of their own: the time before the app started, a sleep, an
+    /// outage. The Wind page calls it at each visit, so the helm sees the
+    /// recent shift trend and the gust / lull chips at once instead of
+    /// waiting for live deltas. What the buffers hold already is not taken
+    /// again.
     ///
     /// <para>Silent on transport failure (returns false) because a
     /// missing history seed should NEVER block the page rendering -
     /// live data still flows.</para>
     /// </summary>
-    /// <param name="trackApi">History API client.</param>
-    /// <param name="window">How far back to fetch. Default 1 h matches
-    /// the Wind page's default unified window; callers re-seed with a
+    /// <param name="window">How far back to fetch. Callers re-seed with a
     /// larger window when the helm picks a longer history.</param>
-    /// <param name="resolution">Server sampling cadence, 5 s when null: that gives
-    /// enough resolution for the gust / variance chips; coarser
-    /// resolutions smooth the variance estimate low.</param>
     /// <param name="ct">Cancellation token (page unmount).</param>
-    /// <returns>The parsed history points (also already ingested into
-    /// the rolling buffers) so the caller can use them for ancillary
-    /// rendering - WindRose plots them on the polar scatter without a
-    /// second fetch. Null on transport failure or empty response.</returns>
-    Task<TrackPoint[]?> SeedWindAsync(
-        ITrackApi trackApi,
-        TimeSpan? window = null,
-        TimeSpan? resolution = null,
-        CancellationToken ct = default);
+    /// <returns>Whether the server had any history of that time.</returns>
+    Task<bool> SeedWindAsync(TimeSpan window, CancellationToken ct = default);
 }

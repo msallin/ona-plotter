@@ -1,37 +1,46 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins NavigationAverages' sampling pipeline - which channel each
-/// NavigationData field feeds, plus the stationary-COG suppression.
-/// The rolling-buffer math itself is exercised by RollingScalarSeries
-/// and RollingDirectionSeries tests; here we only verify the wiring.
-///
-/// <para>Tests bypass the SignalkClient subscription via the internal
-/// SampleForTest seam - the OnDataChanged subscription is a one-line
-/// ctor wire-up covered indirectly by the integration of consumers
-/// (HUD / WindRose) that depend on it.</para>
+/// The sampling of <see cref="NavigationAverages"/>: which channel each
+/// reading feeds and how often, the COG at rest, and the seed from the
+/// server's history. The arithmetic of the buffers is tested with
+/// <see cref="OnaPlotter.Utilities.RollingScalarSeries"/> and
+/// <see cref="OnaPlotter.Utilities.RollingDirectionSeries"/>.
 /// </summary>
 public class NavigationAveragesTests
 {
-    /// <summary>Production NavigationAverages built through its
-    /// subscription-free test constructor, fed via SampleForTest.</summary>
     private sealed class SampleHarness
     {
+        private readonly FakeSignalkClient _client = new();
+
         public NavigationAverages Avg { get; }
-        public FakeTimeProvider Clock { get; }
-        public NavigationData Nav { get; } = new();
+        public FakeTrackApi Track { get; } = new();
+        public FakeTimeProvider Clock { get; } = TestClock.New();
+        public NavigationData Nav => _client.Data;
 
-        public SampleHarness()
-        {
-            Clock = TestClock.New();
-            Avg = new NavigationAverages(Clock);
-        }
+        public SampleHarness() => Avg = new NavigationAverages(_client, Track, Clock);
 
-        public void Sample() => Avg.SampleForTest(Nav);
+        public void Sample() => _client.RaiseDataChanged();
+    }
+
+    [Test]
+    public async Task Samples_AtEachChange_UntilDisposed()
+    {
+        var h = new SampleHarness();
+        h.Nav.Apply("navigation.speedOverGround", 4.0);
+        h.Sample();
+        await Assert.That(h.Avg.Sog.Count).IsEqualTo(1);
+
+        h.Avg.Dispose();
+        h.Clock.Advance(TimeSpan.FromSeconds(2));
+        h.Sample();
+
+        await Assert.That(h.Avg.Sog.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -175,6 +184,27 @@ public class NavigationAveragesTests
     }
 
     [Test]
+    public async Task ApparentWind_TakesAPairEveryFiveSeconds_WhileAngleAndSpeedAreLive()
+    {
+        var h = new SampleHarness();
+        h.Nav.Apply("environment.wind.angleApparent", 0.5);
+        h.Sample();
+        await Assert.That(h.Avg.ApparentWind.Count).IsEqualTo(0);
+
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        h.Nav.Apply("environment.wind.speedApparent", 6.0);
+        h.Sample();
+        await Assert.That(h.Avg.ApparentWind[0]).IsEqualTo(new(h.Clock.GetUtcNow().UtcDateTime, 0.5, 6.0));
+
+        h.Clock.Advance(TimeSpan.FromSeconds(4));
+        h.Sample();
+        await Assert.That(h.Avg.ApparentWind.Count).IsEqualTo(1);
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        h.Sample();
+        await Assert.That(h.Avg.ApparentWind.Count).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task Twa_LiveAdds_OneHertz()
     {
         // TWA feeds the HUD dial: one sample a second keeps the 30 s
@@ -207,34 +237,30 @@ public class NavigationAveragesTests
         await Assert.That(h.Avg.TwsMean1Min).IsEqualTo(9.0);
     }
 
-    // - SeedWindAsync ------------------------------------------------
-
-    /// <summary>Stub ITrackApi for seed-pipeline tests: returns a
-    /// canned TrackPoint[] (or a failure for null) and remembers which call shape
-    /// was used so tests can assert the request side.</summary>
-    private sealed class StubTrackApi : OnaPlotter.Services.Api.ITrackApi
+    [Test]
+    public async Task ClockSetBack_GoesOnSampling_AndTheMeansHoldOnlyTheNewSamples()
     {
-        private readonly OnaPlotter.Models.TrackPoint[]? _points;
-        public OnaPlotter.Services.Api.TrackFetchPathSet? LastPathSet { get; private set; }
-        public TimeSpan? LastWindow { get; private set; }
-        public TimeSpan? LastResolution { get; private set; }
-
-        public StubTrackApi(OnaPlotter.Models.TrackPoint[]? points) { _points = points; }
-
-        public Task<OnaPlotter.Services.Api.ApiResult<OnaPlotter.Models.TrackPoint[]>> GetServerTrackPointsAsync(
-            DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
-            TimeSpan resolution,
-            OnaPlotter.Services.Api.TrackFetchPathSet pathSet = OnaPlotter.Services.Api.TrackFetchPathSet.Rich,
-            CancellationToken ct = default)
+        var h = new SampleHarness();
+        void Sail(double sog, double tws)
         {
-            LastPathSet = pathSet;
-            LastWindow = window;
-            LastResolution = resolution;
-            return Task.FromResult(_points is null
-                ? OnaPlotter.Services.Api.ApiResult<OnaPlotter.Models.TrackPoint[]>.Fail()
-                : OnaPlotter.Services.Api.ApiResult<OnaPlotter.Models.TrackPoint[]>.Ok(_points));
+            for (int i = 0; i < 20; i++)
+            {
+                h.Clock.Advance(TimeSpan.FromSeconds(1));
+                h.Nav.Apply("navigation.speedOverGround", sog);
+                h.Nav.Apply("environment.wind.speedTrue", tws);
+                h.Sample();
+            }
         }
+        Sail(sog: 4, tws: 8);
+
+        h.Clock.AdjustTime(h.Clock.GetUtcNow() - TimeSpan.FromHours(1));
+        Sail(sog: 2, tws: 5);
+
+        await Assert.That(h.Avg.SogMean30Sec).IsEqualTo(2.0);
+        await Assert.That(h.Avg.Tws.SnapshotIn(TimeSpan.FromHours(1)).Select(s => s.Value).SequenceEqual([5, 5, 5, 5])).IsTrue();
     }
+
+    // - SeedWindAsync ------------------------------------------------
 
     [Test]
     public async Task SeedWindAsync_FeedsAllThreeWindBuffers()
@@ -250,21 +276,20 @@ public class NavigationAveragesTests
         var now = clock.GetUtcNow().UtcDateTime;
         var points = new[]
         {
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 now - TimeSpan.FromMinutes(20), 47.4, 8.5, null, null, null,
                 null, WindSpeedApparent: 6.0, WindSpeedTrue: 5.0,
                 null, WindDirectionTrue: 0.0),
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 now - TimeSpan.FromMinutes(10), 47.4, 8.5, null, null, null,
                 null, WindSpeedApparent: 8.0, WindSpeedTrue: 7.0,
                 null, WindDirectionTrue: Math.PI / 2),
         };
-        var api = new StubTrackApi(points);
+        h.Track.Points = points;
 
-        var seeded = await h.Avg.SeedWindAsync(api, TimeSpan.FromHours(1));
+        var seeded = await h.Avg.SeedWindAsync(TimeSpan.FromHours(1));
 
-        await Assert.That(seeded).IsNotNull();
-        await Assert.That(seeded!.Length).IsEqualTo(2);
+        await Assert.That(seeded).IsTrue();
         await Assert.That(h.Avg.Aws.Mean(TimeSpan.FromMinutes(30), warmupRatio: 0))
             .IsEqualTo(7.0);
         await Assert.That(h.Avg.Tws.Mean(TimeSpan.FromMinutes(30), warmupRatio: 0))
@@ -276,36 +301,34 @@ public class NavigationAveragesTests
     }
 
     [Test]
-    public async Task SeedWindAsync_RequestsWindSeedPathSet()
+    public async Task SeedWindAsync_RequestsTheWindPaths_AtTheSamplePeriod()
     {
         // The seed must use the focused WindSeed path set (4 wind paths
         // + position), not the wider Rich set. Pin so a refactor that
         // forgets the pathSet arg doesn't widen the request payload.
         var h = new SampleHarness();
-        var api = new StubTrackApi(System.Array.Empty<OnaPlotter.Models.TrackPoint>());
+        h.Track.Points = [];
 
-        await h.Avg.SeedWindAsync(api, TimeSpan.FromMinutes(30), resolution: TimeSpan.FromSeconds(10));
+        await h.Avg.SeedWindAsync(TimeSpan.FromMinutes(30));
 
-        await Assert.That(api.LastPathSet)
-            .IsEqualTo(OnaPlotter.Services.Api.TrackFetchPathSet.WindSeed);
-        await Assert.That(api.LastWindow).IsEqualTo(TimeSpan.FromMinutes(30));
-        await Assert.That(api.LastResolution).IsEqualTo(TimeSpan.FromSeconds(10));
+        await Assert.That(h.Track.Requests.Single()).IsEqualTo(
+            (TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(5), TrackFetchPathSet.WindSeed));
     }
 
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task SeedWindAsync_WithoutHistory_ReturnsNull(bool failed)
+    public async Task SeedWindAsync_WithoutHistory_ReturnsFalse(bool failed)
     {
         // Server has no history (provider missing, or an empty window):
-        // the seed quietly returns null. The page can still render
+        // the seed quietly returns false. The page can still render
         // live data; the seed was a best-effort warmup.
         var h = new SampleHarness();
-        var api = new StubTrackApi(failed ? null : []);
+        h.Track.Points = failed ? null : [];
 
-        var seeded = await h.Avg.SeedWindAsync(api);
+        var seeded = await h.Avg.SeedWindAsync(TimeSpan.FromHours(1));
 
-        await Assert.That(seeded).IsNull();
+        await Assert.That(seeded).IsFalse();
         await Assert.That(h.Avg.Aws.Count).IsEqualTo(0);
         await Assert.That(h.Avg.Tws.Count).IsEqualTo(0);
         await Assert.That(h.Avg.Twd.Count).IsEqualTo(0);
@@ -323,18 +346,18 @@ public class NavigationAveragesTests
         var now = h.Clock.GetUtcNow().UtcDateTime;
         var points = new[]
         {
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 now - TimeSpan.FromMinutes(5), 47.4, 8.5, null, null, null,
                 null, WindSpeedApparent: 4.0, WindSpeedTrue: null,
                 null, WindDirectionTrue: null),
         };
-        var api = new StubTrackApi(points);
+        h.Track.Points = points;
 
-        var seeded = await h.Avg.SeedWindAsync(api);
+        var seeded = await h.Avg.SeedWindAsync(TimeSpan.FromHours(1));
 
-        await Assert.That(seeded).IsNotNull();
-        await Assert.That(seeded!.Length).IsEqualTo(1);
+        await Assert.That(seeded).IsTrue();
         await Assert.That(h.Avg.Aws.Count).IsEqualTo(1);
+        await Assert.That(h.Avg.ApparentWind.Count).IsEqualTo(0);
         await Assert.That(h.Avg.Tws.Count).IsEqualTo(0);
         await Assert.That(h.Avg.Twd.Count).IsEqualTo(0);
     }
@@ -364,18 +387,18 @@ public class NavigationAveragesTests
         // live samples we just ingested).
         var points = new[]
         {
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 nowAtSeed - TimeSpan.FromMinutes(30), 47.4, 8.5, null, null, null,
                 null, WindSpeedApparent: 4.0, null, null, null),
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 nowAtSeed - TimeSpan.FromMinutes(15), 47.4, 8.5, null, null, null,
                 null, WindSpeedApparent: 5.0, null, null, null),
         };
-        var api = new StubTrackApi(points);
+        h.Track.Points = points;
 
-        var seeded = await h.Avg.SeedWindAsync(api);
+        var seeded = await h.Avg.SeedWindAsync(TimeSpan.FromHours(1));
 
-        await Assert.That(seeded).IsNotNull();
+        await Assert.That(seeded).IsTrue();
         // All four samples (2 historical + 2 live) must be in the
         // buffer, in monotonic ascending order.
         var snap = h.Avg.Aws.SnapshotIn(TimeSpan.FromMinutes(35));
@@ -390,6 +413,30 @@ public class NavigationAveragesTests
     }
 
     [Test]
+    public async Task SeedWindAsync_AfterASleep_FillsTheHoleInEveryWindBuffer()
+    {
+        var h = new SampleHarness();
+        void Sail()
+        {
+            h.Nav.Apply("environment.wind.speedTrue", 5);
+            h.Nav.Apply("environment.wind.speedApparent", 5);
+            h.Nav.Apply("environment.wind.directionTrue", 1);
+            h.Nav.Apply("environment.wind.angleApparent", 1);
+            h.Sample();
+        }
+        Sail();
+        h.Clock.Advance(TimeSpan.FromHours(4));
+        Sail();
+        var now = h.Clock.GetUtcNow().UtcDateTime;
+        h.Track.Points = [.. Enumerable.Range(0, 720).Select(i => new TrackPoint(now.AddHours(-1).AddSeconds(5 * i), 47.4, 8.5, null, null, null,
+            WindAngleApparent: 1, WindSpeedApparent: 5, WindSpeedTrue: 5, WindDirectionTrue: 1))];
+
+        await h.Avg.SeedWindAsync(TimeSpan.FromHours(1));
+
+        await Assert.That(new[] { h.Avg.Tws.Count, h.Avg.Aws.Count, h.Avg.Twd.Count, h.Avg.Awa.Count, h.Avg.ApparentWind.Count }.All(n => n == 722)).IsTrue();
+    }
+
+    [Test]
     public async Task SeedWindAsync_FollowedByLive_MaintainsMonotonicity()
     {
         // Seed lays down past samples; live ingest then keeps adding
@@ -399,13 +446,13 @@ public class NavigationAveragesTests
         var now = h.Clock.GetUtcNow().UtcDateTime;
         var points = new[]
         {
-            new OnaPlotter.Models.TrackPoint(
+            new TrackPoint(
                 now - TimeSpan.FromMinutes(2), 47.4, 8.5, null, null, null,
                 null, WindSpeedApparent: 4.0, WindSpeedTrue: null,
                 null, null),
         };
-        var api = new StubTrackApi(points);
-        await h.Avg.SeedWindAsync(api);
+        h.Track.Points = points;
+        await h.Avg.SeedWindAsync(TimeSpan.FromHours(1));
 
         // Live tick a moment later.
         h.Clock.Advance(TimeSpan.FromSeconds(1));

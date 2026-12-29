@@ -67,7 +67,7 @@ public class NotesAndPinsTests
         rig.Bridge.ClearLog();
         AddAll();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        rig.Notes.Clear();
+        foreach (var id in ids) rig.Notes.Remove(id);
         AddAll();
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Log.Where(l => l.StartsWith("upload") || l.StartsWith("remove"))).IsEmpty();
@@ -99,7 +99,7 @@ public class NotesAndPinsTests
         await Assert.That((note.Title, note.Description)).IsEqualTo(("New", "Text"));
         await Assert.That(rig.Notes.TryGetKey("b", out _)).IsFalse();
 
-        rig.Notes.Clear();
+        rig.Notes.Remove("a");
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Notes.Set.Batch)).IsFalse();
     }

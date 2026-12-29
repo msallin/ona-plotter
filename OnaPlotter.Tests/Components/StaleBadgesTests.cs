@@ -86,7 +86,7 @@ public class StaleBadgesTests
 
     // --- pages ---------------------------------------------------------------
 
-    private static SignalkClient ClientOver(NavigationData nav, TimeProvider clock) => new(
+    internal static SignalkClient ClientOver(NavigationData nav, TimeProvider clock) => new(
         baseUrl: new FakeBaseUrl(),
         loggerFactory: NullLoggerFactory.Instance,
         data: nav,
@@ -131,22 +131,22 @@ public class StaleBadgesTests
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         var (nav, clock) = LiveBoat();
         await using var client = ClientOver(nav, clock);
-        var avg = new NavigationAverages(clock, nav);
+        var deltas = new FakeSignalkClient { Data = nav };
+        using var avg = new NavigationAverages(deltas, new FakeTrackApi(), clock);
         for (int i = 0; i < 120; i++)
         {
             nav.Apply("environment.wind.speedApparent", 7.0 + i % 3);
             nav.Apply("environment.wind.directionTrue", 1.6 + i * 0.002);
-            avg.SampleForTest(nav);
+            deltas.RaiseDataChanged();
             clock.Advance(TimeSpan.FromSeconds(5));
             nav.Apply("environment.wind.speedApparent", 7.0);
             nav.Apply("environment.wind.directionTrue", 1.6 + i * 0.002);
         }
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance));
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<TimeProvider>(clock);
         ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
         ctx.Services.AddSingleton<INavigationAverages>(avg);
-        ctx.Services.AddSingleton<ITrackApi>(new NullTrackApi());
         var units = ctx.ShowIn(UnitSystem.NauticalMetric);
         var cut = ctx.Render<WindRose>();
         await Assert.That(cut.Find(".wind-hero-primary").TextContent).Contains("kn");
@@ -162,14 +162,6 @@ public class StaleBadgesTests
         await Assert.That(cut.Markup).Contains("No live TWD - shift detection paused");
         await Assert.That(cut.Markup).Contains("no live AWS");
         await Assert.That(cut.Markup).Contains("No live AWS");
-    }
-
-    private sealed class NullTrackApi : ITrackApi
-    {
-        public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
-            TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
-            CancellationToken ct = default)
-            => Task.FromResult(ApiResult<TrackPoint[]>.Fail());
     }
 
     [Test]

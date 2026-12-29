@@ -146,4 +146,16 @@ public class TrackBufferTests
         // (5.5 - 5.0) / 0.5 min = 1.0 m/min, NOT based on the -10 min sample.
         await Assert.That(mpm).IsEqualTo(1.0);
     }
+
+    [Test]
+    public async Task DepthTrend_AfterTheClockIsSetBack_IsOfTheNewSamples()
+    {
+        var now = TestClock.FixedUtcNow;
+        var buf = new TrackBuffer(TestClock.New(), 10);
+        buf.Add(DepthSample(now.AddMinutes(60), 20.0));
+        buf.Add(DepthSample(now.AddSeconds(-30), 5.0));
+        buf.Add(DepthSample(now, 4.0));
+
+        await Assert.That(buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1))).IsEqualTo(-2.0);
+    }
 }

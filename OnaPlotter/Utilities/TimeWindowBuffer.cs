@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace OnaPlotter.Utilities;
 
 /// <summary>A sample that carries its own timestamp.</summary>
@@ -7,8 +9,9 @@ internal interface ITimedSample
 }
 
 /// <summary>
-/// Time-ordered sample store behind <see cref="RollingScalarSeries"/> and
-/// <see cref="RollingDirectionSeries"/>: samples are retained for up to
+/// Time-ordered sample store behind <see cref="RollingScalarSeries"/>,
+/// <see cref="RollingDirectionSeries"/> and
+/// <see cref="ApparentWindBuffer"/>: samples are retained for up to
 /// <see cref="MaxRetention"/> and queries walk a caller-chosen sub-window.
 ///
 /// <para>Storage: <see cref="List{T}"/> + a logical <see cref="Head"/>
@@ -24,14 +27,14 @@ internal interface ITimedSample
 internal sealed class TimeWindowBuffer<T> where T : struct, ITimedSample
 {
     private readonly TimeProvider _time;
-    private readonly List<T> _samples = [];
+    private List<T> _samples = [];
 
-    public TimeWindowBuffer(TimeSpan maxRetention, TimeProvider? time)
+    public TimeWindowBuffer(TimeSpan maxRetention, TimeProvider time)
     {
         if (maxRetention <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(maxRetention), "must be positive");
         MaxRetention = maxRetention;
-        _time = time ?? TimeProvider.System;
+        _time = time;
     }
 
     /// <summary>Longest sub-window any consumer is expected to ask
@@ -50,6 +53,15 @@ internal sealed class TimeWindowBuffer<T> where T : struct, ITimedSample
     /// shifted out of the list.</summary>
     public int Head { get; private set; }
 
+    /// <summary>How many samples have expired. It gives each live one a
+    /// lasting number, Evicted + index - Head, for as long as the
+    /// <see cref="Edition"/> stays.</summary>
+    public long Evicted { get; private set; }
+
+    /// <summary>Rises when samples go in between others or are taken back:
+    /// a seed, a clock set back.</summary>
+    public int Edition { get; private set; }
+
     /// <summary>One past the last live index.</summary>
     public int End => _samples.Count;
 
@@ -65,79 +77,83 @@ internal sealed class TimeWindowBuffer<T> where T : struct, ITimedSample
         }
     }
 
-    /// <summary>Append a sample stamped at or after every retained one.</summary>
+    /// <summary>Append a sample stamped now. Any that are later, from before
+    /// the clock was set back, go: they would break the order and pass for
+    /// the newest.</summary>
     public void Add(T sample)
     {
+        int end = _samples.Count;
+        while (end > Head && _samples[end - 1].Ts > sample.Ts) end--;
+        if (end < _samples.Count)
+        {
+            _samples.RemoveRange(end, _samples.Count - end);
+            Edition++;
+        }
+
         _samples.Add(sample);
         Version++;
         EvictOlderThan(sample.Ts - MaxRetention);
     }
 
     /// <summary>
-    /// Pre-load past samples in monotonic-ascending timestamp order,
-    /// e.g. from a SignalK history fetch, so consumers see a populated
-    /// trend straight away instead of waiting minutes for live deltas.
-    ///
-    /// <para>Seed fills the gap BEFORE the oldest existing sample.
-    /// Buffers are singletons that ingest live deltas from app startup,
-    /// so by the time a page mounts and seeds there are already live
-    /// samples newer than every historical one the server returns.
-    /// Inserting at the front preserves the global ascending order the
-    /// newest-to-oldest scans depend on.</para>
-    ///
-    /// <para>Silently dropped: future timestamps, samples at or after the
-    /// oldest existing sample (that region is owned by live ingest),
-    /// out-of-order or duplicate timestamps within the source, and
-    /// samples older than <see cref="MaxRetention"/>. A repeat call sees
-    /// the already-seeded data as "existing oldest" and skips it, so
-    /// seeding is idempotent and a wider later window extends the buffer
-    /// further back.</para>
+    /// Fills the holes among the samples held with recorded ones, e.g. from a
+    /// SignalK history fetch: the time before the app started and any it
+    /// slept through. A recorded sample is taken when no sample held before
+    /// the call is closer to it than <paramref name="minGap"/>, so with the
+    /// live sampling period as the gap a stretch sampled live takes none, and
+    /// a repeated call adds nothing.
+    /// <para>Example, a gap of 5 s: held 10:00:00 and 10:00:20, recorded every
+    /// 5 s from 10:00:02: 10:00:07 and 10:00:12 go in, :02 and :17 are too
+    /// close.</para>
+    /// <para>Recorded samples are not compared with each other but for their
+    /// order: one that is not later than the one before it is dropped, as are
+    /// those in the future or older than <see cref="MaxRetention"/>.</para>
     /// </summary>
-    public void Seed(IEnumerable<T> samples)
+    public void Seed(IEnumerable<T> recorded, TimeSpan minGap)
     {
-        ArgumentNullException.ThrowIfNull(samples);
+        ArgumentNullException.ThrowIfNull(recorded);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(minGap, TimeSpan.Zero);
         var now = Now;
         var cutoff = now - MaxRetention;
         EvictOlderThan(cutoff);
 
-        // Where the live region starts; an empty buffer admits every
-        // in-range historical sample.
-        DateTime oldestLive = _samples.Count > Head ? _samples[Head].Ts : DateTime.MaxValue;
-
-        var fresh = new List<T>();
-        DateTime prev = DateTime.MinValue;
-        foreach (var sample in samples)
+        var merged = new List<T>(_samples.Count - Head);
+        int next = Head;
+        int added = 0;
+        var last = DateTime.MinValue;
+        foreach (var sample in recorded)
         {
             var ts = sample.Ts;
-            if (ts > now) continue;
-            if (ts < cutoff) continue;
-            if (ts >= oldestLive) continue;
-            if (ts <= prev) continue;
-            fresh.Add(sample);
-            prev = ts;
+            if (ts > now || ts < cutoff || ts <= last) continue;
+            last = ts;
+            while (next < _samples.Count && _samples[next].Ts <= ts) merged.Add(_samples[next++]);
+            if (next > Head && ts - _samples[next - 1].Ts < minGap) continue;
+            if (next < _samples.Count && _samples[next].Ts - ts < minGap) continue;
+            merged.Add(sample);
+            added++;
         }
+        if (added == 0) return;
 
-        if (fresh.Count == 0) return;
-
-        // Compact the dead prefix so InsertRange's index 0 lands at the
-        // actual oldest live sample, not at a stale evicted slot.
-        Compact();
-        _samples.InsertRange(0, fresh);
+        merged.AddRange(CollectionsMarshal.AsSpan(_samples)[next..]);
+        _samples = merged;
+        Head = 0;
         Version++;
+        Edition++;
     }
 
     /// <summary>Lowest live index at or after <paramref name="cutoff"/>,
-    /// or <see cref="End"/> when none is. Walks newest -&gt; oldest and
-    /// stops at the first sample outside the window.</summary>
+    /// or <see cref="End"/> when none is.</summary>
     public int FirstIndexSince(DateTime cutoff)
     {
-        int firstIdx = _samples.Count;
-        for (int i = _samples.Count - 1; i >= Head; i--)
+        var samples = CollectionsMarshal.AsSpan(_samples);
+        int low = Head, high = samples.Length;
+        while (low < high)
         {
-            if (_samples[i].Ts < cutoff) break;
-            firstIdx = i;
+            int middle = (low + high) / 2;
+            if (samples[middle].Ts < cutoff) low = middle + 1;
+            else high = middle;
         }
-        return firstIdx;
+        return low;
     }
 
     /// <summary>Validates the query, evicts, and gates on warmup: the
@@ -169,7 +185,11 @@ internal sealed class TimeWindowBuffer<T> where T : struct, ITimedSample
         int before = Head;
         while (Head < _samples.Count && _samples[Head].Ts < cutoff)
             Head++;
-        if (Head != before) Version++;
+        if (Head != before)
+        {
+            Version++;
+            Evicted += Head - before;
+        }
         // Compact when the dead prefix reaches half the list size,
         // amortising the O(N) shift to O(1) per eviction.
         if (Head > 0 && Head >= _samples.Count / 2)

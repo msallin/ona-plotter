@@ -14,17 +14,16 @@ namespace OnaPlotter.Components.Pages;
 public partial class Map
 {
     // The open dialog; null when there is none. Where a new one goes is in it
-    // from the start: the context menu's position moves on with its next
-    // opening, which the dialog does not block.
+    // from the start.
     private PinDraft? _pinDraft;
     private SaveGuard? _pinSaves;
 
     private SaveGuard PinSaves => _pinSaves ??= NewSaveGuard(() =>
         "No answer to the save. It may have been saved; saving again writes over it");
 
-    private void CreateWaypointHere() => OpenPinDialog(PinDraft.NewWaypoint(contextMenuLat, contextMenuLon, Settings.PositionFormat));
+    private void CreateWaypoint(double lat, double lon) => OpenPinDialog(PinDraft.NewWaypoint(lat, lon, Settings.PositionFormat));
 
-    private void CreateNoteHere() => OpenPinDialog(PinDraft.NewNote(contextMenuLat, contextMenuLon));
+    private void CreateNote(double lat, double lon) => OpenPinDialog(PinDraft.NewNote(lat, lon));
 
     private void OpenPinDialog(PinDraft draft)
     {
@@ -102,8 +101,7 @@ public partial class Map
             Toasts.Error($"Save {draft.What} '{label}' failed: {r.Error}{next}");
             return;
         }
-        string hidden = draft.IsWaypoint || notesVisible ? "" : "; notes are hidden on the chart";
-        Toasts.Success($"Saved {draft.What} '{label}'{hidden}");
+        Toasts.Success($"Saved {draft.What} '{label}'");
         // The helm may have closed the dialog meanwhile, and opened it anew.
         // Once the save was given up the dialog is the helm's again.
         if (ct.IsCancellationRequested || _pinDraft != draft) return;

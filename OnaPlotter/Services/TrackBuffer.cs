@@ -86,13 +86,17 @@ public sealed class TrackBuffer
             var cutoff = now - window;
             TrackPoint? newest = null;
             TrackPoint? oldestInWindow = null;
+            var next = DateTime.MaxValue;
             for (int i = 0; i < _count; i++)
             {
                 int idx = (_head - 1 - i + _buffer.Length) % _buffer.Length;
                 var p = _buffer[idx];
                 // Window check first: without a depth feed every sample
                 // skips, and the walk would cover the whole ring each tick.
-                if (p.Timestamp < cutoff) break;
+                // Points later than the one after them are from before the
+                // clock was set back: their times don't compare.
+                if (p.Timestamp < cutoff || p.Timestamp > next) break;
+                next = p.Timestamp;
                 if (p.Depth is null) continue;
                 newest ??= p;
                 oldestInWindow = p;

@@ -121,6 +121,48 @@ public class RollingDirectionSeriesTests
         await Assert.That(Math.Abs(rate!.Value - degPerMin)).IsLessThan(0.1);
     }
 
+    // A steady wind that scatters by a few degrees, every 5 s.
+    private static void AddScatter(RollingDirectionSeries s, FakeTimeProvider clock, int seconds)
+    {
+        double[] scatterDeg = [0, 4, -3, 2, 5, -4];
+        for (int i = 0; i <= seconds / 5; i++)
+        {
+            if (i > 0) clock.Advance(TimeSpan.FromSeconds(5));
+            s.Add((270 + scatterDeg[i % scatterDeg.Length]) * Pi / 180);
+        }
+    }
+
+    [Test]
+    [Arguments(25, false)]
+    [Arguments(145, false)]
+    [Arguments(150, true)]
+    public async Task ShiftRate_WaitsUntilTheSamplesCoverHalfTheWindow(int seconds, bool told)
+    {
+        var clock = TestClock.New();
+        var s = new RollingDirectionSeries(TimeSpan.FromHours(24), clock);
+        AddScatter(s, clock, seconds);
+        await Assert.That(s.ShiftRateDegPerMin(TimeSpan.FromMinutes(5)) is not null).IsEqualTo(told);
+    }
+
+    [Test]
+    public async Task ShiftRate_DoesNotCountSamplesFromBeforeAGapAsCoverage()
+    {
+        var clock = TestClock.New();
+        var s = new RollingDirectionSeries(TimeSpan.FromHours(24), clock);
+        AddScatter(s, clock, 300);
+        clock.Advance(TimeSpan.FromHours(1));
+        AddScatter(s, clock, 25);
+        await Assert.That(s.ShiftRateDegPerMin(TimeSpan.FromMinutes(5))).IsNull();
+    }
+
+    [Test]
+    public async Task ShiftRate_OfSamplesOfOneInstant_Null()
+    {
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), TestClock.New());
+        for (int i = 0; i < 5; i++) s.Add(i);
+        await Assert.That(s.ShiftRateDegPerMin(TimeSpan.FromMinutes(5), warmupRatio: 0)).IsNull();
+    }
+
     [Test]
     public async Task ShiftRate_AcrossZero_UnwrapHandlesIt()
     {
@@ -141,7 +183,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Constructor_NonPositiveRetention_Throws()
     {
-        await Assert.That(() => new RollingDirectionSeries(TimeSpan.Zero))
+        await Assert.That(() => new RollingDirectionSeries(TimeSpan.Zero, TestClock.New()))
             .Throws<ArgumentOutOfRangeException>();
     }
 
@@ -199,7 +241,7 @@ public class RollingDirectionSeriesTests
         {
             (now - TimeSpan.FromMinutes(20), 0.0),         // north
             (now - TimeSpan.FromMinutes(10), Pi / 2),       // east
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(2);
         // Mean of {0, π/2} on the unit circle is π/4 (NE).
@@ -216,7 +258,7 @@ public class RollingDirectionSeriesTests
         {
             (now - TimeSpan.FromMinutes(5), Pi / 2),
             (now + TimeSpan.FromMinutes(1), 0.0),
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(1);
         await AssertAngleNearAsync(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0), Pi / 2);
@@ -235,7 +277,7 @@ public class RollingDirectionSeriesTests
             (now - TimeSpan.FromMinutes(10), 0.0),
             (now - TimeSpan.FromMinutes(20), Pi),  // earlier -> dropped
             (now - TimeSpan.FromMinutes(5),  Pi / 2),
-        });
+        }, TimeSpan.FromSeconds(5));
 
         await Assert.That(s.Count).IsEqualTo(2);
     }
@@ -259,7 +301,7 @@ public class RollingDirectionSeriesTests
             (now - TimeSpan.FromMinutes(2),  15    * Pi / 180),
             (now - TimeSpan.FromMinutes(1),  20    * Pi / 180),
         };
-        s.Seed(seed);
+        s.Seed(seed, TimeSpan.FromSeconds(5));
 
         var rate = s.ShiftRateDegPerMin(TimeSpan.FromMinutes(5), warmupRatio: 0);
         await Assert.That(rate).IsNotNull();

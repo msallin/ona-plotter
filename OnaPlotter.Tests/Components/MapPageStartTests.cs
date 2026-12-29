@@ -720,6 +720,33 @@ public class MapPageStartTests
     }
 
     [Test]
+    public async Task A_Link_That_Also_Asks_For_The_Welcome_Card_Does_Both()
+    {
+        var page = Page();
+        await using var _ = page;
+        page.Routes.Routes.Add(Route("r1"));
+
+        await page.OpenAsync("welcome=1&focus=route:r1");
+        await page.ReadyAsync();
+
+        await Assert.That(page.Cut.FindAll(".welcome-card")).Count().IsEqualTo(1);
+        await Assert.That(page.Calls.ContainsKey("FitBounds")).IsTrue();
+        await Assert.That(page.Address).EndsWith("/map");
+    }
+
+    [Test]
+    public async Task The_Link_To_The_Welcome_Card_Is_Dropped_Once_It_Is_Up()
+    {
+        await using var page = new MapPageFixture();
+
+        await page.OpenAsync("welcome=1");
+        await page.ReadyAsync();
+
+        await Assert.That(page.Cut.FindAll(".welcome-card")).Count().IsEqualTo(1);
+        await Assert.That(page.Address).EndsWith("/map");
+    }
+
+    [Test]
     public async Task A_Link_Waits_For_No_Other_List()
     {
         await using var page = Page();

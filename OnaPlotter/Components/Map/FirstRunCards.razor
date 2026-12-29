@@ -1,0 +1,146 @@
+@* The cards of a first visit, each shown once per device:
+   - the welcome card, with what to do to get the chart working;
+   - the touch tip on the long press (CSS shows it for a coarse pointer only),
+     which goes by itself. The welcome card says the same, so on a first visit
+     the tip follows it instead of lying under it. *@
+@implements IDisposable
+@inject IKeyValueStore Kv
+@inject TimeProvider Time
+@inject ILogger<FirstRunCards> Logger
+
+@if (_tipOpen)
+{
+    <div class="touch-coachmark" @onclick="DismissTipAsync">
+        <HoldsChart />
+        <span>Tip: long-press the map for options</span>
+    </div>
+}
+
+@if (_welcomeOpen)
+{
+    <HoldsChart />
+    <div class="welcome-backdrop" @onclick="DismissWelcomeAsync"></div>
+    <div class="welcome-card" @onclick:stopPropagation role="dialog"
+         aria-labelledby="welcome-title">
+        <h3 id="welcome-title">Welcome aboard</h3>
+        <p class="welcome-sub">Four things to get you sailing:</p>
+        <ol class="welcome-steps">
+            <li>
+                <strong>Turn on a chart.</strong> Tap
+                <span class="welcome-kbd">Layers</span> (bottom bar) to
+                enable the charts your SignalK server provides.
+            </li>
+            <li>
+                <strong>Set your depth alarm.</strong> Open
+                <span class="welcome-kbd">Settings</span> and pick a
+                threshold for your boat's draft.
+            </li>
+            <li>
+                <strong>Long-press the map</strong> (or right-click) for
+                options: Create Waypoint, Add Note, Add Region,
+                Navigate Here.
+            </li>
+            <li>
+                <strong>Check the <span class="welcome-kbd">More</span>
+                button</strong> (leftmost on the bottom bar) for the
+                symbol <em>Legend</em>, Night mode, and Harbor mode.
+                A dot on the button means something in there is
+                currently on.
+            </li>
+        </ol>
+        <button class="welcome-dismiss map-btn active" @onclick="DismissWelcomeAsync">
+            Got it
+        </button>
+    </div>
+}
+
+@code {
+    // Versioned like the SettingKeys: a revised card or tip bumps its key to
+    // show once more.
+    private const string WelcomeKey = "hints.welcome.v1.dismissed";
+    private const string TipKey = "hints.mapLongPress.v1.dismissed";
+
+    // Long enough for a helm who looks up from a plot to catch it.
+    private static readonly TimeSpan s_tipStays = TimeSpan.FromSeconds(6);
+
+    /// <summary>The helm asked to read the welcome card again. Read once, as
+    /// the cards appear.</summary>
+    [Parameter] public bool ShowWelcomeAgain { get; set; }
+
+    private Task _welcomeDecided = Task.CompletedTask;
+    private bool _welcomed, _welcomeOpen, _tipOpen, _isDisposed;
+    private ITimer? _tipTimer;
+
+    // At once, so the card is there before the toasts of the page's start.
+    protected override Task OnInitializedAsync() => _welcomeDecided = OfferWelcomeAsync();
+
+    /// <summary>Shows the touch tip, unless the welcome card is shown on this
+    /// visit. For the page to call once its chart is there to press.</summary>
+    public async Task ShowTipAsync()
+    {
+        await _welcomeDecided;
+        if (!_welcomed) await OfferTipAsync();
+    }
+
+    private async Task OfferWelcomeAsync()
+    {
+        if (!ShowWelcomeAgain && await IsSeenAsync(WelcomeKey)) return;
+        _welcomed = _welcomeOpen = true;
+    }
+
+    private async Task OfferTipAsync()
+    {
+        if (await IsSeenAsync(TipKey) || _isDisposed) return;
+        _tipOpen = true;
+        // A timer's callback renders nothing by itself.
+        _tipTimer = Time.CreateTimer(_ => _ = InvokeAsync(() =>
+        {
+            var stored = DismissTipAsync();
+            StateHasChanged();
+            return stored;
+        }), null, s_tipStays, Timeout.InfiniteTimeSpan);
+        StateHasChanged();
+    }
+
+    private async Task DismissWelcomeAsync()
+    {
+        _welcomeOpen = false;
+        await StoreSeenAsync(WelcomeKey);
+        await OfferTipAsync();
+    }
+
+    private async Task DismissTipAsync()
+    {
+        // The helm tapped it, or left, just as its time was up.
+        if (!_tipOpen) return;
+        _tipOpen = false;
+        _tipTimer?.Dispose();
+        await StoreSeenAsync(TipKey);
+    }
+
+    // A storage that cannot be read shows nothing: a card that came back at
+    // every visit would be in the helm's way.
+    private async Task<bool> IsSeenAsync(string key)
+    {
+        try { return await Kv.GetAsync(key) == "1"; }
+        catch (Exception ex)
+        {
+            Logger.LogHandledError($"Read {key} failed", ex);
+            return true;
+        }
+    }
+
+    private async Task StoreSeenAsync(string key)
+    {
+        try { await Kv.SetAsync(key, "1"); }
+        catch (Exception ex) { Logger.LogHandledError($"Store {key} failed", ex); }
+    }
+
+    public void Dispose()
+    {
+        _isDisposed = true;
+        // A tip that is up as the page goes has not been read.
+        _tipOpen = false;
+        _tipTimer?.Dispose();
+    }
+}

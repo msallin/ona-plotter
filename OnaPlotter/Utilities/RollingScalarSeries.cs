@@ -42,8 +42,7 @@ public sealed class RollingScalarSeries
     /// <param name="maxRetention">Longest window any consumer
     /// queries - e.g. 60 min for wind (covers WindRose's helm-picked
     /// 60 min chip) or 30 s for SOG (HUD's fixed window).</param>
-    /// <param name="time">Time provider; tests inject FakeTimeProvider.</param>
-    public RollingScalarSeries(TimeSpan maxRetention, TimeProvider? time = null)
+    public RollingScalarSeries(TimeSpan maxRetention, TimeProvider time)
         => _buffer = new TimeWindowBuffer<Sample>(maxRetention, time);
 
     /// <summary>Append a sample stamped at "now". Non-finite values
@@ -55,20 +54,15 @@ public sealed class RollingScalarSeries
         _buffer.Add(new Sample(_buffer.Now, value));
     }
 
-    /// <summary>
-    /// Pre-load past samples in monotonic-ascending timestamp order,
-    /// e.g. from a SignalK history fetch. Used to warm the buffer at
-    /// page mount so consumers see a populated trend straight away
-    /// instead of waiting minutes for live deltas to fill the window.
-    /// Non-finite values are dropped (same rule as <see cref="Add"/>);
-    /// the merge contract is <see cref="TimeWindowBuffer{T}.Seed"/>'s.
-    /// </summary>
-    public void Seed(IEnumerable<(DateTime Ts, double Value)> samples)
+    /// <summary>Fills the holes with recorded samples, oldest first, by the
+    /// rule of <see cref="TimeWindowBuffer{T}.Seed"/>. Non-finite values are
+    /// dropped as in <see cref="Add"/>.</summary>
+    public void Seed(IEnumerable<(DateTime Ts, double Value)> samples, TimeSpan minGap)
     {
         ArgumentNullException.ThrowIfNull(samples);
         _buffer.Seed(samples
             .Where(s => double.IsFinite(s.Value))
-            .Select(s => new Sample(s.Ts, s.Value)));
+            .Select(s => new Sample(s.Ts, s.Value)), minGap);
     }
 
     /// <summary>Number of samples retained. Useful for tests and

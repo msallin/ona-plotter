@@ -13,21 +13,21 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class NavigationAveragesFreshnessTests
 {
-    private static (NavigationAverages Avg, NavigationData Nav, FakeTimeProvider Clock) NewRig()
+    private static (NavigationAverages Avg, FakeSignalkClient Client, FakeTimeProvider Clock) NewRig()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 5, 5, 12, 0, 0, TimeSpan.Zero));
-        var nav = new NavigationData(clock);
-        return (new NavigationAverages(clock, nav), nav, clock);
+        var client = new FakeSignalkClient { Data = new NavigationData(clock) };
+        return (new NavigationAverages(client, new FakeTrackApi(), clock), client, clock);
     }
 
     /// <summary>20 s of 1 Hz SOG and TWS: enough to warm the means.</summary>
-    private static void SailTwentySeconds(NavigationAverages avg, NavigationData nav, FakeTimeProvider clock)
+    private static void SailTwentySeconds(FakeSignalkClient client, FakeTimeProvider clock)
     {
         for (int i = 0; i < 20; i++)
         {
-            nav.Apply("navigation.speedOverGround", 3.0);
-            nav.Apply("environment.wind.speedTrue", 6.0);
-            avg.SampleForTest(nav);
+            client.Data.Apply("navigation.speedOverGround", 3.0);
+            client.Data.Apply("environment.wind.speedTrue", 6.0);
+            client.RaiseDataChanged();
             clock.Advance(TimeSpan.FromSeconds(1));
         }
     }
@@ -35,8 +35,9 @@ public class NavigationAveragesFreshnessTests
     [Test]
     public async Task Mean_Disappears_WhenItsReadingGoesStale_AndReturnsWithIt()
     {
-        var (avg, nav, clock) = NewRig();
-        SailTwentySeconds(avg, nav, clock);
+        var (avg, client, clock) = NewRig();
+        var nav = client.Data;
+        SailTwentySeconds(client, clock);
         await Assert.That(avg.SogMean30Sec).IsEqualTo(3.0);
 
         // GPS silent for its 10 s: the samples are still in the window,
@@ -53,17 +54,18 @@ public class NavigationAveragesFreshnessTests
     [Test]
     public async Task StaleReading_IsNotSampled()
     {
-        var (avg, nav, clock) = NewRig();
-        SailTwentySeconds(avg, nav, clock);
+        var (avg, client, clock) = NewRig();
+        var nav = client.Data;
+        SailTwentySeconds(client, clock);
         int sog = avg.Sog.Count, tws = avg.Tws.Count;
 
         clock.Advance(InstrumentFreshness.WindStaleAfter);
         nav.RefreshFreshness();
         // Another sensor keeps the deltas, and so the sampling, coming.
         nav.Apply("environment.depth.belowKeel", 4.0);
-        avg.SampleForTest(nav);
+        client.RaiseDataChanged();
         clock.Advance(TimeSpan.FromSeconds(6));
-        avg.SampleForTest(nav);
+        client.RaiseDataChanged();
 
         await Assert.That(avg.Sog.Count).IsEqualTo(sog);
         await Assert.That(avg.Tws.Count).IsEqualTo(tws);
@@ -74,12 +76,13 @@ public class NavigationAveragesFreshnessTests
     {
         // Seeded history but no live reading (the sensor is dead at page
         // load): no mean stands in for it.
-        var (avg, nav, clock) = NewRig();
+        var (avg, client, clock) = NewRig();
+        var nav = client.Data;
         var t0 = clock.GetUtcNow().UtcDateTime;
         var samples = Enumerable.Range(0, 120).Select(i => (t0.AddSeconds(i - 120), 4.0)).ToArray();
-        avg.Tws.Seed(samples);
-        avg.Aws.Seed(samples);
-        avg.Stw.Seed(samples);
+        avg.Tws.Seed(samples, TimeSpan.FromSeconds(5));
+        avg.Aws.Seed(samples, TimeSpan.FromSeconds(5));
+        avg.Stw.Seed(samples, TimeSpan.FromSeconds(5));
         await Assert.That(avg.TwsMean1Min).IsNull();
         await Assert.That(avg.AwsMean1Min).IsNull();
         await Assert.That(avg.SogMean30Sec).IsNull();
@@ -102,12 +105,13 @@ public class NavigationAveragesFreshnessTests
     {
         // Cold start: the server replays a dead sensor's hour-old TWS. It
         // is not live, so the wind history doesn't record it stamped now.
-        var (avg, nav, clock) = NewRig();
+        var (avg, client, clock) = NewRig();
+        var nav = client.Data;
         nav.BeginSubscription();
         nav.Apply("environment.wind.speedTrue", 12.0, TestClock.FixedUtcNow.AddHours(-1).Ticks, "n2k.wind");
-        avg.SampleForTest(nav);
+        client.RaiseDataChanged();
         clock.Advance(TimeSpan.FromSeconds(6));
-        avg.SampleForTest(nav);
+        client.RaiseDataChanged();
         await Assert.That(avg.Tws.Count).IsEqualTo(0);
     }
 }
