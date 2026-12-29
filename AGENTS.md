@@ -233,9 +233,9 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
 
 ## Testing
 
-CI runs all of it but the browser fuzz. A new Playwright spec runs there only once
-it is in the `e2e` job's list in `.github/workflows/ci.yml`. Locally, run what your
-change touches.
+CI runs all of it but the browser fuzz. A new Playwright spec goes into the
+`e2e` job's list in `.github/workflows/ci.yml`; a node test fails while one is
+missing. Locally, run what your change touches.
 
 | Surface | Where | For |
 |---|---|---|

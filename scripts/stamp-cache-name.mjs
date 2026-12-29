@@ -37,21 +37,22 @@
 // Patches in place. Idempotent: re-running on the already-stamped
 // file rewrites the same list and the same CACHE_NAME. Fails non-zero
 // if the CACHE_NAME or PUBLISHED_ASSETS line is missing, wwwroot has
-// no _framework/ or js/ directory, or an APP_SHELL entry is not in the
-// publish - each would ship a worker that cannot boot offline after an
-// update, or whose install 404s so no update ever activates. It also
-// fails when the content hash cannot be computed (no APP_SHELL entries,
-// an unreadable file): a name not derived from the contents, such as
-// 'ona-plotter-unknown' on a machine without git, could repeat across
-// builds and leave an old cache in place. It also
-// fails when wwwroot holds an earlier publish's fingerprinted files, so
-// the list names exactly this build's files.
+// no _framework/ or js/ directory, or an APP_SHELL entry or
+// appsettings.json is not in the publish - each would ship a worker
+// that cannot boot offline after an update, or whose install 404s so
+// no update ever activates. It also fails when the content hash cannot
+// be computed (no APP_SHELL entries, an unreadable file): a name not
+// derived from the contents, such as 'ona-plotter-unknown' on a machine
+// without git, could repeat across builds and leave an old cache in
+// place. It also fails when wwwroot holds an earlier publish's
+// fingerprinted files, so the list names exactly this build's files.
 //
 
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { isEntryPoint } from './cliEntry.mjs';
+import { filesUnder } from './files.mjs';
 
 // Anchor the regex on the CACHE_NAME assignment to avoid catching
 // the TILE_CACHE_NAME (which has its own lifecycle) or any incidental
@@ -83,14 +84,6 @@ const NOT_LOADED = /\.(br|gz|map)$/;
 //   "_framework/blazor.webassembly.js"      -> (not fingerprinted)
 const FINGERPRINTED = /^(.+)\.(?:[a-z0-9]{10}|[A-Z0-9]{8})(\.[a-z]+)$/;
 
-function* walk(dir) {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) yield* walk(full);
-        else if (entry.isFile()) yield full;
-    }
-}
-
 /**
  * Paths relative to wwwroot, '/'-separated and sorted, of every file
  * under PRECACHED_DIRS that the browser loads. Throws when a directory
@@ -112,8 +105,8 @@ export function publishedAssets(wwwroot) {
         if (!existsSync(dir) || !statSync(dir).isDirectory()) {
             throw new Error(`no ${name}/ directory in ${wwwroot}`);
         }
-        for (const file of walk(dir)) {
-            if (!NOT_LOADED.test(file)) assets.push(relative(wwwroot, file).split(sep).join('/'));
+        for (const file of filesUnder(dir)) {
+            if (!NOT_LOADED.test(file)) assets.push(`${name}/${file}`);
         }
     }
     assets.sort();
@@ -149,10 +142,13 @@ export function stampServiceWorker(swPath) {
     // A function replacement, so a '$' in a file name is not read as a
     // replacement pattern.
     const listed = src.replace(assetsPattern, () => `const PUBLISHED_ASSETS = ${JSON.stringify(assets)};`);
-    const missing = appShellLiterals(listed).filter((rel) => !existsSync(resolve(wwwroot, rel)));
+    // The install also needs the configuration, which is no part of a build
+    // and so not of the APP_SHELL list or the hash.
+    const missing = [...appShellLiterals(listed), 'appsettings.json']
+        .filter((rel) => !existsSync(resolve(wwwroot, rel)));
     if (missing.length > 0) {
-        throw new Error(`APP_SHELL names files the publish lacks (${missing.join(', ')}); ` +
-                        'the worker\'s install would fail on them and no update would activate');
+        throw new Error(`the publish lacks files the worker's install needs (${missing.join(', ')}); ` +
+                        'no update would activate');
     }
 
     const cacheName = `ona-plotter-${computeShellContentHash(listed, wwwroot, assets)}`;
@@ -183,7 +179,8 @@ export function stampServiceWorker(swPath) {
  *     previous stamp's output, and the hash would never stabilise).
  */
 function computeShellContentHash(swSource, wwwroot, assets) {
-    const paths = new Set([...extractAppShellPaths(swSource), ...assets]);
+    // index.html stands for the list's bare `SCOPE` entry, the page itself.
+    const paths = new Set(['index.html', ...appShellLiterals(swSource), ...assets]);
     const h = createHash('sha256');
 
     // Iterate in sorted order so the digest is stable across
@@ -206,34 +203,22 @@ function computeShellContentHash(swSource, wwwroot, assets) {
 }
 
 /**
- * The relative paths of the hand-written APP_SHELL entries, in the
- * `new URL('relative/path', SCOPE)` shape:
+ * The relative paths of the hand-written entries of the APP_SHELL list, in
+ * the `new URL('relative/path', SCOPE)` shape:
  *   new URL('css/app.css', SCOPE).toString()  -> "css/app.css"
- * `new URL(rel, SCOPE)` over PUBLISHED_ASSETS has no quoted literal
- * and is covered by the asset list instead.
- */
-function appShellLiterals(swSource) {
-    return [...swSource.matchAll(/new URL\(\s*['"]([^'"]+)['"]\s*,\s*SCOPE\s*\)/g)].map((m) => m[1]);
-}
-
-/**
- * Every path APP_SHELL declares: the literal entries plus
- * 'index.html' for the bare `SCOPE` first entry (the page document).
- *
- * Returns a Set so duplicates collapse. Throws on no matches rather
+ * `new URL(rel, SCOPE)` over PUBLISHED_ASSETS has no quoted literal and is
+ * covered by the asset list instead. Only the list is read: elsewhere the
+ * worker names files that are no part of the build, itself among them,
+ * whose stamp would then change the next one. Throws on no entries rather
  * than silently hashing an empty shell.
  */
-function extractAppShellPaths(swSource) {
-    const paths = new Set(appShellLiterals(swSource));
-    if (paths.size === 0) {
+function appShellLiterals(swSource) {
+    const list = /^const APP_SHELL = \[$([\s\S]*?)^\];/m.exec(swSource)?.[1] ?? '';
+    const literals = [...list.matchAll(/new URL\(\s*['"]([^'"]+)['"]\s*,\s*SCOPE\s*\)/g)].map((m) => m[1]);
+    if (literals.length === 0) {
         throw new Error('no APP_SHELL `new URL(\'...\', SCOPE)` entries found');
     }
-    // SCOPE itself is the first APP_SHELL entry and represents
-    // the page document. Mirror that explicitly so a change to
-    // index.html bumps the cache even though it isn't a `new URL`
-    // entry.
-    paths.add('index.html');
-    return paths;
+    return literals;
 }
 
 /**

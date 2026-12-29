@@ -19,7 +19,10 @@ updates:
       interval: weekly
 
   - package-ecosystem: github-actions
-    directory: /
+    # "/" covers the workflows, not the repository's own actions.
+    directories:
+      - /
+      - /.github/actions/setup
     schedule:
       interval: weekly
 

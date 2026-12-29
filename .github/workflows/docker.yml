@@ -2,8 +2,8 @@ name: Publish Docker image
 
 # Tag-triggered. Mirrors publish.yml (npm) on cadence so a single
 # release tag fans out to both the npm SignalK webapp bundle and the
-# standalone Docker image. Pre-release tags (v*-alpha / v*-beta /
-# v*-rc) publish under the version tag but skip the :latest move.
+# standalone Docker image. A pre-release tag, one with a hyphen
+# (v1.0.0-rc.1), publishes under the version tag but skips the :latest move.
 
 on:
   push:
@@ -96,11 +96,11 @@ jobs:
           image="ghcr.io/${repo_lower}"
 
           # The unversioned :latest tag only moves for stable
-          # releases. Pre-release suffixes (alpha/beta/rc) still
-          # get :version published but won't pull as :latest, so a
+          # releases. A pre-release (a hyphen in the version) still
+          # gets :version published but won't pull as :latest, so a
           # `docker pull <image>:latest` stays on the last GA.
           latest_args=()
-          if [[ "$version" != *alpha* && "$version" != *beta* && "$version" != *rc* ]]; then
+          if [[ "$version" != *-* ]]; then
             latest_args=(--tag "${image}:latest")
           fi
 

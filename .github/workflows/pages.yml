@@ -34,21 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      - name: Install workloads
-        run: dotnet workload install wasm-tools --skip-manifest-update
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22.x'
-
-      # esbuild is required by the Release minify and bundle targets.
-      - name: Install JS toolchain (esbuild)
-        run: npm ci
+      - uses: ./.github/actions/setup
 
       - name: Publish OnaPlotter (Release + AOT)
         run: dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o publish

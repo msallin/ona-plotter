@@ -14,11 +14,12 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { bundleInterop, ENTRIES, HASHED_BUNDLE, htmlModuleRefs, importGraph, separateModules } from '../bundle-interop.mjs';
+import { loadWorker } from '../../OnaPlotter/wwwroot/js/__tests__/serviceWorkerHarness.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SRC = join(ROOT, 'OnaPlotter', 'wwwroot', 'js');
-// The service worker's route for hashed bundles (service-worker.js).
-const JS_BUNDLE = /^js\/[\w-]+\.[A-Z0-9]{8}\.js$/;
+// The service worker's route for hashed bundles.
+const JS_BUNDLE = loadWorker('http://boat.local/').constant('JS_BUNDLE');
 
 function publishDir() {
     const dir = mkdtempSync(join(tmpdir(), 'bundle-interop-'));

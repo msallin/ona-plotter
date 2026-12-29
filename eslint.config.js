@@ -66,6 +66,14 @@ const runtimeRules = {
     'no-empty': ['error', { allowEmptyCatch: true }],
 };
 
+// The service worker and the Node code are read top down: their functions
+// name constants of a later section, and run long after the whole file did.
+// A use at load time is still an error.
+const lateBoundRules = {
+    ...runtimeRules,
+    'no-use-before-define': ['error', { functions: false, classes: false, variables: false }],
+};
+
 export default [
     js.configs.recommended,
     {
@@ -89,13 +97,7 @@ export default [
                 AbortController: 'readonly',
             },
         },
-        rules: {
-            ...runtimeRules,
-            // One file, read top down: its functions name constants of a
-            // later section. They run in events, long after the whole script
-            // did; a use at load time is still an error.
-            'no-use-before-define': ['error', { functions: false, classes: false, variables: false }],
-        },
+        rules: lateBoundRules,
     },
     {
         // Test files get the same rules but Node-runner globals.
@@ -122,6 +124,7 @@ export default [
                 ...globals.node,
             },
         },
+        rules: lateBoundRules,
     },
     {
         // Node CommonJS, loaded by signalk-server: the SignalK plugin shim
@@ -134,6 +137,7 @@ export default [
                 ...globals.node,
             },
         },
+        rules: lateBoundRules,
     },
     {
         // The Playwright specs and their helpers (OnaPlotter.UiTests):

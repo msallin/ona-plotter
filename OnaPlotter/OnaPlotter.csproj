@@ -64,11 +64,6 @@
          the payload size (fewer bytes to transfer to the kiosk on
          first load). -->
     <WasmStripILAfterAOT>true</WasmStripILAfterAOT>
-    <!-- Tell the AOT compiler to optimise for speed over size. Kiosk
-         workflow is "start once, run for a week"; a few hundred KB
-         extra in the published bundle is a good trade for tighter
-         hot-loop code. -->
-    <OptimizationPreference>Speed</OptimizationPreference>
   </PropertyGroup>
 
   <ItemGroup>

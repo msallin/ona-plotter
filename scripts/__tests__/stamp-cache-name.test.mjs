@@ -23,6 +23,7 @@ const SCRIPT = fileURLToPath(new URL('../stamp-cache-name.mjs', import.meta.url)
  *  one file under each precached directory. */
 const SHELL_FILES = {
     'index.html': '<html><body>seed</body></html>',
+    'appsettings.json': '{}',
     'css/app.css': '/* seed */',
     'js/errorRelayBoot.js': 'console.log("seed");',
     '_framework/dotnet.js': '/* runtime */',
@@ -55,8 +56,8 @@ function put(dir, rel, content) {
 
 /**
  * A temp dir laid out like a published wwwroot, removed after the test:
- *   service-worker.js, index.html, css/app.css, js/errorRelayBoot.js,
- *   _framework/dotnet.js
+ *   service-worker.js, index.html, appsettings.json, css/app.css,
+ *   js/errorRelayBoot.js, _framework/dotnet.js
  * Returns the path of its service worker.
  */
 function wwwroot(t, { files = SHELL_FILES, sw = SW_SOURCE } = {}) {
@@ -65,6 +66,15 @@ function wwwroot(t, { files = SHELL_FILES, sw = SW_SOURCE } = {}) {
     for (const [rel, content] of Object.entries(files)) put(dir, rel, content);
     writeFileSync(join(dir, 'service-worker.js'), sw);
     return join(dir, 'service-worker.js');
+}
+
+/** The repository's service worker and a stub for every file it names by
+ *  literal, the worker itself included. */
+function repositoryWorker(t) {
+    const sw = readFileSync(new URL('../../OnaPlotter/wwwroot/service-worker.js', import.meta.url), 'utf8');
+    const named = [...sw.matchAll(/new URL\(\s*'([^']+)'\s*,\s*SCOPE\s*\)/g)].map((m) => m[1]);
+    const stubs = [...named, ...Object.keys(SHELL_FILES)].map((rel) => [rel, `/* ${rel} */`]);
+    return wwwroot(t, { files: Object.fromEntries(stubs), sw });
 }
 
 /** The list the stamp wrote into the SW at swPath. */
@@ -125,9 +135,10 @@ test('changing a precached module\'s bytes bumps the CACHE_NAME', (t) => {
     assert.notEqual(stampServiceWorker(swPath), before);
 });
 
-test('re-stamping the stamped worker rewrites the same file', (t) => {
-    // `dotnet publish` twice with no source change in between.
-    const swPath = wwwroot(t);
+test('re-stamping the repository\'s worker rewrites the same file', (t) => {
+    // `dotnet publish` twice with no source change in between. The worker
+    // names its own file too; its earlier stamp must not go into the next.
+    const swPath = repositoryWorker(t);
     stampServiceWorker(swPath);
     const first = readFileSync(swPath, 'utf8');
     stampServiceWorker(swPath);
@@ -225,7 +236,12 @@ test('no APP_SHELL entries -> refused', (t) => {
 test('an APP_SHELL file missing from the publish -> refused', (t) => {
     // The worker's cache.addAll would reject on the 404: the install
     // fails at every helm, silently, and no update ever activates.
-    assertRefused(wwwroot(t, { files: shellFilesWithout('css/app.css') }), /APP_SHELL names files the publish lacks \(css\/app\.css\)/);
+    assertRefused(wwwroot(t, { files: shellFilesWithout('css/app.css') }), /the publish lacks files the worker's install needs \(css\/app\.css\)/);
+});
+
+test('a publish without appsettings.json -> refused', (t) => {
+    // The install fetches it too, outside APP_SHELL.
+    assertRefused(wwwroot(t, { files: shellFilesWithout('appsettings.json') }), /install needs \(appsettings\.json\)/);
 });
 
 test('a publish without _framework/ -> refused', (t) => {
@@ -329,7 +345,7 @@ test('CLI: a refused stamp or a rejected worker exits 1 with the reason', (t) =>
     const swPath = wwwroot(t, { files: shellFilesWithout('css/app.css') });
     const stamp = cli(swPath);
     assert.equal(stamp.status, 1);
-    assert.match(stamp.stderr, /^stamp-cache-name: APP_SHELL names files the publish lacks/);
+    assert.match(stamp.stderr, /^stamp-cache-name: the publish lacks files the worker's install needs/);
     assert.equal(readCacheName(swPath), 'ona-plotter-dev');
 
     const verify = cli('--verify', swPath);
