@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Utilities;
 
@@ -23,7 +22,7 @@ public class AisPaletteCssParityTests
     [Test]
     public async Task LegendAisTokens_MatchAisPaletteConstants()
     {
-        string css = RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css");
+        var tokens = AppCss.Declarations("[data-chart-theme=\"dark\"]");
 
         // Expected: C# constant -> CSS token name. Add to this dict
         // when a new AisPalette entry earns a legend swatch.
@@ -36,14 +35,7 @@ public class AisPaletteCssParityTests
 
         foreach (var (palette, token) in expected)
         {
-            // Match "--map-ais-sail: #e28862;" tolerating whitespace.
-            var m = Regex.Match(css,
-                $@"{Regex.Escape(token)}\s*:\s*(#[0-9a-fA-F]{{6}})\s*;",
-                RegexOptions.IgnoreCase);
-            await Assert.That(m.Success)
-                .IsTrue()
-                .Because($"CSS token {token} not found in app.css");
-            string cssHex = m.Groups[1].Value.ToLowerInvariant();
+            string cssHex = tokens[token].ToLowerInvariant();
             string paletteHex = $"#{palette.R:x2}{palette.G:x2}{palette.B:x2}";
             await Assert.That(cssHex)
                 .IsEqualTo(paletteHex)

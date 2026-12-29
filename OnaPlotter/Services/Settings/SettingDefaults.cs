@@ -69,7 +69,7 @@ public static class SettingDefaults
     // Coarse enough that the track of all time still loads.
     public const string ServerTrackResolution = "15m";
     public const string SailingMode = "cruise";
-    public const string OwnVesselType = "sail";
+    public const Colregs.VesselType OwnVesselType = Colregs.VesselType.Sail;
     public const string CogReadoutSource = CogSourceResolver.DefaultSetting;
     public const string OwnCogVectorSource = CogSourceResolver.DefaultSetting;
     public const string VectorBaseTileUrl = "";

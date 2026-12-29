@@ -74,13 +74,11 @@ public class RelativePlotLayoutParityTests
         // "export const SIDE_LEGEND_FRACTION = 0.28;" against
         // ".relative-plot-legend[data-layout="side"] { max-width: 28%; ... }".
         string js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "relativePlot.js");
-        string css = RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css");
         var fraction = Regex.Match(js, @"export const SIDE_LEGEND_FRACTION = (?<f>[\d.]+);");
-        var maxWidth = Regex.Match(css, @"\.relative-plot-legend\[data-layout=""side""\]\s*\{[^}]*max-width:\s*(?<p>[\d.]+)%;");
+        string maxWidth = AppCss.Declarations(".relative-plot-legend[data-layout=\"side\"]")["max-width"];
 
         await Assert.That(fraction.Success).IsTrue();
-        await Assert.That(maxWidth.Success).IsTrue();
         await Assert.That(double.Parse(fraction.Groups["f"].Value, CultureInfo.InvariantCulture) * 100)
-            .IsEqualTo(double.Parse(maxWidth.Groups["p"].Value, CultureInfo.InvariantCulture)).Within(1e-9);
+            .IsEqualTo(double.Parse(maxWidth.TrimEnd('%'), CultureInfo.InvariantCulture)).Within(1e-9);
     }
 }

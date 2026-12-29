@@ -63,7 +63,7 @@ public static class CpaLimitSelector
 
     /// <summary>cos(112.5 deg): own ship is more than 22.5 deg abaft the
     /// target's beam (COLREGS rule 13's overtaking sector).</summary>
-    private static readonly double AbaftBeamCos = Math.Cos(112.5 * Math.PI / 180.0);
+    private static readonly double AbaftBeamCos = Math.Cos(112.5 * GeoMath.DegToRad);
 
     /// <summary>Everything the choice depends on for one target.</summary>
     /// <param name="OwnSogMs">Own speed over ground.</param>

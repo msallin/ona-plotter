@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Services.Settings;
 
 /// <summary>
@@ -58,18 +60,15 @@ public interface INavPreferences
     string SailingMode { get; }
 
     /// <summary>Own vessel propulsion category for COLREGS Rule 18
-    /// priority. "power" or "sail". When the helm sets
-    /// this to "sail" and an AIS target is power-driven, the CPA
-    /// banner / popup classifies the encounter as
-    /// power-gives-way-to-sail; when set to "power" and the target
-    /// is sailing, we are the give-way vessel. Same-category pairs
-    /// fall back to the Rule 13-15 geometry classifier.</summary>
-    string OwnVesselType { get; }
+    /// priority: of a sail and a power-driven vessel, the power-driven one
+    /// keeps clear. Same-category pairs fall back to the Rule 13-15
+    /// geometry classifier.</summary>
+    Colregs.VesselType OwnVesselType { get; }
 
     Task SetPreferMagneticHeadingAsync(bool value);
     Task SetAutoAdvanceWaypointsAsync(bool value);
     Task SetSailingModeAsync(string value);
-    Task SetOwnVesselTypeAsync(string value);
+    Task SetOwnVesselTypeAsync(Colregs.VesselType value);
     Task SetArrivalCircleMetersAsync(double value);
     Task SetCogReadoutSourceAsync(string value);
     Task SetOwnCogVectorSourceAsync(string value);

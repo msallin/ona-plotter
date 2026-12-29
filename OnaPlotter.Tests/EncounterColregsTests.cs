@@ -47,7 +47,7 @@ public class EncounterColregsTests
     /// <summary>The label at <see cref="T0"/> plus <paramref name="seconds"/>.
     /// Without an evaluator that judged the target before, it is the geometry
     /// of the moment.</summary>
-    private static string Read(NavigationData own, AisVessel target, string ownType = "power",
+    private static string Read(NavigationData own, AisVessel target, Colregs.VesselType ownType = Colregs.VesselType.Power,
         CpaThreatEvaluator? evaluator = null, double seconds = 0)
     {
         var now = T0.AddSeconds(seconds);
@@ -58,7 +58,7 @@ public class EncounterColregsTests
             : "none";
     }
 
-    private static string Role(string ownType, string? state, double northM, double eastM, double cogDeg, double sogMs)
+    private static string Role(Colregs.VesselType ownType, string? state, double northM, double eastM, double cogDeg, double sogMs)
     {
         string[] read = Read(Own(), Target(northM, eastM, cogDeg, sogMs, state), ownType).Split(' ');
         return read[^1];
@@ -66,19 +66,19 @@ public class EncounterColregsTests
 
     [Test]
     //         own      reported by the target        head-on    crossing S crossing P
-    [Arguments("power", null, "GiveWay", "GiveWay", "StandOn")]
-    [Arguments("sail", null, "StandOn", "StandOn", "StandOn")]
-    [Arguments("power", "motoring", "GiveWay", "GiveWay", "StandOn")]
-    [Arguments("power", "not under command", "GiveWay", "GiveWay", "GiveWay")]
-    [Arguments("sail", "not under command", "GiveWay", "GiveWay", "GiveWay")]
-    [Arguments("power", "restricted manouverability", "GiveWay", "GiveWay", "GiveWay")]
-    [Arguments("sail", "restricted manouverability", "GiveWay", "GiveWay", "GiveWay")]
-    [Arguments("power", "fishing", "GiveWay", "GiveWay", "GiveWay")]
-    [Arguments("sail", "trawling", "GiveWay", "GiveWay", "GiveWay")]
-    [Arguments("power", "constrained by draft", "GiveWay", "GiveWay", "None")]
-    [Arguments("sail", "constrained by draft", "None", "None", "None")]
+    [Arguments(Colregs.VesselType.Power, null, "GiveWay", "GiveWay", "StandOn")]
+    [Arguments(Colregs.VesselType.Sail, null, "StandOn", "StandOn", "StandOn")]
+    [Arguments(Colregs.VesselType.Power, "motoring", "GiveWay", "GiveWay", "StandOn")]
+    [Arguments(Colregs.VesselType.Power, "not under command", "GiveWay", "GiveWay", "GiveWay")]
+    [Arguments(Colregs.VesselType.Sail, "not under command", "GiveWay", "GiveWay", "GiveWay")]
+    [Arguments(Colregs.VesselType.Power, "restricted manouverability", "GiveWay", "GiveWay", "GiveWay")]
+    [Arguments(Colregs.VesselType.Sail, "restricted manouverability", "GiveWay", "GiveWay", "GiveWay")]
+    [Arguments(Colregs.VesselType.Power, "fishing", "GiveWay", "GiveWay", "GiveWay")]
+    [Arguments(Colregs.VesselType.Sail, "trawling", "GiveWay", "GiveWay", "GiveWay")]
+    [Arguments(Colregs.VesselType.Power, "constrained by draft", "GiveWay", "GiveWay", "None")]
+    [Arguments(Colregs.VesselType.Sail, "constrained by draft", "None", "None", "None")]
     public async Task TheReportedStateAndTheOwnTypeDecideTheRole(
-        string ownType, string? state, string headOn, string crossingS, string crossingP)
+        Colregs.VesselType ownType, string? state, string headOn, string crossingS, string crossingP)
     {
         await Assert.That(Role(ownType, state, 1000, 0, 180, 5)).IsEqualTo(headOn);
         await Assert.That(Role(ownType, state, 1000, 1000, 270, 5)).IsEqualTo(crossingS);
@@ -177,7 +177,7 @@ public class EncounterColregsTests
 
     /// <summary>The labels of one pass, judged every 10 s from 400 s before the
     /// closest approach on.</summary>
-    private static HashSet<string> LabelsOfAPass(bool weAreFaster, string ownType, CpaThreatEvaluator? shared)
+    private static HashSet<string> LabelsOfAPass(bool weAreFaster, Colregs.VesselType ownType, CpaThreatEvaluator? shared)
     {
         var own = weAreFaster ? Own(0, Fast) : Own(30, Slow);
         var judged = CpaOwnState.From(own, CpaZones.Coastal)!.Value;
@@ -193,11 +193,11 @@ public class EncounterColregsTests
     }
 
     [Test]
-    [Arguments(true, "power", "Overtaking GiveWay", "CrossingFromPort StandOn")]
-    [Arguments(true, "sail", "Overtaking GiveWay", "CrossingFromPort StandOn")]
-    [Arguments(false, "power", "BeingOvertaken StandOn", "CrossingFromStarboard GiveWay")]
+    [Arguments(true, Colregs.VesselType.Power, "Overtaking GiveWay", "CrossingFromPort StandOn")]
+    [Arguments(true, Colregs.VesselType.Sail, "Overtaking GiveWay", "CrossingFromPort StandOn")]
+    [Arguments(false, Colregs.VesselType.Power, "BeingOvertaken StandOn", "CrossingFromStarboard GiveWay")]
     public async Task AnOvertaking_StaysOne_WhateverTheBearingBecomes(
-        bool weAreFaster, string ownType, string expected, string byBearingAlone)
+        bool weAreFaster, Colregs.VesselType ownType, string expected, string byBearingAlone)
     {
         await Assert.That(LabelsOfAPass(weAreFaster, ownType, NewEvaluator())).IsEquivalentTo([expected]);
         await Assert.That(LabelsOfAPass(weAreFaster, ownType, null)).Contains(byBearingAlone);

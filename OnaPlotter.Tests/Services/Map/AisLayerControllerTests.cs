@@ -751,7 +751,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
         var layer = new FakeAisLayer();
-        NewService(store, layer, new FakeSettings { OwnVesselType = "power" }).Push(OwnAt(ownLat, ownLon));
+        NewService(store, layer, new FakeSettings { OwnVesselType = Colregs.VesselType.Power }).Push(OwnAt(ownLat, ownLon));
 
         var v = layer.V(0)[0];
         await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
@@ -863,7 +863,7 @@ public class AisLayerControllerTests
         SeedCrosserAhead(store, context, ownLat, ownLon, aheadM: 100);
         store.Apply(context, "navigation.state", "fishing");
         var layer = new FakeAisLayer();
-        NewService(store, layer, new FakeSettings { OwnVesselType = "sail" }).Push(OwnAt(ownLat, ownLon));
+        NewService(store, layer, new FakeSettings { OwnVesselType = Colregs.VesselType.Sail }).Push(OwnAt(ownLat, ownLon));
 
         var v = layer.V(0)[0];
         await Assert.That(v.ColregsLabel).IsEqualTo("Crossing (S)");
@@ -909,7 +909,7 @@ public class AisLayerControllerTests
         own.Apply("navigation.courseOverGroundMagnetic", 0.0);
         own.Apply("navigation.magneticVariation", 0.0);
         own.Apply("navigation.speedOverGround", 5.0);
-        NewService(store, layer, new FakeSettings { OwnVesselType = "power" }).Push(own);
+        NewService(store, layer, new FakeSettings { OwnVesselType = Colregs.VesselType.Power }).Push(own);
 
         var v = layer.V(0)[0];
         await Assert.That(v.OwnCpaPointLat).IsNotNull();

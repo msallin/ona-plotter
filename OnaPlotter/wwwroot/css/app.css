@@ -81,6 +81,9 @@
     --sk-text-muted: #94a3b8;
     --sk-accent: #60a5fa;
     --sk-accent-dim: #3b82f6;
+    /* Ink on a solid accent, and on a solid --sev-danger. */
+    --sk-on-accent: #0f172a;
+    --sk-on-danger: #0f172a;
     --sk-green: #4ade80;
     --sk-red: #f87171;
     --sk-orange: #fbbf24;
@@ -94,9 +97,10 @@
     --sev-ok:        #22c55e;
     --sev-warn:      #f59e0b;
     --sev-danger:    #ef4444;
+    /* Fills under the same severity's ink, as strong as small text allows. */
     --sev-ok-bg:     rgba(34, 197, 94, 0.15);
     --sev-warn-bg:   rgba(245, 158, 11, 0.15);
-    --sev-danger-bg: rgba(239, 68, 68, 0.18);
+    --sev-danger-bg: rgba(239, 68, 68, 0.08);
 
     /* RGB triplets - a companion to the severity / accent hex
        tokens above so downstream rules can alpha-blend via
@@ -107,6 +111,7 @@
     --sk-accent-rgb:  96, 165, 250;
     --sev-danger-rgb: 239, 68, 68;
     --sev-warn-rgb:   245, 158, 11;
+    --sev-ok-rgb:     34, 197, 94;
 
     /* Alarm banner fills, derived from the severity triad. Theme and
        night blocks override only where the derived pair would fail
@@ -264,9 +269,8 @@
     /* ===== HUD design system =====
        Token namespace for the HUD overlay layer. Cards consume only
        these (no literal padding / radius / colour values inside HUD
-       rules). Density classes below remap a subset; container queries
-       handle in-between. Single source of truth: change a token here,
-       every card follows. */
+       rules). The corner stacks, touch and the compact map set the size
+       tokens again. */
 
     /* Edge & rhythm */
     --hud-edge: 12px;
@@ -303,8 +307,8 @@
 
     /* Colour encoding - monochrome by default, colour IS alarm. */
     --hud-ink:       #E8ECF2;
-    --hud-ink-dim:   rgba(232, 236, 242, 0.55);
-    --hud-ink-stale: rgba(232, 236, 242, 0.40);
+    --hud-ink-dim:   rgba(232, 236, 242, 0.62);
+    --hud-ink-stale: rgba(232, 236, 242, 0.50);
     /* Hairline separator inside HUD cards (between value and extras / position).
        Theme-aware so the line keeps a faint contrast on both white and dark
        cards; hand-rolled rgba(255,255,255,...) borders would vanish on a
@@ -401,15 +405,22 @@
        (#22c55e / #f59e0b / #ef4444) are calibrated for dark and read
        as "highlighter" against #ffffff - legible but washed-out, and
        below 4:1 contrast for the amber especially. The *-700 shades
-       clear 6:1 across the triad and stay clearly distinct from
-       data text. Background tints at 0.14 so chip fills are
-       visible without competing with the foreground colour. */
-    --sev-warn:      #b45309;         /* amber-700  ~6.0:1 */
-    --sev-danger:    #b91c1c;         /* red-700    ~7.5:1 */
-    --sev-warn-bg:   rgba(180, 83, 9, 0.14);
+       clear 5:1 across the triad and stay clearly distinct from
+       data text. */
+    --sev-warn:      #b45309;         /* amber-700  ~5.0:1 */
+    --sev-danger:    #b91c1c;         /* red-700    ~6.5:1 */
+    --sev-warn-bg:   rgba(180, 83, 9, 0.07);
     --sev-danger-bg: rgba(185, 28, 28, 0.14);
     --sev-warn-rgb:   180, 83, 9;
     --sev-danger-rgb: 185, 28, 28;
+    /* The dark theme's pastels fade on white too. */
+    --sk-green:  var(--sev-ok);
+    --sk-red:    var(--sev-danger);
+    --sk-orange: var(--sev-warn);
+    --sk-cyan:   #0e7490;              /* cyan-700 */
+    --sk-purple: #6d28d9;              /* violet-700 */
+    --sk-on-accent: #ffffff;
+    --sk-on-danger: #ffffff;
     /* amber-700 needs light ink: #1a1a1a on it is ~3.4:1. */
     --alarm-warn-fg:  #ffffff;
     --alarm-warn-wash: rgba(0, 0, 0, 0.35);
@@ -441,8 +452,9 @@
     --sk-accent-dim: #0c4a6e;         /* sky-900 */
     --sk-accent-rgb: 7, 89, 133;      /* keep alpha-blends in lockstep */
 
-    --sev-ok:        #15803d;         /* green-700  ~6.5:1 */
-    --sev-ok-bg:     rgba(21, 128, 61, 0.14);
+    --sev-ok:        #15803d;         /* green-700  ~5.0:1 */
+    --sev-ok-bg:     rgba(21, 128, 61, 0.07);
+    --sev-ok-rgb:    21, 128, 61;
 
     /* Chrome palette for light mode. Solid dark slate sidebar (was a
        slate-300 -> slate-400 gradient, which banded on iPad LCDs in
@@ -487,8 +499,8 @@
     --hud-card-stroke-out: rgba(15, 23, 42, 0.40);
     --hud-card-halo:       0 0 16px rgba(15, 23, 42, 0.18);
     --hud-ink:             #0f172a;
-    --hud-ink-dim:         rgba(15, 23, 42, 0.55);
-    --hud-ink-stale:       rgba(15, 23, 42, 0.40);
+    --hud-ink-dim:         rgba(15, 23, 42, 0.70);
+    --hud-ink-stale:       rgba(15, 23, 42, 0.60);
     --hud-divider:         rgba(15, 23, 42, 0.10);
     /* HUD button tokens flipped to slate-on-white so radar +/-,
        Transmit, mode pills read as buttons on the light HUD card. */
@@ -546,6 +558,7 @@
     /* One green darker than light: the default drops below 7:1 on #fff. */
     --sev-ok:     #166534;                 /* green-800 */
     --sev-ok-bg:  rgba(22, 101, 52, 0.14);
+    --sev-ok-rgb: 22, 101, 52;
 
     --sk-sidebar-bg: linear-gradient(180deg, #1f2937 0%, #0b1120 100%);
     --sk-sidebar-border: #000000;
@@ -569,7 +582,7 @@
     --hud-card-stroke-out: rgba(0, 0, 0, 0.65);
     --hud-card-halo:       0 0 16px rgba(0, 0, 0, 0.30);
     --hud-ink:             #000000;
-    --hud-ink-dim:         rgba(0, 0, 0, 0.65);
+    --hud-ink-dim:         rgba(0, 0, 0, 0.70);
     --hud-divider:         rgba(0, 0, 0, 0.20);
     --hud-btn-bg:           rgba(0, 0, 0, 0.05);
     --hud-btn-bg-hover:     rgba(0, 0, 0, 0.12);
@@ -590,7 +603,7 @@
     --route-name-border:      #000000;
     /* High-contrast: deeper shadow for sun-glare visibility. */
     --sidebar-shadow:      4px 0 18px rgba(0, 0, 0, 0.18);
-    --hud-ink-stale:       rgba(0, 0, 0, 0.45);
+    --hud-ink-stale:       rgba(0, 0, 0, 0.55);
 }
 
 /* === The chart's tokens ===
@@ -874,8 +887,8 @@ html, body {
 /* Blazor error UI: hidden by default, shown by the framework on exception. */
 #blazor-error-ui {
     display: none;
-    background: rgba(239, 68, 68, 0.95);
-    color: #fff;
+    background: var(--alarm-danger-bg);
+    color: var(--alarm-danger-fg);
     bottom: 0;
     left: 0;
     right: 0;
@@ -891,7 +904,7 @@ html, body {
     top: 10px;
     font-size: 1.2rem;
 }
-#blazor-error-ui .reload { color: #fff; text-decoration: underline; margin-left: 10px; }
+#blazor-error-ui .reload { color: inherit; text-decoration: underline; margin-left: 10px; }
 
 /* Boot loading screen. Renders inside #app from index.html before
    the Blazor runtime takes over - the entire #app element is
@@ -935,7 +948,7 @@ html, body {
 .boot-spinner {
     width: 32px;
     height: 32px;
-    border: 3px solid rgba(96, 165, 250, 0.18);
+    border: 3px solid rgba(var(--sk-accent-rgb), 0.18);
     border-top-color: var(--sk-accent);
     border-radius: 50%;
     animation: boot-spin 0.9s linear infinite;
@@ -973,9 +986,9 @@ a, .btn-link {
 }
 
 .btn-primary {
-    color: #fff;
-    background-color: var(--sk-accent-dim);
-    border-color: var(--sk-accent-dim);
+    color: var(--sk-on-accent);
+    background-color: var(--sk-accent);
+    border-color: var(--sk-accent);
 }
 
 /* Inputs always show where typing goes; buttons only show a ring for
@@ -1254,7 +1267,7 @@ h2 {
     --bs-btn-hover-color: var(--sk-text);
     --bs-btn-hover-bg: var(--sk-surface-hover);
     --bs-btn-hover-border-color: var(--sk-accent);
-    --bs-btn-active-color: #ffffff;
+    --bs-btn-active-color: var(--sk-on-accent);
     --bs-btn-active-bg: var(--sk-accent);
     --bs-btn-active-border-color: var(--sk-accent);
     --bs-btn-disabled-color: var(--sk-text-muted);
@@ -1564,7 +1577,7 @@ h2 {
     border-color: var(--sk-border);
 }
 .btn-outline-danger:hover {
-    color: #fff;
+    color: var(--sk-on-danger);
     background-color: var(--sk-red);
 }
 
@@ -1777,11 +1790,9 @@ h2 {
 }
 /* Expanded state: extra rows render below the compact view; width
    grows modestly so the detail fits without crowding the map.
-   Width is driven by content; no min-width because the stack
-   container queries adapt density at narrow stack widths. The deeper
-   black border reads as "expanded chrome" without pulling focus. */
+   Width is driven by content. The deeper black border reads as
+   "expanded chrome" without pulling focus. */
 .hud-panel-expanded {
-    padding-bottom: calc(var(--hud-card-pad-y) + 4px);
     border-color: rgba(0, 0, 0, 0.85);
     /* Lift the expanded card above its siblings within the same
        stack so a tall expanded panel doesn't get hidden behind
@@ -1884,10 +1895,8 @@ h2 {
    one expands. NO per-card top/left/bottom/right anywhere; positioning
    lives ONLY on the stack.
 
-   container-type + container-name on every stack establishes a query
-   context so density can adapt to the stack's actual width (e.g. iPad
-   portrait + landscape reach the same compact rules when the right-
-   column ends up the same width, regardless of viewport orientation).
+   container-type makes a corner stack 0 px wide, so its cards overflow it
+   and never widen it; hudLayout.js measures the cards.
 
    Bottom corners: cards are written bottom-up in the markup so the
    corner-most card is the LAST DOM child. Visual reading order top-
@@ -1903,7 +1912,6 @@ h2 {
     gap: var(--hud-gap);
     pointer-events: none;
     container-type: inline-size;
-    container-name: hud;
     z-index: var(--z-hud);
     max-width: var(--hud-stack-max-w);
 }
@@ -1927,6 +1935,19 @@ h2 {
     right: var(--hud-edge);
     align-items: flex-end;
 }
+/* The corner cards are denser than the route and anchor cards, to leave the
+   chart its room. */
+.hud-stack-tl,
+.hud-stack-tr,
+.hud-stack-bl,
+.hud-stack-br {
+    --hud-font-label:   clamp(0.6rem,  1.2dvh, 0.7rem);
+    --hud-font-value:   clamp(0.95rem, 2.6dvh, 1.2rem);
+    --hud-font-primary: clamp(1.3rem,  3.6dvh, 1.8rem);
+    --hud-card-pad-x: 8px;
+    --hud-card-pad-y: 5px;
+}
+:is(.hud-stack-tl, .hud-stack-tr, .hud-stack-bl, .hud-stack-br) .hud-extra { font-size: 0.7rem; }
 /* Bottom-center: route + anchor (and future expanded autopilot) live
    here when active. Sits ABOVE the .map-controls bar via --panel-bottom
    (already calculated in :root). The stack itself is content-sized and
@@ -2152,32 +2173,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     min-width: var(--hud-touch-min);
 }
 
-/* === Container queries on the HUD stacks ===
-   When a stack ends up narrow (iPad portrait squeezing the right
-   column, or a long card wrapping), step the density down from the
-   :root token values.
-
-   Why container queries and not @media: iPad portrait + landscape
-   often produce SIMILAR right-column widths. Targeting the stack's
-   width directly means both orientations reach the same density
-   automatically - no per-orientation tuning. */
-@container hud (max-width: 220px) {
-    .hud-card {
-        padding: 6px 10px;
-    }
-    .hud-card .hud-value { font-size: clamp(0.95rem, 2.6dvh, 1.2rem); }
-    .hud-card .hud-value.hud-primary { font-size: clamp(1.3rem, 3.6dvh, 1.8rem); }
-    .hud-card .hud-label { font-size: clamp(0.6rem, 1.2dvh, 0.7rem); }
-}
-@container hud (max-width: 160px) {
-    /* Very narrow stack - floor density. Keep text legible; assume
-       this is a tight phone portrait or a heavily-zoomed viewport. */
-    .hud-card {
-        padding: 5px 8px;
-    }
-    .hud-card .hud-extra { font-size: 0.7rem; }
-}
-
 /* Three type sizes only - label, value, primary - driven by tokens
    so a single density change cascades to every card. Locked-grid digits
    (tabular-nums slashed-zero) so the layout doesn't twitch when 9.8
@@ -2232,14 +2227,14 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     padding: 1px 5px;
     border-radius: 8px;
     color: var(--sev-warn);
-    background: rgba(var(--sev-warn-rgb), 0.12);
+    background: var(--sev-warn-bg);
     border: 1px solid rgba(var(--sev-warn-rgb), 0.45);
     text-transform: uppercase;
     line-height: 1.1;
 }
 .hud-dead-badge {
     color: var(--sev-danger);
-    background: rgba(var(--sev-danger-rgb), 0.12);
+    background: var(--sev-danger-bg);
     border-color: rgba(var(--sev-danger-rgb), 0.45);
 }
 .hud-value-dead,
@@ -2257,10 +2252,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 .hud-unit {
     font-size: 0.75rem;
-    /* Theme-aware via --hud-ink-stale: dimmer than label, holds AA on
-       both white and dark cards. A hard-coded white alpha would be
-       invisible on a flipped light card ("0.0 kn" would read as
-       "0.0"). */
+    /* Dimmer than the label. */
     color: var(--hud-ink-stale);
     margin-left: 3px;
 }
@@ -2269,11 +2261,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    default so it's glanceable context ("you'll hear an alarm below
    this"); switches to danger-red when the current depth is
    actually below the threshold, so the helm sees the exact number
-   that just triggered the audio.
-
-   Colour is --hud-ink-dim so it clears WCAG AA body-text contrast
-   on the panel BG. Safety info; the sailor needs to read what
-   threshold is armed in sun. */
+   that just triggered the audio. */
 .hud-threshold {
     font-size: 0.6rem;
     color: var(--hud-ink-dim);
@@ -2288,10 +2276,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     animation: cue-dim 2.5s steps(1, end) infinite;
 }
 
-/* Position display in HUD.
-   Colour aligned with --hud-ink-dim so the lat/lon row clears WCAG
-   AA on the HUD panel BG. Helm reads this for situational
-   awareness, so it must not be muted below legibility in sun. */
+/* Position display in HUD. */
 .hud-position {
     font-size: 0.7rem;
     font-variant-numeric: tabular-nums;
@@ -2301,7 +2286,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     border-top: 1px solid var(--hud-divider);
     letter-spacing: 0.02em;
 }
-.night-mode-global .hud-position { color: rgba(255,130,130,0.4); }
 
 /* Depth color states. Severity tokens, so the light, high-contrast
    and night palettes each supply a readable triad. HUD value ink
@@ -3159,20 +3143,17 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 }
 .mob-popup-go-btn {
     color: var(--sev-danger);
-    border-color: rgba(239, 68, 68, 0.55);
+    border-color: rgba(var(--sev-danger-rgb), 0.55);
 }
 .mob-popup-go-btn:hover {
-    background: rgba(239, 68, 68, 0.15);
+    background: var(--sev-danger-bg);
     border-color: var(--sev-danger);
 }
 .mob-popup-share-btn {
     color: var(--sk-cyan);
-    border-color: rgba(34, 211, 238, 0.45);
+    border-color: currentColor;
 }
-.mob-popup-share-btn:hover {
-    background: rgba(34, 211, 238, 0.15);
-    border-color: var(--sk-cyan);
-}
+.mob-popup-share-btn:hover { background: var(--sk-surface-hover); }
 @media (any-pointer: coarse) {
     .mob-popup-go-btn,
     .mob-popup-share-btn { min-height: var(--hud-touch-min); }
@@ -3211,17 +3192,23 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
        the mobile @media doesn't apply) inherits the 64px desktop
        value and the route card sits 6px too low, overlapping the
        bar's top stroke. */
-    :root { --ctrl-bar-height: 70px; }
-    .hud-card { padding: 10px 16px; }
-    .hud-value { font-size: 1.8rem; }
+    :root {
+        --ctrl-bar-height: 70px;
+        --hud-font-label: 0.7rem;
+    }
+    .hud-stack,
+    .hud-safety-strip {
+        --hud-card-pad-x: 16px;
+        --hud-card-pad-y: 10px;
+    }
+    /* Prefixed: the strip keeps its size on a compact map. */
+    .map-container > .hud-safety-strip { --hud-font-value: 1.8rem; }
     /* Nav links */
     .nav-item .nav-link {
         min-height: 48px;
         display: flex;
         align-items: center;
     }
-    /* HUD labels slightly larger */
-    .hud-label { font-size: 0.7rem; }
 }
 
 /* iOS-specific: safe areas, momentum scroll, tap highlight */
@@ -3277,16 +3264,17 @@ html {
    chart's dim-and-wait look for a stopping route so the
    helm sees the WHOLE route presentation (HUD + polyline + course
    line) fade together while the SK delta is in flight. The pulse
-   makes "in progress" obvious without taking up extra space; the
-   card unmounts naturally when the delta confirms course-clear and
+   makes "in progress" obvious without taking up extra space, in steps
+   like the alarm cues, as it lasts through an outage; the card
+   unmounts naturally when the delta confirms course-clear and
    Snapshot.Visible flips false. */
 .route-panel.route-stopping {
     opacity: 0.45;
-    animation: route-stopping-pulse 1.2s ease-in-out infinite;
+    animation: route-stopping-pulse 1.2s steps(1, end) infinite;
 }
 @keyframes route-stopping-pulse {
-    0%, 100% { opacity: 0.45; }
-    50%      { opacity: 0.65; }
+    0%        { opacity: 0.65; }
+    50%, 100% { opacity: 0.45; }
 }
 
 /* Overscroll / rubber-band containment. Scoping this to html + body
@@ -4271,7 +4259,7 @@ html, body {
 .update-available-chip {
     background: var(--sk-accent);
     border: 1px solid var(--sk-accent);
-    color: #fff;
+    color: var(--sk-on-accent);
 }
 
 /* Not-logged-in chip: the same shape in the warning colour family, to
@@ -4374,7 +4362,7 @@ html, body {
 .topbar-search-input:focus {
     outline: none;
     border-color: var(--sk-accent);
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+    box-shadow: 0 0 0 2px rgba(var(--sk-accent-rgb), 0.2);
 }
 .topbar-search-input::placeholder {
     color: var(--sk-text-muted);
@@ -4460,7 +4448,7 @@ html, body {
 }
 .topbar-search-row--active,
 .topbar-search-row:hover {
-    background: rgba(56, 189, 248, 0.15);
+    background: rgba(var(--sk-accent-rgb), 0.15);
 }
 .topbar-search-name {
     /* Use --hud-ink so the row text matches the HUD-card readout
@@ -4522,8 +4510,8 @@ html, body {
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--sk-text-muted);
-    background: rgba(56, 189, 248, 0.12);
-    border: 1px solid rgba(56, 189, 248, 0.25);
+    background: rgba(var(--sk-accent-rgb), 0.12);
+    border: 1px solid rgba(var(--sk-accent-rgb), 0.25);
     border-radius: 2px;
     line-height: 1.4;
     vertical-align: 1px;
@@ -4828,6 +4816,8 @@ html, body {
     --sk-accent: #cc4444;
     --sk-accent-dim: rgba(255, 120, 120, 0.85);
     --sk-accent-rgb: 204, 68, 68;
+    --sk-on-accent: #ffffff;
+    --sk-on-danger: #1a0505;
     --sk-green: #ff9a9a;  /* collapse to red family */
     --sk-red: #ff6060;
     --sk-orange: #ff8c6a;
@@ -4843,6 +4833,7 @@ html, body {
     --sev-danger: #ff4a4a;
     --sev-warn-rgb: 255, 160, 96;
     --sev-danger-rgb: 255, 74, 74;
+    --sev-ok-rgb: 255, 154, 154;
     --sev-ok-bg: rgba(255, 154, 154, 0.12);
     --sev-warn-bg: rgba(255, 160, 96, 0.14);
     --sev-danger-bg: rgba(255, 74, 74, 0.16);
@@ -4866,8 +4857,8 @@ html, body {
     --hud-card-stroke-out:  rgba(0, 0, 0, 0.6);
     --hud-card-halo:        0 0 16px rgba(0, 0, 0, 0.6);
     --hud-ink:              #ffdddd;
-    --hud-ink-dim:          rgba(255, 130, 130, 0.6);
-    --hud-ink-stale:        rgba(255, 130, 130, 0.5);
+    --hud-ink-dim:          rgba(255, 130, 130, 0.85);
+    --hud-ink-stale:        rgba(255, 130, 130, 0.75);
     --hud-divider:          rgba(255, 100, 100, 0.15);
     --hud-btn-bg:           rgba(255, 100, 100, 0.06);
     --hud-btn-bg-hover:     rgba(255, 100, 100, 0.14);
@@ -4932,7 +4923,7 @@ html, body {
     /* The chart's other tokens. The night inks have no casing. */
     --map-casing: transparent;
     --map-distance-ring-label: rgba(255, 130, 130, 0.85);
-    --map-on-bearing: #ffffff;
+    --map-on-bearing: #1a0505;
     --map-on-edit: #ffffff;
     --map-mob: var(--sev-danger);
     --map-anchor-drag: var(--sev-danger);
@@ -4994,11 +4985,6 @@ html, body {
     color: var(--sk-text);
 }
 
-.night-mode-global svg circle,
-.night-mode-global svg line {
-    opacity: 0.8;
-}
-
 /* Instrument SVGs (SailSteer, WindRose) draw with var(--sk-*) /
    var(--sev-*) tokens, so the night token block above red-shifts them
    with no filter. The one exception is the WindRose viridis speed
@@ -5024,9 +5010,8 @@ html, body {
     margin: 4px 0;
 }
 
-/* Mobile responsive: control-bar tweaks. HUD card density is handled
-   by container queries on the stacks -
-   no per-breakpoint padding/font overrides on .hud-card.
+/* Mobile responsive: control-bar tweaks. HUD card density is set by the
+   size tokens, never by padding or font rules on .hud-card.
 
    Bar overflow strategy: secondary buttons (Centre / Orient / Add /
    Fit / Anchor / MOB) marked with .ctrl-btn-overflow disappear from
@@ -5119,9 +5104,7 @@ html, body {
        tablet); only the CONTENT is trimmed:
        - dials hidden (wind + compass) - text only
        - .hud-primary downgraded to .hud-value so SOG/depth match COG
-       - padding from the tier tokens (the coarse-pointer 10 / 16 px
-         and the narrow-stack container rules would keep phone cards
-         desktop-sized)
+       - padding from the tier tokens
        - wind: dial hidden, so the label reads AWS (the value is AWS)
        - depth: just DEPTH + value - alarm threshold, tide row, warning
          glyph, depth trend all hidden
@@ -5138,21 +5121,12 @@ html, body {
        just the .hud-primary downgrade) ensures the helm sees a
        balanced four-corner readout regardless of which class
        a particular value carries on a given page. */
-    /* Prefixed: the narrow-stack `@container hud` rules
-       (.hud-card .hud-value.hud-primary, .hud-card .hud-label) would
-       otherwise keep SOG at 1.8rem and set the labels. */
-    .map-container .hud-stack-tl .hud-value,
-    .map-container .hud-stack-tr .hud-value,
-    .map-container .hud-stack-bl .hud-value,
-    .map-container .hud-stack-br .hud-value {
+    .hud-stack-tl .hud-value,
+    .hud-stack-tr .hud-value,
+    .hud-stack-bl .hud-value,
+    .hud-stack-br .hud-value {
         font-size: var(--hud-font-value);
         font-weight: 500;
-    }
-    .map-container .hud-card .hud-label {
-        font-size: var(--hud-font-label);
-    }
-    .map-container:not(.big-type) .hud-card {
-        padding: var(--hud-card-pad-y) var(--hud-card-pad-x);
     }
     .map-container:not(.big-type) .hud-wx-summary {
         font-size: 0.8rem;
@@ -5981,14 +5955,17 @@ html:fullscreen .chart-panel {
 }
 /* Danger tint for destructive action buttons in the Layers list
    (Delete on route / waypoint rows). Same red family as the alarm
-   banner so the row reads as "this button deletes" at a glance. */
-.route-action-danger {
-    color: #fecaca;
-    border-color: rgba(239, 68, 68, 0.5);
-    background: rgba(239, 68, 68, 0.12);
+   banner so the row reads as "this button deletes" at a glance. The
+   second selector outranks every look's own .map-btn. */
+.route-action-danger,
+:root .map-btn.route-action-danger {
+    color: var(--sev-danger);
+    border-color: rgba(var(--sev-danger-rgb), 0.5);
+    background: var(--sev-danger-bg);
 }
-.route-action-danger:hover {
-    background: rgba(239, 68, 68, 0.22);
+.route-action-danger:hover,
+:root .map-btn.route-action-danger:hover {
+    border-color: var(--sev-danger);
 }
 
 .chart-item:last-child { border-bottom: none; }
@@ -6408,8 +6385,8 @@ html:fullscreen .chart-panel {
     .path-chip { min-height: 44px; padding: 8px 14px; font-size: 0.8rem; }
 }
 .path-chip.active {
-    background: rgba(59, 130, 246, 0.2);
-    border-color: rgba(59, 130, 246, 0.5);
+    background: rgba(var(--sk-accent-rgb), 0.2);
+    border-color: rgba(var(--sk-accent-rgb), 0.5);
     color: var(--sk-text);
 }
 
@@ -6620,7 +6597,7 @@ html:fullscreen .chart-panel {
 }
 
 .connection-status.stale {
-    color: #fff;
+    color: var(--sk-text);
     background: var(--sev-warn-bg);
     border: 1px solid var(--sev-warn);
 }
@@ -6630,7 +6607,7 @@ html:fullscreen .chart-panel {
 }
 
 .connection-status.disconnected {
-    color: #fff;
+    color: var(--sk-text);
     background: var(--sev-danger-bg);
     border: 1px solid var(--sev-danger);
     font-weight: 600;
@@ -7206,10 +7183,6 @@ button.hud-card-progress {
     height: 6px;
     border-radius: 50%;
     background: var(--sk-accent);
-    animation: follow-waiting 2s ease-in-out infinite;
-}
-@keyframes follow-waiting {
-    50% { opacity: 0.25; }
 }
 
 /* Behind the Add and the More menu: a tap outside closes them. */
@@ -7503,7 +7476,7 @@ button.hud-card-progress {
 }
 /* Anchor: the alarm-radius circle, in the chart's own colour of it. */
 .legend-anchor {
-    background: rgba(34, 197, 94, 0.08);
+    background: rgba(var(--sev-ok-rgb), 0.08);
     border: 1.5px solid var(--map-anchor-ok);
     border-radius: 50%;
 }
@@ -7706,7 +7679,7 @@ button.hud-card-progress {
 /* Editing (MapHud.Editing): state, target and Stby only; see MapHud. */
 .autopilot-panel.ap-compact { min-width: 0; }
 
-.ap-engaged { border: 1px solid rgba(34, 197, 94, 0.5); }
+.ap-engaged { border: 1px solid rgba(var(--sev-ok-rgb), 0.5); }
 
 .ap-state {
     font-size: 0.9rem;
@@ -7723,8 +7696,8 @@ button.hud-card-progress {
 .autopilot-panel.ap-unconfirmed .ap-state { font-style: italic; }
 
 /* Radar HUD shares .ap-engaged with the autopilot card to read as
-   "this card is in an active state", but the AP rule hard-codes a
-   green border via rgba(34,197,94,0.5) on EVERY .ap-engaged, so
+   "this card is in an active state", but the AP rule puts a green
+   border on EVERY .ap-engaged, so
    "Transmit on" would light the radar card with the autopilot's
    engage green - confusing (radar isn't AP) and visible even under
    night mode. Neutralise the green tint on the radar card
@@ -8643,7 +8616,7 @@ button.hud-card-progress {
 .chart-quick-chip.active {
     background: var(--sk-accent);
     border-color: var(--sk-accent-dim);
-    color: #0b1220;
+    color: var(--sk-on-accent);
     font-weight: 600;
 }
 
@@ -8947,7 +8920,7 @@ div.chart-notice-chip { cursor: default; }
     cursor: pointer;
 }
 .anchor-panel-tappable:hover {
-    border-color: rgba(245, 158, 11, 0.55);
+    border-color: rgba(var(--sev-warn-rgb), 0.55);
 }
 
 .anchor-edit-stats {
@@ -9007,8 +8980,8 @@ div.chart-notice-chip { cursor: default; }
     /* Active chip uses the safety-amber accent so the helm reads
        "this is what's about to happen" at a glance. Same colour as
        the bar border for visual coherence. */
-    background: rgba(245, 158, 11, 0.20);
-    border-color: rgba(245, 158, 11, 0.6);
+    background: rgba(var(--sev-warn-rgb), 0.20);
+    border-color: rgba(var(--sev-warn-rgb), 0.6);
     color: var(--sk-text);
 }
 .anchor-edit-drop {
@@ -9026,18 +8999,18 @@ div.chart-notice-chip { cursor: default; }
    `color: var(--sk-text)` keeps the label readable across themes. */
 .anchor-edit-drop.map-btn.active,
 .anchor-edit-move.map-btn.active {
-    background: rgba(245, 158, 11, 0.25);
-    border-color: rgba(245, 158, 11, 0.7);
+    background: rgba(var(--sev-warn-rgb), 0.25);
+    border-color: rgba(var(--sev-warn-rgb), 0.7);
     color: var(--sk-text);
 }
 .anchor-edit-drop.map-btn.active:hover,
 .anchor-edit-move.map-btn.active:hover {
-    background: rgba(245, 158, 11, 0.35);
+    background: rgba(var(--sev-warn-rgb), 0.35);
 }
 /* Drag instruction sub-line: amber, slightly stronger than the muted
    suggestion text so the helm's eye catches the mode change. */
 .anchor-edit-sub.anchor-edit-moving {
-    color: #f59e0b;
+    color: var(--sev-warn);
     font-weight: 600;
 }
 
@@ -9282,9 +9255,9 @@ div.chart-notice-chip { cursor: default; }
 }
 .route-edit-wp-remove:hover,
 .route-edit-wp-remove:focus {
-    background: rgba(220, 38, 38, 0.18);
-    color: #fecaca;
-    border-color: rgba(220, 38, 38, 0.4);
+    background: var(--sev-danger-bg);
+    color: var(--sev-danger);
+    border-color: rgba(var(--sev-danger-rgb), 0.4);
     outline: none;
 }
 
@@ -9584,6 +9557,8 @@ div.chart-notice-chip { cursor: default; }
     .position-field .route-name-input { min-height: 44px; }
     /* As in the place search: under 16 px iOS Safari zooms the page on focus. */
     .waypoint-dialog .route-name-input { font-size: 16px; }
+    /* The dialog's labels keep the touch size on a compact map. */
+    .waypoint-dialog { --hud-font-label: 0.7rem; }
 }
 /* A landscape phone: the fields side by side and a low description, so that
    the position and Save are on screen together. */
@@ -9691,22 +9666,22 @@ div.chart-notice-chip { cursor: default; }
 .region-edit-btn {
     background: transparent;
     color: var(--sk-text-muted);
-    border: 1px solid rgba(239, 68, 68, 0.4);
+    border: 1px solid rgba(var(--sev-danger-rgb), 0.4);
     padding: 3px 10px;
     font-size: 0.72rem;
     border-radius: 4px;
     cursor: pointer;
 }
 .resource-delete-btn:hover {
-    background: rgba(239, 68, 68, 0.15);
-    color: #f87171;
+    background: var(--sev-danger-bg);
+    color: var(--sev-danger);
     border-color: var(--sev-danger);
 }
-.region-edit-btn { border-color: rgba(96, 165, 250, 0.45); }
+.region-edit-btn { border-color: rgba(var(--sk-accent-rgb), 0.45); }
 .region-edit-btn:hover {
-    background: rgba(96, 165, 250, 0.15);
-    color: #93c5fd;
-    border-color: #60a5fa;
+    background: rgba(var(--sk-accent-rgb), 0.15);
+    color: var(--sk-text);
+    border-color: var(--sk-accent);
 }
 @media (pointer: coarse) {
     .resource-delete-btn,
@@ -9715,8 +9690,8 @@ div.chart-notice-chip { cursor: default; }
 /* First-tap state on a resource delete button. Full red fill so the
    confirm intent is obvious; second tap within 3s actually deletes. */
 .resource-delete-btn.confirming {
-    background: rgba(239, 68, 68, 0.85);
-    color: #fff;
+    background: var(--sev-danger);
+    color: var(--sk-on-danger);
     border-color: var(--sev-danger);
     font-weight: 600;
     animation: confirm-pulse 0.8s ease-in-out infinite;
@@ -9785,8 +9760,8 @@ div.chart-notice-chip { cursor: default; }
     align-items: center;
     gap: 4px;
     color: var(--sev-danger);
-    background: rgba(220, 38, 38, 0.10);
-    border: 1px solid rgba(220, 38, 38, 0.45);
+    background: var(--sev-danger-bg);
+    border: 1px solid rgba(var(--sev-danger-rgb), 0.45);
     padding: 1px 6px;
     border-radius: 4px;
     font-weight: 600;
@@ -9883,7 +9858,7 @@ div.chart-notice-chip { cursor: default; }
 }
 .route-delete-btn { border-color: rgba(var(--sev-danger-rgb), 0.4); }
 .route-delete-btn:hover {
-    background: rgba(var(--sev-danger-rgb), 0.15);
+    background: var(--sev-danger-bg);
     color: var(--sev-danger);
     border-color: var(--sev-danger);
 }
@@ -9969,14 +9944,12 @@ div.chart-notice-chip { cursor: default; }
     border-radius: 3px;
     overflow: hidden;
 }
-/* Full-width bar scaled by an inline scaleX(ratio): the transition
-   runs on the compositor instead of re-laying out the bar per tick. */
+/* Scaled by an inline scaleX(ratio), so a tick lays nothing out. */
 .perf-meter-fill {
     position: absolute;
     inset: 0;
     background: var(--sev-ok);
     transform-origin: left center;
-    transition: transform 0.4s ease-out, background 0.4s ease-out;
 }
 .perf-meter-fill.off-polar { background: var(--sev-warn); }
 
@@ -10588,7 +10561,7 @@ div.chart-notice-chip { cursor: default; }
 .route-wp-tooltip {
     background: rgba(var(--map-bearing-rgb), 0.92);
     border: none;
-    color: #fff;
+    color: var(--map-on-bearing);
     font-size: 11px;
     font-weight: 600;
     padding: 2px 6px;
@@ -11054,7 +11027,7 @@ div.chart-notice-chip { cursor: default; }
 }
 .confirm-btn-primary {
     background: var(--sk-accent);
-    color: #fff;
+    color: var(--sk-on-accent);
     border-color: var(--sk-accent);
 }
 .confirm-btn-primary:hover {
@@ -11062,7 +11035,7 @@ div.chart-notice-chip { cursor: default; }
 }
 .confirm-btn-danger {
     background: var(--sev-danger);
-    color: #fff;
+    color: var(--sk-on-danger);
     border-color: var(--sev-danger);
 }
 .confirm-btn-danger:hover {
@@ -11117,7 +11090,6 @@ div.chart-notice-chip { cursor: default; }
     .hud-threshold.threshold-active,
     .ctrl-btn-danger.active::after,
     .ctrl-btn-confirming::after,
-    .ctrl-btn-waiting::after,
     .anchor-alarm::after,
     .alarm-log-btn-active::after,
     .connection-status.stale .connection-dot,

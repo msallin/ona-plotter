@@ -62,29 +62,34 @@ public readonly record struct RelativePlotTarget(
     double Opacity,
     bool Pinned);
 
-/// <summary>An AIS distress beacon (SART, AIS-MOB, EPIRB): as important as
-/// a MOB, never capped or dropped. <see cref="Category"/> is
-/// <see cref="AisSart.Name"/>: "SART", "MOB" or "EPIRB". Only a <see cref="Placed"/>
-/// beacon (an own fix to place it against) has meaningful relative
-/// fields.</summary>
-public readonly record struct RelativePlotBeacon(
-    string Category,
+/// <summary>Where a distress beacon or a MOB sits on the plot: metres from
+/// own boat in screen axes, with distance and true bearing. Only a
+/// <see cref="Placed"/> mark (a position and an own fix) has meaningful
+/// numbers; an unplaced one is all zero.</summary>
+public readonly record struct PlotMark(
     double X, double Y,
     double DistanceM,
     double BearingDeg,
     bool Placed,
-    bool Pinned);
+    bool Pinned)
+{
+    /// <summary>The mark, on the rim at its bearing when it lies beyond
+    /// <paramref name="rangeM"/>.</summary>
+    public PlotMark PinTo(double rangeM)
+    {
+        if (DistanceM <= rangeM) return this;
+        double k = rangeM / DistanceM;
+        return this with { X = X * k, Y = Y * k, Pinned = true };
+    }
+}
 
-/// <summary>An active man-overboard. Only a <see cref="Placed"/> MOB (a
-/// position and an own fix) has meaningful relative fields;
-/// <see cref="Elapsed"/> is null when the raise time is unknown.</summary>
-public readonly record struct RelativePlotMob(
-    double X, double Y,
-    double DistanceM,
-    double BearingDeg,
-    TimeSpan? Elapsed,
-    bool Placed,
-    bool Pinned);
+/// <summary>An AIS distress beacon (SART, AIS-MOB, EPIRB): as important as
+/// a MOB, never capped or dropped.</summary>
+public readonly record struct RelativePlotBeacon(BeaconKind Kind, PlotMark Mark);
+
+/// <summary>An active man-overboard; <see cref="Elapsed"/> is null when the
+/// raise time is unknown.</summary>
+public readonly record struct RelativePlotMob(PlotMark Mark, TimeSpan? Elapsed);
 
 /// <summary>The leg to the next waypoint: its end in screen metres and
 /// the arrival radius. <see cref="Clipped"/> when the
@@ -303,18 +308,14 @@ public sealed class RelativePlotModel
         ArgumentNullException.ThrowIfNull(payload);
         ArgumentNullException.ThrowIfNull(identity);
         EnsureBuilding();
-        bool known = double.IsFinite(payload.Lat) && double.IsFinite(payload.Lon);
         if (identity.IsBeacon)
         {
             // Listed before the first own fix too, like a MOB: unplaced.
-            bool placed = known && HasOwnPosition;
-            var (bx, by, bDistance, bBearing) = placed ? Place(payload.Lat, payload.Lon) : default;
             if (_beaconCount == _beacons.Length) Array.Resize(ref _beacons, _beacons.Length * 2);
-            _beacons[_beaconCount++] = new RelativePlotBeacon(
-                AisSart.Name(identity.Beacon), bx, by, bDistance, bBearing, placed, Pinned: false);
+            _beacons[_beaconCount++] = new RelativePlotBeacon(identity.Beacon, MarkAt(payload.Lat, payload.Lon));
             return;
         }
-        if (!HasOwnPosition || !known) return;
+        if (!HasOwnPosition || !double.IsFinite(payload.Lat) || !double.IsFinite(payload.Lon)) return;
         var (x, y, distance, _) = Place(payload.Lat, payload.Lon);
         double? rotation = payload.RotationRad is double rot && double.IsFinite(rot) ? rot - UpRad : null;
         if (_targetCount == _targets.Length) Array.Resize(ref _targets, _targets.Length * 2);
@@ -338,17 +339,12 @@ public sealed class RelativePlotModel
     public void AddMob(double? latitude, double? longitude, DateTime? sinceUtc)
     {
         EnsureBuilding();
-        bool known = latitude is double la && longitude is double lo && double.IsFinite(la) && double.IsFinite(lo);
         // A raise time from a clock ahead of this one reads as "just now".
         TimeSpan? elapsed = sinceUtc is DateTime since
             ? Max(_nowUtc - (since.Kind == DateTimeKind.Local ? since.ToUniversalTime() : since), TimeSpan.Zero)
             : null;
-        double x = 0, y = 0, distance = 0, bearingDeg = 0;
-        bool placed = known && HasOwnPosition;
-        if (placed) (x, y, distance, bearingDeg) = Place(latitude!.Value, longitude!.Value);
         if (_mobCount == _mobs.Length) Array.Resize(ref _mobs, _mobs.Length * 2);
-        _mobs[_mobCount++] = new RelativePlotMob(
-            x, y, distance, bearingDeg, elapsed, placed, Pinned: false);
+        _mobs[_mobCount++] = new RelativePlotMob(MarkAt(latitude, longitude), elapsed);
     }
 
     /// <summary>Sets the leg to the next waypoint from the page's frame
@@ -360,7 +356,7 @@ public sealed class RelativePlotModel
         if (course is not { } c || !HasOwnPosition) return;
         if (!double.IsFinite(c.WpLat) || !double.IsFinite(c.WpLon)) return;
         _legDistanceM = GeoMath.HaversineMeters(_ownLat, _ownLon, c.WpLat, c.WpLon);
-        _legBearingRad = GeoMath.BearingDeg(_ownLat, _ownLon, c.WpLat, c.WpLon) * Math.PI / 180.0;
+        _legBearingRad = GeoMath.BearingDeg(_ownLat, _ownLon, c.WpLat, c.WpLon) * GeoMath.DegToRad;
         _legArrivalM = double.IsFinite(c.ArrivalRadiusMeters) && c.ArrivalRadiusMeters > 0 ? c.ArrivalRadiusMeters : 0;
         _hasLeg = true;
     }
@@ -373,7 +369,7 @@ public sealed class RelativePlotModel
         if (ring is not { } a || !HasOwnPosition) return;
         if (!double.IsFinite(a.Latitude) || !double.IsFinite(a.Longitude) || !double.IsFinite(a.RadiusMeters)) return;
         _anchorDistanceM = GeoMath.HaversineMeters(_ownLat, _ownLon, a.Latitude, a.Longitude);
-        _anchorBearingRad = GeoMath.BearingDeg(_ownLat, _ownLon, a.Latitude, a.Longitude) * Math.PI / 180.0;
+        _anchorBearingRad = GeoMath.BearingDeg(_ownLat, _ownLon, a.Latitude, a.Longitude) * GeoMath.DegToRad;
         _anchorRadiusM = Math.Max(a.RadiusMeters, 0);
         _anchorIncomplete = a.Incomplete;
         _anchorRaising = a.Raising;
@@ -409,24 +405,8 @@ public sealed class RelativePlotModel
         if (_targetCount > MaxTargets) Cap();
         else _capWarned = false;
 
-        for (int i = 0; i < _beaconCount; i++)
-        {
-            ref var b = ref _beacons[i];
-            if (b.Placed && b.DistanceM > rangeM)
-            {
-                double k = rangeM / b.DistanceM;
-                b = b with { X = b.X * k, Y = b.Y * k, Pinned = true };
-            }
-        }
-        for (int i = 0; i < _mobCount; i++)
-        {
-            ref var m = ref _mobs[i];
-            if (m.Placed && m.DistanceM > rangeM)
-            {
-                double k = rangeM / m.DistanceM;
-                m = m with { X = m.X * k, Y = m.Y * k, Pinned = true };
-            }
-        }
+        foreach (ref var b in _beacons.AsSpan(0, _beaconCount)) b = b with { Mark = b.Mark.PinTo(rangeM) };
+        foreach (ref var m in _mobs.AsSpan(0, _mobCount)) m = m with { Mark = m.Mark.PinTo(rangeM) };
 
         Leg = null;
         if (_hasLeg)
@@ -480,9 +460,9 @@ public sealed class RelativePlotModel
         foreach (ref readonly var t in Targets)
             if (t.Band != Cpa.Threat.None && t.DistanceM > requiredM) requiredM = t.DistanceM;
         foreach (ref readonly var b in Beacons)
-            if (b.Placed && b.DistanceM > requiredM) requiredM = b.DistanceM;
+            if (b.Mark.DistanceM > requiredM) requiredM = b.Mark.DistanceM;
         foreach (ref readonly var m in Mobs)
-            if (m.Placed && m.DistanceM > requiredM) requiredM = m.DistanceM;
+            if (m.Mark.DistanceM > requiredM) requiredM = m.Mark.DistanceM;
         if (anchorShown) requiredM = Math.Max(requiredM, _anchorDistanceM + _anchorRadiusM);
 
         // At anchor the swing circle sets the scale; under way a default
@@ -520,12 +500,11 @@ public sealed class RelativePlotModel
 
     private void Pack(double rangeM)
     {
-        int mobs = PlacedMobCount();
-        int beacons = PlacedBeaconCount();
+        // Room for every mark; the unplaced ones are left out below.
         int length = RelativePlotLayout.HeaderLength
             + _targetCount * RelativePlotLayout.TargetStride
-            + beacons * RelativePlotLayout.BeaconStride
-            + mobs * RelativePlotLayout.MobStride;
+            + _beaconCount * RelativePlotLayout.BeaconStride
+            + _mobCount * RelativePlotLayout.MobStride;
         if (_packed.Length < length) Array.Resize(ref _packed, Math.Max(length, _packed.Length * 2));
         var p = _packed;
         p[RelativePlotLayout.Flags] =
@@ -552,8 +531,6 @@ public sealed class RelativePlotModel
         p[RelativePlotLayout.AnchorY] = Anchor?.Y ?? 0;
         p[RelativePlotLayout.AnchorRadiusM] = Anchor?.RadiusM ?? 0;
         p[RelativePlotLayout.TargetCount] = _targetCount;
-        p[RelativePlotLayout.MobCount] = mobs;
-        p[RelativePlotLayout.BeaconCount] = beacons;
 
         int at = RelativePlotLayout.HeaderLength;
         foreach (ref readonly var t in Targets)
@@ -565,43 +542,34 @@ public sealed class RelativePlotModel
             p[at + 4] = t.Opacity;
             at += RelativePlotLayout.TargetStride;
         }
+        int beacons = 0;
         foreach (ref readonly var b in Beacons)
         {
-            if (!b.Placed) continue;
-            p[at] = b.X;
-            p[at + 1] = b.Y;
-            p[at + 2] = b.Pinned ? RelativePlotLayout.MarkPinned : 0;
+            if (!TryPack(b.Mark, at)) continue;
             at += RelativePlotLayout.BeaconStride;
+            beacons++;
         }
+        int mobs = 0;
         foreach (ref readonly var m in Mobs)
         {
-            if (!m.Placed) continue;
-            p[at] = m.X;
-            p[at + 1] = m.Y;
-            p[at + 2] = m.Pinned ? RelativePlotLayout.MarkPinned : 0;
+            if (!TryPack(m.Mark, at)) continue;
             at += RelativePlotLayout.MobStride;
+            mobs++;
         }
+        p[RelativePlotLayout.BeaconCount] = beacons;
+        p[RelativePlotLayout.MobCount] = mobs;
         _packedLength = at;
     }
 
-    /// <summary>Beacons in the packed record: only placed ones. The text
-    /// list shows every beacon regardless.</summary>
-    private int PlacedBeaconCount()
+    /// <summary>Writes a placed mark into the record at <paramref name="at"/>.
+    /// An unplaced one is only listed in the text.</summary>
+    private bool TryPack(in PlotMark mark, int at)
     {
-        int n = 0;
-        foreach (ref readonly var b in Beacons)
-            if (b.Placed) n++;
-        return n;
-    }
-
-    /// <summary>MOBs in the packed record: only placed ones. The text list
-    /// shows every MOB regardless.</summary>
-    private int PlacedMobCount()
-    {
-        int n = 0;
-        foreach (ref readonly var m in Mobs)
-            if (m.Placed) n++;
-        return n;
+        if (!mark.Placed) return false;
+        _packed[at] = mark.X;
+        _packed[at + 1] = mark.Y;
+        _packed[at + 2] = mark.Pinned ? RelativePlotLayout.MarkPinned : 0;
+        return true;
     }
 
     private static int Code(in RelativePlotTarget t)
@@ -627,13 +595,23 @@ public sealed class RelativePlotModel
             | (t.RotationRad is not null ? RelativePlotLayout.CodeHasRotation : 0);
     }
 
+    /// <summary>A beacon's or a MOB's mark; unplaced without a finite
+    /// position and an own fix.</summary>
+    private PlotMark MarkAt(double? latitude, double? longitude)
+    {
+        if (!HasOwnPosition || latitude is not double lat || longitude is not double lon
+            || !double.IsFinite(lat) || !double.IsFinite(lon)) return default;
+        var (x, y, distance, bearingDeg) = Place(lat, lon);
+        return new PlotMark(x, y, distance, bearingDeg, Placed: true, Pinned: false);
+    }
+
     /// <summary>Screen metres, distance and true bearing of a position
     /// relative to own boat.</summary>
     private (double X, double Y, double DistanceM, double BearingDeg) Place(double lat, double lon)
     {
         double distance = GeoMath.HaversineMeters(_ownLat, _ownLon, lat, lon);
         double bearingDeg = GeoMath.BearingDeg(_ownLat, _ownLon, lat, lon);
-        var (x, y) = Screen(bearingDeg * Math.PI / 180.0, distance);
+        var (x, y) = Screen(bearingDeg * GeoMath.DegToRad, distance);
         return (x, y, distance, bearingDeg);
     }
 

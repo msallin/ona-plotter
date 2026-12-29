@@ -20,14 +20,17 @@
     The module is imported and the canvas attached on the first render,
     hidden or not, so nothing has to load at the moment a context is lost
     (maybe offline); a failed attach is retried with backoff. While hidden
-    nothing is pushed.
+    nothing is pushed and the legend holds only its title.
 *@
 <div @ref="_root" class="relative-plot-fallback" hidden="@(!Visible)" data-ona-relative-plot="@(Visible ? "shown" : "hidden")"
      role="region" aria-label="Relative plot in place of the chart">
     <canvas @ref="_canvas" class="relative-plot-canvas" aria-hidden="true"></canvas>
     @{
-        var secondary = SecondaryLines();
-        var plan = LegendPlan.For(Model.Mobs.Length + Model.Beacons.Length, secondary.Count);
+        // Hidden, the page still renders this: no lines are built for nobody.
+        // The root, canvas, legend and status title stay, for the module
+        // attaches to them and a live region must exist before it speaks.
+        var secondary = Visible ? SecondaryLines() : [];
+        var plan = LegendPlan.For(Visible ? Model.Mobs.Length + Model.Beacons.Length : 0, secondary.Count);
     }
     <div @ref="_legend" class="relative-plot-legend@(DensityClass(plan.Density))">
         @* Announced once when the fallback shows; the lines below change
@@ -35,13 +38,16 @@
         <div class="relative-plot-title" role="status" aria-live="polite">@(ChartFailed ? "Chart unavailable" : "Chart restarting"): relative plot</div>
         @* Every MOB and beacon first, never folded away; the rest of the
            lines only as far as the budget allows. *@
-        @foreach (var mob in Model.Mobs)
+        @if (Visible)
         {
-            <div class="relative-plot-mob">@MobText(mob, Model.Shown, Units.Distance)</div>
-        }
-        @foreach (var beacon in Model.Beacons)
-        {
-            <div class="relative-plot-mob">@BeaconText(beacon, Model.Shown, Units.Distance)</div>
+            @foreach (var mob in Model.Mobs)
+            {
+                <div class="relative-plot-mob">@MobText(mob, Model.Shown, Units.Distance)</div>
+            }
+            @foreach (var beacon in Model.Beacons)
+            {
+                <div class="relative-plot-mob">@BeaconText(beacon, Model.Shown, Units.Distance)</div>
+            }
         }
         @for (int i = 0; i < plan.ShownSecondary; i++)
         {
@@ -270,23 +276,23 @@
     /// helm prefers magnetic and the variation is known, else true with a
     /// "T". <code>135, true -> "135°T"; 135, magnetic +10° -> "125°M"; 359.7, true -> "0°T"</code></summary>
     internal static string Bearing(double trueDeg, ShownReference shown) =>
-        shown.Text(trueDeg * Math.PI / 180.0);
+        shown.Text(trueDeg * GeoMath.DegToRad);
 
     /// <summary>One MOB as the helm reads it off the plot.
     /// <code>"MOB 135°T 0.23 nm · 4:30 ago"; unplaced: "MOB · position unknown · 4:30 ago"</code></summary>
     internal static string MobText(in RelativePlotMob mob, ShownReference shown, Unit distance)
     {
         string since = mob.Elapsed is TimeSpan e ? " · " + Elapsed(e) + " ago" : "";
-        if (!mob.Placed) return "MOB · position unknown" + since;
-        return "MOB " + Bearing(mob.BearingDeg, shown) + " " + distance.Text(mob.DistanceM) + " " + distance.Symbol + since;
+        if (!mob.Mark.Placed) return "MOB · position unknown" + since;
+        return "MOB " + Bearing(mob.Mark.BearingDeg, shown) + " " + distance.Text(mob.Mark.DistanceM) + " " + distance.Symbol + since;
     }
 
     /// <summary>A distress beacon on the plot.
-    /// <code>"AIS-MOB 045°T 0.32 nm"; unplaced: "AIS-MOB · position unknown relative to own boat"</code></summary>
+    /// <code>"AIS-MOB 45°T 0.32 nm"; unplaced: "AIS-MOB · position unknown relative to own boat"</code></summary>
     internal static string BeaconText(in RelativePlotBeacon beacon, ShownReference shown, Unit distance) =>
-        beacon.Placed
-            ? "AIS-" + beacon.Category + " " + Bearing(beacon.BearingDeg, shown) + " " + distance.Text(beacon.DistanceM) + " " + distance.Symbol
-            : "AIS-" + beacon.Category + " · position unknown relative to own boat";
+        beacon.Mark.Placed
+            ? AisSart.BeaconText(beacon.Kind) + " " + Bearing(beacon.Mark.BearingDeg, shown) + " " + distance.Text(beacon.Mark.DistanceM) + " " + distance.Symbol
+            : AisSart.BeaconText(beacon.Kind) + " · position unknown relative to own boat";
 
     /// <summary><code>4 min 30 s -> "4:30"; 1 h 2 min 5 s -> "1:02:05"</code></summary>
     internal static string Elapsed(TimeSpan e) =>
