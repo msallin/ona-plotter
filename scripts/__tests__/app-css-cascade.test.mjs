@@ -68,7 +68,6 @@ const ALLOWED_PAIRS = new Map([
 // share only a common class with the override's element. An override that
 // names the component itself must still win.
 const COMPONENT_RULES = new Map([
-    ['.history-controls .btn-group-sm > .btn', 'History page buttons'],
     ['.history-trip-detail-header .map-btn', 'the one-glyph close button'],
     ['.anchor-edit-chips > .map-btn', 'a chip row that must fit its panel; the 44 px height stays'],
     ['.region-mode-toggle .map-btn', 'two halves of one toggle; the 44 px height stays'],

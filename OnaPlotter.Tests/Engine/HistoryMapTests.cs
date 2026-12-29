@@ -92,14 +92,14 @@ public class HistoryMapTests
     // A moving trip, a dwell and another trip, east of the start.
     private static List<HistorySegmentRender.SegmentPayload> Payload(bool dot = false) =>
     [
-        new(0, new[] { At(Lat, Lon, 3.0), At(Lat, Lon + 0.01, 4.25), At(Lat + 0.005, Lon + 0.02) }, HistorySegmentRender.StyleMoving,
+        new(0, new[] { At(Lat, Lon, 3.0), At(Lat, Lon + 0.01, 4.25), At(Lat + 0.005, Lon + 0.02) }, SegmentStyle.Moving,
             HistorySegmentRender.MovingBaseColor, "<b>Trip 1</b>", Unit.Meters),
         dot
-            ? new(1, new[] { At(Lat + 0.0051, Lon + 0.0201, 2) }, HistorySegmentRender.StyleStationaryDot,
+            ? new(1, new[] { At(Lat + 0.0051, Lon + 0.0201, 2) }, SegmentStyle.StationaryDot,
                 HistorySegmentRender.StationaryColor, "<b>Stationary</b>", Unit.Meters)
             : new(1, Track((Lat + 0.005, Lon + 0.02), (Lat + 0.0051, Lon + 0.0201), (Lat + 0.005, Lon + 0.0202)),
-                HistorySegmentRender.StyleStationaryLine, HistorySegmentRender.StationaryColor, "<b>Stationary</b>", Unit.Meters),
-        new(3, Track((Lat + 0.005, Lon + 0.0202), (Lat, Lon + 0.03)), HistorySegmentRender.StyleMoving, "#a78bfa", "<b>Trip 2</b>", Unit.Meters),
+                SegmentStyle.StationaryLine, HistorySegmentRender.StationaryColor, "<b>Stationary</b>", Unit.Meters),
+        new(3, Track((Lat + 0.005, Lon + 0.0202), (Lat, Lon + 0.03)), SegmentStyle.Moving, "#a78bfa", "<b>Trip 2</b>", Unit.Meters),
     ];
 
     // --- Init -------------------------------------------------------------------------------
@@ -460,8 +460,8 @@ public class HistoryMapTests
         List<HistorySegmentRender.SegmentPayload> dwell =
         [
             size == 0
-                ? new(0, Track((Lat, Lon)), HistorySegmentRender.StyleStationaryDot, "#fff", "<b>Stationary</b>", Unit.Meters)
-                : new(0, Track((Lat, Lon), (Lat + size, Lon + size)), HistorySegmentRender.StyleMoving, "#fff", "<b>Trip</b>", Unit.Meters),
+                ? new(0, Track((Lat, Lon)), SegmentStyle.StationaryDot, "#fff", "<b>Stationary</b>", Unit.Meters)
+                : new(0, Track((Lat, Lon), (Lat + size, Lon + size)), SegmentStyle.Moving, "#fff", "<b>Trip</b>", Unit.Meters),
         ];
 
         rig.Map.RenderSegments(dwell, fitBounds: true);
@@ -813,9 +813,9 @@ public class HistoryMapTests
         var rig = new Rig();
         List<HistorySegmentRender.SegmentPayload> twin =
         [
-            new(0, Track((Lat, Lon), (Lat, Lon + 0.02)), HistorySegmentRender.StyleMoving,
+            new(0, Track((Lat, Lon), (Lat, Lon + 0.02)), SegmentStyle.Moving,
                 HistorySegmentRender.MovingBaseColor, "<b>A</b>", Unit.Meters),
-            new(1, Track((Lat + 0.0002, Lon), (Lat + 0.0002, Lon + 0.02)), HistorySegmentRender.StyleMoving,
+            new(1, Track((Lat + 0.0002, Lon), (Lat + 0.0002, Lon + 0.02)), SegmentStyle.Moving,
                 HistorySegmentRender.MovingBaseColor, "<b>B</b>", Unit.Meters),
         ];
         rig.Map.RenderSegments(twin, fitBounds: true);
@@ -929,7 +929,7 @@ public class HistoryMapTests
     {
         var rig = new Rig();
         var payload = Payload(dot: true);
-        payload.Add(new(4, Track((Lat + 1, Lon), (Lat + 1, Lon + 0.01)), HistorySegmentRender.StyleMoving, "#a78bfa", "far", Unit.Meters));
+        payload.Add(new(4, Track((Lat + 1, Lon), (Lat + 1, Lon + 0.01)), SegmentStyle.Moving, "#a78bfa", "far", Unit.Meters));
         rig.Map.RenderSegments(payload, fitBounds: false);
         rig.Bridge.Frame();
         await Assert.That(rig.Tracks.Count()).IsEqualTo(3);
@@ -1214,7 +1214,7 @@ public class HistoryMapTests
         var track = new HistoryTrackLayer();
         var payload = new List<HistorySegmentRender.SegmentPayload>
         {
-            new(0, Track((-84, -90), (-84, -89.5), (-84, -89)), HistorySegmentRender.StyleMoving, "#fff", "t", Unit.Meters),
+            new(0, Track((-84, -90), (-84, -89.5), (-84, -89)), SegmentStyle.Moving, "#fff", "t", Unit.Meters),
         };
 
         track.Render(new SceneBuffers(), new SpriteAtlas(), payload, _ => Rgba.White, cam, 0);

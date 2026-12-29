@@ -40,7 +40,7 @@ public sealed class SignalkRegion : IStoredResource
     /// the value; the popup renders it as a "Created" line. Null for
     /// regions imported from elsewhere (other SignalK clients, GPX
     /// import) or created before this field was introduced; the popup
-    /// shows a dash for those rather than a synthetic "now".</summary>
+    /// leaves the line out rather than show a synthetic "now".</summary>
     [JsonPropertyName("createdAt")]
     [JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     public DateTime? CreatedAt { get; set; }

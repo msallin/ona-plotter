@@ -34,7 +34,7 @@ public class MapHudNorthReferenceTests
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())
             .Add(x => x.CogReadoutSource, cogSource)
-            .Add(x => x.LastHeading, lastHeading)
+            .Add(x => x.Live, MapHudTests.Live() with { LastHeading = lastHeading })
             .Add(x => x.ShowAutopilotHud, autopilotCard));
     }
 

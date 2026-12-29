@@ -509,15 +509,14 @@ public class StopNavigationFlowTests
         // watchdog gives up is not dimmed.
         using var rig = await StoppedPointAsync();
         rig.Client.Data.ApplyPosition(54.5, 11.2);
-        var frames = new MapFrameBuilder();
-        frames.CourseStopping = rig.Flow.StopInProgress;
-        await Assert.That(frames.Build(rig.Client.Data).Course!.Value.Stopping).IsTrue();
+        var frames = new MapFrameBuilder(TimeProvider.System);
+        FrameSources Sources() => default(FrameSources) with { CourseStopping = rig.Flow.StopInProgress };
+        await Assert.That(frames.Build(rig.Client.Data, Sources()).Course!.Value.Stopping).IsTrue();
 
         rig.Advance(6);
         rig.Client.RaiseDataChanged();
-        frames.CourseStopping = rig.Flow.StopInProgress;
 
-        await Assert.That(frames.Build(rig.Client.Data).Course!.Value.Stopping).IsFalse();
+        await Assert.That(frames.Build(rig.Client.Data, Sources()).Course!.Value.Stopping).IsFalse();
         await Assert.That(rig.Warnings).IsEquivalentTo([StopNavigationFlow.StopNotConfirmedWarning]);
     }
 

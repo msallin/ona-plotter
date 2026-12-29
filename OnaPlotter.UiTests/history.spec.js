@@ -180,3 +180,21 @@ test('night mode dims the History tiles, from the start and when toggled', async
     await page.locator('.topbar-night-btn').click();
     await expect.poll(() => share(NIGHT_RGB), { timeout: 10_000 }).toBeGreaterThan(0.5);
 });
+
+test('a time that is typed anew keeps the parts that were left alone', async ({ page, browserName }) => {
+    chromiumOnly(browserName, 'the parts of the field and their keys are the browser\'s own');
+    await stubTrip(page);
+    await page.goto('history');
+    await page.getByLabel('Window mode').selectOption('custom');
+    const start = page.getByLabel('Start of window');
+    await start.fill('2025-03-04T05:06');
+
+    await start.focus();
+    await page.keyboard.press('Backspace');
+    await expect(page.locator('.history-window-problem')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Load', exact: true })).toBeDisabled();
+    await page.keyboard.type('07');
+
+    await expect(start).toHaveValue('2025-07-04T05:06');
+    await expect(page.locator('.history-window-problem')).toHaveCount(0);
+});

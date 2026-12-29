@@ -1,0 +1,55 @@
+@* The choice of a HistoryWindow, the same on the History and the Stats page: a
+   preset, or two times of the helm's clock. It renders no element around its
+   fields, which are items of the row they stand in (.history-filters). *@
+
+@using System.Globalization
+
+<select class="form-select form-select-sm" aria-label="Window mode" @onchange="ChooseMode">
+    <option value="@PresetMode" selected="@(!Window.IsCustom)">Preset</option>
+    <option value="@CustomMode" selected="@Window.IsCustom">Custom</option>
+</select>
+@if (!Window.IsCustom)
+{
+    <select class="form-select form-select-sm" aria-label="Time window" @onchange="ChoosePreset">
+        @foreach (var preset in HistoryWindow.Presets)
+        {
+            <option value="@preset.Value" selected="@(preset == Window.Preset)">@preset.Label</option>
+        }
+    </select>
+}
+else
+{
+    @* The type is no literal, which would bind a DateTime: a blank value would
+       then be written back into the field, and take with it the parts the helm
+       has typed so far. *@
+    <input type="@DateTimeType" class="form-control form-control-sm" aria-label="Start of window (local time)"
+           @bind:get="TextOf(Window.FromLocal)" @bind:set="text => ChooseAsync(Window with { FromLocal = TimeOf(text) })" />
+    <span class="history-muted-sm">to</span>
+    <input type="@DateTimeType" class="form-control form-control-sm" aria-label="End of window (local time)"
+           @bind:get="TextOf(Window.ToLocal)" @bind:set="text => ChooseAsync(Window with { ToLocal = TimeOf(text) })" />
+    @if (Window.Problem is { } problem)
+    {
+        <span class="history-window-problem" role="status">@problem</span>
+    }
+}
+
+@code {
+    private const string PresetMode = "preset", CustomMode = "custom", DateTimeType = "datetime-local";
+
+    [Parameter, EditorRequired] public HistoryWindow Window { get; set; } = null!;
+    [Parameter] public EventCallback<HistoryWindow> WindowChanged { get; set; }
+
+    private Task ChooseMode(ChangeEventArgs e) =>
+        ChooseAsync(Window with { IsCustom = e.Value as string == CustomMode });
+
+    private Task ChoosePreset(ChangeEventArgs e) =>
+        ChooseAsync(Window with { Preset = HistoryWindow.PresetOf((string)e.Value!) });
+
+    private Task ChooseAsync(HistoryWindow window) => WindowChanged.InvokeAsync(window);
+
+    private static string TextOf(DateTime? local) => local is { } time ? Format.DateTimeLocalInput(time) : "";
+
+    // "2024-06-05T07:08", or "" of a field that is not filled in yet.
+    private static DateTime? TimeOf(string text) =>
+        DateTime.TryParse(text, CultureInfo.InvariantCulture, out var time) ? time : null;
+}

@@ -78,6 +78,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
         ctx.Services.AddSingleton(new FileDownload(ctx.JSInterop.JSRuntime));
         ctx.Services.AddSingleton(new HistoryPageState(time));
+        ctx.Services.AddSingleton(new StatsPageState(time));
         ctx.Services.AddSingleton<TimeProvider>(time);
         ctx.Services.AddSingleton<ILogger<History>>(NullLogger<History>.Instance);
         ctx.Services.AddSingleton(sp => new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance,
@@ -124,13 +125,13 @@ public class HistoryMapLifecycleTests
         /// <summary>Answers a cancelled request all the same.</summary>
         public bool Deaf { get; init; }
         public CancellationToken Token { get; private set; }
-        public (DateTimeOffset? From, TimeSpan? Window, TimeSpan Resolution) Asked { get; private set; }
+        public (DateTimeOffset? From, DateTimeOffset? To, TimeSpan? Window, TimeSpan Resolution) Asked { get; private set; }
 
         public Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
             TimeSpan resolution, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
-            Asked = (from, window, resolution);
+            Asked = (from, to, window, resolution);
             Token = ct;
             Requests++;
             if (Answer.Task.IsCompleted) Answer = new();
@@ -156,20 +157,73 @@ public class HistoryMapLifecycleTests
     }
 
     [Test]
-    [Arguments("history", false)]
-    [Arguments("history?from=2025-01-01T06:00:00Z&to=2025-01-01T08:00:00Z", true)]
+    [Arguments("", false)]
+    [Arguments("?from=2025-01-01T06:00:00Z&to=2025-01-01T08:30:15Z", true)]
+    [Arguments("?from=2025-01-01T08:30:15Z&to=2025-01-01T06:00:00Z", false)]
+    [Arguments("?from=2025-01-01T06:00:00Z&to=soon", false)]
     public async Task The_First_Load_Asks_For_The_Last_Day_Or_The_Range_Of_The_Link(string link, bool range)
     {
         var api = new PendingTrackApi();
         await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
-        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo(link);
+        SetHelmZone(ctx);
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history" + link);
 
         ctx.Render<History>();
         await Eventually.Is(() => api.Token.CanBeCanceled);
 
         await Assert.That(api.Asked).IsEqualTo(range
-            ? (new DateTimeOffset(2025, 1, 1, 6, 0, 0, TimeSpan.Zero), null, TimeSpan.FromMinutes(5))
-            : (null, TimeSpan.FromDays(1), TimeSpan.FromMinutes(5)));
+            ? (new DateTimeOffset(2025, 1, 1, 6, 0, 0, TimeSpan.Zero), new DateTimeOffset(2025, 1, 1, 8, 30, 15, TimeSpan.Zero),
+                null, TimeSpan.FromMinutes(5))
+            : (null, null, TimeSpan.FromDays(1), TimeSpan.FromMinutes(5)));
+    }
+
+    private static void SetHelmZone(BunitContext ctx) => ((FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>())
+        .SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("helm", TimeSpan.FromHours(2), "helm", "helm"));
+
+    [Test]
+    public async Task The_Link_Of_Stats_Opens_The_Same_Window()
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        SetHelmZone(ctx);
+        var stats = ctx.Render<Stats>();
+        var compute = stats.InvokeAsync(() => stats.FindAll("button").Single(b => b.TextContent.Trim() == "Compute").ClickAsync(new()));
+        await stats.InvokeAsync(() => api.Answer.SetResult(ApiResult<TrackPoint[]>.Ok(Trip(47))));
+        await compute;
+
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo(stats.Find("a[href^='history?']").GetAttribute("href")!);
+        ctx.Render<History>();
+
+        await Eventually.Is(() => api.Requests == 2);
+        DateTimeOffset now = new(TestClock.FixedUtcNow);
+        await Assert.That(api.Asked).IsEqualTo((now.AddDays(-7), now, null, TimeSpan.FromMinutes(5)));
+    }
+
+    [Test]
+    public async Task An_Own_Range_Is_There_On_The_Next_Visit_And_Loads_Once_It_Is_In_Order()
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        SetHelmZone(ctx);
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Requests == 1);
+        Task EnterAsync(int field, string time) => cut.InvokeAsync(() =>
+            cut.FindAll("input[type=datetime-local]")[field].ChangeAsync(new() { Value = time }));
+        await cut.InvokeAsync(() => cut.Find("[aria-label='Window mode']").ChangeAsync(new() { Value = "custom" }));
+        await EnterAsync(0, "2025-01-01T10:00");
+        await EnterAsync(1, "2025-01-01T09:00");
+        await ctx.DisposeComponentsAsync();
+
+        cut = ctx.Render<History>();
+        await Eventually.Is(() => EmptyTitle(cut) == "Pick a timespan and tap Load" && cut.FindAll("[role=status]").Count == 1);
+        await Assert.That(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").HasAttribute("disabled")).IsTrue();
+        await Assert.That(api.Requests).IsEqualTo(1);
+        await EnterAsync(1, "2025-01-01T12:00");
+        _ = LoadAsync(cut);
+
+        await Eventually.Is(() => api.Requests == 2);
+        DateTimeOffset from = new(2025, 1, 1, 8, 0, 0, TimeSpan.Zero);
+        await Assert.That(api.Asked).IsEqualTo((from, from.AddHours(2), null, TimeSpan.FromMinutes(5)));
     }
 
     [Test]
@@ -761,22 +815,78 @@ public class HistoryMapLifecycleTests
         """{"context":"vessels.self","updates":[{"values":[{"path":"navigation.position","value":{"latitude":"""
         + latitude.ToString(CultureInfo.InvariantCulture) + ""","longitude":8}}]}]}""";
 
-    [Test]
-    [Arguments(1, false)]
-    [Arguments(60, true)]
-    public async Task The_Ends_Of_A_Long_Window_Carry_Their_Date(int stepMinutes, bool dated)
+    private static Task TapAsync(IRenderedComponent<History> cut, string button) => cut.InvokeAsync(() =>
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == button).ClickAsync(new()));
+
+    private static WorldPoint PlaybackMarker(FakeGlBridge gl)
     {
-        var api = new OneTripApi { Step = TimeSpan.FromMinutes(stepMinutes) };
-        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
-        ctx.Services.GetRequiredService<HistoryPageState>().Resolution = "1h";
+        gl.Settle();
+        return gl.DrawOrder.Select(h => gl.Batches[h]).Single(b => b is { Slot: SceneSlot.Icons, Kind: BatchKind.TexturedQuads }).Origin;
+    }
 
+    [Test]
+    public async Task Playback_Moves_The_Marker_Without_A_Render_Of_The_Page()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi());
+        var time = (FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>();
         var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
+        await TapAsync(cut, "Play");
+        var start = PlaybackMarker(gl);
+        // The open trip is rendered whenever the page is.
+        await cut.InvokeAsync(() => cut.Instance.OpenTripDetailFromMap(0));
+        var trip = cut.FindComponent<Stub<TripDetailPanel>>();
+        int renders = trip.RenderCount;
 
-        await Eventually.Is(() => cut.FindAll(".history-scrub").Count == 1);
-        var end = TestClock.FixedUtcNow - api.Step;
-        var ends = cut.Find(".history-scrub + div");
-        await Assert.That(ends.LastElementChild!.TextContent)
-            .IsEqualTo(end.ToLocalTime().ToString(dated ? "yyyy-MM-dd HH:mm" : "HH:mm"));
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        await Assert.That(cut.Find(".history-scrub").GetAttribute("value")).IsEqualTo("5");
+        await Assert.That(PlaybackMarker(gl).Y).IsLessThan(start.Y);
+        await Assert.That(trip.RenderCount).IsEqualTo(renders);
+    }
+
+    [Test]
+    public async Task Playback_Rests_In_The_Table_View_And_Keeps_Its_Place_And_Speed()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi());
+        var time = (FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>();
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
+        await cut.InvokeAsync(() => cut.Find("[aria-label='Playback speed']").ChangeAsync(new() { Value = "10" }));
+        await TapAsync(cut, "Play");
+        time.Advance(TimeSpan.FromMilliseconds(200));
+
+        await TapAsync(cut, "Table");
+        var left = PlaybackMarker(gl);
+        time.Advance(TimeSpan.FromSeconds(5));
+        await Assert.That(PlaybackMarker(gl)).IsEqualTo(left);
+        await TapAsync(cut, "Map");
+
+        await Assert.That(cut.Find(".history-scrub").GetAttribute("value")).IsEqualTo("10");
+        await Assert.That(cut.Find("[aria-label='Playback speed']").GetAttribute("value")).IsEqualTo("10");
+        await Assert.That(cut.FindAll("button").Count(b => b.TextContent == "Play")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Another_Track_Is_Played_From_Its_Start()
+    {
+        var gl = new FakeGlBridge();
+        var api = new OneTripApi();
+        await using var ctx = NewContext(Loaded(gl), api, new FakeChartApi());
+        var time = (FakeTimeProvider)ctx.Services.GetRequiredService<TimeProvider>();
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
+        await TapAsync(cut, "Play");
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        api.StartLatitude = 50;
+        await LoadAsync(cut);
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        await Assert.That(cut.Find(".history-scrub").GetAttribute("value")).IsEqualTo("0");
+        await Assert.That(PlaybackMarker(gl).Y).IsEqualTo(OnaPlotter.Engine.Projection.ToWorld(50, 8).Y).Within(1e-6);
     }
 
     [Test]

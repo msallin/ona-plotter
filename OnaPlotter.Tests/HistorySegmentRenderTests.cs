@@ -133,9 +133,9 @@ public class HistorySegmentRenderTests
         await Assert.That(payloads[0].Points.ToArray()).IsEquivalentTo(pts[..10], CollectionOrdering.Matching);
         await Assert.That(payloads[1].Points.ToArray()).IsEquivalentTo(pts[10..20], CollectionOrdering.Matching);
         await Assert.That(payloads[2].Points.ToArray()).IsEquivalentTo(pts[20..], CollectionOrdering.Matching);
-        await Assert.That(payloads[0].Style).IsEqualTo(HistorySegmentRender.StyleStationaryLine);
-        await Assert.That(payloads[1].Style).IsEqualTo(HistorySegmentRender.StyleMoving);
-        await Assert.That(payloads[2].Style).IsEqualTo(HistorySegmentRender.StyleStationaryLine);
+        await Assert.That(payloads[0].Style).IsEqualTo(SegmentStyle.StationaryLine);
+        await Assert.That(payloads[1].Style).IsEqualTo(SegmentStyle.Moving);
+        await Assert.That(payloads[2].Style).IsEqualTo(SegmentStyle.StationaryLine);
     }
 
     [Test]
@@ -217,8 +217,8 @@ public class HistorySegmentRenderTests
 
         var payloads = HistorySegmentRender.BuildSegmentPayload(pts, [.. segs], UnitSystem.NauticalMetric);
 
-        var moving = payloads.Where(p => p.Style == HistorySegmentRender.StyleMoving).ToList();
-        var stationary = payloads.Where(p => p.Style != HistorySegmentRender.StyleMoving).ToList();
+        var moving = payloads.Where(p => p.Style == SegmentStyle.Moving).ToList();
+        var stationary = payloads.Where(p => p.Style != SegmentStyle.Moving).ToList();
         await Assert.That(moving.Count).IsEqualTo(trips);
         await Assert.That(moving[0].Color).IsEqualTo(HistorySegmentRender.MovingBaseColor);
         await Assert.That(moving[1].Color).IsNotEqualTo(moving[0].Color);
@@ -228,9 +228,9 @@ public class HistorySegmentRenderTests
     }
 
     [Test]
-    [Arguments(true, HistorySegmentRender.StyleStationaryDot)]
-    [Arguments(false, HistorySegmentRender.StyleStationaryLine)]
-    public async Task BuildSegmentPayload_StationaryStyleFollowsDotToggle(bool asDot, string expected)
+    [Arguments(true, SegmentStyle.StationaryDot)]
+    [Arguments(false, SegmentStyle.StationaryLine)]
+    public async Task BuildSegmentPayload_StationaryStyleFollowsDotToggle(bool asDot, SegmentStyle expected)
     {
         var pts = new[]
         {

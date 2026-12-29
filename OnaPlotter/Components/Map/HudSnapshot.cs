@@ -6,8 +6,24 @@ namespace OnaPlotter.Components.Map;
 
 /// <summary>
 /// Per-tick values the Map page computes for the HUD (they come from
-/// page-level services rather than <see cref="NavigationData"/>).
+/// page-level services rather than <see cref="NavigationData"/>). The one way
+/// they reach <see cref="MapHud"/>: with a page render or with a tick
+/// (<see cref="MapHud.RefreshAsync"/>).
 /// </summary>
+/// <param name="LastHeading">The sticky last heading with its reference; draws
+/// the compass needle, and the COG ghost is put in its reference.</param>
+/// <param name="AnchorDragging">The anchor alarm is dragging outside its max
+/// radius.</param>
+/// <param name="DepthTrendMetersPerMinute">Depth trend over the last minute,
+/// positive when getting deeper; null hides the trend glyph.</param>
+/// <param name="WaypointArrivalRadiusMeters">The server's arrival circle in
+/// metres; 0 when it publishes none, and the route card says so.</param>
+/// <param name="CourseStopping">A Stop Navigation tap awaits the server's
+/// course clear: the route card dims, so the helm does not tap again.</param>
+/// <param name="ActiveRouteDistanceTotal">Leg-by-leg length of the active route
+/// in metres, from its geometry; null until the route is there.</param>
+/// <param name="PositionFormat">How the position is written.</param>
+/// <param name="Units">The helm's units.</param>
 public readonly record struct HudLiveInputs(
     DirectionReading? LastHeading,
     bool AnchorDragging,

@@ -1,3 +1,4 @@
+@using OnaPlotter.Components.Map.Popups
 @using OnaPlotter.Models
 @inject IConfirmationService Confirmations
 
@@ -22,7 +23,7 @@
     <RowTemplate Context="r">
         <div class="chart-item-body" style="flex:1;">
             <div class="chart-name">
-                @(string.IsNullOrWhiteSpace(r.Name) ? "(untitled)" : r.Name)
+                @PopupText.Title(r.Name)
                 @* Inline hazard chip so the helm can scan the regions
                    list and immediately see which areas are wired to
                    raise an alarm vs which are decorative. The chip
@@ -45,7 +46,7 @@
             </div>
             @if (!string.IsNullOrWhiteSpace(r.Description))
             {
-                <div class="chart-desc">@Truncate(r.Description!, 60)</div>
+                <div class="chart-desc">@PopupText.Truncate(r.Description!, 60)</div>
             }
         </div>
         <button class="map-btn route-action-btn"
@@ -69,23 +70,14 @@
     [Parameter] public EventCallback<bool> OnToggleVisible { get; set; }
     [Parameter] public string LayerFilter { get; set; } = "";
 
-    private static string Truncate(string s, int n)
-        => s.Length <= n ? s : s[..n] + "...";
-
     private static bool MatchesRegion(SignalkRegion r, string filter) =>
         (r.Name?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false)
         || (r.Description?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
 
     private async Task ConfirmDelete(SignalkRegion region)
     {
-        // Fall through Name -> Id -> "(untitled)" so a malformed
-        // payload with neither set doesn't render "Delete region ''?"
-        // which is both ungrammatical and gives the user no signal
-        // about what they're about to delete.
-        string label = !string.IsNullOrWhiteSpace(region.Name) ? region.Name!
-            : !string.IsNullOrWhiteSpace(region.Id) ? region.Id
-            : "(untitled)";
-        bool ok = await Confirmations.ConfirmAsync($"Delete region '{label}'?");
+        // The question names an unnamed region by its id, and never by nothing.
+        bool ok = await Confirmations.ConfirmAsync($"Delete region '{PopupText.Title(region.DisplayName)}'?");
         if (ok) await OnDelete.InvokeAsync(region);
     }
 }

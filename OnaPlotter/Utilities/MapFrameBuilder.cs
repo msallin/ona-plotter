@@ -20,11 +20,11 @@ namespace OnaPlotter.Utilities;
 /// isn't needed since the class has no unmanaged resources.
 /// </para>
 /// </summary>
-public sealed class MapFrameBuilder
+public sealed class MapFrameBuilder(TimeProvider time)
 {
     // Below this drift (m/s) the tidal current arrow is suppressed
     // (~0.1 kn).
-    public double MinCurrentDriftMs { get; init; } = 0.05;
+    private const double MinCurrentDriftMs = 0.05;
 
     /// <summary>TWA the laylines assume on a boat that never publishes
     /// one: a typical close-hauled angle.</summary>
@@ -37,31 +37,10 @@ public sealed class MapFrameBuilder
     // would receive a segment per frame (multi-Hz under bursty SignalK
     // feeds), exhausting 1000 segments in 1-2 minutes so the helm sees
     // only the last 10-20 s of trail; the two cadences have to match.
-    public int TrackEmitIntervalMs { get; init; } = 5_000;
+    private const int TrackEmitIntervalMs = 5_000;
 
-    // User-toggle: laylines overlay visible on the map. When false
-    // the layline field never populates (no work to do).
-    public bool LaylinesVisible { get; set; }
-
-    // The waypoint arrival radius in metres. Threaded
-    // into FrameCourseLine each tick so the course-line layer can
-    // draw a circle of this radius at the active WP. The page sets it
-    // every tick from the server's navigation.course.arrivalCircle, 0
-    // when there is none.
-    public double ArrivalRadiusMeters { get; set; }
-
-    // True while a Stop Navigation waits for the server to clear the
-    // course (StopNavigationFlow.StopInProgress); the page sets it
-    // every tick and the course line is drawn dimmed meanwhile.
-    public bool CourseStopping { get; set; }
-
-    // True when the unified ship-track layer is hidden. The page
-    // sets this from ServerTrackController.Visible on every
-    // tick - when the helm toggles the layer off, per-tick local
-    // segment emission stops too (the local trail is the live
-    // cursor that fills the gap between server-track refetches;
-    // both halves of the unified toggle go dark together).
-    public bool SuppressLocalTrack { get; set; }
+    // UTC ticks of the last emitted track segment; 0 before the first.
+    private long _lastTrackEmitTicks;
 
     // Where the last emitted track segment ended; null before the first
     // fix and after an outage. Build() maintains these between calls;
@@ -85,17 +64,6 @@ public sealed class MapFrameBuilder
         return true;
     }
 
-    /// <summary>UTC ticks of the last emitted track segment. 0 means
-    /// no segment has been emitted yet. Internal-set so tests can
-    /// pin the gate; production callers don't touch this.</summary>
-    public long LastTrackEmitTicks { get; set; }
-
-    /// <summary>Clock seam for the track-emit gate. Defaults to
-    /// <see cref="TimeProvider.System"/> so callers don't have to
-    /// thread a time source through; tests that care about the
-    /// 5-second cadence inject a <c>FakeTimeProvider</c>.</summary>
-    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
-
     /// <summary>
     /// Emits a frame payload reflecting the current NavigationData
     /// snapshot. Also advances <see cref="PrevLat"/> /
@@ -111,9 +79,8 @@ public sealed class MapFrameBuilder
     /// carried apart in <see cref="FramePos.Readout"/>.</para>
     /// </summary>
     /// <param name="data">Live navigation snapshot.</param>
-    /// <param name="sources">The helm's source picks and this tick's 30 s
-    /// means; <c>default</c> is the out-of-the-box settings with no
-    /// means yet.</param>
+    /// <param name="sources">What the page says about this tick
+    /// (<see cref="FrameSources"/>).</param>
     public FramePayload Build(NavigationData data, FrameSources sources = default)
     {
         double? bLat = data.Latitude;
@@ -123,24 +90,26 @@ public sealed class MapFrameBuilder
         // and nothing that starts from it is drawn: no COG vector, track
         // segment, course line, current arrow or laylines.
         bool positionStale = data.IsPositionStale;
+        double? headingTrue = ChartRotation.HeadUpTrueRad(data);
+        double? vectorTrue = positionStale ? null : CogSourceResolver.ResolveTrue(
+            sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean);
         FramePos? pos = (bLat is not null && bLon is not null)
             ? new FramePos(
                 bLat.Value, bLon.Value,
                 // A stale fix draws nothing that starts from it: the icon
                 // keeps a live compass but no COG, and there is no vector.
                 IconTrueRad: positionStale
-                    ? ChartRotation.HeadUpTrueRad(data)
+                    ? headingTrue
                     : ShipOrientationResolver.ResolveTrue(
                         sources.Icon, data, sources.CogTrueMean, sources.CogMagneticMean),
-                CogTrueRad: positionStale ? null : CogSourceResolver.ResolveTrue(
-                    sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean),
+                CogTrueRad: vectorTrue,
                 SogMs: positionStale ? null : sources.SogMean ?? data.SpeedOverGround,
-                HeadingTrueRad: ChartRotation.HeadUpTrueRad(data),
+                HeadingTrueRad: headingTrue,
                 Readout: new FrameReadout(
-                    Heading: Directions.Text(data.HeadingReading),
+                    Heading: data.HeadingReading,
                     // A stale fix shows no COG, as the vector.
-                    Cog: Directions.Text(positionStale ? null : CogSourceResolver.ResolveReading(
-                        sources.Readout, data, sources.CogTrueMean, sources.CogMagneticMean))),
+                    Cog: positionStale ? null : CogSourceResolver.ResolveReading(
+                        sources.Readout, data, sources.CogTrueMean, sources.CogMagneticMean)),
                 PositionStale: positionStale)
             : null;
         bool fix = pos is not null && !positionStale;
@@ -154,21 +123,21 @@ public sealed class MapFrameBuilder
         // end-to-end with the previous one (no gaps and no zigzag from
         // intermediate skipped fixes).
         FrameTrack? track = null;
-        long nowTicks = TimeProvider.GetUtcNow().UtcTicks;
+        long nowTicks = time.GetUtcNow().UtcTicks;
         long intervalTicks = (long)TrackEmitIntervalMs * TimeSpan.TicksPerMillisecond;
-        bool gatePassed = LastTrackEmitTicks == 0
-            || (nowTicks - LastTrackEmitTicks) >= intervalTicks;
+        bool gatePassed = _lastTrackEmitTicks == 0
+            || (nowTicks - _lastTrackEmitTicks) >= intervalTicks;
         if (fix
             && PrevLat is not null && PrevLon is not null
             && gatePassed
-            && !SuppressLocalTrack)
+            && !sources.SuppressLocalTrack)
         {
             track = new FrameTrack(
                 new TrackFix(bLat!.Value, bLon!.Value, SpeedBuckets.Bucket(data.SpeedOverGround)),
                 PrevLat.Value, PrevLon.Value);
             PrevLat = bLat;
             PrevLon = bLon;
-            LastTrackEmitTicks = nowTicks;
+            _lastTrackEmitTicks = nowTicks;
         }
         else if (positionStale)
         {
@@ -202,7 +171,7 @@ public sealed class MapFrameBuilder
         {
             course = new FrameCourseLine(
                 wpLat.Value, wpLon.Value,
-                ArrivalRadiusMeters, CourseStopping);
+                sources.ArrivalRadiusMeters, sources.CourseStopping);
         }
 
         // Tidal current arrow. Gated on drift cutoff so a resting
@@ -221,7 +190,7 @@ public sealed class MapFrameBuilder
         FrameLaylines? laylines = null;
         double? twaLive = data.WindAngleTrue;
         bool twaUsable = twaLive is not null || !data.HasReading(InstrumentChannel.WindAngleTrue);
-        if (LaylinesVisible && fix && twaUsable && data.WindDirectionTrue is double twd)
+        if (sources.LaylinesVisible && fix && twaUsable && data.WindDirectionTrue is double twd)
         {
             double twa = twaLive is double t ? Math.Abs(t) : DefaultTwaRad;
             laylines = new FrameLaylines(
@@ -234,9 +203,8 @@ public sealed class MapFrameBuilder
         // Built with or without a fix: head-up needs only a heading. A
         // stale fix gives course-up no angle (its COG is the GPS's too).
         var rotation = new FrameRotation(
-            HeadUpRad: ChartRotation.HeadUpTrueRad(data),
-            CourseUpRad: positionStale ? null : CogSourceResolver.ResolveTrue(
-                sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean),
+            HeadUpRad: headingTrue,
+            CourseUpRad: vectorTrue,
             HeadingStale: data.IsHeadingStale,
             PositionStale: positionStale,
             SettledCourseRad: positionStale ? null : sources.CogTrueSettled
@@ -301,20 +269,20 @@ public readonly record struct FramePos(
     bool PositionStale = false);
 
 /// <summary>
-/// Own-boat popup text, in the reference the helm reads: heading per
-/// <see cref="NavigationData.PreferMagneticHeading"/>, COG per the HUD COG
-/// readout source, each with the T / M of the value actually shown.
-/// Display only; nothing is drawn from it.
+/// What the own-boat popup prints, in the reference the helm reads: heading
+/// per <see cref="NavigationData.PreferMagneticHeading"/>, COG per the HUD COG
+/// readout source, each with the reference of the value actually shown. The
+/// popup writes the text, so none is formatted while it is closed. Display
+/// only; nothing is drawn from it.
 /// </summary>
-/// <param name="Heading">e.g. <c>"100°M"</c>, or <c>"--°"</c>.</param>
-/// <param name="Cog">e.g. <c>"95°T"</c>, or <c>"--°"</c>.</param>
-public readonly record struct FrameReadout(string Heading, string Cog);
+public readonly record struct FrameReadout(DirectionReading? Heading, DirectionReading? Cog);
 
 /// <summary>
-/// The helm's source picks and the 30 s means for one
-/// <see cref="MapFrameBuilder.Build"/>, read once per tick by the page.
-/// <c>default</c> matches the out-of-the-box settings (heading-true icon,
-/// true smoothed COG) with no means yet.
+/// What the page says about one <see cref="MapFrameBuilder.Build"/> besides
+/// the instruments, read once per tick: the helm's source picks, the 30 s
+/// means and what is to be drawn. <c>default</c> is heading-true icon and true
+/// smoothed COG with no means yet, a trail, and neither laylines, arrival ring
+/// nor stop dim.
 /// </summary>
 /// <param name="Icon">Settings: ship orientation source.</param>
 /// <param name="Vector">Settings: own COG vector source.</param>
@@ -325,6 +293,13 @@ public readonly record struct FrameReadout(string Heading, string Cog);
 /// <param name="CogTrueSettled">The true COG while the boat holds a course
 /// (<see cref="OnaPlotter.Services.INavigationAverages.CogTrueSettled"/>), or null.</param>
 /// <param name="CogMagneticSettled">The magnetic COG likewise.</param>
+/// <param name="ArrivalRadiusMeters">The server's arrival circle in metres, 0
+/// when it publishes none (<see cref="FrameCourseLine.ArrivalRadiusMeters"/>).</param>
+/// <param name="CourseStopping">A Stop Navigation waits for the server to clear
+/// the course: the course line is drawn dimmed.</param>
+/// <param name="SuppressLocalTrack">The ship track is hidden: no segment is
+/// emitted, as the local trail is the part of it since the last refetch.</param>
+/// <param name="LaylinesVisible">The helm's Laylines layer toggle.</param>
 public readonly record struct FrameSources(
     ShipOrientationSource Icon,
     CogSource Vector,
@@ -333,7 +308,11 @@ public readonly record struct FrameSources(
     double? CogMagneticMean,
     double? SogMean,
     double? CogTrueSettled = null,
-    double? CogMagneticSettled = null);
+    double? CogMagneticSettled = null,
+    double ArrivalRadiusMeters = 0,
+    bool CourseStopping = false,
+    bool SuppressLocalTrack = false,
+    bool LaylinesVisible = false);
 
 public readonly record struct FrameCourseLine(
     double WpLat, double WpLon,

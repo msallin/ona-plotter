@@ -88,8 +88,8 @@ internal sealed class HistoryTrackLayer : IHitSource
                 world[i] = i == 0 ? WorldWrap.NearView(p, camera) : WorldWrap.Continue(p, world[i - 1].X);
             }
             var (min, max) = Polylines.Bounds(world);
-            bool dot = s.Style == HistorySegmentRender.StyleStationaryDot;
-            bool stationary = s.Style == HistorySegmentRender.StyleStationaryLine;
+            bool dot = s.Style == SegmentStyle.StationaryDot;
+            bool stationary = s.Style == SegmentStyle.StationaryLine;
             var segment = new Segment
             {
                 Index = s.Index,

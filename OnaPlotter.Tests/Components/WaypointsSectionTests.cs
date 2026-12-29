@@ -53,6 +53,23 @@ public class WaypointsSectionTests
     }
 
     [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("  ")]
+    public async Task AWaypointWithoutAName_IsCalledByItsShortId(string? name)
+    {
+        var (ctx, confirm) = Context();
+        confirm.AutoConfirm = false;
+        using var _ctx = ctx;
+        var cut = ctx.Render<WaypointsSection>(p => p.Add(x => x.Waypoints, new[] { Wp("abcdef123456", name) }));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(cut.Find(".chart-name").TextContent).IsEqualTo("abcdef12");
+        cut.Find(".route-action-danger").Click();
+        await Assert.That(confirm.LastMessage).IsEqualTo("Delete waypoint 'abcdef12'?");
+    }
+
+    [Test]
     public async Task Filter_Hides_NonMatching_Rows()
     {
         var (ctx, _) = Context();

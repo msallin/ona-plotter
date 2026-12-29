@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -15,6 +16,10 @@ public sealed class SignalkWaypoint : IStoredResource
 
     [JsonPropertyName("name")]
     public string? Name { get; set; }
+
+    /// <summary>What to call the waypoint to the helm.</summary>
+    [JsonIgnore]
+    public string DisplayName => ShortId.NameOr(Name, Id);
 
     [JsonPropertyName("feature")]
     public GeoJsonFeature? Feature { get; set; }
@@ -59,9 +64,8 @@ public sealed class SignalkWaypoint : IStoredResource
     public double? Longitude { get; set; }
 
     /// <summary>Convenience projection of <see cref="GeoJsonProperties.IsMob"/>.
-    /// Populated by <c>WaypointApi.GetAllAsync</c> and
-    /// <c>ResourceStore.HandleWaypointDelta</c> when the underlying
-    /// <c>feature.properties.isMob</c> field is true. The chart and
+    /// True when the underlying <c>feature.properties.isMob</c> field is
+    /// true (<c>ResourceNormalizer.Waypoint</c>). The chart and
     /// the layers panel use this flag to render the MOB icon +
     /// pulse instead of a regular dot.</summary>
     [JsonIgnore]
@@ -86,11 +90,9 @@ public sealed class SignalkWaypoint : IStoredResource
 
 /// <summary>Helpers for the post-deserialise field lift from
 /// <see cref="GeoJsonFeature.Properties"/> onto the flat
-/// <see cref="SignalkWaypoint"/> projections. Centralised here so
-/// the REST path (<c>WaypointApi.GetAllAsync</c>) and the WS path
-/// (<c>ResourceStore.HandleWaypointDelta</c>) can never drift on
-/// what they lift - a future fourth MOB field added to
-/// <see cref="GeoJsonProperties"/> only needs one edit here.</summary>
+/// <see cref="SignalkWaypoint"/> projections. The REST and the delta
+/// path both read a waypoint through <c>ResourceNormalizer.Waypoint</c>,
+/// which calls this.</summary>
 public static class SignalkWaypointExtensions
 {
     /// <summary>Lift description, creation time + MOB metadata out of

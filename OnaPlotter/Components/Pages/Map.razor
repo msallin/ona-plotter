@@ -110,10 +110,8 @@
        cluster lives in one place. They're rendered there only when
        IsMapRoute is true. *@
 
-    <MapHud @ref="_hud" Data="Data" Autopilot="AutopilotApi"
-            LastHeading="lastHeading" AnchorDragging="AnchorDragging"
+    <MapHud @ref="_hud" Data="Data" Autopilot="AutopilotApi" Live="BuildHudLive()"
             DepthAlarmThreshold="Settings.DepthAlarmThreshold"
-            DepthTrendMetersPerMinute="depthTrendMpm"
             SailingMode="@Settings.SailingMode"
             ShowDefaultHud="Settings.ShowDefaultHud"
             Editing="@ShapeEditing"
@@ -127,14 +125,10 @@
             OnSetRadarRange="(t) => SetRadarRangeAsync(t.radarId, t.rangeMeters)"
             ExpandAllHud="Settings.ExpandAllHud"
             BigType="Settings.BigType"
-            PositionFormat="Settings.PositionFormat"
             OnNextPositionFormat="() => Settings.SetPositionFormatAsync(Settings.PositionFormat.Next())"
             TideVisible="Settings.TideVisible"
             CogReadoutSource="@Settings.CogReadoutSource"
             Polar="Polar"
-            WaypointArrivalRadiusMeters="@(Data.CourseArrivalCircleMeters ?? 0.0)"
-            CourseStopping="@CourseStopping"
-            ActiveRouteDistanceTotal="@(_activeRouteSync?.ActiveRouteDistanceTotal)"
             OnPrevWaypoint="PrevWaypoint"
             OnNextWaypoint="NextWaypoint"
             OnShowRoutePoints="ShowActiveRoutePoints"
@@ -594,9 +588,6 @@
 </div>
 
 @code {
-    /// <summary>Below this drift (m/s) the tidal current arrow is suppressed (~0.1 kn).</summary>
-    private const double MinCurrentDriftMs = 0.05;
-
     // The live map of this mount (MapEngineFactory); null until created.
     private MapSession? _map;
     private readonly MapReadyHook _mapReady = new();
@@ -746,11 +737,7 @@
     // from, live in this builder so HandleDataChanged stays small and the
     // logic is unit-testable without the page. See MapFrameBuilder.
     private MapFrameBuilder? _frameBuilderInstance;
-    private MapFrameBuilder _frameBuilder => _frameBuilderInstance ??= new()
-    {
-        MinCurrentDriftMs = MinCurrentDriftMs,
-        TimeProvider = Time,
-    };
+    private MapFrameBuilder _frameBuilder => _frameBuilderInstance ??= new(Time);
     private OrientationMode mapOrientation;
 
     private string MapOrientationLabel => mapOrientation switch
@@ -1889,30 +1876,6 @@
 
     private void DrawOwnBoat(MapSession map)
     {
-        // Build the per-tick frame via the extracted builder: one
-        // record for the position, track segment, course line,
-        // current arrow and laylines.
-        // Laylines have their own Layers-panel toggle, separate
-        // from Settings.ShipLinesVisible (which gates COG vector
-        // + tidal current arrow only). Helms who motor never
-        // want laylines; helms who race want them visible
-        // independently of the always-on indicators.
-        _frameBuilder.LaylinesVisible = Settings.LaylinesVisible;
-        _frameBuilder.SuppressLocalTrack = _serverTrack?.Visible != true;
-        // Give the frame the arrival-circle radius each tick so the
-        // course line can draw the ring at the active WP.
-        // Single source of truth: navigation.course.arrivalCircle
-        // from the SK v2 Course API. Null (server doesn't publish)
-        // becomes 0, which the chart treats as "hide the ring"
-        // - matches the server's actual state rather than guessing
-        // a local default the autopilot would not agree with.
-        _frameBuilder.ArrivalRadiusMeters =
-            Data.CourseArrivalCircleMeters ?? 0.0;
-        // The course line dims while a Stop Navigation is pending.
-        // StopNavigationFlow settles the stop on the client's data
-        // change itself (watchdog expiry, clear, replacement), before
-        // this throttled tick runs, so the frame carries its answer.
-        _frameBuilder.CourseStopping = CourseStopping;
         // The helm's source picks (icon, COG vector, HUD COG readout)
         // and this tick's 30 s means; the builder resolves every drawn
         // angle to true north from them and keeps the popup readout in
@@ -1926,7 +1889,17 @@
             CogMagneticMean: Avg.CogMagneticMean30Sec,
             SogMean: Avg.SogMean30Sec,
             CogTrueSettled: Avg.CogTrueSettled,
-            CogMagneticSettled: Avg.CogMagneticSettled));
+            CogMagneticSettled: Avg.CogMagneticSettled,
+            // The server's circle or none, never a default the autopilot
+            // would not agree with.
+            ArrivalRadiusMeters: Data.CourseArrivalCircleMeters ?? 0.0,
+            // StopNavigationFlow settles a stop on the client's data change,
+            // before this throttled tick, so the frame carries its answer.
+            CourseStopping: CourseStopping,
+            SuppressLocalTrack: _serverTrack?.Visible != true,
+            // A toggle of its own, apart from Settings.ShipLinesVisible:
+            // who motors never wants laylines.
+            LaylinesVisible: Settings.LaylinesVisible));
         _lastRotation = frame.Rotation;
         _lastCourse = frame.Course;
         // Before the frame, which puts the boat on the follow anchor of

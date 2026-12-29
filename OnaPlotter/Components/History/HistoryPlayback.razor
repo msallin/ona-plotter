@@ -1,0 +1,152 @@
+@* Playback of a loaded track: the slider with its times, the steps and the
+   speed. A step renders this strip alone: the page is told by a plain
+   delegate, as an EventCallback would render it, its trips and its charts up to
+   ten times a second. *@
+
+@using System.Globalization
+@using OnaPlotter.Models
+@implements IDisposable
+@inject TimeProvider Time
+@inject ILogger<HistoryPlayback> Logger
+
+<div class="mt-2">
+    <input type="range" class="range-slider history-scrub" aria-label="Playback position"
+           min="0" max="@Last" value="@_index" @oninput="OnScrub" />
+    <div class="d-flex justify-content-between history-muted-xs">
+        <span>@TimeOf(0, EndFormat)</span>
+        <span class="history-time-current">@TimeOf(_index, DatedFormat)</span>
+        <span>@TimeOf(Last, EndFormat)</span>
+    </div>
+</div>
+<div class="d-flex gap-2 mt-1 flex-wrap align-items-center">
+    <button class="map-btn" @onclick="PlayPause">@(IsPlaying ? "Pause" : "Play")</button>
+    <button class="map-btn" @onclick="() => Show(_index - 10)" aria-label="Back 10 points"
+            disabled="@(_index == 0)">&lt;&lt;</button>
+    <button class="map-btn" @onclick="() => Show(_index - 1)" aria-label="Back 1 point"
+            disabled="@(_index == 0)">&lt;</button>
+    <button class="map-btn" @onclick="() => Show(_index + 1)" aria-label="Forward 1 point"
+            disabled="@(_index == Last)">&gt;</button>
+    <button class="map-btn" @onclick="() => Show(_index + 10)" aria-label="Forward 10 points"
+            disabled="@(_index == Last)">&gt;&gt;</button>
+    <label class="d-inline-flex align-items-center gap-1 ms-2 history-muted-xs">
+        Speed
+        <select class="form-select form-select-sm" aria-label="Playback speed"
+                @bind:get="Speed" @bind:set="ChooseSpeed" @bind:culture="CultureInfo.InvariantCulture">
+            @foreach (double speed in Speeds)
+            {
+                string value = speed.ToString(CultureInfo.InvariantCulture);
+                <option value="@value">@(value)x</option>
+            }
+        </select>
+    </label>
+</div>
+
+@code {
+    private static readonly double[] Speeds = [0.5, 1, 2, 5, 10];
+
+    // From one point to the next at 1x. A faster speed shortens it no further
+    // than to the shortest period, and then takes several points a step.
+    private static readonly TimeSpan NormalPeriod = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan ShortestPeriod = TimeSpan.FromMilliseconds(100);
+
+    private const string DatedFormat = "yyyy-MM-dd HH:mm";
+
+    /// <summary>The track, of one point at least. Another array is another
+    /// track: playback stops, at its <see cref="StartIndex"/>.</summary>
+    [Parameter, EditorRequired] public TrackPoint[] Points { get; set; } = [];
+
+    /// <summary>Where a track starts; read only when it comes.</summary>
+    [Parameter] public int StartIndex { get; set; }
+
+    /// <summary>Points for each one at 1x.</summary>
+    [Parameter] public double Speed { get; set; } = 1;
+    [Parameter] public EventCallback<double> SpeedChanged { get; set; }
+
+    /// <summary>Told the index of the point to show at each move.</summary>
+    [Parameter, EditorRequired] public Action<int> OnShow { get; set; } = _ => { };
+
+    private TrackPoint[]? _track;
+    private int _index;
+    // There is one only while the track plays.
+    private ITimer? _timer;
+
+    private bool IsPlaying => _timer is not null;
+    private int Last => Points.Length - 1;
+
+    // The ends of a window longer than a day are not told apart by the clock.
+    private string EndFormat =>
+        Points[^1].Timestamp - Points[0].Timestamp > TimeSpan.FromDays(1) ? DatedFormat : "HH:mm";
+
+    private string TimeOf(int index, string format) =>
+        TimeZoneInfo.ConvertTimeFromUtc(Points[index].Timestamp, Time.LocalTimeZone)
+            .ToString(format, CultureInfo.InvariantCulture);
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_track, Points)) return;
+        Stop();
+        _track = Points;
+        _index = StartIndex;
+    }
+
+    private void OnScrub(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out int index)) Show(index);
+    }
+
+    private void Show(int index)
+    {
+        _index = Math.Clamp(index, 0, Last);
+        if (_index == Last) Stop();
+        OnShow(_index);
+    }
+
+    private void PlayPause()
+    {
+        if (IsPlaying)
+        {
+            Stop();
+            return;
+        }
+        if (_index == Last) Show(0);
+        Play(Speed);
+    }
+
+    private Task ChooseSpeed(double speed)
+    {
+        if (IsPlaying) Play(speed);
+        return SpeedChanged.InvokeAsync(speed);
+    }
+
+    private void Play(double speed)
+    {
+        Stop();
+        int points = (int)Math.Ceiling(speed * (ShortestPeriod / NormalPeriod));
+        var period = NormalPeriod * (points / speed);
+        _timer = Time.CreateTimer(_ => HandleTick(points), null, period, period);
+    }
+
+    private void Stop()
+    {
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private async void HandleTick(int points)
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                // A tick that was on its way when playback stopped.
+                if (!IsPlaying) return;
+                Show(_index + points);
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[history] playback step failed", ex); }
+    }
+
+    public void Dispose() => Stop();
+}

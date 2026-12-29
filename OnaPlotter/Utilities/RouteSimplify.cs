@@ -56,7 +56,6 @@ public static class RouteSimplify
         double lat0 = latLon[0][0];
         double lon0 = latLon[0][1];
         double cosLat = Math.Cos(lat0 * GeoMath.DegToRad);
-        double mPerDeg = GeoMath.EarthRadiusMeters * GeoMath.DegToRad;
 
         // Longitudes are unwrapped point-to-point (each step taken the
         // short way round) so a track crossing the antimeridian stays
@@ -66,14 +65,9 @@ public static class RouteSimplify
         double lon = lon0;
         for (int i = 0; i < n; i++)
         {
-            if (i > 0)
-            {
-                double step = latLon[i][1] - latLon[i - 1][1];
-                step -= 360.0 * Math.Round(step / 360.0);
-                lon += step;
-            }
-            xs[i] = (lon - lon0) * cosLat * mPerDeg;
-            ys[i] = (latLon[i][0] - lat0) * mPerDeg;
+            if (i > 0) lon += GeoMath.LongitudeDelta(latLon[i - 1][1], latLon[i][1]);
+            xs[i] = (lon - lon0) * cosLat * GeoMath.MetersPerDegree;
+            ys[i] = (latLon[i][0] - lat0) * GeoMath.MetersPerDegree;
         }
 
         var keep = new bool[n];

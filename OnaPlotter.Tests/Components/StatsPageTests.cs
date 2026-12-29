@@ -6,6 +6,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.State;
+using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Components;
@@ -110,7 +111,7 @@ public sealed class StatsPageTests
             [.. new[] { 0, 30, 60, 90, 120, 1020, 1050, 1080, 1110, 1140 }.Select(minute => new TrackPoint(
                 TestClock.FixedUtcNow.AddMinutes(minute - 1200), 47 + minute * 0.001, 8, 4, null, null, null, null, null))]));
         var state = ctx.Services.GetRequiredService<StatsPageState>();
-        (state.Resolution, state.SelectedTimespan) = ("15m", "1d");
+        (state.Resolution, state.Window) = ("15m", state.Window with { Preset = HistoryWindow.PresetOf("1d") });
         var cut = ctx.Render<Stats>();
 
         await ComputeAsync(cut);
@@ -215,17 +216,24 @@ public sealed class StatsPageTests
     }
 
     [Test]
-    public async Task A_Custom_Range_Is_Asked_For_By_Its_Ends()
+    public async Task A_Custom_Range_Is_Asked_For_By_Its_Ends_And_Refused_The_Wrong_Way_Round()
     {
         await using var ctx = NewContext();
-        var state = ctx.Services.GetRequiredService<StatsPageState>();
-        state.RangeMode = "custom";
+        _time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("helm", TimeSpan.FromHours(2), "helm", "helm"));
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok(Sailed()));
         var cut = ctx.Render<Stats>();
+        async Task EnterAsync(int field, string time) => await cut.FindAll("input[type=datetime-local]")[field].ChangeAsync(new() { Value = time });
+        await cut.Find("[aria-label='Window mode']").ChangeAsync(new() { Value = "custom" });
+        await EnterAsync(0, "2025-01-01T10:00");
+        await EnterAsync(1, "2025-01-01T09:00");
+        await Assert.That(cut.FindAll("button[disabled]").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Compute"]);
 
+        await EnterAsync(1, "2025-01-01T14:00");
         await ComputeAsync(cut);
 
-        await Assert.That((_api.Asked.From, _api.Asked.To, _api.Asked.Window)).IsEqualTo(
-            (new DateTimeOffset(state.CustomFromLocal), new DateTimeOffset(state.CustomToLocal), null));
+        DateTimeOffset from = new(2025, 1, 1, 8, 0, 0, TimeSpan.Zero), to = from.AddHours(4);
+        await Assert.That((_api.Asked.From, _api.Asked.To, _api.Asked.Window)).IsEqualTo((from, to, null));
+        await Assert.That(Tile(cut, "Window length")).IsEqualTo("4.0\u00a0h");
     }
 
     private static string Tile(IRenderedComponent<Stats> cut, string title) =>

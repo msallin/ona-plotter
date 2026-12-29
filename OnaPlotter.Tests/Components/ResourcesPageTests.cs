@@ -199,6 +199,30 @@ public class ResourcesPageTests
     }
 
     [Test]
+    public async Task WhatHasNoName_IsListedAsOnTheChart()
+    {
+        var routes = new FakeRouteApi();
+        routes.Routes.Add(new SignalkRoute { Id = "11111111-route", Name = " " });
+        var waypoints = new FakeWaypointApi();
+        waypoints.Waypoints.Add(new SignalkWaypoint { Id = "22222222-waypoint", Name = "" });
+        var notes = new FakeNoteApi();
+        notes.Notes.Add(new SignalkNote { Id = "33333333-note" });
+        var regions = new FakeRegionApi();
+        regions.Regions.Add(new SignalkRegion { Id = "44444444-region" });
+        using var f = new Fixture(waypoints, notes, "", routes, regions);
+        var cut = await f.RenderAsync();
+
+        foreach (var (tab, name) in new[]
+        {
+            ("Routes", "11111111"), ("Waypoints", "22222222"), ("Notes", "(untitled)"), ("Regions", "(untitled)"),
+        })
+        {
+            OpenTab(cut, tab);
+            await Assert.That(cut.Find("tbody td").TextContent).IsEqualTo(name);
+        }
+    }
+
+    [Test]
     public async Task ANoteRename_KeepsTheDescription()
     {
         var server = new FakeResourceServer("notes")

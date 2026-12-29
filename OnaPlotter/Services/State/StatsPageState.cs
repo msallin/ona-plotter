@@ -1,39 +1,25 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.State;
 
 /// <summary>
-/// Persists the Stats page's last-loaded state across navigation
-/// so a helm who jumps to /map to check a chart and comes back
-/// doesn't have to re-pick the date range and re-tap Compute.
-/// <para>
-/// Lives as a Singleton in DI for the page session; cleared on a
-/// hard reload but otherwise sticky. Holds the input fields (range
-/// mode, picked timespan, custom range, resolution, daily-toggle)
-/// AND the computed result (totals + daily rows + answered
-/// flag) so the page renders identically to where the helm left it.
-/// </para>
-/// <para>
-/// Helms expect navigating away from history or stats to keep the
-/// last values rather than throw them away.
-/// </para>
+/// The Stats page from one visit to the next, until the app is loaded again:
+/// what the helm chose and the totals of the last compute, so that a look at
+/// the chart costs neither.
 /// </summary>
 public sealed class StatsPageState
 {
     public StatsPageState(TimeProvider time)
     {
-        var now = DateTime.SpecifyKind(time.GetLocalNow().DateTime, DateTimeKind.Local);
-        CustomFromLocal = now.Date.AddDays(-7);
-        CustomToLocal = now;
+        var now = time.GetLocalNow().DateTime;
+        Window = new HistoryWindow(HistoryWindow.PresetOf("7d"), IsCustom: false, now.Date.AddDays(-7), now);
     }
 
-    // Defaults match the page's first-visit defaults so an empty
-    // cache + the page binding read the same values.
-    public string RangeMode { get; set; } = "preset";
-    public string SelectedTimespan { get; set; } = "7d";
-    public DateTime CustomFromLocal { get; set; }
-    public DateTime CustomToLocal { get; set; }
+    public HistoryWindow Window { get; set; }
+
+    /// <summary>One of <see cref="TrackChoices.Resolutions"/>.</summary>
     public string Resolution { get; set; } = "5m";
 
     /// <summary>The server has answered a compute: without

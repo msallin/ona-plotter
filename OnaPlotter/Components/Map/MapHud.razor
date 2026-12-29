@@ -91,7 +91,7 @@
            The expanded view adds a button for the format underneath. *@
         @* A stale fix stays readable (a radio call, MOB) but struck
            through and badged, never as a live position. *@
-        <div class="hud-position @(Data.IsPositionStale ? "hud-value-dead" : "")">@CoordinateText.Position(Data.Latitude, Data.Longitude, PositionFormat)</div>
+        <div class="hud-position @(Data.IsPositionStale ? "hud-value-dead" : "")">@CoordinateText.Position(Data.Latitude, Data.Longitude, Live.PositionFormat)</div>
         @if (Data.IsPositionStale)
         {
             <div class="hud-label">@StaleBadges.Position(Data)</div>
@@ -106,13 +106,13 @@
                         <span class="hud-extra-v">@Units.Speed.Text(Data.SpeedThroughWater)<span class="hud-unit">@Units.Speed.Symbol</span>@StaleBadges.For(Data, InstrumentChannel.SpeedThroughWater)</span>
                     </div>
                 }
-                @{ var nextFormat = PositionFormat.Next().Label(); }
+                @{ var nextFormat = Live.PositionFormat.Next().Label(); }
                 <button type="button" class="hud-extra-row hud-position-format"
                         title="@($"Show positions as {nextFormat}")"
-                        aria-label="@($"Positions are shown as {PositionFormat.Label()}. Show them as {nextFormat}")"
+                        aria-label="@($"Positions are shown as {Live.PositionFormat.Label()}. Show them as {nextFormat}")"
                         @onclick="OnNextPositionFormat" @onclick:stopPropagation @onkeydown:stopPropagation>
                     <span class="hud-extra-k">Position as</span>
-                    <span class="hud-extra-v">@PositionFormat.Label() &#8250; @nextFormat</span>
+                    <span class="hud-extra-v">@Live.PositionFormat.Label() &#8250; @nextFormat</span>
                 </button>
             </div>
         }
@@ -598,7 +598,7 @@
             @* Needle shape: wide arrowhead forward, short tail. Rotated as a
                whole so the pointer always tracks heading. No heading, no
                needle (one at 000 would read as a heading). *@
-            @if (LastHeading is not null)
+            @if (Live.LastHeading is not null)
             {
                 <g class="compass-rose" style="transform: rotate(@HeadingDegStr);">
                     <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#60a5fa" stroke="none"/>
@@ -762,11 +762,9 @@
    The forecast time comes last, nearest the thumb: it is the one the
    helm drags.
 
-   Route and anchor are extracted as child components so only the
-   section whose data actually changed re-renders. Both take a
-   record-struct snapshot; Blazor skips the render when the snapshot
-   is equal to the previous render. See HudRouteCard / HudAnchorCard
-   for the rationale + field lists. *@
+   Route and anchor are child components that draw only when their
+   own snapshot changed (their ShouldRender), not on every repaint of
+   the HUD. *@
 <div class="hud-stack hud-stack-bc">
     <OnaPlotter.Components.Map.Hud.HudAnchorCard
         Snapshot="@BuildAnchorSnapshot()"
@@ -864,46 +862,20 @@
     /// </summary>
     public Task RefreshAsync(in HudLiveInputs live)
     {
-        LastHeading = live.LastHeading;
-        AnchorDragging = live.AnchorDragging;
-        DepthTrendMetersPerMinute = live.DepthTrendMetersPerMinute;
-        WaypointArrivalRadiusMeters = live.WaypointArrivalRadiusMeters;
-        CourseStopping = live.CourseStopping;
-        ActiveRouteDistanceTotal = live.ActiveRouteDistanceTotal;
+        Live = live;
         var snap = HudSnapshot.From(Data, Avg, in live, Time.GetUtcNow().UtcDateTime);
         if (snap == _drawnSnapshot) return Task.CompletedTask;
         _drawnSnapshot = snap;
         return InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>The sticky last heading with its reference; draws the
-    /// compass needle, and the COG ghost is put in its reference.</summary>
-    [Parameter] public OnaPlotter.Models.DirectionReading? LastHeading { get; set; }
-
-    /// <summary>Set when the anchor alarm is dragging outside its max radius.</summary>
-    [Parameter] public bool AnchorDragging { get; set; }
+    /// <summary>The page-computed values, see <see cref="HudLiveInputs"/>.</summary>
+    [Parameter, EditorRequired] public HudLiveInputs Live { get; set; }
 
     /// <summary>Depth alarm threshold in metres. Rendered as a small
     /// "alarm &lt;3.0m" label (in the helm's unit) under the depth value so the captain knows
     /// exactly what number will trigger the audible alarm. 0 to hide.</summary>
     [Parameter] public double DepthAlarmThreshold { get; set; }
-
-    /// <summary>The server's arrival circle in metres; 0 when it
-    /// publishes none. Drives the route-card hint that says so.</summary>
-    [Parameter] public double WaypointArrivalRadiusMeters { get; set; } = 50;
-
-    /// <summary>True while a Stop Navigation tap is awaiting the SK
-    /// course-clear delta. Drives the route HUD's dim+pulse style so
-    /// the helm doesn't re-tap thinking the action didn't land. The
-    /// card unmounts naturally when the delta arrives.</summary>
-    [Parameter] public bool CourseStopping { get; set; }
-
-    /// <summary>Total leg-by-leg distance of the active route in
-    /// metres. The HUD's "Route total" line displays passed / total
-    /// nm; the remaining is from SignalK's course payload, the total
-    /// is computed locally from the route geometry. Null when the
-    /// route hasn't been fetched yet.</summary>
-    [Parameter] public double? ActiveRouteDistanceTotal { get; set; }
 
     /// <summary>Forwarded from the route HUD's prev / next waypoint
     /// buttons up to Map.razor, which calls the SignalK course API
@@ -920,11 +892,6 @@
     /// <summary>Helm tapped the Anchor Watch HUD card - parent
     /// opens the SetRadius panel for radius adjustment.</summary>
     [Parameter] public EventCallback OnAdjustAnchor { get; set; }
-
-    /// <summary>Signed depth trend in metres per minute over the last
-    /// minute. Positive = getting deeper; negative = shallower. Null
-    /// hides the trend glyph (no recent depth samples / plugin absent).</summary>
-    [Parameter] public double? DepthTrendMetersPerMinute { get; set; }
 
     /// <summary>"cruise" or "race". Gates the race HUD card.</summary>
     [Parameter] public string SailingMode { get; set; } = "cruise";
@@ -1017,7 +984,7 @@
     // transducer jitter at anchor, not a real trend.
     private string? FormatDepthTrend()
     {
-        if (DepthTrendMetersPerMinute is not double mpm) return null;
+        if (Live.DepthTrendMetersPerMinute is not double mpm) return null;
         if (double.IsNaN(mpm) || double.IsInfinity(mpm)) return null;
         if (Math.Abs(mpm) < 0.05) return null;
         string arrow = mpm < 0 ? "\u2193" : "\u2191";          // ↓ ↑
@@ -1029,7 +996,7 @@
     // amber to draw the helm's eye. Getting deeper is just information.
     private string DepthTrendClass()
     {
-        if (DepthTrendMetersPerMinute is not double mpm) return "";
+        if (Live.DepthTrendMetersPerMinute is not double mpm) return "";
         if (mpm <= -0.3) return "depth-trend-warn";
         return "";
     }
@@ -1066,9 +1033,6 @@
     /// wants cockpit-glance reach (the metrics, XTE included, are the
     /// same in both).</summary>
     [Parameter] public bool BigType { get; set; }
-
-    /// <summary>How the position is written.</summary>
-    [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
 
     /// <summary>The helm asks for the next position format.</summary>
     [Parameter] public EventCallback OnNextPositionFormat { get; set; }
@@ -1338,10 +1302,10 @@
         }
     }
 
-    // The needle is the sticky last heading (LastHeading, the page's copy
+    // The needle is the sticky last heading (Live.LastHeading, the page's copy
     // of Data.HeadingReading); without one there is no needle, rather
     // than one pointing at 000.
-    private string HeadingDegStr => $"{((LastHeading?.Rad ?? 0) * GeoMath.RadToDeg):F0}deg";
+    private string HeadingDegStr => $"{((Live.LastHeading?.Rad ?? 0) * GeoMath.RadToDeg):F0}deg";
 
     /// <summary>
     /// The COG for the hollow ghost pointer on the compass, in the
@@ -1353,7 +1317,7 @@
     /// the HUD shows (<see cref="_cog"/>).
     /// </summary>
     private OnaPlotter.Models.DirectionReading? CompassCog =>
-        _cog is { } cog && LastHeading is { } hdg
+        _cog is { } cog && Live.LastHeading is { } hdg
             ? OnaPlotter.Utilities.Directions.Convert(cog, hdg.Reference, Data.MagneticVariation)
             : null;
 
@@ -1377,16 +1341,14 @@
 
     // Build child-card snapshots. Composing records here keeps the child
     // components pure - they only read from Snapshot and can decide
-    // "no change" with a single record-equality check, which is what
-    // lets Blazor skip re-renders on ticks that don't touch route or
-    // anchor fields.
+    // "no change" with a single record-equality check.
     private OnaPlotter.Components.Map.Hud.HudRouteCard.RouteHudSnapshot BuildRouteSnapshot() =>
         new(
             Visible: Data.HasActiveCourse,
             Name: Data.ActiveRouteName,
             PointIndex: Data.ActiveRoutePointIndex,
             PointTotal: Data.ActiveRoutePointTotal,
-            ArrivalRadiusMeters: WaypointArrivalRadiusMeters,
+            ArrivalRadiusMeters: Live.WaypointArrivalRadiusMeters,
             Distance: Data.CourseNextPointDistance,
             Bearing: Data.CourseNextPointBearing,
             Vmg: Data.CourseNextPointVmg,
@@ -1394,8 +1356,8 @@
             Xte: Data.CrossTrackError,
             RouteDistanceRemaining: Data.ActiveRouteDistanceRemaining,
             RouteTimeToGo: Data.ActiveRouteTimeToGo,
-            Stopping: CourseStopping,
-            RouteDistanceTotal: ActiveRouteDistanceTotal,
+            Stopping: Live.CourseStopping,
+            RouteDistanceTotal: Live.ActiveRouteDistanceTotal,
             NextWpForecast: BigType ? NextWpForecastForActiveLeg() : null,
             Shown: Data.ShownReference);
 
@@ -1408,7 +1370,7 @@
             // carries a "Radius not set" label. Plugin v2.0.0+ is
             // required; there is no manual fallback.
             Visible: Data.AnchorActive,
-            Dragging: AnchorDragging,
+            Dragging: Live.AnchorDragging,
             CurrentRadius: Data.AnchorDistance,
             MaxRadius: Data.AnchorMaxRadius,
             DormantReason: AnchorTideDormantReason(),

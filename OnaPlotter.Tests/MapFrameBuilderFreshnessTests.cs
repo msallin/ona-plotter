@@ -16,16 +16,17 @@ public class MapFrameBuilderFreshnessTests
     {
         public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(TestClock.FixedUtcNow));
         public NavigationData Nav { get; }
-        public MapFrameBuilder Builder { get; }
+        private readonly MapFrameBuilder _builder;
 
         public Boat()
         {
             Nav = new NavigationData(Clock);
-            Builder = new MapFrameBuilder
-            {
-                LaylinesVisible = true, TimeProvider = Clock,
-            };
+            _builder = new MapFrameBuilder(Clock);
         }
+
+        /// <summary>This tick's frame, with the laylines on.</summary>
+        public FramePayload Build(FrameSources sources = default) =>
+            _builder.Build(Nav, sources with { LaylinesVisible = true });
 
         /// <summary>Close-hauled towards a waypoint, current running,
         /// every instrument live.</summary>
@@ -54,7 +55,7 @@ public class MapFrameBuilderFreshnessTests
         var b = new Boat();
         b.AllLive();
         b.Nav.ApplyCourseNextPointPosition(54.1, 11.0);
-        var f = b.Builder.Build(b.Nav);
+        var f = b.Build();
 
         await Assert.That(f.Pos!.Value.PositionStale).IsFalse();
         await Assert.That(f.Rotation.HeadingStale).IsFalse();
@@ -72,7 +73,7 @@ public class MapFrameBuilderFreshnessTests
         var b = new Boat();
         b.AllLive();
         b.Nav.ApplyCourseNextPointPosition(54.1, 11.0);
-        b.Builder.Build(b.Nav);
+        b.Build();
 
         b.Clock.Advance(InstrumentFreshness.PositionStaleAfter);
         // Wind, compass and current stay live; only the GPS went quiet.
@@ -83,12 +84,12 @@ public class MapFrameBuilderFreshnessTests
         b.Nav.Apply("environment.current.drift", 0.5);
         b.Nav.RefreshFreshness();
         // Smoothed means still on hand must not stand in either.
-        var stale = b.Builder.Build(b.Nav, new FrameSources(default, default, default, 0.8, null, 3.0, CogTrueSettled: 0.8));
+        var stale = b.Build(new FrameSources(default, default, default, 0.8, null, 3.0, CogTrueSettled: 0.8));
 
         await Assert.That(stale.Pos!.Value.PositionStale).IsTrue();
         await Assert.That(stale.Pos!.Value.Lat).IsEqualTo(54.0);
         await Assert.That(stale.Pos!.Value.CogTrueRad).IsNull();
-        await Assert.That(stale.Pos!.Value.Readout.Cog).IsEqualTo(Directions.Text(null));
+        await Assert.That(stale.Pos!.Value.Readout.Cog).IsNull();
         await Assert.That(stale.Rotation.CourseUpRad).IsNull();
         await Assert.That(stale.Rotation.SettledCourseRad).IsNull();
         await Assert.That(stale.Rotation.PositionStale).IsTrue();
@@ -103,7 +104,7 @@ public class MapFrameBuilderFreshnessTests
         // The next fix brings it all back on the next frame.
         b.Nav.ApplyPosition(54.001, 11.0);
         b.Nav.Apply("navigation.speedOverGround", 3.0);
-        var back = b.Builder.Build(b.Nav);
+        var back = b.Build();
         await Assert.That(back.Pos!.Value.PositionStale).IsFalse();
         await Assert.That(back.Pos!.Value.SogMs).IsEqualTo(3.0);
         await Assert.That(back.Course).IsNotNull();
@@ -118,17 +119,17 @@ public class MapFrameBuilderFreshnessTests
         // the helm to the wrong tack.
         var b = new Boat();
         b.AllLive();
-        await Assert.That(b.Builder.Build(b.Nav).Laylines).IsNotNull();
+        await Assert.That(b.Build().Laylines).IsNotNull();
 
         b.Clock.Advance(InstrumentFreshness.WindStaleAfter);
         b.Nav.ApplyPosition(54.0, 11.0001);
         b.Nav.RefreshFreshness();
-        var f = b.Builder.Build(b.Nav);
+        var f = b.Build();
         await Assert.That(f.Laylines).IsNull();
 
         b.Nav.Apply("environment.wind.directionTrue", 0.1);
         b.Nav.Apply("environment.wind.angleTrueWater", 0.7);
-        var back = b.Builder.Build(b.Nav);
+        var back = b.Build();
         await Assert.That(back.Laylines).IsNotNull();
     }
 
@@ -137,17 +138,17 @@ public class MapFrameBuilderFreshnessTests
     {
         var b = new Boat();
         b.AllLive();
-        await Assert.That(b.Builder.Build(b.Nav).Current).IsNotNull();
+        await Assert.That(b.Build().Current).IsNotNull();
 
         b.Clock.Advance(InstrumentFreshness.CurrentStaleAfter);
         b.Nav.ApplyPosition(54.0, 11.0001);
         b.Nav.RefreshFreshness();
-        var f = b.Builder.Build(b.Nav);
+        var f = b.Build();
         await Assert.That(f.Current).IsNull();
 
         b.Nav.Apply("environment.current.drift", 0.5);
         b.Nav.Apply("environment.current.setTrue", 1.57);
-        await Assert.That(b.Builder.Build(b.Nav).Current).IsNotNull();
+        await Assert.That(b.Build().Current).IsNotNull();
     }
 
     [Test]
@@ -156,8 +157,8 @@ public class MapFrameBuilderFreshnessTests
         // Slack water: the arrow drawn on the ebb must go.
         var b = new Boat();
         b.AllLive();
-        b.Nav.Apply("environment.current.drift", b.Builder.MinCurrentDriftMs);
-        var f = b.Builder.Build(b.Nav);
+        b.Nav.Apply("environment.current.drift", 0.05);
+        var f = b.Build();
         await Assert.That(f.Current).IsNull();
     }
 
@@ -171,7 +172,7 @@ public class MapFrameBuilderFreshnessTests
         b.Clock.Advance(InstrumentFreshness.HeadingStaleAfter);
         b.Nav.ApplyPosition(54.0, 11.0001);
         b.Nav.RefreshFreshness();
-        var f = b.Builder.Build(b.Nav);
+        var f = b.Build();
         await Assert.That(f.Rotation.HeadingStale).IsTrue();
         await Assert.That(f.Rotation.HeadUpRad).IsNull();
         await Assert.That(ChartRotation.FallbackFor(OrientationMode.Head, f.Rotation)).IsEqualTo(ChartRotationFallback.HeadingStale);
@@ -179,7 +180,7 @@ public class MapFrameBuilderFreshnessTests
         await Assert.That(f.Pos!.Value.PositionStale).IsFalse();
 
         b.Nav.Apply("navigation.headingTrue", 0.75);
-        var back = b.Builder.Build(b.Nav).Pos!.Value;
+        var back = b.Build().Pos!.Value;
         await Assert.That(back.HeadingTrueRad).IsEqualTo(0.75);
     }
 
@@ -191,7 +192,7 @@ public class MapFrameBuilderFreshnessTests
         // The first fresh fix starts a new run.
         var clock = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var nav = new NavigationData(clock);
-        var b = new MapFrameBuilder { TimeProvider = clock };
+        var b = new MapFrameBuilder(clock);
         nav.ApplyPosition(54.0, 11.0);
         b.Build(nav);
         clock.Advance(TimeSpan.FromMinutes(5));
@@ -218,15 +219,15 @@ public class MapFrameBuilderFreshnessTests
         b.Nav.ApplyPosition(54.0, 11.0001);
         b.Nav.Apply("environment.wind.directionTrue", 0.0);
         b.Nav.RefreshFreshness();
-        var f = b.Builder.Build(b.Nav);
+        var f = b.Build();
         await Assert.That(f.Laylines).IsNull();
 
         // A boat that never publishes TWA: the close-hauled default.
-        var noTwa = new MapFrameBuilder { LaylinesVisible = true };
+        var noTwa = new MapFrameBuilder(TimeProvider.System);
         var nav = new NavigationData();
         nav.ApplyPosition(54.0, 11.0);
         nav.Apply("environment.wind.directionTrue", 0.0);
-        var drawn = noTwa.Build(nav);
+        var drawn = noTwa.Build(nav, default(FrameSources) with { LaylinesVisible = true });
         await Assert.That(drawn.Laylines!.Value.TwaRad).IsEqualTo(MapFrameBuilder.DefaultTwaRad);
     }
 
@@ -238,7 +239,7 @@ public class MapFrameBuilderFreshnessTests
         var b = new Boat();
         b.Nav.BeginSubscription();
         b.Nav.ApplyPosition(54.0, 11.0, TestClock.FixedUtcNow.AddMinutes(-30).Ticks, "gps");
-        var f = b.Builder.Build(b.Nav);
+        var f = b.Build();
         await Assert.That(f.Pos!.Value.PositionStale).IsTrue();
         await Assert.That(f.Pos!.Value.Lat).IsEqualTo(54.0);
     }

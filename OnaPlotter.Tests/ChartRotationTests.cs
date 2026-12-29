@@ -43,7 +43,7 @@ public class ChartRotationTests
         var nav = new OnaPlotter.Models.NavigationData();
         nav.Apply("navigation.headingTrue", 1.0);
         nav.Apply("navigation.courseOverGroundTrue", 1.1);
-        var frame = new MapFrameBuilder().Build(nav);
+        var frame = new MapFrameBuilder(TimeProvider.System).Build(nav);
         await Assert.That(frame.Pos).IsNull();
         await Assert.That(frame.Rotation).IsEqualTo(new FrameRotation(1.0, 1.1));
         await Assert.That(ChartRotation.FallbackFor(OrientationMode.Head, frame.Rotation)).IsEqualTo(ChartRotationFallback.None);
@@ -52,7 +52,7 @@ public class ChartRotationTests
     [Test]
     public async Task Frame_NoHeadingNoFix_HeadUpFallsBack()
     {
-        var frame = new MapFrameBuilder().Build(new OnaPlotter.Models.NavigationData());
+        var frame = new MapFrameBuilder(TimeProvider.System).Build(new OnaPlotter.Models.NavigationData());
         await Assert.That(ChartRotation.FallbackFor(OrientationMode.Head, frame.Rotation)).IsEqualTo(ChartRotationFallback.NoTrueHeading);
         await Assert.That(ChartRotation.FallbackFor(OrientationMode.Course, frame.Rotation)).IsEqualTo(ChartRotationFallback.NoTrueCourse);
     }
@@ -66,7 +66,7 @@ public class ChartRotationTests
         nav.ApplyPosition(47.4, 8.5);
         nav.Apply("navigation.headingMagnetic", 1.0);
         nav.Apply("navigation.courseOverGroundTrue", 1.1);
-        var rotation = new MapFrameBuilder().Build(nav).Rotation;
+        var rotation = new MapFrameBuilder(TimeProvider.System).Build(nav).Rotation;
         await Assert.That(ChartRotation.FallbackFor(OrientationMode.Head, rotation)).IsEqualTo(ChartRotationFallback.NoTrueHeading);
         await Assert.That(ChartRotation.FallbackFor(OrientationMode.Course, rotation)).IsEqualTo(ChartRotationFallback.None);
     }

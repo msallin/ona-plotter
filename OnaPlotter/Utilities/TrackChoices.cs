@@ -2,8 +2,9 @@ using System.Globalization;
 
 namespace OnaPlotter.Utilities;
 
-/// <summary>What the helm can choose for the server's track, as it stands in
-/// the settings.</summary>
+/// <summary>What the helm can choose for the server's track, in the short form
+/// the settings and the links to History have. The windows of History and Stats
+/// are <see cref="HistoryWindow.Presets"/>.</summary>
 public static class TrackChoices
 {
     /// <summary>The time between two points, finest first: one second for the

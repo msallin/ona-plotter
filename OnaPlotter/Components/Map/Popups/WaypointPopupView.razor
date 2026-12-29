@@ -5,7 +5,7 @@
 @inject TimeProvider Time
 
 <div class="resource-popup-inner">
-    <div class="resource-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? PopupText.Prefix(Popup.Id, 8) : Popup.Name)</div>
+    <div class="resource-popup-title">@ShortId.NameOr(Popup.Name, Popup.Id)</div>
     <div class="note-popup-meta">
         <div><span class="note-popup-meta-label">Coords:</span> <code>@Coords</code></div>
         <div><span class="note-popup-meta-label">Created:</span> @PopupText.CreatedLocal(Popup.CreatedAtIso, Time.LocalTimeZone)</div>

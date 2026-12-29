@@ -22,6 +22,7 @@
    is the secondary "but only when there's something to control"
    gate. While an open overlay paints nothing, NO DATA / NO HDG
    (RadarStreamChip) replaces the status chip to say why. *@
+@{ _drawn = Drawing; }
 @if (Radars.Count == 0 || Radars.All(r => RadarStatus.IsOff(r.Status))) return;
 
 @{
@@ -188,6 +189,20 @@
         }
         finally { _asked.Remove(radar.Id); }
     }
+
+    // What the card last drew, see ShouldRender.
+    private (IReadOnlyList<RadarInfo>, IReadOnlyDictionary<string, RadarCapabilities?>, IReadOnlyDictionary<string, RadarStreamState>, UnitSystem, RadarInfo?, int?)? _drawn;
+
+    // RadarOverlayManager replaces the collections on a change and never edits
+    // them, so their references tell. The radar chosen and the range asked of
+    // it, which the steppers go by, are the card's own.
+    private (IReadOnlyList<RadarInfo>, IReadOnlyDictionary<string, RadarCapabilities?>, IReadOnlyDictionary<string, RadarStreamState>, UnitSystem, RadarInfo?, int?) Drawing =>
+        (Radars, Capabilities, StreamStates, Units, _shown,
+            _shown is not null && _asked.TryGetValue(_shown.Id, out int asked) ? asked : null);
+
+    // Blazor renders a child with such parameters on every render of the
+    // parent, changed or not: the card draws only when what it shows did.
+    protected override bool ShouldRender() => _drawn != Drawing;
 
     private string FormatRangeFor(RadarInfo r, int meters) => Format.RadarRange(r, meters, Capabilities, Units);
 }

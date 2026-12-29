@@ -15,7 +15,7 @@
              MatchesFilter="MatchesWaypoint">
     <RowTemplate Context="wp">
         <div class="chart-item-body">
-            <div class="chart-name">@(wp.Name ?? ShortId(wp.Id))</div>
+            <div class="chart-name">@wp.DisplayName</div>
         </div>
         <button class="map-btn route-action-btn"
                 @onclick="() => OnFocus.InvokeAsync(wp)"
@@ -66,8 +66,6 @@
 
     [Parameter] public string LayerFilter { get; set; } = "";
 
-    private static string ShortId(string id) => id.Length <= 8 ? id : id[..8];
-
     private static bool MatchesWaypoint(SignalkWaypoint wp, string filter) =>
         (wp.Name?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false)
         || wp.Id.Contains(filter, StringComparison.OrdinalIgnoreCase);
@@ -75,7 +73,7 @@
     private async Task ConfirmDelete(SignalkWaypoint wp)
     {
         bool ok = await Confirmations.ConfirmAsync(
-            $"Delete waypoint '{wp.Name ?? ShortId(wp.Id)}'?");
+            $"Delete waypoint '{wp.DisplayName}'?");
         if (ok) await OnDelete.InvokeAsync(wp);
     }
 }

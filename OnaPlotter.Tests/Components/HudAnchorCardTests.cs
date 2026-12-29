@@ -5,9 +5,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// Component tests for HudAnchorCard. Pin the snapshot-equality
-/// contract (drives Blazor's render-skip optimisation), the render
-/// branches for distance / radius / peak / bearing, and the
+/// Component tests for HudAnchorCard. Pin that it draws again only
+/// with news, the render branches
+/// for distance / radius / peak / bearing, and the
 /// tap-to-adjust gesture wired through OnAdjust. The anchor plugin
 /// (v2.0.0+) is the only supported source, so the card has no
 /// manual-mode chip row.
@@ -290,5 +290,30 @@ public class HudAnchorCardTests
         ctx.ShowIn(UnitSystem.NauticalImperialUs);
         var cut = ctx.Render<HudAnchorCard>(p => p.Add(x => x.Snapshot, Snap(currentRadius: 12, maxRadius: 30, peakRadius: 20)));
         await Assert.That(cut.FindAll(".hud-value").Select(v => v.TextContent)).IsEquivalentTo(["39ft", "66ft", "98ft"]);
+    }
+
+    // --- What makes the card draw again ---------------------------------
+
+    [Test]
+    public async Task Draws_Again_Only_With_News()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
+        var cut = ctx.Render<HudAnchorCard>(p => p.Add(x => x.Snapshot, Snap()));
+        int drawn = cut.RenderCount;
+
+        cut.Render(p => p.Add(x => x.Snapshot, Snap()));
+        await Assert.That(cut.RenderCount).IsEqualTo(drawn).Because("nothing has changed");
+
+        cut.Render(p => p.Add(x => x.Snapshot, Snap(currentRadius: 13)));
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("another distance");
+
+        units.Set(UnitSystem.ImperialUs);
+        cut.WaitForState(() => cut.RenderCount > drawn);
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("other units");
+
+        cut.Render(p => p.Add(x => x.OnAdjust, () => { }));
+        await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("the card became a button");
+        await Assert.That(cut.Find(".anchor-panel").GetAttribute("role")).IsEqualTo("button");
     }
 }

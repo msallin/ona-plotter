@@ -226,7 +226,8 @@ public class MapPopupHostTests
     public async Task The_Own_Boat_Popup_Shows_The_Fix_And_The_Identity()
     {
         using var rig = new Rig();
-        var fix = new FramePos(47.5, -8.25, null, null, 2.5, null, new FrameReadout("100°M", "95°T"), PositionStale: true);
+        var fix = new FramePos(47.5, -8.25, null, null, 2.5, null, new FrameReadout(
+            new DirectionReading(100 * Math.PI / 180, NorthReference.Magnetic), new DirectionReading(95 * Math.PI / 180, NorthReference.True)), PositionStale: true);
         var box = rig.Show(new OwnBoatPopup(fix, "230000000", "OH1234", "http://sk:3000"));
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("own-boat");
@@ -329,7 +330,7 @@ public class MapPopupHostTests
         var box = rig.Show(new RoutePopup("abcdef123", null, 5, 22_863, false), id: 11);
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("route");
-        await Assert.That(rig.Text(".route-popup-title")).IsEqualTo("Route abcdef");
+        await Assert.That(rig.Text(".route-popup-title")).IsEqualTo("Route abcdef12");
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("5 WP · 12.3 nm");
         rig.Cut.Find(".route-activate-btn").Click();
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "ActivateRouteById abcdef123", "closed 11" }, CollectionOrdering.Matching);
@@ -444,6 +445,7 @@ public class MapPopupHostTests
     {
         using var rig = new Rig();
         rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
+        rig.Time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("t", TimeSpan.FromHours(2), "t", "t"));
         var box = rig.Show(new RegionPopup("g1", "Shoal", null, true, 24_000, 47.4, 8.55, 250.4, 47.4, 8.55, 32,
             "2026-04-01T14:32:00Z"));
 
@@ -452,7 +454,7 @@ public class MapPopupHostTests
         var meta = box.QuerySelectorAll(".region-popup-meta").Select(m => m.TextContent.Trim()).ToArray();
         await Assert.That(meta).IsEquivalentTo(new[]
         {
-            "⚠ Hazard area", "Area: 2.4 ha", "Coords: 47°24.000'N 008°33.000'E, r 250 m", "Created: 2026-04-01 14:32 UTC",
+            "⚠ Hazard area", "Area: 2.4 ha", "Coords: 47°24.000'N 008°33.000'E, r 250 m", "Created: Wed 2026-04-01 16:32",
         }, CollectionOrdering.Matching);
 
         rig.Cut.Find(".region-edit-btn").Click();
@@ -462,7 +464,7 @@ public class MapPopupHostTests
         var polygon = rig.Show(new RegionPopup("g2", null, "Keep out", false, 500.5, null, null, null, 47.4, 8.55, 5, null), 9);
         await Assert.That(polygon.QuerySelectorAll(".region-popup-meta").Select(m => m.TextContent.Trim()).ToArray())
             .IsEquivalentTo(new[] { "Area: 501 m²", "Coords: 47°24.000'N 008°33.000'E, 5 vertices" }, CollectionOrdering.Matching);
-        await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled region)");
+        await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled)");
         polygon.QuerySelector(".resource-delete-btn")!.Click();
         rig.Cut.Find(".resource-delete-btn").Click();
         await Assert.That(rig.Page.Calls.Last()).IsEqualTo("DeleteRegion g2");
@@ -591,6 +593,40 @@ public class MapPopupHostTests
     }
 
     [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    [Arguments("  ")]
+    public async Task What_Has_No_Name_Is_Called_The_Same_In_Its_Popup_Dialog_And_Tooltip(string? blank)
+    {
+        using var rig = new Rig();
+        (MapPopup Popup, string Title, string Label)[] all =
+        [
+            (new WaypointPopup("abcdef123456", blank ?? "", 0, 0, null, false), "abcdef12", "abcdef12"),
+            (new RoutePopup("abcdef123456", blank, 2, 1, false), "Route abcdef12", "Route abcdef12"),
+            (new NotePopup("n", blank, null, 0, 0, null), "(untitled)", "Note"),
+            (new RegionPopup("g", blank, null, false, null, null, null, null, null, null, 0, null), "(untitled)", "Region"),
+        ];
+        foreach (var (popup, title, label) in all)
+        {
+            var box = rig.Show(popup);
+            await Assert.That(rig.Text(".resource-popup-title, .route-popup-title")).IsEqualTo(title);
+            await Assert.That(box.GetAttribute("aria-label")).IsEqualTo(label);
+        }
+
+        rig.Show(new WaypointTooltip("abcdef123456", blank ?? "", 0, 0), 2);
+        await Assert.That(rig.Text(".wp-tooltip-name")).IsEqualTo("abcdef12");
+        await Assert.That(rig.Show(new NoteTooltip(blank), 3).TextContent.Trim()).IsEqualTo("(untitled)");
+    }
+
+    [Test]
+    [Arguments("Anchorage", "Anchorage")]
+    [Arguments(null, "(untitled)")]
+    [Arguments("", "(untitled)")]
+    [Arguments("  ", "(untitled)")]
+    public async Task A_Title_Of_A_Note_Or_Region_Is_Its_Own_Unless_Blank(string? title, string shown) =>
+        await Assert.That(PopupText.Title(title)).IsEqualTo(shown);
+
+    [Test]
     public async Task A_New_Popup_Replaces_The_Shown_One_And_A_Hide_Takes_Only_Its_Own_Id()
     {
         using var rig = new Rig();
@@ -674,7 +710,7 @@ public class MapPopupHostTests
         [
             (new OwnBoatPopup(default, null, null, null), new("own-boat", "ais-popup", 260, false, "Own boat")),
             (new AisPopup(Vessel(), Identity(), null), new("ais", "ais-popup", 420, false, "Freya")),
-            (new RoutePopup("r", null, 0, 0, false), new("route", "route-popup", 320, true, "Route")),
+            (new RoutePopup("r", null, 0, 0, false), new("route", "route-popup", 320, true, "Route r")),
             (new WaypointPopup("w", "W", 0, 0, null, false), new("waypoint", "resource-popup", 320, false, "W")),
             (new MobPopup("m", 0, 0, Now, null), new("mob", "mob-popup", 280, true, "MOB")),
             (new NotePopup("n", null, null, 0, 0, null), new("note", "resource-popup", 320, true, "Note")),
@@ -721,7 +757,6 @@ public class MapPopupHostTests
         await Assert.That(UnitSystem.NauticalMetric.Area(9_999.5)).IsEqualTo("10,000 m²");
         await Assert.That(UnitSystem.NauticalMetric.Area(2_000_000)).IsEqualTo("2.00 km²");
         await Assert.That(PopupText.CreatedLocal("", utc)).IsEqualTo("—");
-        await Assert.That(PopupText.CreatedUtc("bad")).IsNull();
         await Assert.That(PopupText.FlagUrl(null, "2 3")).IsEqualTo("/signalk/v2/api/resources/flags/mmsi/2%203");
         await Assert.That(PopupText.OsmUrl("q1")).IsNull();
         await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0, CoordinateFormat.Ddm, Unit.Meters)).IsNull();
