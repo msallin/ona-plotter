@@ -96,15 +96,7 @@ public class ChartInkTests
     {
         string value = tokens[token];
         if (value.StartsWith("var(", StringComparison.Ordinal)) return Color(tokens, value[4..^1]);
-        if (value == "transparent") return Rgba.Transparent;
-        if (value.StartsWith('#'))
-        {
-            int rgb = int.Parse(value.AsSpan(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-            return new Rgba((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
-        }
-        var parts = value[(value.IndexOf('(') + 1)..^1].Split(',')
-            .Select(p => double.Parse(p, CultureInfo.InvariantCulture)).ToArray();
-        return new Rgba((byte)parts[0], (byte)parts[1], (byte)parts[2], (byte)Math.Round(255 * (parts.Length > 3 ? parts[3] : 1)));
+        return Css(value);
     }
 
     private static ChartThemeKind KindOf(string theme) => theme switch

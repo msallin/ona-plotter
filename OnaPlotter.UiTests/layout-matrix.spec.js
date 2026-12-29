@@ -16,7 +16,7 @@
 
 import { test, expect } from './fixtures.js';
 import {
-    atEachViewport, expectWeather, layoutWired, mockCurrents, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork, weatherForecast,
+    atEachViewport, expectTouchTargets, expectWeather, layoutWired, mockCurrents, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork, weatherForecast,
 } from './helpers.js';
 
 // The app's service worker controls the page from its second load on, and
@@ -96,6 +96,9 @@ function intersects(a, b) {
         && a.y + a.h > b.y + 1 && b.y + b.h > a.y + 1;
 }
 
+const TOUCH_TARGETS = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card, '
+    + '.forecast-bar-btn, .forecast-bar-slider';
+
 async function expectOverlaysFit(page) {
     const map = (await boxes(page, ['.map-container']))[0];
     expect(map, 'map container rendered').toBeTruthy();
@@ -115,19 +118,6 @@ async function expectOverlaysFit(page) {
 
     // MOB is one tap away on every device.
     await expect(page.locator('.map-controls .ctrl-btn-mob')).toBeVisible();
-}
-
-async function expectTouchTargets(page) {
-    const small = await page.evaluate(() => {
-        const sel = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card, '
-            + '.forecast-bar-btn, .forecast-bar-slider';
-        return [...document.querySelectorAll(sel)]
-            .filter(el => el.offsetParent !== null)
-            .map(el => ({ t: (el.textContent || el.getAttribute('aria-label') || '').trim(), r: el.getBoundingClientRect() }))
-            .filter(x => x.r.width > 0 && (x.r.width < 44 || x.r.height < 44))
-            .map(x => `${x.t} ${Math.round(x.r.width)}x${Math.round(x.r.height)}`);
-    });
-    expect(small, 'touch targets under 44 px').toEqual([]);
 }
 
 /** Opens the More menu, measures its rows and closes it again. */
@@ -175,7 +165,7 @@ for (const { name, touch, mobile, viewports } of DEVICES) {
                 await expect(page.locator('.forecast-bar-problem')).toBeVisible();
                 await expectOverlaysFit(page);
                 if (touch) {
-                    await expectTouchTargets(page);
+                    await expectTouchTargets(page, TOUCH_TARGETS);
                     await expectTouchSizedMoreMenu(page);
                 }
             });

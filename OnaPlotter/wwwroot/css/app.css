@@ -2827,7 +2827,8 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .ona-popup-content {
     min-height: 1px;
     min-width: 50px;
-    width: max-content;
+    /* Its margins and the cross stay on a narrow phone's screen. */
+    width: fit-content;
     margin: 12px 16px;
     font-size: 12px;
     line-height: 1.5;
@@ -2877,6 +2878,16 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 }
 .ona-popup-host a.ona-popup-close-button:hover,
 .ona-popup-host a.ona-popup-close-button:focus { color: #585858; }
+@media (any-pointer: coarse) {
+    .ona-popup-host a.ona-popup-close-button {
+        width: var(--hud-touch-min);
+        height: var(--hud-touch-min);
+        line-height: var(--hud-touch-min);
+    }
+    /* The cross's own column: width costs less than height on a phone
+       held sideways. */
+    .ona-popup:has(> .ona-popup-close-button) .ona-popup-content { margin-right: var(--hud-touch-min); }
+}
 /* .ona-tooltip is the popup host's, .ona-map-tooltip the hover tooltip
    the engine draws beside its canvas. */
 .ona-tooltip,
@@ -3056,13 +3067,15 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     opacity: 0.8;
 }
 @media (any-pointer: coarse) {
-    /* AIS popup links (Buddy / Snooze / external) become real
-       targets instead of 11 px text. */
+    /* AIS popup links become real targets instead of 11 px text. */
+    .ais-popup-content .ais-popup-buddy,
     .ais-popup-content .ais-popup-extern,
-    .ais-popup-content .ais-popup-snooze {
+    .ais-popup-content .ais-popup-snooze,
+    .ais-popup-content .ais-popup-colregs-help {
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        min-width: 44px;
         min-height: 44px;
         padding: 4px 10px;
         font-size: 0.85rem;
@@ -3159,6 +3172,10 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .mob-popup-share-btn:hover {
     background: rgba(34, 211, 238, 0.15);
     border-color: var(--sk-cyan);
+}
+@media (any-pointer: coarse) {
+    .mob-popup-go-btn,
+    .mob-popup-share-btn { min-height: var(--hud-touch-min); }
 }
 
 /* Compass rose (tiny heading indicator). transform-box:view-box pins the
@@ -3476,10 +3493,10 @@ html, body {
        covered, so toasts slip under it if they still meet. */
     z-index: calc(var(--z-alarm) - 1);
 }
-/* With a banner up, start below it (one banner row plus the snooze
-   chips under it). */
+/* With a banner up, start below it and the row of snooze chips under it:
+   the stack's live height, as alarms stack up and wrap. */
 .page-map .toast-stack.toast-stack-below-banner {
-    top: calc(var(--below-topbar) + 96px);
+    top: calc(var(--below-topbar) + var(--alarm-banner-h, 0px) + 56px);
 }
 /* Compact tier: toasts drop in from the top, full content width. The
    bottom of a phone screen already holds the control bar, the alarm
@@ -3529,7 +3546,7 @@ html, body {
 }
 .toast-action:hover { background: var(--sk-surface-hover); border-color: var(--sk-accent); }
 @media (pointer: coarse) {
-    .toast-action { min-height: 32px; padding: 6px 12px; }
+    .toast-action { min-height: var(--hud-touch-min); min-width: var(--hud-touch-min); padding: 6px 12px; }
 }
 
 @media (hover: hover) { .toast-item:hover { background: var(--sk-surface-hover); } }
@@ -3693,14 +3710,10 @@ html, body {
     .alarm-banner-stack > .alarm-banner { border-radius: 8px; }
     .alarm-banner-stack > .alarm-banner:not(:first-child),
     .alarm-banner-stack > .alarm-overflow-wide { display: none; }
-    /* Over the chart, not over a dark banner stack: a solid panel
-       surface keeps the count readable on light chart tiles. */
     .alarm-banner-stack > .alarm-overflow-compact {
         display: block;
         min-height: 44px;
-        background: var(--panel-bg);
-        color: var(--panel-text);
-        border: 1px solid var(--panel-border);
+        border-style: solid;
         border-radius: 8px;
         margin-top: 4px;
     }
@@ -3897,11 +3910,11 @@ html, body {
 }
 .paths-row-missing .paths-value { color: var(--sk-text-muted); }
 
-/* On phones, collapse to two lines per row: path + live above, use +
-   plugin below. Grid still works but reads vertically. */
+/* On phones every row is a grid of its own, one under the other: path
+   beside the live mark, value, use and plugin below. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .paths-table { grid-template-columns: 40px 1fr; }
-    .paths-row-header { display: none; }
+    .paths-table { display: block; }
+    .paths-row.paths-row-header { display: none; }
     .paths-row {
         display: grid;
         grid-template-columns: 40px 1fr;
@@ -3913,7 +3926,8 @@ html, body {
             ".    plugin";
         border-bottom: 1px solid var(--sk-border);
     }
-    .paths-row > * { border-bottom: none; }
+    .paths-row > span,
+    .paths-row > code { border-bottom: none; }
     .paths-row .paths-live { grid-area: live; }
     .paths-row .paths-path { grid-area: path; }
     .paths-row .paths-value { grid-area: value; }
@@ -3994,12 +4008,13 @@ html, body {
 }
 
 /* Overflow hint when _active alarm count exceeds MaxActiveAlarms so the
-   banner doesn't silently hide lower-priority alarms. Muted grey so it
-   doesn't compete with the Warn / Danger colours above it. */
+   banner doesn't silently hide lower-priority alarms. Neutral so it
+   doesn't compete with the Warn / Danger colours above it, and solid:
+   the stack has no ground, so it lies straight on the chart. */
 .alarm-overflow {
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px dashed rgba(255, 255, 255, 0.2);
-    color: rgba(255, 255, 255, 0.7);
+    background: var(--panel-bg-strong);
+    border: 1px dashed var(--panel-border);
+    color: var(--panel-text);
     padding: 6px 12px;
     font-size: 0.75rem;
     border-radius: 4px;
@@ -4007,12 +4022,12 @@ html, body {
     text-align: center;
     margin-top: 2px;
 }
-.alarm-overflow:hover { background: rgba(255, 255, 255, 0.08); }
+.alarm-overflow:hover { background: var(--sk-surface-hover); }
 /* Only the compact tier collapses the stack to its top banner and
    needs this count; its media block shows it with a stronger selector. */
 .alarm-overflow-compact { display: none; }
 @media (pointer: coarse) {
-    .alarm-overflow { min-height: 40px; font-size: 0.85rem; }
+    .alarm-overflow { min-height: var(--hud-touch-min); font-size: 0.85rem; }
 }
 
 /* The top HUD stacks and the chart quick-bar keep a fixed position
@@ -4167,9 +4182,8 @@ html, body {
     position: fixed;
     /* Sits just below the top navbar. When an alarm banner is also
        visible, MainLayout adds .snooze-chips-below-banner and the rule
-       below pushes the row down by one banner-row; without a banner
-       the chips stay tucked under the topbar instead of floating over
-       the HUD. */
+       below pushes the row under it; without a banner the chips stay
+       tucked under the topbar instead of floating over the HUD. */
     top: calc(var(--below-topbar) + 4px);
     /* Start at the content edge, never under the sidebar or a
        landscape notch. */
@@ -4183,7 +4197,7 @@ html, body {
     pointer-events: none; /* chips themselves re-enable below */
 }
 .snooze-chips.snooze-chips-below-banner {
-    top: calc(var(--below-topbar) + 48px);
+    top: calc(var(--below-topbar) + var(--alarm-banner-h, 0px) + 4px);
 }
 .snooze-chip {
     pointer-events: auto;
@@ -4211,7 +4225,7 @@ html, body {
     .snooze-chips.snooze-chips-below-banner { top: calc(var(--below-topbar) + 4px); }
 }
 @media (pointer: coarse) {
-    .snooze-chip { min-height: 32px; padding: 6px 12px; font-size: 0.78rem; }
+    .snooze-chip { min-height: var(--hud-touch-min); min-width: var(--hud-touch-min); padding: 6px 12px; font-size: 0.78rem; }
 }
 
 /* ===== Alarm log button + dropdown panel =====
@@ -5458,7 +5472,7 @@ html, body {
        /HDG primary trio + first cards of the next section in one
        viewport. */
     .metric-xl { font-size: 1.6rem; line-height: 1; }
-    .display-6 { font-size: 1.2rem; line-height: 1.1; }
+    .card .display-6 { font-size: 1.2rem; line-height: 1.1; }
     .dashboard-section .card-body { padding: 0.5rem 0.4rem; }
     .dashboard-section .card-subtitle { font-size: 0.7rem; }
 
@@ -6016,7 +6030,7 @@ html:fullscreen .chart-panel {
    currently rendering, so users scanning the full list see it per
    row without cross-referencing. */
 .chart-rendering-dot {
-    color: #4ade80;              /* same green-500 we use elsewhere for "live" */
+    color: var(--sev-ok);
     font-size: 0.55em;
     margin-left: 6px;
     vertical-align: middle;
@@ -6083,16 +6097,15 @@ html:fullscreen .chart-panel {
     letter-spacing: 0.05em;
     border: 1px solid transparent;
 }
-.radar-status-standby  { background: rgba(148, 163, 184, 0.25); color: #94a3b8; border-color: rgba(148, 163, 184, 0.45); }
-.radar-status-transmit { background: rgba( 74, 222, 128, 0.18); color: #4ade80; border-color: rgba( 74, 222, 128, 0.45); }
+/* Tokens only, so night mode and the light themes recolour the chips:
+   that the antenna radiates must show in sunlight. NO DATA and NO HDG say
+   why an open overlay paints nothing (RadarStreamChip). */
+.radar-status-standby  { background: transparent; color: var(--sk-text-muted); border-color: currentColor; }
+.radar-status-transmit { background: var(--sev-ok-bg); color: var(--sev-ok); border-color: currentColor; }
 .radar-status-warming,
-.radar-status-preparing { background: rgba(251, 191,  36, 0.18); color: var(--sev-warn); border-color: rgba(251, 191,  36, 0.45); }
-.radar-status-off      { background: rgba(239,  68,  68, 0.18); color: #f87171; border-color: rgba(239,  68,  68, 0.45); }
-/* Why an open overlay paints nothing (RadarStreamChip): NO DATA = no
-   spokes arriving (warning), NO HDG = no true heading to place them
-   (danger). Severity tokens only, so night mode and the light theme
-   recolour them with the rest of the severity palette. */
+.radar-status-preparing,
 .radar-status-nodata { background: var(--sev-warn-bg);   color: var(--sev-warn);   border-color: rgba(var(--sev-warn-rgb), 0.45); }
+.radar-status-off,
 .radar-status-nohdg  { background: var(--sev-danger-bg); color: var(--sev-danger); border-color: rgba(var(--sev-danger-rgb), 0.45); }
 
 /* Inline radar control row sitting under the device name. Power
@@ -6124,6 +6137,10 @@ html:fullscreen .chart-panel {
     color: var(--panel-text);
     border: 1px solid var(--panel-border);
     border-radius: 4px;
+}
+@media (any-pointer: coarse) {
+    .radar-power-btn,
+    .radar-range-select { min-height: var(--hud-touch-min); }
 }
 
 .night-mode-global .chart-panel {
@@ -6364,6 +6381,9 @@ html:fullscreen .chart-panel {
 .chart-filter-reset:disabled {
     opacity: 0.4;
     cursor: default;
+}
+@media (any-pointer: coarse) {
+    .chart-filter-reset { min-height: var(--hud-touch-min); }
 }
 .chart-filter-row { padding: 0.2rem 0; }
 .chart-filter-row .slider-row-label { flex-basis: 5rem; }
@@ -7244,11 +7264,13 @@ button.hud-card-progress {
     cursor: pointer;
 }
 @media (hover: hover) { .ctrl-more-item:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--sk-surface-hover);
 } }
+/* The panel's ink: this row names what is on, in sunlight too. */
 .ctrl-more-item.ctrl-more-active {
-    background: rgba(96, 165, 250, 0.18);
-    color: #93c5fd;
+    background: rgba(var(--sk-accent-rgb), 0.18);
+    color: var(--panel-text);
+    font-weight: 600;
 }
 /* Raise Anchor row while the anchor has no alarm radius (not armed). */
 .ctrl-more-item.ctrl-more-warn {
@@ -7269,7 +7291,7 @@ button.hud-card-progress {
 .ctrl-more-ico {
     width: 20px;
     height: 20px;
-    color: #93c5fd;
+    color: var(--sk-accent);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -7786,7 +7808,8 @@ button.hud-card-progress {
        contrast cards as well as the dark default. */
     background: rgba(var(--sk-accent-rgb), 0.25);
     border-color: var(--sk-accent);
-    color: #fff;
+    /* The card's ink: the faint fill is nearly white on a light card. */
+    color: var(--hud-ink);
     box-shadow: inset 0 0 0 1px rgba(var(--sk-accent-rgb), 0.3);
 }
 
@@ -8113,7 +8136,7 @@ button.hud-card-progress {
     white-space: nowrap;
 }
 @media (pointer: coarse) {
-    .trip-action-btn { min-height: 36px; padding: 6px 10px; font-size: 0.78rem; }
+    .trip-action-btn { min-height: var(--hud-touch-min); padding: 6px 10px; font-size: 0.78rem; }
 }
 
 .history-scrub { width: 100%; }
@@ -9429,7 +9452,7 @@ div.chart-notice-chip { cursor: default; }
     margin-top: 10px;
     justify-content: center;
     font-size: 0.72rem;
-    color: #94a3b8;
+    color: var(--sk-text-muted);
 }
 .polar-legend-item {
     display: inline-flex;
@@ -9659,7 +9682,7 @@ div.chart-notice-chip { cursor: default; }
 }
 @media (pointer: coarse) {
     .note-popup-actions .map-btn {
-        min-height: 36px;
+        min-height: var(--hud-touch-min);
         padding: 8px 14px;
         font-size: 0.85rem;
     }
@@ -10590,10 +10613,9 @@ div.chart-notice-chip { cursor: default; }
 .xte-warn { color: var(--sev-warn); }
 .xte-danger { color: var(--sev-danger); }
 
-/* Layers-panel vessel rows. --sev-* tokens flip per theme so the
-   left-edge severity bar stays at AA contrast on both dark and light
-   panels. The buddy hue (#facc15 amber-400 / #fde68a amber-200) is
-   user-annotation, stays constant across themes. */
+/* Layers-panel vessel rows. The left edge takes the theme's severity
+   and buddy tokens; the name keeps the panel's ink, as a pale tint
+   vanishes on a white panel. */
 /* AIS list can run to hundreds of rows in a busy harbour; off-screen
    rows skip layout + paint (see .rawstream-entry). */
 .vessel-row {
@@ -10604,8 +10626,7 @@ div.chart-notice-chip { cursor: default; }
 .vessel-row:hover { background: var(--sk-surface-hover); }
 .vessel-row.vessel-danger { border-left: 3px solid var(--sev-danger); padding-left: 5px; }
 .vessel-row.vessel-warn   { border-left: 3px solid var(--sev-warn); padding-left: 5px; }
-.vessel-row.vessel-buddy  { border-left: 3px solid #facc15; padding-left: 5px; }
-.vessel-row.vessel-buddy .chart-name { color: #fde68a; }
+.vessel-row.vessel-buddy  { border-left: 3px solid var(--map-buddy); padding-left: 5px; }
 .buddy-offline { opacity: 0.6; font-style: italic; }
 
 /* COLREGS classification line under a vessel row.
@@ -10886,32 +10907,6 @@ div.chart-notice-chip { cursor: default; }
    rules below patch surfaces that hard-code colour outside the token
    system (Bootstrap nav-tabs, the radar transmit chip, route-edit
    chrome, the speed-coloured server track polyline). */
-
-/* Radar status chip + Transmit power button. The chip palette
-   (green for transmit, amber for preparing, etc.) reads through
-   hard-coded RGB; on a night helm those bright greens jar against
-   the warm chrome. Pull the chip + active power button into the
-   red family. */
-.night-mode-global .radar-status-transmit {
-    background: rgba(255, 130, 100, 0.18);
-    color: #ffb09a;
-    border-color: rgba(255, 130, 100, 0.45);
-}
-.night-mode-global .radar-status-warming,
-.night-mode-global .radar-status-preparing {
-    background: rgba(255, 160, 110, 0.18);
-    border-color: rgba(255, 160, 110, 0.45);
-}
-.night-mode-global .radar-status-standby {
-    background: rgba(255, 180, 160, 0.18);
-    color: #ffb89c;
-    border-color: rgba(255, 180, 160, 0.35);
-}
-.night-mode-global .radar-status-off {
-    background: rgba(255, 96, 96, 0.18);
-    color: var(--sev-danger);
-    border-color: rgba(255, 96, 96, 0.45);
-}
 
 /* Resources page tabs. Bootstrap's nav-tabs use --bs-* tokens
    keyed off data-bs-theme (which themeApply.js leaves at "dark"

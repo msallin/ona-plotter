@@ -417,6 +417,22 @@ public class RollingScalarSeriesTests
     }
 
     [Test]
+    public async Task ChartIn_IsAsOfItsMaking_AndNeverBeforeTheNewestSample()
+    {
+        var clock = TestClock.New();
+        var s = new RollingScalarSeries(TimeSpan.FromHours(1), clock);
+        var sampled = clock.GetUtcNow().UtcDateTime;
+        s.Add(1.0);
+        clock.Advance(TimeSpan.FromMinutes(40));
+        await Assert.That(s.ChartIn(TimeSpan.FromHours(1), 600).AsOf).IsEqualTo(sampled.AddMinutes(40));
+
+        clock.AdjustTime(clock.GetUtcNow() - TimeSpan.FromHours(2));
+        s.Seed([(clock.GetUtcNow().UtcDateTime.AddMinutes(-1), 1.0)], TimeSpan.FromSeconds(5));
+        var c = s.ChartIn(TimeSpan.FromHours(1), 600);
+        await Assert.That(c.AsOf).IsEqualTo(c.Vertices[^1].Time);
+    }
+
+    [Test]
     public async Task ChartIn_ProjectsBeforeMeasuring()
     {
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());

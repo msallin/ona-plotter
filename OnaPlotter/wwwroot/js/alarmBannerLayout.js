@@ -1,13 +1,13 @@
 // Alarm banner height measurement.
 //
-// On a phone the alarm banner moves under the topbar while a bottom edit
-// panel or the anchor alarm card is up, where the toast stack also
-// drops in. The toasts start below it, but the banner's height varies
-// (one alarm or two, a wrapped message, the "+N more" row), so this
-// module publishes the stack's live height as --alarm-banner-h on the
-// document root, writing only when the whole-px height changes. MainLayout
-// keeps the (possibly empty) stack in the DOM and attaches once. Every
-// layout decision stays in app.css.
+// Under the topbar the alarm banner shares its band with the snooze chips
+// and the toast stack, which start below it (on a phone only while a bottom
+// edit panel or the anchor alarm card moves the banner up there). Its
+// height varies (one alarm or more, a wrapped message, the "+N more" row,
+// Big screen mode), so this module publishes the stack's live height as
+// --alarm-banner-h on the document root, writing only when the whole-px
+// height changes. MainLayout keeps the (possibly empty) stack in the DOM and
+// attaches once. Every layout decision stays in app.css.
 
 const PROP = '--alarm-banner-h';
 

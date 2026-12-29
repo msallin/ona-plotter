@@ -1,3 +1,4 @@
+using System.Globalization;
 using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Tests;
@@ -20,6 +21,22 @@ internal static class ColorMath
     {
         double x = Luminance(a), y = Luminance(b);
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    /// <summary>A colour as CSS writes it with literals: <c>#rgb</c>,
+    /// <c>#rrggbb</c>, <c>rgb()</c>, <c>rgba()</c> or <c>transparent</c>.</summary>
+    public static Rgba Css(string value)
+    {
+        if (value == "transparent") return Rgba.Transparent;
+        if (value.StartsWith('#'))
+        {
+            string hex = value.Length == 4 ? string.Concat(value.Skip(1).SelectMany(c => new[] { c, c })) : value[1..];
+            int rgb = int.Parse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return new Rgba((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+        }
+        var parts = value[(value.IndexOf('(') + 1)..^1].Split(',')
+            .Select(p => double.Parse(p, CultureInfo.InvariantCulture)).ToArray();
+        return new Rgba((byte)parts[0], (byte)parts[1], (byte)parts[2], (byte)Math.Round(255 * (parts.Length > 3 ? parts[3] : 1)));
     }
 
     /// <summary>A linear-light value of an sRGB channel.</summary>

@@ -642,6 +642,9 @@
         UpdateCurrentReadouts();
         _handleDataThrottle = new RenderThrottle(HandleDataThrottle, HandleSignalkData, Time);
         SignalkClient.OnDataChanged += HandleSignalkDataThrottled;
+        // The charts run to now, also while nothing comes in at all.
+        _chartClock = Time.CreateTimer(_ => HandleSignalkDataThrottled(), null,
+            NavigationAverages.WindSamplePeriod, NavigationAverages.WindSamplePeriod);
         await Polar.InitializeAsync();
 
         // Pre-warm NavigationAverages from server history for the
@@ -706,6 +709,7 @@
     /// continues at full rate.</para></summary>
     private static readonly TimeSpan HandleDataThrottle = TimeSpan.FromMilliseconds(300);
     private RenderThrottle? _handleDataThrottle;
+    private ITimer? _chartClock;
 
     private void HandleSignalkDataThrottled() => _handleDataThrottle?.Request();
 
@@ -747,6 +751,7 @@
     public void Dispose()
     {
         SignalkClient.OnDataChanged -= HandleSignalkDataThrottled;
+        _chartClock?.Dispose();
         _handleDataThrottle?.Dispose();
         _seedCts?.Cancel();
         _seedCts?.Dispose();
@@ -754,15 +759,15 @@
 
     /// <summary>Cache key for what is computed over a wind buffer's
     /// window: the chart series and the variability figures. The window's
-    /// trailing edge slides with the clock even when no sample lands, so
-    /// the second bucket forces a rebuild at most once a second while the
+    /// trailing edge slides with the clock even when no sample lands, so a
+    /// bucket of the sampling period forces a rebuild once a period while the
     /// buffer is idle; otherwise a rebuild happens only when the buffer
     /// changed (Version), the source flipped (apparent / true), the unit did
     /// or the helm picked another window.</summary>
-    private readonly record struct HistorySeriesKey(object Source, long Version, int WindowMinutes, long Second, Unit SpeedUnit);
+    private readonly record struct HistorySeriesKey(object Source, long Version, int WindowMinutes, long Period, Unit SpeedUnit);
 
     private HistorySeriesKey KeyFor(object source, long version)
-        => new(source, version, windowMinutes, Time.GetUtcNow().Ticks / TimeSpan.TicksPerSecond, Units.Speed);
+        => new(source, version, windowMinutes, Time.GetUtcNow().Ticks / NavigationAverages.WindSamplePeriod.Ticks, Units.Speed);
 
     private HistorySeriesKey _dirSeriesKey;
     private HistorySeriesKey _spdSeriesKey;
@@ -770,8 +775,8 @@
     private OnaPlotter.Utilities.ChartSeries _spdSeries = OnaPlotter.Utilities.ChartSeries.Empty;
 
     /// <summary>Trailing-window chart series from
-    /// <see cref="INavigationAverages"/>, projected into the view's
-    /// display unit (the helm's for speed, deg [0, 360) for direction) and
+    /// <see cref="INavigationAverages"/>, in the helm's unit for speed and
+    /// in unwrapped degrees for direction,
     /// decimated to <see cref="MaxRenderedChartPoints"/> vertices.
     /// Source buffer follows the unified mode:
     ///   apparent + speed     -> AWS
@@ -798,17 +803,9 @@
         var dirKey = KeyFor(dirSource, dirSource.Version);
         if (dirKey != _dirSeriesKey)
         {
-            _dirSeries = dirSource.ChartIn(window, MaxRenderedChartPoints, CompassDegreesProjection);
+            _dirSeries = dirSource.ChartIn(window, MaxRenderedChartPoints);
             _dirSeriesKey = dirKey;
         }
         return _dirSeries;
-    }
-
-    /// <summary>rad to deg in [0, 360). AWA is bow-relative ±π in the
-    /// buffer; the same normalisation shows port wind as 270..359.</summary>
-    private static double CompassDegreesProjection(double rad)
-    {
-        double deg = rad * 180.0 / Math.PI;
-        return deg < 0 ? deg + 360 : deg;
     }
 }

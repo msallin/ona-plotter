@@ -11,7 +11,11 @@
 //     npx playwright test popups.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
-import { waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing } from './helpers.js';
+import {
+    waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing, centreOn, controllableStream,
+    expectTouchTargets, mockWeatherAbsent,
+} from './helpers.js';
+import { serveResources, startAt, withoutRadar, withoutServerCourse, withoutVesselList } from './chartPixels.js';
 
 const ZOOM = 15;
 // PopupPlacement.TipPx plus the marker gap: the tip's point over the anchor.
@@ -132,3 +136,79 @@ test.describe('Popups on the chart', () => {
         await expect(box).toHaveCount(0);
     });
 });
+
+// A note and a MOB of a stubbed server, on a touch screen.
+test.describe('Popup controls on a touch screen', () => {
+    test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+    const boat = { latitude: 43.2, longitude: -7.6 };
+    const noteAt = { latitude: 43.1975, longitude: -7.602 };
+    const mobAt = { latitude: 43.2015, longitude: -7.597 };
+    const mob = {
+        name: 'MOB', createdAt: '2026-01-01T12:00:00Z',
+        feature: {
+            type: 'Feature', properties: { isMob: true, isActive: true },
+            geometry: { type: 'Point', coordinates: [mobAt.longitude, mobAt.latitude] },
+        },
+    };
+
+    test.beforeEach(async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
+        test.setTimeout(120_000);
+        await blockBaseTiles(page);
+        await serveResources(page, {
+            notes: { rock: { title: 'Rock', description: 'Dries at low water; keep well to the south of it. '.repeat(3), position: noteAt } },
+            waypoints: { mob }, regions: {}, routes: {}, charts: {},
+        });
+        await withoutServerCourse(page);
+        await withoutVesselList(page);
+        await withoutRadar(page);
+        await mockWeatherAbsent(page);
+        await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
+        await startAt(page, boat, ZOOM);
+        await page.goto('map');
+        await waitForMapReady(page);
+        await centreOn(page, boat, ZOOM);
+    });
+
+    // A note's pin stands above its position, a MOB's mark is centred on it.
+    const marks = [[POPUP.note, { ...noteAt, latitude: noteAt.latitude + 0.0004 }], [POPUP.mob, mobAt]];
+
+    for (const [kind, onMark] of marks) {
+        test(`every control of a ${kind} popup takes a finger, the cross beside the content, on a phone too`, async ({ page }) => {
+            await tapUntilOpen(page, kind, () => onMark);
+            await expectFingerSizedPopup(page, kind);
+            await page.setViewportSize({ width: 360, height: 740 });
+            expect((await page.locator(popup(kind)).boundingBox()).width, 'wider than a phone').toBeLessThanOrEqual(360);
+        });
+    }
+});
+
+test.describe('AIS popup on a touch screen', () => {
+    test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+    test('every link takes a finger', async ({ page, request, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
+        test.setTimeout(180_000);
+        await blockBaseTiles(page);
+        await page.goto('map');
+        await waitForMapReady(page);
+        await stopFollowing(page);
+        const { targets: [target] } = await scene(request);
+        const nowAt = async () => (await scene(request)).targets.find((t) => t.id === target.id) ?? target;
+        await tapUntilOpen(page, POPUP.ais, nowAt, { zoom: ZOOM });
+
+        await expectFingerSizedPopup(page, POPUP.ais);
+    });
+});
+
+/** Every button and link of the open popup is touch sized and its cross,
+ * if it has one, stands beside the content. */
+async function expectFingerSizedPopup(page, kind) {
+    await expectTouchTargets(page, `${popup(kind)} a, ${popup(kind)} button`);
+    const gap = await page.locator(popup(kind)).evaluate((el) => {
+        const cross = el.querySelector(':scope > .ona-popup-close-button')?.getBoundingClientRect();
+        return cross ? cross.left - el.querySelector('.ona-popup-content').getBoundingClientRect().right : 0;
+    });
+    expect(gap, 'content under the cross').toBeGreaterThanOrEqual(-0.5);
+}

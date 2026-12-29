@@ -47,9 +47,10 @@ public sealed class WindRosePartsTests
         await Assert.That(Drawn(cut).SequenceEqual([10, 20, 30])).IsTrue();
     }
 
+    /// <summary>A sample a minute, made as the last one came.</summary>
     private static ChartSeries Series(params double[] values)
         => new([.. values.Select((v, i) => new TimeSeriesSample(Start.AddMinutes(i), v))],
-            values.Length, values.Min(), values.Max(), values.Average());
+            values.Length, values.Min(), values.Max(), values.Average(), Start.AddMinutes(values.Length - 1));
 
     [Test]
     public async Task Chart_IsRedrawnForANewSeries_AndOnlyThen()
@@ -84,5 +85,57 @@ public sealed class WindRosePartsTests
 
         cut.Render(p => p.Add(c => c.SpeedUnit, Unit.KilometersPerHour));
         await Assert.That(cut.FindAll("text").Select(t => t.TextContent)).Contains("km/h");
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(-360)]
+    [Arguments(360)]
+    public async Task Chart_DirectionAboutNorth_LabelsBothSidesWithCompassValues(int turns)
+    {
+        using var ctx = new BunitContext();
+        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, Series(turns - 5, turns + 5))
+            .Add(c => c.View, WindChartView.Direction).Add(c => c.SpeedUnit, Unit.Knots));
+
+        string[] ticks = [.. cut.FindAll("text[text-anchor='end']").Select(t => t.TextContent).Where(t => t != "°")];
+
+        await Assert.That(ticks.SequenceEqual(["20", "10", "0", "350", "340"])).IsTrue();
+    }
+
+    private static double[] X(string points) => [.. points.Split(' ')
+        .Select(p => double.Parse(p.Split(',')[0], CultureInfo.InvariantCulture))];
+
+    // The plot runs from x 40 to 410.
+    [Test]
+    [Arguments(0, 410)]
+    [Arguments(40, 163.3)]
+    public async Task Chart_RunsToNow_AndEndsItsLineAtTheLastSample(int silentMinutes, double lineEnd)
+    {
+        using var ctx = new BunitContext();
+        var series = Series([.. Enumerable.Repeat(10.0, 21)]) with { AsOf = Start.AddMinutes(20 + silentMinutes) };
+        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, series).Add(c => c.View, WindChartView.Speed)
+            .Add(c => c.SpeedUnit, Unit.Knots));
+
+        await Assert.That(X(cut.Find("polyline").GetAttribute("points")!)[^1]).IsEqualTo(lineEnd);
+        double[] area = X(cut.Find("polygon").GetAttribute("points")!);
+        await Assert.That(area[^2]).IsEqualTo(lineEnd).Because("the area closes under the line");
+        await Assert.That(area[^1]).IsEqualTo(40);
+        var now = cut.FindAll("text").Single(t => t.TextContent == "now");
+        await Assert.That(now.GetAttribute("x")).IsEqualTo("410.0");
+    }
+
+    [Test]
+    [Arguments(59.4, "-59s")]
+    [Arguments(59.6, "-1m")]
+    [Arguments(600, "-10m")]
+    public async Task Chart_NamesTheAgeOfItsOldestSample(double seconds, string label)
+    {
+        using var ctx = new BunitContext();
+        var series = Series(10, 12) with { AsOf = Start.AddSeconds(seconds) };
+
+        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, series).Add(c => c.View, WindChartView.Speed)
+            .Add(c => c.SpeedUnit, Unit.Knots));
+
+        await Assert.That(cut.FindAll("text").Single(t => t.GetAttribute("x") == "40.0").TextContent).IsEqualTo(label);
     }
 }

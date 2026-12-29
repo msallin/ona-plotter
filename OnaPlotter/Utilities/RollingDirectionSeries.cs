@@ -75,31 +75,31 @@ public sealed class RollingDirectionSeries
     /// about <paramref name="maxVertices"/> stride-sampled vertices plus
     /// min / max / mean over every non-zero-weight in-window sample, read
     /// straight from storage without copying the window.
-    /// <paramref name="project"/> converts the stored radians to the
-    /// display unit before it is measured; min / max / mean are linear
-    /// over the projected values, matching a compass-scale chart axis.
+    /// <para>The values are unwrapped degrees, so they may lie outside
+    /// 0 to 360: each sample is the one before plus the short way round to it,
+    /// which keeps a wind about north one line and its mean in the north.
+    /// Example: 355, 5, 355 give -5, 5, -5.</para>
     /// Empty when nothing is in the window or the window exceeds
     /// <see cref="MaxRetention"/>.
     /// </summary>
-    public ChartSeries ChartIn(TimeSpan window, int maxVertices, Func<double, double>? project = null)
+    public ChartSeries ChartIn(TimeSpan window, int maxVertices)
     {
-        if (maxVertices < 2)
-            throw new ArgumentOutOfRangeException(nameof(maxVertices), maxVertices, "Need at least two vertices.");
-        if (window <= TimeSpan.Zero || window > MaxRetention) return ChartSeries.Empty;
-        var now = _buffer.Now;
-        _buffer.EvictOlderThan(now - MaxRetention);
-        int firstIdx = _buffer.FirstIndexSince(now - window);
+        int firstIdx = _buffer.TryPrepareQuery(window, 0, out var cutoff) ? _buffer.FirstIndexSince(cutoff) : _buffer.End;
         int count = 0;
         for (int i = firstIdx; i < _buffer.End; i++)
             if (_buffer[i].Weight > 0) count++;
         var builder = new ChartSeriesBuilder(count, maxVertices);
+        double previous = 0, unwrapped = 0;
         for (int i = firstIdx; i < _buffer.End; i++)
         {
             var s = _buffer[i];
             if (s.Weight <= 0) continue;
-            builder.Add(s.Ts, project is null ? s.AngleRad : project(s.AngleRad));
+            double deg = s.AngleRad * GeoMath.RadToDeg;
+            unwrapped += Angle.Delta(previous, deg);
+            previous = deg;
+            builder.Add(s.Ts, unwrapped);
         }
-        return builder.Build();
+        return builder.Build(_buffer.Now);
     }
 
     /// <summary>Circular mean over the trailing <paramref name="window"/>,

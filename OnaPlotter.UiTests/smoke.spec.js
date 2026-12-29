@@ -64,3 +64,22 @@ test('map control bar buttons all click without crashing', async ({ page, pageEr
     }
     expect(clicked.size).toBeGreaterThan(5);
 });
+
+test.describe('Pages on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    test('every path takes the whole width of its table, under no column header', async ({ page }) => {
+        await page.goto('paths');
+        const table = page.locator('.paths-table').first();
+        await expect(table).toBeVisible();
+        await expect(table.locator('.paths-row-header')).toBeHidden();
+        const narrowest = await table.evaluate(el => Math.min(
+            ...[...el.querySelectorAll('.paths-row:not(.paths-row-header)')].map(row => row.getBoundingClientRect().width)));
+        expect(narrowest).toBeGreaterThan((await table.boundingBox()).width - 4);
+    });
+
+    test('the Dashboard tiles read at the compact size', async ({ page }) => {
+        await page.goto('');
+        await expect(page.locator('.card .display-6').first()).toHaveCSS('font-size', '19.2px');
+    });
+});

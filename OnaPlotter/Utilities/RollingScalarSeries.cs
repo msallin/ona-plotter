@@ -80,19 +80,14 @@ public sealed class RollingScalarSeries
     /// </summary>
     public ChartSeries ChartIn(TimeSpan window, int maxVertices, Func<double, double>? project = null)
     {
-        if (maxVertices < 2)
-            throw new ArgumentOutOfRangeException(nameof(maxVertices), maxVertices, "Need at least two vertices.");
-        if (window <= TimeSpan.Zero || window > MaxRetention) return ChartSeries.Empty;
-        var now = _buffer.Now;
-        _buffer.EvictOlderThan(now - MaxRetention);
-        int firstIdx = _buffer.FirstIndexSince(now - window);
+        int firstIdx = _buffer.TryPrepareQuery(window, 0, out var cutoff) ? _buffer.FirstIndexSince(cutoff) : _buffer.End;
         var builder = new ChartSeriesBuilder(_buffer.End - firstIdx, maxVertices);
         for (int i = firstIdx; i < _buffer.End; i++)
         {
             var (ts, value) = _buffer[i];
             builder.Add(ts, project is null ? value : project(value));
         }
-        return builder.Build();
+        return builder.Build(_buffer.Now);
     }
 
     /// <summary>
