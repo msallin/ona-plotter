@@ -18,19 +18,18 @@ internal sealed class RouteEditTool : EditTool
     private readonly RouteEditSession _route;
     private readonly HandleSprites _handles;
     private readonly TextCache<ShownDistance> _legs = new(EditTexts.Distance);
-    private Rgba _color;
 
     public RouteEditTool(GlEngineHost host, GlyphAtlas glyphs, RouteEditSession route, int order)
-        : base(host, glyphs, route, SceneSlot.EditHandles, order)
+        : base(host, glyphs, route, SceneSlot.EditHandles, order, EditLook.RouteToken, EditLook.HandleToken)
     {
         _route = route;
         _handles = new HandleSprites(host);
-        ResolveColors();
+        AskSprites();
     }
 
     protected override float HandlePx => EditLook.HandlePx;
     protected override float LineTargetPx => 40;
-    protected override GhostLook Ghost => _handles.Ghost(_color);
+    protected override GhostLook Ghost => _handles.Ghost(Colors[0]);
 
     protected override void TakeVertices() => Shape.Set(_route.Vertices);
 
@@ -49,14 +48,9 @@ internal sealed class RouteEditTool : EditTool
     }
 
     protected override void DrawLine(RecordBuffer records) =>
-        records.Path(Shape, closed: false, LineWidthPx, LineDashPx, LineGapPx, _color.WithOpacity(LineOpacity));
+        records.Path(Shape, closed: false, LineWidthPx, LineDashPx, LineGapPx, Colors[0].WithOpacity(LineOpacity));
 
     protected override void DrawHandle(RecordBuffer records, int index, WorldPoint at) => _handles.Draw(records, at);
 
-    protected override bool ResolveColors()
-    {
-        var was = _color;
-        _color = Host.Theme.Color(EditLook.RouteToken);
-        return _handles.ResolveColor() | _color != was;
-    }
+    protected override void AskSprites() => _handles.Ask(Colors[1]);
 }

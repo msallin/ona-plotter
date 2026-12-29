@@ -66,7 +66,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
     private WorldPoint _center;
     private double _regionHalf, _scale;
     private long _sessionVersion = -1, _cameraVersion = -1, _labelVersion;
-    private long _themeVersion, _metricsVersion = -1, _atlasVersion = -1;
+    private long _metricsVersion = -1, _atlasVersion = -1;
     // The geometry, the region or a text changed (labels and batches); or
     // only batches are to be written: the lines and what is below them, the
     // sprites and labels.
@@ -77,7 +77,11 @@ internal abstract class EditTool : ILabelSource, IDisposable
     /// <param name="session">What is edited.</param>
     /// <param name="slot">Where the handles and labels go.</param>
     /// <param name="order">Which tool is over which, from 0.</param>
-    protected EditTool(GlEngineHost host, GlyphAtlas glyphs, IEditSession session, SceneSlot slot, int order)
+    /// <param name="tokens">The theme's colours the tool draws in
+    /// (<see cref="Colors"/>). Its constructor calls
+    /// <see cref="AskSprites"/> once its sprites are there.</param>
+    protected EditTool(GlEngineHost host, GlyphAtlas glyphs, IEditSession session, SceneSlot slot, int order,
+        params string[] tokens)
     {
         Host = host;
         _glyphs = glyphs;
@@ -87,7 +91,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
         LineBatch = host.Scene.Create(SceneSlot.CpaOverlays, BatchKind.Lines);
         GuideBatch = host.Scene.Create(slot, BatchKind.Lines);
         MarkBatch = host.Scene.Create(slot, BatchKind.TexturedQuads);
-        _themeVersion = host.Theme.Version;
+        Colors = new ThemeColors(host, OnColors, tokens);
         glyphs.AddSource(this);
     }
 
@@ -114,6 +118,9 @@ internal abstract class EditTool : ILabelSource, IDisposable
     }
 
     protected GlEngineHost Host { get; }
+
+    /// <summary>The colours of the tool's tokens.</summary>
+    protected ThemeColors Colors { get; }
 
     /// <summary>The session's vertices, projected.</summary>
     protected RouteShape Shape { get; } = new();
@@ -156,9 +163,16 @@ internal abstract class EditTool : ILabelSource, IDisposable
 
     protected abstract void DrawHandle(RecordBuffer records, int index, WorldPoint at);
 
-    /// <summary>Reads the colours off the theme and asks for the sprites in
-    /// them; true when one changed.</summary>
-    protected virtual bool ResolveColors() => false;
+    /// <summary>Asks for the sprites in <see cref="Colors"/>.</summary>
+    protected virtual void AskSprites()
+    {
+    }
+
+    private void OnColors()
+    {
+        AskSprites();
+        _redrawLines = _redrawMarks = true;
+    }
 
     // --- Frame ------------------------------------------------------------------------------
 
@@ -205,16 +219,6 @@ internal abstract class EditTool : ILabelSource, IDisposable
     /// <summary>Writes the batches when something they show changed.</summary>
     public void Draw()
     {
-        if (Host.Theme.Version != _themeVersion)
-        {
-            // New sprites are built in the next frame.
-            if (ResolveColors())
-            {
-                Host.RequestFrame();
-                _redrawLines = _redrawMarks = true;
-            }
-            _themeVersion = Host.Theme.Version;
-        }
         if (Host.Atlas.Version != _atlasVersion || _glyphs.MetricsVersion != _metricsVersion)
         {
             _atlasVersion = Host.Atlas.Version;
@@ -368,6 +372,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
     public virtual void Dispose()
     {
         _glyphs.RemoveSource(this);
+        Colors.Dispose();
         Host.Scene.Destroy(LineBatch);
         Host.Scene.Destroy(GuideBatch);
         Host.Scene.Destroy(MarkBatch);

@@ -17,7 +17,7 @@ public class ChartThemeTests
     private static int Reads(AnnotationRig rig, string token) => rig.Bridge.Log.Count(l => l == "color " + token);
 
     [Test]
-    public async Task Two_Layers_Of_One_Token_Read_It_Once_Per_Change_And_Hear_Only_Of_Their_Own()
+    public async Task Two_Layers_Of_One_Token_Read_It_Once_Per_Change_And_Each_Hears_Of_It()
     {
         var rig = new AnnotationRig();
         rig.Bridge.Settle();
@@ -33,8 +33,27 @@ public class ChartThemeTests
         rig.Bridge.Settle();
 
         await Assert.That(Reads(rig, Token)).IsEqualTo(2);
-        await Assert.That((first, second)).IsEqualTo((0, 1));
+        await Assert.That((first, second)).IsEqualTo((1, 1));
         await Assert.That(b[1]).IsEqualTo(night);
+    }
+
+    [Test]
+    public async Task A_Look_That_Changes_No_Colour_Is_Still_Told_Once()
+    {
+        var rig = new AnnotationRig();
+        rig.Bridge.Settle();
+        int told = 0;
+        using var colors = new ThemeColors(rig.Host, () => told++, Token);
+        var before = colors[0];
+
+        rig.Host.Theme.SetChoice(ChartThemeChoice.HighContrast);
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+
+        await Assert.That((told, colors[0])).IsEqualTo((1, before));
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await Assert.That(told).IsEqualTo(1);
     }
 
     [Test]

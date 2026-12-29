@@ -31,17 +31,16 @@ internal sealed class MeasureTool : EditTool
     private readonly AtlasSprite _edge, _dot, _vessel;
     private readonly TextCache<ShownLeg> _legs = new(EditTexts.Leg);
     private ShownReference _north = new(NorthReference.True, 0);
-    private Rgba _color;
 
     public MeasureTool(GlEngineHost host, GlyphAtlas glyphs, MeasureSession measure, int order)
-        : base(host, glyphs, measure, SceneSlot.Measure, order)
+        : base(host, glyphs, measure, SceneSlot.Measure, order, EditLook.MeasureToken)
     {
         _measure = measure;
         _edge = new AtlasSprite(host.Atlas);
         _edge.Ask(new SpriteSpec(SpriteShape.Circle, DotPx + DotEdgePx, DotEdgePx, Rgba.Transparent, Rgba.Black.WithOpacity(0.45)));
         _dot = new AtlasSprite(host.Atlas);
         _vessel = new AtlasSprite(host.Atlas);
-        ResolveColors();
+        AskSprites();
     }
 
     /// <summary>The north the legs' bearings are shown in; true when that
@@ -57,7 +56,7 @@ internal sealed class MeasureTool : EditTool
     protected override float HandlePx => DotPx;
     protected override float LineTargetPx => 24;
     protected override bool HasNumbers => false;
-    protected override GhostLook Ghost => new(DotPx, null, _color.WithOpacity(EditLook.DeltaOpacity), _color, GhostLabelRisePx);
+    protected override GhostLook Ghost => new(DotPx, null, Colors[0].WithOpacity(EditLook.DeltaOpacity), Colors[0], GhostLabelRisePx);
 
     public override bool IsDraggable(int index) => _measure.IsDraggable(index);
 
@@ -78,9 +77,10 @@ internal sealed class MeasureTool : EditTool
     protected override void DrawLine(RecordBuffer records)
     {
         var legs = _measure.Legs;
+        var color = Colors[0];
         for (int k = 0; k < legs.Length; k++)
             records.Line(Shape.Drawn(k), Shape.Drawn(k + 1), 0, LineWidthPx, LineDashPx, LineGapPx,
-                _color.WithOpacity(legs[k].IsKnown ? LineOpacity : UnknownOpacity));
+                color.WithOpacity(legs[k].IsKnown ? LineOpacity : UnknownOpacity));
     }
 
     protected override void DrawHandle(RecordBuffer records, int index, WorldPoint at)
@@ -89,13 +89,9 @@ internal sealed class MeasureTool : EditTool
         records.Sprite(at, (_measure.Points[index].IsVessel ? _vessel : _dot).Rect);
     }
 
-    protected override bool ResolveColors()
+    protected override void AskSprites()
     {
-        var was = _color;
-        _color = Host.Theme.Color(EditLook.MeasureToken);
-        if (_color == was) return false;
-        _dot.Ask(new SpriteSpec(SpriteShape.Circle, DotPx, 0, _color, Rgba.Transparent));
-        _vessel.Ask(new SpriteSpec(SpriteShape.Circle, DotPx - VesselRingPx, VesselRingPx, Rgba.Transparent, _color));
-        return true;
+        _dot.Ask(new SpriteSpec(SpriteShape.Circle, DotPx, 0, Colors[0], Rgba.Transparent));
+        _vessel.Ask(new SpriteSpec(SpriteShape.Circle, DotPx - VesselRingPx, VesselRingPx, Rgba.Transparent, Colors[0]));
     }
 }

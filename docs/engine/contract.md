@@ -1417,8 +1417,12 @@ the same for the data and the link, once per waking.
   map is mounted, before its first frame, and again when the setting changes
   (`MapDisplaySettingsController` on the chart page). Most
   layers follow it through `ThemeColors`, so the first frame after a change
-  is drawn in the new colours; the own track, the edit tools and the charts'
-  night filter compare its `Version` or `IsNight` themselves. A rebuild of
+  is drawn in the new colours. `ThemeColors` tells its layer of every
+  `Version`, whether a token's colour differs or not; the charts' night filter
+  and marks and the History map compare `Version` themselves. Whatever is drawn
+  or cached from `ChartTheme` follows `ThemeColors` or compares `Version`,
+  never a colour or a single property: a layer may read `Kind` besides its
+  tokens. A rebuild of
   the label atlas reads no colour again. A hazard's fill and glyph red is the same in every
   theme; its edge takes the theme's danger ink.
 - **Inks.** Every chart ink, at each opacity it is drawn at, has a contrast

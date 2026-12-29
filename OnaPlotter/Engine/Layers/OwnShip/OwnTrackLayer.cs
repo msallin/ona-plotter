@@ -52,8 +52,9 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     private readonly ChunkedBatch _server;
     private readonly CameraOrigin _origin = new();
     private readonly float[] _trailRing = new float[TrackRuns.SegmentCap * LineRecord.Floats];
-    private Rgba[] _palette = [];
-    private long _themeVersion;
+    private readonly ThemeColors _colors;
+    // One per speed bucket, blended from the colours.
+    private readonly Rgba[] _palette = new Rgba[SpeedBuckets.Buckets.Length];
 
     // The trail encoded in _trailRing: segments up to _encodedEnd, relative
     // to _encodedOrigin. A segment never changes once stored, so only the
@@ -89,7 +90,8 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _trail = new ChunkedBatch(host.Scene, SceneSlot.Tracks, BatchKind.Lines, LineRecord.Floats, TrailRecordsPerChunk);
         _server = new ChunkedBatch(host.Scene, SceneSlot.Tracks, BatchKind.Lines, LineRecord.Floats);
-        ResolvePalette();
+        _colors = new ThemeColors(host, OnColors, SpeedColor.SlowToken, SpeedColor.MidToken, SpeedColor.FastToken);
+        BlendPalette();
         _onBounds = OnBoundsChanged;
         host.Camera.BoundsChanged += _onBounds;
         host.AddStage(FramePhase.Layers, this);
@@ -185,8 +187,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
 
     void IFrameStage.Run(double t)
     {
-        if (_host.Theme.Version != _themeVersion && ResolvePalette())
-            _trailReencode = _trailDirty = _serverEncodeDirty = true;
         var camera = _host.Camera;
         // A clipped track follows the view once it rests or a follow pan
         // moves it: split again when it left the clip.
@@ -314,24 +314,22 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             (float)(s.End.Y - origin.Y), 0, WidthPx, 0, 0, color);
     }
 
-    // Reads the ramp's colours off the theme and blends one per speed bucket;
-    // true when they changed.
-    private bool ResolvePalette()
+    private void OnColors()
     {
-        var theme = _host.Theme;
-        Rgba slow = theme.Color(SpeedColor.SlowToken), mid = theme.Color(SpeedColor.MidToken),
-            fast = theme.Color(SpeedColor.FastToken);
-        var palette = new Rgba[SpeedBuckets.Buckets.Length];
-        for (int i = 0; i < palette.Length; i++)
+        BlendPalette();
+        _trailReencode = _trailDirty = _serverEncodeDirty = true;
+    }
+
+    // The ramp's three colours, blended to one per speed bucket.
+    private void BlendPalette()
+    {
+        Rgba slow = _colors[0], mid = _colors[1], fast = _colors[2];
+        for (int i = 0; i < _palette.Length; i++)
         {
             var (upper, f) = SpeedColor.RampAt(SpeedBuckets.Buckets[i]);
             var (from, to) = upper ? (mid, fast) : (slow, mid);
-            palette[i] = new Rgba(Blend(from.R, to.R, f), Blend(from.G, to.G, f), Blend(from.B, to.B, f), 255).WithOpacity(Opacity);
+            _palette[i] = new Rgba(Blend(from.R, to.R, f), Blend(from.G, to.G, f), Blend(from.B, to.B, f), 255).WithOpacity(Opacity);
         }
-        _themeVersion = theme.Version;
-        if (palette.AsSpan().SequenceEqual(_palette)) return false;
-        _palette = palette;
-        return true;
     }
 
     private static byte Blend(byte from, byte to, double f) => (byte)Math.Round(from + f * (to - from));
@@ -344,6 +342,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         _disposed = true;
         _host.Camera.BoundsChanged -= _onBounds;
         _host.RemoveStage(FramePhase.Layers, this);
+        _colors.Dispose();
         _trail.Destroy();
         _server.Destroy();
         _host.RequestFrame();

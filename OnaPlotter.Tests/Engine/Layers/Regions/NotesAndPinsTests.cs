@@ -174,6 +174,9 @@ public class NotesAndPinsTests
     {
         var rig = new AnnotationRig();
         Note(rig, "n", 500, 300);
+        // A sprite of the old theme that nothing asks for in the new one.
+        rig.Host.Atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 40, 0, AnnotationRig.NoteFill, Rgba.Transparent));
+        rig.Host.RequestFrame();
         rig.Bridge.Settle();
         rig.FillSpriteAtlas();
         rig.Bridge.Colors[NoteLayer.FillToken] = new Rgba(80, 30, 10, 255).Packed;
