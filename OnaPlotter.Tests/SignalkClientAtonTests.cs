@@ -1,4 +1,6 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services;
@@ -16,10 +18,13 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkClientAtonTests
 {
-    private static (SignalkClient client, AtonStore store, AisStore ais) NewClient()
+    private const string Stamp = "2026-04-25T18:00:00.000Z";
+
+    private static (SignalkClient client, AtonStore store, AisStore ais) NewClient(string now = Stamp)
     {
-        var atons = new AtonStore();
-        var ais = new AisStore();
+        var time = new FakeTimeProvider(DateTimeOffset.Parse(now, CultureInfo.InvariantCulture));
+        var atons = new AtonStore(time);
+        var ais = new AisStore(time);
         var c = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
@@ -30,8 +35,8 @@ public class SignalkClientAtonTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: atons,
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
+            time: time);
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return (c, atons, ais);
     }
@@ -39,7 +44,7 @@ public class SignalkClientAtonTests
     private static string AtonDelta(string context, string path, string valueJson) => $@"{{
       ""context"":""{context}"",
       ""updates"":[{{
-        ""timestamp"":""2026-04-25T18:00:00.000Z"",
+        ""timestamp"":""{Stamp}"",
         ""values"":[{{ ""path"":""{path}"", ""value"":{valueJson} }}]
       }}]
     }}";
@@ -73,6 +78,40 @@ public class SignalkClientAtonTests
         var aton = atons.GetAtons().Single();
         await Assert.That(aton.Latitude).IsEqualTo(47.5);
         await Assert.That(aton.Longitude).IsEqualTo(-122.25);
+    }
+
+    // On a new link the server sends what it holds, of a mark long gone too.
+    [Test]
+    [Arguments("atons.", "2026-04-26T19:00:00Z", null, 0)]
+    [Arguments("shore.basestations.", "2026-04-26T19:00:00Z", null, 0)]
+    [Arguments("atons.", "2026-04-26T17:00:00Z", null, 1)]
+    // The server's clock is two days behind, and tells so.
+    [Arguments("atons.", "2026-04-27T18:01:00Z", "2026-04-25T18:01:00Z", 1)]
+    public async Task AMarkLastHeardOverADayAgo_IsNotDrawn(string root, string now, string? serverNow, int drawn)
+    {
+        var (c, atons, _) = NewClient(now);
+        if (serverNow is not null) c.ProcessMessage($$"""{"name":"sk","version":"2.0.0","timestamp":"{{serverNow}}"}""");
+
+        c.ProcessMessage(AtonDelta(root + "urn:mrn:imo:mmsi:992111234", "navigation.position",
+            "{\"latitude\":47.5, \"longitude\":-122.25}"));
+
+        await Assert.That(atons.GetAtons().Length).IsEqualTo(drawn);
+    }
+
+    // Without a timestamp, or with one ahead of the server's time.
+    [Test]
+    [Arguments("")]
+    [Arguments("\"timestamp\":\"2026-04-25T18:05:00Z\",")]
+    public async Task AMarkWhoseAgeNothingTells_CountsAsHeardNow(string timestamp)
+    {
+        var (c, atons, _) = NewClient();
+
+        c.ProcessMessage($$$"""
+            {"context":"atons.urn:mrn:imo:mmsi:992111234","updates":[{{{{timestamp}}}
+             "values":[{"path":"navigation.position","value":{"latitude":47.5,"longitude":-122.25}}]}]}
+            """);
+
+        await Assert.That(atons.GetAtons().Single().LastSeen).IsEqualTo(new DateTime(2026, 4, 25, 18, 0, 0, DateTimeKind.Utc));
     }
 
     [Test]

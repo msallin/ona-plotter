@@ -73,13 +73,28 @@ public class BuddiesSectionTests
         await Assert.That(cut.Markup).DoesNotContain("5.0 nm");
     }
 
+    // Boats without an MMSI: nothing but the URN tells them apart.
+    [Test]
+    public async Task TwoBuddiesWithTheSameName_AreTwoRows_AlsoWhenRenderedAgain()
+    {
+        using var ctx = new Bunit.BunitContext();
+        SignalkBuddy[] tenders = [Buddy("urn:mrn:signalk:uuid:1", "Tender"), Buddy("urn:mrn:signalk:uuid:2", "Tender")];
+        var cut = ctx.Render<BuddiesSection>(p => p
+            .Add(x => x.Buddies, tenders)
+            .Add(x => x.Vessels, Array.Empty<VesselListEntry>()));
+        Expand(cut);
+        cut.Render(p => p.Add(x => x.Buddies, [.. tenders.Reverse()]));
+
+        await Assert.That(cut.FindAll(".vessel-buddy").Count).IsEqualTo(2);
+    }
+
     [Test]
     public async Task No_Refresh_Button_In_Section()
     {
-        // No in-panel Refresh button: the buddy list refreshes itself on
-        // reconnect / on the BuddyList seed, so the button is visual
-        // noise. If one is wanted, ship an explicit Parameter + test
-        // rather than letting this title leak back in.
+        // No in-panel Refresh button: the page reads the buddy list again
+        // whenever it may have changed, so the button is visual noise. If
+        // one is wanted, ship an explicit Parameter + test rather than
+        // letting this title leak back in.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<BuddiesSection>(p => p
             .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1", "A") })

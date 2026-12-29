@@ -1,6 +1,7 @@
 @* Chartplotter: live map with HUD instruments, AIS targets, MOB, anchor watch. *@
 
 @page "/map"
+@using System.Net
 @using OnaPlotter.Components.Map
 @using OnaPlotter.Engine
 @using OnaPlotter.Engine.Charts
@@ -790,8 +791,8 @@
     private ActiveRouteController? _activeRouteSync;
 
     // AIS / AtoN payload builders + pushers. Page kicks Push
-    // off the 3 s timer / AtonStore event; controllers own the
-    // snapshot build + diff pre-computation.
+    // off the 3 s timer; controllers own the snapshot build + diff
+    // pre-computation.
     private AisLayerController? _aisController;
     private AtonLayerController? _atonController;
 
@@ -909,6 +910,11 @@
     // menu is visible.
     private PressedWaypoint? contextMenuWp;
     private IReadOnlyList<SignalkBuddy> loadedBuddies = [];
+    // The AisStore.BuddyHints the list held has answered.
+    private int _buddyHintsAnswered;
+    private long? _buddyHintReadAt;
+    // A vessel that forges its buddy flag costs one read in this time.
+    private static readonly TimeSpan BuddyHintReadInterval = TimeSpan.FromSeconds(30);
     // Note / Region / Waypoint CRUD state lives in the Map.razor.cs
     // code-behind; they all share the context-menu -> dialog ->
     // save shape and moving them out keeps this file focused on
@@ -1159,7 +1165,12 @@
         // on (Map.razor is not safety-critical infrastructure).
         // A new link replays every vessel at once: they are pushed after
         // the initial delay, not up to a whole interval later.
-        if (SignalkClient.IsConnected) aisTimer?.Restart();
+        if (SignalkClient.IsConnected)
+        {
+            aisTimer?.Restart();
+            // The list may have changed while no delta could tell.
+            KickBuddyRead();
+        }
         _anchorSync?.RestartRaiseWait();
         ConnectForecasts();
         Refresh();
@@ -1485,10 +1496,9 @@
         _ = RefreshRadarsAsync();
 
         // Optional: buddy-list plugin. Silently no-ops if not installed.
-        // The returned list seeds AisStore so vessels tracked later get
-        // IsBuddy set on creation; live updates still come via the `buddy`
-        // delta path.
-        BackgroundKick.Run(RefreshBuddiesAsync, Logger, "buddy list");
+        // The list read tags the vessels tracked by then and those that come
+        // later; ReadBuddiesOnHint takes over what changes since.
+        KickBuddyRead();
         StateHasChanged();
 
         // Wake lock is managed globally from MainLayout, not per-page,
@@ -1559,10 +1569,8 @@
         // during the yield (DisposeAsync has already run).
         if (_disposing) return;
         aisTimer = new AisPushTimer(Time, PageVisibility, HandleAisTick);
-        // AtoNs push once after init, then on the AIS tick whenever the
-        // store changed. Their visibility went out with the display
-        // settings above.
-        Atons.OnAtonsUpdated += HandleAtonsUpdated;
+        // AtoNs push once after init, then on the AIS tick. Their
+        // visibility went out with the display settings above.
         _atonController!.Push();
 
         // Marine-POI overlay: push initial visibility (= "any category
@@ -2160,7 +2168,7 @@
         AisLayerController ais, AtonLayerController? atons)
     {
         ais.Push(Data);
-        atons?.PushIfDirty();
+        atons?.Push();
         // The HUD's time-derived state (depth stale / dead badge, tide
         // countdown) changes with no delta arriving; this tick is what
         // shows a silent depth sensor as dead.
@@ -2169,13 +2177,6 @@
         // The vessel list in the open Layers panel follows the AIS tick
         // (the page doesn't re-render for every HUD change).
         if (chartPanelOpen) Refresh();
-    }
-
-    private void HandleAtonsUpdated()
-    {
-        // Fires per AtoN delta (a reconnect replays them all); the AIS
-        // tick pushes once for the whole burst.
-        _atonController?.MarkDirty();
     }
 
     private async Task ToggleFollow()
@@ -2279,6 +2280,7 @@
     private void HandleAisTick()
     {
         _anchor.FollowMessage();
+        ReadBuddiesOnHint();
         _ = PushAisTargets();
         HandleOnRenderer(TickEngineHealth);
     }
@@ -2396,7 +2398,7 @@
     }
 
     /// <summary>Called from the AIS popup's Buddy link. Adds or removes the
-    /// target via the plugin's REST API, then refreshes the buddy list and
+    /// target via the plugin's REST API, then reads the buddy list again and
     /// retags the tracked AIS vessels.</summary>
     public async Task OnToggleBuddy(string context, string? mmsi, string? name, bool currentlyBuddy)
     {
@@ -2410,31 +2412,31 @@
         var r = currentlyBuddy
             ? await BuddyListApi.RemoveAsync(urn)
             : await BuddyListApi.AddAsync(urn, friendly);
-
         if (r.Success)
         {
-            Toasts.Success(currentlyBuddy ? $"Removed {friendly} from buddies" : $"Added {friendly} to buddies");
             AisStore.SetBuddy($"vessels.{urn}", !currentlyBuddy);
             if (currentlyBuddy) loadedBuddies = [.. loadedBuddies.Where(b => b.Urn != urn)];
-            await RefreshBuddiesAsync();
-            // Force an immediate AIS re-push so the open popup (and all
-            // vessel markers) rebind with the new buddy flag - otherwise
-            // the captain waits up to AisPushTimer.Interval to see the change.
-            await PushAisTargets();
         }
         else
         {
-            // Default reason matters: r.Error is null when the API returned
-            // a non-success status with no body, which is almost always
-            // "the buddy-list plugin isn't installed or the request wasn't
-            // authorised" rather than a transient error. Tell the helm what
-            // to check instead of leaving them with developer shorthand.
-            // Buddy list lives in an optional SK plugin; if the helm
-            // hasn't installed it the server just returns "not found".
-            // De-jargon the fallback: helm isn't expected to know
-            // what "authorised" means in the SK admin sense.
-            Toasts.Error($"Buddy update failed: {r.Error ?? "buddy-list plugin missing or you're not signed in."}");
+            // The plugin refuses what another plotter did already, so its
+            // list tells whether the helm got what was asked for.
+            var list = await RefreshBuddiesAsync();
+            if (list is null || list.Any(b => b.Urn == urn) == currentlyBuddy)
+            {
+                bool noPlugin = list is null && r.StatusCode == (int)HttpStatusCode.NotFound;
+                string reason = noPlugin ? "buddy-list plugin not installed"
+                    : r.Error ?? "buddy-list plugin missing or you're not signed in.";
+                Toasts.Error($"Buddy update failed: {reason}");
+                return;
+            }
         }
+        Toasts.Success(currentlyBuddy ? $"Removed {friendly} from buddies" : $"Added {friendly} to buddies");
+        if (r.Success) await RefreshBuddiesAsync();
+        // Force an immediate AIS re-push so the open popup (and all
+        // vessel markers) rebind with the new buddy flag - otherwise
+        // the captain waits up to AisPushTimer.Interval to see the change.
+        await PushAisTargets();
     }
 
     /// <summary>
@@ -2475,28 +2477,44 @@
         Toasts.Info($"{name ?? "Vessel"} alarms back on");
     }
 
-    /// <summary>Re-fetches the buddy list from the plugin and retags all
-    /// tracked AIS vessels. Called after a user-initiated add/remove and
-    /// from the Refresh button on the Buddies panel.</summary>
-    private async Task RefreshBuddiesAsync()
+    private void KickBuddyRead() => BackgroundKick.Run(RefreshBuddiesAsync, Logger, "buddy list");
+
+    /// <summary>Reads the list when a delta tells that it may have changed on
+    /// another plotter, again until a read succeeds.</summary>
+    private void ReadBuddiesOnHint()
     {
+        if (AisStore.BuddyHints == _buddyHintsAnswered) return;
+        if (_buddyHintReadAt is { } last && Time.GetElapsedTime(last) < BuddyHintReadInterval) return;
+        _buddyHintReadAt = Time.GetTimestamp();
+        KickBuddyRead();
+    }
+
+    /// <summary>Reads the buddy list from the plugin and retags all tracked
+    /// AIS vessels. Run at the start and on a new link, after the helm added
+    /// or removed one, and on a hint (<see cref="ReadBuddiesOnHint"/>).</summary>
+    /// <returns>The list; null when it could not be read, which leaves the
+    /// buddies as they are.</returns>
+    private async Task<IReadOnlyList<SignalkBuddy>?> RefreshBuddiesAsync()
+    {
+        int hints = AisStore.BuddyHints;
         int read = AisStore.BeginBuddyRead();
         var refreshed = await BuddyListApi.GetAllAsync();
         // The read of the start can still be out when the helm changes a
         // buddy. A list that comes after the page is left still counts for
         // the alarms.
-        if (refreshed is null) return;
+        if (refreshed is null) return null;
         bool isNewest = AisStore.UpdateBuddies(refreshed.Select(b => $"vessels.{b.Urn}"), read);
-        if (_disposing) return;
+        if (_disposing) return refreshed;
         if (!isNewest)
         {
             // The later read can be one of the page before this one, which
             // leaves this page without a list.
-            if (loadedBuddies.Count == 0) await RefreshBuddiesAsync();
-            return;
+            return loadedBuddies.Count == 0 ? await RefreshBuddiesAsync() : refreshed;
         }
+        _buddyHintsAnswered = hints;
         loadedBuddies = refreshed;
         await InvokeAsync(StateHasChanged);
+        return refreshed;
     }
 
     public void OnDismissContextMenu()
@@ -2950,7 +2968,6 @@
         ResourceStore.OnNoteRemoved -= _notes.Removed;
         ResourceStore.OnRegionChanged -= _regions.Changed;
         ResourceStore.OnRegionRemoved -= _regions.Removed;
-        Atons.OnAtonsUpdated -= HandleAtonsUpdated;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
         PageTheme.Applied -= RefreshMapPalette;
         RadarOverlay.OnChanged -= Refresh;

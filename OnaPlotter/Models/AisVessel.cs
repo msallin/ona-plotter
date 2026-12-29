@@ -56,10 +56,10 @@ public sealed class AisVessel
     public string? NavigationState { get; set; }
 
     /// <summary>
-    /// True when the vessel is in the captain's buddy list (populated from
-    /// sbender9/signalk-buddylist-plugin, either via the REST seed at startup
-    /// or the `buddy` path on the delta stream). Buddies are exempt from the
-    /// CPA alarm and get a distinct icon on the map.
+    /// True when the vessel is on the helm's buddy list: exempt from the CPA
+    /// alarm, with an icon of its own. Set only by <c>Services.AisStore</c>
+    /// from the buddy list (REST); a <c>buddy</c> delta is ignored, see
+    /// <see cref="Apply(string, DeltaValue, in Observation)"/>.
     /// </summary>
     public bool IsBuddy { get; set; }
 
@@ -151,17 +151,22 @@ public sealed class AisVessel
     /// <summary>Client-clock instant this entry was created. Lets the
     /// store's prune sweep skip a vessel whose first delta is still
     /// being applied.</summary>
-    public DateTime CreatedUtc { get; }
+    public DateTime CreatedUtc { get; private set; }
 
     private readonly ILogger? _logger;
 
-    /// <summary>One-shot guard for the wire-side `buddy` delta drop
-    /// log. Per-vessel field so one offender doesn't suppress the
-    /// log for other contexts; first hit per vessel logs, subsequent
-    /// drops are silent. Reset only on object destruction (a vessel
-    /// that disappears from AIS range and re-enters gets a fresh
-    /// log entry, which is what we want for forensics).</summary>
-    private bool _buddyDropLogged;
+    // So that a vessel that keeps claiming it doesn't flood the log.
+    private bool _buddyClaimLogged;
+    private bool _buddyHint;
+
+    /// <summary>True once after a <c>buddy</c> delta that says other than
+    /// <see cref="IsBuddy"/>: the buddy list may have changed.</summary>
+    internal bool TakeBuddyHint()
+    {
+        bool hint = _buddyHint;
+        _buddyHint = false;
+        return hint;
+    }
 
     /// <summary>
     /// SignalK paths that count as "real AIS evidence" for the purpose of
@@ -430,14 +435,8 @@ public sealed class AisVessel
                 return false; // unrecognised shape - don't clobber with raw JSON text
 
             case "design.length":
-                // SignalK schema shape: { overall, hull, waterline }.
-                // Most AIS-derived servers populate just `overall`
-                // (dim A + dim B from Type 5 / 24); some flatten to
-                // a bare number. Accept both shapes so OnaPlotter
-                // works against signalk-ais-tcp, signalk-n2k-ais,
-                // and the rare server that hand-publishes a flat
-                // length. `overall` is the canonical sub-key per
-                // the SignalK schema.
+                // An object with `overall` (the schema), or a bare number from
+                // some servers.
                 if (rawValue.TryGetElement(out var lenEl)
                     && lenEl.ValueKind == JsonValueKind.Object
                     && lenEl.TryGetProperty("overall", out var overallEl)
@@ -476,26 +475,14 @@ public sealed class AisVessel
                 }
 
             case "buddy":
-                // Locked to the REST seed - the wire-side `buddy` delta
-                // path is intentionally dropped. Without this gate any
-                // AIS context could publish `buddy: true` for itself
-                // and exempt the corresponding vessel from the CPA
-                // klaxon (an AIS transmitter is uniquely positioned to
-                // forge its own deltas, since the SK server trusts the
-                // MMSI it receives). The trusted source of truth is
-                // sbender9/signalk-buddylist-plugin's REST API, which
-                // <see cref="OnaPlotter.Services.AisStore.UpdateBuddies"/>
-                // pulls at startup and on demand. Returning false here
-                // drops the delta without bumping the AisStore version.
-                //
-                // Observability: one-shot warn log per context the
-                // first time we see the path so a hostile AIS source
-                // spamming `buddy: true` leaves a trail in the
-                // browser console. Subsequent attempts on the same context
-                // are silent to avoid log flooding.
-                if (!_buddyDropLogged)
+                // Ignored: a vessel could forge its own flag and leave the CPA
+                // alarm. The buddy list is the source; that it may have
+                // changed is all the delta tells.
+                if (!rawValue.TryGetBool(out var claimed) || claimed == IsBuddy) return false;
+                _buddyHint = true;
+                if (claimed && !_buddyClaimLogged)
                 {
-                    _buddyDropLogged = true;
+                    _buddyClaimLogged = true;
                     _logger?.LogWarning(
                         "[ais] {Context} calls itself a buddy; ignored, only the buddy list counts (said once per vessel)", Context);
                 }
@@ -518,6 +505,26 @@ public sealed class AisVessel
         _serverCpaGaps?.Clear();
         return had;
     }
+
+    /// <summary>The device's clock was set back to <paramref name="now"/>.
+    /// What is held from after that counts as observed now: it would read as
+    /// current until the clock is there again. The server's timestamps stay,
+    /// they order the values.</summary>
+    internal void ClockSetBackTo(DateTime now)
+    {
+        CreatedUtc = Earlier(CreatedUtc, now);
+        _undatedUtc = Earlier(_undatedUtc, now);
+        if (PositionUpdatedUtc is { } fix) PositionUpdatedUtc = Earlier(fix, now);
+        if (ServerCpaUpdatedUtc is { } judged) ServerCpaUpdatedUtc = Earlier(judged, now);
+        _lastSeen.Utc = Earlier(_lastSeen.Utc, now);
+        _heading.Utc = Earlier(_heading.Utc, now);
+        _course.Utc = Earlier(_course.Utc, now);
+        _speed.Utc = Earlier(_speed.Utc, now);
+        _state.Utc = Earlier(_state.Utc, now);
+        _serverCpa.Utc = Earlier(_serverCpa.Utc, now);
+    }
+
+    private static DateTime Earlier(DateTime a, DateTime b) => a < b ? a : b;
 
     /// <summary>
     /// Extracts MMSI from a context string like "vessels.urn:mrn:imo:mmsi:211234567".
@@ -625,12 +632,8 @@ public sealed class AisVessel
         _ => null,
     };
 
-    // Max depth the identity-flattener will recurse into. SK identity
-    // payloads in the wild have been observed at depth 1 (communication.
-    // callsignVhf, design.aisShipType) and occasionally depth 2 (future
-    // message types, rare). Beyond that is either a malformed payload
-    // or a server doing something unusual; clamping avoids a crafted
-    // or buggy delta driving unbounded recursion.
+    // Identity payloads nest one level (communication.callsignVhf), now and
+    // then two; deeper is malformed.
     private const int MaxIdentityFlattenDepth = 4;
 
     private bool FlattenAndApply(string prefix, JsonElement obj, int depth, in Observation seen)
@@ -639,6 +642,8 @@ public sealed class AisVessel
         bool anyChange = false;
         foreach (var prop in obj.EnumerateObject())
         {
+            // Its path would be the parent's again, and the payload walked anew.
+            if (prop.Name.Length == 0) continue;
             string fullPath = prefix.Length == 0 ? prop.Name : $"{prefix}.{prop.Name}";
             if (prop.Value.ValueKind == JsonValueKind.Object)
             {

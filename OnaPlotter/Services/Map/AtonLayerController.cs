@@ -23,17 +23,10 @@ public sealed record AtonPayload(
     string? Name = null);
 
 /// <summary>
-/// Builds the AtoN snapshot from <see cref="AtonStore"/> and pushes it
-/// to <see cref="IAtonLayer"/>.
-///
-/// <para>Coalesced: <see cref="AtonStore.OnAtonsUpdated"/> fires per
-/// delta, and a reconnect replays every AtoN, so pushing per event costs
-/// O(N) per delta, O(N^2) per replay. The page calls
-/// <see cref="MarkDirty"/> from the event and <see cref="PushIfDirty"/>
-/// once per AIS tick, so a burst becomes one push.</para>
-///
-/// Lifecycle: instantiated by Map.razor once the chart exists;
-/// <see cref="Push"/> once after init.
+/// Pushes the AtoN snapshot of <see cref="AtonStore"/> to
+/// <see cref="IAtonLayer"/> when the store's version tells that it changed.
+/// The page calls <see cref="Push"/> once per AIS tick, so the burst of a
+/// reconnect, which replays every AtoN, is one push.
 /// </summary>
 public sealed class AtonLayerController
 {
@@ -43,7 +36,6 @@ public sealed class AtonLayerController
     // One push per changed mark rebuilds the whole snapshot, so each mark
     // keeps its payload; weak, so it goes with the mark.
     private readonly ConditionalWeakTable<Aton, Built> _built = [];
-    private bool _dirty;
     private int _lastPushedVersion = -1;
 
     public AtonLayerController(IMapLayerSource map, AtonStore atonStore, ILogger<AtonLayerController> logger)
@@ -53,24 +45,12 @@ public sealed class AtonLayerController
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    /// <summary>The store changed; the next <see cref="PushIfDirty"/>
-    /// pushes. Cheap enough to call from every store event.</summary>
-    public void MarkDirty() => _dirty = true;
-
-    /// <summary>Pushes when something changed since the last push.</summary>
-    public void PushIfDirty()
-    {
-        if (_dirty) Push();
-    }
-
     /// <summary>
     /// Builds and pushes the current snapshot, unless the store version is
-    /// the one already pushed. A failed push leaves the service dirty so
-    /// the next tick retries.
+    /// the one already pushed. The next call tries a failed push again.
     /// </summary>
     public void Push()
     {
-        _dirty = false;
         // GetAtons may prune, which bumps the version: read it after.
         var atons = _atonStore.GetAtons();
         int version = _atonStore.Version;
@@ -84,7 +64,6 @@ public sealed class AtonLayerController
         {
             // As for the AIS push: a mark the chart cannot take must not end
             // the tick, nor the page's start.
-            _dirty = true;
             _logger.LogWarning(ex, "[aton] the marks were not drawn; the next tick sends them again");
         }
     }

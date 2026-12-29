@@ -93,15 +93,18 @@ public class BuddyListApiTests
     }
 
     [Test]
-    public async Task AddAsync_404_SaysThatThePluginIsMissing()
+    public async Task RemoveAsync_404_KeepsWhatThePluginSays()
     {
-        var client = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
+        const string body = """{"state":"FAILED","statusCode":404,"message":"Cannot find buddy with urn: urn:x"}""";
+        var client = ApiTestHelpers.MockClient(_ =>
+            new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent(body) });
         var api = NewApi(client);
 
-        var r = await api.AddAsync("urn:...", "Name");
+        var r = await api.RemoveAsync("urn:x");
 
         await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.Error).IsEqualTo("buddy-list plugin not installed");
+        await Assert.That(r.Error).IsEqualTo("Cannot find buddy with urn: urn:x");
+        await Assert.That(r.StatusCode).IsEqualTo(404);
     }
 
     [Test]

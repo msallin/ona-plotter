@@ -18,26 +18,17 @@ public class AtonStoreTests
     }
 
     [Test]
-    public async Task Apply_FiresOnAtonsUpdated_OnChange()
+    public async Task Version_AdvancesWithAChange_NotWithARepeat()
     {
+        const string buoy = "atons.urn:mrn:imo:mmsi:992111234";
         var s = new AtonStore();
-        int fires = 0;
-        s.OnAtonsUpdated += () => fires++;
-        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "name", Parse("\"BUOY\""));
-        await Assert.That(fires).IsEqualTo(1);
-    }
+        int empty = s.Version;
+        s.Apply(buoy, "name", Parse("\"BUOY\""));
+        int named = s.Version;
+        await Assert.That(named).IsNotEqualTo(empty);
 
-    [Test]
-    public async Task Apply_NoOp_DoesNotFireEvent()
-    {
-        // Re-applying the same value: Aton.Apply returns false, store
-        // skips the event. UI doesn't re-render on every tick.
-        var s = new AtonStore();
-        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "name", Parse("\"BUOY\""));
-        int fires = 0;
-        s.OnAtonsUpdated += () => fires++;
-        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "name", Parse("\"BUOY\""));
-        await Assert.That(fires).IsEqualTo(0);
+        s.Apply(buoy, "name", Parse("\"BUOY\""));
+        await Assert.That(s.Version).IsEqualTo(named);
     }
 
     [Test]
@@ -89,31 +80,19 @@ public class AtonStoreTests
     }
 
     [Test]
-    public async Task Reset_ClearsAndFires()
+    public async Task Reset_ClearsAndAdvancesTheVersion_OnceOnly()
     {
-        var s = new AtonStore();
-        s.Apply("atons.urn:mrn:imo:mmsi:2", "navigation.position",
-            Parse("{\"latitude\":1.0, \"longitude\":2.0}"));
-        int fires = 0;
-        s.OnAtonsUpdated += () => fires++;
+        var (s, _) = StoreWithBuoy();
+        int before = s.Version;
 
         s.Reset();
-
+        int after = s.Version;
         await Assert.That(s.Count).IsEqualTo(0);
-        await Assert.That(fires).IsEqualTo(1);
-    }
+        await Assert.That(after).IsNotEqualTo(before);
 
-    [Test]
-    public async Task Reset_OnEmptyStore_NoEvent()
-    {
-        // Reset on an already-empty store is a no-op (nothing to clear).
-        // Skipping the event spares listeners from spurious "I should
-        // re-render now" wake-ups.
-        var s = new AtonStore();
-        int fires = 0;
-        s.OnAtonsUpdated += () => fires++;
+        // Nothing left to clear, so nothing to draw anew.
         s.Reset();
-        await Assert.That(fires).IsEqualTo(0);
+        await Assert.That(s.Version).IsEqualTo(after);
     }
 
     private static (AtonStore store, FakeTimeProvider time) StoreWithBuoy()
@@ -150,13 +129,49 @@ public class AtonStoreTests
     }
 
     [Test]
-    public async Task Apply_StampsLastSeenFromTimeProvider()
+    public async Task ASilentMark_GoesADayAfterTheClockWasSetBack()
+    {
+        var clock = new SleepingTimeProvider();
+        var s = new AtonStore(clock);
+        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "navigation.position", Parse("""{"latitude":54.5,"longitude":10.2}"""));
+        s.GetAtons();
+
+        clock.Sleeps(TimeSpan.FromDays(-30));
+        await Assert.That(s.GetAtons().Single().LastSeen).IsEqualTo(clock.GetUtcNow().UtcDateTime);
+
+        clock.Advance(TimeSpan.FromHours(23));
+        await Assert.That(s.GetAtons().Length).IsEqualTo(1);
+        clock.Advance(TimeSpan.FromMinutes(61));
+        await Assert.That(s.GetAtons().Length).IsEqualTo(0);
+    }
+
+    // The server repeats every minute what it holds, with the time it was heard.
+    [Test]
+    public async Task AMark_GoesADayAfterItWasHeard_HoweverOftenItIsRepeated()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        var s = new AtonStore(time);
+        var heard = time.GetUtcNow().UtcDateTime.AddHours(-23);
+        void Repeat() => s.Apply("atons.urn:mrn:imo:mmsi:992111234", "navigation.position",
+            Parse("""{"latitude":54.5,"longitude":10.2}"""), heard);
+        Repeat();
+        await Assert.That(s.GetAtons().Length).IsEqualTo(1);
+
+        time.Advance(TimeSpan.FromMinutes(61));
+        Repeat();
+        await Assert.That(s.GetAtons().Length).IsEqualTo(0);
+
+        Repeat();
+        await Assert.That(s.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AnOlderValueAfterANewerOne_DoesNotShortenTheMarksLife()
     {
         var (s, time) = StoreWithBuoy();
-        time.Advance(TimeSpan.FromMinutes(5));
-        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "name", Parse("\"BUOY 2\""));
+        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "virtual", Parse("true"), time.GetUtcNow().UtcDateTime.AddHours(-20));
+        time.Advance(TimeSpan.FromHours(23));
 
-        await Assert.That(s.GetAtons()[0].LastSeen)
-            .IsEqualTo(new DateTime(2026, 1, 1, 12, 5, 0, DateTimeKind.Utc));
+        await Assert.That(s.GetAtons().Length).IsEqualTo(1);
     }
 }

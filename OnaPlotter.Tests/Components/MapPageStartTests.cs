@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bunit;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -416,6 +417,148 @@ public class MapPageStartTests
 
         await page.ClickAsync("Layers panel");
         await page.Until(() => page.Cut.FindComponent<LayersPanel>().Instance.Buddies.Count == 1);
+    }
+
+    /// <summary>A boat the server's buddy list named at the page's start,
+    /// and the plugin that answers from then on.</summary>
+    private sealed class BuddyPlugin
+    {
+        public const string Friend = "urn:mrn:imo:mmsi:123456789";
+        public const string Listed = "{\"" + Friend + "\":{\"name\":\"Friend\"}}";
+
+        /// <summary>The list, null while it cannot be read.</summary>
+        public string? List { get; set; } = Listed;
+        public (HttpStatusCode Status, string Body) Write { get; set; } = (HttpStatusCode.OK, "{}");
+        public int Reads { get; private set; }
+
+        public async Task<MapPageFixture> OpenPageAsync()
+        {
+            var page = Page();
+            page.Answer = Answer;
+            await page.RenderAsync();
+            await page.ReceiveAsync("vessels." + Friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
+            await page.Until(() => Reads == 1);
+            return page;
+        }
+
+        /// <summary>The plugin tells every plotter of a change of its list,
+        /// and the page's next AIS tick comes.</summary>
+        public static async Task TellAsync(MapPageFixture page, bool buddy)
+        {
+            await page.ReceiveAsync("vessels." + Friend, ("buddy", buddy ? "true" : "false"));
+            page.Time.Advance(AisPushTimer.Interval);
+        }
+
+        public static bool IsBuddy(MapPageFixture page) => page.Ais.GetVessels().Single().IsBuddy;
+
+        public static Task ToggleAsync(MapPageFixture page, bool remove) => page.Cut.InvokeAsync(() =>
+            page.Cut.Instance.OnToggleBuddy("vessels." + Friend, "123456789", "Friend", currentlyBuddy: remove));
+
+        private Task<HttpResponseMessage>? Answer(HttpRequestMessage request)
+        {
+            if (!request.RequestUri!.AbsolutePath.StartsWith(SignalKUrls.BuddiesPath)) return null;
+            if (request.Method != HttpMethod.Get)
+                return Task.FromResult(new HttpResponseMessage(Write.Status) { Content = new StringContent(Write.Body) });
+            Reads++;
+            return List is null ? null : Task.FromResult(Json(List));
+        }
+    }
+
+    [Test]
+    public async Task A_Buddy_Removed_On_Another_Plotter_Is_None_Any_More_Here_After_One_Read()
+    {
+        var plugin = new BuddyPlugin();
+        await using var page = await plugin.OpenPageAsync();
+        await page.Until(() => BuddyPlugin.IsBuddy(page));
+
+        plugin.List = "{}";
+        await page.ReceiveAsync("vessels." + BuddyPlugin.Friend, ("buddy", "false"));
+        await Assert.That(BuddyPlugin.IsBuddy(page)).IsTrue().Because("a vessel could forge the delta; only the list counts");
+        page.Time.Advance(AisPushTimer.Interval);
+
+        await page.Until(() => !BuddyPlugin.IsBuddy(page));
+        await Assert.That(plugin.Reads).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Vessel_That_Keeps_Calling_Itself_A_Buddy_Costs_One_Read_In_Half_A_Minute()
+    {
+        var plugin = new BuddyPlugin { List = "{}" };
+        await using var page = await plugin.OpenPageAsync();
+
+        for (int i = 0; i < 5; i++) await BuddyPlugin.TellAsync(page, buddy: true);
+        await page.Cut.InvokeAsync(() => { });
+        await Assert.That(plugin.Reads).IsEqualTo(2);
+        await Assert.That(BuddyPlugin.IsBuddy(page)).IsFalse();
+
+        page.Time.Advance(TimeSpan.FromSeconds(30));
+        await page.Until(() => plugin.Reads == 3);
+    }
+
+    [Test]
+    public async Task A_Buddy_Removed_Elsewhere_While_The_List_Cannot_Be_Read_Is_Asked_For_Again()
+    {
+        var plugin = new BuddyPlugin();
+        await using var page = await plugin.OpenPageAsync();
+        await page.Until(() => BuddyPlugin.IsBuddy(page));
+
+        plugin.List = null;
+        await BuddyPlugin.TellAsync(page, buddy: false);
+        await page.Until(() => plugin.Reads == 2);
+        await Assert.That(BuddyPlugin.IsBuddy(page)).IsTrue().Because("a failed read does not say that there are no buddies");
+
+        plugin.List = "{}";
+        page.Time.Advance(TimeSpan.FromSeconds(33));
+        await page.Until(() => !BuddyPlugin.IsBuddy(page));
+    }
+
+    // A server started anew has forgotten that it told of the removal.
+    [Test]
+    public async Task A_Buddy_Removed_While_The_Link_Was_Down_Is_None_Any_More_Once_It_Is_Back()
+    {
+        var plugin = new BuddyPlugin();
+        await using var page = await plugin.OpenPageAsync();
+        await page.Until(() => BuddyPlugin.IsBuddy(page));
+
+        plugin.List = "{}";
+        await ReconnectAsync(page);
+
+        await page.Until(() => !BuddyPlugin.IsBuddy(page));
+    }
+
+    // Another plotter was first: the plugin refuses with a 404 what is not
+    // on its list, and with a 400 what is.
+    [Test]
+    [Arguments(true, HttpStatusCode.NotFound, "Removed Friend from buddies")]
+    [Arguments(false, HttpStatusCode.BadRequest, "Added Friend to buddies")]
+    public async Task A_Buddy_Changed_Elsewhere_Already_Is_Changed_Here_Too(bool remove, HttpStatusCode refusal, string told)
+    {
+        var plugin = new BuddyPlugin { List = remove ? BuddyPlugin.Listed : "{}" };
+        await using var page = await plugin.OpenPageAsync();
+        await page.Until(() => BuddyPlugin.IsBuddy(page) == remove);
+
+        plugin.List = remove ? "{}" : BuddyPlugin.Listed;
+        plugin.Write = (refusal, """{"message":"refused"}""");
+        await BuddyPlugin.ToggleAsync(page, remove);
+
+        await Assert.That(BuddyPlugin.IsBuddy(page)).IsEqualTo(!remove);
+        await Assert.That(page.Told).IsEquivalentTo([told]);
+    }
+
+    [Test]
+    [Arguments("{}", HttpStatusCode.Unauthorized, "Buddy update failed: refused")]
+    [Arguments(null, HttpStatusCode.Unauthorized, "Buddy update failed: refused")]
+    [Arguments("{}", HttpStatusCode.NotFound, "Buddy update failed: refused")]
+    [Arguments(null, HttpStatusCode.NotFound, "Buddy update failed: buddy-list plugin not installed")]
+    public async Task A_Buddy_That_Was_Not_Added_Is_Said_With_The_Reason(string? list, HttpStatusCode refusal, string told)
+    {
+        var plugin = new BuddyPlugin { List = list, Write = (refusal, """{"message":"refused"}""") };
+        await using var page = await plugin.OpenPageAsync();
+
+        await BuddyPlugin.ToggleAsync(page, remove: false);
+
+        await Assert.That(BuddyPlugin.IsBuddy(page)).IsFalse();
+        await Assert.That(page.Told).IsEquivalentTo([told]);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };

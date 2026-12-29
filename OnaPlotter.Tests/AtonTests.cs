@@ -8,6 +8,9 @@ public class AtonTests
     private static JsonElement Parse(string json)
         => JsonDocument.Parse(json).RootElement;
 
+    // For the tests of what a value does, whenever it was heard.
+    private static bool Apply(Aton a, string path, DeltaValue value) => a.Apply(path, value, TestClock.FixedUtcNow);
+
     [Test]
     public async Task Constructor_ExtractsMmsiFromContext()
     {
@@ -28,7 +31,7 @@ public class AtonTests
     public async Task ApplyName_SetsName()
     {
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        bool changed = a.Apply("name", Parse("\"BUOY 17\""));
+        bool changed = Apply(a, "name", Parse("\"BUOY 17\""));
         await Assert.That(changed).IsTrue();
         await Assert.That(a.Name).IsEqualTo("BUOY 17");
     }
@@ -39,8 +42,8 @@ public class AtonTests
         // Re-applying the same value is a no-op so the UI doesn't
         // redraw on every tick. Returns false to signal "no change".
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        a.Apply("name", Parse("\"BUOY 17\""));
-        bool secondChanged = a.Apply("name", Parse("\"BUOY 17\""));
+        Apply(a, "name", Parse("\"BUOY 17\""));
+        bool secondChanged = Apply(a, "name", Parse("\"BUOY 17\""));
         await Assert.That(secondChanged).IsFalse();
     }
 
@@ -48,7 +51,7 @@ public class AtonTests
     public async Task ApplyPosition_SetsLatLon()
     {
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        bool changed = a.Apply("navigation.position",
+        bool changed = Apply(a, "navigation.position",
             Parse("{\"latitude\":47.5, \"longitude\":-122.25}"));
         await Assert.That(changed).IsTrue();
         await Assert.That(a.Latitude).IsEqualTo(47.5);
@@ -61,7 +64,7 @@ public class AtonTests
         // Malformed position payload: no lat/lon, just an empty object.
         // Returns false and doesn't write garbage to lat/lon.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        bool changed = a.Apply("navigation.position", Parse("{}"));
+        bool changed = Apply(a, "navigation.position", Parse("{}"));
         await Assert.That(changed).IsFalse();
         await Assert.That(a.Latitude).IsNull();
     }
@@ -70,7 +73,7 @@ public class AtonTests
     public async Task ApplyAtonType_ObjectForm_SetsIdAndName()
     {
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        bool changed = a.Apply("atonType",
+        bool changed = Apply(a, "atonType",
             Parse("{\"id\":14, \"name\":\"Lateral Starboard\"}"));
         await Assert.That(changed).IsTrue();
         await Assert.That(a.TypeId).IsEqualTo(14);
@@ -84,7 +87,7 @@ public class AtonTests
         // of the canonical {id, name} object. The handler should
         // accept both.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        bool changed = a.Apply("atonType", Parse("9"));
+        bool changed = Apply(a, "atonType", Parse("9"));
         await Assert.That(changed).IsTrue();
         await Assert.That(a.TypeId).IsEqualTo(9);
         await Assert.That(a.TypeName).IsNull();
@@ -94,9 +97,9 @@ public class AtonTests
     public async Task ApplyVirtual_BoolValue_Sets()
     {
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        a.Apply("virtual", Parse("true"));
+        Apply(a, "virtual", Parse("true"));
         await Assert.That(a.Virtual).IsTrue();
-        a.Apply("virtual", Parse("false"));
+        Apply(a, "virtual", Parse("false"));
         await Assert.That(a.Virtual).IsFalse();
     }
 
@@ -109,8 +112,8 @@ public class AtonTests
         // "unsupported value type" (no-op) so the dashed outline
         // goes away when the server says it should.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        a.Apply("virtual", Parse("true"));
-        bool changed = a.Apply("virtual", Parse("null"));
+        Apply(a, "virtual", Parse("true"));
+        bool changed = Apply(a, "virtual", Parse("null"));
         await Assert.That(changed).IsTrue();
         await Assert.That(a.Virtual).IsNull();
     }
@@ -121,8 +124,8 @@ public class AtonTests
         // A malformed delta with a number where bool is expected:
         // don't flap the dashed outline. The current state stands.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        a.Apply("virtual", Parse("true"));
-        bool changed = a.Apply("virtual", Parse("42"));
+        Apply(a, "virtual", Parse("true"));
+        bool changed = Apply(a, "virtual", Parse("42"));
         await Assert.That(changed).IsFalse();
         await Assert.That(a.Virtual).IsTrue();
     }
@@ -135,7 +138,7 @@ public class AtonTests
         // bare null / number / string on the empty path is a plugin
         // bug we'd rather just drop.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        bool changed = a.Apply("", Parse("null"));
+        bool changed = Apply(a, "", Parse("null"));
         await Assert.That(changed).IsFalse();
         await Assert.That(a.Properties.ContainsKey("")).IsFalse();
     }
@@ -155,7 +158,7 @@ public class AtonTests
             ""navigation"": { ""position"": { ""latitude"": 51.5, ""longitude"": 1.0 } }
         }");
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        bool changed = a.Apply("", bundle);
+        bool changed = Apply(a, "", bundle);
 
         await Assert.That(changed).IsTrue();
         await Assert.That(a.Name).IsEqualTo("WRECK CAUTION");
@@ -173,7 +176,7 @@ public class AtonTests
         // land in Properties so the popover can still show it without
         // a code change.
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        a.Apply("plugin.custom.field", Parse("\"hello\""));
+        Apply(a, "plugin.custom.field", Parse("\"hello\""));
         await Assert.That(a.Properties.ContainsKey("plugin.custom.field")).IsTrue();
     }
 
@@ -181,9 +184,9 @@ public class AtonTests
     public async Task UnknownPath_SameValueAgain_IsNotAChange()
     {
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
-        await Assert.That(a.Apply("plugin.custom.field", Parse("\"hello\""))).IsTrue();
-        await Assert.That(a.Apply("plugin.custom.field", Parse("\"hello\""))).IsFalse();
-        await Assert.That(a.Apply("plugin.custom.field", Parse("\"bye\""))).IsTrue();
+        await Assert.That(Apply(a, "plugin.custom.field", Parse("\"hello\""))).IsTrue();
+        await Assert.That(Apply(a, "plugin.custom.field", Parse("\"hello\""))).IsFalse();
+        await Assert.That(Apply(a, "plugin.custom.field", Parse("\"bye\""))).IsTrue();
     }
 
     [Test]
