@@ -45,7 +45,7 @@ public class AisLabelCandidatesTests
         await Assert.That(all.Length).IsEqualTo(1);
         var c = all[0];
         await Assert.That(c.Text).IsEqualTo("Freya");
-        await Assert.That(c.Anchor).IsEqualTo(scene.Positions[0]);
+        await Assert.That(c.Anchor).IsEqualTo(scene[0].Position);
         await Assert.That(c.OffsetXPx).IsEqualTo(AisSymbols.AisIconPx / 2 + AisLabelCandidates.NameGapPx);
         await Assert.That(c.OffsetYPx).IsEqualTo(0f);
         await Assert.That(c.Align).IsEqualTo(LabelAlign.Right);
@@ -194,7 +194,7 @@ public class AisLabelCandidatesTests
         await Assert.That(Of(all, AisLabelKind.Name)).IsEmpty();
         await Assert.That(Of(all, AisLabelKind.CpaChip).Single().Priority).IsEqualTo(LabelPriority.Danger);
         var symbol = Of(all, AisLabelKind.Symbol).Single();
-        await Assert.That(symbol.Anchor).IsEqualTo(scene.Positions[0]);
+        await Assert.That(symbol.Anchor).IsEqualTo(scene[0].Position);
         await Assert.That(symbol.Text).IsEqualTo("");
         await Assert.That(symbol.SymbolSizePx).IsEqualTo(AisSymbols.PulseRingPx);
         await Assert.That(symbol.Priority).IsEqualTo(LabelPriority.Danger);
@@ -244,7 +244,7 @@ public class AisLabelCandidatesTests
         await Assert.That(symbol.SymbolSizePx).IsEqualTo(AisSymbols.PulseRingPx);
         await Assert.That(labels.TryResolve(symbol.Key, out int slot, out var kind)).IsTrue();
         await Assert.That((slot, kind)).IsEqualTo((0, AisLabelKind.Symbol));
-        await Assert.That(symbol.Anchor).IsEqualTo(scene.Positions[0]);
+        await Assert.That(symbol.Anchor).IsEqualTo(scene[0].Position);
     }
 
     [Test]
@@ -307,8 +307,8 @@ public class AisLabelCandidatesTests
         var (scene, labels) = Build(Threat(Vessel(A, identity: Identity(title: "Freya")), AisCpaOverlay.Alarm,
             cpaNm: 0.12, tcpaMin: 9));
         var chip = Of(Candidates(labels, Open), AisLabelKind.CpaChip).Single();
-        var own = scene.OwnCpaPoints[0];
-        var target = scene.CpaPoints[0];
+        var own = scene[0].OwnCpaPoint!.Value;
+        var target = scene[0].CpaPoint!.Value;
         await Assert.That(chip.Text).IsEqualTo("Freya\n0.12nm  T -9′");
         await Assert.That(chip.Priority).IsEqualTo(LabelPriority.Danger);
         await Assert.That(chip.Look).IsEqualTo(LabelLook.CpaDanger);
@@ -415,8 +415,8 @@ public class AisLabelCandidatesTests
     /// default geometry are <paramref name="px"/> apart on screen.</summary>
     private static double ZoomFor(AisScene scene, double px)
     {
-        var own = scene.OwnCpaPoints[0];
-        var target = scene.CpaPoints[0];
+        var own = scene[0].OwnCpaPoint!.Value;
+        var target = scene[0].CpaPoint!.Value;
         double world = Math.Sqrt(Math.Pow(target.X - own.X, 2) + Math.Pow(target.Y - own.Y, 2));
         return Math.Log2(px / (world * MapCamera.TileSizePx));
     }
@@ -462,7 +462,7 @@ public class AisLabelCandidatesTests
         var chip = Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0];
         await Assert.That(chip.Align).IsEqualTo(LabelAlign.Above);
         await Assert.That(chip.Anchor.X).IsEqualTo(1.0).Within(1e-9);
-        await Assert.That(scene.CpaPoints[0].X).IsLessThan(0.01);
+        await Assert.That(scene[0].CpaPoint!.Value.X).IsLessThan(0.01);
     }
 
     // --- order ---------------------------------------------------------------

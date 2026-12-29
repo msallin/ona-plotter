@@ -174,7 +174,7 @@ public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
                 changed = false;
                 return false;
             }
-            world = scene.Positions[slot];
+            world = scene[slot].Position;
             changed = !ReferenceEquals(scene.Payload(slot), _payload) || !ReferenceEquals(scene.Static(slot), _static)
                 || !ReferenceEquals(ais.SignalKBaseUrl, _baseUrl);
             return true;

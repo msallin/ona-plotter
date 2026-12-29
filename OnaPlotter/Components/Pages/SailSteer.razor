@@ -4,12 +4,13 @@
    VMG-vs-target bar under the ring while beating or running, plus a no-go zone band around the
    wind direction (red/green sectors either side of the wind make the no-go zone read at a glance
    even on a tablet in sun glare). Every in-dial text label (N / E / S / W, the 30° numbers, TWD /
-   AWD / S / P / tgt) is drawn OUTSIDE the rotating compass group and placed by DialLabel so it
+   AWD / S / P / tgt) is drawn OUTSIDE the rotating compass group and placed by SailSteerLayout so it
    stays screen-upright at any heading and keeps an even gap to its ring at every angle. *@
 
 @page "/sailsteer"
 @using OnaPlotter.Components.Wind
 @using OnaPlotter.Models
+@using static OnaPlotter.Utilities.SailSteerLayout
 @implements IDisposable
 @inject SignalkClient SignalkClient
 @inject IPolarService Polar
@@ -31,85 +32,13 @@
             // notice derive from it. True north only, the chart's head-up
             // rule (ChartRotation.HeadUpTrueRad).
             RoseHeadingRad = ChartRotation.HeadUpTrueRad(Data);
-            double headingDeg = HeadingDeg;
-            // 0 - x, not -x: no heading stays +0 and prints "0.0".
-            double cardRotationDeg = 0 - headingDeg;
-            double? awaDeg = Data.WindAngleApparent * GeoMath.RadToDeg;
-            double? windFromDeg = Data.WindDirectionTrue * GeoMath.RadToDeg;
-            // Both tacks at the wind angle sailed, and at the polar's.
-            TackHeadings? tacks = windFromDeg is double from && Data.WindAngleTrue is double twa
-                ? TackHeadings.From(from, twa * GeoMath.RadToDeg)
-                : null;
             var speed = BoatSpeed.For(Data);
             var figures = PolarFigures.From(Polar, speed, Data.WindAngleTrue, Data.WindSpeedTrue);
             // On a reach the best VMG is nothing to steer for: no target then.
             OptimalPoint? vmgTarget = figures.OnVmgCourse ? figures.Optimum : null;
-            TackHeadings? targetTacks = windFromDeg is double wind && vmgTarget is { } best
-                ? TackHeadings.From(wind, best.TwaDeg)
-                : null;
-            // Card label anchors and boxes, once per render: the card
-            // labels are drawn from the anchors, and the tgt labels keep
-            // clear of the boxes. The obstacle span also holds the AWD
-            // label and arrow (filled below) for the tgt labels.
-            Span<(double X, double Y)> cardAnchors = stackalloc (double X, double Y)[CardLabels.Length];
-            Span<DialLabel.Box> innerObstacles = stackalloc DialLabel.Box[CardLabels.Length + 2];
-            for (int i = 0; i < CardLabels.Length; i++)
-            {
-                var card = CardLabels[i];
-                var anchor = CompassLabelPos(headingDeg, card.Deg, CardLabelEdge, card.Text, card.FontSize, card.Bold, inside: true);
-                cardAnchors[i] = anchor;
-                innerObstacles[i] = DialLabel.BoxAt(anchor.X, anchor.Y, card.Text, card.FontSize, card.Bold);
-            }
-            int innerObstacleCount = CardLabels.Length;
-            // AWD keeps one radius whatever the heading (see AwdLabelEdge).
-            (double X, double Y)? awdLabel = null;
-            if (awaDeg is double awa)
-            {
-                var at = DialLabel.Place(Cx, Cy, awa, AwdLabelEdge, "AWD", 10, bold: true, inside: true);
-                awdLabel = at;
-                innerObstacles[innerObstacleCount++] = DialLabel.BoxAt(at.X, at.Y, "AWD", 10, bold: true);
-                innerObstacles[innerObstacleCount++] = DialLabel.RayBox(Cx, Cy, awa, AwdArrowTipR, AwdArrowBaseR, AwdArrowHalfWidth);
-            }
-            // Corner readout text, formatted once: drawn below and boxed
-            // for the outside wind labels to keep clear of, so a box is
-            // always as wide as what it bounds ("No live SOG", "magnetic").
-            string twLabel = TwStale ? "No live TW" : "TWA";
-            string awLabel = AwStale ? "No live AW" : "AWA";
-            string sogLabel = SogStale ? "No live SOG" : "SOG";
-            string cogLabel = CogStale ? "No live COG" : "COG";
-            string cogUnit = ReferenceWord(Data.CourseOverGroundReading);
-            string twaText = FormatWindAngle(Data.WindAngleTrue);
-            string twsText = Units.Speed.Text(Data.WindSpeedTrue);
-            string awaText = FormatWindAngle(Data.WindAngleApparent);
-            string awsText = Units.Speed.Text(Data.WindSpeedApparent);
-            string sogText = Units.Speed.Text(Data.SpeedOverGround);
-            // In the helm's reference with the T / M of the value shown.
-            string cogText = Directions.Text(Data.CourseOverGroundReading);
-            // Fixed chrome the outside labels (TWD / S / P) move beside
-            // rather than print over: the HDG pill, the VMG meter's box
-            // and every corner row. The meter sits below every stack the
-            // labels form today; its box is held whether or not the meter
-            // shows, so a label never moves when the polar loads.
-            ReadOnlySpan<DialLabel.Box> chrome =
-            [
-                VmgBox,
-                // The north-up notice sits under the pill while it shows.
-                RoseHeadingRad is null ? HdgPillWithNotice : HdgPill,
-                ReadoutBox(ReadoutLeftX, TopLabelY, twLabel, LabelRow(TwStale)),
-                ReadoutBox(ReadoutLeftX, TopValueY, twaText, ReadoutRow.Value),
-                ReadoutBox(ReadoutLeftX, TopSpeedY, twsText, ReadoutRow.Value),
-                ReadoutBox(ReadoutLeftX, TopUnitY, "TWS " + SpeedWord, ReadoutRow.Unit),
-                ReadoutBox(ReadoutRightX, TopLabelY, awLabel, LabelRow(AwStale)),
-                ReadoutBox(ReadoutRightX, TopValueY, awaText, ReadoutRow.Value),
-                ReadoutBox(ReadoutRightX, TopSpeedY, awsText, ReadoutRow.Value),
-                ReadoutBox(ReadoutRightX, TopUnitY, "AWS " + SpeedWord, ReadoutRow.Unit),
-                ReadoutBox(ReadoutLeftX, BottomLabelY, sogLabel, LabelRow(SogStale)),
-                ReadoutBox(ReadoutLeftX, BottomValueY, sogText, ReadoutRow.Value),
-                ReadoutBox(ReadoutLeftX, BottomUnitY, SpeedWord, ReadoutRow.Unit),
-                ReadoutBox(ReadoutRightX, BottomLabelY, cogLabel, LabelRow(CogStale)),
-                ReadoutBox(ReadoutRightX, BottomValueY, cogText, ReadoutRow.Value),
-                ReadoutBox(ReadoutRightX, BottomUnitY, cogUnit, ReadoutRow.Unit),
-            ];
+            var angles = new Angles(HeadingDeg, Data.WindDirectionTrue * GeoMath.RadToDeg,
+                Data.WindAngleTrue * GeoMath.RadToDeg, vmgTarget?.TwaDeg, Data.WindAngleApparent * GeoMath.RadToDeg);
+            var readouts = CornerReadouts();
         }
 
         @* === Corner data readouts (fixed, do not rotate) ===
@@ -126,34 +55,10 @@
            steering reference and the eye-shift from compass to HDG
            is shorter at the top than at a bottom corner. *@
 
-        @* Top-left: TWA + TWS cluster. TWA shows port / stbd
-           prefix so a quick glance disambiguates which side the
-           wind is on. *@
-        @Txt(ReadoutLeftX, TopLabelY, twLabel, LabelCls(TwStale))
-        @Txt(ReadoutLeftX, TopValueY, twaText, Vcls(Data.WindAngleTrue))
-        @Txt(ReadoutLeftX, TopSpeedY, twsText, Vcls(Data.WindSpeedTrue))
-        @Txt(ReadoutLeftX, TopUnitY, "TWS " + SpeedWord, "sailsteer-unit")
-
-        @* Top-right: AWA + AWS cluster. Same port / stbd convention
-           on AWA so the helm pattern-matches the two clusters. *@
-        @Txt(ReadoutRightX, TopLabelY, awLabel, LabelCls(AwStale))
-        @Txt(ReadoutRightX, TopValueY, awaText, Vcls(Data.WindAngleApparent))
-        @Txt(ReadoutRightX, TopSpeedY, awsText, Vcls(Data.WindSpeedApparent))
-        @Txt(ReadoutRightX, TopUnitY, "AWS " + SpeedWord, "sailsteer-unit")
-
-        @* Bottom-left: SOG with unit. The unit subscript matches the
-           TWS / AWS clusters so the helm doesn't have to remember
-           which readouts include units and which don't. *@
-        @Txt(ReadoutLeftX, BottomLabelY, sogLabel, LabelCls(SogStale))
-        @Txt(ReadoutLeftX, BottomValueY, sogText, Vcls(Data.SpeedOverGround))
-        @Txt(ReadoutLeftX, BottomUnitY, SpeedWord, "sailsteer-unit")
-
-        @* Bottom-right: COG in the helm's reference, with the T / M and
-           the unit line of the value actually shown (the preferred path
-           may be missing). *@
-        @Txt(ReadoutRightX, BottomLabelY, cogLabel, LabelCls(CogStale))
-        @Txt(ReadoutRightX, BottomValueY, cogText, Vcls(Data.CourseOverGround))
-        @Txt(ReadoutRightX, BottomUnitY, cogUnit, "sailsteer-unit")
+        @foreach (var readout in readouts)
+        {
+            @Txt(readout.X, readout.BaselineY, readout.Text, ReadoutCls(readout.Kind))
+        }
 
         @* === VMG-to-target performance bar ===
            Bottom centre, under the ring between the SOG and COG
@@ -204,8 +109,9 @@
            <text> child turns with the card and reads sideways or
            upside down at most headings. The labels are drawn below,
            after the group, at the screen position of their compass
-           angle (CompassLabelPos). *@
-        <g class="sailsteer-compass" transform="@Turn(cardRotationDeg)">
+           angle.
+           0 - x, not -x: no heading stays +0 and prints "0.0". *@
+        <g class="sailsteer-compass" transform="@Turn(0 - angles.HeadingDeg)">
 
             <SailSteerRing />
 
@@ -219,18 +125,18 @@
                polar isn't loaded so the visual still anchors the wind
                direction. Drawn BEFORE the laylines so the layline
                ticks sit on top and remain readable. *@
-            @if (windFromDeg is double bandDeg)
+            @if (angles.TwdDeg is double bandDeg)
             {
                 var noGo = TackHeadings.From(bandDeg, NoGoHalfWidthDeg(figures));
-                @SvgArcBand(Cx, Cy, R, RimBandInnerR, noGo.Starboard, bandDeg, "var(--sev-ok)", 0.55)
-                @SvgArcBand(Cx, Cy, R, RimBandInnerR, bandDeg, noGo.Port, "var(--sev-danger)", 0.55)
+                @SvgArcBand(Cx, Cy, OuterR, RimBandInnerR, noGo.Starboard, bandDeg, "var(--sev-ok)", 0.55)
+                @SvgArcBand(Cx, Cy, OuterR, RimBandInnerR, bandDeg, noGo.Port, "var(--sev-danger)", 0.55)
             }
 
             @* === True Wind Direction arrow (polygon only; label
                    drawn after the group). Filled triangle pointing
                    inward from outside the ring - "wind is coming
                    FROM this direction". *@
-            @if (windFromDeg is double twdArrowDeg)
+            @if (angles.TwdDeg is double twdArrowDeg)
             {
                 <g transform="@Turn(twdArrowDeg)">
                     <title>True wind direction (where the wind is coming from)</title>
@@ -244,7 +150,7 @@
                    tacks. Solid stroke - this is what the boat IS doing
                    right now, so the tick of the tack sailed is at the
                    bow. *@
-            @if (tacks is TackHeadings actual)
+            @if (angles.Tacks is { } actual)
             {
                 @Tick(actual.Starboard, LaylineTickInnerR, LaylineTickOuterR, "var(--sev-ok)",
                     "Starboard layline (current TWA, actual)")
@@ -258,7 +164,7 @@
                    beating or running.
                    When the actual layline (solid, outer) and target
                    layline (dashed, inner) coincide, you're on polar. *@
-            @if (targetTacks is TackHeadings targetTick)
+            @if (angles.TargetTacks is { } targetTick)
             {
                 @Tick(targetTick.Starboard, TargetTickInnerR, TargetTickOuterR, "var(--sev-ok)",
                     "Starboard polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
@@ -287,7 +193,7 @@
             @* === Waypoint bearing line + tip arrow === *@
             @if (Data.HasActiveCourse && Data.CourseNextPointBearing is not null)
             {
-                var (wpX, wpY) = Dial.PointRad(Cx, Cy, Data.CourseNextPointBearing.Value, InnerRingR);
+                var (wpX, wpY) = Dial.PointRad(Cx, Cy, Data.CourseNextPointBearing.Value, InnerR);
                 <g>
                     <title>Bearing to the active waypoint</title>
                     <line x1="@Cx" y1="@Cy" x2="@F(wpX)" y2="@F(wpY)"
@@ -316,7 +222,7 @@
            back around the glyphs. Every mark that crosses the card
            band (this arrow and the rotating group's ticks, marker and
            lines) comes before the labels. *@
-        @if (awaDeg is double awaArrowDeg)
+        @if (angles.AwaDeg is double awaArrowDeg)
         {
             <g transform="@Turn(awaArrowDeg)">
                 <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
@@ -325,79 +231,15 @@
             </g>
         }
 
-        @* === Compass card labels (N / E / S / W and every 30°) ===
-           Screen-upright, at the screen position of their compass
-           angle, just inside the inner ring. They sit inside the ring
-           so the HDG pill at the top of the SVG never meets "330" /
-           "N" / "30", and so the cardinals share the inside of the
-           rim with the AWD arrow and the tgt ticks. A halo
-           (.sailsteer-halo) cuts back any mark that crosses a label:
-           the target tick, the waypoint marker and lines, the AWD
-           arrow. *@
-        @for (int i = 0; i < CardLabels.Length; i++)
+        @* === Ring labels: the card (N / E / S / W and every 30°), S / P,
+           TWD, tgt and AWD ===
+           Screen-upright, where SailSteerLayout puts them. The halo
+           (.sailsteer-halo) of those inside the ring cuts back any mark
+           that crosses one: the target tick, the waypoint marker and
+           lines, the AWD arrow. *@
+        @foreach (var label in SailSteerLayout.Place(angles, readouts, RoseHeadingRad is null ? NorthUpNotice : null))
         {
-            var card = CardLabels[i];
-            @SvgTxtCls(cardAnchors[i].X, cardAnchors[i].Y, card.Text, card.Cls, card.FontSize, card.Bold ? "700" : "400")
-        }
-
-        @* === Wind and layline labels ===
-           Same placement as the card labels, at the angle of the arrow
-           or tick they name. Outside the ring, S / P clear their
-           layline ticks and TWD its arrow's base, and each goes to the
-           first position (DialLabel.PlaceOutside) that is clear of the
-           HDG pill, the corner readouts, the labels placed before it
-           and the other wind marks (S / P keep off the TWD arrow and
-           the other layline tick, TWD off both ticks), inside the SVG
-           and outside the ring: beside the label or mark it meets (P
-           beside S, TWD beside both head to wind), further out along
-           its ray when that is blocked, beside the pill or a readout it
-           would print over, or along the ring where an outward stack
-           would leave the SVG. The label of the tack sailed is always at
-           the pill, S to port of it and P to starboard. Head to wind the
-           three labels share a ray, which can be anywhere on the dial:
-           with no heading the card shows north-up while TWD keeps its
-           compass bearing. Inside, tgt sits just inside
-           its tick and steps inward along its ray where a card label,
-           the AWD label or the AWD arrow is in the way; tgt and the card
-           share the compass frame, so it moves only with the wind, not
-           with the heading. *@
-        @{
-            DialLabel.Box sBox = default, pBox = default, sTick = default, pTick = default;
-        }
-        @if (tacks is TackHeadings labelled)
-        {
-            var twdArrow = DialLabel.RayBox(Cx, Cy, windFromDeg!.Value - headingDeg, TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth);
-            sTick = LaylineTickBox(labelled.Starboard - headingDeg);
-            pTick = LaylineTickBox(labelled.Port - headingDeg);
-            var (sx, sy) = OutsideLabelPos(headingDeg, labelled.Starboard, LaylineLabelEdge, "S", 11, chrome, [twdArrow, pTick], DialLabel.Side.Left);
-            sBox = DialLabel.BoxAt(sx, sy, "S", 11, bold: true);
-            var (px, py) = OutsideLabelPos(headingDeg, labelled.Port, LaylineLabelEdge, "P", 11, chrome, [twdArrow, sTick, sBox], DialLabel.Side.Right);
-            pBox = DialLabel.BoxAt(px, py, "P", 11, bold: true);
-            @SvgTxt(sx, sy, "S", "var(--sev-ok)", 11, "700")
-            @SvgTxt(px, py, "P", "var(--sev-danger)", 11, "700")
-        }
-        @if (windFromDeg is double twdLabelDeg)
-        {
-            ReadOnlySpan<DialLabel.Box> twdAvoid = tacks is not null ? [sTick, pTick, sBox, pBox] : [];
-            var (lx, ly) = OutsideLabelPos(headingDeg, twdLabelDeg, TwdLabelEdge, "TWD", 10, chrome, twdAvoid);
-            @SvgTxt(lx, ly, "TWD", "var(--sk-accent)", 10, "700")
-        }
-        @if (targetTacks is TackHeadings labelledTarget)
-        {
-            ReadOnlySpan<DialLabel.Box> tgtAvoid = innerObstacles[..innerObstacleCount];
-            var (sx, sy) = CompassLabelPos(headingDeg, labelledTarget.Starboard, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
-            var (px, py) = CompassLabelPos(headingDeg, labelledTarget.Port, TgtLabelEdge, "tgt", 8, bold: true, inside: true, tgtAvoid);
-            @SvgTxtHalo(sx, sy, "tgt", "var(--sev-ok)", 8, "600")
-            @SvgTxtHalo(px, py, "tgt", "var(--sev-danger)", 8, "600")
-        }
-
-        @* === AWD label ===
-           Upright at the arrow's angle (the arrow is drawn before the
-           card labels, above), inward of the card labels at one
-           radius, just under the arrow's tip. *@
-        @if (awdLabel is (double awaLabelX, double awaLabelY))
-        {
-            @SvgTxtHalo(awaLabelX, awaLabelY, "AWD", "var(--sev-warn)", 10, "700")
+            @RingText(label)
         }
 
         @* === Boat icon at center (fixed, always points up) ===
@@ -541,15 +383,11 @@
     // unit: they are in that of the speeds around it.
     private string PolarSpeed(double? knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
 
-    private const double Cx = SailSteerRing.Cx;
-    private const double Cy = SailSteerRing.Cy;
-    private const double R = SailSteerRing.OuterR;
-    private const double InnerRingR = SailSteerRing.InnerR;
     /// <summary>The centre as SVG transforms take it.</summary>
     private static readonly string CentreText = $"{Cx}, {Cy}";
 
     /// <summary>The lubber line ends inside the outer ring's stroke.</summary>
-    private const double LubberOuterR = R - 1;
+    private const double LubberOuterR = OuterR - 1;
     /// <summary>The no-go band covers the rim as deep as the major ticks.</summary>
     private const double RimBandInnerR = SailSteerRing.MajorTickInnerR;
 
@@ -563,131 +401,53 @@
 
     // The waypoint's marker points outward, inside the inner ring, where the
     // bearing line ends.
-    private const double WaypointArrowTipR = R - 24;
-    private const double WaypointArrowBaseR = R - 36;
+    private const double WaypointArrowTipR = OuterR - 24;
+    private const double WaypointArrowBaseR = OuterR - 36;
     private const double WaypointArrowHalfWidth = 5;
 
-    // Ring-label edges: the radius the nearest edge of each label's box
-    // touches (DialLabel.Place), so the gap stays even at every angle.
-    /// <summary>Card labels sit inside the inner ring, clear of its stroke.</summary>
-    private const double CardLabelEdge = InnerRingR - 3;
-    /// <summary>AWD sits inward of the card labels at one fixed radius:
-    /// the deepest card label, a 10 px three-digit number beside the
-    /// dial, reaches 19.2 px in from <see cref="CardLabelEdge"/>. It does
-    /// not step around the card labels the way tgt does: AWD's place on
-    /// the card follows the apparent wind angle, which swings with every
-    /// gust and change of boat speed, so a dodge would make the label hop
-    /// in and out with every puff.</summary>
-    internal const double AwdLabelEdge = CardLabelEdge - 23;
-    // The AWD arrow: base just inside the outer ring, tip 9 px above its
-    // label so the two read as one mark; 8 px wide at the base.
-    internal const double AwdArrowTipR = AwdLabelEdge + 9;
-    internal const double AwdArrowBaseR = R - 6;
-    internal const double AwdArrowHalfWidth = 4;
-
-    // The dashed ticks of the polar's target, inside those of the actual tacks.
-    private const double TargetTickInnerR = R - 32;
-    private const double TargetTickOuterR = R - 16;
     private const double TargetTickWidth = 2;
-    /// <summary>tgt sits just inside its dashed tick, stepping inward where
-    /// a card label or AWD is in the way.</summary>
-    internal const double TgtLabelEdge = TargetTickInnerR - DialLabel.ClearanceGap;
 
-    // The wind marks the outside labels keep clear of: the TWD arrow, its tip
-    // pointing inward, and the ticks of the actual tacks, whose round caps
-    // reach half their width past either end.
-    internal const double TwdArrowInnerR = R - 5;
-    internal const double TwdArrowOuterR = R + 12;
-    internal const double TwdArrowHalfWidth = 6;
-    private const double LaylineTickInnerR = R - 16;
-    private const double LaylineTickOuterR = R + 4;
-    private const double LaylineTickWidth = 3;
-
-    /// <summary>Outside the TWD arrow, whose base corners reach 0.1 px past
-    /// <see cref="TwdArrowOuterR"/>.</summary>
-    private const double TwdLabelEdge = TwdArrowOuterR + 3;
-    /// <summary>Outside the S / P ticks and their caps.</summary>
-    private const double LaylineLabelEdge = LaylineTickOuterR + 4;
-
-    /// <summary>The SVG's 500 x 500 view box; outside labels stay within it.</summary>
-    private static readonly DialLabel.Box ViewBox = new(0, 0, 500, 500);
-
-    /// <summary>Outside labels keep this far from the centre: clear of the
-    /// outer ring's 2 px stroke.</summary>
-    private const double OutsideLabelMinRadius = R + 2;
-
-    /// <summary>VMG meter at the bottom centre, under the ring: clear of
-    /// the TWD arrow's base and of the label astern while there is a
-    /// heading (TWD on a dead run reaches y 467.3), between the SOG and COG
-    /// readouts.</summary>
-    internal static readonly DialLabel.Box VmgBox = new(205, 473, 295, 498);
-
-    /// <summary>HDG pill at the top centre; outside labels keep clear of it.</summary>
-    private static readonly DialLabel.Box HdgPill = new(207, 2, 293, 44);
-
-    // The pill plus the north-up notice under it (.sailsteer-north-up,
-    // 12 px bold), kept clear by the outside labels while it shows.
-    private static DialLabel.Box HdgPillWithNotice
-    {
-        get
-        {
-            var notice = DialLabel.BoxOnBaseline(Cx, NorthUpNoticeY, NorthUpNotice, 12, bold: true);
-            return new(Math.Min(HdgPill.Left, notice.Left), HdgPill.Top,
-                Math.Max(HdgPill.Right, notice.Right), Math.Max(HdgPill.Bottom, notice.Bottom));
-        }
-    }
-
-    // Corner readouts: centre x of each column and the text baselines
-    // of each row (top: label, angle, speed, unit; bottom: label, value,
-    // unit).
-    private const double ReadoutLeftX = 70;
-    private const double ReadoutRightX = 430;
-    private const double TopLabelY = 22;
-    private const double TopValueY = 44;
-    private const double TopSpeedY = 70;
-    private const double TopUnitY = 84;
-    private const double BottomLabelY = 440;
-    private const double BottomValueY = 462;
-    private const double BottomUnitY = 478;
-
-    private enum ReadoutRow { Label, StaleLabel, Value, Unit }
-
-    private static ReadoutRow LabelRow(bool stale) => stale ? ReadoutRow.StaleLabel : ReadoutRow.Label;
-
-    /// <summary>Box of a corner readout row, from the metrics its CSS
-    /// class sets in app.css (.sailsteer-label 11 px, upper case,
-    /// letter-spacing 0.05em, weight 600 with .sailsteer-label-stale;
-    /// .sailsteer-value 18 px, weight 600; .sailsteer-unit 10 px). A label
-    /// is boxed as drawn, in capitals ("No live TW" reads "NO LIVE TW");
-    /// the upper-casing allocates only while a label holds lower case,
-    /// that is while an instrument is stale.</summary>
-    private static DialLabel.Box ReadoutBox(double x, double baselineY, string text, ReadoutRow row) => row switch
-    {
-        ReadoutRow.Label => DialLabel.BoxOnBaseline(x, baselineY, text.ToUpperInvariant(), 11, bold: false, letterSpacingEm: 0.05),
-        ReadoutRow.StaleLabel => DialLabel.BoxOnBaseline(x, baselineY, text.ToUpperInvariant(), 11, bold: true, letterSpacingEm: 0.05),
-        ReadoutRow.Value => DialLabel.BoxOnBaseline(x, baselineY, text, 18, bold: true),
-        _ => DialLabel.BoxOnBaseline(x, baselineY, text, 10, bold: false),
-    };
-
-    private readonly record struct CardLabel(int Deg, string Text, string Cls, int FontSize, bool Bold);
-
-    /// <summary>N / E / S / W (bold, 13 px; north in the danger colour)
-    /// and the 30° numbers (10 px, muted), each with the halo.</summary>
-    private static readonly CardLabel[] CardLabels =
+    /// <summary>The corner texts, each with its place and kind: drawn from
+    /// this table, and boxed from it for the outside labels to keep clear of,
+    /// so a box is always as wide as what it bounds ("No live SOG",
+    /// "magnetic"). COG is in the helm's reference, with the T / M and the
+    /// unit line of the value shown (the preferred path may be
+    /// missing).</summary>
+    private Readout[] CornerReadouts() =>
     [
-        new(0, "N", "sailsteer-cardinal-north sailsteer-halo", 13, true),
-        new(30, "30", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
-        new(60, "60", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
-        new(90, "E", "sailsteer-cardinal sailsteer-halo", 13, true),
-        new(120, "120", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
-        new(150, "150", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
-        new(180, "S", "sailsteer-cardinal sailsteer-halo", 13, true),
-        new(210, "210", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
-        new(240, "240", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
-        new(270, "W", "sailsteer-cardinal sailsteer-halo", 13, true),
-        new(300, "300", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
-        new(330, "330", "sailsteer-cardinal-minor sailsteer-halo", 10, false),
+        LabelRow(ReadoutLeftX, TopLabelY, "TWA", "No live TW", TwStale),
+        ValueRow(ReadoutLeftX, TopValueY, FormatWindAngle(Data.WindAngleTrue), Data.WindAngleTrue),
+        ValueRow(ReadoutLeftX, TopSpeedY, Units.Speed.Text(Data.WindSpeedTrue), Data.WindSpeedTrue),
+        new(ReadoutLeftX, TopUnitY, "TWS " + SpeedWord, ReadoutKind.Unit),
+
+        LabelRow(ReadoutRightX, TopLabelY, "AWA", "No live AW", AwStale),
+        ValueRow(ReadoutRightX, TopValueY, FormatWindAngle(Data.WindAngleApparent), Data.WindAngleApparent),
+        ValueRow(ReadoutRightX, TopSpeedY, Units.Speed.Text(Data.WindSpeedApparent), Data.WindSpeedApparent),
+        new(ReadoutRightX, TopUnitY, "AWS " + SpeedWord, ReadoutKind.Unit),
+
+        LabelRow(ReadoutLeftX, BottomLabelY, "SOG", "No live SOG", SogStale),
+        ValueRow(ReadoutLeftX, BottomValueY, Units.Speed.Text(Data.SpeedOverGround), Data.SpeedOverGround),
+        new(ReadoutLeftX, BottomUnitY, SpeedWord, ReadoutKind.Unit),
+
+        LabelRow(ReadoutRightX, BottomLabelY, "COG", "No live COG", CogStale),
+        ValueRow(ReadoutRightX, BottomValueY, Directions.Text(Data.CourseOverGroundReading), Data.CourseOverGround),
+        new(ReadoutRightX, BottomUnitY, ReferenceWord(Data.CourseOverGroundReading), ReadoutKind.Unit),
     ];
+
+    private static Readout LabelRow(double x, double baselineY, string live, string silent, bool stale) =>
+        stale ? new(x, baselineY, silent, ReadoutKind.StaleLabel) : new(x, baselineY, live, ReadoutKind.Label);
+
+    private static Readout ValueRow(double x, double baselineY, string text, double? value) =>
+        new(x, baselineY, text, value is null ? ReadoutKind.MissingValue : ReadoutKind.Value);
+
+    internal static string ReadoutCls(ReadoutKind kind) => kind switch
+    {
+        ReadoutKind.Label => LabelCls(stale: false),
+        ReadoutKind.StaleLabel => LabelCls(stale: true),
+        ReadoutKind.Value => "sailsteer-value",
+        ReadoutKind.MissingValue => "sailsteer-value sailsteer-value-muted",
+        _ => "sailsteer-unit",
+    };
 
     /// <summary>Conservative fallback half-width (degrees) for the
     /// no-go zone when the polar isn't loaded yet. ~35° matches a
@@ -726,8 +486,6 @@
     internal static readonly string NorthUpNotice =
         $"North up \u00b7 {OnaPlotter.Components.Map.RotationFallbackChip.Detail(ChartRotationFallback.NoTrueHeading)}";
 
-    private const double NorthUpNoticeY = 60;
-
     /// <summary>The unit line under a readout: which north it is in.</summary>
     internal static string ReferenceWord(OnaPlotter.Models.DirectionReading? reading) => reading?.Reference switch
     {
@@ -735,33 +493,6 @@
         OnaPlotter.Models.NorthReference.Magnetic => "magnetic",
         _ => "",
     };
-
-    /// <summary>
-    /// Screen position for an upright label naming a compass-frame angle
-    /// (degrees clockwise from north). The card group rotates by
-    /// -heading, so screen angle = compassDeg - headingDeg lands on the
-    /// tick or arrow drawn at compassDeg inside the group.
-    /// </summary>
-    private static (double X, double Y) CompassLabelPos(double headingDeg, double compassDeg,
-        double edgeRadius, string text, int fontSize, bool bold, bool inside) =>
-        DialLabel.Place(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold, inside);
-
-    /// <summary>A bold label outside the ring naming a compass-frame angle,
-    /// clear of <paramref name="chrome"/> and the labels already
-    /// <paramref name="placed"/> (see <see cref="DialLabel.PlaceOutside"/>,
-    /// also for <paramref name="side"/>).</summary>
-    private static (double X, double Y) OutsideLabelPos(double headingDeg, double compassDeg, double edgeRadius,
-        string text, int fontSize, ReadOnlySpan<DialLabel.Box> chrome, ReadOnlySpan<DialLabel.Box> placed,
-        DialLabel.Side side = DialLabel.Side.Nearer) =>
-        DialLabel.PlaceOutside(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold: true,
-            chrome, placed, ViewBox, OutsideLabelMinRadius, side);
-
-    /// <summary>As <see cref="CompassLabelPos(double, double, double, string, int, bool, bool)"/>,
-    /// stepping along the radius away from the ring while the label meets
-    /// a box in <paramref name="avoid"/>.</summary>
-    private static (double X, double Y) CompassLabelPos(double headingDeg, double compassDeg,
-        double edgeRadius, string text, int fontSize, bool bold, bool inside, ReadOnlySpan<DialLabel.Box> avoid) =>
-        DialLabel.Place(Cx, Cy, compassDeg - headingDeg, edgeRadius, text, fontSize, bold, inside, avoid);
 
     /// <summary>
     /// No-go-zone half-width in degrees. Uses the polar's optimal
@@ -876,12 +607,6 @@
                   stroke-dasharray="@(dashed ? "3,3" : null)" opacity="@(dashed ? "0.75" : null)" />
         </g>;
 
-    /// <summary>Bounds of a solid <see cref="Tick"/> on the screen, with its
-    /// round caps.</summary>
-    private static DialLabel.Box LaylineTickBox(double screenDeg) =>
-        DialLabel.RayBox(Cx, Cy, screenDeg, LaylineTickInnerR - LaylineTickWidth / 2,
-            LaylineTickOuterR + LaylineTickWidth / 2, LaylineTickWidth / 2);
-
     // A corner whose reading isn't live names it ("No live TW") in the
     // warning ink: the value beside it already reads "--", the label says
     // the sensor went silent rather than the boat lacking it.
@@ -893,25 +618,29 @@
 
     private static string LabelCls(bool stale) => stale ? "sailsteer-label sailsteer-label-stale" : "sailsteer-label";
 
-    private static string Vcls(double? v) =>
-        v is null ? "sailsteer-value sailsteer-value-muted" : "sailsteer-value";
-
     private static MarkupString Txt(double x, double y, string content, string cls) =>
         new(SvgText.Element(x, y, content, cssClass: cls, centralBaseline: false));
 
-    private static MarkupString SvgTxt(double x, double y, string content, string fill, int fontSize, string fontWeight) =>
-        new(SvgText.Element(x, y, content, styleFill: fill, fontSize: fontSize, fontWeight: fontWeight));
-
-    // In-dial labels (AWD, tgt): fill as a token, plus the halo that cuts
-    // back any mark crossing them.
-    private static MarkupString SvgTxtHalo(double x, double y, string content, string fill, int fontSize, string fontWeight) =>
-        new(SvgText.Element(x, y, content, cssClass: "sailsteer-halo", styleFill: fill, fontSize: fontSize, fontWeight: fontWeight));
-
-    // Class-based variant used by the compass card labels so
-    // the fill colour follows the theme (--sk-text / --sk-text-muted /
-    // --sev-danger for North) instead of being baked into the markup.
-    private static MarkupString SvgTxtCls(double x, double y, string content, string cls, int fontSize, string fontWeight) =>
-        new(SvgText.Element(x, y, content, cssClass: cls, fontSize: fontSize, fontWeight: fontWeight));
+    /// <summary>A ring label in its colour. The card's comes from a class;
+    /// every label inside the ring has the halo.</summary>
+    private static MarkupString RingText(RingLabel label)
+    {
+        (string? cls, string? fill) = label.Face.Kind switch
+        {
+            LabelKind.North => ("sailsteer-cardinal-north sailsteer-halo", null),
+            LabelKind.Cardinal => ("sailsteer-cardinal sailsteer-halo", null),
+            LabelKind.Bearing => ("sailsteer-cardinal-minor sailsteer-halo", null),
+            LabelKind.Starboard => (null, "var(--sev-ok)"),
+            LabelKind.Port => (null, "var(--sev-danger)"),
+            LabelKind.Twd => (null, "var(--sk-accent)"),
+            LabelKind.TargetStarboard => ("sailsteer-halo", "var(--sev-ok)"),
+            LabelKind.TargetPort => ("sailsteer-halo", "var(--sev-danger)"),
+            _ => ("sailsteer-halo", "var(--sev-warn)"),
+        };
+        return new(SvgText.Element(label.X, label.Y, label.Face.Text, cssClass: cls, styleFill: fill,
+            fontSize: label.Face.FontSize,
+            fontWeight: label.Face.FontWeight.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
 
     /// <summary>Caps re-renders at 4 Hz: the steering SVG is rebuilt on
     /// every render and self deltas arrive 25-35 times a second.</summary>

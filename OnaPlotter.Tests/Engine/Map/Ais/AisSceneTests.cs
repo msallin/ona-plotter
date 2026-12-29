@@ -187,7 +187,7 @@ public class AisSceneTests
         int slot = SlotOf(scene, A);
         await Assert.That(scene.Static(slot)).IsSameReferenceAs(identity);
         await Assert.That(TrailOf(scene, A)).IsEquivalentTo(World((54, 11), (54.1, 11)), CollectionOrdering.Matching);
-        await Assert.That(scene.Positions[slot]).IsEqualTo(Projection.ToWorld(56, 11));
+        await Assert.That(scene[slot].Position).IsEqualTo(Projection.ToWorld(56, 11));
     }
 
     [Test]
@@ -259,7 +259,6 @@ public class AisSceneTests
         int generation = scene.Generation(slot);
         Accept(scene, Delta(2, 1, [], A));
         await Assert.That(scene.IsLive(slot)).IsFalse();
-        await Assert.That(scene.Positions[slot]).IsEqualTo(default(WorldPoint));
         Accept(scene, Delta(3, 2, [Vessel(B, identity: Identity())]));
         await Assert.That(SlotOf(scene, B)).IsEqualTo(slot);
         await Assert.That(scene.Generation(slot)).IsEqualTo(generation + 1);
@@ -297,20 +296,13 @@ public class AisSceneTests
         int s = SlotOf(scene, A);
         await Assert.That(scene.Context(s)).IsEqualTo(A);
         await Assert.That(scene.Payload(s)).IsSameReferenceAs(v);
-        await Assert.That(scene.Positions[s]).IsEqualTo(Projection.ToWorld(54.3, 10.2));
-        await Assert.That(scene.Rotations[s]).IsEqualTo(2.5);
-        await Assert.That(scene.MarkerTones[s]).IsEqualTo(AisTone.Danger);
-        await Assert.That(scene.VectorTones[s]).IsEqualTo(AisTone.Buddy);
-        await Assert.That(scene.Pulses[s]).IsTrue();
-        await Assert.That(scene.Opacities[s]).IsEqualTo(0.55f);
-        await Assert.That(scene.Labels[s]).IsEqualTo(AisLabel.Hidden);
-        await Assert.That(scene.HasVector[s]).IsTrue();
-        await Assert.That(scene.VectorEnds[s]).IsEqualTo(Projection.ToWorld(54.4, 10.3));
-        await Assert.That(scene.CpaBands[s]).IsEqualTo(Cpa.Threat.Alarm);
-        await Assert.That(scene.CpaOverlays[s]).IsEqualTo(AisCpaOverlay.Alarm);
-        await Assert.That(scene.CpaPoints[s]).IsEqualTo(Projection.ToWorld(54.31, 10.21));
-        await Assert.That(scene.HasOwnCpaPoint[s]).IsTrue();
-        await Assert.That(scene.OwnCpaPoints[s]).IsEqualTo(Projection.ToWorld(54.32, 10.19));
+        await Assert.That(scene[s].Position).IsEqualTo(Projection.ToWorld(54.3, 10.2));
+        await Assert.That(scene[s].Rotation).IsEqualTo(2.5);
+        await Assert.That(scene[s].Opacity).IsEqualTo(0.55f);
+        await Assert.That(scene[s].VectorEnd).IsEqualTo(Projection.ToWorld(54.4, 10.3));
+        await Assert.That(scene[s].CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
+        await Assert.That(scene[s].CpaPoint).IsEqualTo(Projection.ToWorld(54.31, 10.21));
+        await Assert.That(scene[s].OwnCpaPoint).IsEqualTo(Projection.ToWorld(54.32, 10.19));
     }
 
     [Test]
@@ -326,32 +318,25 @@ public class AisSceneTests
         };
         var scene = Holding(1, v, Threat(Vessel(B, identity: Identity()), AisCpaOverlay.Warn, ownLat: null, ownLon: null));
         int a = SlotOf(scene, A);
-        await Assert.That(double.IsNaN(scene.Rotations[a])).IsTrue();
-        await Assert.That(scene.Opacities[a]).IsEqualTo(1f);
-        await Assert.That(scene.HasVector[a]).IsFalse();
-        await Assert.That(scene.CpaOverlays[a]).IsEqualTo(AisCpaOverlay.None);
-        await Assert.That(scene.CpaPoints[a]).IsEqualTo(default(WorldPoint));
-        await Assert.That(scene.CpaBands[a]).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(double.IsNaN(scene[a].Rotation)).IsTrue();
+        await Assert.That(scene[a].Opacity).IsEqualTo(1f);
+        await Assert.That(scene[a].VectorEnd).IsNull();
+        await Assert.That(scene[a].CpaOverlay).IsEqualTo(AisCpaOverlay.None);
+        await Assert.That(scene[a].CpaPoint).IsNull();
         int b = SlotOf(scene, B);
-        await Assert.That(scene.CpaBands[b]).IsEqualTo(Cpa.Threat.Warn);
-        await Assert.That(scene.CpaOverlays[b]).IsEqualTo(AisCpaOverlay.Warn);
-        await Assert.That(scene.HasOwnCpaPoint[b]).IsFalse();
+        await Assert.That(scene[b].CpaOverlay).IsEqualTo(AisCpaOverlay.Warn);
+        await Assert.That(scene[b].OwnCpaPoint).IsNull();
     }
 
     [Test]
-    public async Task CpaBand_IsHeldWithoutAnOverlay()
+    public async Task AnOverlayWithoutTheTargetsCpaPoint_IsNotDrawn()
     {
-        // A Collision Alerts alarm while the own fix is lost: the band is
-        // raised, but there is no CPA point to draw an overlay from.
-        var scene = Holding(1, Vessel(A, identity: Identity()) with
-        {
-            CpaThreat = Cpa.Threat.Alarm,
-            MarkerTone = AisTone.Danger,
-            Pulse = true,
-        });
-        int s = SlotOf(scene, A);
-        await Assert.That(scene.CpaBands[s]).IsEqualTo(Cpa.Threat.Alarm);
-        await Assert.That(scene.CpaOverlays[s]).IsEqualTo(AisCpaOverlay.None);
+        // There is nowhere to draw it, the own side alone says nothing.
+        var scene = Holding(1, Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm) with { CpaPointLat = null, CpaPointLon = null });
+        var drawn = scene[SlotOf(scene, A)];
+        await Assert.That(drawn.CpaOverlay).IsEqualTo(AisCpaOverlay.None);
+        await Assert.That(drawn.CpaPoint).IsNull();
+        await Assert.That(drawn.OwnCpaPoint).IsNull();
     }
 
     [Test]
@@ -370,7 +355,7 @@ public class AisSceneTests
         // The chip then shows the title alone.
         var threat = Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm);
         var scene = Holding(1, cpaMissing ? threat with { Cpa = null } : threat with { TcpaMin = null });
-        await Assert.That(scene.CpaOverlays[SlotOf(scene, A)]).IsEqualTo(AisCpaOverlay.Alarm);
+        await Assert.That(scene[SlotOf(scene, A)].CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
     }
 
     [Test]
@@ -389,6 +374,7 @@ public class AisSceneTests
         await Assert.That(() => scene.Static(0)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => scene.Payload(0)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => scene.Trail(0)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => scene[0].Position).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => scene.Generation(-1)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(scene.IsLive(-1)).IsFalse();
         await Assert.That(scene.IsLive(1)).IsFalse();
@@ -493,7 +479,7 @@ public class AisSceneTests
     }
 
     [Test]
-    public async Task Changes_ARepeatedPayloadOnlyFlagsThePayload()
+    public async Task Changes_ARepeatedPayloadIsNone()
     {
         var identity = Identity();
         var v = Vessel(A, identity: identity, trail: Wire((1, 1), (2, 2)));
@@ -501,9 +487,7 @@ public class AisSceneTests
         // A full snapshot resending the drawn picture: equal identity in a
         // new record, the same trail.
         Accept(scene, Full(2, v with { Static = identity with { } }));
-        var (changed, _) = Take(scene);
-        await Assert.That(changed).IsEquivalentTo(
-            [new AisSlotChange(0, AisSceneChange.Payload, 2)], CollectionOrdering.Matching);
+        await Assert.That(scene.TakeChanges().IsEmpty).IsTrue();
     }
 
     [Test]
@@ -512,38 +496,37 @@ public class AisSceneTests
         var v = Vessel(A, identity: Identity());
         var scene = Holding(1, v);
         Accept(scene, Delta(2, 1, [v with { Lat = 50 }]));
-        await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position | AisSceneChange.Payload);
+        await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position);
         Accept(scene, Delta(3, 2, [v with { Lat = 50, RotationRad = null }]));
-        await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position | AisSceneChange.Payload);
+        await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position);
         Accept(scene, Delta(4, 3, [v with { Lat = 50, RotationRad = null, VectorEndLat = 1, VectorEndLon = 1 }]));
-        await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position | AisSceneChange.Payload);
+        await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position);
     }
 
     public static IEnumerable<Func<(AisVesselPayload Next, AisSceneChange Expected)>> SingleFieldChanges()
     {
         var v = Vessel(A, identity: Identity());
-        const AisSceneChange P = AisSceneChange.Payload;
-        yield return () => (v with { MarkerTone = AisTone.Danger }, AisSceneChange.Appearance | P);
-        yield return () => (v with { VectorTone = AisTone.Radar }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Pulse = true }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Opacity = 0.4 }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Label = AisLabel.Hidden }, AisSceneChange.Label | P);
-        yield return () => (v with { Static = Identity() with { ShipColor = new Rgba(255, 0, 0, 255) } }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Static = Identity(beacon: BeaconKind.Mob) }, AisSceneChange.Appearance | P);
+        yield return () => (v with { MarkerTone = AisTone.Danger }, AisSceneChange.Appearance);
+        yield return () => (v with { VectorTone = AisTone.Radar }, AisSceneChange.Appearance);
+        yield return () => (v with { Pulse = true }, AisSceneChange.Appearance);
+        yield return () => (v with { Opacity = 0.4 }, AisSceneChange.Appearance);
+        yield return () => (v with { Label = AisLabel.Hidden }, AisSceneChange.None);
+        yield return () => (v with { Static = Identity() with { ShipColor = new Rgba(255, 0, 0, 255) } }, AisSceneChange.Appearance);
+        yield return () => (v with { Static = Identity(beacon: BeaconKind.Mob) }, AisSceneChange.Appearance);
         // The marker follows the beacon kind the controller gives, not the MMSI.
-        yield return () => (v with { Static = Identity() with { Mmsi = "970000001" } }, P);
-        yield return () => (v with { Static = Identity(radar: true) }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Static = Identity() with { GlyphCategory = ShipCategory.Sail } }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Static = Identity() with { DisplayName = "★ Freya" } }, AisSceneChange.Label | P);
-        yield return () => (v with { Static = Identity(title: "Freya (V7A)") }, AisSceneChange.Cpa | P);
-        yield return () => (v with { Static = Identity() with { Subtitle = "MMSI 211000001" } }, P);
-        yield return () => (Threat(v, AisCpaOverlay.Warn), AisSceneChange.Cpa | P);
-        yield return () => (v with { CpaThreat = Cpa.Threat.Alarm }, AisSceneChange.Cpa | P);
+        yield return () => (v with { Static = Identity() with { Mmsi = "970000001" } }, AisSceneChange.None);
+        yield return () => (v with { Static = Identity(radar: true) }, AisSceneChange.Appearance);
+        yield return () => (v with { Static = Identity() with { GlyphCategory = ShipCategory.Sail } }, AisSceneChange.Appearance);
+        yield return () => (v with { Static = Identity() with { DisplayName = "★ Freya" } }, AisSceneChange.None);
+        yield return () => (v with { Static = Identity(title: "Freya (V7A)") }, AisSceneChange.Cpa);
+        yield return () => (v with { Static = Identity() with { Subtitle = "MMSI 211000001" } }, AisSceneChange.None);
+        yield return () => (Threat(v, AisCpaOverlay.Warn), AisSceneChange.Cpa);
+        yield return () => (v with { CpaThreat = Cpa.Threat.Alarm }, AisSceneChange.Cpa);
         // Figures without an overlay show nowhere.
-        yield return () => (v with { Cpa = new(0.5, Unit.NauticalMiles, 2) }, P);
-        yield return () => (v with { TcpaMin = 4 }, P);
-        yield return () => (v with { Sog = new(6.1, Unit.Knots, 1), Range = new(1.2, Unit.NauticalMiles, 2) }, P);
-        yield return () => (v with { TrailAppend = [54, 11] }, AisSceneChange.Trail | P);
+        yield return () => (v with { Cpa = new(0.5, Unit.NauticalMiles, 2) }, AisSceneChange.None);
+        yield return () => (v with { TcpaMin = 4 }, AisSceneChange.None);
+        yield return () => (v with { Sog = new(6.1, Unit.Knots, 1), Range = new(1.2, Unit.NauticalMiles, 2) }, AisSceneChange.None);
+        yield return () => (v with { TrailAppend = [54, 11] }, AisSceneChange.Trail);
     }
 
     [Test]
@@ -551,8 +534,13 @@ public class AisSceneTests
     public async Task Changes_FlagExactlyTheFieldsThatChanged(AisVesselPayload next, AisSceneChange expected)
     {
         var scene = Holding(1, Vessel(A, identity: Identity()));
+        long version = scene.Version;
         Accept(scene, Delta(2, 1, [next]));
-        await Assert.That(Take(scene).Changed[0].What).IsEqualTo(expected);
+        var (changed, _) = Take(scene);
+        AisSceneChange[] flags = expected == AisSceneChange.None ? [] : [expected];
+        await Assert.That(changed.Select(c => c.What)).IsEquivalentTo(flags, CollectionOrdering.Matching);
+        // Labels and popups look again at whatever an update carried.
+        await Assert.That(scene.Version).IsGreaterThan(version);
     }
 
     [Test]
@@ -567,7 +555,7 @@ public class AisSceneTests
         Accept(scene, Delta(4, 3, [Threat(v, AisCpaOverlay.Alarm, cpaLat: 54.05, ownLat: null)]));
         await Assert.That(Take(scene).Changed[0].What.Has(AisSceneChange.Cpa)).IsTrue();
         Accept(scene, Delta(5, 4, [Threat(v, AisCpaOverlay.Alarm, cpaLat: 54.05, ownLat: null)]));
-        await Assert.That(Take(scene).Changed[0].What.Has(AisSceneChange.Cpa)).IsFalse();
+        await Assert.That(Take(scene).Changed).IsEmpty();
         // With an overlay the figures are chip text.
         Accept(scene, Delta(6, 5, [Threat(v, AisCpaOverlay.Alarm, cpaLat: 54.05, ownLat: null, tcpaMin: 8)]));
         await Assert.That(Take(scene).Changed[0].What.Has(AisSceneChange.Cpa)).IsTrue();
@@ -579,10 +567,10 @@ public class AisSceneTests
         var scene = Holding(1, Vessel(A, identity: Identity(), trail: Wire((1, 1), (2, 2), (3, 3))));
         // Append: from the old end (3).
         Accept(scene, Delta(2, 1, [Vessel(A, append: Wire((4, 4)), trim: 1)]));
-        await Assert.That(Take(scene).Changed[0]).IsEqualTo(new AisSlotChange(0, AisSceneChange.Trail | AisSceneChange.Payload, 3));
+        await Assert.That(Take(scene).Changed[0]).IsEqualTo(new AisSlotChange(0, AisSceneChange.Trail, 3));
         // Trim only: nothing held changed, so the end (4).
         Accept(scene, Delta(3, 2, [Vessel(A, trim: 1)]));
-        await Assert.That(Take(scene).Changed[0]).IsEqualTo(new AisSlotChange(0, AisSceneChange.Trail | AisSceneChange.Payload, 4));
+        await Assert.That(Take(scene).Changed[0]).IsEqualTo(new AisSlotChange(0, AisSceneChange.Trail, 4));
         // No trail change: the end, so a layer may always pass it on.
         Accept(scene, Delta(4, 3, [Vessel(A, lat: 50)]));
         await Assert.That(Take(scene).Changed[0].TrailChangedFrom).IsEqualTo(4L);
@@ -674,7 +662,7 @@ public class AisSceneTests
     }
 
     private static AisVesselPayload[][] PositionDeltas(int vessels, int steps) =>
-        [.. Enumerable.Range(0, steps).Select(step => Enumerable.Range(0, vessels).Select(i => Harbour(i, step)).ToArray())];
+        [.. Enumerable.Range(1, steps).Select(step => Enumerable.Range(0, vessels).Select(i => Harbour(i, step)).ToArray())];
 
     [Test]
     public async Task PositionsOnlyDeltas_ChangeEveryTarget_AndKeepEveryLabel()

@@ -31,9 +31,9 @@ internal sealed class AisSceneChangeLog
         _trailFrom.AsSpan(old).Fill(long.MaxValue);
     }
 
-    /// <summary>Records <paramref name="what"/> on a slot; the trail start
-    /// is the lowest seen in the window (<see cref="long.MaxValue"/>: no
-    /// trail change).</summary>
+    /// <summary>Records <paramref name="what"/> on a slot. The window reports
+    /// the lowest <paramref name="trailFrom"/>; a change that leaves the trail
+    /// alone gives the trail's end.</summary>
     public void Mark(int slot, AisSceneChange what, long trailFrom)
     {
         if (!_listed[slot])
@@ -59,9 +59,9 @@ internal sealed class AisSceneChangeLog
         _trailFrom[slot] = long.MaxValue;
     }
 
-    /// <summary>The window's changes; a slot without a trail change
-    /// reports its trail's end. The spans are valid until the next call.</summary>
-    public AisSceneChanges Take(ReadOnlySpan<AisTrail?> trails)
+    /// <summary>The window's changes. The spans are valid until the next
+    /// call.</summary>
+    public AisSceneChanges Take()
     {
         Buffers.EnsureCapacityDiscarding(ref _takenChanged, _count);
         int changed = 0;
@@ -70,11 +70,7 @@ internal sealed class AisSceneChangeLog
             int slot = _slots[i];
             var what = _what[slot];
             // A slot whose vessel left keeps its place in the list with no flags.
-            if (what != AisSceneChange.None)
-            {
-                long from = what.Has(AisSceneChange.Trail) ? _trailFrom[slot] : trails[slot]!.End;
-                _takenChanged[changed++] = new AisSlotChange(slot, what, from);
-            }
+            if (what != AisSceneChange.None) _takenChanged[changed++] = new AisSlotChange(slot, what, _trailFrom[slot]);
             _what[slot] = AisSceneChange.None;
             _trailFrom[slot] = long.MaxValue;
             _listed[slot] = false;

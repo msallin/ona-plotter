@@ -52,13 +52,14 @@ public static class StalenessOpacity
     /// <param name="fadedSeconds">Age at which the marker pins at the
     /// floor. A value at or below <see cref="FreshSeconds"/> (or
     /// non-finite) would make the linear segment vanish or invert, so
-    /// anything past the fresh edge pins at the floor in that case.</param>
+    /// everything from the fresh edge on pins at the floor in that
+    /// case.</param>
     public static double Compute(double ageSeconds, double fadedSeconds = StaleSeconds)
     {
         if (ageSeconds < FreshSeconds) return 1;
         double faded = double.IsFinite(fadedSeconds) && fadedSeconds > FreshSeconds
             ? fadedSeconds
-            : FreshSeconds + 1;
+            : FreshSeconds;
         double op = ageSeconds >= faded
             ? StaleOpacity
             : 1.0 - FadeSpan * (ageSeconds - FreshSeconds) / (faded - FreshSeconds);

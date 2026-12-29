@@ -4,7 +4,8 @@ namespace OnaPlotter.Engine.Map.Ais;
 /// What changed on one vessel slot since the layer last took the
 /// changes (<see cref="AisScene.TakeChanges"/>). A flag is set only when
 /// a value actually changed, so a payload that repeats what the scene
-/// holds sets nothing but <see cref="Payload"/>.
+/// holds sets none. What is not drawn from here has no flag: labels and
+/// popups follow <see cref="AisScene.Version"/> and the payload record.
 /// When adding a flag: set it in <c>AisScene.Update</c> where its values
 /// are compared and written, and add it to
 /// <see cref="AisSceneChangeExtensions.Everything"/> so a new vessel
@@ -22,17 +23,11 @@ public enum AisSceneChange : byte
     /// field the marker is drawn from (ship colour, SART category, MMSI,
     /// radar, glyph).</summary>
     Appearance = 1 << 2,
-    /// <summary>Label visibility or the display name.</summary>
-    Label = 1 << 3,
     /// <summary>CPA band, overlay, either CPA point, or the chip's text
     /// inputs (the title; CPA and TCPA while an overlay is drawn).</summary>
-    Cpa = 1 << 4,
+    Cpa = 1 << 3,
     /// <summary>Trail points; see <see cref="AisSlotChange.TrailChangedFrom"/>.</summary>
-    Trail = 1 << 5,
-    /// <summary>An update carried the vessel: its payload record (popup
-    /// values the scene does not model) is new, though it may say what
-    /// the old one said.</summary>
-    Payload = 1 << 6,
+    Trail = 1 << 4,
 }
 
 /// <summary>Helpers for <see cref="AisSceneChange"/>.</summary>
@@ -40,8 +35,7 @@ public static class AisSceneChangeExtensions
 {
     /// <summary>The flags a newly added vessel carries.</summary>
     public const AisSceneChange Everything = AisSceneChange.Added | AisSceneChange.Position
-        | AisSceneChange.Appearance | AisSceneChange.Label | AisSceneChange.Cpa
-        | AisSceneChange.Trail | AisSceneChange.Payload;
+        | AisSceneChange.Appearance | AisSceneChange.Cpa | AisSceneChange.Trail;
 
     /// <summary>True when any of <paramref name="flags"/> is set.</summary>
     public static bool Has(this AisSceneChange change, AisSceneChange flags) => (change & flags) != 0;

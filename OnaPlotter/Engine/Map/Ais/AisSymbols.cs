@@ -20,10 +20,19 @@ public static class AisSymbols
     /// purpose.</summary>
     public const float BeaconIconPx = 44;
 
-    /// <summary>Outer size of the CPA-alarm pulse ring at its widest: a
-    /// 10 px ring with a 2 px border (14 px), scaled to 3.2 at
-    /// the end of the pulse, so 44.8 px.</summary>
-    public const float PulseRingPx = 14 * 3.2f;
+    /// <summary>The CPA-alarm pulse ring at rest: its diameter at the
+    /// centre of its border.</summary>
+    public const float RingDiameterPx = 12;
+
+    /// <summary>The width of the pulse ring's border at rest.</summary>
+    public const float RingBorderPx = 2;
+
+    /// <summary>The scale the pulse ring grows to.</summary>
+    public const double RingMaxScale = 3.2;
+
+    /// <summary>Outer size of the pulse ring at its widest, 44.8 px: the
+    /// room labels leave it.</summary>
+    public const float PulseRingPx = (float)((RingDiameterPx + RingBorderPx) * RingMaxScale);
 
     /// <summary>The marker icon's size: the bullseye for a distress beacon
     /// (<see cref="AisVesselStatic.Beacon"/>), the triangle for a radar

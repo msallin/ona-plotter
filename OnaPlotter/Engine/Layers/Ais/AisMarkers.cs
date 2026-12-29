@@ -50,14 +50,10 @@ internal sealed class AisMarkers
     public const float AlarmCrossStrokePx = 4.5f;
     public const float WarnCrossStrokePx = 2;
 
-    /// <summary>The ring at rest: a 10 px circle with a 2 px border, so 12 px
-    /// at the stroke's centre; it is rasterised at its widest and drawn
-    /// scaled down.</summary>
-    public const float RingDiameterPx = 12;
-    public const float RingBorderPx = 2;
-
-    private static SpriteSpec RingSprite(Rgba border) => new(SpriteShape.Circle, RingDiameterPx * AisPulse.RingMaxScale,
-        RingBorderPx * AisPulse.RingMaxScale, Rgba.Transparent, border);
+    // The ring is rasterised at its widest and drawn scaled down.
+    private static SpriteSpec RingSprite(Rgba border) => new(SpriteShape.Circle,
+        AisSymbols.RingDiameterPx * AisSymbols.RingMaxScale, AisSymbols.RingBorderPx * AisSymbols.RingMaxScale,
+        Rgba.Transparent, border);
 
     private enum Motion : byte { Beacon, Ring }
 
@@ -158,12 +154,11 @@ internal sealed class AisMarkers
     public bool CopiesMoved(AisScene scene, MapCamera camera)
     {
         if (!_copies.MayMove(camera)) return false;
-        var positions = scene.Positions;
         int slots = Math.Min(scene.SlotCount, _generation.Length);
         for (int slot = 0; slot < slots; slot++)
         {
             if (!scene.IsLive(slot) || _generation[slot] != scene.Generation(slot)) continue;
-            if (WorldWrap.NearView(positions[slot], camera).X != _drawn[slot].X) return true;
+            if (WorldWrap.NearView(scene[slot].Position, camera).X != _drawn[slot].X) return true;
         }
         return false;
     }
@@ -178,15 +173,6 @@ internal sealed class AisMarkers
         _origin = origin;
         int slots = scene.SlotCount;
         EnsureSlots(slots);
-        var positions = scene.Positions;
-        var rotations = scene.Rotations;
-        var tones = scene.MarkerTones;
-        var opacities = scene.Opacities;
-        var pulses = scene.Pulses;
-        var overlays = scene.CpaOverlays;
-        var cpaPoints = scene.CpaPoints;
-        var hasOwnCpa = scene.HasOwnCpaPoint;
-        var ownCpaPoints = scene.OwnCpaPoints;
 
         int markers = 0, crosses = 0, rings = 0;
         _animatedCount = 0;
@@ -200,36 +186,37 @@ internal sealed class AisMarkers
                 _generation[slot] = generation;
                 _sprite[slot] = -1;
             }
-            var drawn = WorldWrap.NearView(positions[slot], camera);
+            ref readonly var target = ref scene[slot];
+            var drawn = WorldWrap.NearView(target.Position, camera);
             _drawn[slot] = drawn;
             _copies.Add(drawn.X);
 
             var identity = scene.Static(slot);
+            var payload = scene.Payload(slot);
             bool beacon = identity.IsBeacon;
             _beacon[slot] = beacon;
             _iconPx[slot] = AisSymbols.IconPx(identity);
             var spec = beacon ? BeaconSprite(BeaconShape(identity.Beacon))
-                : identity.Radar ? RadarTarget(colors.Tone(tones[slot], identity.ShipColor))
-                : Chevron(colors.Tone(tones[slot], identity.ShipColor), identity.GlyphCategory);
+                : identity.Radar ? RadarTarget(colors.Tone(payload.MarkerTone, identity.ShipColor))
+                : Chevron(colors.Tone(payload.MarkerTone, identity.ShipColor), identity.GlyphCategory);
             int sprite = _shown[slot] = Choose(slot, _atlas.Sprite(spec));
 
             if (beacon && sprite >= 0) Add(ref _animated, ref _animatedCount, (slot, Motion.Beacon));
-            if (pulses[slot]) Add(ref _rings, ref rings, slot);
+            if (payload.Pulse) Add(ref _rings, ref rings, slot);
             if (!beacon && sprite >= 0)
             {
                 var rect = _atlas.SpriteRect(sprite);
-                double rotation = rotations[slot];
                 QuadRecord.WriteSprite(Grow(ref _markerRecords, markers), (float)(drawn.X - _origin.X),
-                    (float)(drawn.Y - _origin.Y), rect, 0, 0, double.IsNaN(rotation) ? 0 : (float)rotation,
-                    northUp: true, Rgba.White.WithOpacity(opacities[slot]));
+                    (float)(drawn.Y - _origin.Y), rect, 0, 0, double.IsNaN(target.Rotation) ? 0 : (float)target.Rotation,
+                    northUp: true, Rgba.White.WithOpacity(target.Opacity));
                 markers++;
             }
 
-            if (overlays[slot] == AisCpaOverlay.None) continue;
-            var crossRect = _atlas.SpriteRect(overlays[slot] == AisCpaOverlay.Alarm ? _alarmCross : _warnCross);
+            if (target.CpaPoint is not { } cpa) continue;
+            var crossRect = _atlas.SpriteRect(target.CpaOverlay == AisCpaOverlay.Alarm ? _alarmCross : _warnCross);
             if (crossRect.IsEmpty) continue;
-            WriteCross(ref crosses, WorldWrap.Continue(cpaPoints[slot], drawn.X), crossRect);
-            if (hasOwnCpa[slot]) WriteCross(ref crosses, WorldWrap.Continue(ownCpaPoints[slot], drawn.X), crossRect);
+            WriteCross(ref crosses, WorldWrap.Continue(cpa, drawn.X), crossRect);
+            if (target.OwnCpaPoint is { } own) WriteCross(ref crosses, WorldWrap.Continue(own, drawn.X), crossRect);
         }
 
         // Beacons first, then rings, so a ring draws over its bullseye.
@@ -250,7 +237,6 @@ internal sealed class AisMarkers
     public double? WriteAnimated(double t, AisScene scene, MapCamera camera)
     {
         if (_animatedCount == 0 || (_reducedMotion && !_stillStale)) return null;
-        var opacities = scene.Opacities;
         var (beaconScale, beaconOpacity) = _reducedMotion ? (1.0, 1.0) : AisPulse.Beacon(t);
         var (ringScale, ringOpacity) = _reducedMotion ? (AisPulse.StillRingScale, 1.0) : AisPulse.Ring(t);
         var ringRect = _atlas.SpriteRect(_ring);
@@ -271,9 +257,9 @@ internal sealed class AisMarkers
                 if (isBeacon) beacons = true;
                 else rings = true;
             }
-            var rect = Scaled(full, isBeacon ? beaconScale : ringScale / AisPulse.RingMaxScale);
+            var rect = Scaled(full, isBeacon ? beaconScale : ringScale / AisSymbols.RingMaxScale);
             QuadRecord.WriteSprite(Grow(ref _animatedRecords, n), (float)(drawn.X - _origin.X), (float)(drawn.Y - _origin.Y),
-                rect, 0, 0, 0, northUp: false, Rgba.White.WithOpacity((isBeacon ? beaconOpacity : ringOpacity) * opacities[slot]));
+                rect, 0, 0, 0, northUp: false, Rgba.White.WithOpacity((isBeacon ? beaconOpacity : ringOpacity) * scene[slot].Opacity));
             n++;
         }
         _scene.SetOrRemove(Animated, _origin, _animatedRecords.AsSpan(0, n * QuadRecord.Floats), AnimatedOrder);
@@ -289,10 +275,6 @@ internal sealed class AisMarkers
     /// </summary>
     public void Test(HitTester tester, AisScene scene)
     {
-        var overlays = scene.CpaOverlays;
-        var cpaPoints = scene.CpaPoints;
-        var hasOwnCpa = scene.HasOwnCpaPoint;
-        var ownCpaPoints = scene.OwnCpaPoints;
         int slots = Math.Min(scene.SlotCount, _generation.Length);
         for (int slot = 0; slot < slots; slot++)
         {
@@ -304,17 +286,18 @@ internal sealed class AisMarkers
             var drawn = _drawn[slot];
             if (_shown[slot] >= 0 && tester.MayReachIcon(drawn, icon / 2))
             {
-                var target = _beacon[slot]
+                var marker = _beacon[slot]
                     ? new HitTarget(SceneSlot.Icons, AnimatedOrder, Animated, AisHitKey.Of(slot, generation, AisHitPart.Marker))
                     : new HitTarget(SceneSlot.Icons, MarkerOrder, Markers, AisHitKey.Of(slot, generation, AisHitPart.Marker));
-                tester.TestIcon(target, drawn, IconRect.Centered(icon, icon));
+                tester.TestIcon(marker, drawn, IconRect.Centered(icon, icon));
             }
-            if (overlays[slot] == AisCpaOverlay.None) continue;
+            ref readonly var target = ref scene[slot];
+            if (target.CpaPoint is not { } cpa) continue;
             var cross = new HitTarget(SceneSlot.Icons, CrossOrder, Crosses, AisHitKey.Of(slot, generation, AisHitPart.Cross));
-            if (tester.MayReachIcon(cpaPoints[slot], CrossPx / 2))
-                tester.TestIcon(cross, cpaPoints[slot], IconRect.Centered(CrossPx, CrossPx));
-            if (hasOwnCpa[slot] && tester.MayReachIcon(ownCpaPoints[slot], CrossPx / 2))
-                tester.TestIcon(cross, ownCpaPoints[slot], IconRect.Centered(CrossPx, CrossPx));
+            if (tester.MayReachIcon(cpa, CrossPx / 2))
+                tester.TestIcon(cross, cpa, IconRect.Centered(CrossPx, CrossPx));
+            if (target.OwnCpaPoint is { } own && tester.MayReachIcon(own, CrossPx / 2))
+                tester.TestIcon(cross, own, IconRect.Centered(CrossPx, CrossPx));
         }
     }
 

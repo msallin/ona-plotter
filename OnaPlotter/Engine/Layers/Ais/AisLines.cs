@@ -68,43 +68,35 @@ internal sealed class AisLines
     public void Write(AisScene scene, ReadOnlySpan<WorldPoint> drawn, AisColors colors, WorldPoint origin, WorldPoint? boat)
     {
         bool drewOwn = false;
-        var hasVector = scene.HasVector;
-        var vectorEnds = scene.VectorEnds;
-        var vectorTones = scene.VectorTones;
-        var overlays = scene.CpaOverlays;
-        var cpaPoints = scene.CpaPoints;
-        var hasOwnCpa = scene.HasOwnCpaPoint;
-        var ownCpaPoints = scene.OwnCpaPoints;
-
         int vectors = 0, lines = 0;
         double shipScale = colors.VectorScale;
         for (int slot = 0; slot < scene.SlotCount; slot++)
         {
             if (!scene.IsLive(slot)) continue;
+            ref readonly var target = ref scene[slot];
             var start = drawn[slot];
-            if (hasVector[slot])
+            if (target.VectorEnd is { } vectorEnd)
             {
-                var end = WorldWrap.Continue(vectorEnds[slot], start.X);
-                var color = colors.Vector(vectorTones[slot], scene.Static(slot).ShipColor, shipScale);
+                var end = WorldWrap.Continue(vectorEnd, start.X);
+                var color = colors.Vector(scene.Payload(slot).VectorTone, scene.Static(slot).ShipColor, shipScale);
                 Line(ref _vectorRecords, ref vectors, origin, start, end, VectorWidthPx, VectorDashPx, VectorGapPx, color);
                 // The tip: a segment of no length is a round dot of its width.
                 Line(ref _vectorRecords, ref vectors, origin, end, end, TipWidthPx, 0, 0, color);
             }
-            var overlay = overlays[slot];
-            if (overlay == AisCpaOverlay.None) continue;
-            var lineColor = overlay == AisCpaOverlay.Alarm ? colors.AlarmLine : colors.WarnLine;
-            var cpa = WorldWrap.Continue(cpaPoints[slot], start.X);
+            if (target.CpaPoint is not { } cpaPoint) continue;
+            var lineColor = target.CpaOverlay == AisCpaOverlay.Alarm ? colors.AlarmLine : colors.WarnLine;
+            var cpa = WorldWrap.Continue(cpaPoint, start.X);
             Line(ref _overlayRecords, ref lines, origin, start, cpa, ProjectionWidthPx, ProjectionDashPx, ProjectionGapPx,
                 lineColor.WithOpacity(ProjectionOpacity));
-            if (!hasOwnCpa[slot]) continue;
-            var own = WorldWrap.Continue(ownCpaPoints[slot], start.X);
+            if (target.OwnCpaPoint is not { } ownPoint) continue;
+            var own = WorldWrap.Continue(ownPoint, start.X);
             if (boat is { } b)
             {
                 Line(ref _overlayRecords, ref lines, origin, WorldWrap.Continue(b, own.X), own,
                     ProjectionWidthPx, ProjectionDashPx, ProjectionGapPx, lineColor.WithOpacity(ProjectionOpacity));
                 drewOwn = true;
             }
-            Line(ref _overlayRecords, ref lines, origin, own, cpa, SegmentWidth(overlay), 0, 0, lineColor.WithOpacity(SegmentOpacity));
+            Line(ref _overlayRecords, ref lines, origin, own, cpa, SegmentWidth(target.CpaOverlay), 0, 0, lineColor.WithOpacity(SegmentOpacity));
         }
         DrewOwnProjection = drewOwn;
         _scene.SetOrRemove(Vectors, origin, _vectorRecords.AsSpan(0, vectors * LineRecord.Floats), VectorOrder);
@@ -117,26 +109,23 @@ internal sealed class AisLines
     {
         var touch = tester.World;
         double reach = tester.ReachPx(AlarmSegmentWidthPx / 2) / tester.Camera.Scale;
-        var overlays = scene.CpaOverlays;
-        var cpaPoints = scene.CpaPoints;
-        var hasOwnCpa = scene.HasOwnCpaPoint;
-        var ownCpaPoints = scene.OwnCpaPoints;
         Span<WorldPoint> segment = stackalloc WorldPoint[2];
         int slots = Math.Min(scene.SlotCount, generations.Length);
         for (int slot = 0; slot < slots; slot++)
         {
             if (!scene.IsLive(slot) || generations[slot] != scene.Generation(slot)) continue;
-            if (overlays[slot] == AisCpaOverlay.None || !hasOwnCpa[slot]) continue;
+            ref readonly var target = ref scene[slot];
+            if (target.CpaPoint is not { } cpaPoint || target.OwnCpaPoint is not { } ownPoint) continue;
             // The segment in the copy next to the touch, for the box test;
             // the tester places it in the copy the camera shows itself.
-            var own = WorldWrap.Near(ownCpaPoints[slot], touch.X);
-            var cpa = WorldWrap.Continue(cpaPoints[slot], own.X);
+            var own = WorldWrap.Near(ownPoint, touch.X);
+            var cpa = WorldWrap.Continue(cpaPoint, own.X);
             if (touch.X < Math.Min(own.X, cpa.X) - reach || touch.X > Math.Max(own.X, cpa.X) + reach
                 || touch.Y < Math.Min(own.Y, cpa.Y) - reach || touch.Y > Math.Max(own.Y, cpa.Y) + reach) continue;
             segment[0] = own;
             segment[1] = cpa;
             tester.TestPolyline(new HitTarget(SceneSlot.CpaOverlays, OverlayOrder, Overlays,
-                AisHitKey.Of(slot, generations[slot], AisHitPart.Segment)), segment, SegmentWidth(overlays[slot]));
+                AisHitKey.Of(slot, generations[slot], AisHitPart.Segment)), segment, SegmentWidth(target.CpaOverlay));
         }
     }
 

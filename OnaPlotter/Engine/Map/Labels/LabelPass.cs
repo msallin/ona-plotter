@@ -175,8 +175,7 @@ internal sealed class LabelPass
                     continue;
                 }
                 bool kept = _kept.TryGetValue((source, c.Key), out var keptSize);
-                bool pending = !metrics.TryMeasure(c.Text, c.Look, out float width, out float height)
-                    || !float.IsFinite(width) || !float.IsFinite(height) || width <= 0 || height <= 0;
+                bool pending = !TryMeasure(metrics, c, out float width, out float height);
                 if (pending)
                 {
                     if (!kept)

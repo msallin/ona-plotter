@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Layers.Ais;
+using OnaPlotter.Engine.Map.Ais;
 
 namespace OnaPlotter.Tests.Engine.Layers.Ais;
 
@@ -17,8 +18,8 @@ public class AisPulseTests
         var (scale, opacity) = AisPulse.Ring(440);
         await Assert.That(scale).IsEqualTo(1 + 2.2 * 0.684643).Within(1e-5);
         await Assert.That(opacity).IsEqualTo(1 - 0.684643).Within(1e-5);
-        await Assert.That(AisPulse.Ring(880)).IsEqualTo((AisPulse.RingMaxScale, 0.0));
-        await Assert.That(AisPulse.Ring(1000)).IsEqualTo((AisPulse.RingMaxScale, 0.0));
+        await Assert.That(AisPulse.Ring(880)).IsEqualTo((AisSymbols.RingMaxScale, 0.0));
+        await Assert.That(AisPulse.Ring(1000)).IsEqualTo((AisSymbols.RingMaxScale, 0.0));
         // Periodic, and frame times before 0 are in range too.
         await Assert.That(AisPulse.Ring(440 + 3 * AisPulse.RingPeriodMs).Scale).IsEqualTo(scale).Within(1e-9);
         await Assert.That(AisPulse.Ring(440 - AisPulse.RingPeriodMs).Scale).IsEqualTo(scale).Within(1e-9);
@@ -55,7 +56,7 @@ public class AisPulseTests
             double t = random.NextDouble() * 1e7 - 1e6;
             var (ringScale, ringOpacity) = AisPulse.Ring(t);
             var (beaconScale, beaconOpacity) = AisPulse.Beacon(t);
-            await Assert.That(ringScale >= 1 && ringScale <= AisPulse.RingMaxScale && ringOpacity >= 0 && ringOpacity <= 1).IsTrue();
+            await Assert.That(ringScale >= 1 && ringScale <= AisSymbols.RingMaxScale && ringOpacity >= 0 && ringOpacity <= 1).IsTrue();
             await Assert.That(beaconScale >= 1 && beaconScale <= AisPulse.BeaconMaxScale + 1e-12
                 && beaconOpacity >= AisPulse.BeaconMinOpacity - 1e-12 && beaconOpacity <= 1).IsTrue();
         }

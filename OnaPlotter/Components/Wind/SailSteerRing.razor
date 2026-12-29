@@ -2,6 +2,8 @@
    SVG's rotating group. It has no parameters, so it renders once however
    often the page does: nothing on it depends on the instruments. *@
 
+@using static OnaPlotter.Utilities.SailSteerLayout
+
 <circle cx="@Cx" cy="@Cy" r="@OuterR" fill="none"
         class="sailsteer-ring-outer" stroke-width="2" />
 <circle cx="@Cx" cy="@Cy" r="@InnerR" fill="none"
@@ -20,11 +22,6 @@
 }
 
 @code {
-    // The dial's frame, in SVG user units; the page places its marks by it.
-    internal const double Cx = 250;
-    internal const double Cy = 250;
-    internal const double OuterR = 195;
-    internal const double InnerR = OuterR - 20;
     internal const double MajorTickInnerR = OuterR - 14;
     private const double MinorTickInnerR = OuterR - 8;
 

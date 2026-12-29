@@ -79,7 +79,7 @@ public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, 
 ///
 /// <para><b>Fading.</b> Candidates carry no opacity. The layer fades a
 /// placed label with its marker: <see cref="TryResolve"/> gives the slot,
-/// and <see cref="AisScene.Opacities"/> its marker's opacity.</para>
+/// and <see cref="AisSlot.Opacity"/> its marker's opacity.</para>
 ///
 /// <para><b>Costs.</b> <see cref="Rebuild"/> does nothing when neither the
 /// scene (<see cref="AisScene.Version"/>) nor the view changed; otherwise
@@ -190,15 +190,6 @@ public sealed class AisLabelCandidates : ILabelSource
         double scale = MapCamera.TileSizePx * Math.Pow(2, view.Zoom);
         int openChip = view.OpenWarnChip is { } open && _scene.TryGetSlot(open, out int openSlot) ? openSlot : -1;
 
-        var positions = _scene.Positions;
-        var labels = _scene.Labels;
-        var pulses = _scene.Pulses;
-        var bands = _scene.CpaBands;
-        var overlays = _scene.CpaOverlays;
-        var hasOwnCpa = _scene.HasOwnCpaPoint;
-        var cpaPoints = _scene.CpaPoints;
-        var ownCpaPoints = _scene.OwnCpaPoints;
-
         int n = 0;
         for (int slot = 0; slot < slots; slot++)
         {
@@ -208,27 +199,25 @@ public sealed class AisLabelCandidates : ILabelSource
 
             var identity = _scene.Static(slot);
             var payload = _scene.Payload(slot);
-            var band = bands[slot];
-            var overlay = overlays[slot];
+            ref readonly var drawn = ref _scene[slot];
             bool beacon = identity.IsBeacon;
             double range = payload.Range?.Value ?? double.PositiveInfinity;
 
             bool chip = false;
-            if (overlay == AisCpaOverlay.None || !hasOwnCpa[slot])
+            if (drawn.CpaPoint is not { } cpaPoint || drawn.OwnCpaPoint is not { } own)
             {
                 // No segment: the next one places afresh.
                 _compact[slot] = PlacementUnknown;
             }
             else
             {
-                var own = ownCpaPoints[slot];
-                var target = WorldWrap.Continue(cpaPoints[slot], own.X);
+                var target = WorldWrap.Continue(cpaPoint, own.X);
                 double dx = (target.X - own.X) * scale;
                 double dy = (target.Y - own.Y) * scale;
                 bool? was = _compact[slot] == PlacementUnknown ? null : _compact[slot] == 1;
                 bool compact = ChipCompact(Math.Sqrt(dx * dx + dy * dy), was);
                 _compact[slot] = compact ? (sbyte)1 : (sbyte)0;
-                bool alarm = overlay == AisCpaOverlay.Alarm;
+                bool alarm = drawn.CpaOverlay == AisCpaOverlay.Alarm;
                 if (alarm || slot == openChip)
                 {
                     chip = true;
@@ -241,19 +230,19 @@ public sealed class AisLabelCandidates : ILabelSource
                 }
             }
 
-            bool alarmBand = band == Cpa.Threat.Alarm;
-            string? text = NameText(identity, labels[slot] != AisLabel.Hidden);
-            float symbol = AisSymbols.SymbolPx(identity, pulses[slot]);
-            if (text is not null && (names || beacon || labels[slot] == AisLabel.Always || (alarmBand && !chip)))
+            bool alarmBand = payload.CpaThreat == Cpa.Threat.Alarm;
+            string? text = NameText(identity, payload.Label != AisLabel.Hidden);
+            float symbol = AisSymbols.SymbolPx(identity, payload.Pulse);
+            if (text is not null && (names || beacon || payload.Label == AisLabel.Always || (alarmBand && !chip)))
             {
-                var priority = NamePriority(beacon, band);
+                var priority = NamePriority(beacon, payload.CpaThreat);
                 int tier = beacon ? TierBeaconName : priority switch
                 {
                     LabelPriority.Distress or LabelPriority.Danger => TierAlarmName,
                     LabelPriority.Warn => TierWarnName,
                     _ => TierName,
                 };
-                Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.Name), positions[slot],
+                Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.Name), drawn.Position,
                     AisSymbols.IconPx(identity) / 2 + NameGapPx, 0, LabelAlign.Right, priority, LabelLook.Name, text, symbol),
                     new OrderKey(tier, range, slot, AisLabelKind.Name));
             }
@@ -261,7 +250,7 @@ public sealed class AisLabelCandidates : ILabelSource
             // the test so a beacon can never end up with neither.
             else if (beacon || alarmBand)
             {
-                Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.Symbol), positions[slot],
+                Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.Symbol), drawn.Position,
                     0, 0, LabelAlign.Center, beacon ? LabelPriority.Distress : LabelPriority.Danger, LabelLook.Name, "", symbol),
                     new OrderKey(TierAlarmSymbol, range, slot, AisLabelKind.Symbol));
             }

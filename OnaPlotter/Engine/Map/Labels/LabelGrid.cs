@@ -94,7 +94,6 @@ internal sealed class LabelGrid
     // none): one spanning several cells is tested once per query.
     private int[] _visited = [];
     private int _query;
-    private BlockedInterval[] _column = [];
 
     /// <summary>Obstacles added since the last <see cref="Reset"/>.</summary>
     public int Count => _boxCount;
@@ -158,6 +157,8 @@ internal sealed class LabelGrid
     /// first.</param>
     public bool Overlaps(in LabelBox box, int ignoreOwner, int ofFirst = int.MaxValue)
     {
+        // Most frames ask several empty grids (no alarm), one per label shown.
+        if (_boxCount == 0) return false;
         _query++;
         CellRange(box.Left, box.Top, box.Right, box.Bottom, out int c0, out int r0, out int c1, out int r1);
         for (int r = r0; r <= r1; r++)
@@ -178,19 +179,20 @@ internal sealed class LabelGrid
     }
 
     /// <summary>
-    /// The vertical stretches of the column <paramref name="left"/> ..
-    /// <paramref name="right"/> (a padded box's sides) that a padded box
-    /// of that width cannot overlap, among those reaching into
-    /// <paramref name="top"/> .. <paramref name="bottom"/>, sorted by start:
+    /// Appends to <paramref name="into"/>, from <paramref name="count"/> on
+    /// and in no order, the vertical stretches of the column
+    /// <paramref name="left"/> .. <paramref name="right"/> (a padded box's
+    /// sides) that a padded box of that width cannot overlap, among those
+    /// reaching into <paramref name="top"/> .. <paramref name="bottom"/>:
     /// for a box obstacle its top to bottom where it overlaps the column;
     /// for a segment the part of it inside the column, widened by
-    /// <see cref="SegmentClearancePx"/>. Obstacles of
-    /// <paramref name="ignoreOwner"/> are left out. Valid until the next call.
+    /// <see cref="SegmentClearancePx"/>. Grows the array as needed and
+    /// returns the new count; the caller sorts once, over all its grids.
     /// </summary>
-    public ReadOnlySpan<BlockedInterval> BlockedInColumn(double left, double right, double top, double bottom, int ignoreOwner)
+    public int AddBlockedInColumn(double left, double right, double top, double bottom, ref BlockedInterval[] into, int count)
     {
+        if (_boxCount == 0) return count;
         _query++;
-        int n = 0;
         CellRange(left, top, right, bottom, out int c0, out int r0, out int c1, out int r1);
         for (int r = r0; r <= r1; r++)
         {
@@ -202,7 +204,6 @@ internal sealed class LabelGrid
                     if (_visited[b] == _query) continue;
                     _visited[b] = _query;
                     ref readonly var o = ref _boxes[b];
-                    if (o.Owner == ignoreOwner) continue;
                     BlockedInterval blocked;
                     if (o.Shape == ObstacleShape.Box)
                     {
@@ -214,14 +215,12 @@ internal sealed class LabelGrid
                         continue;
                     }
                     if (!(blocked.Start < bottom && blocked.End > top)) continue;
-                    if (n == _column.Length) Array.Resize(ref _column, Math.Max(32, n * 2));
-                    _column[n++] = blocked;
+                    if (count == into.Length) Array.Resize(ref into, Math.Max(32, count * 2));
+                    into[count++] = blocked;
                 }
             }
         }
-        var result = _column.AsSpan(0, n);
-        result.Sort();
-        return result;
+        return count;
     }
 
     // A padded box against an obstacle: boxes by shared interior, a

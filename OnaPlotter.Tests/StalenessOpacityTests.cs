@@ -77,23 +77,19 @@ public class StalenessOpacityTests
     }
 
     [Test]
-    [Arguments(0.0)]
+    [Arguments(20.0)]
     [Arguments(30.0)]
+    [Arguments(0.0)]
     [Arguments(-5.0)]
     [Arguments(double.NaN)]
-    public async Task Compute_DegenerateThreshold_PinsAtFloorPastFresh(double faded)
+    [Arguments(double.PositiveInfinity)]
+    public async Task Compute_ThresholdWithoutARamp_GoesStraightToTheFloor(double faded)
     {
-        // A threshold at or below the fresh edge has no ramp: fresh
-        // targets stay fresh, anything older pins at the floor.
-        await Assert.That(StalenessOpacity.Compute(10, faded)).IsEqualTo(1);
-        await Assert.That(StalenessOpacity.Compute(31, faded)).IsEqualTo(0.25);
-    }
-
-    [Test]
-    public async Task Compute_JustPastFresh_WithDegenerateThreshold_StillOnRamp()
-    {
-        // Fallback window is 30..31 s, so exactly 30 s is the ramp top.
-        await Assert.That(StalenessOpacity.Compute(30, 0)).IsEqualTo(1.0);
+        // A target stays fresh for 30 s whatever the threshold, so there is
+        // nothing left to fade over.
+        await Assert.That(StalenessOpacity.Compute(29.9, faded)).IsEqualTo(1);
+        await Assert.That(StalenessOpacity.Compute(30, faded)).IsEqualTo(0.25);
+        await Assert.That(StalenessOpacity.Compute(30.5, faded)).IsEqualTo(0.25);
     }
 
     [Test]

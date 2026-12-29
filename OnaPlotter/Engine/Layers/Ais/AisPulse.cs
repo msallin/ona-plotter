@@ -1,3 +1,5 @@
+using OnaPlotter.Engine.Map.Ais;
+
 namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>
@@ -5,8 +7,8 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// redraws them per frame without a shader:
 /// <list type="bullet">
 /// <item>The CPA-alarm ring (1.1 s, ease-out) grows from 1x to
-/// <see cref="RingMaxScale"/> while it fades out, over the first 80 % of the
-/// period, then holds, invisible.</item>
+/// <see cref="AisSymbols.RingMaxScale"/> while it fades out, over the first
+/// 80 % of the period, then holds, invisible.</item>
 /// <item>A distress beacon (1 s, ease-in-out) swells to
 /// 1.18x and dims to 0.85 at half period, and back.</item>
 /// </list>
@@ -18,7 +20,6 @@ namespace OnaPlotter.Engine.Layers.Ais;
 internal static class AisPulse
 {
     public const double RingPeriodMs = 1100;
-    public const double RingMaxScale = 3.2;
 
     /// <summary>The ring's scale under reduced motion, opaque.</summary>
     public const double StillRingScale = 1.8;
@@ -34,9 +35,9 @@ internal static class AisPulse
     public static (double Scale, double Opacity) Ring(double t)
     {
         double p = Easing.Phase(t, RingPeriodMs) / RingGrowShare;
-        if (p >= 1) return (RingMaxScale, 0);
+        if (p >= 1) return (AisSymbols.RingMaxScale, 0);
         double e = Easing.EaseOut(p);
-        return (1 + (RingMaxScale - 1) * e, 1 - e);
+        return (1 + (AisSymbols.RingMaxScale - 1) * e, 1 - e);
     }
 
     /// <summary>When the ring after the one at <paramref name="t"/> starts,
