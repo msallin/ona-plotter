@@ -45,7 +45,7 @@ jobs:
         run: scripts/stage-webapp.sh pages publish/wwwroot "$APP_BASE"
 
       - name: Configure Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Build docs (Jekyll)
         uses: actions/jekyll-build-pages@v1
