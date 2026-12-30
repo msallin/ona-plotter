@@ -305,7 +305,8 @@
             }
             State.Failure = null;
             State.Answered = true;
-            if (answer.Value is not { Length: >= 2 } points)
+            var points = answer.Value!;
+            if (points.Length < 2)
             {
                 State.Totals = null;
                 State.Daily = [];

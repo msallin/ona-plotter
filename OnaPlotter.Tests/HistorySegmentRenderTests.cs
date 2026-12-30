@@ -40,6 +40,16 @@ public class HistorySegmentRenderTests
             PointCount: pts);
 
     [Test]
+    public async Task BuildTooltip_Moving_WithDepths_TellsTheShoalestBeforeTheDeepest()
+    {
+        var s = Seg(T0, T0.AddHours(1), stationary: false) with { DepthAvgM = 10, DepthMinM = 3, DepthMaxM = 20 };
+
+        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.ImperialUs);
+
+        await Assert.That(tip).EndsWith("<br>Depth: 32.8 avg / 9.8 min / 65.6 max ft");
+    }
+
+    [Test]
     public async Task BuildTooltip_Stationary_LeadsWithDurationAndPointCount()
     {
         var s = Seg(T0, T0.AddHours(2).AddMinutes(15), stationary: true, pts: 270);

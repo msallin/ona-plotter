@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Resources;
+using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -54,6 +56,50 @@ public sealed class ActiveRoutePinTests
     }
 
     [Test]
+    [Arguments("course is locked", "Stop failed: course is locked")]
+    [Arguments(null, "Stop failed: server rejected")]
+    public async Task ARefusedStop_SaysWhy(string? error, string told)
+    {
+        using var rig = new Rig();
+        rig.Client.Connect();
+        rig.Course.Command = _ => Task.FromResult(ApiResult.Fail(error, 500));
+        rig.Client.Data.ApplyCourseNextPointPosition(50.7, -1.3);
+        rig.Client.RaiseDataChanged();
+
+        rig.Button("Stop").Click();
+
+        await Assert.That(rig.Toasts.Shown).IsEquivalentTo([(ToastLevel.Error, told)]);
+        await Assert.That(rig.Button("Stop").HasAttribute("disabled")).IsFalse();
+    }
+
+    // A second tap can land before the button is repainted as pending.
+    [Test]
+    public async Task ASecondTapOfStop_SaysThatOneIsUnderWay()
+    {
+        using var rig = new Rig();
+        rig.Client.Connect();
+        rig.Client.Data.ApplyCourseNextPointPosition(50.7, -1.3);
+        rig.Client.RaiseDataChanged();
+
+        rig.Button("Stop").Click();
+        rig.Button("Stopping...").Click();
+
+        await Assert.That(rig.Course.Calls).IsEquivalentTo(["clear"]);
+        await Assert.That(rig.Toasts.Shown).IsEquivalentTo([(ToastLevel.Info, StopNavigationFlow.StopAlreadyInProgress)]);
+    }
+
+    [Test]
+    public async Task ARouteLinkWithoutAnId_OffersNoViewOnTheMap()
+    {
+        using var rig = new Rig();
+        rig.Client.Data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/");
+        rig.Client.Data.ApplyCourseNextPointPosition(50.7, -1.3);
+        rig.Client.RaiseDataChanged();
+
+        await Assert.That(rig.Cut.FindAll("button").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Stop"]);
+    }
+
+    [Test]
     public async Task TheDistanceReadsAsEverywhere_AndRendersOnlyWhenThatTextChanges()
     {
         using var rig = new Rig();
@@ -73,6 +119,7 @@ public sealed class ActiveRoutePinTests
         private readonly BunitContext _ctx = new();
         public FakeSignalkClient Client { get; } = new();
         public FakeCourseApi Course { get; } = new() { Command = FakeCourseApi.Accepting("clear") };
+        public FakeToastService Toasts { get; } = new();
         public IRenderedComponent<ActiveRoutePin> Cut { get; }
         public string Uri => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
 
@@ -80,7 +127,7 @@ public sealed class ActiveRoutePinTests
         {
             _ctx.ShowIn(units ?? UnitSystem.NauticalMetric);
             _ctx.Services.AddSingleton<ISignalkClient>(Client);
-            _ctx.Services.AddSingleton<IToastService>(new ToastService(TestClock.New()));
+            _ctx.Services.AddSingleton<IToastService>(Toasts);
             _ctx.Services.AddSingleton(Plotter.StopOf(Course, Client, _ => { }, new FakeTimeProvider()));
             Cut = _ctx.Render<ActiveRoutePin>();
         }

@@ -101,7 +101,8 @@ public abstract class ResourceTab<T> : ComponentBase
     /// (<see cref="SharedPin"/>), as the popup's Share.</summary>
     protected Task ShareAsync(string title, double? latitude, double? longitude, Func<double, double, string> text)
     {
-        if (latitude is { } lat && longitude is { } lon) return Sharing.ShareTextAsync(title, text(lat, lon));
+        if (latitude is { } lat && longitude is { } lon && ChartPosition.IsValid(lat, lon))
+            return Sharing.ShareTextAsync(title, text(lat, lon));
         Toasts.Error($"Nothing to share - this {Word} has no position.");
         return Task.CompletedTask;
     }

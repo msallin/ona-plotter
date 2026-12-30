@@ -118,12 +118,10 @@
         }
 
         @* Over the table and the map. *@
-        @if (tripDetailIdx is int detailIdx
-             && points is not null
-             && detailIdx >= 0 && detailIdx < segments.Length)
+        @if (tripDetailIdx is int detailIdx)
         {
             <TripDetailPanel Segment="segments[detailIdx]"
-                             Points="segments[detailIdx].PointsIn(points)"
+                             Points="segments[detailIdx].PointsIn(points!)"
                              PositionFormat="Settings.PositionFormat"
                              OnClose="CloseTripDetail"
                              OnOpenOnMap="@(() => OpenSegmentOnMap(detailIdx))"
@@ -224,7 +222,8 @@
         map.SetNightMode(_mapNight);
     }
 
-    private void RefreshPalette() => _map?.RefreshPalette();
+    // Heard only while there is a map.
+    private void RefreshPalette() => _map!.RefreshPalette();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -243,9 +242,9 @@
             _mapReady.Attach(map.Health, () => _ = InvokeAsync(StateHasChanged));
 
             // Without a fix somewhere in the middle of Europe, zoomed out.
-            double lat = SignalkClient.Data.Latitude ?? 47.4;
-            double lon = SignalkClient.Data.Longitude ?? 8.5;
-            int zoom = SignalkClient.Data.Latitude is not null ? 13 : 8;
+            var fix = SignalkClient.Data.Position;
+            var (lat, lon) = fix ?? (47.4, 8.5);
+            int zoom = fix is null ? 8 : 13;
 
             _map.Init("historyMapDiv", lat, lon, zoom,
                 HistoryBaseLayer.For(VectorBase.Chart.GetTileUrl()), this);
@@ -297,41 +296,38 @@
 
     private void ShowVectorBase()
     {
-        if (_disposed || VectorBase.Chart.GetTileUrl() is not { Length: > 0 } url) return;
-        _map?.SetVectorTileUrl(url);
+        if (VectorBase.Chart.GetTileUrl() is { Length: > 0 } url) _map!.SetVectorTileUrl(url);
     }
 
     // Often enough to follow a boat, rare enough not to redraw on every delta.
     private static readonly TimeSpan BoatInterval = TimeSpan.FromSeconds(3);
-    private (double Lat, double Lon, bool Current) _boatShown;
+    private ((double Lat, double Lon) At, bool Current) _boatShown;
     private long _boatShownAt;
 
     private void DrawBoatMarker()
     {
-        if (_map is null || SignalkClient.Data is not { Latitude: { } lat, Longitude: { } lon } data) return;
-        _boatShown = (lat, lon, !data.IsPositionStale);
+        if (_map is null || SignalkClient.Data.Position is not { } fix) return;
+        _boatShown = (fix, !SignalkClient.Data.IsPositionStale);
         _boatShownAt = Time.GetTimestamp();
-        _map.SetBoatMarker(lat, lon, HistorySegmentRender.BoatColor, _boatShown.Current);
+        _map.SetBoatMarker(fix.Lat, fix.Lon, HistorySegmentRender.BoatColor, _boatShown.Current);
     }
 
     private void HandleDataChanged() => _ = InvokeAsync(FollowBoat);
 
     private void FollowBoat()
     {
-        if (_disposed) return;
         var data = SignalkClient.Data;
         // A fix going stale or coming back is shown at once: no delta may follow.
         if (!data.IsPositionStale == _boatShown.Current
             && (Time.GetElapsedTime(_boatShownAt) < BoatInterval
-                || (data.Latitude, data.Longitude) == (_boatShown.Lat, _boatShown.Lon))) return;
+                || data.Position == _boatShown.At)) return;
         DrawBoatMarker();
     }
 
     private void GoToBoat()
     {
-        if (SignalkClient.Data.Latitude is null || SignalkClient.Data.Longitude is null) return;
-        if (_map is null) return;
-        _map.SetView(SignalkClient.Data.Latitude.Value, SignalkClient.Data.Longitude.Value, 14);
+        if (SignalkClient.Data.Position is not { } fix) return;
+        _map?.SetView(fix.Lat, fix.Lon, 14);
         DrawBoatMarker();
     }
 
@@ -341,28 +337,20 @@
     /// must not end the page.</summary>
     private void ApplyQueryParams()
     {
-        try
+        var qs = System.Web.HttpUtility.ParseQueryString(new Uri(Nav.Uri).Query);
+        string? wanted = qs["resolution"];
+        if (TrackChoices.Resolutions.Any(r => r.Value == wanted)) State.Resolution = wanted!;
+
+        // One end that cannot be read, or an end before the start, leaves
+        // the window as it was. A time without an offset is one in UTC.
+        if (DateTimeOffset.TryParse(qs["from"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var from)
+            && DateTimeOffset.TryParse(qs["to"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var to)
+            && State.Window.Between(from, to, Time.LocalTimeZone) is { Problem: null } linked)
         {
-            var uri = new Uri(Nav.Uri);
-            var qs = System.Web.HttpUtility.ParseQueryString(uri.Query);
-            string? fromStr = qs["from"];
-            string? toStr = qs["to"];
-            string? view = qs["view"];
-            string? wanted = qs["resolution"];
-            if (TrackChoices.Resolutions.Any(r => r.Value == wanted)) State.Resolution = wanted!;
-
-            // One end that cannot be read, or an end before the start, leaves
-            // the window as it was. A time without an offset is one in UTC.
-            if (DateTimeOffset.TryParse(fromStr, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var from)
-                && DateTimeOffset.TryParse(toStr, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var to)
-                && State.Window.Between(from, to, Time.LocalTimeZone) is { Problem: null } linked)
-            {
-                State.Window = linked;
-            }
-
-            if (view == "table") State.View = HistoryView.Table;
+            State.Window = linked;
         }
-        catch (UriFormatException) { }
+
+        if (qs["view"] == "table") State.View = HistoryView.Table;
     }
 
     // Segments come with the points they were made of.
@@ -387,7 +375,7 @@
     {
         if (!loading) return LoadTrack();
         _userInitiatedCancel = true;
-        _loadCts?.Cancel();
+        _loadCts!.Cancel();
         return Task.CompletedTask;
     }
 
@@ -445,7 +433,7 @@
             return;
         }
         loadFailure = null;
-        points = answer.Value ?? [];
+        points = answer.Value!;
         segments = TrackSegmenter.Segment(points, samplingStep);
         tripDetailIdx = null;
         playbackIndex = 0;

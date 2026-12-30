@@ -71,6 +71,24 @@ public sealed class HistoryPlaybackTests : IDisposable
     }
 
     [Test]
+    public async Task A_Tick_On_Its_Way_When_Playback_Is_Paused_Shows_Nothing()
+    {
+        var cut = Render(Track(5));
+        Tap(cut, "Play");
+
+        // The renderer is held by the pause while the timer fires on another thread.
+        await cut.InvokeAsync(() =>
+        {
+            if (!Task.Run(() => After(200)).Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("the timer did not fire");
+            Tap(cut, "Pause");
+        });
+        await cut.InvokeAsync(() => { });
+
+        await Assert.That(_shown).IsEmpty();
+        await Assert.That(Slider(cut)).IsEqualTo("0");
+    }
+
+    [Test]
     public async Task Play_At_The_End_Starts_At_The_First_Point()
     {
         var cut = Render(Track(5), start: 4);

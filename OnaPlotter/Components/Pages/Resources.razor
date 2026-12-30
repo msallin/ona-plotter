@@ -99,7 +99,7 @@
         <input type="text" class="resources-filter"
                placeholder="@($"Filter {ListName}...")"
                aria-label="Filter resources"
-               value="@filter" @oninput="OnFilterInput" />
+               @bind="filter" @bind:event="oninput" />
     }
 
 
@@ -155,13 +155,13 @@
     private int _importProgressDone;
     private int _importProgressTotal;
 
-    private void CancelImport() => _importCts?.Cancel();
+    // Its button is there only while an import is under way.
+    private void CancelImport() => _importCts!.Cancel();
 
     // Size limit of an import file.
     private const long MaxImportBytes = 8 * 1024 * 1024;
 
     private string filter = "";
-    private void OnFilterInput(ChangeEventArgs e) => filter = e.Value?.ToString() ?? "";
 
     // Without the temporary ones, which are listed apart.
     private List<SignalkRoute> routes = [];
@@ -174,8 +174,9 @@
     {
         _import = new ResourceImport(ResourceStore, Logger);
 
-        // Changes made on another plotter, or by the app elsewhere, show up
-        // here without a refresh.
+        // The store holds the lists: it loads them over REST, follows the
+        // deltas and reads them again on a reconnect. Changes made on another
+        // plotter, or by the app elsewhere, show up here without a refresh.
         _storeThrottle = new RenderThrottle(StoreRenderInterval, ShowStore, Time, Logger);
         ResourceStore.OnReloaded += HandleStoreReloaded;
         ResourceStore.OnRouteChanged += HandleStoreItem;
@@ -187,7 +188,9 @@
         ResourceStore.OnRegionChanged += HandleStoreItem;
         ResourceStore.OnRegionRemoved += HandleStoreItem;
 
-        await LoadAllAsync();
+        if (!ResourceStore.IsLoaded) await ResourceStore.RefreshAllAsync(cause: "page-mount");
+        CopyFromStore();
+        loading = false;
     }
 
     /// <summary>Manual refresh button handler: reads every resource type
@@ -197,52 +200,16 @@
     /// intervention.</summary>
     private async Task HandleManualRefresh()
     {
-        if (loading) return;
         loading = true;
-        try
-        {
-            await ResourceStore.RefreshAllAsync(cause: "manual");
-            // The store's events reach the rows throttled; the rows must
-            // be current when the button is free again.
-            CopyFromStore();
-            var failed = ResourceStore.FailedLoads;
-            if (failed.Count == 0) Toasts.Info("Resources refreshed.");
-            else Toasts.Error($"Couldn't load {string.Join(", ", failed)} from the server.");
-        }
-        catch (Exception ex)
-        {
-            // ResourceStore.RefreshAllAsync swallows per-type failures
-            // internally, so reaching the catch here is a genuine
-            // unexpected throw (logger threw, etc.). Surface it.
-            Toasts.LogException(ex, "Refresh resources");
-        }
-        finally
-        {
-            loading = false;
-        }
-    }
-
-    private async Task LoadAllAsync()
-    {
-        loading = true;
-        try
-        {
-            // Source of truth is the ResourceStore singleton - it owns
-            // the REST initial-load + delta-driven cache + reconcile-on-
-            // reconnect, so this page reads from it instead of issuing
-            // its own REST round-trips. If the store hasn't loaded yet
-            // (page mounted before the singleton's startup refresh
-            // completed) we kick a refresh and await it.
-            if (!ResourceStore.IsLoaded)
-            {
-                await ResourceStore.RefreshAllAsync(cause: "page-mount");
-            }
-            CopyFromStore();
-        }
-        finally
-        {
-            loading = false;
-        }
+        // A list that cannot be read is told, not thrown.
+        await ResourceStore.RefreshAllAsync(cause: "manual");
+        // The store's events reach the rows throttled; the rows must be
+        // current when the button is free again.
+        CopyFromStore();
+        var failed = ResourceStore.FailedLoads;
+        if (failed.Count == 0) Toasts.Info("Resources refreshed.");
+        else Toasts.Error($"Couldn't load {string.Join(", ", failed)} from the server.");
+        loading = false;
     }
 
     private void CopyFromStore()
@@ -259,10 +226,10 @@
     /// event shows at once, those that follow together, as does the
     /// progress of an import.</summary>
     private static readonly TimeSpan StoreRenderInterval = TimeSpan.FromMilliseconds(250);
-    private RenderThrottle? _storeThrottle;
+    private RenderThrottle _storeThrottle = null!;
 
-    private void HandleStoreReloaded() => _storeThrottle?.Request();
-    private void HandleStoreItem(string _) => _storeThrottle?.Request();
+    private void HandleStoreReloaded() => _storeThrottle.Request();
+    private void HandleStoreItem(string _) => _storeThrottle.Request();
 
     private void ShowStore() => _ = InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
 
@@ -272,7 +239,6 @@
         ResourceKind.Waypoint => waypoints.Count,
         ResourceKind.Note => notes.Count,
         ResourceKind.Region => regions.Count,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     // Rows of the open tab, whatever the filter shows of them.
@@ -302,7 +268,6 @@
     /// and what of it could not be used.</summary>
     private async Task HandleImport(InputFileChangeEventArgs e)
     {
-        if (IsImporting) return;
         using var cts = _importCts = new CancellationTokenSource();
         try
         {
@@ -360,7 +325,8 @@
         {
             // Its lines count from 0, and its position in a line is in
             // bytes, which no editor shows.
-            Toasts.Error(Damaged("GeoJSON", jx.LineNumber is { } line ? $" at line {line + 1}" : ""));
+            // The JSON parser always names the line.
+            Toasts.Error(Damaged("GeoJSON", $" at line {jx.LineNumber!.Value + 1}"));
         }
         // JsonElement accessors throw this on a value of the wrong
         // kind; the importer reads leniently, this is the safety net.
@@ -402,7 +368,7 @@
     private void ShowImportProgress(int done)
     {
         _importProgressDone = done;
-        _storeThrottle?.Request();
+        _storeThrottle.Request();
     }
 
     // The helm expects to see what was just imported on the chart, without
@@ -425,7 +391,7 @@
         ResourceStore.OnNoteRemoved -= HandleStoreItem;
         ResourceStore.OnRegionChanged -= HandleStoreItem;
         ResourceStore.OnRegionRemoved -= HandleStoreItem;
-        _storeThrottle?.Dispose();
+        _storeThrottle.Dispose();
     }
 
     [Inject] private IConfirmationService Confirmations { get; set; } = default!;

@@ -11,7 +11,7 @@
 
 <div class="mt-2">
     <input type="range" class="range-slider history-scrub" aria-label="Playback position"
-           min="0" max="@Last" value="@_index" @oninput="OnScrub" />
+           min="0" max="@Last" @bind:get="_index" @bind:set="Show" @bind:event="oninput" />
     <div class="d-flex justify-content-between history-muted-xs">
         <span>@TimeOf(0, EndFormat)</span>
         <span class="history-time-current">@TimeOf(_index, DatedFormat)</span>
@@ -89,11 +89,6 @@
         _index = StartIndex;
     }
 
-    private void OnScrub(ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out int index)) Show(index);
-    }
-
     private void Show(int index)
     {
         _index = Math.Clamp(index, 0, Last);
@@ -123,7 +118,7 @@
         Stop();
         int points = (int)Math.Ceiling(speed * (ShortestPeriod / NormalPeriod));
         var period = NormalPeriod * (points / speed);
-        _timer = Time.CreateTimer(_ => HandleTick(points), null, period, period);
+        _timer = Time.CreateTimer(_ => _ = InvokeAsync(() => Step(points)), null, period, period);
     }
 
     private void Stop()
@@ -132,19 +127,15 @@
         _timer = null;
     }
 
-    private async void HandleTick(int points)
+    private void Step(int points)
     {
+        // A tick that was on its way when playback stopped.
+        if (!IsPlaying) return;
         try
         {
-            await InvokeAsync(() =>
-            {
-                // A tick that was on its way when playback stopped.
-                if (!IsPlaying) return;
-                Show(_index + points);
-                StateHasChanged();
-            });
+            Show(_index + points);
+            StateHasChanged();
         }
-        catch (ObjectDisposedException) { }
         catch (Exception ex) { Logger.LogHandledError("[history] playback step failed", ex); }
     }
 

@@ -25,8 +25,7 @@
             <input type="search" class="form-control form-control-sm rawstream-search"
                    placeholder="Search content..."
                    aria-label="Search raw stream messages"
-                   value="@searchText"
-                   @oninput="OnSearchInput" />
+                   @bind="searchText" @bind:event="oninput" />
             <label class="rawstream-toggle" title="Scroll to the newest message automatically">
                 <input type="checkbox" @bind="followTail" />
                 <span>Follow</span>
@@ -158,7 +157,7 @@
     // costs no more than a quiet bus, and the last delta of a burst
     // reaches the screen even when nothing follows it.
     private static readonly TimeSpan StreamRenderInterval = TimeSpan.FromMilliseconds(250);
-    private RenderThrottle? _streamThrottle;
+    private RenderThrottle _streamThrottle = null!;
 
     private void HandleRawMessage(string json)
     {
@@ -174,7 +173,7 @@
         }
         needsScroll = followTail;
 
-        _streamThrottle?.Request();
+        _streamThrottle.Request();
     }
 
     // --- Scroll control -------------------------------------------------
@@ -224,9 +223,6 @@
     }
 
     // --- Search + expand -----------------------------------------------
-    private void OnSearchInput(ChangeEventArgs e) =>
-        searchText = e.Value?.ToString() ?? "";
-
     private IReadOnlyList<RawDelta> VisibleEntries
     {
         get
@@ -268,6 +264,6 @@
     public void Dispose()
     {
         Client.OnRawMessage -= HandleRawMessage;
-        _streamThrottle?.Dispose();
+        _streamThrottle.Dispose();
     }
 }

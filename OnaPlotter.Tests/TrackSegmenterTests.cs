@@ -50,6 +50,14 @@ public class TrackSegmenterTests
     }
 
     [Test]
+    public async Task Points_Without_A_Speed_Or_A_Second_Time_Are_A_Stay()
+    {
+        var segs = TrackSegmenter.Segment([Pt(T0, default, 47, 8.5), Pt(T0, default, 47.01, 8.5)], OneMinute);
+
+        await Assert.That(segs.Single().IsStationary).IsTrue();
+    }
+
+    [Test]
     [Arguments(3.0)]
     [Arguments(0.1)]
     public async Task Time_Without_Data_Is_In_No_Segment(double sog)

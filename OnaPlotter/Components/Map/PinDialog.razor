@@ -13,7 +13,7 @@
     <div class="hud-label" style="margin-bottom:8px;">@Header</div>
     <input type="text" class="route-name-input" aria-label="@(Draft.IsWaypoint ? "Waypoint name" : "Note title")"
            placeholder="@(Draft.IsWaypoint ? "Name" : "Title")" @onpaste="OnPaste"
-           @bind:get="Draft.Name" @bind:set="(string? text) => OnName(text)" @bind:event="oninput" />
+           @bind:get="Draft.Name" @bind:set="(string? text) => OnName(text!)" @bind:event="oninput" />
     @if (Draft.Position is { } entry)
     {
         <div class="position-entry" role="group" aria-label="Position">
@@ -42,7 +42,7 @@
                     <input type="text" @ref="_fields[(int)axis]" @attributes="s_fieldAttributes"
                            class="route-name-input @(entry.IsInvalid(axis) ? "is-invalid" : "")"
                            aria-invalid="@(entry.IsInvalid(axis) ? "true" : "false")"
-                           @bind:get="entry.Text(axis)" @bind:set="(string? text) => OnInput(entry, axis, text)"
+                           @bind:get="entry.Text(axis)" @bind:set="(string? text) => OnInput(entry, axis, text!)"
                            @bind:event="oninput" @onpaste="OnPaste" @onchange="entry.Settle" />
                 </label>
             }
@@ -54,7 +54,7 @@
                     }
                     else
                     {
-                        @(entry.ReadAsHalf switch { CoordinateAxis.Latitude => "Read as latitude: ", CoordinateAxis.Longitude => "Read as longitude: ", _ => "" })@(entry.Value is { } at ? CoordinateText.Position(at.Lat, at.Lon, entry.Format) : entry.Reason)
+                        @(entry.ReadAsHalf is not { } half ? "" : half == CoordinateAxis.Latitude ? "Read as latitude: " : "Read as longitude: ")@(entry.Value is { } at ? CoordinateText.Position(at.Lat, at.Lon, entry.Format) : entry.Reason)
                     }</span>
                 @if (!_isAsking && entry.Value is { } place)
                 {
@@ -139,9 +139,9 @@
         _isPasting = false;
     }
 
-    private void OnName(string? text)
+    private void OnName(string text)
     {
-        if (!_isPasting || !Draft.IsWaypoint || text is null || !SharedPin.HoldsFeature(text)) Draft.Name = text ?? "";
+        if (!_isPasting || !Draft.IsWaypoint || !SharedPin.HoldsFeature(text)) Draft.Name = text;
         else if (TakeShared(text) && Draft.IsEdit)
         {
             // The fields that moved it are not the one pasted into.
@@ -160,9 +160,9 @@
         return true;
     }
 
-    private void OnInput(PositionEntry entry, CoordinateAxis axis, string? text)
+    private void OnInput(PositionEntry entry, CoordinateAxis axis, string text)
     {
-        if (_isPasting && text is not null && SharedPin.IsMeant(text))
+        if (_isPasting && SharedPin.IsMeant(text))
         {
             TakeShared(text);
             return;

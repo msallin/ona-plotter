@@ -201,6 +201,28 @@ public class ResourcesPageTests
     }
 
     [Test]
+    [Arguments(null, "0")]
+    [Arguments("""{"type":"Feature"}""", "0")]
+    [Arguments("""{"type":"Feature","geometry":{"type":"LineString"}}""", "0")]
+    [Arguments("""{"type":"Feature","geometry":{"type":"LineString","coordinates":"none"}}""", "0")]
+    [Arguments("""{"type":"Feature","geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]}}""", "2")]
+    public async Task ARoute_ShowsHowManyWaypointsItHas(string? feature, string count)
+    {
+        var routes = new FakeRouteApi();
+        routes.Routes.Add(new SignalkRoute
+        {
+            Id = "r1",
+            Name = "R",
+            Feature = feature is null ? null : JsonSerializer.Deserialize<GeoJsonFeature>(feature, JsonSerializerOptions.Web),
+        });
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", routes);
+
+        var cut = await f.RenderAsync();
+
+        await Assert.That(cut.FindAll("tbody td").Select(d => d.TextContent)).Contains(count);
+    }
+
+    [Test]
     public async Task WhatHasNoName_IsListedAsOnTheChart()
     {
         var routes = new FakeRouteApi();
@@ -225,14 +247,16 @@ public class ResourcesPageTests
     }
 
     [Test]
-    public async Task ANoteRename_KeepsTheDescription()
+    [Arguments("\"title\": \"Fuel\", ")]
+    [Arguments("")]
+    public async Task ANoteRename_KeepsTheDescription(string title)
     {
         var server = new FakeResourceServer("notes")
         {
             Server =
             {
-                ["n1"] = JsonNode.Parse("""
-                    { "title": "Fuel", "description": "Diesel until 18:00", "position": { "latitude": 47.4, "longitude": 8.5 } }
+                ["n1"] = JsonNode.Parse($$"""
+                    { {{title}}"description": "Diesel until 18:00", "position": { "latitude": 47.4, "longitude": 8.5 } }
                     """)!,
             },
         };
@@ -536,6 +560,200 @@ public class ResourcesPageTests
         await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(told);
     }
 
+    [Test]
+    public async Task APageBeforeTheFirstRead_SaysItLoads_AndThenShowsTheLists()
+    {
+        var held = new TaskCompletionSource();
+        var server = new FakeResourceServer("waypoints") { BeforeList = () => held.Task };
+        server.Server["w1"] = JsonNode.Parse(Anchorage)!;
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
+
+        var cut = f.RenderAtOnce();
+
+        await Assert.That(cut.Find(".resources-body").TextContent).Contains("Loading resources...");
+        var refresh = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Refreshing...");
+        await Assert.That(refresh.HasAttribute("disabled")).IsTrue();
+        // While the page is at rest: a tap must not meet the render that ends the load.
+        OpenTab(cut, "Waypoints");
+        held.SetResult();
+        cut.WaitForState(() => cut.FindAll("tbody tr").Count == 1);
+    }
+
+    [Test]
+    public async Task ARefresh_SaysThatItWorked()
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+
+        Click(cut, "Refresh");
+
+        cut.WaitForState(() => f.Toasts.Active.Count == 1);
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("Resources refreshed.");
+    }
+
+    [Test]
+    [Arguments("<gpx xmlns='http://www.topografix.com/GPX/1/1'/>", "No routes / waypoints / notes / regions found in the file.")]
+    [Arguments("hello", "Import failed: Unrecognised import format. Expected GPX (XML) or GeoJSON (JSON).")]
+    [Arguments("\"a\"", "Import failed: Unrecognised import format. Expected GPX (XML) or GeoJSON (JSON).")]
+    public async Task AFileWithNothingToImport_SaysSo(string text, string told)
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+
+        await ImportAsync(cut, (text, "nothing.gpx"));
+
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(told);
+        await Assert.That(f.Confirmations.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AFileThatCannotBeRead_IsReported_AndAnotherCanBePicked()
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+
+        await cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([new BrokenFile()])));
+
+        await Assert.That(f.Toasts.Active.Single().Message).StartsWith("Import failed");
+        await Assert.That(cut.Find("input[type=file]").HasAttribute("disabled")).IsFalse();
+    }
+
+    [Test]
+    public async Task AnImportCancelledWhileTheFileIsRead_StoresNothing()
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+
+        var import = cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([new BrokenFile(new StalledStream())])));
+        cut.WaitForState(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Cancel"));
+        await Assert.That(cut.Find("label.btn").TextContent.Trim()).IsEqualTo("Importing...");
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").Click());
+        await import;
+
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("Import cancelled.");
+        await Assert.That(cut.Find("label.btn").TextContent.Trim()).IsEqualTo("Import...");
+    }
+
+    [Test]
+    public async Task WhatTheServerRefuses_IsToldAsAnError_ForLonger()
+    {
+        var server = new FakeResourceServer("waypoints") { Refuse = HttpStatusCode.InternalServerError };
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+
+        await ImportAsync(cut, ("<gpx xmlns='http://www.topografix.com/GPX/1/1'><wpt lat='47' lon='8'/></gpx>", "a.gpx"));
+
+        var told = f.Toasts.Active.Single();
+        await Assert.That(told.Message).Contains("1 failed");
+        await Assert.That(told.ExpiresAt - TestClock.FixedUtcNow).IsEqualTo(TimeSpan.FromSeconds(15));
+    }
+
+    [Test]
+    public async Task ImportedRoutesThatCannotBeSwitchedOn_AreStillReportedAsImported()
+    {
+        var settings = new AppSettingsService(new BrokenStorage(), NullLogger<AppSettingsService>.Instance);
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "Home", settings: settings);
+        var cut = await f.RenderAsync();
+
+        await ImportAsync(cut, (GpxRoutes("Out"), "route.gpx"));
+
+        var told = f.Toasts.Active.Select(t => t.Message).ToList();
+        await Assert.That(told.Any(m => m.StartsWith("Enable imported routes failed"))).IsTrue();
+        await Assert.That(told.Any(m => m.StartsWith("Imported 1 route"))).IsTrue();
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("WPT 14:02")]
+    public async Task ARename_CancelledOrUnchanged_WritesNothing(string? answer)
+    {
+        var server = new FakeResourceServer("waypoints") { Server = { ["w1"] = JsonNode.Parse(Anchorage)! } };
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
+        f.Confirmations.AutoPromptValue = answer;
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+        var before = server.Server["w1"].ToJsonString();
+
+        Click(cut, "Edit");
+
+        await Assert.That(server.Server["w1"].ToJsonString()).IsEqualTo(before);
+        await Assert.That(f.Toasts.Active).IsEmpty();
+    }
+
+    [Test]
+    public async Task ANoteWithoutAPosition_IsListedAllTheSame()
+    {
+        var notes = new FakeNoteApi();
+        notes.Notes.Add(new SignalkNote { Id = "n1", Title = "Somewhere" });
+        using var f = new Fixture(new FakeWaypointApi(), notes, "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Notes");
+        await Assert.That(cut.FindAll("tbody td")[1].TextContent.Trim()).IsEqualTo("--");
+    }
+
+    [Test]
+    public async Task ATemporaryRoute_IsDeleted_WhileNoCourseIsSet()
+    {
+        var server = new CourseServer();
+        var route = JsonNode.Parse("""
+            {"name":"copy","feature":{"type":"Feature","properties":{},
+             "geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]} } }
+            """)!.AsObject();
+        TemporaryRoute.Set(route, "Day sail", "r1");
+        server.Routes["copy"] = route;
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", server.RouteApi, course: server.Course);
+        var cut = await f.RenderAsync();
+
+        await cut.InvokeAsync(() => cut.FindAll(".temporary-routes button").Single(b => b.TextContent == "Delete").ClickAsync(new()));
+
+        cut.WaitForState(() => server.Routes.Count == 0);
+    }
+
+    private sealed class BrokenFile(Stream? content = null) : IBrowserFile
+    {
+        public string Name => "broken.gpx";
+        public DateTimeOffset LastModified => default;
+        public long Size => 1;
+        public string ContentType => "";
+        public Stream OpenReadStream(long maxAllowedSize, CancellationToken cancellationToken = default) =>
+            content ?? throw new IOException("the file is gone");
+    }
+
+    /// <summary>A file that never arrives.</summary>
+    private sealed class StalledStream : MemoryStream
+    {
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) =>
+            Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+
+    private sealed class BrokenStorage : IKeyValueStore
+    {
+        public Task<string?> GetAsync(string key, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task SetAsync(string key, string value, CancellationToken ct = default) =>
+            Task.FromException(new InvalidOperationException("no storage"));
+        public Task RemoveAsync(string key, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task ARename_OfAWaypointThatIsGoneMeanwhile_IsReportedAsFailed()
+    {
+        var server = new FakeResourceServer("waypoints") { Server = { ["w1"] = JsonNode.Parse(Anchorage)! } };
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "Buoy");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+        // The first change shows at once, so that the next one is still held.
+        await cut.InvokeAsync(() => f.Store.CreateWaypointAsync(new NewWaypoint("w2", "Mark", 54.0, 11.0)));
+        await cut.InvokeAsync(() => f.Store.DeleteWaypointAsync("w1"));
+
+        cut.FindAll("tbody tr").Single(r => r.TextContent.Contains("WPT 14:02"))
+            .QuerySelectorAll("button").Single(b => b.TextContent == "Edit").Click();
+
+        await Assert.That(f.Toasts.Active.Single().Message).StartsWith("Rename failed");
+        await Assert.That(server.Server.ContainsKey("w1")).IsFalse();
+    }
+
     private static string GpxRoutes(params string[] names) =>
         $"<gpx xmlns='http://www.topografix.com/GPX/1/1'>{string.Concat(names.Select(n =>
             $"<rte><name>{n}</name><rtept lat='47' lon='8'/><rtept lat='47.1' lon='8'/></rte>"))}</gpx>";
@@ -589,7 +807,7 @@ public class ResourcesPageTests
         public IEnumerable<string> StoredWaypoints => _store.Waypoints.Select(w => w.Name ?? "");
 
         public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, IRouteApi? routes = null,
-            FakeRegionApi? regions = null, ICourseApi? course = null)
+            FakeRegionApi? regions = null, ICourseApi? course = null, IAppSettings? settings = null)
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             Files = _ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
@@ -615,7 +833,7 @@ public class ResourcesPageTests
             _ctx.Services.AddSingleton<TimeProvider>(Time);
             _ctx.Services.AddSingleton(_store);
             _ctx.Services.AddSingleton(Notifications);
-            _ctx.Services.AddSingleton<IAppSettings>(Settings);
+            _ctx.Services.AddSingleton(settings ?? Settings);
             _ctx.Services.AddSingleton<IConfirmationService>(Confirmations);
             Confirmations.AutoPromptValue = promptAnswer;
         }
@@ -627,6 +845,9 @@ public class ResourcesPageTests
             await _store.RefreshAllAsync();
             return _ctx.Render<Resources>();
         }
+
+        /// <summary>The page before the store has read anything.</summary>
+        public IRenderedComponent<Resources> RenderAtOnce() => _ctx.Render<Resources>();
 
         public void Dispose() => _ctx.Dispose();
     }

@@ -5,6 +5,7 @@ using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.JSInterop;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -41,7 +42,8 @@ public sealed class RawStreamTests
         public ValueTask DisposeAsync() => Context.DisposeAsync();
     }
 
-    private static Rig Render(FakeStreamSocket? socket = null)
+    private static Rig Render(FakeStreamSocket? socket = null, bool connected = true,
+        Action<BunitContext>? before = null)
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var client = new SignalkClient(ApiTestHelpers.FixedBaseUrl(), NullLoggerFactory.Instance,
@@ -49,11 +51,12 @@ public sealed class RawStreamTests
             ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), new FakeSettings(),
             new ServerNotificationStore(), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
             connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
-        client.MarkConnectionOpened();
+        if (connected) client.MarkConnectionOpened();
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<TimeProvider>(time);
+        before?.Invoke(ctx);
         return new Rig(ctx, client, time, ctx.Render<RawStream>());
     }
 
@@ -193,6 +196,132 @@ public sealed class RawStreamTests
 
         await rig.ToggleFilterAsync();
         await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(true, "Waiting for SignalK data...")]
+    [Arguments(false, "Not connected to the SignalK server")]
+    public async Task An_Empty_Page_Says_Whether_Data_Can_Come(bool connected, string told)
+    {
+        await using var rig = Render(connected: connected);
+
+        await Assert.That(rig.Page.Find(".rawstream-log").TextContent).Contains(told);
+    }
+
+    [Test]
+    public async Task A_Paused_Stream_Takes_Nothing_In_Until_It_Resumes()
+    {
+        await using var rig = Render();
+        await rig.SendAsync(Depth, "1");
+
+        await rig.ClickAsync(".rawstream-actions button", "Pause");
+        await rig.SendAsync(Depth, "2");
+        await rig.SettleAsync();
+        await Assert.That(rig.Values()).IsEquivalentTo(["1"]);
+        await Assert.That(rig.Page.Find(".rawstream-footer").TextContent).Contains("PAUSED");
+
+        await rig.ClickAsync(".rawstream-actions button", "Resume");
+        await rig.SendAsync(Depth, "3");
+        await rig.SettleAsync();
+        await Assert.That(rig.Values()).IsEquivalentTo(["1", "3"]);
+        await Assert.That(rig.Page.Find(".rawstream-footer").TextContent).DoesNotContain("PAUSED");
+    }
+
+    [Test]
+    public async Task Clear_Empties_The_Log()
+    {
+        await using var rig = Render();
+        await rig.SendAsync(Depth, "1");
+
+        await rig.ClickAsync(".rawstream-actions button", "Clear");
+
+        await Assert.That(rig.Page.FindAll(".rawstream-entry")).IsEmpty();
+        await Assert.That(rig.Page.Find(".rawstream-footer").TextContent).Contains("0 / 500 shown");
+    }
+
+    [Test]
+    public async Task Expand_All_Opens_Every_Row_And_Collapse_All_Closes_Also_Those_Opened_One_By_One()
+    {
+        await using var rig = Render();
+        await rig.SendAsync(Depth, "1");
+        await rig.SendAsync(Depth, "2");
+        await rig.SettleAsync();
+        await rig.Page.Find(".rawstream-row").ClickAsync(new());
+
+        await rig.ClickAsync(".rawstream-actions button", "Expand all");
+        await Assert.That(rig.Page.FindAll(".rawstream-json").Count).IsEqualTo(2);
+
+        await rig.ClickAsync(".rawstream-actions button", "Collapse all");
+        await Assert.That(rig.Page.FindAll(".rawstream-json")).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Row_Clicked_Twice_Is_Closed_Again()
+    {
+        await using var rig = Render();
+        await rig.SendAsync(Depth, "1");
+
+        await rig.Page.Find(".rawstream-row").ClickAsync(new());
+        await rig.Page.Find(".rawstream-row").ClickAsync(new());
+
+        await Assert.That(rig.Page.FindAll(".rawstream-json")).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Log_Keeps_The_Newest_Five_Hundred_Rows()
+    {
+        await using var rig = Render();
+        string values = string.Join(",", Enumerable.Range(1, 501).Select(i => $$"""{"path":"{{Depth}}","value":{{i}}}"""));
+
+        await rig.Page.InvokeAsync(() => rig.Client.ProcessMessage(
+            $$"""{"context":"vessels.self","updates":[{"values":[{{values}}]}]}"""));
+        await rig.SettleAsync();
+
+        await Assert.That(rig.Values().Length).IsEqualTo(500);
+        await Assert.That(rig.Values()[0]).IsEqualTo("2");
+    }
+
+    [Test]
+    public async Task The_Filter_Of_The_Path_List_Narrows_The_Chips()
+    {
+        await using var rig = Render();
+        await rig.ToggleFilterAsync();
+
+        await rig.Page.Find(".rawstream-pathfilter").InputAsync("BELOWKEEL");
+
+        await Assert.That(rig.Page.FindAll(".path-chip").Select(c => c.TextContent.Trim())).IsEquivalentTo([Depth]);
+    }
+
+    [Test]
+    [Arguments("speedOverGround", "2")]
+    [Arguments("244000001", "2")]
+    [Arguments("[2 items]", "[2 items]")]
+    public async Task The_Search_Finds_A_Row_By_Path_Context_Or_Value(string typed, string found)
+    {
+        await using var rig = Render();
+        await rig.ToggleFilterAsync();
+        await rig.ClickAsync(".rawstream-filter-actions button", "None");
+        await rig.Page.InvokeAsync(() => rig.Client.ProcessMessage(
+            """{"context":"vessels.urn:mrn:imo:mmsi:244000001","updates":[{"values":[{"path":"navigation.speedOverGround","value":2}]}]}"""));
+        await rig.SendAsync(Position, "[1,2]");
+        await rig.SettleAsync();
+
+        await rig.Page.Find(".rawstream-search").InputAsync(typed);
+
+        await Assert.That(rig.Values()).IsEquivalentTo([found]);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Page_That_Is_Going_Away_During_A_Scroll_Is_No_Fault(bool disconnected)
+    {
+        await using var rig = Render(before: ctx => ctx.JSInterop.SetupVoid("scrollElementToBottom", _ => true)
+            .SetException<Exception>(disconnected ? new JSDisconnectedException("gone") : new ObjectDisposedException("page")));
+
+        await rig.SendAsync(Depth, "1");
+
+        await Assert.That(rig.Context.Renderer.UnhandledException.IsCompleted).IsFalse();
     }
 
     [Test]

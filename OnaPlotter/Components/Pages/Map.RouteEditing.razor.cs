@@ -1,5 +1,4 @@
 using OnaPlotter.Services.Map;
-using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
@@ -90,10 +89,9 @@ public partial class Map
 
     /// <summary>Ends the open edit, which asks the helm when that loses
     /// something. False when it goes on.</summary>
-    private async Task<bool> CancelRouteEdit()
+    private async Task<bool> CancelRouteEdit(RouteEdit edit)
     {
-        if (_routeEdit is not { } edit) return true;
-        if (!await MayEndEditAsync("route", RouteSaves, () => _routeEdit,
+        if (!await MayEndEditAsync("route", RouteSaves, edit, () => _routeEdit,
                 () => edit.IsUnsaved(routeEditName, routeEditCoords),
                 () => $"{routeEditCoords.Length} waypoints")) return false;
         if (!ReferenceEquals(_routeEdit, edit)) return true;
@@ -129,9 +127,8 @@ public partial class Map
     /// wait for: another edit can start right away.</summary>
     private void EndRouteEdit()
     {
-        if (_routeEdit is null) return;
         _routeEdit = null;
-        _routeEditHold?.Dispose();
+        _routeEditHold!.Dispose();
         routeEditCoords = [];
         _routeEditOrigins = null;
         routeEditPointLabels = null;
@@ -144,6 +141,9 @@ public partial class Map
         // route it is given.
         Attempt("Show the active route again", () => Layers.Routes.SetActiveOverlayHidden(false));
         _ = RedrawActiveRouteAsync();
+        // Now: what comes after an edit can wait long for the server or the
+        // storage, and the panel would offer to save what has ended.
+        StateHasChanged();
     }
 
     /// <summary>Draws the active route as the sync has it: a change to its
@@ -254,9 +254,7 @@ public partial class Map
         // Another client may have changed it while the helm was asked.
         route = ResourceStore.GetRoute(route.Id) ?? route;
         if (!HasPointsToEdit(route, out var coords)) return;
-        int unreadable = route.Feature!.Geometry!.Coordinates is { ValueKind: JsonValueKind.Array } points
-            ? points.GetArrayLength() - coords.Length
-            : 0;
+        int unreadable = route.Feature!.Geometry!.Coordinates.GetArrayLength() - coords.Length;
         if (unreadable > 0)
             Toasts.Warning($"Route '{RouteLabel(route)}' has {unreadable} invalid waypoint(s); they are left out and Save removes them");
         OpenRouteEdit(new RouteEdit(route, coords, leavesOut: unreadable > 0), route.Name ?? "", coords);
@@ -282,9 +280,9 @@ public partial class Map
     /// <summary>Reads the drawing into the panel. It keeps no draft: that
     /// would be a write for every move of a waypoint, and an edit the helm
     /// never tried to save would be offered at the next start.</summary>
-    private void MirrorRoute()
+    private void MirrorRoute(RouteEdit edit)
     {
-        if (_routeEdit is not { } edit || Layers.Edit.GetEditRouteState() is not { } state) return;
+        if (Layers.Edit.GetEditRouteState() is not { } state) return;
         bool isMoved = !StoredPoints.Same(state.Coords, routeEditCoords);
         bool isReordered = _routeEditOrigins is null || !state.Origins.AsSpan().SequenceEqual(_routeEditOrigins);
         if (!isMoved && !isReordered && state.CanUndo == _routeEditCanUndo) return;
@@ -298,7 +296,7 @@ public partial class Map
         // The names of the source route's points follow them through the edit.
         routeEditPointLabels = edit.SourceMeta is { } meta
             && RoutePointLabels.Build(
-                RoutePointMetaMerge.Apply(meta, state.Origins, state.Coords.Length), state.Coords.Length) is { } labels
+                RoutePointMetaMerge.Apply(meta, state.Origins, state.Coords.Length), state.Coords.Length) is var labels
             && RoutePointLabels.Any(labels)
                 ? labels
                 : null;
@@ -386,7 +384,7 @@ public partial class Map
         }
         if (!r.Success)
         {
-            Toasts.Error((string.IsNullOrWhiteSpace(r.Error) ? "Failed to save route" : $"Failed to save route: {r.Error}")
+            Toasts.Error($"Failed to save route: {r.Error}"
                 + (_disposing && edit.HasDraft
                     ? ". It is kept, and offered again the next time the chart opens"
                     : WhatNext(r.Outcome, edit)));
@@ -399,7 +397,8 @@ public partial class Map
     /// helm is told why, when it cannot be saved.</summary>
     private RouteSave? ReadRouteSave(bool activate, bool asCopy)
     {
-        if (_routeEdit is not { } edit) return null;
+        // Only the panel saves, which is there while an edit is open.
+        var edit = _routeEdit!;
         if (Layers.Edit.GetEditRouteState() is not { } drawn)
         {
             Toasts.Error(DrawingUnread);
@@ -572,7 +571,7 @@ public partial class Map
     private string? CloseSavedRouteEdit(RouteEdit edit, CancellationToken ct)
     {
         if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
-        MirrorRoute();
+        MirrorRoute(edit);
         if (edit.IsChanged(routeEditName, routeEditCoords)) return ChangedWhileSaving("route");
         EndRouteEdit();
         return null;
