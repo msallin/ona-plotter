@@ -59,7 +59,7 @@ public class MapPopupLayerTests
     {
         public Rig()
         {
-            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TestClock.New(), gridPhaseMs: 0);
             Session.Start(TestMapInit.At(Lat, Lon, 15,
                 callbacks: PageCalls, edits: EditState, popups: Page));
             Bridge.Settle();

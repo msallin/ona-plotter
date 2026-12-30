@@ -49,7 +49,7 @@ public class AisLayerTests
             Bridge.Colors[AisColors.AlarmLineToken] = AlarmLine.Packed;
             Bridge.Colors[AisColors.WarnLineToken] = WarnLine.Packed;
             Bridge.Colors[AisColors.AlarmCrossToken] = AlarmCross.Packed;
-            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TestClock.New(), gridPhaseMs: 0);
             Session.Start(TestMapInit.At(Lat, Lon, zoom));
             Bridge.Frame();
         }

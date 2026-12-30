@@ -159,7 +159,8 @@ public class LayerListsTests
     {
         PutRoute("r1", "To Harbour", "[]");
         PutRoute("harbour-2", null, "[]");
-        PutRoute("harbour-3", "Named", "[]"); // only the shown name counts
+        PutRoute("harbour-3", "Named", "[]");
+        PutRoute("r4", "Named", "[]");
         PutWaypoint("w1", "Harbour mouth", 0, 0);
         PutWaypoint("harbour-w", "Buoy", 0, 0);
         PutWaypoint("w3", "Buoy", 0, 0);
@@ -170,9 +171,19 @@ public class LayerListsTests
         Update(filter: "harbour", charts: [Chart("Harbours"), Chart("Coast")]);
 
         await Assert.That(Charts).IsEquivalentTo(["Harbours"]);
-        await Assert.That(Routes).IsEquivalentTo(["r1", "harbour-2"]);
+        await Assert.That(Routes).IsEquivalentTo(["r1", "harbour-2", "harbour-3"]);
         await Assert.That(Waypoints).IsEquivalentTo(["w1", "harbour-w"]);
         await Assert.That(Notes).IsEquivalentTo(["n1", "n2"]);
+    }
+
+    [Test]
+    public async Task A_Route_With_A_Blank_Name_Is_Found_By_Its_Id()
+    {
+        PutRoute("3f2a9c1e", "  ", "[]");
+
+        Update(filter: "2a9c");
+
+        await Assert.That(Routes).IsEquivalentTo(["3f2a9c1e"]);
     }
 
     [Test]

@@ -134,6 +134,8 @@ public partial class Map
         string entered = polygonEditName;
         string name = edit.NameToSave(entered, $"Region {Time.GetLocalNow():yyyyMMdd-HHmm}");
         bool isHazard = polygonEditIsHazard;
+        // A region that had no name is saved without one.
+        string label = ShortId.NameOr(name, edit.RegionId);
         double[][] coords;
         ResourceWriteResult<SignalkRegion> r;
         try
@@ -170,7 +172,7 @@ public partial class Map
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            Toasts.LogException(ex, $"Save region '{name}'");
+            Toasts.LogException(ex, $"Save region '{label}'");
             return;
         }
 
@@ -185,7 +187,7 @@ public partial class Map
                 next = ". Save again to store this outline as a new region"
                     + (edit.IsPart ? ", without the other polygons and holes of the old one" : "");
             }
-            Toasts.Error($"Save region '{name}' failed: {r.Error}{next}");
+            Toasts.Error($"Save region '{label}' failed: {r.Error}{next}");
             return;
         }
         // The chart and the panel took changes while the save was under way.

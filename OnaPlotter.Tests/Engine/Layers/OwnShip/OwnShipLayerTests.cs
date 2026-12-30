@@ -46,7 +46,7 @@ public class OwnShipLayerTests
             Bridge.Colors[OwnShipColors.StarboardToken] = Starboard.Packed;
             Bridge.Colors[OwnShipColors.PortToken] = Port.Packed;
             Bridge.Colors[OwnShipColors.RingToken] = Ring.Packed;
-            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TestClock.New(), gridPhaseMs: 0);
             Session.Start(TestMapInit.At(lat, lon, zoom));
             Bridge.Frame();
         }

@@ -166,7 +166,7 @@ public partial class Map
     /// order.</param>
     private async Task StartRouteAsync(string id, RoutePoints? seen, int pointIndex)
     {
-        string label = _routes.Find(id) is { } route ? RouteLabel(route) : id;
+        string label = ShortId.NameOr(_routes.Find(id)?.Name, id);
         var replaced = SeenLeg.Of(Data);
         // If there is another course already, a route or a go-to, of this
         // plotter or another, don't silently switch - one stray tap on the

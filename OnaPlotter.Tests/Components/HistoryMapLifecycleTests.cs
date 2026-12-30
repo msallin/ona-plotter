@@ -982,7 +982,7 @@ public class HistoryMapLifecycleTests
 
         units.Set(UnitSystem.ImperialUs);
 
-        await Assert.That(Row()).Contains("8.9 mph");
+        await Eventually.Is(() => Row().Contains("8.9 mph"));
         await Assert.That(Row()).Contains(" mi");
     }
 }

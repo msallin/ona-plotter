@@ -77,7 +77,8 @@ public class ChartLayersTests
         public Rig(double zoom = Z, WorldPoint? center = null)
         {
             Host = new GlEngineHost(Bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
-                Log, 0, 22, gridPhaseMs: 0);
+                Log, 0, 22, gridPhaseMs: 0,
+                tileBudgetClock: TestClock.New());
             Host.Mount("map");
             Host.Camera.JumpTo(center ?? Corner, zoom, 0);
             Attribution = new MapAttribution(Bridge);
@@ -1184,7 +1185,7 @@ public class ChartLayersTests
     {
         var bridge = new FakeGlBridge();
         var session = new MapSession(bridge, new RecordingLogger<ChartLayersTests>(), new RadarOverlayHost(),
-            _ => { }, TimeProvider.System, gridPhaseMs: 0);
+            _ => { }, TestClock.New(), gridPhaseMs: 0);
         session.Start(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
         var controller = new ChartLayerController(session, settings, settings,

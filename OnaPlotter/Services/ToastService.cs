@@ -25,9 +25,6 @@ public sealed class ToastService : IToastService
     /// <see cref="ToastService(TimeProvider, ILogger{ToastService})"/>.</summary>
     public ToastService(TimeProvider time) : this(time, NullLogger<ToastService>.Instance) { }
 
-    /// <summary>System clock, no logging; see <see cref="ToastService(TimeProvider)"/>.</summary>
-    public ToastService() : this(TimeProvider.System) { }
-
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 
     public IReadOnlyList<Toast> Active

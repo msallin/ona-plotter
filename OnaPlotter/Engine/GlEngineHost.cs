@@ -156,7 +156,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// (<see cref="Labels"/>); without, a map with no labels, and
     /// <see cref="AddLabelSource"/> throws.</param>
     /// <param name="labelBudgetClock">The tick source of the placer's
-    /// budget (tests); the system clock when null.</param>
+    /// budget; the system clock when null.</param>
     /// <param name="tileBudgetClock">The same for the decoding of vector
     /// tiles.</param>
     public GlEngineHost(IGlBridge bridge, MapEngineHealth health, TileBudget budget, ILogger logger,

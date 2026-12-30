@@ -14,7 +14,7 @@ public sealed class NumberInputTests
     private sealed class Rig : IAsyncDisposable
     {
         private readonly BunitContext _ctx = new();
-        public ToastService Toasts { get; } = new();
+        public ToastService Toasts { get; } = new(TestClock.New());
         public List<double> Taken { get; } = [];
         public IRenderedComponent<NumberInput> Cut { get; }
 

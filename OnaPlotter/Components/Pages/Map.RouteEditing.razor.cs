@@ -274,7 +274,7 @@ public partial class Map
         return false;
     }
 
-    private static string RouteLabel(SignalkRoute route) => string.IsNullOrEmpty(route.Name) ? route.Id : route.Name;
+    private static string RouteLabel(SignalkRoute route) => ShortId.NameOr(route.Name, route.Id);
 
     private string RouteStats(double[][] coords) =>
         $"{coords.Length} WP / {Units.Distance.Text(RouteProgress.TotalDistanceMeters(coords), 1)} {Units.Distance.Symbol}";

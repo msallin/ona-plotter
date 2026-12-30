@@ -85,7 +85,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     /// <param name="notify">Tells the helm of something the chart cannot
     /// show.</param>
     /// <param name="time">The app's clock, for the layers that wait or tell
-    /// an age.</param>
+    /// an age, and for the engine's time budgets.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
     /// unused with one.</param>
@@ -108,7 +108,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
-        _life = new MapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
+        _life = new MapLifetime(bridge, logger, "[map]", time, gridPhaseMs, loadFailure: loadFailure);
     }
 
     public IMapEngineHealth Health => _life.Health;
@@ -183,7 +183,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         context.Own(new ChartLimits(context.Host, context.Page, marks, context.Logger));
         var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs, context.Time));
-        var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger, time: context.Time,
+        var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger, context.Time,
             visibility: BrowserPage.Visibility(context.Logger)));
         var notes = context.Own(new NotesRegionsLayer(context.Host, context.Glyphs, view, context.Logger, context.Notify));
         var anchor = context.Own(new AnchorLayer(context.Host, context.Glyphs, context.Time));

@@ -31,6 +31,7 @@ public sealed class MapLifetime
     private readonly IGlBridge? _bridge;
     private readonly ILogger _logger;
     private readonly string _tag;
+    private readonly TimeProvider _budgetClock;
     private readonly double? _gridPhaseMs;
     private readonly IPageVisibility? _visibility;
     private readonly MapEngineFailure _loadFailure;
@@ -48,12 +49,14 @@ public sealed class MapLifetime
     /// null when the browser could not load or create one.</param>
     /// <param name="tag">The log prefix of the page, as in
     /// <c>"[history]"</c>.</param>
+    /// <param name="budgetClock">The tick source of the engine's time budgets:
+    /// decoding vector tiles and placing labels.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="visibility">Whether the page is hidden; null takes the
     /// browser's (<see cref="BrowserPage.Visibility"/>).</param>
     /// <param name="loadFailure">Why there is no
     /// <paramref name="bridge"/>; unused with one.</param>
-    public MapLifetime(IGlBridge? bridge, ILogger logger, string tag,
+    public MapLifetime(IGlBridge? bridge, ILogger logger, string tag, TimeProvider budgetClock,
         double? gridPhaseMs = null, IPageVisibility? visibility = null,
         MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
     {
@@ -61,6 +64,7 @@ public sealed class MapLifetime
         _loadFailure = loadFailure;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _tag = tag ?? throw new ArgumentNullException(nameof(tag));
+        _budgetClock = budgetClock;
         _gridPhaseMs = gridPhaseMs;
         _visibility = visibility ?? BrowserPage.Visibility(logger);
     }
@@ -122,7 +126,7 @@ public sealed class MapLifetime
         {
             var glyphs = placesLabels ? new GlyphAtlas(_bridge, _logger) : null;
             host = new GlEngineHost(_bridge, _health, budget, _logger, minZoom, maxZoom, _gridPhaseMs,
-                labelMetrics: glyphs);
+                labelMetrics: glyphs, labelBudgetClock: _budgetClock, tileBudgetClock: _budgetClock);
             _host = host;
             _glyphs = glyphs;
             glyphs?.Attach(host);

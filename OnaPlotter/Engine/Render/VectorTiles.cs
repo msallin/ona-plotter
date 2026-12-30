@@ -69,8 +69,8 @@ public sealed class VectorTiles
     private double _missingFromMs = double.NegativeInfinity;
     private double _doubtFromMs = double.NegativeInfinity;
 
-    /// <param name="budgetClock">The tick source of the time budget (tests);
-    /// the system clock when null.</param>
+    /// <param name="budgetClock">The tick source of the time budget; the
+    /// system clock when null.</param>
     public VectorTiles(MapFrame frame, SceneBuffers scene, VectorTileStore store, ChartTheme theme, ILogger logger,
         Action requestFrame, TimeProvider? budgetClock = null)
     {

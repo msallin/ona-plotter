@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -90,10 +91,9 @@ public sealed class SignalkRegion : IStoredResource
     [JsonIgnore]
     public IReadOnlyList<string> UnreadOutlines { get; set; } = [];
 
-    /// <summary>What to call the region to the helm: its name, or its id
-    /// when it has none.</summary>
+    /// <summary>What to call the region to the helm.</summary>
     [JsonIgnore]
-    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Id : Name;
+    public string DisplayName => ShortId.NameOr(Name, Id);
 
     /// <summary>Whether the region has more than one ring: holes or several
     /// polygons.</summary>

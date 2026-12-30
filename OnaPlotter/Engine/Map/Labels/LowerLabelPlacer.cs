@@ -27,31 +27,29 @@ internal sealed class LowerLabelPlacer : ILabelObstacles
     private readonly LowerLabelPlacer? _above;
     private readonly IVersionedObstacles? _around;
     private readonly ILabelMetrics _metrics;
-    private readonly TimeProvider _clock;
     private readonly long _budgetTicks;
     private readonly List<ILabelSource> _source;
     private readonly LabelPass _pass = new();
     private Input _input;
     private double _startedMs = double.NegativeInfinity;
 
+    /// <param name="labels">Whose labels these go around, on whose clock the
+    /// budget is measured.</param>
     /// <param name="source">The labels to place. The symbol of each keeps the
     /// others off.</param>
     /// <param name="metrics">Their sizes.</param>
     /// <param name="above">Whose labels these go around too; its
     /// <see cref="Tick"/> comes before this one's.</param>
     /// <param name="around">Anything else these go around.</param>
-    /// <param name="budgetClock">What the budget is measured on; the system
-    /// clock when null.</param>
     public LowerLabelPlacer(MapCamera camera, LabelPlacer labels, ILabelSource source, ILabelMetrics metrics,
-        LowerLabelPlacer? above = null, IVersionedObstacles? around = null, TimeProvider? budgetClock = null)
+        LowerLabelPlacer? above = null, IVersionedObstacles? around = null)
     {
         _camera = camera;
         _labels = labels;
         _above = above;
         _around = around;
         _metrics = metrics;
-        _clock = budgetClock ?? TimeProvider.System;
-        _budgetTicks = Math.Max(1, (long)(BudgetMs * _clock.TimestampFrequency / 1000));
+        _budgetTicks = Math.Max(1, (long)(BudgetMs * labels.BudgetClock.TimestampFrequency / 1000));
         _source = [source];
     }
 
@@ -82,7 +80,7 @@ internal sealed class LowerLabelPlacer : ILabelObstacles
                 _startedMs = t;
                 _input = now;
             }
-            finished = _pass.IsRunning && _pass.Run(_clock, _clock.GetTimestamp() + _budgetTicks, _source);
+            finished = _pass.IsRunning && _pass.Run(_labels.BudgetClock, _labels.BudgetClock.GetTimestamp() + _budgetTicks, _source);
             if (finished) Version++;
             wanted = now != _input || _pass.HadPending;
         }

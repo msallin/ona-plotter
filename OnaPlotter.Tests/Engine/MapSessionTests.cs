@@ -31,7 +31,7 @@ public class MapSessionTests
         public Rig(FakeGlBridge? bridge = null, bool init = true, bool slowClient = false)
         {
             Bridge = bridge ?? new FakeGlBridge();
-            Session = new MapSession(Bridge, Log, Radar, _ => { }, TimeProvider.System, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, Radar, _ => { }, TestClock.New(), gridPhaseMs: 0);
             if (!init) return;
             Session.Start(Request(slowClient));
         }
@@ -342,7 +342,7 @@ public class MapSessionTests
         var edits = new FakeEditSession();
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<MapSessionTests>();
-        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
+        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, TestClock.New(), gridPhaseMs: 0);
         session.Start(Request() with { Callbacks = page, Edits = edits });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -379,7 +379,7 @@ public class MapSessionTests
         var page = new FakeMapPageCallbacks();
         var bridge = new FakeGlBridge();
         var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(),
-            new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
+            new RadarOverlayHost(), _ => { }, TestClock.New(), gridPhaseMs: 0);
         session.Start(Request() with { Callbacks = page });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
@@ -491,7 +491,7 @@ public class MapSessionTests
     {
         // The renderer did not load; its loader has logged why.
         var log = new RecordingLogger<MapSessionTests>();
-        var session = new MapSession(null, log, new RadarOverlayHost(), _ => { }, TimeProvider.System);
+        var session = new MapSession(null, log, new RadarOverlayHost(), _ => { }, TestClock.New());
 
         session.Start(Request());
         CallEveryLayer(session);
@@ -537,7 +537,7 @@ public class MapSessionTests
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<MapSessionTests>();
         MapLayerContext? seen = null;
-        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, TimeProvider.System,
+        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, TestClock.New(),
             wire: context =>
         {
             seen = context;
@@ -651,7 +651,7 @@ public class MapSessionTests
         var first = new OwnedLayer();
         var second = new OwnedLayer();
         var bridge = new FakeGlBridge();
-        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, TimeProvider.System, wire: context =>
+        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, TestClock.New(), wire: context =>
         {
             context.Own(first);
             context.Own(second);
@@ -674,7 +674,7 @@ public class MapSessionTests
     {
         int refreshes = 0;
         var bridge = new FakeGlBridge { Width = 2400, Height = 1600 };
-        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, TimeProvider.System,
+        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, TestClock.New(),
             gridPhaseMs: 0, refreshVectorAddress: () => refreshes++);
         session.Start(Request());
         bridge.Settle();

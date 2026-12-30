@@ -161,9 +161,9 @@ internal sealed record GeoJsonRegionMultiPolygonFeature(
 //
 // Wire-order note: the share Feature ctor is (type, geometry,
 // properties), the export Feature ctors above are
-// (type, properties, geometry). Don't "normalise" the two to the
-// same order: GeoJSON consumers parse by key, but the exact byte
-// sequence of each is the field-tested one.
+// (type, properties, geometry). GeoJSON readers parse by key, so the
+// difference means nothing to them; "normalising" it would only change
+// the bytes other apps already get.
 
 /// <summary>The vessel a point was shared or exported from
 /// (<see cref="OnaPlotter.Utilities.ShareStamp"/>).</summary>

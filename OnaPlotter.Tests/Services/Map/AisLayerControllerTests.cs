@@ -328,7 +328,7 @@ public class AisLayerControllerTests
         var store = TestAis.Store();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 1500 / 111320.0, ownLon, sog: 5.0, cog: Math.PI);
-        var nav = new NavigationData { PreferMagneticCourse = true };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.courseOverGroundMagnetic", 20 * Math.PI / 180);
@@ -546,7 +546,7 @@ public class AisLayerControllerTests
 
     private static NavigationData OwnAt(double lat, double lon, double cog = 0.0, double sog = 5.0)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(lat, lon);
         nav.Apply("navigation.courseOverGroundTrue", cog);
         nav.Apply("navigation.speedOverGround", sog);

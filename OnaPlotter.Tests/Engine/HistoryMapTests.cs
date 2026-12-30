@@ -63,7 +63,7 @@ public class HistoryMapTests
         public Rig()
         {
             Map = new HistoryMap(Bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
-                Log, refreshVectorAddress: () => Doubts++);
+                Log, TestClock.New(), refreshVectorAddress: () => Doubts++);
             Map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(VectorUrl), Page);
             Bridge.Frame();
         }
@@ -125,7 +125,7 @@ public class HistoryMapTests
     public async Task The_Zoom_Buttons_Come_With_The_Map_Before_Its_First_Frame()
     {
         var bridge = new FakeGlBridge();
-        var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
+        var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>(), TestClock.New());
 
         map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
 
@@ -190,7 +190,7 @@ public class HistoryMapTests
     {
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<HistoryMapTests>();
-        var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), log);
+        var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), log, TestClock.New());
         map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
         return (map, bridge, log);
     }
@@ -476,7 +476,7 @@ public class HistoryMapTests
     {
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<HistoryMapTests>();
-        var map = new HistoryMap(bridge, TileBudget.For(false), log);
+        var map = new HistoryMap(bridge, TileBudget.For(false), log, TestClock.New());
         // The names are made, then their theme is read, which fails.
         bridge.ThrowOnPageTheme = true;
 
@@ -977,7 +977,7 @@ public class HistoryMapTests
         var expected = rig.Host.Camera.VisibleBounds();
 
         await Assert.That(b).IsEquivalentTo(new[] { expected.South, expected.West, expected.North, expected.East }, CollectionOrdering.Matching);
-        var before = new HistoryMap(new FakeGlBridge(), TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
+        var before = new HistoryMap(new FakeGlBridge(), TileBudget.For(false), new RecordingLogger<HistoryMapTests>(), TestClock.New());
         await Assert.That(before.GetViewportBounds()).IsNull();
     }
 
@@ -1165,7 +1165,7 @@ public class HistoryMapTests
     {
         var logger = new RecordingLogger<HistoryMapTests>();
         var bridge = new FakeGlBridge();
-        var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), logger);
+        var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), logger, TestClock.New());
         map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
         map.SetPlaybackMarker(Lat, Lon, "blue");
         bridge.Settle();
@@ -1192,7 +1192,7 @@ public class HistoryMapTests
     public async Task A_Map_Whose_Mount_Fails_Reports_Failed_And_Lets_The_Renderer_Go()
     {
         var bridge = new FakeGlBridge { ThrowOnMount = true };
-        var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
+        var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>(), TestClock.New());
 
         map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
         map.Dispose();

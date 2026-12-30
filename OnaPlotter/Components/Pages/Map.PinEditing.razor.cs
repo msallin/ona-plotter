@@ -40,7 +40,7 @@ public partial class Map
     {
         if (wp.IsMob || ResourceStore.GetWaypoint(wp.Id)?.IsMob == true)
         {
-            Toasts.Warning($"MOB waypoint '{wp.Name ?? wp.Id}' cannot be edited (correlation preserved)");
+            Toasts.Warning($"MOB waypoint '{wp.DisplayName}' cannot be edited (correlation preserved)");
             return;
         }
         OpenPinDialog(PinDraft.Of(wp, Settings.PositionFormat));
@@ -77,7 +77,7 @@ public partial class Map
             CancelPinDialog();
             return;
         }
-        string label = entered.Name ?? draft.Name;
+        string label = ShortId.NameOr(entered.Name ?? draft.Name, draft.Id);
         ResourceWriteResult<T> r;
         try { r = await write(entered); }
         catch (Exception ex)
@@ -109,7 +109,7 @@ public partial class Map
         else
         {
             // The next save writes it over this one, at the same id.
-            if (draft.Name == shown.Name) draft.Name = label;
+            if (entered.Name is { } sent && draft.Name == shown.Name) draft.Name = sent;
             Toasts.Warning(ChangedWhileSaving(draft.What));
         }
     }

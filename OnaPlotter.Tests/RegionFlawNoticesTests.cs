@@ -15,7 +15,7 @@ public class RegionFlawNoticesTests
     private static readonly double[][] Ring = [[47.4, 8.5], [47.5, 8.5], [47.5, 8.6]];
 
     private readonly FakeRegionApi _server = new();
-    private readonly ToastService _toasts = new();
+    private readonly ToastService _toasts = new(TestClock.New());
     private readonly RecordingLogger<RegionFlawNotices> _log = new();
     private readonly ResourceStore _store;
 

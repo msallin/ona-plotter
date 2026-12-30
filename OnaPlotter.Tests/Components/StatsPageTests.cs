@@ -160,6 +160,8 @@ public sealed class StatsPageTests
 
         answer = new();
         var second = ComputeAsync(cut);
+        // It waits while the first one still leaves the renderer; this waits behind it.
+        await cut.InvokeAsync(() => { });
         await Assert.That(Tile(cut, "Trips")).IsEqualTo("1");
         await Assert.That(cut.FindAll(".loading-state").Count).IsEqualTo(1);
         answer.SetResult(ApiResult<TrackPoint[]>.Fail("no luck", 500));

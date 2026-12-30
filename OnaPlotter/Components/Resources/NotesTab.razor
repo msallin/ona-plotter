@@ -50,13 +50,11 @@
     private Task Rename(SignalkNote n) =>
         RenameAsync("title", n.Title, title => ResourceStore.UpdateNoteAsync(n.Id, title, null));
 
-    private Task Export(SignalkNote n) => ExportAsync(NameOrId(n),
+    private Task Export(SignalkNote n) => ExportAsync(ShortId.NameOr(n.Title, n.Id),
         () => ResourceExporter.NoteGpx(n), () => ResourceExporter.NoteGeoJson(n));
 
-    private Task Share(SignalkNote n) => ShareAsync(NameOrId(n), n.Position?.Latitude, n.Position?.Longitude,
+    private Task Share(SignalkNote n) => ShareAsync(ShortId.NameOr(n.Title, n.Id), n.Position?.Latitude, n.Position?.Longitude,
         (lat, lon) => SharedPin.Text(n, lat, lon, Stamp()));
 
-    private Task Delete(SignalkNote n) => DeleteAsync(n.Id, NameOrId(n), ResourceStore.DeleteNoteAsync);
-
-    private static string NameOrId(SignalkNote n) => string.IsNullOrWhiteSpace(n.Title) ? n.Id : n.Title;
+    private Task Delete(SignalkNote n) => DeleteAsync(n.Id, ShortId.NameOr(n.Title, n.Id), ResourceStore.DeleteNoteAsync);
 }

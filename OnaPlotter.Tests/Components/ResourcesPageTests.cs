@@ -573,7 +573,7 @@ public class ResourcesPageTests
         /// <summary>Stands still: a second store event right after the first
         /// shows once the test moves it on.</summary>
         public FakeTimeProvider Time { get; } = new();
-        public ToastService Toasts { get; } = new();
+        public ToastService Toasts { get; } = new(TestClock.New());
         public FakeConfirmationService Confirmations { get; } = new();
         public FakeSignalkClient Client { get; } = new();
         public ResourceStore Store => _store;
@@ -605,7 +605,7 @@ public class ResourcesPageTests
             };
             regions ??= new FakeRegionApi();
             _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance,
-                TimeProvider.System);
+                Time);
             _ctx.Services.AddSingleton(Plotter.StopOf(new FakeCourseApi(), client, _ => { }, Time));
             _ctx.Services.AddSingleton(new RouteRequests(new CourseQueue(course ?? new FakeCourseApi(), client), routes, _store, client));
             _ctx.Services.AddSingleton<IToastService>(Toasts);

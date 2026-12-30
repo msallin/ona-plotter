@@ -31,7 +31,7 @@ public enum MarinePoiCategory
     /// <c>boat=yes</c>. The boat=yes filter is essential - without
     /// it every road petrol station within 50 km of the coast comes
     /// back. Some marine fuel docks are missing the tag and won't
-    /// show; field-tested as the cleaner trade-off.</summary>
+    /// show, which is better than listing road petrol stations.</summary>
     Fuel,
 
     /// <summary>Marina. Tag: <c>leisure=marina</c>.</summary>

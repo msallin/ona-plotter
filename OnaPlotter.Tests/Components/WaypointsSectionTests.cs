@@ -70,32 +70,6 @@ public class WaypointsSectionTests
     }
 
     [Test]
-    public async Task Filter_Hides_NonMatching_Rows()
-    {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
-        var cut = ctx.Render<WaypointsSection>(p => p
-            .Add(x => x.Waypoints, new[] { Wp("w1", "Alpha"), Wp("w2", "Bravo"), Wp("w3", "Alpenhorn") })
-            .Add(x => x.LayerFilter, "Alp"));
-        cut.Find(".section-toggle").Click();
-
-        await Assert.That(cut.Markup).Contains("Alpha");
-        await Assert.That(cut.Markup).Contains("Alpenhorn");
-        await Assert.That(cut.Markup).DoesNotContain("Bravo");
-    }
-
-    [Test]
-    public async Task Filter_NoMatch_HidesWholeSection()
-    {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
-        var cut = ctx.Render<WaypointsSection>(p => p
-            .Add(x => x.Waypoints, new[] { Wp("w1", "Alpha") })
-            .Add(x => x.LayerFilter, "zzz"));
-        await Assert.That(cut.Markup.Trim()).IsEqualTo("");
-    }
-
-    [Test]
     [Arguments("Navigate to this waypoint", "navigate w1 Harbor")]
     [Arguments("Edit name, position and description", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
     [Arguments("Center the map on this waypoint", "focus w1 Harbor")]

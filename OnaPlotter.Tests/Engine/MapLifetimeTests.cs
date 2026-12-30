@@ -18,7 +18,7 @@ public class MapLifetimeTests
     {
         var bridge = new FakeGlBridge();
         var page = new FakePageVisibility();
-        var life = new MapLifetime(bridge, new RecordingLogger<MapLifetimeTests>(), "[test]", gridPhaseMs: 0, visibility: page);
+        var life = new MapLifetime(bridge, new RecordingLogger<MapLifetimeTests>(), "[test]", TestClock.New(), gridPhaseMs: 0, visibility: page);
         await Assert.That(page.OnHidden).IsNull();
         var host = life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, static _ => { })!;
         bridge.Settle();
@@ -45,7 +45,7 @@ public class MapLifetimeTests
         var bridge = new FakeGlBridge { ThrowOnUnmount = true };
         var page = new FakePageVisibility { ThrowOnStop = true };
         var log = new RecordingLogger<MapLifetimeTests>();
-        var life = new MapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: page);
+        var life = new MapLifetime(bridge, log, "[test]", TestClock.New(), gridPhaseMs: 0, visibility: page);
         life.Start("map", Budget, 0, 20, static _ => { });
         bridge.Settle();
 
@@ -65,7 +65,7 @@ public class MapLifetimeTests
     {
         var bridge = new FakeGlBridge();
         var log = new RecordingLogger<MapLifetimeTests>();
-        var life = new MapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
+        var life = new MapLifetime(bridge, log, "[test]", TestClock.New(), gridPhaseMs: 0, visibility: new FakePageVisibility());
         Exception? thrown = null;
         life.Start("map", Budget, 0, 20, host => host.AddStage(FramePhase.Layers, new ActionStage(_ =>
         {
@@ -87,7 +87,7 @@ public class MapLifetimeTests
     {
         var bridge = new FakeGlBridge { ThrowOnUnmount = true };
         var log = new RecordingLogger<MapLifetimeTests>();
-        var life = new MapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
+        var life = new MapLifetime(bridge, log, "[test]", TestClock.New(), gridPhaseMs: 0, visibility: new FakePageVisibility());
 
         life.Dispose();
 
@@ -99,7 +99,7 @@ public class MapLifetimeTests
     {
         var bridge = new FakeGlBridge { ThrowOnUnmount = true };
         var log = new RecordingLogger<MapLifetimeTests>();
-        var life = new MapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
+        var life = new MapLifetime(bridge, log, "[test]", TestClock.New(), gridPhaseMs: 0, visibility: new FakePageVisibility());
 
         var host = life.Start("map", Budget, 0, 20, static _ => throw new InvalidOperationException("no layers"));
 

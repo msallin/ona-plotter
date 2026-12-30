@@ -42,7 +42,7 @@ internal sealed class LayerLists(ResourceStore store)
 
         string? activeRouteId = activeRouteHref is null ? null : SignalKUrls.ExtractRouteId(activeRouteHref);
         Charts = [.. charts.Where(c => HasText(c.Name) && (allCharts || IsInView(c, view)))];
-        Routes = [.. store.Routes.Where(r => HasText(r.Name ?? r.Id) && (!r.IsTemporary || r.Id == activeRouteId)
+        Routes = [.. store.Routes.Where(r => (HasText(r.Name) || HasText(r.Id)) && (!r.IsTemporary || r.Id == activeRouteId)
             && (SavedRoutePoints.Of(r).Bounds is not { } b || Overlaps(b.West, b.South, b.East, b.North)))];
         Waypoints = [.. store.Waypoints.Where(w => (HasText(w.Name) || HasText(w.Id))
             && (w.Latitude is not { } lat || w.Longitude is not { } lon || Overlaps(lon, lat, lon, lat)))];

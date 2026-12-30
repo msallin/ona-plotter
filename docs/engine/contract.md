@@ -122,8 +122,9 @@ Three clocks, never mixed (AGENTS.md, "Time"):
    `OnNetworkOnline`, `ReplaceSource`) takes JS's `performance.now()`, and
    the host and the frame keep the latest value seen, so their clock never
    runs backwards.
-2. **`TimeProvider`** for async I/O. Inside the frame a real tick source
-   only measures a budget (`LabelPlacer`'s `budgetClock`).
+2. **`TimeProvider`** for async I/O. Inside the frame it only measures
+   the time budgets for decoding tiles and placing labels (`MapLifetime`'s
+   `budgetClock`).
 3. **UTC** for the age of data.
 
 ## 3. Input and camera

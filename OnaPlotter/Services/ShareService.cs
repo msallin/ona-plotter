@@ -38,7 +38,7 @@ public sealed class ShareService
     /// under way, as from a double tap, only says so: the browser would
     /// refuse a second share sheet and copy instead.</summary>
     /// <param name="title">Title shown in the system share sheet
-    /// (e.g. waypoint name, "MOB", "Note", trip name).</param>
+    /// (e.g. waypoint name, note title, "MOB", trip name).</param>
     /// <param name="text">Payload to share - a pre-serialised
     /// GeoJSON Feature for resource shares, a human-readable
     /// multi-line summary for trip shares.</param>

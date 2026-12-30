@@ -838,7 +838,7 @@ public class EditLayerTests
         {
             Bridge.ReducedMotion = true;
             Session = new MapSession(Bridge, new RecordingLogger<EditLayerTests>(), new RadarOverlayHost(),
-                Notices.Add, TimeProvider.System, gridPhaseMs: 0);
+                Notices.Add, TestClock.New(), gridPhaseMs: 0);
             Session.Start(TestMapInit.At(Lat, Lon, 14, callbacks: Calls, edits: Edits));
             Run();
         }

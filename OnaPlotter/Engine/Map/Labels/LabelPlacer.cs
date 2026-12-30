@@ -161,7 +161,6 @@ public sealed class LabelPlacer : IDisposable
 
     private readonly MapCamera _camera;
     private readonly ILabelMetrics _metrics;
-    private readonly TimeProvider _budgetClock;
     private readonly long _budgetTicks;
     private readonly double _minIntervalMs;
     private readonly Action<GeoBounds> _onBoundsChanged;
@@ -213,12 +212,16 @@ public sealed class LabelPlacer : IDisposable
             throw new ArgumentOutOfRangeException(nameof(minPassInterval), interval, "the pass interval must not be negative");
         _camera = camera;
         _metrics = metrics;
-        _budgetClock = budgetClock ?? TimeProvider.System;
-        _budgetTicks = Math.Max(1, (long)(budgetMs * _budgetClock.TimestampFrequency / 1000.0));
+        BudgetClock = budgetClock ?? TimeProvider.System;
+        _budgetTicks = Math.Max(1, (long)(budgetMs * BudgetClock.TimestampFrequency / 1000.0));
         _minIntervalMs = interval.TotalMilliseconds;
         _onBoundsChanged = _ => _settled = true;
         camera.BoundsChanged += _onBoundsChanged;
     }
+
+    /// <summary>What a budget is measured on, also that of the placers that
+    /// work after this one.</summary>
+    internal TimeProvider BudgetClock { get; }
 
     /// <summary>The labels shown: this frame's Danger labels, then those of
     /// the last completed pass still clear of them. Valid until the next
@@ -324,7 +327,7 @@ public sealed class LabelPlacer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!double.IsFinite(t)) throw new ArgumentOutOfRangeException(nameof(t), t, "the frame time must be finite");
-        long now = _budgetClock.GetTimestamp();
+        long now = BudgetClock.GetTimestamp();
         bool compose = false;
         bool data = DataChanged();
         if (data || _camera.Version != _dangerCameraVersion)
@@ -348,7 +351,7 @@ public sealed class LabelPlacer : IDisposable
             _settled = false;
             _startNow = false;
         }
-        if (_pass.IsRunning && _pass.Run(_budgetClock, now + _budgetTicks, _sources))
+        if (_pass.IsRunning && _pass.Run(BudgetClock, now + _budgetTicks, _sources))
         {
             PassesCompleted++;
             _discardUsed = false;

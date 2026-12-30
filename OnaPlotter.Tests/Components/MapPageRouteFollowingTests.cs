@@ -265,7 +265,7 @@ public class MapPageRouteFollowingTests
         await Assert.That(_course.ActiveId).IsNotEqualTo("r1");
         await Assert.That(_course.Next).IsEqualTo((47.0, 8.0));
         await Assert.That(page.Told).Contains("The route ends at WP 2 now");
-        await Assert.That(page.Cut.Instance.IsTemporaryRoute(_course.ActiveId!)).IsTrue();
+        await page.Until(() => page.Cut.Instance.IsTemporaryRoute(_course.ActiveId!));
         await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
     }
 

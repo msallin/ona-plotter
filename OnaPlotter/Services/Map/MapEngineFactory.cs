@@ -36,7 +36,7 @@ public sealed class MapEngineFactory
 
     /// <param name="clientCaps">Sizes the History map's texture budget.</param>
     /// <param name="time">The clock of <see cref="GlLoadTimeout"/> and of the
-    /// chart's layers.</param>
+    /// maps.</param>
     /// <param name="vectorAddress">Where the vector base map's tile address
     /// comes from; its maps ask it to look again.</param>
     /// <param name="loadGl">Loads the renderer with its GPU context (tests
@@ -86,7 +86,7 @@ public sealed class MapEngineFactory
     public async Task<IHistoryMap> CreateHistoryMapAsync(ILogger pageLogger)
     {
         var (bridge, failure) = await TryLoadGlAsync(pageLogger);
-        return new HistoryMap(bridge, TileBudget.For(_clientCaps.IsSlowClient), pageLogger,
+        return new HistoryMap(bridge, TileBudget.For(_clientCaps.IsSlowClient), pageLogger, _time,
             loadFailure: failure,
             refreshVectorAddress: _vectorAddress.Refresh);
     }
