@@ -48,7 +48,7 @@ public class RouteProgressTests
 
     [Test]
     public async Task ResolveLegIndex_AnIndexWithoutPoints_IsReturned() =>
-        await Assert.That(RouteProgress.ResolveLegIndex(2, null, null, null)).IsEqualTo(2);
+        await Assert.That(RouteProgress.ResolveLegIndex(2, [], null, null)).IsEqualTo(2);
 
     [Test]
     [Arguments(null)]
@@ -56,7 +56,6 @@ public class RouteProgressTests
     public async Task ResolveLegIndex_NoIndexAndNoPoints_IsNull(int? serverIndex)
     {
         await Assert.That(RouteProgress.ResolveLegIndex(serverIndex, [], 47.0, 8.0)).IsNull();
-        await Assert.That(RouteProgress.ResolveLegIndex(serverIndex, null, 47.0, 8.0)).IsNull();
     }
 
     [Test]

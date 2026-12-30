@@ -107,6 +107,31 @@ public class MapResourceControllerTests
         await Assert.That(failures).IsEquivalentTo([told]);
     }
 
+    [Test]
+    public async Task A_Note_Without_A_Place_Is_Not_Drawn()
+    {
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
+        var note = new SignalkNote { Id = "n1" };
+
+        ctrl.DrawAll([], [note], []);
+        ctrl.RedrawNote(note);
+
+        await Assert.That(layers.Notes).IsEmpty();
+    }
+
+    [Test]
+    public async Task Hidden_Regions_Stay_Off_The_Chart_When_Everything_Is_Drawn()
+    {
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
+        ctrl.SetRegionsVisible(false, []);
+
+        ctrl.DrawAll([], [], [Region("r1")]);
+
+        await Assert.That(layers.Regions).IsEmpty();
+    }
+
     private static SignalkNote Note(string id) =>
         new() { Id = id, Position = new() { Latitude = 47, Longitude = 8 } };
 

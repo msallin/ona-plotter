@@ -91,7 +91,8 @@ internal static class AisPayloadBuilder
 
         double? tcpaMin = threat.Passage?.TcpaMin;
         var (cpa, ownCpa) = PointsAtCpa(v, in threat, in tick);
-        bool closing = tcpaMin is > 0;
+        // The passage while the closest approach is still ahead.
+        Cpa.Passage? closing = threat.Passage is { TcpaMin: > 0 } ahead ? ahead : null;
 
         Figure? range = null;
         double? bearingRad = null;
@@ -120,8 +121,8 @@ internal static class AisPayloadBuilder
             VectorEndLon = vec?.Lon,
             CpaThreat = threat.Band,
             CpaOverlay = AisVesselPresentation.CpaOverlay(threat.Band, tcpaMin, cpa is not null),
-            Cpa = closing ? Figure.Of(threat.Passage?.CpaNm, Unit.NauticalMiles, tick.Units.Distance, 2) : null,
-            TcpaMin = closing ? AisVesselPresentation.Round(tcpaMin, 0) : null,
+            Cpa = Figure.Of(closing?.CpaNm, Unit.NauticalMiles, tick.Units.Distance, 2),
+            TcpaMin = AisVesselPresentation.Round(closing?.TcpaMin, 0),
             CpaPointLat = cpa?.Lat,
             CpaPointLon = cpa?.Lon,
             OwnCpaPointLat = ownCpa?.Lat,
@@ -151,19 +152,19 @@ internal static class AisPayloadBuilder
     private static ((double Lat, double Lon)? Target, (double Lat, double Lon)? Own) PointsAtCpa(
         AisVessel v, in TargetThreat threat, in Tick tick)
     {
-        if (threat.Band == Cpa.Threat.None
-            || threat.Passage is not { TcpaMin: > 0 and var minutes }
-            || threat.From is not { } from
-            || v.SpeedOverGround is not { } sog
-            || CpaThreatEvaluator.CourseOf(v) is not { } cog)
+        if (threat.Band == Cpa.Threat.None || threat.Passage is not { TcpaMin: > 0 and var minutes })
             return default;
 
+        // A passage is only computed from a position, a speed and a course,
+        // all finite, so the points are too.
+        var from = threat.From!.Value;
+        double sog = v.SpeedOverGround!.Value, cog = CpaThreatEvaluator.CourseOf(v)!.Value;
         double seconds = minutes * 60.0;
         double targetSog = sog < Cpa.StationaryMs ? 0 : sog;
-        if (Finite(GeoMath.DestPoint(from.Latitude, from.Longitude, cog, targetSog * seconds)) is not { } target) return default;
+        var target = GeoMath.DestPoint(from.Latitude, from.Longitude, cog, targetSog * seconds);
         if (tick.CpaFrom is not var (ownLat, ownLon, ownCog)) return (target, null);
         double ownSog = tick.CpaOwn is { } own && own.Snap.SogMs >= Cpa.StationaryMs ? own.Snap.SogMs : 0;
-        return (target, Finite(GeoMath.DestPoint(ownLat, ownLon, ownCog, ownSog * seconds)));
+        return (target, GeoMath.DestPoint(ownLat, ownLon, ownCog, ownSog * seconds));
     }
 
     /// <summary>A UTC instant without its fraction of a second.</summary>

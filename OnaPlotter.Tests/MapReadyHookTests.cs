@@ -90,6 +90,21 @@ public class MapReadyHookTests
     }
 
     [Test]
+    public async Task A_Page_That_Leaves_On_The_First_Frame_Is_Not_Asked_To_Render()
+    {
+        using var hook = new MapReadyHook();
+        var health = new MapEngineHealth();
+        int renders = 0;
+        // Told before the hook, which the raise under way still calls.
+        health.FirstFrame += hook.Dispose;
+        hook.Attach(health, () => renders++);
+
+        health.RaiseFirstFrame();
+
+        await Assert.That(renders).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Attaching_Again_Drops_The_Previous_Map()
     {
         using var hook = new MapReadyHook();

@@ -28,7 +28,8 @@ public readonly record struct RouteApproach(
     /// <param name="speedMs">The speed the times assume.</param>
     public static RouteApproach Of(NavigationData data, double[] next, double? speedMs)
     {
-        if (data.IsPositionStale || data.Latitude is not { } lat || data.Longitude is not { } lon) return default;
+        if (data.IsPositionStale || data.Latitude is not { } lat) return default;
+        double lon = data.Longitude!.Value;
         bool isTold = NavigationData.IsSameWaypoint((next[0], next[1]), (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
         double meters = isTold && data.CourseNextPointDistance is { } told and >= 0 && double.IsFinite(told)
             ? told : GeoMath.HaversineMeters(lat, lon, next[0], next[1]);

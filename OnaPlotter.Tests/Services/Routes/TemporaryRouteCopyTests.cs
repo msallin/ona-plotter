@@ -49,6 +49,16 @@ public class TemporaryRouteCopyTests
             .IsEqualTo("""{"name":"Buoy A","description":"Leave to port","x":1}""");
     }
 
+    [Test]
+    public async Task A_Route_With_Nothing_But_Its_Line_Can_End_Early()
+    {
+        var copy = Copy(Route("""{"feature":{"type":"Feature","geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1],[8,47.2]]}}}"""),
+            end: 1, next: 1);
+
+        await Assert.That((string)copy["name"]!).IsEqualTo("Route → WP 2");
+        await Assert.That(Names(copy)).IsEquivalentTo(["WP1", "WP2"]);
+    }
+
     /// <summary>The names are those the server tells an autopilot, which takes
     /// another name for another waypoint.</summary>
     [Test]

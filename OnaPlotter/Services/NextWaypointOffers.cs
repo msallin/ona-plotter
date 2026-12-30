@@ -105,11 +105,12 @@ public sealed class NextWaypointOffers(ISignalkClient signalk, CourseQueue queue
     public async Task NextWaypointAsync(AlarmInfo alarm)
     {
         var seen = SeenLeg.Of(signalk.Data);
-        if (!CanMoveOn(alarm) || seen.Leg.Index is not int index)
+        if (!CanMoveOn(alarm))
         {
             toasts.Error($"Next waypoint failed: {RouteLegMoves.CourseChanged}");
             return;
         }
+        int index = seen.Leg.Index!.Value;
         try
         {
             string? passed = banners.NextPointKey();

@@ -57,7 +57,7 @@ public static class AnchorNoticeText
             AnchorSuperseded.SetElsewhere => "Alarm radius was set elsewhere - panel closed",
             AnchorSuperseded.ClearedElsewhere => "Alarm radius was cleared elsewhere - panel closed",
             AnchorSuperseded.RaisedElsewhere => "Anchor was raised elsewhere - panel closed",
-            _ => "Anchor was moved elsewhere - panel closed",
+            AnchorSuperseded.MovedElsewhere => "Anchor was moved elsewhere - panel closed",
         };
         return superseded.IsAnchorMoved ? "Anchor moved; " + char.ToLowerInvariant(what[0]) + what[1..] : what;
     }
@@ -71,7 +71,7 @@ public static class AnchorNoticeText
             AnchorCommand.Raise => "Raise",
             AnchorCommand.Drop => "Drop",
             AnchorCommand.Move => "Move anchor",
-            _ => "Set radius",
+            AnchorCommand.SetRadius => "Set radius",
         };
         return failed.Result.StatusCode switch
         {

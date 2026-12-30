@@ -269,8 +269,6 @@ public sealed class ActiveRouteController(
         bool force = false,
         SignalkRoute? changed = null)
     {
-        if (data is null) return;
-
         bool routeChanged = data.ActiveRouteHref != _geometry.Href;
         bool turned = (data.ActiveRouteReverse ?? false) != _geometry.Reverse;
         bool retryDue = _geometry.IsRetryDue;

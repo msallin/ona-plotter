@@ -63,7 +63,7 @@ public sealed class PointForecastSource
         int generation = _cache.Generation;
         var result = await _api.GetPointForecastAsync(lat, lon, count, ct);
         if (!result.Success) return ApiResult<WeatherPointForecast>.Fail(result.Error, result.StatusCode);
-        var points = result.Value ?? [];
+        var points = result.Value!;
         var now = _time.GetUtcNow().UtcDateTime;
         _cache.Put(lat, lon, new HeldForecast(points, now, count), generation);
         return ApiResult<WeatherPointForecast>.Ok(new WeatherPointForecast(lat, lon, now, points));

@@ -107,14 +107,14 @@ public sealed class AisLayerController
         TimeProvider time,
         ILogger<AisLayerController> logger)
     {
-        _map = map ?? throw new ArgumentNullException(nameof(map));
-        _aisStore = aisStore ?? throw new ArgumentNullException(nameof(aisStore));
-        _mooredTracker = mooredTracker ?? throw new ArgumentNullException(nameof(mooredTracker));
-        _threats = threats ?? throw new ArgumentNullException(nameof(threats));
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _units = units ?? throw new ArgumentNullException(nameof(units));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _map = map;
+        _aisStore = aisStore;
+        _mooredTracker = mooredTracker;
+        _threats = threats;
+        _settings = settings;
+        _units = units;
+        _time = time;
+        _logger = logger;
         _latest = _sent;
     }
 
@@ -173,7 +173,6 @@ public sealed class AisLayerController
     /// </summary>
     public void Push(NavigationData ownship)
     {
-        if (ownship is null) return;
         var inputs = InputsOf(ownship);
         var nowUtc = _time.GetUtcNow().UtcDateTime;
         if (!_needsFull && inputs == _lastInputs
@@ -240,13 +239,9 @@ public sealed class AisLayerController
         _changed.Clear();
         foreach (var v in visible)
         {
-            if (!TryGuardFiniteInputs(v, out double vLat, out double vLon))
-            {
-                LogSkippedFiniteCheck(v, nowUtc);
-                continue;
-            }
-            // Duplicate contexts can't reach the wire twice.
-            if (next.ContainsKey(v.Context)) continue;
+            // The store's targets have a position, and it parses no number
+            // that is not finite.
+            double vLat = v.Latitude!.Value, vLon = v.Longitude!.Value;
             try
             {
                 var threat = threats.Judge(v);
@@ -350,35 +345,5 @@ public sealed class AisLayerController
         foreach (var ctx in sent.Keys)
             if (!next.ContainsKey(ctx)) removed[i++] = ctx;
         return removed;
-    }
-
-    /// <summary>Returns true with the unwrapped finite lat/lon when the
-    /// vessel's position is publishable. COG / SOG may be null (radar
-    /// ARPA pre-tracking) but not non-finite: the payload holds finite
-    /// numbers only (<see cref="AisVesselPayload"/>).</summary>
-    private static bool TryGuardFiniteInputs(AisVessel v, out double lat, out double lon)
-    {
-        lat = lon = double.NaN;
-        if (v.Latitude is not double vLat || !double.IsFinite(vLat)) return false;
-        if (v.Longitude is not double vLon || !double.IsFinite(vLon)) return false;
-        if (v.CourseOverGround is double vCog && !double.IsFinite(vCog)) return false;
-        if (v.SpeedOverGround is double vSog && !double.IsFinite(vSog)) return false;
-        lat = vLat;
-        lon = vLon;
-        return true;
-    }
-
-    /// <summary>One-per-minute cap on finite-check skip logs so a vessel
-    /// spamming non-finite deltas can't flood the log.</summary>
-    private DateTime _lastSkipFiniteLogUtc = DateTime.MinValue;
-    private static readonly TimeSpan SkipLogInterval = TimeSpan.FromMinutes(1);
-
-    private void LogSkippedFiniteCheck(AisVessel v, DateTime nowUtc)
-    {
-        if ((nowUtc - _lastSkipFiniteLogUtc) < SkipLogInterval) return;
-        _lastSkipFiniteLogUtc = nowUtc;
-        _logger.LogWarning(
-            "[ais] {Context} not drawn, a number is not finite (lat={Lat} lon={Lon} cog={Cog} sog={Sog}; at most one such line a minute)",
-            v.Context, v.Latitude, v.Longitude, v.CourseOverGround, v.SpeedOverGround);
     }
 }

@@ -37,11 +37,8 @@ public static class ForecastLattice
     /// that was never seen.</summary>
     public const int MaxPoints = 48;
 
-    // Rungs of the ladder: 0.1 deg * 2^-14 is less than a metre, * 2^10 is
-    // over a quarter of the way round the world, where any view has a few
-    // points.
+    // The finest rung of the ladder, 0.1 deg * 2^-14, is less than a metre.
     private const int FinestRung = -14;
-    private const int CoarsestRung = 10;
     // Up to here a step divides the 360 degrees, so the lattice goes on
     // evenly over the antimeridian.
     private const int EvenRung = 4;
@@ -63,7 +60,7 @@ public static class ForecastLattice
         // Not in a row: the finest one that fits, going up.
         int latRungs = (int)Math.Round(Math.Log2(squash));
         int rung = FinestRung;
-        while (rung < CoarsestRung && Count(width, rung, west + width > 180) * Count(north - south, rung + latRungs, false) > MaxPoints) rung++;
+        while (Count(width, rung, west + width > 180) * Count(north - south, rung + latRungs, false) > MaxPoints) rung++;
 
         double lonStep = Step(rung), latStep = Step(rung + latRungs);
         // The part over the antimeridian starts again at -180, so that a

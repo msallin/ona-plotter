@@ -129,6 +129,27 @@ public class VesselListBuilderTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Build_ATargetWithATimeToItsClosestApproach_ComesFirst(bool closingGivenFirst)
+    {
+        var now = TestClock.FixedUtcNow;
+        // Both out of every band; only one closes.
+        var abreast = Vessel("abreast", OwnLat, OwnLon + 0.05, 5.0, 0.0, now);
+        var closing = Vessel("closing", OwnLat + 0.3, OwnLon + 0.3, 5.0, Math.PI, now);
+
+        var list = NewBuilder().Build(closingGivenFirst ? [closing, abreast] : [abreast, closing],
+            Own(), new FakeSettings(), now);
+
+        await Assert.That(list.Select(e => e.Context)).IsEquivalentTo(
+            ["closing", "abreast"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Build_WithoutTargets_IsEmpty() =>
+        await Assert.That(NewBuilder().Build([], Own(), new FakeSettings(), TestClock.FixedUtcNow)).IsEmpty();
+
+    [Test]
     public async Task Build_ATargetNothingIsKnownOf_IsUnknown()
     {
         var now = TestClock.FixedUtcNow;

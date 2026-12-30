@@ -33,6 +33,8 @@ public class RadarCapabilitiesCacheTests
         var noRanges = FullCaps();
         noRanges.SupportedRanges = [];
         await Assert.That(RadarCapabilitiesCache.IsProvisional(noRanges)).IsTrue();
+        noRanges.Controls["range"] = new ControlDefinition();
+        await Assert.That(RadarCapabilitiesCache.IsProvisional(noRanges)).IsTrue();
 
         // A range control's validValues stand in for supportedRanges.
         var rangesFromControl = FullCaps();

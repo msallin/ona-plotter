@@ -66,6 +66,18 @@ public class RouteRequestsTests
     // --- Start --------------------------------------------------------------------------------
 
     [Test]
+    public async Task A_Start_Without_Word_Of_The_Course_Sends_Nothing()
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", () => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        var started = await StartAsync(ona, 0);
+
+        await Assert.That(started.Course.Error).IsEqualTo("HTTP 500");
+        await Assert.That(_server.Changes).IsEmpty();
+    }
+
+    [Test]
     public async Task At_The_First_Waypoint_The_Server_Starts_The_Leg_At_The_Boat_By_Itself()
     {
         using var ona = await Plotter.OnAsync(_server);
@@ -163,6 +175,7 @@ public class RouteRequestsTests
     [Arguments(true, "another route", false)]
     [Arguments(false, "another route", false)]
     [Arguments(true, "a go-to", false)]
+    [Arguments(false, "a go-to", false)]
     [Arguments(true, "its end", true)]
     [Arguments(true, "its next leg", true)]
     public async Task Another_Course_Set_Meanwhile_Is_Not_Replaced(bool followed, string meanwhile, bool starts)
@@ -192,13 +205,17 @@ public class RouteRequestsTests
     [Arguments("another route", RouteRequests.StartReplaced)]
     [Arguments("no answer", "The leg to WP 2 starts at WP 1, not at the boat: the server did not start it anew")]
     [Arguments("moved on", null)]
+    [Arguments("ended", RouteRequests.StartReplaced)]
+    [Arguments("untold", "The leg to WP 2 starts at WP 1, not at the boat: the server did not start it anew")]
     public async Task Only_The_Leg_That_Was_Started_Is_Started_Anew(string meanwhile, string? warning)
     {
         using var ona = await Plotter.OnAsync(_server);
         On("GET course", () =>
         {
             if (meanwhile is "no answer") return new(HttpStatusCode.InternalServerError);
+            if (meanwhile is "untold") return Answer("""{"activeRoute":{"href":"/resources/routes/r1"}}""");
             if (meanwhile is "another route") _server.Follow("other", 1);
+            else if (meanwhile is "ended") _server.Go(null);
             else _server.Step(2);
             return null;
         }, time: 2);
@@ -222,6 +239,46 @@ public class RouteRequestsTests
 
         await Assert.That((result.Course.Success, result.Warning)).IsEqualTo((true, warning));
         await Assert.That(_server.Changes).DoesNotContain("PUT restart");
+    }
+
+    /// <summary>There is no leg left to put right.</summary>
+    [Test]
+    public async Task A_Leg_Stopped_Right_After_The_Start_Is_Left_Without_A_Warning()
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", Overtaken(() => _ = ona.Stop.RequestStopAsync()), time: 2);
+
+        var result = await StartAsync(ona, 1);
+
+        await Assert.That(result).IsEqualTo(new RouteStartResult(ApiResult.Ok));
+        await Assert.That(_server.Changes).DoesNotContain("PUT restart");
+    }
+
+    /// <summary>Nothing is to be sent, and yet the Stop counts.</summary>
+    [Test]
+    public async Task A_Step_To_Where_The_Server_Is_Already_Is_Refused_After_A_Stop()
+    {
+        _server.Follow("r1", 0);
+        using var ona = await Plotter.OnAsync(_server);
+        var seen = SeenLeg.Of(ona.Client.Data);
+        On("GET course", Overtaken(() => _ = ona.Stop.RequestStopAsync()));
+
+        await Assert.That((await ona.Requests.StepAsync(seen, 0)).Error).IsEqualTo(CourseWatch.Stopped);
+    }
+
+    [Test]
+    [Arguments("{}")]
+    [Arguments("""{"name":"r","feature":{"type":"Feature","geometry":{"type":"LineString","coordinates":[[8,47],[null,null]]}}}""")]
+    public async Task A_Route_The_Server_Sends_Unreadable_Is_Not_Started(string sent)
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        var seen = Saved(ona);
+        On("GET route", () => Answer(sent));
+
+        var started = await ona.Requests.StartAsync("r1", seen, 0, SeenLeg.Of(ona.Client.Data));
+
+        await Assert.That(started.Course.Error).IsEqualTo(RouteRequests.RouteChanged);
+        await Assert.That(_server.Changes).IsEmpty();
     }
 
     [Test]
@@ -432,6 +489,25 @@ public class RouteRequestsTests
         await Assert.That((_server.State, _server.Reverse)).IsEqualTo(before);
     }
 
+    /// <summary>The points the stop saw are those of the other direction by
+    /// then.</summary>
+    [Test]
+    public async Task A_Route_Turned_Round_While_It_Is_Stopped_Comes_Back_Turned()
+    {
+        _server.Follow("r1", 1);
+        using var ona = await Plotter.OnAsync(_server, _time);
+        // The clear is taken and has not landed.
+        On("DELETE course", () => new HttpResponseMessage(HttpStatusCode.OK));
+        await ona.Stop.RequestStopAsync();
+        _server.Follow("r1", 1, reverse: true);
+        _server.Go(null);
+        _time.Advance(StopNavigationFlow.ClearSettle);
+
+        await Assert.That((await ona.Stop.UndoAsync()).Course.Success).IsTrue();
+
+        await Assert.That((_server.ActiveId, _server.Index, _server.Reverse)).IsEqualTo(("r1", 1, true));
+    }
+
     /// <summary>The server would start the leg at the waypoint before: another
     /// line than the helm steered.</summary>
     [Test]
@@ -555,6 +631,35 @@ public class RouteRequestsTests
         await Assert.That(_server.Changes).IsEmpty();
     }
 
+    /// <summary>A stop that did not see the route's points knows its leg by
+    /// the place of the waypoint.</summary>
+    [Test]
+    [Arguments(1, 47.1, true)]
+    [Arguments(1, 47.15, false)]
+    [Arguments(-1, 47.0, false)]
+    [Arguments(3, 47.2, false)]
+    public async Task Without_The_Points_Seen_A_Route_Comes_Back_Only_To_The_Same_Waypoint(int index, double lat, bool comesBack)
+    {
+        using var ona = await Plotter.OnAsync(_server);
+
+        var resumed = await ona.Requests.ResumeAsync(new StoppedCourse("r1", index, false, lat, 8.0));
+
+        await Assert.That(resumed.Course.Error).IsEqualTo(comesBack ? null : RouteRequests.ResumedChanged);
+        await Assert.That(_server.ActiveId).IsEqualTo(comesBack ? "r1" : null);
+    }
+
+    [Test]
+    public async Task Without_Word_Of_The_Course_Nothing_Comes_Back()
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", () => new HttpResponseMessage(HttpStatusCode.InternalServerError));
+
+        var resumed = await ona.Requests.ResumeAsync(new StoppedCourse(null, null, false, 48.0, 8.0));
+
+        await Assert.That(resumed.Course.Error).IsEqualTo("HTTP 500");
+        await Assert.That(_server.Changes).IsEmpty();
+    }
+
     // --- Delete -----------------------------------------------------------------------------------
 
     /// <summary>Its course would be stuck at its next waypoint.</summary>
@@ -615,6 +720,21 @@ public class RouteRequestsTests
         await Assert.That(_server.Routes.ContainsKey("copy")).IsEqualTo(why is not null);
         await Assert.That(keeping?.IsCompleted ?? false).IsFalse();
     }
+
+    [Test]
+    [Arguments(HttpStatusCode.InternalServerError, "", "HTTP 500")]
+    [Arguments(HttpStatusCode.BadRequest, """{"error":""}""", "the server did not send the route")]
+    public async Task A_Temporary_Route_That_Cannot_Be_Read_Is_Not_Deleted(HttpStatusCode status, string body, string why)
+    {
+        StoreCopy();
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET route", () => new HttpResponseMessage(status) { Content = new StringContent(body) });
+
+        await Assert.That((await ona.Requests.DeleteTemporaryAsync("copy")).Error).IsEqualTo(why);
+        await Assert.That(_server.Changes).IsEmpty();
+    }
+
+    private static HttpResponseMessage Answer(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
 
     private static SignalkRoute Read(string id, JsonNode route) =>
         ResourceNormalizer.Route(id, ResourceNormalizer.ReadRoute(System.Text.Json.JsonElement.Parse(route.ToJsonString()))!)!;

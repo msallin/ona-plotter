@@ -31,7 +31,7 @@ public sealed class VesselListBuilder
     private CacheKey _cachedKey;
 
     public VesselListBuilder(TargetThreats threats) =>
-        _threats = threats ?? throw new ArgumentNullException(nameof(threats));
+        _threats = threats;
 
     /// <summary>Everything a build reads, quantised. Own position to
     /// 0.0005 deg (~55 m north-south), COG to whole degrees, SOG to
@@ -66,6 +66,8 @@ public sealed class VesselListBuilder
     private static long Quantise(double? v, double scale) =>
         v is double d && double.IsFinite(d) ? (long)Math.Round(d * scale) : long.MinValue;
 
+    /// <param name="vessels">Targets with a position
+    /// (<see cref="AisStore.GetVessels"/>).</param>
     internal List<VesselListEntry> Build(
         IReadOnlyList<AisVessel> vessels, NavigationData own, IAppSettings settings, DateTime nowUtc)
     {
@@ -73,15 +75,15 @@ public sealed class VesselListBuilder
         if (vessels.Count == 0) return entries;
 
         // From a stale fix a range would be to where the boat was.
-        var (ownLat, ownLon) = own.IsPositionStale ? (null, null) : (own.Latitude, own.Longitude);
+        var from = own.IsPositionStale ? null : own.Position;
         var threats = _threats.Begin(own, settings, nowUtc);
 
         foreach (var v in vessels)
         {
-            if (v.Latitude is not double vLat || v.Longitude is not double vLon) continue;
+            double vLat = v.Latitude!.Value, vLon = v.Longitude!.Value;
 
             double? distNm = null, brgDeg = null;
-            if (ownLat is double oLat && ownLon is double oLon)
+            if (from is var (oLat, oLon))
             {
                 distNm = Unit.NauticalMiles.FromSi(GeoMath.HaversineMeters(oLat, oLon, vLat, vLon));
                 brgDeg = GeoMath.BearingDeg(oLat, oLon, vLat, vLon);

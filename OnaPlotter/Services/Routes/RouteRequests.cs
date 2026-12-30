@@ -96,18 +96,26 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
         return (await watch.SendAsync(IsStillOn, course => course.RestartAsync())).Success ? null : FromWaypoint(leg);
     }
 
-    private static string FromWaypoint(RouteLeg leg) =>
-        $"The leg to WP {leg.Index + 1} starts at WP {leg.Index}, not at the boat: the server did not start it anew";
+    // A leg that was started or resumed has its index.
+    private static string FromWaypoint(RouteLeg leg)
+    {
+        int index = leg.Index!.Value;
+        return $"The leg to WP {index + 1} starts at WP {index}, not at the boat: the server did not start it anew";
+    }
 
     /// <param name="at">Where the server is.</param>
     /// <param name="leg">What the helm asked for.</param>
-    private static string? WarningAt(RouteLeg at, RouteLeg leg) =>
-        at with { Index = leg.Index } != leg ? StartReplaced
+    private static string? WarningAt(RouteLeg at, RouteLeg leg)
+    {
+        if (at with { Index = leg.Index } != leg) return StartReplaced;
+        int asked = leg.Index!.Value;
         // Moved on by itself, from a waypoint the boat was at already.
-        : at.Index > leg.Index ? null
+        if (at.Index > asked) return null;
         // Not every server takes the waypoint asked for.
-        : at.Index < leg.Index ? $"The server started the route at WP {at.Index + 1}, not at WP {leg.Index + 1}. Make WP {leg.Index + 1} next"
-        : FromWaypoint(leg);
+        return at.Index is { } there && there < asked
+            ? $"The server started the route at WP {there + 1}, not at WP {asked + 1}. Make WP {asked + 1} next"
+            : FromWaypoint(leg);
+    }
 
     /// <summary>Makes a waypoint of the active route the next one, whichever is
     /// next by then: the helm chose a place.</summary>
@@ -146,10 +154,7 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
         {
             // Of a route the stream has not told, the place of the waypoint is
             // what is known.
-            var (stored, refusal) = await ReadAsync(watch, id, stopped.Reverse, coords => stopped.Points is { } seen
-                ? StoredPoints.Same(coords, seen)
-                : stopped.PointIndex is { } i && i >= 0 && i < coords.Length
-                    && NavigationData.IsSameWaypoint((coords[i][0], coords[i][1]), (stopped.Latitude, stopped.Longitude)), ResumedChanged);
+            var (stored, refusal) = await ReadAsync(watch, id, stopped.Reverse, coords => IsAsStopped(coords, stopped), ResumedChanged);
             if (stored is null) return new(ApiResult.NotSent(refusal!));
             before = WaypointBefore(stored, was.Leg);
         }
@@ -167,6 +172,15 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
         return resumed.Success && was.StartsElsewhere(before)
             ? new(resumed, await StartLegAtBoatAsync(watch, was.Leg)) : new(resumed);
     });
+
+    private static bool IsAsStopped(double[][] coords, StoppedCourse stopped)
+    {
+        if (stopped.Points is { } seen) return StoredPoints.Same(coords, seen);
+        // A route on an unknown leg is not brought back.
+        int i = stopped.PointIndex!.Value;
+        return i >= 0 && i < coords.Length
+            && NavigationData.IsSameWaypoint((coords[i][0], coords[i][1]), (stopped.Latitude, stopped.Longitude));
+    }
 
     /// <summary>Where the server starts a leg; null for the first, which it
     /// starts at the boat.</summary>

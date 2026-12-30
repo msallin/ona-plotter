@@ -125,6 +125,9 @@ public sealed class RadarOverlayManager
     private DateTime? _noHeadingToastAt;
 
     private CancellationTokenSource? _loopCts;
+    // Of the latest Start; cancelled once that run has ended. For what only
+    // its subscriptions begin.
+    private CancellationToken _run;
     private bool _discoveryPending;
     private bool _livePassPending;
 
@@ -154,15 +157,13 @@ public sealed class RadarOverlayManager
     /// gate. The page re-renders on it.</summary>
     public event Action? OnChanged;
 
-    /// <summary>Optional sink for user-facing error messages (toasts).
-    /// Null in tests that assert on the captured fake-host calls
-    /// instead.</summary>
-    public Action<string>? OnError { get; set; }
+    /// <summary>Sink for user-facing error messages (toasts).</summary>
+    public Action<string> OnError { get; set; } = static _ => { };
 
-    /// <summary>Optional sink for user-facing warnings (toasts): the
-    /// overlay is open but can't paint for a reason on the boat's side
-    /// (no true heading).</summary>
-    public Action<string>? OnWarning { get; set; }
+    /// <summary>Sink for user-facing warnings (toasts): the overlay is open
+    /// but can't paint for a reason on the boat's side (no true
+    /// heading).</summary>
+    public Action<string> OnWarning { get; set; } = static _ => { };
 
     /// <summary>Shortest spacing of two <see cref="NoHeadingMessage"/>
     /// toasts: a heading lost mid-passage is announced, a flickering
@@ -220,6 +221,7 @@ public sealed class RadarOverlayManager
         StopFollowing();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(pageCt);
         _loopCts = cts;
+        _run = cts.Token;
         _store.OnChanged += HandleStoreChanged;
         _host.SpokeStreamStateChanged += HandleSpokeStreamState;
         _tokens.OnTokenChanged += HandleTokenChanged;
@@ -297,7 +299,6 @@ public sealed class RadarOverlayManager
     /// take exactly one code route into the host.</summary>
     public async Task OnUserToggleAsync(RadarInfo radar, bool enabled, CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(radar.Id)) return;
         // The choice changes before waiting for the gate so an enable that
         // is awaiting the chart sees the untick as soon as it resumes.
         RememberChoice(radar.Id, enabled);
@@ -305,7 +306,7 @@ public sealed class RadarOverlayManager
         await _gate.WaitAsync(ct);
         try
         {
-            if (enabled) await EnableAsync(radar, userInitiated: true, ct);
+            if (enabled) await EnableAsync(radar.Id, userInitiated: true, ct);
             else await DisableAsync(radar.Id, ct);
         }
         finally { _gate.Release(); }
@@ -391,7 +392,7 @@ public sealed class RadarOverlayManager
         if (!_unsupportedToastShown)
         {
             _unsupportedToastShown = true;
-            OnError?.Invoke(UnsupportedServerMessage());
+            OnError(UnsupportedServerMessage());
         }
         foreach (var id in _overlays.Ids.ToArray()) await DisableAsync(id, ct);
     }
@@ -420,7 +421,7 @@ public sealed class RadarOverlayManager
 
     private async Task OnLiveStateChangedAsync()
     {
-        var ct = _loopCts?.Token ?? CancellationToken.None;
+        var ct = _run;
         bool discover = false;
         var before = TakeView();
         bool done = await RunPassAsync("live-state update", ct, async () =>
@@ -450,9 +451,9 @@ public sealed class RadarOverlayManager
 
     private void ScheduleDiscovery()
     {
-        if (_discoveryPending || _loopCts is not { IsCancellationRequested: false } cts) return;
+        if (_discoveryPending || _run.IsCancellationRequested) return;
         _discoveryPending = true;
-        _ = DiscoverAsync(cts.Token);
+        _ = DiscoverAsync(_run);
     }
 
     private async Task DiscoverAsync(CancellationToken ct)
@@ -468,11 +469,10 @@ public sealed class RadarOverlayManager
 
     private void HandleSpokeStreamState(string radarId, RadarStreamState state)
     {
-        if (string.IsNullOrEmpty(radarId)) return;
         var now = UtcNow();
         if (!_overlays.Report(radarId, state, now)) return;
         if (state == RadarStreamState.NoHeading)
-            _ = WarnOfNoHeadingAsync(radarId, now, _loopCts?.Token ?? CancellationToken.None);
+            _ = WarnOfNoHeadingAsync(radarId, now, _run);
         RaiseChanged();
     }
 
@@ -485,7 +485,7 @@ public sealed class RadarOverlayManager
             var now = UtcNow();
             if (now - _noHeadingToastAt < NoHeadingToastSpacing) return;
             _noHeadingToastAt = now;
-            OnWarning?.Invoke(NoHeadingMessage);
+            OnWarning(NoHeadingMessage);
         });
 
     // The spoke URLs carry the session token from when each overlay
@@ -532,7 +532,7 @@ public sealed class RadarOverlayManager
 
     private async Task RestartOverlaysAsync()
     {
-        var ct = _loopCts?.Token ?? CancellationToken.None;
+        var ct = _run;
         bool done = await RunPassAsync("overlay restart after a token change", ct, async () =>
         {
             await _gate.WaitAsync(ct);
@@ -540,11 +540,7 @@ public sealed class RadarOverlayManager
             {
                 var ids = _overlays.Ids.ToArray();
                 foreach (var id in ids) await DisableAsync(id, ct);
-                foreach (var id in ids)
-                {
-                    if (_roster.Find(id) is { } radar)
-                        await EnableAsync(radar, userInitiated: false, ct);
-                }
+                foreach (var id in ids) await EnableAsync(id, userInitiated: false, ct);
             }
             finally { _gate.Release(); }
         });
@@ -677,22 +673,19 @@ public sealed class RadarOverlayManager
     /// size and the spoke geometry come from them) and never fetches them:
     /// the caller prefetched them before taking the gate. True when the
     /// overlay is open afterwards.</summary>
-    private async Task<bool> EnableAsync(RadarInfo radar, bool userInitiated, CancellationToken ct)
+    private async Task<bool> EnableAsync(string id, bool userInitiated, CancellationToken ct)
     {
-        string id = radar.Id;
-        if (string.IsNullOrEmpty(id)) return false;
         if (_overlays.IsOpen(id)) return true;
         if (_unsupportedServer)
         {
             // The bootstrap toast is long gone when the helm ticks the
             // radar; the box springing back needs its reason again.
-            if (userInitiated) OnError?.Invoke(UnsupportedServerMessage());
+            if (userInitiated) OnError(UnsupportedServerMessage());
             return false;
         }
         if (IsUserDisabled(id)) return false;
-        // The caller's entry may be a component's stale copy; the live
-        // fields of the published one are current.
-        var current = _roster.Find(id) ?? radar;
+        // A panel row can outlive its radar.
+        if (_roster.Find(id) is not { } current) return false;
         string name = current.Name ?? id;
 
         if (!_capabilities.Values.TryGetValue(id, out var cached)
@@ -762,7 +755,7 @@ public sealed class RadarOverlayManager
     // always answers.
     private void ReportStartFailure(string radarId, string message, bool userInitiated)
     {
-        if (_failureToasted.Add(radarId) || userInitiated) OnError?.Invoke(message);
+        if (_failureToasted.Add(radarId) || userInitiated) OnError(message);
     }
 
     /// <summary>The spoke WebSocket URL with the session token. Radar API
@@ -788,7 +781,7 @@ public sealed class RadarOverlayManager
     /// <summary>Tear down the overlay for one radar. Idempotent.</summary>
     private async Task DisableAsync(string radarId, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(radarId) || !_overlays.IsOpen(radarId)) return;
+        if (!_overlays.IsOpen(radarId)) return;
         await _host.StopOverlayAsync(radarId, ct);
         _overlays.Close(radarId);
     }
@@ -821,7 +814,7 @@ public sealed class RadarOverlayManager
                 case RadarOverlayAction.Disable: await DisableAsync(r.Id, ct); break;
             }
         }
-        foreach (var r in ticked) await EnableAsync(r, userInitiated: false, ct);
+        foreach (var r in ticked) await EnableAsync(r.Id, userInitiated: false, ct);
         if (enables.Count == 0) return;
         var groupsShown = _overlays.Ids.Select(RadarGroup.KeyOf).ToHashSet(StringComparer.Ordinal);
         // The helm turned a transmitting range off: that is the helm's
@@ -838,7 +831,7 @@ public sealed class RadarOverlayManager
         {
             string group = RadarGroup.KeyOf(r.Id);
             if (groupsShown.Contains(group)) continue;
-            if (await EnableAsync(r, userInitiated: false, ct)) groupsShown.Add(group);
+            if (await EnableAsync(r.Id, userInitiated: false, ct)) groupsShown.Add(group);
         }
     }
 

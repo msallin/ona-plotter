@@ -189,6 +189,7 @@ public class ChartListMergeTests
         b.Bounds = [];
 
         await Assert.That(ChartListMerge.SameChart(a, b)).IsFalse();
+        await Assert.That(ChartListMerge.SameChart(b, a)).IsFalse();
     }
 
     private static List<SignalkChart> WithServerFull() => [.. BuiltInCharts.All, FullChart()];

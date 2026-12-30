@@ -45,8 +45,6 @@ public sealed class MapReadyHook : IDisposable
     /// previous map (the page's bootstrap mark stays).</summary>
     public void Attach(IMapEngineHealth health, Action changed)
     {
-        ArgumentNullException.ThrowIfNull(health);
-        ArgumentNullException.ThrowIfNull(changed);
         Detach();
         _health = health;
         _changed = changed;

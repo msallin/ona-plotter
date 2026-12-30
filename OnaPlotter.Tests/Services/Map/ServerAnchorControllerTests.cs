@@ -296,7 +296,6 @@ public class ServerAnchorControllerTests
 
         await Assert.That(ServerAnchorController.RingFor(WithAnchor(54.5001, 11.2, 45), isRaising: true)).IsEqualTo(
             new AnchorRing(54.5001, 11.2, 45, Incomplete: false, Raising: true));
-        await Assert.That(() => ServerAnchorController.RingFor(null!, isRaising: false)).Throws<ArgumentNullException>();
     }
 
     [Test]

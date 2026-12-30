@@ -46,6 +46,24 @@ public class RoutePointProgressTests
     }
 
     [Test]
+    [Arguments(-1.0)]
+    [Arguments(double.NaN)]
+    public async Task A_Time_To_Go_That_Cannot_Be_One_Is_Not_Taken(double told)
+    {
+        var at = new RoutePointProgress(Along, 1, new(3 * Nm, told, null, SixKnots)).At(1);
+
+        await Assert.That(at.Seconds!.Value).IsEqualTo(1800).Within(0.01);
+    }
+
+    [Test]
+    public async Task Without_The_Distance_To_The_Next_Waypoint_Nothing_Is_Told()
+    {
+        var at = new RoutePointProgress(Along, 1, new(null, null, 7200, SixKnots)).At(3);
+
+        await Assert.That(at).IsEqualTo(default(PointProgress));
+    }
+
+    [Test]
     public async Task On_The_Last_Waypoint_There_Is_No_Way_Left()
     {
         var at = new RoutePointProgress(Along, 3, new(0, null, 60, SixKnots)).At(3);

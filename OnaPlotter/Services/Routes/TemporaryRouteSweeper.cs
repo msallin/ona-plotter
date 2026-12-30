@@ -52,7 +52,6 @@ public sealed class TemporaryRouteSweeper(
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_timer is not null) return Task.CompletedTask;
         client.OnDataChanged += FollowCourse;
         client.OnConnectionChanged += StartAgain;
         _timer = time.CreateTimer(_ => { if (Looking.IsCompleted) Looking = LookAsync(); }, null, Interval, Interval);

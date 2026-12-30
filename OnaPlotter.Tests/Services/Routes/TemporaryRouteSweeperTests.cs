@@ -132,6 +132,56 @@ public class TemporaryRouteSweeperTests
         await Assert.That(_server.Changes).IsEmpty();
     }
 
+    [Test]
+    public async Task Once_The_App_Stops_It_Looks_No_More()
+    {
+        StoreCopy("copy");
+        using var ona = await Plotter.OnAsync(_server, _time);
+        await PassMinutesAsync(10, ona);
+
+        await ona.Sweeper.StopAsync(CancellationToken.None);
+        await PassMinutesAsync(30, ona);
+
+        await Assert.That(_server.Changes).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Look_That_Fails_Does_Not_End_The_Looking()
+    {
+        StoreCopy("copy");
+        using var ona = await Plotter.OnAsync(_server, _time);
+        bool failed = false;
+        _server.Before = name => name is "GET route copy" && !failed && (failed = true)
+            ? throw new InvalidOperationException("broken") : null;
+
+        await PassMinutesAsync(11, ona);
+        await Assert.That(failed && ona.Sweeper.Looking.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(_server.Changes).IsEmpty();
+
+        await PassMinutesAsync(1, ona);
+        await Assert.That(_server.Changes).IsEquivalentTo(["DELETE route copy"]);
+    }
+
+    [Test]
+    public async Task A_Link_Lost_While_The_Server_Is_Asked_Starts_The_Wait_Anew()
+    {
+        StoreCopy("copy");
+        using var ona = await Plotter.OnAsync(_server, _time);
+        _server.Before = name =>
+        {
+            if (name is "GET route copy")
+            {
+                ona.Client.Disconnect();
+                ona.Client.Connect();
+            }
+            return null;
+        };
+
+        await PassMinutesAsync(11, ona);
+
+        await Assert.That(_server.Changes).IsEmpty();
+    }
+
     public enum Doubt { Followed, NoCourse, NoAnswer, Kept }
 
     /// <summary>The server has the last word: the stream can have missed

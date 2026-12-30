@@ -228,38 +228,42 @@ public class AisLayerControllerTests
     // --- Push resilience pins ------------------------------------------
     //
     // Hardening against these failure modes:
-    // a) NaN/Infinity slipping through AisStore poisoning JSInterop
-    // b) a single bad vessel record blowing up the whole tick
-    // c) the cache committing before the work succeeds, swallowing
+    // a) a single bad vessel record blowing up the whole tick
+    // b) the cache committing before the work succeeds, swallowing
     //    failed pushes and freezing the map on stale data
     // A failing push must not empty the chart for the rest of the session.
 
     [Test]
-    [Arguments(double.NaN, 1.0)]
-    [Arguments(47.5, double.PositiveInfinity)]
-    public async Task Push_Skips_A_Vessel_With_A_Number_That_Is_None_And_Keeps_The_Others(
-        double latitude, double sog)
+    public async Task A_Target_That_Cannot_Be_Rated_Does_Not_Take_The_Others_Off_The_Chart()
     {
-        // AisStore.GetVessels filters null lat/lon, but a NaN slipping
-        // through (manually-crafted delta, future schema migration)
-        // would dump the entire snapshot. The per-vessel finite gate
-        // skips the offender and keeps the rest.
         var store = TestAis.Store();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Real");
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, name: "BadOne");
-        // GetVessels hands out the live instance: mutating it simulates a
-        // NaN that slipped past the nullable filter.
-        var bad = store.GetVessels().First(v => v.Context.EndsWith("222"));
-        bad.Latitude = latitude;
-        bad.SpeedOverGround = sog;
-
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.1, 8.1);
         var layer = new FakeAisLayer();
-        var svc = NewService(store, layer);
-        svc.Push(new NavigationData());
+        var svc = NewServiceWith(store, layer, null, new MooredVesselTracker(), null, null, null, null,
+            new FailingFor("vessels.urn:mrn:imo:mmsi:111"));
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyPosition(47.0, 8.0);
+        nav.Apply("navigation.courseOverGroundTrue", 0.0);
+        nav.Apply("navigation.speedOverGround", 5.0);
 
-        // Only the good vessel survives.
-        await Assert.That(layer.V(0).Length).IsEqualTo(1);
-        await Assert.That(layer.V(0)[0].Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
+        svc.Push(nav);
+
+        await Assert.That(layer.V(0).Select(v => v.Context)).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:222" });
+    }
+
+    /// <summary>The plotter's own judgement, which fails for one
+    /// target.</summary>
+    private sealed class FailingFor(string context) : ICpaThreatEvaluator
+    {
+        private readonly CpaThreatEvaluator _real = new(new MooredVesselTracker());
+
+        public CpaAssessment Assess(AisVessel v, in CpaOwnState own, DateTime now) =>
+            v.Context == context ? throw new InvalidOperationException("simulated") : _real.Assess(v, own, now);
+
+        public Colregs.Category EncounterOf(string context, DateTime now) => _real.EncounterOf(context, now);
+
+        public void Cleanup(IReadOnlyCollection<AisVessel> vessels) => _real.Cleanup(vessels);
     }
 
     [Test]

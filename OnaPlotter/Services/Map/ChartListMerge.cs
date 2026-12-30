@@ -13,6 +13,9 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public static class ChartListMerge
 {
+    private static readonly IEqualityComparer<SignalkChart> Same =
+        EqualityComparer<SignalkChart>.Create(static (a, b) => SameChart(a!, b!));
+
     /// <summary>True when <paramref name="charts"/> holds a chart the
     /// Signal K server published, i.e. anything but the built-ins.</summary>
     public static bool HoldsServerCharts(IEnumerable<SignalkChart> charts) =>
@@ -31,7 +34,7 @@ public static class ChartListMerge
     {
         if (!HoldsServerCharts(fetched) && HoldsServerCharts(current))
             fetched = [.. fetched, .. current.Where(c => !BuiltInCharts.IsBuiltIn(c.Identifier))];
-        return current.SequenceEqual(fetched, ChartComparer.Instance) ? current : fetched;
+        return current.SequenceEqual(fetched, Same) ? current : fetched;
     }
 
     /// <summary>
@@ -61,15 +64,4 @@ public static class ChartListMerge
 
     private static bool SameList<T>(T[]? a, T[]? b) where T : IEquatable<T> =>
         a is null ? b is null : b is not null && a.AsSpan().SequenceEqual(b);
-
-    private sealed class ChartComparer : IEqualityComparer<SignalkChart>
-    {
-        public static readonly ChartComparer Instance = new();
-
-        public bool Equals(SignalkChart? x, SignalkChart? y) =>
-            ReferenceEquals(x, y) || (x is not null && y is not null && SameChart(x, y));
-
-        // Only Equals is used (SequenceEqual); the id is a valid hash.
-        public int GetHashCode(SignalkChart obj) => StringComparer.Ordinal.GetHashCode(obj.Identifier);
-    }
 }

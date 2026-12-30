@@ -68,8 +68,8 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<WeatherPoller> _logger;
 
-    private CancellationTokenSource? _cts;
-    private Task? _loop;
+    private readonly CancellationTokenSource _cts = new();
+    private Task _loop = Task.CompletedTask;
 
     // A connect since the last tick; also set for the first one.
     private bool _reconnected = true;
@@ -116,24 +116,21 @@ public sealed class WeatherPoller : IHostedService, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_cts is not null) return Task.CompletedTask;
-        _cts = new CancellationTokenSource();
         _loop = RunAsync(_cts.Token);
         return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        if (_cts is null) return;
         await _cts.CancelAsync();
-        if (_loop is not null) await _loop.ConfigureAwait(false);
+        await _loop.ConfigureAwait(false);
     }
 
     public void Dispose()
     {
         _client.OnConnectionChanged -= HandleConnectionChanged;
-        _cts?.Cancel();
-        _cts?.Dispose();
+        _cts.CancelQuietly();
+        _cts.Dispose();
     }
 
     private void HandleConnectionChanged()
@@ -220,7 +217,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         if (ct.IsCancellationRequested) return;
         if (result.Success)
         {
-            var providers = result.Value ?? [];
+            var providers = result.Value!;
             _probe.Reset();
             _probeRetryPending = false;
             if (providers.Count == 0)
@@ -304,7 +301,7 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         {
             _warnings.Reset();
             _warningsFetchedAt = (lat, lon);
-            _store.ApplyWarnings(result.Value ?? [], now);
+            _store.ApplyWarnings(result.Value!, now);
             return;
         }
         _logger.LogDebug("Weather warnings fetch failed: {Status} {Error}", result.StatusCode, result.Error);

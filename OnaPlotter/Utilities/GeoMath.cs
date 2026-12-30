@@ -86,8 +86,7 @@ public static class GeoMath
         double d = (to - from + 540.0) % 360.0;
         // % keeps the sign: a delta below -540 leaves a negative remainder.
         if (d < 0) d += 360.0;
-        // -1e-15 + 360 rounds to exactly 360.
-        return d >= 360.0 ? -180.0 : d - 180.0;
+        return d - 180.0;
     }
 
     /// <summary>

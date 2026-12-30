@@ -161,13 +161,13 @@ public sealed class ChartLayerController
         Action<string, string> toastInfo,
         Action<bool> vectorBaseWanted)
     {
-        _map = map ?? throw new ArgumentNullException(nameof(map));
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _display = display ?? throw new ArgumentNullException(nameof(display));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
-        _toastInfo = toastInfo ?? throw new ArgumentNullException(nameof(toastInfo));
-        _vectorBaseWanted = vectorBaseWanted ?? throw new ArgumentNullException(nameof(vectorBaseWanted));
+        _map = map;
+        _settings = settings;
+        _display = display;
+        _logger = logger;
+        _toastError = toastError;
+        _toastInfo = toastInfo;
+        _vectorBaseWanted = vectorBaseWanted;
         _wanted.UnionWith(_settings.EnabledChartIds);
         _quickBar.UnionWith(_settings.QuickBarChartIds);
     }
@@ -422,7 +422,7 @@ public sealed class ChartLayerController
         if (_disposed) return;
         if (!_quickBar.SetEquals(_settings.QuickBarChartIds))
             await _settings.SetQuickBarChartsAsync([.. _quickBar]);
-        if (_disposed || _needOrderSlot.Count == 0) return;
+        if (_needOrderSlot.Count == 0) return;
         // In catalog order as it stands now, so restores racing each other
         // still append in the server's order; ids no list carries yet
         // (taps before the first list) follow.

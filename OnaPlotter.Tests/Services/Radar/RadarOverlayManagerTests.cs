@@ -1243,6 +1243,93 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    public async Task A_Range_Of_Nothing_Is_Not_Sent()
+    {
+        var r = NewRig();
+
+        await Assert.That((await r.Mgr.SetRangeAsync("nav1", 0)).Success).IsTrue();
+
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Radar_The_Stream_Names_Before_Any_List_Triggers_No_Read_Of_Its_Own()
+    {
+        // The page's own first read picks it up, not the stream's pass nor
+        // the poll.
+        var r = NewRig();
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        r.Store.ApplyPower("nav1", 2);
+        await PollTick(r, 1);
+
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(0);
+        page.Cancel();
+    }
+
+    /// <summary>The panel's row is older than the list that dropped the
+    /// radar.</summary>
+    [Test]
+    public async Task Ticking_A_Radar_That_Is_Gone_Opens_Nothing()
+    {
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        r.Time.Advance(TimeSpan.FromHours(1));
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        await Assert.That(r.Mgr.Radars).IsEmpty();
+
+        await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: true);
+
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        await Assert.That(r.Host.Started.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Ticking_An_Open_Overlay_Opens_No_Second_One()
+    {
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: true);
+
+        await Assert.That(r.Host.Started.Count).IsEqualTo(1);
+        await Assert.That(r.Host.Stopped).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Tick_Taken_Back_While_Capabilities_Are_Fetched_Opens_Nothing()
+    {
+        var r = NewRig();
+        r.Api.CapsByRadar["nav1"] = null;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
+        r.Api.CapsByRadar.Remove("nav1");
+        r.Time.Advance(RadarOverlayManager.CapabilitiesRetrySpacing);
+        var answer = new TaskCompletionSource();
+        r.Api.CapsGate = answer.Task;
+
+        var tick = r.Mgr.OnUserToggleAsync(Radar("nav1", "standby"), enabled: true);
+        await r.Mgr.OnUserToggleAsync(Radar("nav1", "standby"), enabled: false);
+        answer.SetResult();
+        await tick;
+
+        await Assert.That(r.Host.Started).IsEmpty();
+        await Assert.That(r.Errors).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Radar_Without_A_Name_Is_Told_By_Its_Id()
+    {
+        var r = NewRig();
+        r.Api.CapsByRadar["nav1"] = null;
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(new RadarInfo { Id = "nav1", Status = "transmit" }));
+
+        await Assert.That(r.Errors).IsEquivalentTo(["Radar nav1: waiting for capabilities"]);
+    }
+
+    [Test]
     public async Task Manual_Tick_Fetches_Missing_Capabilities_Once()
     {
         var r = NewRig();

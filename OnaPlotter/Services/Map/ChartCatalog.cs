@@ -134,8 +134,10 @@ public sealed class ChartCatalog : IDisposable
     /// answer).</summary>
     private void HandleConnectionChanged()
     {
+        // The page can leave while the client tells the edge to those before us.
         if (_disposed) return;
-        if (!_client.IsConnected) _session?.Cancel();
+        // There is a session from the start until Dispose.
+        if (!_client.IsConnected) _session!.Cancel();
         else if (!ChartListMerge.HoldsServerCharts(Charts)
             || MissesSavedServerCharts(Charts, _settings.EnabledChartIds, _settings.QuickBarChartIds))
             BeginSession();

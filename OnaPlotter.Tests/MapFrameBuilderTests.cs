@@ -326,6 +326,15 @@ public class MapFrameBuilderTests
     }
 
     [Test]
+    public async Task Laylines_Need_A_Wind_Direction()
+    {
+        var nav = NavAt(47.4, 8.5);
+        nav.Apply("environment.wind.angleTrueWater", 0.8);
+
+        await Assert.That(new MapFrameBuilder(TimeProvider.System).Build(nav, Laylines).Laylines).IsNull();
+    }
+
+    [Test]
     public async Task Laylines_Start_At_The_Boat_In_Every_Frame()
     {
         var b = new MapFrameBuilder(TimeProvider.System);

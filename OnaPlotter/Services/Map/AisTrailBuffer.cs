@@ -121,11 +121,12 @@ public sealed class AisTrailBuffer
         return coords;
     }
 
-    /// <summary>Record that the renderer now holds the whole trail
-    /// (after a full sync), so the next delta starts from here.</summary>
+    /// <summary>Record that the renderer now holds the whole trail of a
+    /// context pushed before (after a full sync), so the next delta starts
+    /// from here.</summary>
     public void MarkSynced(string context)
     {
-        if (!_trails.TryGetValue(context, out var trail)) return;
+        var trail = _trails[context];
         trail.AppendedSinceEmit = 0;
         trail.TrimmedSinceEmit = 0;
     }

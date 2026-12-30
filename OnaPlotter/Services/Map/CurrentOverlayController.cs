@@ -260,6 +260,7 @@ public sealed class CurrentOverlayController : ForecastOverlay
                 : _shown!.Currents.Count == 0 ? ForecastState.NoForecast : ForecastState.NoneInView, fetched);
         }
         if (!_coversView) return new(ForecastState.Incomplete, fetched);
-        return new(stuck || NowUtc - fetched > StaleAfter ? ForecastState.Stale : ForecastState.Ready, fetched);
+        // Arrows in view are of the frame shown.
+        return new(stuck || NowUtc - _shown!.FetchedUtc > StaleAfter ? ForecastState.Stale : ForecastState.Ready, fetched);
     }
 }

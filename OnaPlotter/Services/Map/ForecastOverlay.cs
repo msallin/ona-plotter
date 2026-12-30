@@ -67,9 +67,10 @@ public abstract class ForecastOverlay : IDisposable
     /// <summary>Whether the server answers.</summary>
     protected bool Connected { get; private set; } = true;
 
-    /// <summary>Whether anybody sees a forecast that the server would be asked
-    /// for: it is on, the page is there and shown, and the link is up.</summary>
-    protected bool MayAsk => Enabled && !_disposed && !_hidden && Connected;
+    /// <summary>Whether a <see cref="Pass"/> may ask the server: the page is
+    /// shown and the link is up. (A pass runs only while it is on and the page
+    /// there.)</summary>
+    protected bool MayAsk => !_hidden && Connected;
 
     /// <summary>Ends when what was asked is not wanted any more
     /// (<see cref="ForgetRequests"/>).</summary>
@@ -145,7 +146,7 @@ public abstract class ForecastOverlay : IDisposable
     protected abstract void TakeOff();
 
     /// <summary>The view is another one, or it was just switched on.</summary>
-    protected virtual void LayOut() { }
+    protected abstract void LayOut();
 
     /// <summary>The time shown is another one, or the clock went on.</summary>
     protected virtual void HandleTimeChanged() => ShowUnasked();

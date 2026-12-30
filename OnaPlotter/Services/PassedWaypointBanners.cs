@@ -82,21 +82,23 @@ public sealed class PassedWaypointBanners : IDisposable
     private void ClearUnlessHeld()
     {
         string? next = NextPointKey();
-        string? held = HeldKey();
+        // Read once: an arrival that is news then has time left.
+        var now = _time.GetUtcNow().UtcDateTime;
+        string? held = HeldKey(now);
         if (held is not null && held != next)
         {
             var over = _signalk.Data.LastArrival!.AtUtc + WaypointApproachAlarmRule.PassedHold;
-            var left = over - _time.GetUtcNow().UtcDateTime;
-            // Time went on since the arrival was found to be news.
-            _holdOver.Change(left > TimeSpan.Zero ? left : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            _holdOver.Change(over - now, Timeout.InfiniteTimeSpan);
         }
         ClearOwn(next, held);
     }
 
     /// <summary>The key of the banner of an arrival just now.</summary>
-    internal string? HeldKey() =>
+    internal string? HeldKey() => HeldKey(_time.GetUtcNow().UtcDateTime);
+
+    private string? HeldKey(DateTime now) =>
         _signalk.Data is { HasActiveCourse: true, LastArrival: { } arrival }
-        && WaypointApproachAlarmRule.IsNews(arrival, _time.GetUtcNow().UtcDateTime)
+        && WaypointApproachAlarmRule.IsNews(arrival, now)
             ? WaypointApproachAlarmRule.TargetKeyOf(arrival.Latitude, arrival.Longitude)
             : null;
 
@@ -127,7 +129,9 @@ public sealed class PassedWaypointBanners : IDisposable
     {
         foreach (var alarm in Standing(servers: false))
         {
-            if (alarm.TargetKey is { } key && (key == nextKey || key == heldKey)) continue;
+            // An APPROACH alarm always names its waypoint or notification.
+            string key = alarm.TargetKey!;
+            if (key == nextKey || key == heldKey) continue;
             _alarms.Clear(alarm);
         }
     }
@@ -138,8 +142,9 @@ public sealed class PassedWaypointBanners : IDisposable
 
     /// <summary>A notification of the server rather than an alarm of the
     /// client's own rule.</summary>
+    /// <param name="alarm">An APPROACH alarm.</param>
     internal static bool IsServers(AlarmInfo alarm) =>
-        alarm.TargetKey?.StartsWith("notifications.", StringComparison.Ordinal) == true;
+        alarm.TargetKey!.StartsWith("notifications.", StringComparison.Ordinal);
 
     public void Dispose() => _holdOver.Dispose();
 }

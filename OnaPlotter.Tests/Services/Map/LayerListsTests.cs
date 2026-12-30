@@ -219,5 +219,23 @@ public class LayerListsTests
 
         _lists.Update(charts, View with { West = 8.6 }, "", false, activeRouteHref: null);
         await Assert.That(Waypoints).IsEmpty();
+
+        _lists.Update(charts, View, "", false, activeRouteHref: null);
+        _lists.Update(charts, View, "a", false, activeRouteHref: null);
+        await Assert.That(Charts).IsEquivalentTo(["a"]);
+
+        var away = new SignalkChart { Identifier = "away", Name = "away", Bounds = [0, 0, 1, 1] };
+        SignalkChart[] more = [away];
+        _lists.Update(more, View, "", false, activeRouteHref: null);
+        _lists.Update(more, View, "", true, activeRouteHref: null);
+        await Assert.That(Charts).IsEquivalentTo(["away"]);
+
+        // The view is no longer known: everything is listed again.
+        _lists.Update(more, View, "", false, activeRouteHref: null);
+        _lists.Update(more, null, "", false, activeRouteHref: null);
+        await Assert.That(Charts).IsEquivalentTo(["away"]);
+        var listed = _lists.Charts;
+        _lists.Update(more, null, "", false, activeRouteHref: null);
+        await Assert.That(_lists.Charts).IsSameReferenceAs(listed);
     }
 }

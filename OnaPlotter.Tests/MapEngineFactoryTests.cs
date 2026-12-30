@@ -155,6 +155,22 @@ public class MapEngineFactoryTests
     }
 
     [Test]
+    public async Task A_Load_That_Fails_After_The_Timeout_Is_Logged()
+    {
+        var time = new FakeTimeProvider();
+        var late = new TaskCompletionSource<IGlBridge>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rig = Make(_ => late.Task, time);
+        var start = FailureAtStartAsync(rig, history: false);
+        time.Advance(MapEngineFactory.GlLoadTimeout);
+        await start.WaitAsync(Bound);
+        var broken = new JSException("import failed");
+
+        late.SetException(broken);
+
+        await Eventually.Is(() => rig.Log.Entries.Any(e => e.Exception == broken));
+    }
+
+    [Test]
     public async Task A_Chart_Left_During_Its_Load_Lets_The_Renderer_Go()
     {
         var bridge = new FakeGlBridge();

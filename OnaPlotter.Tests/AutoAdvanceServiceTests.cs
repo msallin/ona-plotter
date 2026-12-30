@@ -1021,6 +1021,20 @@ public class AutoAdvanceServiceTests
     }
 
     [Test]
+    [Arguments(true, "Auto-advance failed: course unknown")]
+    [Arguments(false, "Auto-advance failed: server rejected")]
+    public async Task AFailureWithoutAReason_IsStillToasted(bool question, string toast)
+    {
+        var f = await OnLeg3();
+        if (question) f.Course.Server = ApiResult<ActiveRoutePoint?>.Fail(null);
+        else f.Course.Result = ApiResult.Fail(null);
+
+        await Flag(f, Arrival, true);
+
+        await Assert.That(f.Toasts.Active.Select(t => t.Message)).IsEquivalentTo([toast]);
+    }
+
+    [Test]
     public async Task AnAdvanceThatThrows_ToastsOnce_AndIsTriedAgain()
     {
         var f = await OnLeg3();

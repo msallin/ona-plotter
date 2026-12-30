@@ -353,6 +353,36 @@ public class MarinePoiControllerTests
     }
 
     [Test]
+    public async Task AFetchThatEndsInAFault_IsTriedAgainOnTheNextReport()
+    {
+        var ctx = WithMarinas();
+        ctx.Service.Answer = Task.FromException<MarinePoiAnswer?>(new InvalidOperationException("simulated"));
+        await ctx.ShowAsync(west: -75);
+
+        await ctx.ShowAsync(west: -75);
+
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(2);
+    }
+
+    // Nothing else would ask for it: the helm no longer moves the chart.
+    [Test]
+    public async Task AViewLeftToAFetchWithoutAMarginThatBringsOnlyAPart_IsAskedForOnceMore()
+    {
+        var ctx = WithMarinas();
+        var answer = new TaskCompletionSource<MarinePoiAnswer?>();
+        ctx.Service.Answer = answer.Task;
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, MarinePoiController.MinFetchZoom);
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+        await ctx.Controller.OnBoundsChangedAsync(-74.6, 40.4, -74.4, 40.6, 12);
+
+        ctx.Service.Answer = Found();
+        answer.SetResult(new([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)], Complete: false));
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task APartialAnswer_IsDrawn_AndTheViewAloneAskedForNext()
     {
         var ctx = WithMarinas();

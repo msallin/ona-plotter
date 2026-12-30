@@ -1270,6 +1270,24 @@ public class ChartLayerControllerTests
     }
 
     [Test]
+    public async Task A_Chart_Moved_While_It_Is_Being_Saved_Keeps_Its_New_Place()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
+        var (ctrl, _, settings, _, _) = New(saved);
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
+        var write = new TaskCompletionSource();
+        settings.NextEnabledWriteGate = write;
+        var ticking = ctrl.ToggleAsync(Chart("sk-b"), true);
+
+        await ctrl.MoveAsync("sk-b", "sk-a", inFront: false);
+        write.SetResult();
+        await ticking;
+
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(
+            ["sk-b", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task Unordered_Charts_Get_Their_Slots_In_The_Servers_Order()
     {
         // Two saved charts without order slots, listed by the server as

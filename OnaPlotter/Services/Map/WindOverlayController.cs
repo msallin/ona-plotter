@@ -127,7 +127,8 @@ public sealed class WindOverlayController : ForecastOverlay
 
     protected override DateTime? NextTryUtc => _nextRetry;
 
-    protected override bool HasFailures => _pauses > 0 || _failed.Count > 0 || _loginNeeded;
+    // A pause and a wanted login each come with a failed cell, and go with it.
+    protected override bool HasFailures => _failed.Count > 0;
 
     protected override void TakeOff() => _map.Layers.Wind.Clear();
 
@@ -338,7 +339,8 @@ public sealed class WindOverlayController : ForecastOverlay
             || (_weather.Availability == WeatherAvailability.Available && (!Connected || _pauses > 0));
         if (!stuck && (_anyOnItsWay || _cells.Count == 0)) return new(ForecastState.Loading, _oldest);
         if (_symbols.Count == 0) return new(_anyMissing || _cells.Count == 0 ? ForecastState.NotLoaded : ForecastState.NoForecast, _oldest);
-        bool old = NowUtc - _oldest > StaleAfter;
+        // A barb on the chart is of a held forecast, so there is an oldest one.
+        bool old = NowUtc - _oldest!.Value > StaleAfter;
         if (stuck || old) return new(ForecastState.Stale, _oldest);
         return new(_anyGivenUp || _anyBlank ? ForecastState.Incomplete : ForecastState.Ready, _oldest);
     }

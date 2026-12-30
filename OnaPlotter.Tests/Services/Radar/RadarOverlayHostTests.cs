@@ -90,6 +90,15 @@ public class RadarOverlayHostTests
     }
 
     [Test]
+    public void A_Spoke_State_Nobody_Listens_For_Is_Harmless()
+    {
+        var inner = new FakeHost();
+        new RadarOverlayHost().Attach(inner);
+
+        inner.Raise("nav1", RadarStreamState.Live);
+    }
+
+    [Test]
     public async Task Swapping_The_Inner_Host_Moves_Calls_And_Events()
     {
         // A map that starts brings its own host.
@@ -159,13 +168,6 @@ public class RadarOverlayHostTests
 
         await Assert.That(await sut.StartOverlayAsync(Cfg)).IsTrue();
         await Assert.That(next.Calls).IsEquivalentTo(new[] { "start:nav1" });
-    }
-
-    [Test]
-    public async Task Attach_Null_Throws()
-    {
-        var sut = new RadarOverlayHost();
-        await Assert.That(() => sut.Attach(null!)).Throws<ArgumentNullException>();
     }
 
     [Test]

@@ -175,7 +175,7 @@ public static class WeatherFormat
         WeatherTendency.Rising => "↗",
         WeatherTendency.Falling => "↘",
         WeatherTendency.Steady => "→",
-        _ => "",
+        null => "",
     };
 
     /// <summary>

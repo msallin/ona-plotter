@@ -61,10 +61,10 @@ public sealed class MapEngineRestart : IDisposable
     /// <param name="time">The reinit cooldown's clock.</param>
     public MapEngineRestart(IEditSessionState edits, Func<bool> reinit, Func<bool> linkUp, TimeProvider time)
     {
-        _edits = edits ?? throw new ArgumentNullException(nameof(edits));
-        _reinit = reinit ?? throw new ArgumentNullException(nameof(reinit));
-        _linkUp = linkUp ?? throw new ArgumentNullException(nameof(linkUp));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _edits = edits;
+        _reinit = reinit;
+        _linkUp = linkUp;
+        _time = time;
     }
 
     /// <summary>True from a context loss to its restore: the page shows the
@@ -77,17 +77,12 @@ public sealed class MapEngineRestart : IDisposable
     /// <summary>The engine lost its GPU context.</summary>
     public void OnContextLost()
     {
-        if (_disposed) return;
         ContextLost = true;
         ReinitPending = false;
     }
 
     /// <summary>The engine has its context back, and its chart with it.</summary>
-    public void OnContextRestored()
-    {
-        if (_disposed) return;
-        ContextLost = false;
-    }
+    public void OnContextRestored() => ContextLost = false;
 
     /// <summary>
     /// Asks the engine to rebuild itself (the page's answer to a tile

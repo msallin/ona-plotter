@@ -60,8 +60,8 @@ public readonly record struct StoppedCourse(
     /// <param name="data">Current course state.</param>
     public static StoppedCourse? Of(NavigationData data)
     {
-        if (data.CourseNextPointLatitude is not double lat
-            || data.CourseNextPointLongitude is not double lon) return null;
+        if (data.CourseNextPointLatitude is not double lat) return null;
+        double lon = data.CourseNextPointLongitude!.Value;
         string? routeId = data.ActiveRouteHref is { Length: > 0 } href ? SignalKUrls.ExtractRouteId(href) : null;
         return new(routeId, data.ActiveRoutePointIndex, data.ActiveRouteReverse ?? false, lat, lon, Start: SeenLeg.Of(data).Start);
     }
@@ -184,11 +184,11 @@ public sealed class StopNavigationFlow : IDisposable
     /// <param name="time">Clock and timers.</param>
     public StopNavigationFlow(CourseQueue queue, RouteRequests requests, ISignalkClient client, Action<string> warning, TimeProvider time)
     {
-        _queue = queue ?? throw new ArgumentNullException(nameof(queue));
-        _requests = requests ?? throw new ArgumentNullException(nameof(requests));
-        _client = client ?? throw new ArgumentNullException(nameof(client));
-        _warning = warning ?? throw new ArgumentNullException(nameof(warning));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _queue = queue;
+        _requests = requests;
+        _client = client;
+        _warning = warning;
+        _time = time;
         _timer = _time.CreateTimer(_ => Follow(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _client.OnDataChanged += Follow;
         _client.OnConnectionChanged += RestartWatchdog;
@@ -286,7 +286,6 @@ public sealed class StopNavigationFlow : IDisposable
     /// <param name="command">The course request.</param>
     public async Task<ApiResult> SupersedeWithAsync(Func<Task<ApiResult>> command)
     {
-        ArgumentNullException.ThrowIfNull(command);
         var stop = _last;
         if (stop is not null) stop.CommandsOut++;
         if (_pending is { } pending)
@@ -370,8 +369,10 @@ public sealed class StopNavigationFlow : IDisposable
         }
         // The server clears a route before its next point, so the first
         // half of the clear looks like a go-to the same point.
+        // A stop pends only with a course to bring back.
+        var undo = _undo!.Value;
         bool halfCleared = p.Course.RouteHref is not null && data.ActiveRouteHref is null
-            && _undo is { } stopped && NavigationData.IsSameWaypoint((stopped.Latitude, stopped.Longitude),
+            && NavigationData.IsSameWaypoint((undo.Latitude, undo.Longitude),
                 (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
         if (!halfCleared && CourseKey.Of(data) != p.Course)
         {
@@ -381,8 +382,11 @@ public sealed class StopNavigationFlow : IDisposable
         }
         // The stopped course is reported: the leg Undo restores is the
         // one it is on now.
-        if (!halfCleared && StoppedCourse.Of(data) is { } current)
-            _undo = current with { Points = _undo is { } was && was.Reverse == current.Reverse ? was.Points : null };
+        if (!halfCleared)
+        {
+            var current = StoppedCourse.Of(data)!.Value;
+            _undo = current with { Points = undo.Reverse == current.Reverse ? undo.Points : null };
+        }
         p = p with { AbsentSince = null };
         if (!_client.IsConnected)
         {

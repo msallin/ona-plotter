@@ -237,7 +237,7 @@ public sealed class RouteForecastService
         var legs = RouteForecast.Combine(plan, wp =>
         {
             if (!_forecasts.TryGetHeld(wp.Latitude, wp.Longitude, TimeSpan.MaxValue, out var held)) return null;
-            if (oldest is null || held.FetchedUtc < oldest) oldest = held.FetchedUtc;
+            oldest = oldest < held.FetchedUtc ? oldest : held.FetchedUtc;
             return held.Points;
         }, now, _time.LocalTimeZone, _units.Current);
         Publish(href, _coordsReverse, legs, _offline ? oldest : null, generation);

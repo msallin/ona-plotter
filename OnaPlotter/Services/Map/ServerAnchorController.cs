@@ -74,15 +74,15 @@ public sealed class ServerAnchorController
     /// </summary>
     public static AnchorRing? RingFor(NavigationData data, bool isRaising)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        if (!data.AnchorActive || data.AnchorLatitude is not double lat || data.AnchorLongitude is not double lon)
-            return null;
-        return new AnchorRing(lat, lon, data.AnchorMaxRadius ?? PlaceholderRadiusMeters,
+        if (!data.AnchorActive) return null;
+        // AnchorActive guarantees both coordinates are set.
+        return new AnchorRing(data.AnchorLatitude!.Value, data.AnchorLongitude!.Value,
+            data.AnchorMaxRadius ?? PlaceholderRadiusMeters,
             Incomplete: data.AnchorIncomplete, Raising: isRaising);
     }
 
     public ServerAnchorController(IMapLayerSource map) =>
-        _map = map ?? throw new ArgumentNullException(nameof(map));
+        _map = map;
 
     /// <summary>
     /// The anchor is gone. Called on the message that says so: a new one can be
@@ -137,8 +137,6 @@ public sealed class ServerAnchorController
     /// </summary>
     public void Sync(NavigationData data)
     {
-        if (data is null) return;
-
         if (_serverAnchorDrawn && (_isDrawnAnchorGone || !data.AnchorActive))
         {
             // One picked since FollowAnchorGone is for the new anchor.

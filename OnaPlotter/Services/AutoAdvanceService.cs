@@ -357,7 +357,7 @@ public sealed class AutoAdvanceService : IDisposable
         }
         // At the last waypoint there is nothing to move, so an arrival without
         // a doubt needs no answer.
-        bool toldAnyway = !arrival.Doubtful && arrival.Leg.Index + 1 == _signalk.Data.ActiveRoutePointTotal;
+        bool toldAnyway = !arrival.Doubtful && arrival.Leg.Index!.Value + 1 == _signalk.Data.ActiveRoutePointTotal;
         if (!r.Success && !toldAnyway)
         {
             Failed(arrival, r.Error ?? "course unknown");
@@ -379,7 +379,7 @@ public sealed class AutoAdvanceService : IDisposable
     /// the leg of <paramref name="arrival"/>. A changed route can have another
     /// waypoint at the same number.</summary>
     private static bool HasLeft(Arrival arrival, ApiResult<ServerCourse> answer, SeenLeg held) =>
-        answer.Success && (answer.Value?.Route is not { } at || RouteLeg.Of(at) != arrival.Leg
+        answer.Success && (answer.Value!.Route is not { } at || RouteLeg.Of(at) != arrival.Leg
             || arrival.Seen.EndsElsewhere(answer.Value.NextPoint))
         || held.Leg != arrival.Leg || arrival.Seen.EndsElsewhere(held.End);
 

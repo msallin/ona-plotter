@@ -346,6 +346,34 @@ public class RouteDraftStoreTests
         await Assert.That(await LoadOneAsync(store)).IsNull();
     }
 
+    /// <summary>The storage may hold anything.</summary>
+    [Test]
+    [Arguments("null")]
+    [Arguments("""{"name":"n","savedAt":"2026-04-25T12:00:00Z","id":"e"}""")]
+    public async Task ADraftWithoutPoints_IsDropped(string stored)
+    {
+        var kv = new TabStorage();
+        await kv.SetAsync(RouteDraftStore.SingleDraftKey, stored);
+
+        await Assert.That(await LoadOneAsync(new RouteDraftStore(kv, new Tabs()))).IsNull();
+    }
+
+    [Test]
+    [Arguments("""{"id":"","sent":[]}""", null)]
+    [Arguments("""{"id":"made"}""", null)]
+    [Arguments("""{"id":"made","sent":[null,{"coords":[[1,2],[3,4]]},{"name":"a"},{"name":"b","coords":[[1,2],[3,400000]]},{"name":"c","coords":[[1,2],[3,4]]}]}""", "c")]
+    public async Task OfTheSavesADraftRemembers_OnlyWholeOnesComeBack(string newRoute, string? names)
+    {
+        var kv = new TabStorage();
+        await kv.SetAsync(RouteDraftStore.SingleDraftKey,
+            $$"""{"name":"n","coords":[[47,8],[47.1,8]],"savedAt":"2026-04-25T12:00:00Z","id":"e","sentCoords":[null,[[1,2],[3,4]]],"newRoute":{{newRoute}}}""");
+
+        var loaded = await LoadOneAsync(new RouteDraftStore(kv, new Tabs()));
+
+        await Assert.That(loaded!.SentCoords!.Length).IsEqualTo(1);
+        await Assert.That(loaded.NewRoute is { } made ? string.Join(',', made.Sent.Select(s => s.Name)) : null).IsEqualTo(names);
+    }
+
     [Test]
     public async Task ADraftAtThePolesOrOverTheDateline_Loads()
     {

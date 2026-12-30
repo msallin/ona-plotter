@@ -32,7 +32,6 @@ public sealed class RadarOverlayHost : IRadarOverlayHost
     /// old engine tears its overlays down with its map.</summary>
     public void Attach(IRadarOverlayHost inner)
     {
-        ArgumentNullException.ThrowIfNull(inner);
         if (ReferenceEquals(_inner, inner)) return;
         if (_inner is { } old) Detach(old);
         _inner = inner;
