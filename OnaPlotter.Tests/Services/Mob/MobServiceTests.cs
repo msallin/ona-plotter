@@ -2145,8 +2145,8 @@ public class MobServiceTests
         public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<string>.Fail("not found", 404));
 
-        public Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default)
-            => Task.FromResult(ListReturn);
+        public Task<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>> ListActiveAsync(CancellationToken ct = default)
+            => Task.FromResult(ListReturn is { } list ? ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Ok(list) : ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Fail("network"));
 
         public Task<ApiResult> SilenceAsync(string id, CancellationToken ct = default)
             => Task.FromResult(ApiResult.Ok);

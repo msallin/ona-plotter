@@ -108,7 +108,7 @@ internal sealed class MobClears(INotificationsApi api, ISignalkClient signalk, M
         try
         {
             var path = MobPath.Of(clear.Name);
-            var list = await api.ListActiveAsync(ct).ConfigureAwait(false);
+            var list = (await api.ListActiveAsync(ct).ConfigureAwait(false)).Value;
             var ids = new HashSet<string>(StringComparer.Ordinal);
             bool knownIsAnother = false, ownIsUnknown = false;
             foreach (var (key, env) in list ?? new Dictionary<string, ServerNotificationEnvelope>())

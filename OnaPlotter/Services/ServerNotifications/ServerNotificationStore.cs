@@ -73,6 +73,11 @@ public sealed class ServerNotificationStore
     /// <see cref="OnaPlotter.Services.Mob.MobService"/>.</summary>
     internal Action<string, MobRaiser>? MobOver { get; set; }
 
+    /// <summary>Told the path and the id of what the server states as over,
+    /// shown here or not; a null id means whatever is there. MOBs have
+    /// <see cref="MobOver"/>.</summary>
+    internal event Action<string, string?>? Cleared;
+
     /// <summary>For tests: system clock, no log.</summary>
     internal ServerNotificationStore() : this(TimeProvider.System) { }
 
@@ -359,6 +364,7 @@ public sealed class ServerNotificationStore
     {
         if (!MobPath.Is(path))
         {
+            Cleared?.Invoke(path, id);
             bool isOther = id is not null && _byPath.TryGetValue(path, out var held) && held.Id is not null && held.Id != id;
             return !isOther && Drop(path);
         }

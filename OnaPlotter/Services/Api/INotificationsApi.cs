@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Services.Api;
 
 /// <summary>
@@ -77,8 +79,10 @@ public interface INotificationsApi
     Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default);
 
     /// <summary>GET <c>/signalk/v2/api/notifications</c>. Returns
-    /// the active notification map keyed by id, or null on transport
-    /// failure / 4xx / 5xx. An entry that cannot be read is left out.
+    /// the active notification map keyed by id, of every vessel, also those
+    /// that the stream does not tell of: at a path with several it states the
+    /// last write only. One that ended stays listed as normal for a while. An
+    /// entry that cannot be read is left out.
     /// MobService recovers from it the MOBs raised while this page was
     /// closed or without a link. The envelope shape mirrors what
     /// signalk-server actually returns from GET /notifications:
@@ -88,7 +92,7 @@ public interface INotificationsApi
     /// field as null, MobService would skip every entry, and the
     /// alarm would vanish on reload because REST recovery would
     /// do nothing.</summary>
-    Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default);
+    Task<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>> ListActiveAsync(CancellationToken ct = default);
 }
 
 /// <summary>Envelope SignalK wraps each /notifications entry in:
@@ -98,7 +102,13 @@ public interface INotificationsApi
 public sealed record ServerNotificationEnvelope(
     string? Context,
     string? Path,
-    ServerNotificationDto? Value);
+    ServerNotificationDto? Value)
+{
+    /// <summary><c>value</c> as the server sent it, which is what a delta of
+    /// the notification holds.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public System.Text.Json.JsonElement RawValue { get; init; }
+}
 
 /// <summary>
 /// Wire shape for a single notification entry in the list-active
@@ -120,7 +130,12 @@ public sealed record ServerNotificationDto(
     System.Text.Json.JsonElement? Data = null,
     // For display only: one of another type costs the text, not the alarm.
     [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.LenientStringJsonConverter))]
-    string? Location = null);
+    string? Location = null)
+{
+    /// <summary>The <see cref="NotificationPayload.Tag"/> it was raised
+    /// with.</summary>
+    public string? Tag => Data?.TextOf("tag");
+}
 
 public sealed record NotificationStatusDto(
     bool Silenced,
@@ -149,8 +164,13 @@ public sealed record NotificationPositionDto(
 /// say what's wrong, short enough to fit in a banner.</param>
 /// <param name="Position">Where it happened, sent as
 /// <c>data.position</c>. Null: not sent.</param>
+/// <param name="Tag">Sent as <c>data.tag</c>. The server returns <c>data</c>
+/// as it was sent, so <see cref="ServerNotificationDto.Tag"/> finds the
+/// notification of a raise whose answer, and with it the id, was
+/// lost.</param>
 public sealed record NotificationPayload(
     string State,
     IReadOnlyList<string> Method,
     string Message,
-    NotificationPositionDto? Position = null);
+    NotificationPositionDto? Position = null,
+    string? Tag = null);

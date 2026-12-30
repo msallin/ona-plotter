@@ -1,5 +1,7 @@
+using System.Net.WebSockets;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
 
@@ -11,7 +13,7 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkClientNotificationTests
 {
-    private static (SignalkClient client, OnaPlotter.Services.ServerNotifications.ServerNotificationStore store) NewClientWithStore()
+    private static (SignalkClient client, OnaPlotter.Services.ServerNotifications.ServerNotificationStore store) NewClientWithStore(HttpClient? http = null)
     {
         var store = new OnaPlotter.Services.ServerNotifications.ServerNotificationStore();
         var c = new SignalkClient(
@@ -20,17 +22,35 @@ public class SignalkClientNotificationTests
             data: new OnaPlotter.Models.NavigationData(),
             track: new TrackBuffer(TestClock.New()),
             ais: TestAis.Store(),
-            http: new HttpClient(),
+            http: http ?? new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: store,
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
             time: TestClock.New(),
-            tokens: new FakeTokens());
+            tokens: new FakeTokens(),
+            connect: (_, _) => Task.FromResult<WebSocket>(new FakeStreamSocket()));
         // Hello would normally set self-context; do it explicitly so
         // context-matching on the URN delta below is deterministic.
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return (c, store);
+    }
+
+    [Test]
+    public async Task OnConnect_AnAlarmOnlyTheServersListHas_LandsInStore_AndIsTold()
+    {
+        var (c, store) = NewClientWithStore(ApiTestHelpers.JsonClient(request =>
+            request.RequestUri!.AbsolutePath != SignalKUrls.NotificationsPath ? "{}" : """
+                {"b1":{"context":"","path":"notifications.bilge",
+                       "value":{"state":"alarm","message":"Bilge","id":"b1"}}}
+                """));
+        await using var client = c;
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        c.OnDataChanged += () => { if (store.Contains("notifications.bilge")) told.TrySetResult(); };
+
+        await c.StartAsync();
+
+        await told.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     [Test]

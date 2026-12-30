@@ -37,6 +37,9 @@ namespace OnaPlotter.Services.Alarms;
 /// therefore tried again (<see cref="PublishedPath.RetryAt"/>), and the ids
 /// on the server are kept in the browser's storage: a page that was closed
 /// or reloaded clears them when it opens again.</item>
+/// <item>A raise without an answer may have landed, under an id nobody told.
+/// Each one therefore carries a tag, and the server's list is searched for it
+/// before the path goes on (<see cref="FindRaiseAsync"/>).</item>
 /// </list>
 /// Nobody waits for the requests; the alarm sounds here whatever becomes of
 /// them. Failures go to the server's log (<see cref="ClientErrorRelay"/>).
@@ -113,7 +116,9 @@ public sealed class AlarmPublisher : IAsyncDisposable
             var left = json is null ? null : JsonSerializer.Deserialize(json, OnaJsonContext.Default.PublishedAlarmArray);
             foreach (var alarm in left ?? [])
             {
-                if (alarm is { Path.Length: > 0, Id.Length: > 0 }) PathAt(alarm.Path).ToClear.Add(alarm.Id);
+                if (alarm is not { Path.Length: > 0 }) continue;
+                if (alarm.Id is { Length: > 0 } id) PathAt(alarm.Path).ToClear.Add(id);
+                else if (alarm.Tag is { Length: > 0 } tag) PathAt(alarm.Path).UnansweredTag = tag;
             }
         }
         catch (Exception ex) { _ = LogWarnAsync($"alarm.publish could not read {StorageKey}: {ex.Message}"); }
@@ -123,7 +128,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
 
     private void Save()
     {
-        PublishedAlarm[] onServer = [.. _paths.Values.SelectMany(p => p.OnServer, (p, id) => new PublishedAlarm(p.Path, id))];
+        PublishedAlarm[] onServer = [.. _paths.Values.SelectMany(p => p.OnServer)];
         _saver.Save(StorageKey, onServer.Length == 0 ? null
             : JsonSerializer.Serialize(onServer, OnaJsonContext.Default.PublishedAlarmArray));
     }
@@ -254,6 +259,12 @@ public sealed class AlarmPublisher : IAsyncDisposable
             return true;
         }
         p.Retire();
+        if (p.UnansweredTag is { } tag)
+        {
+            // Its echo is ours, if it landed.
+            if (!p.HasFailed) _tracker.Add(p.Path);
+            return await FindRaiseAsync(p, tag);
+        }
         if (p.ToClear.Count == 0 && alarm is null)
         {
             _paths.Remove(p.Path);
@@ -270,12 +281,17 @@ public sealed class AlarmPublisher : IAsyncDisposable
     private async Task<bool> RaiseAsync(PublishedPath p, AlarmInfo alarm)
     {
         bool isDanger = alarm.Severity == AlarmSeverity.Danger;
+        // Saved before the request: the page may close while it is out.
+        p.UnansweredTag = Guid.NewGuid().ToString();
+        p.Severity = alarm.Severity;
+        Save();
         var payload = new NotificationPayload(
             State: isDanger ? "alarm" : "warn",
             // The server ignores it on a raise and states its own, with sound:
             // a warning sounds on the other plotters too.
             Method: isDanger ? ["visual", "sound"] : ["visual"],
-            Message: alarm.Message);
+            Message: alarm.Message,
+            Tag: p.UnansweredTag);
         int link = _link;
         ApiResult<string> r;
         try { r = await _api.RaiseAsync(p.Path, payload); }
@@ -285,9 +301,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
 
         if (r is { Success: true, Value: { } id })
         {
-            p.Id = id;
-            p.Severity = alarm.Severity;
-            p.IsSilenceSent = false;
+            p.RaisedAs(id);
             // Raised for the link before: maybe on a server that restarted since.
             if (link != _link) p.Retire();
             p.RetryAtOnce();
@@ -296,12 +310,58 @@ public sealed class AlarmPublisher : IAsyncDisposable
             return true;
         }
         _ = LogWarnAsync($"alarm.publish raise failed for {p.Path}: {r.Error ?? "(no body)"}");
+        bool mayHaveLanded = ApiResult.IsNoAnswer(r.StatusCode);
+        if (!mayHaveLanded)
+        {
+            p.UnansweredTag = null;
+            Save();
+        }
         if (link != _link || p.Alarm?.Severity != alarm.Severity) return true;
-        _tracker.Remove(p.Path);
+        // Its echo must not show here as another plotter's alarm.
+        if (mayHaveLanded) _tracker.Release(p.Path);
+        else _tracker.Remove(p.Path);
         // The server will say the same again to the same alarm.
         if (r.StatusCode is 400 or 401 or 403 or 404 or 501) p.RetryAt = PublishedPath.Never;
         else p.RetryLater(Now);
         return false;
+    }
+
+    /// <summary>Asks the server whether the raise that got no answer landed.
+    /// If so its id takes the place of the answer: the notification stands, or
+    /// is cleared when the alarm is another by now, over, or of the last
+    /// session.</summary>
+    private async Task<bool> FindRaiseAsync(PublishedPath p, string tag)
+    {
+        int link = _link;
+        ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>> list;
+        try { list = await _api.ListActiveAsync(); }
+        catch (Exception ex) { list = ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Fail(ex.ToString()); }
+
+        // The server of the link before says nothing about this one.
+        if (link != _link) return true;
+        if (list.Value is not { } active)
+        {
+            _ = LogWarnAsync($"alarm.publish could not look for the raise at {p.Path}: {list.Error}");
+            p.RetryLater(Now);
+            // As long as this fails, another plotter's alarm there must not be hidden.
+            _tracker.Release(p.Path);
+            return false;
+        }
+        // One that somebody cleared stays listed as normal for a while.
+        string? id = active.FirstOrDefault(n => n.Value.Value is { } listed && listed.Tag == tag
+            && ServerNotificationStore.MapSeverity(listed.State) is not null).Key;
+        p.UnansweredTag = null;
+        if (id is not null)
+        {
+            p.RaisedAs(id);
+            p.RetryAtOnce();
+            _tracker.Add(p.Path);
+            // What other plotters did there meanwhile was not known to be about ours.
+            HandleServerPathChanged(p.Path);
+            _ = LogInfoAsync($"alarm.publish found path={p.Path} id={id}");
+        }
+        Save();
+        return true;
     }
 
     /// <summary>Clears one id. Without an answer it stays to be cleared; any
@@ -396,14 +456,29 @@ public sealed class AlarmPublisher : IAsyncDisposable
         /// is none.</summary>
         public string? Id { get; set; }
 
-        /// <summary>At which severity <see cref="Id"/> was raised.</summary>
-        public AlarmSeverity Severity { get; set; }
+        /// <summary>The tag of a raise that has no answer yet, or got
+        /// none.</summary>
+        public string? UnansweredTag { get; set; }
+
+        /// <summary>At which severity <see cref="Id"/>, or the raise of
+        /// <see cref="UnansweredTag"/>, was raised. Null for one of the last
+        /// session: it states no alarm of this one.</summary>
+        public AlarmSeverity? Severity { get; set; }
         public bool IsSilenceSent { get; set; }
 
         /// <summary>Notifications of ours that are over.</summary>
         public List<string> ToClear { get; } = [];
 
-        public IEnumerable<string> OnServer => Id is null ? ToClear : ToClear.Append(Id);
+        /// <summary>What is on the server, or may be.</summary>
+        public IEnumerable<PublishedAlarm> OnServer
+        {
+            get
+            {
+                foreach (var id in ToClear) yield return new(Path, id);
+                if (Id is not null) yield return new(Path, Id);
+                if (UnansweredTag is not null) yield return new(Path, null, UnansweredTag);
+            }
+        }
 
         /// <summary>After a failure: when the path goes on, by
         /// <see cref="AlarmPublisher.Now"/>. An alarm that starts, ends or
@@ -437,6 +512,14 @@ public sealed class AlarmPublisher : IAsyncDisposable
             _failures = 0;
         }
 
+        /// <summary>The server has the raise, as <paramref name="id"/>.</summary>
+        public void RaisedAs(string id)
+        {
+            Id = id;
+            UnansweredTag = null;
+            IsSilenceSent = false;
+        }
+
         /// <summary><see cref="Id"/> no longer states the alarm.</summary>
         public void Retire()
         {
@@ -449,5 +532,6 @@ public sealed class AlarmPublisher : IAsyncDisposable
 }
 
 /// <summary>A notification this plotter raised and has not cleared, as kept
-/// for the next session.</summary>
-internal sealed record PublishedAlarm(string Path, string Id);
+/// for the next session: by its id, or by the tag of its raise while that has
+/// no answer.</summary>
+internal sealed record PublishedAlarm(string Path, string? Id, string? Tag = null);
