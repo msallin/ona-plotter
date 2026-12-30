@@ -44,14 +44,13 @@ internal sealed class MobOverlay : IDisposable
     private float[] _circleRecords = [];
     private float[] _lineRecords = [];
     private float[] _pulseRecords = [];
-    private bool _disposed;
 
     /// <param name="scene">The scene the batches are in.</param>
     /// <param name="overlayOrder">Order of the circle and line batches.</param>
     /// <param name="pulseOrder">Order of the ping batch.</param>
     public MobOverlay(SceneBuffers scene, int overlayOrder, int pulseOrder)
     {
-        _scene = scene ?? throw new ArgumentNullException(nameof(scene));
+        _scene = scene;
         _order = overlayOrder;
         PulseOrder = pulseOrder;
         Fills = scene.Create(SceneSlot.CpaOverlays, BatchKind.Triangles);
@@ -158,11 +157,9 @@ internal sealed class MobOverlay : IDisposable
         return values;
     }
 
-    /// <summary>Destroys the batches. Idempotent.</summary>
+    /// <summary>Destroys the batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _scene.Destroy(Fills);
         _scene.Destroy(Circles);
         _scene.Destroy(Lines);

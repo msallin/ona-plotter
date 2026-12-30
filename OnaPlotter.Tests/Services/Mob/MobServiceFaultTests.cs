@@ -258,6 +258,20 @@ public class MobServiceFaultTests
     }
 
     [Test]
+    [Arguments("POST")]
+    [Arguments("DELETE")]
+    [Arguments("PIN")]
+    public async Task Helm_Is_Not_Told_That_A_Server_Is_Unreachable_That_Refuses_Without_A_Reason(string verb)
+    {
+        using var boat = Online();
+        boat.FailingVerbs.Add(verb);
+        (boat.FailureStatus, boat.FailureText) = (500, null);
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.Toasts.Warnings.Single()).Contains("the server gave no reason");
+    }
+
+    [Test]
     public async Task Part_That_Fails_At_Every_Alarm_Keeps_No_Mob_And_No_Cancel_From_The_Server()
     {
         using var boat = new MobBoat { SubscriberThrows = true };
@@ -273,6 +287,19 @@ public class MobServiceFaultTests
         await boat.Service.ClearAllAsync();
         await Up(boat);
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Toast_That_Fails_Does_Not_Repeat_A_Cancel_The_Server_Refused()
+    {
+        using var boat = Online();
+        boat.Toasts.OnChanged += () => throw new InvalidOperationException("toasts");
+        boat.RaiseFromPlugin("A");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        boat.Settle();
+        await Assert.That(boat.Toasts.Warnings.Single()).Contains("still active on the server");
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
     }
 
     [Test]
@@ -299,7 +326,84 @@ public class MobServiceFaultTests
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
     }
 
+    [Test]
+    public async Task Mob_Cleared_Elsewhere_Before_The_Answer_To_Its_Raise_Ends()
+    {
+        using var boat = new MobBoat { MobEndpointOnly = true };
+        boat.Connect();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        var post = boat.InFlight.Single(r => r.Verb == "POST");
+        post.Land();
+        boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
+        boat.DeliverStream();
+        // Only the answer tells that this was the one raised here.
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+
+        post.Complete(MobBoat.Outcome.Ok);
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Any(p => p.IsMobActive)).IsFalse();
+    }
+
+    [Test]
+    public async Task Answer_To_A_Closed_Page_Shows_No_Mob()
+    {
+        using var boat = new MobBoat();
+        boat.RaiseElsewhere("B");
+        boat.HoldRequests = true;
+        boat.Connect();
+        boat.LoseStream();
+        boat.Service.Dispose();
+        boat.InFlight.Single(r => r.Verb == "LIST").Complete(MobBoat.Outcome.Ok);
+        await Assert.That(boat.ShownMobs).IsEmpty();
+    }
+
     // ---- Clear ------------------------------------------------------
+
+    [Test]
+    public async Task Raise_That_Lands_Long_After_Its_Cancel_Was_Done_Is_Deleted()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", null, null);
+        var post = boat.InFlight.Single(r => r.Verb == "POST");
+        post.Complete(MobBoat.Outcome.Fail);
+        await boat.Service.ClearAllAsync();
+        boat.Settle();
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(0);
+
+        post.Land();
+        boat.DeliverStream();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        await Assert.That(boat.ServerMobs).IsEmpty();
+    }
+
+    [Test]
+    public async Task Cancelled_Mob_Without_An_Alarm_Id_Stays_Cancelled()
+    {
+        using var boat = Online();
+        const string path = "notifications.mob.00000000-0000-4000-8000-00000000000a";
+        boat.Store.Apply(path, "emergency", "A");
+        await boat.Service.ClearAllAsync();
+        boat.Store.Apply(path, "emergency", "A");
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        // The name of its path is all there is to clear it by.
+        await Assert.That(boat.Sent.Where(s => s.StartsWith("DELETE", StringComparison.Ordinal)))
+            .IsEquivalentTo(["DELETE 00000000-0000-4000-8000-00000000000a"]);
+    }
+
+    [Test]
+    public async Task Clear_Refused_Without_A_Reason_Is_Told_As_Not_Cleared_On_The_Server()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", null, null);
+        boat.FailingVerbs.Add("DELETE");
+        (boat.FailureStatus, boat.FailureText) = (400, null);
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.Toasts.Warnings.Single()).Contains("still active on the server");
+    }
 
     [Test]
     [Arguments(false)]
@@ -636,6 +740,105 @@ public class MobServiceFaultTests
         boat.Settle();
         await Up(boat, "A");
         await Assert.That(boat.ServerAlarmCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Page_Closed_While_Its_Storage_Is_Read_Raises_Nothing()
+    {
+        using var boat = Online();
+        boat.FailingVerbs.Add("POST");
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.FailingVerbs.Clear();
+        boat.Disk.HoldReads = true;
+        boat.Reload();
+        boat.Service.Dispose();
+        boat.Disk.AnswerReads();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+    }
+
+    /// <summary>The page before got no answer to its raise. The stream of
+    /// this one is faster than its storage, and the only one to
+    /// tell.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Stream_Ahead_Of_The_Storage_Tells_What_Became_Of_A_Raise(bool isCleared)
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
+        boat.InFlight.Single(r => r.Verb == "POST").Land();
+        if (isCleared) boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
+        boat.HoldRequests = false;
+        boat.FailingVerbs.UnionWith(["LIST", "STATE"]);
+
+        boat.Disk.HoldReads = true;
+        boat.Reload();
+        boat.DeliverStream();
+        boat.Disk.AnswerReads();
+        string[] up = isCleared ? [] : ["A"];
+        await Up(boat, up);
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+        await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsEqualTo(!isCleared);
+    }
+
+    [Test]
+    public async Task Pin_Of_A_Mob_That_Ends_While_The_Storage_Is_Read_Is_Set_Inactive()
+    {
+        using var boat = Online();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+        boat.Disk.HoldReads = true;
+        boat.Reload();
+        boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
+        // The other plotter did not get as far as the pin, and only the
+        // stream tells of the end.
+        boat.FailingVerbs.Add("LIST");
+        boat.ServerPins.Single().IsMobActive = true;
+        boat.DeliverStream();
+        boat.Disk.AnswerReads();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Cancel_Holds_When_The_Page_Closed_Before_The_Raise_Was_Off_The_Disk(bool mobEndpointOnly)
+    {
+        // There the raise is saved until its echo, else only the pin.
+        using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
+        boat.Connect();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        string[] late = ["mob.pendingRaise.v1", "mob.pendingPin.v1"];
+        var before = await Task.WhenAll(late.Select(key => boat.Disk.GetAsync(key)));
+        boat.Drop();
+        await boat.Service.ClearAllAsync();
+        foreach (var (key, record) in late.Zip(before))
+            if (record is not null) await boat.Disk.SetAsync(key, record);
+
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEmpty();
+        await Assert.That(boat.Chart.Waypoints.Any(w => w.IsMobActive)).IsFalse();
+        boat.Settle();
+        await Up(boat);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Mob_Saved_Without_State_And_Alarm_Id_Sounds_Until_The_Server_Ends_It()
+    {
+        using var boat = new MobBoat();
+        const string id = "00000000-0000-4000-8000-00000000000a";
+        await boat.Disk.SetAsync("mob.active.v1", $$"""[{"Id":"{{id}}","Message":"A","Latitude":54.5,"Longitude":10.2,"CreatedAt":null}]""");
+        boat.Reload();
+        await Assert.That(boat.ShownAt(id)!.State).IsEqualTo("emergency");
+
+        boat.Store.Clear(MobPath.Of(id), "another-id");
+        await Assert.That(boat.ShownMobs).IsEmpty();
     }
 
     [Test]

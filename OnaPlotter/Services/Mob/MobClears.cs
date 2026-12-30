@@ -113,7 +113,7 @@ internal sealed class MobClears(INotificationsApi api, ISignalkClient signalk, M
             bool knownIsAnother = false, ownIsUnknown = false;
             foreach (var (key, env) in list ?? new Dictionary<string, ServerNotificationEnvelope>())
             {
-                if (env?.Path != path || env.Value is not { } listed
+                if (env.Path != path || env.Value is not { } listed
                     || ServerNotificationStore.MapSeverity(listed.State) is null) continue;
                 bool? own = signalk.IsOwnVessel(env.Context);
                 ownIsUnknown |= own is null;
@@ -149,7 +149,7 @@ internal sealed class MobClears(INotificationsApi api, ISignalkClient signalk, M
                         refused |= isActive && result.Error?.Contains("not found", StringComparison.OrdinalIgnoreCase) != true;
                         break;
                     case not 404 when !result.Success:
-                        error = result.Error ?? "server unreachable";
+                        error = result.Error ?? MobRetry.NoReason;
                         continue;
                 }
                 state.Settled.Add(id);

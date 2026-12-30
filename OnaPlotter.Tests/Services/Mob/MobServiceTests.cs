@@ -287,7 +287,9 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Without_Position_Skips_Waypoint_Create()
+    [Arguments(null, null)]
+    [Arguments(47.5, null)]
+    public async Task RaiseAsync_Without_Position_Skips_Waypoint_Create(double? lat, double? lon)
     {
         // Helm flagged that hitting MOB without a GPS fix must still
         // raise the alarm (banner + audio) - the chart marker has no
@@ -300,7 +302,7 @@ public class MobServiceTests
         {
             f.Api.SuspendRaise = true;
 
-            var localId = await f.Service.RaiseAsync("MOB", latitude: null, longitude: null);
+            var localId = await f.Service.RaiseAsync("MOB", lat, lon);
 
             // RaiseAsync decides synchronously whether to start the
             // waypoint create, so there is no continuation to wait for.
@@ -309,8 +311,8 @@ public class MobServiceTests
             await Assert.That(cache.AppliedLocal.Count).IsEqualTo(0);
             // Notification side still landed - alarm pipeline armed.
             var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
-            await Assert.That(entry.Latitude).IsNull();
-            await Assert.That(entry.Longitude).IsNull();
+            await Assert.That(entry.Latitude).IsEqualTo(lat);
+            await Assert.That(entry.Longitude).IsEqualTo(lon);
         }
     }
 
@@ -1596,16 +1598,37 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task InitializeAsync_With_Corrupt_Persisted_Json_Starts_Empty()
+    public async Task InitializeAsync_Leaves_A_Raise_That_Came_Before_It_Alone()
+    {
+        // The helm was faster than the start-up: the raise is saved by the
+        // time the storage is read, and is being sent.
+        var (f, waypoints) = NewFixtureWithWaypoints();
+        using (f)
+        {
+            f.Api.SuspendRaise = true;
+            await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+
+            await f.Service.InitializeAsync();
+
+            await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
+            await Assert.That(waypoints.PutCalls.Count).IsEqualTo(1);
+        }
+    }
+
+    [Test]
+    [Arguments("{not valid json")]
+    [Arguments("null")]
+    public async Task InitializeAsync_With_Corrupt_Persisted_Json_Starts_Empty(string stored)
     {
         // A corrupt localStorage value falls back to "no
         // pending" instead of crashing on the first persist.
         using var f = NewFixture();
-        await f.Kv.SetAsync("mob.pendingRaise.v1", "{not valid json");
+        await f.Kv.SetAsync("mob.pendingRaise.v1", stored);
 
         await f.Service.InitializeAsync();
+        await f.Service.RaiseAsync("MOB", null, null);
 
-        await Assert.That(f.Store.Active.Any(n => n.Path.StartsWith(MobPathPrefix))).IsFalse();
+        await Assert.That(f.Store.Active.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -1731,6 +1754,28 @@ public class MobServiceTests
         await f.Service.InitializeAsync();
 
         await Assert.That(f.Store.Contains("notifications.mob.x")).IsEqualTo(shows);
+    }
+
+    [Test]
+    public async Task InitializeAsync_Finds_The_Mob_Beside_Entries_That_Lack_A_Part()
+    {
+        // Any plugin may have put them there. The MOB itself does without a
+        // status, as from servers before 2.21.
+        using var f = NewFixture();
+        static ServerNotificationDto Said(string? state) => new(null, state, "MOB", null, null, null);
+        f.Api.ListReturn = new Dictionary<string, ServerNotificationEnvelope>
+        {
+            ["no-path"] = new(null, null, Said("emergency")),
+            ["no-value"] = new(null, MobPathPrefix + "no-value", null),
+            ["no-state"] = new(null, MobPathPrefix + "no-state", Said(null)),
+            ["mob"] = new(null, MobPathPrefix + "mob", Said("emergency")),
+        };
+
+        await f.Service.InitializeAsync();
+
+        var entry = f.Store.Active.Single();
+        await Assert.That(entry.Path).IsEqualTo(MobPathPrefix + "mob");
+        await Assert.That(entry.Status).IsEqualTo(NotificationStatus.Emergency);
     }
 
     [Test]
@@ -1874,6 +1919,21 @@ public class MobServiceTests
 
         await Assert.That(f.Store.Active.Any(n => n.Path == "notifications.mob.bar")).IsFalse();
         await Assert.That(f.Api.ClearCalls).Contains("bar");
+    }
+
+    [Test]
+    public async Task ClearAllAsync_Deletes_An_Alarm_Listed_Without_Its_Id_By_The_Name_It_Is_Listed_Under()
+    {
+        using var f = NewFixture();
+        f.Store.Apply("notifications.mob", "emergency", "MOB");
+        f.Api.ListReturn = new Dictionary<string, ServerNotificationEnvelope>
+        {
+            ["listed"] = new(null, "notifications.mob", new ServerNotificationDto(null, "emergency", "MOB", null, null, null)),
+        };
+
+        await f.Service.ClearAllAsync();
+
+        await Assert.That(f.Api.ClearCalls).IsEquivalentTo(["listed"]);
     }
 
     [Test]

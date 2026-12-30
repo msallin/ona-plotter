@@ -48,10 +48,6 @@ public static class RelativePlotMobs
         IReadOnlyList<SignalkWaypoint> waypoints,
         ServerNotificationStore notifications)
     {
-        ArgumentNullException.ThrowIfNull(plot);
-        ArgumentNullException.ThrowIfNull(waypoints);
-        ArgumentNullException.ThrowIfNull(notifications);
-
         for (int i = 0; i < waypoints.Count; i++)
         {
             var wp = waypoints[i];

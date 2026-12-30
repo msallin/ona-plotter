@@ -11,7 +11,7 @@ namespace OnaPlotter.Services.Mob;
 /// of its own after a raise through <c>/notifications/mob</c>.</para></summary>
 public sealed record PendingRaise(
     string LocalId,
-    string? Message,
+    string Message,
     double? Latitude,
     double? Longitude,
     string? ServerId = null,

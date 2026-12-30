@@ -90,6 +90,19 @@ public class RelativePlotMobsTests
     }
 
     [Test]
+    [Arguments(null, null)]
+    [Arguments(54.31, null)]
+    public async Task A_Mob_With_No_Whole_Position_Is_Taken_For_No_Other(double? lat, double? lon)
+    {
+        var (nearLat, nearLon) = Offset(5);
+        var pin = Collect([Waypoint("wp", lat, lon)], Store(("notifications.mob.n", "n", nearLat, nearLon, null)));
+        var notification = Collect([Waypoint("wp", Lat + 0.01, Lon)], Store(("notifications.mob.n", "n", lat, lon, null)));
+
+        await Assert.That(pin.Mobs.ToArray().Select(m => m.Mark.Placed)).IsEquivalentTo([false, true]);
+        await Assert.That(notification.Mobs.ToArray().Select(m => m.Mark.Placed)).IsEquivalentTo([true, false]);
+    }
+
+    [Test]
     public async Task A_Notification_Matches_Its_Waypoint_By_Alarm_Id()
     {
         // The pin names its alarm by id, or by the notification path's last
@@ -147,11 +160,9 @@ public class RelativePlotMobsTests
 
         var same = Collect([pin], Store(("notifications.mob.n", "n", nearLat, nearLon, null)));
         var second = Collect([pin], Store(("notifications.mob.n", "n", farLat, farLon, null)));
-        var noPosition = Collect([pin], Store(("notifications.mob.n", "n", null, null, null)));
 
         await Assert.That(same.Mobs.Length).IsEqualTo(1);
         await Assert.That(second.Mobs.Length).IsEqualTo(2);
-        await Assert.That(noPosition.Mobs.Length).IsEqualTo(2);
     }
 
     [Test]

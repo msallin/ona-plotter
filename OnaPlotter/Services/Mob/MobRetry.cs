@@ -7,6 +7,10 @@ namespace OnaPlotter.Services.Mob;
 /// </summary>
 internal sealed class MobRetry(TimeProvider time, ILogger logger)
 {
+    /// <summary>What the helm reads when the server refuses without saying
+    /// why. One that did not answer has a reason.</summary>
+    public const string NoReason = "the server gave no reason";
+
     /// <summary>The waits between the attempts. The last one repeats for
     /// ever.</summary>
     private static readonly TimeSpan[] Waits =

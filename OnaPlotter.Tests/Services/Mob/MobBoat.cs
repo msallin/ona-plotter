@@ -108,6 +108,8 @@ internal sealed class MobBoat : IDisposable
     /// <summary>How they fail: the status the server answers with, null for
     /// no answer.</summary>
     public int? FailureStatus { get; set; }
+    /// <summary>What such a failure says, null for no reason.</summary>
+    public string? FailureText { get; set; } = "network";
     /// <summary>Requests throw instead of failing.</summary>
     public bool RequestsThrow { get; set; }
     /// <summary>The server takes raises but answers 501 to a clear, as with
@@ -437,8 +439,8 @@ internal sealed class MobBoat : IDisposable
 
     private sealed class Notifications(MobBoat boat) : INotificationsApi
     {
-        private static ApiResult<string> FailedValue(int? status) => ApiResult<string>.Fail("network", status);
-        private static ApiResult Failed(int? status) => ApiResult.Fail("network", status);
+        private ApiResult<string> FailedValue(int? status) => ApiResult<string>.Fail(boat.FailureText, status);
+        private ApiResult Failed(int? status) => ApiResult.Fail(boat.FailureText, status);
 
         public Task<ApiResult<string>> RaiseMobAsync(string? message, CancellationToken ct = default) =>
             boat.Send("POST", message ?? "", () =>
@@ -491,7 +493,7 @@ internal sealed class MobBoat : IDisposable
 
     private sealed class Waypoints(MobBoat boat) : IWaypointApi
     {
-        private static ApiResult Failed(int? status) => ApiResult.Fail("network", status);
+        private ApiResult Failed(int? status) => ApiResult.Fail(boat.FailureText, status);
 
         public Task<ApiResult> PutWithIdAsync(string id, string name, double lat, double lon,
             string? description, bool? isMob, bool? isActive, string? mobAlarmId,
@@ -543,9 +545,13 @@ internal sealed class MobBoat : IDisposable
         private readonly Dictionary<string, string> _items = [];
         private readonly HashSet<string> _outdated = [];
         private readonly List<TaskCompletionSource> _parked = [];
+        private readonly List<Action> _heldReads = [];
 
         /// <summary>Writes throw, as a full or blocked localStorage does.</summary>
         public bool Failing { get; set; }
+        /// <summary>Reads wait for <see cref="AnswerReads"/>, and then have
+        /// what was stored when they were asked for.</summary>
+        public bool HoldReads { get; set; }
         /// <summary>Reads throw.</summary>
         public bool Unreadable { get; set; }
         /// <summary>Writes store their value but complete only on release.</summary>
@@ -563,9 +569,22 @@ internal sealed class MobBoat : IDisposable
             _parked.Clear();
         }
 
-        public Task<string?> GetAsync(string key, CancellationToken ct = default) =>
-            Unreadable ? throw new InvalidOperationException("storage blocked")
-                : Task.FromResult(_items.GetValueOrDefault(key));
+        public void AnswerReads()
+        {
+            HoldReads = false;
+            foreach (var answer in _heldReads.ToArray()) answer();
+            _heldReads.Clear();
+        }
+
+        public Task<string?> GetAsync(string key, CancellationToken ct = default)
+        {
+            if (Unreadable) throw new InvalidOperationException("storage blocked");
+            var value = _items.GetValueOrDefault(key);
+            if (!HoldReads) return Task.FromResult(value);
+            var read = new TaskCompletionSource<string?>();
+            _heldReads.Add(() => read.SetResult(value));
+            return read.Task;
+        }
 
         public Task SetAsync(string key, string value, CancellationToken ct = default) =>
             Write(key, () => _items[key] = value);
