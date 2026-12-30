@@ -17,7 +17,6 @@ public sealed class FailureLog(ILogger logger)
     public const int LoggedInFull = 3;
     public const int SummaryEvery = 100;
 
-    private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     private LogGate _gate = LogGate.EveryNth(LoggedInFull, SummaryEvery);
 
     public void Log(string entry, Exception exception)
@@ -25,8 +24,8 @@ public sealed class FailureLog(ILogger logger)
         if (!_gate.ShouldLog()) return;
         long n = _gate.Count;
         if (n <= LoggedInFull)
-            _logger.LogHandledError(string.Create(CultureInfo.InvariantCulture, $"[gl] {entry} failed"), exception);
+            logger.LogHandledError(string.Create(CultureInfo.InvariantCulture, $"[gl] {entry} failed"), exception);
         else
-            _logger.LogHandledError(string.Create(CultureInfo.InvariantCulture, $"[gl] {n} renderer entry points have failed; the last, {entry}"), exception);
+            logger.LogHandledError(string.Create(CultureInfo.InvariantCulture, $"[gl] {n} renderer entry points have failed; the last, {entry}"), exception);
     }
 }

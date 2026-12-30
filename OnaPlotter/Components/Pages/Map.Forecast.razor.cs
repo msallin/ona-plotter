@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
@@ -19,15 +20,13 @@ public partial class Map
 
     private const string ShowForecast = "Show the forecast on the chart";
 
-    private ForecastOverlays? _forecasts;
     // The helm switched the current on, and the server has not shown yet
     // whether it has the plugin.
     private bool _awaitsCurrent;
 
-    private void AttachForecasts(IMapLayerSource map)
+    private void AttachForecasts(ForecastOverlays forecasts)
     {
-        _forecasts = new ForecastOverlays(map, PointForecasts, WeatherStore, TidalCurrents, PageVisibility, Time, ForecastLogger);
-        _forecasts.Current.StatusChanged += TellOfMissingCurrents;
+        forecasts.Current.StatusChanged += TellOfMissingCurrents;
         SyncForecastLink();
     }
 
@@ -48,19 +47,19 @@ public partial class Map
 
     private void SetWindForecast(bool enabled) => Attempt("Show the wind forecast", () =>
     {
-        _forecasts?.SetWind(enabled);
+        _live?.Forecasts.SetWind(enabled);
         CoverRangeScale();
     });
 
     private void SetTidalCurrent(bool enabled) => Attempt("Show the tidal current", () =>
     {
-        _forecasts?.SetCurrent(enabled);
+        _live?.Forecasts.SetCurrent(enabled);
         CoverRangeScale();
     });
 
     // The bar takes the place of the range scale.
     private void CoverRangeScale() =>
-        _map?.Layers.RangeScale.SetCovered(RangeScaleCover.ForecastBar, _forecasts?.AnyEnabled == true);
+        Layers.RangeScale.SetCovered(RangeScaleCover.ForecastBar, _live?.Forecasts.AnyEnabled == true);
 
     private async Task ToggleWindForecast(bool enabled)
     {
@@ -82,7 +81,7 @@ public partial class Map
     private void TellOfMissingCurrents()
     {
         if (!_awaitsCurrent) return;
-        switch (_forecasts?.Current.Status.State)
+        switch (_live!.Forecasts.Current.Status.State)
         {
             case ForecastState.NoProvider:
                 _awaitsCurrent = false;
@@ -96,12 +95,10 @@ public partial class Map
         }
     }
 
-    private void ChooseForecastTime(int step) => Attempt(ShowForecast, () => _forecasts?.Time.Choose(step));
+    private void ChooseForecastTime(int step) => Attempt(ShowForecast, () => _live!.Forecasts.Time.Choose(step));
 
-    private void MoveForecasts(double zoom) => Attempt(ShowForecast, () =>
-    {
-        if (_view is { } view) _forecasts?.SetView(view, zoom);
-    });
+    private void MoveForecasts(GeoBounds view, double zoom) =>
+        Attempt(ShowForecast, () => _live!.Forecasts.SetView(view, zoom));
 
-    private void ConnectForecasts() => Attempt(ShowForecast, () => _forecasts?.SetConnected(SignalkClient.IsConnected));
+    private void ConnectForecasts() => Attempt(ShowForecast, () => _live!.Forecasts.SetConnected(SignalkClient.IsConnected));
 }

@@ -71,8 +71,8 @@ public partial class Map
         polygonEditStats = RegionStats(polygonEditCoords);
         OpenDrawing("region", () =>
         {
-            if (edit.IsNew) _map!.Layers.Edit.StartPolygonEdit();
-            else _map!.Layers.Edit.LoadPolygonForEdit(edit.OpenedOutline);
+            if (edit.IsNew) Layers.Edit.StartPolygonEdit();
+            else Layers.Edit.LoadPolygonForEdit(edit.OpenedOutline);
         }, EndPolygonEdit);
     }
 
@@ -97,7 +97,7 @@ public partial class Map
         Attempt("Close the region drawing", () =>
         {
             StopFollowingDrawing();
-            _map?.Layers.Edit.StopPolygonEdit();
+            Layers.Edit.StopPolygonEdit();
         });
     }
 
@@ -106,7 +106,7 @@ public partial class Map
     /// <summary>Reads the drawing into the panel.</summary>
     private void MirrorRegion()
     {
-        if (!polygonEditMode || _map?.Layers.Edit.GetPolygonEditCoords() is not { } coords) return;
+        if (!polygonEditMode || Layers.Edit.GetPolygonEditCoords() is not { } coords) return;
         if (StoredPoints.Same(coords, polygonEditCoords)) return;
         polygonEditCoords = coords;
         polygonEditStats = RegionStats(coords);
@@ -126,11 +126,6 @@ public partial class Map
     private async Task SavePolygonRegionInner(CancellationToken ct)
     {
         if (_regionEdit is not { } edit) return;
-        if (_map is null)
-        {
-            Toasts.Error(ChartNotReady);
-            return;
-        }
         string entered = polygonEditName;
         string name = edit.NameToSave(entered, $"Region {Time.GetLocalNow():yyyyMMdd-HHmm}");
         bool isHazard = polygonEditIsHazard;
@@ -140,7 +135,7 @@ public partial class Map
         ResourceWriteResult<SignalkRegion> r;
         try
         {
-            if (_map.Layers.Edit.GetPolygonEditCoords() is not { } drawn)
+            if (Layers.Edit.GetPolygonEditCoords() is not { } drawn)
             {
                 Toasts.Error(DrawingUnread);
                 return;

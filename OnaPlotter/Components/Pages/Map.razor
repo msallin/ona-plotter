@@ -90,7 +90,7 @@
         <div id="@MapElementId" data-map-ready="@_mapReady.Ready"></div>
         @* Stands in for the chart while it has no GPU context or the
            engine failed (Map.EngineHealth.razor.cs). *@
-        @if (_map is not null)
+        @if (_live is not null)
         {
             <RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"
                                                             ChartFailed="_mapReady.HasFailed" />
@@ -130,7 +130,7 @@
             OnPrevWaypoint="PrevWaypoint"
             OnNextWaypoint="NextWaypoint"
             OnShowRoutePoints="ShowActiveRoutePoints"
-            Forecasts="_forecasts"
+            Forecasts="_live?.Forecasts"
             OnChooseForecastTime="ChooseForecastTime"
             OnAdjustAnchor="_anchor.OpenRadiusPanel" />
 
@@ -259,7 +259,7 @@
                         OnBeforeInternalNavigation="ConfirmLeavingEditAsync" />
     }
 
-    @if (routeEditMode)
+    @if (_routeEdit is { } routeEdit)
     {
         @* IsEditingActiveRoute: true when the route currently being
            edited is the same one driving the helm's active course.
@@ -275,8 +275,8 @@
                         Saving="@RouteSaves.InFlight"
                         IsSaveSlow="@RouteSaves.IsSlow"
                         OnStopWaiting="RouteSaves.GiveUp"
-                        IsEditingExisting="@(_routeEdit?.RouteId is not null)"
-                        IsEditingActiveRoute="@(_routeEdit?.RouteId is { } editedId && editedId == _activeRouteSync?.ActiveRouteRegularSuppressed)"
+                        IsEditingExisting="@(routeEdit.RouteId is not null)"
+                        IsEditingActiveRoute="IsActiveRoute(routeEdit.RouteId)"
                         CanUndo="_routeEditCanUndo"
                         OnUndo="UndoRouteEdit"
                         OnReverse="ReverseEditRoute"
@@ -323,11 +323,11 @@
                 @* A press on a waypoint of the active route: re-route onto it.
                    Chosen from a menu, so no extra confirm (the single-tap skip
                    keeps its confirm); the toast offers Undo instead. *@
-                <button class="ctx-menu-item ctx-menu-primary" @onclick="MakeWaypointNext">Make WP @(wp.Index + 1) next</button>
+                <button class="ctx-menu-item ctx-menu-primary" @onclick="() => MakeWaypointNext(wp)">Make WP @(wp.Index + 1) next</button>
             }
             @if (contextMenuWp is { } endWp && endWp.Route.CanEndAt(endWp.Index))
             {
-                <button class="ctx-menu-item ctx-menu-primary" @onclick="EndRouteFromMenu">End route here (WP @(endWp.Index + 1))</button>
+                <button class="ctx-menu-item ctx-menu-primary" @onclick="() => EndRouteFromMenu(endWp)">End route here (WP @(endWp.Index + 1))</button>
             }
             @if (contextMenuWp is not null)
             {
@@ -337,7 +337,7 @@
             }
             @if (contextMenuSavedWp is { } start)
             {
-                <button class="ctx-menu-item ctx-menu-primary" @onclick="StartRouteFromMenu">Start route here (WP @(start.Index + 1))</button>
+                <button class="ctx-menu-item ctx-menu-primary" @onclick="() => StartRouteFromMenu(start)">Start route here (WP @(start.Index + 1))</button>
             }
             <button class="ctx-menu-item" @onclick="() => CreateWaypoint(contextMenuLat, contextMenuLon)">Create Waypoint</button>
             <button class="ctx-menu-item" @onclick="() => CreateNote(contextMenuLat, contextMenuLon)">Add Note</button>
@@ -398,7 +398,7 @@
     @if (Settings.HarborMode || CollisionPause.ShownQuiet != CollisionAlertsQuiet.None
          || RotationFallback != ChartRotationFallback.None
          || _chartNotice != ChartNotice.None
-         || (_charts is not null && _charts.QuickBarCharts.Count > 0))
+         || QuickBarCharts.Count > 0)
     {
         <div class="chart-quick-bar">
             @* Harbor mode mutes the CPA alarm. A dot on More is too easy
@@ -426,11 +426,9 @@
                orientation switch is in the More menu, so say it here. *@
             <RotationFallbackChip Fallback="RotationFallback" />
             <ChartNoticeChip Notice="_chartNotice" />
-            @if (_charts is not null)
-            {
             @foreach (var chart in QuickBarChartsSorted())
             {
-                bool active = _charts.EnabledCharts.Contains(chart.Identifier);
+                bool active = EnabledCharts.Contains(chart.Identifier);
                 @* Full chart name is rendered here on every viewport;
                    the phone breakpoint clips the visible label with
                    max-width + text-overflow: ellipsis (see
@@ -442,12 +440,11 @@
                    there is plenty of room for the full name. *@
                 <button @key="chart.Identifier"
                         class="chart-quick-chip @(active ? "active" : "")"
-                        @onclick="() => _charts.ToggleAsync(chart, !active)"
+                        @onclick="() => _live!.Charts.ToggleAsync(chart, !active)"
                         aria-pressed="@(active ? "true" : "false")"
                         title="@(active ? $"{chart.Name} - showing, tap to hide" : $"{chart.Name} - hidden, tap to show")">
                     @chart.Name
                 </button>
-            }
             }
         </div>
     }
@@ -486,9 +483,9 @@
                      Vessels="BuildVesselList"
                      VesselCount="AisStore.GetVessels().Length"
                      Buddies="Buddies.List"
-                     EnabledCharts="@(_charts?.EnabledCharts ?? new HashSet<string>())"
+                     EnabledCharts="EnabledCharts"
                      EnabledRoutes="EnabledRoutes"
-                     QuickBarCharts="@(_charts?.QuickBarCharts ?? new HashSet<string>())"
+                     QuickBarCharts="QuickBarCharts"
                      AvailableRadars="RadarOverlay.Radars"
                      EnabledRadars="RadarOverlay.EnabledRadarIds"
                      RadarCapabilities="RadarOverlay.Capabilities"
@@ -498,21 +495,21 @@
                      LaylinesVisible="Settings.LaylinesVisible"
                      OnToggleLaylines="OnToggleLaylinesPersist"
                      ShowKeyboardHints="@Settings.ShowKeyboardHints"
-                     ServerTrackVisible="@(_serverTrack?.Visible ?? Settings.ServerTrackVisible)"
-                     ServerTrackDuration="@(_serverTrack?.Duration ?? Settings.ServerTrackDuration)"
-                     ServerTrackResolution="@(_serverTrack?.Resolution ?? Settings.ServerTrackResolution)"
-                     ServerTrackWithinBounds="@(_serverTrack?.WithinBounds ?? Settings.ServerTrackWithinBounds)"
-                     RainRadarVisible="@(_rainRadar?.Visible ?? false)"
-                     RainRadarStatus="@_rainRadar?.Status"
+                     ServerTrackVisible="@(_live?.ServerTrack.Visible ?? Settings.ServerTrackVisible)"
+                     ServerTrackDuration="@(_live?.ServerTrack.Duration ?? Settings.ServerTrackDuration)"
+                     ServerTrackResolution="@(_live?.ServerTrack.Resolution ?? Settings.ServerTrackResolution)"
+                     ServerTrackWithinBounds="@(_live?.ServerTrack.WithinBounds ?? Settings.ServerTrackWithinBounds)"
+                     RainRadarVisible="@(_live?.RainRadar.Visible == true)"
+                     RainRadarStatus="@_live?.RainRadar.Status"
                      RainRadarOpacityPercent="RainRadarOpacity.FractionToPercent(Settings.RainRadarOpacity)"
-                     WindForecastVisible="@(_forecasts?.Wind.Enabled ?? false)"
-                     TidalCurrentVisible="@(_forecasts?.Current.Enabled ?? false)"
+                     WindForecastVisible="@(_live?.Forecasts.Wind.Enabled ?? Settings.WindForecastVisible)"
+                     TidalCurrentVisible="@(_live?.Forecasts.Current.Enabled ?? Settings.TidalCurrentVisible)"
                      RouteForecastLabels="Settings.RouteForecastLabels"
                      LayerFilter="@layerFilter"
                      LayerFilterChanged="OnLayerFilterChanged"
                      OnToggleChartQuickBar="OnToggleChartQuickBarCallback"
                      OnReorderChart="OnReorderChartCallback"
-                     SavedCharts="@(_charts?.SavedNotDrawn ?? [])"
+                     SavedCharts="@(_live?.Charts.SavedNotDrawn ?? [])"
                      OnRemoveSavedChart="OnRemoveSavedChartCallback"
                      OnToggleRadar="OnToggleRadarCallback"
                      OnSetRadarPower="(t) => SetRadarPowerAsync(t.radar.Id, t.power)"
@@ -530,9 +527,9 @@
                      OnServerTrackDurationChanged="OnServerTrackDurationChanged"
                      OnServerTrackResolutionChanged="OnServerTrackResolutionChanged"
                      OnServerTrackWithinBoundsChanged="OnServerTrackWithinBoundsChanged"
-                     OnToggleRainRadar="@(v => Attempt("Switch the rain radar", () => _rainRadar?.Toggle(v)))"
+                     OnToggleRainRadar="ToggleRainRadar"
                      OnRainRadarOpacityPreview="PreviewRainRadarOpacity"
-                     OnRainRadarOpacityCommit="@(p => _rainRadar?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
+                     OnRainRadarOpacityCommit="@(p => _live!.RainRadar.CommitOpacityAsync(p))"
                      OnToggleWindForecast="ToggleWindForecast"
                      OnToggleTidalCurrent="ToggleTidalCurrent"
                      OnToggleRouteForecastLabels="ToggleRouteForecastLabels"
@@ -545,13 +542,11 @@
 </div>
 
 @code {
-    // The live map of this mount (MapEngineFactory); null until created.
-    private MapSession? _map;
     private readonly MapReadyHook _mapReady = new();
     // The page's element the map engine draws in.
     private const string MapElementId = "mapDiv";
     // Measures the page's HUD for app.css (js/hudLayout.js).
-    private HudLayout? _hudLayout;
+    private HudLayout _hudLayout = null!;
     private bool follow;
     // Follow is off, and comes back by itself after a while.
     private bool _followWaiting;
@@ -566,16 +561,16 @@
     /// render.</summary>
     private List<SignalkChart> QuickBarChartsSorted()
     {
-        if (_charts is null) return [];
+        if (_live is not { Charts: var charts }) return [];
         if (_quickBarSorted is not null
             && ReferenceEquals(_quickBarSortedFrom, availableCharts)
-            && _quickBarSortedVersion == _charts.QuickBarVersion)
+            && _quickBarSortedVersion == charts.QuickBarVersion)
             return _quickBarSorted;
         var list = new List<SignalkChart>();
         // A chart Ona cannot draw gets no chip, even when the persisted
         // quick-bar set names it.
         foreach (var c in availableCharts)
-            if (c.IsRenderable && _charts.QuickBarCharts.Contains(c.Identifier)) list.Add(c);
+            if (c.IsRenderable && charts.QuickBarCharts.Contains(c.Identifier)) list.Add(c);
         list.Sort(static (a, b) =>
         {
             int byName = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
@@ -583,42 +578,24 @@
         });
         _quickBarSorted = list;
         _quickBarSortedFrom = availableCharts;
-        _quickBarSortedVersion = _charts.QuickBarVersion;
+        _quickBarSortedVersion = charts.QuickBarVersion;
         return list;
     }
 
     private List<SignalkChart>? _quickBarSorted;
     private List<SignalkChart>? _quickBarSortedFrom;
     private int _quickBarSortedVersion;
-    private bool mapInitialized;
+
+    private HashSet<string> EnabledCharts => _live?.Charts.EnabledCharts ?? [];
+    private HashSet<string> QuickBarCharts => _live?.Charts.QuickBarCharts ?? [];
+
     // The chart opened on the world, for want of a position; the first fix
     // goes to the boat.
     private bool _awaitsFirstFix;
     private bool chartPanelOpen;
-    private AisPushTimer? aisTimer;
-    // The active route on the chart: its diff and geometry, and which saved
-    // line it hides (ActiveRouteRegularSuppressed).
-    private SavedRoutesController? _savedRoutes;
-    private ActiveRouteController? _activeRouteSync;
-
-    // AIS / AtoN payload builders + pushers. Page kicks Push
-    // off the 3 s timer; controllers own the snapshot build + diff
-    // pre-computation.
-    private AisLayerController? _aisController;
-    private AtonLayerController? _atonController;
-
-    // Misc-section overlay controllers (rain radar tiles, server
-    // track polyline). Each owns its slice of state and the
-    // page binds the Layers panel against their public properties.
-    private RainRadarController? _rainRadar;
-    private ServerTrackController? _serverTrack;
-    private ShipTrack? _shipTrack;
-    private ChartLayerController? _charts;
-    private ChartCatalog? _catalog;
-    // Renderer state that settings decide (big type, vectors, rings, radar
-    // options, label visibility, chart filter): pushed whole at init, then
-    // only what changed.
-    private MapDisplaySettingsController? _displaySettings;
+    // Null until the page has started that far (SubscribeLiveData).
+    private AisPushTimer? _aisTimer;
+    private ChartCatalog _catalog = null!;
 
     protected override void OnInitialized()
     {
@@ -639,6 +616,13 @@
         NotificationStore.OnPathChanged += OnNotificationChanged;
         Buddies.Changed += HandleBuddiesChanged;
         CreateAnchorFlow();
+        _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes, Time);
+        _frameBuilder = new MapFrameBuilder(Time);
+        _dataTick = new TickFailureReporter(Logger, Toasts);
+        _dataThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged, Time, Logger);
+        _drawingThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDrawingChanged, Time, Logger);
+        _anchorKeyConfirm = new TwoStepConfirm(Time);
+        _mobKeyConfirm = new TwoStepConfirm(Time);
         _raceTimer = new RaceTimer(Time, Refresh);
         _layerLists = new(ResourceStore);
         _autoNight = new AutoNight(Settings, Time);
@@ -647,17 +631,7 @@
     // For the HUD's race card.
     protected override Task OnInitializedAsync() => Polar.InitializeAsync();
 
-    // OSM marine-POI overlay (Layers > Marine services): owns the
-    // cache-first render loop and the debounced Overpass fetch on
-    // viewport change.
-    private MarinePoiController? _marinePoi;
-
-    // Draws the user-placed resources (waypoints / notes / regions). The CRUD flows live on
-    // Map.razor.cs because they share the dialog state with the page;
-    // the controller draws the lists and shows or hides
-    // each kind.
-    private MapResourceController? _resources;
-    private FirstRunCards? _firstRun;
+    private FirstRunCards _firstRun = null!;
     // Read once: the address loses the query while the card is still up.
     private bool _welcomeAsked;
 
@@ -671,11 +645,11 @@
     private bool legendOpen;
 
     // The legend's depth shades: of the charts as they are at this render.
-    private IReadOnlyList<DepthShade> DepthShades => _map?.Layers.Charts.DepthShades ?? [];
+    private IReadOnlyList<DepthShade> DepthShades => Layers.Charts.DepthShades;
 
-    private OnaPlotter.Engine.Render.ChartThemeKind ChartLook => _map?.Layers.Charts.Look ?? default;
+    private OnaPlotter.Engine.Render.ChartThemeKind ChartLook => Layers.Charts.Look;
 
-    private ChartFilterLimits BaseFilterLimits => _map?.Layers.Charts.BaseFilterLimits ?? ChartFilterLimits.None;
+    private ChartFilterLimits BaseFilterLimits => Layers.Charts.BaseFilterLimits;
 
     /// <summary>Whether the COLREGS quick-reference modal is open.</summary>
     private bool colregsHelpOpen;
@@ -692,8 +666,7 @@
     // What a data tick puts on the chart, and where the trail goes on
     // from, live in this builder so HandleDataChanged stays small and the
     // logic is unit-testable without the page. See MapFrameBuilder.
-    private MapFrameBuilder? _frameBuilderInstance;
-    private MapFrameBuilder _frameBuilder => _frameBuilderInstance ??= new(Time);
+    private MapFrameBuilder _frameBuilder = null!;
     private OrientationMode mapOrientation;
 
     private string MapOrientationLabel => mapOrientation switch
@@ -723,7 +696,7 @@
     // radar refreshes to this page instance.
     private readonly CancellationTokenSource _radarCts = new();
     private IReadOnlySet<string> EnabledRoutes =>
-        _savedRoutes?.Enabled ?? System.Collections.Frozen.FrozenSet<string>.Empty;
+        _live?.SavedRoutes.Enabled ?? Settings.EnabledRouteIds;
     private string layerFilter = "";
     // What the chart shows, once it told.
     private GeoBounds? _view;
@@ -786,8 +759,7 @@
         }
     }
 
-    private Task DeleteWaypointFromLayers(SignalkWaypoint wp)
-        => string.IsNullOrEmpty(wp.Id) ? Task.CompletedTask : DeleteWaypointCore(wp.Id, wp);
+    private Task DeleteWaypointFromLayers(SignalkWaypoint wp) => DeleteWaypointCore(wp.Id, wp);
 
     /// <summary>Center the map on a waypoint and dismiss the layers panel so
     /// the helm can see what they just picked. Mirrors
@@ -796,12 +768,19 @@
     /// helm taps the marker for the popup).</summary>
     private async Task FocusWaypoint(SignalkWaypoint wp)
     {
-        if (_map is null) return;
-        if (wp.Latitude is not double lat || wp.Longitude is not double lon) return;
+        if (wp.Latitude is not double lat || wp.Longitude is not double lon)
+        {
+            TellNoPosition(wp.DisplayName);
+            return;
+        }
+        if (!IsChartOpen()) return;
         chartPanelOpen = false;
         await DisableFollowAsync();
-        _map.Layers.View.PanTo(lat, lon);
+        Layers.View.PanTo(lat, lon);
     }
+
+    // The Layers panel lists it too: hidden, it would look lost.
+    private void TellNoPosition(string name) => Toasts.Warning($"'{name}' has no position");
 
     /// <summary>Layers-panel "Go" button for notes: PUT the note's
     /// lat/lon as the SignalK course destination via the existing
@@ -811,9 +790,10 @@
     /// </summary>
     private async Task NavigateToNote(SignalkNote n)
     {
-        if (n.Position is not { } at) return;
-        await NavigateCourseAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude),
-            to: ShortId.NameOr(n.Title, n.Id));
+        string name = ShortId.NameOr(n.Title, n.Id);
+        if (n.Position is { } at)
+            await NavigateCourseAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude), to: name);
+        else TellNoPosition(name);
     }
 
     // The radar overlay's session state, the auto-toggle policy, and
@@ -858,23 +838,18 @@
     // without removing from the quick bar.
     private async Task OnToggleChartQuickBarCallback((SignalkChart chart, bool inQuickBar) t)
     {
-        if (_charts is null) return;
-        await _charts.ToggleQuickBarAsync(t.chart, t.inQuickBar);
+        await _live!.Charts.ToggleQuickBarAsync(t.chart, t.inQuickBar);
         await InvokeAsync(StateHasChanged);
     }
 
-    private Task OnReorderChartCallback((SignalkChart chart, SignalkChart neighbour, bool inFront) t)
-    {
-        if (_charts is null) return Task.CompletedTask;
-        return _charts.MoveAsync(t.chart.Identifier, t.neighbour.Identifier, t.inFront);
-    }
+    private Task OnReorderChartCallback((SignalkChart chart, SignalkChart neighbour, bool inFront) t) =>
+        _live!.Charts.MoveAsync(t.chart.Identifier, t.neighbour.Identifier, t.inFront);
 
     // The Layers panel's remove on a "saved, not drawn" row: forgets a
     // saved chart the server no longer offers, or one Ona can't draw.
     private async Task OnRemoveSavedChartCallback(string id)
     {
-        if (_charts is null) return;
-        await _charts.RemoveSavedAsync(id);
+        await _live!.Charts.RemoveSavedAsync(id);
         await InvokeAsync(StateHasChanged);
     }
 
@@ -896,12 +871,12 @@
 
     private async Task FocusVessel(string context)
     {
-        if (_map is not { } map) return;
+        if (!IsChartOpen()) return;
         chartPanelOpen = false;
         // Follow would snap back to own boat at the next fix, so it lets go.
         bool wasFollowing = follow;
         await DisableFollowAsync();
-        bool found = map.Layers.Ais.FocusVessel(context);
+        bool found = Layers.Ais.FocusVessel(context);
         if (!found)
         {
             // The chart couldn't find the marker - vessel aged
@@ -913,7 +888,7 @@
             {
                 follow = true;
                 await Settings.SetFollowBoatAsync(true);
-                _map.Layers.View.SetFollow(true);
+                Layers.View.SetFollow(true);
             }
         }
     }
@@ -923,7 +898,7 @@
         // Only the open panel reads the lists; a pan with it closed is not
         // to test every route and waypoint against the view.
         if (chartPanelOpen)
-            _layerLists.Update(availableCharts, _view, layerFilter ?? "", chartsShowAll, Data.ActiveRouteHref);
+            _layerLists.Update(availableCharts, _view, layerFilter, chartsShowAll, Data.ActiveRouteHref);
     }
 
     private NavigationData Data => SignalkClient.Data;
@@ -936,7 +911,7 @@
     {
         // A new link replays every vessel: push after the initial delay, not up
         // to a whole interval later.
-        if (SignalkClient.IsConnected) aisTimer?.Restart();
+        if (SignalkClient.IsConnected) _aisTimer!.Restart();
         _anchor.HandleConnectionChanged();
         ConnectForecasts();
         Refresh();
@@ -950,14 +925,14 @@
     /// it only while that is the leg being sailed.</summary>
     private void PushRouteForecast()
     {
-        if (!mapInitialized || _activeRouteSync is null) return;
+        if (_live is not { } live) return;
         bool labels = Settings.RouteForecastLabels;
-        Attempt("Show the route forecast", () => _activeRouteSync.SetWaypointForecast(
+        Attempt("Show the route forecast", () => live.ActiveRoute.SetWaypointForecast(
             labels ? RouteForecasts.Href : null,
             RouteForecasts.Reverse,
             labels ? RouteForecasts.Legs : []));
         var next = RouteForecasts.Legs.FirstOrDefault();
-        _hud?.SetNextWpForecast(RouteForecasts.Href, RouteForecasts.Reverse, next?.Index ?? -1, RouteForecast.NextWaypointLine(next));
+        _hud.SetNextWpForecast(RouteForecasts.Href, RouteForecasts.Reverse, next?.Index ?? -1, RouteForecast.NextWaypointLine(next));
     }
 
     private async Task ToggleRouteForecastLabels(bool enabled)
@@ -979,22 +954,16 @@
     private double? depthTrendMpm =>
         TrackBuffer.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1));
 
-    // Draws the server's anchor; the page hands it the data of each tick.
-    // Created once the chart engine has opened (Map.Start.razor.cs).
-    private ServerAnchorController? _anchorSync;
-
     // Every Stop Navigation (the request guard, the course it clears, the
     // watchdog, the warnings, the Undo) belongs to the app's
     // StopNavigationFlow, the only source of StopInProgress; the page
-    // is a consumer. _stopDim pushes the dim to the chart, also for a stop
-    // started on another page before the chart opened.
-    private CourseStopDim? _stopDim;
+    // is a consumer.
     // Dimmed from the tap until the stop ended, the request included.
     private bool CourseStopping => StopFlow.StopInProgress;
 
     private void HandleStopChanged() => HandleOnRenderer(() =>
     {
-        Attempt("Dim the stopped course", () => _stopDim?.Sync());
+        Attempt("Dim the stopped course", () => _live!.StopDim.Sync());
         StateHasChanged();
         // The course line's dim rides on the frame: ask for one now
         // rather than at the next delta.
@@ -1025,30 +994,18 @@
         Nav.NavigateTo("map", forceLoad: false, replace: true);
     }
 
-    private async Task ShowLinkTargetAsync(MapDeepLink.Target target)
+    private Task ShowLinkTargetAsync(MapDeepLink.Target target) => target.Kind switch
     {
-        var (kind, id, editFlow) = target;
-        switch (kind)
-        {
-            case ResourceKind.Route:
-                if (await DrawnAsync(kind, _routes, id) is not { } route) { NotThere(kind); break; }
-                if (editFlow) await EditRoute(route);
-                else await FocusRoute(route);
-                break;
-            case ResourceKind.Waypoint:
-                if (await DrawnAsync(kind, _waypoints, id) is not { } wp) { NotThere(kind); break; }
-                await FocusWaypoint(wp);
-                break;
-            case ResourceKind.Note:
-                if (await DrawnAsync(kind, _notes, id) is not { } n) { NotThere(kind); break; }
-                await FocusNote(n);
-                break;
-            case ResourceKind.Region:
-                if (await DrawnAsync(kind, _regions, id) is not { } reg) { NotThere(kind); break; }
-                if (editFlow) await EditRegion(reg);
-                else await FocusRegion(reg);
-                break;
-        }
+        ResourceKind.Route => ShowLinkedAsync(target, _routes, target.IsEdit ? EditRoute : FocusRoute),
+        ResourceKind.Waypoint => ShowLinkedAsync(target, _waypoints, FocusWaypoint),
+        ResourceKind.Note => ShowLinkedAsync(target, _notes, FocusNote),
+        ResourceKind.Region => ShowLinkedAsync(target, _regions, target.IsEdit ? EditRegion : FocusRegion),
+    };
+
+    private async Task ShowLinkedAsync<T>(MapDeepLink.Target target, ResourceMirror<T> mirror, Func<T, Task> show) where T : class
+    {
+        if (await DrawnAsync(target.Kind, mirror, target.Id) is { } item) await show(item);
+        else NotThere(target.Kind);
     }
 
     /// <summary>The resource with this id, once it is on the chart. Right after
@@ -1081,7 +1038,7 @@
     // at every push.
     private void HandleSettingsChanged()
     {
-        _displaySettings?.PushChanged();
+        _live!.Display.PushChanged();
 
         // Wake-lock toggles are handled by MainLayout's OnSettingsChanged
         // handler; the Map page doesn't relay them.
@@ -1092,7 +1049,7 @@
         if (Settings.NightMode != nightMode)
         {
             nightMode = Settings.NightMode;
-            Attempt("Show night mode", () => _map?.Layers.Style.SetNightMode(nightMode));
+            Attempt("Show night mode", () => Layers.Style.SetNightMode(nightMode));
             _ = InvokeAsync(StateHasChanged);
         }
 
@@ -1100,13 +1057,18 @@
         // OnSettingsChangedAsync); calling unconditionally here is
         // cheap because the controller skips the re-render+fetch when
         // no category changed.
-        _ = _marinePoi?.OnSettingsChangedAsync();
+        _ = _live.MarinePoi.OnSettingsChangedAsync();
     }
 
-    private void PreviewRainRadarOpacity(int percent) => _rainRadar?.PreviewOpacity(percent);
+    private void ToggleRainRadar(bool enabled)
+    {
+        if (IsChartOpen()) Attempt("Switch the rain radar", () => _live!.RainRadar.Toggle(enabled));
+    }
+
+    private void PreviewRainRadarOpacity(int percent) => _live!.RainRadar.PreviewOpacity(percent);
 
     private void PreviewChartFilter(ChartFilter filter) =>
-        _displaySettings?.PreviewChartFilter(filter.Contrast, filter.Saturation, filter.Brightness);
+        _live?.Display.PreviewChartFilter(filter.Contrast, filter.Saturation, filter.Brightness);
 
     // Only what differs: each write is one OnSettingsChanged.
     private async Task CommitChartFilterAsync(ChartFilter filter)
@@ -1123,7 +1085,7 @@
     // and the legend, which shows them.
     private void RefreshMapPalette()
     {
-        _map?.Layers.Style.RefreshPalette();
+        Layers.Style.RefreshPalette();
         Refresh();
     }
 
@@ -1147,15 +1109,14 @@
     // Drop is one keypress (same as the bar button); raise / clear need
     // a second press inside the confirm window so a stray key on the
     // planning notebook can't silently end an anchor watch or a live MOB.
-    private TwoStepConfirm? _anchorKeyConfirm;
-    private TwoStepConfirm? _mobKeyConfirm;
+    private TwoStepConfirm _anchorKeyConfirm = null!;
+    private TwoStepConfirm _mobKeyConfirm = null!;
 
     Task IMapShortcutHandler.ToggleAnchorAsync()
     {
         // A raise already sent: the watch stays "active" until the
         // delta lands, so a further A must not prompt for another raise.
         if (_anchor.IsRaising) return Task.CompletedTask;
-        _anchorKeyConfirm ??= new TwoStepConfirm(Time);
         if (_anchorKeyConfirm.Allows(destructive: Data.AnchorActive)) return _anchor.ToggleAsync();
         Toasts.Warning("Press A again to raise the anchor");
         return Task.CompletedTask;
@@ -1163,7 +1124,6 @@
 
     Task IMapShortcutHandler.ToggleMobAsync()
     {
-        _mobKeyConfirm ??= new TwoStepConfirm(Time);
         bool showing = mobActive;
         if (_mobKeyConfirm.Allows(destructive: showing)) return showing ? ClearMobAsync() : RaiseMobAsync();
         Toasts.Warning("Press M again to clear the MOB");
@@ -1213,7 +1173,7 @@
         chartPanelOpen = false;
         contextMenuVisible = false;
         forecastHere = null;
-        _popups?.ClosePopup();
+        _popups.ClosePopup();
     }
 
     Task IMapShortcutHandler.UndoAsync()
@@ -1225,20 +1185,21 @@
 
     Task IMapShortcutHandler.ZoomInAsync()
     {
-        _map?.Layers.View.ZoomByStep(zoomIn: true);
+        Layers.View.ZoomByStep(zoomIn: true);
         return Task.CompletedTask;
     }
 
     Task IMapShortcutHandler.ZoomOutAsync()
     {
-        _map?.Layers.View.ZoomByStep(zoomIn: false);
+        Layers.View.ZoomByStep(zoomIn: false);
         return Task.CompletedTask;
     }
 
     public void OnMapBoundsChanged(double west, double south, double east, double north,
         double centerLat, double centerLon, double zoom)
     {
-        _view = new(south, west, north, east);
+        GeoBounds view = new(south, west, north, east);
+        _view = view;
         UpdateLayerLists();
         // Only re-render if the layer panel is actually open.
         if (chartPanelOpen)
@@ -1260,18 +1221,18 @@
         // schedule a debounced Overpass fetch (skipped above zoom gate
         // / when no category is enabled). Fire-and-forget per the
         // controller's contract.
-        _ = _marinePoi?.OnBoundsChangedAsync(west, south, east, north, zoom);
-        MoveForecasts(zoom);
+        _ = _live!.MarinePoi.OnBoundsChangedAsync(west, south, east, north, zoom);
+        MoveForecasts(view, zoom);
     }
 
     /// <summary>MapHud repaints itself from <see cref="HandleDataChanged"/>
     /// (see <see cref="MapHud.RefreshAsync"/>);
     /// the page only re-renders when something its own markup reads
     /// changed.</summary>
-    private MapHud? _hud;
+    private MapHud _hud = null!;
 
     /// <summary>The chart's popup host (<see cref="MapInitRequest.Popups"/>).</summary>
-    private MapPopupHost? _popups;
+    private MapPopupHost _popups = null!;
 
     /// <summary>The page-level values that need a full page render: the
     /// Stop Navigation affordances, the anchor button, whether the anchor
@@ -1310,7 +1271,7 @@
         DepthTrendMetersPerMinute: depthTrendMpm,
         WaypointArrivalRadiusMeters: Data.CourseArrivalCircleMeters ?? 0.0,
         CourseStopping: CourseStopping,
-        ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal,
+        ActiveRouteDistanceTotal: _live?.ActiveRoute.ActiveRouteDistanceTotal,
         PositionFormat: Settings.PositionFormat,
         Units: Units);
 
@@ -1320,9 +1281,7 @@
     /// <see cref="RenderThrottle"/>). Page-local: MainLayout, the alarm pipeline
     /// and NavigationAverages subscribe directly and stay unthrottled.
     /// </summary>
-    private RenderThrottle? _dataThrottleInstance;
-    private RenderThrottle _dataThrottle =>
-        _dataThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged, Time, Logger);
+    private RenderThrottle _dataThrottle = null!;
 
     private void HandleDataChangedThrottled()
     {
@@ -1331,64 +1290,62 @@
         _dataThrottle.Request();
     }
 
-    private TickFailureReporter? _dataTickInstance;
-    private TickFailureReporter _dataTick => _dataTickInstance ??= new TickFailureReporter(Logger, Toasts);
+    private TickFailureReporter _dataTick = null!;
 
     // Every call that can fail is in a step of its own: what leaves an async
     // void handler ends the runtime in the browser, and one that fails must
     // not hold back the boat, the anchor or the HUD.
     private async void HandleDataChanged()
     {
-        if (!mapInitialized || _map is not { } map) return;
+        // The switch of the laylines asks for a tick also before that.
+        if (_live is not { } live) return;
 
         // Keep the sticky last-heading field current for the HUD compass needle.
         if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
 
         // The steps are static lambdas over their state: this handler runs on
         // every tick and a capturing lambda would allocate each time.
-        _dataTick.Run("own boat's names", (Page: this, Map: map), static s =>
+        _dataTick.Run("own boat's names", (Page: this, Live: live), static s =>
         {
             // For the own boat's popup. Either may become another one, or none:
             // the MMSI comes with the server's hello, the callsign as a delta.
-            s.Map.Layers.OwnShip.SetOwnMmsi(s.Page.SignalkClient.OwnMmsi ?? "");
-            s.Map.Layers.OwnShip.SetOwnCallsign(s.Page.SignalkClient.OwnCallsign ?? "");
+            s.Live.Map.Layers.OwnShip.SetOwnMmsi(s.Page.SignalkClient.OwnMmsi ?? "");
+            s.Live.Map.Layers.OwnShip.SetOwnCallsign(s.Page.SignalkClient.OwnCallsign ?? "");
         });
 
-        // A change comes back through HandleSettingsChanged. Must sit
-        // after the mapInitialized guard: before it there is no chart
-        // to push the night mode to.
+        // A change comes back through HandleSettingsChanged.
         await _dataTick.RunAsync("auto night", this,
             static page => page._autoNight.FollowAsync(page.Data.SunState));
 
-        _dataTick.Run("own boat", (Page: this, Map: map), static s => s.Page.DrawOwnBoat(s.Map));
+        _dataTick.Run("own boat", (Page: this, Live: live), static s => s.Page.DrawOwnBoat(s.Live));
 
         // Sync server-side anchor alarm to map visualization. Kept
         // out of the frame because it has its own diff-before-push
         // logic (href / radii) that doesn't map to a plain per-tick
         // snapshot.
-        _dataTick.Run("anchor", this, static page => page._anchorSync?.Sync(page.Data));
+        _dataTick.Run("anchor", (Page: this, Live: live), static s => s.Live.Anchor.Sync(s.Page.Data));
 
         await _dataTick.RunAsync("anchor panel", _anchor, static anchor => anchor.FollowServerAsync());
 
         // Sync active route visualization (href-diff -> read + draw).
-        await _dataTick.RunAsync("active route", this, static page =>
-            page._activeRouteSync?.SyncAsync(page.Data, page.EnabledRoutes, page._routes.Items) ?? Task.CompletedTask);
+        await _dataTick.RunAsync("active route", (Page: this, Live: live), static s =>
+            s.Live.ActiveRoute.SyncAsync(s.Page.Data, s.Live.SavedRoutes.Enabled, s.Page._routes.Items));
         _dataTick.Run("route points", this, static page => page.RefreshRoutePoints());
         // The temporary route comes and goes with the course.
         _dataTick.Run("layer lists", this, static page => page.UpdateLayerLists());
         // The drawn route's stop dim, kept in line every tick (pushes
         // only a change) so no missed Changed can leave it wrong.
-        _dataTick.Run("stop dim", this, static page => page._stopDim?.Sync());
+        _dataTick.Run("stop dim", live, static live => live.StopDim.Sync());
         // The relative plot while the chart has no context; after the
         // chart's own pushes so nothing here can hold them back.
         TickEngineHealth();
 
-        _dataTick.Run("ship track", this, static page => page._shipTrack?.Tick());
+        _dataTick.Run("ship track", live, static live => live.ShipTrack.Tick());
 
         await _dataTick.RunAsync("HUD", this, static page => page.RefreshHudAsync());
     }
 
-    private void DrawOwnBoat(MapSession map)
+    private void DrawOwnBoat(LiveChart live)
     {
         // The helm's source picks (icon, COG vector, HUD COG readout)
         // and this tick's 30 s means; the builder resolves every drawn
@@ -1410,7 +1367,7 @@
             // StopNavigationFlow settles a stop on the client's data change,
             // before this throttled tick, so the frame carries its answer.
             CourseStopping: CourseStopping,
-            SuppressLocalTrack: _serverTrack?.Visible != true,
+            SuppressLocalTrack: !live.ServerTrack.Visible,
             // A toggle of its own, apart from Settings.ShipLinesVisible:
             // who motors never wants laylines.
             LaylinesVisible: Settings.LaylinesVisible));
@@ -1418,14 +1375,14 @@
         _lastCourse = frame.Course;
         // Before the frame, which puts the boat on the follow anchor of
         // the view this leaves.
-        if (_awaitsFirstFix && frame.Pos is { } fix) ShowFirstFix(map, fix);
-        map.Layers.OwnShip.ApplyFrame(frame);
+        if (_awaitsFirstFix && frame.Pos is { } fix) ShowFirstFix(fix);
+        live.Map.Layers.OwnShip.ApplyFrame(frame);
     }
 
-    private void ShowFirstFix(MapSession map, FramePos fix) =>
-        _dataTick.Run("first fix", (Page: this, Map: map, Fix: fix), static s =>
+    private void ShowFirstFix(FramePos fix) =>
+        _dataTick.Run("first fix", (Page: this, Fix: fix), static s =>
         {
-            s.Map.Layers.View.ShowFirstFix(s.Fix.Lat, s.Fix.Lon, OpeningView.BoatZoom);
+            s.Page.Layers.View.ShowFirstFix(s.Fix.Lat, s.Fix.Lon, OpeningView.BoatZoom);
             s.Page._awaitsFirstFix = false;
         });
 
@@ -1433,7 +1390,7 @@
     // the page renders only for what its own markup reads.
     private async Task RefreshHudAsync()
     {
-        if (_hud is { } hud) await hud.RefreshAsync(BuildHudLive());
+        await _hud.RefreshAsync(BuildHudLive());
         var pageSnap = new MapPageSnapshot(
             Data.HasActiveCourse,
             Data.AnchorActive,
@@ -1458,28 +1415,18 @@
 
     [Inject] private TimeProvider Time { get; set; } = default!;
 
-    /// <summary>
-    /// Forwards the AIS push to <see cref="AisLayerController"/>. Stays as
-    /// an instance method (not a direct call site) because the AIS
-    /// timer + harbour-mode handler + buddy changes all need a
-    /// consistent gate: skip if the map isn't initialised yet.
-    /// </summary>
-    private Task PushAisTargets()
+    /// <summary>Pushes the vessels and the AtoNs now. Nothing before the chart
+    /// has opened: its start pushes them. A push that fails is made again at the
+    /// next tick.</summary>
+    private async Task PushAisTargets()
     {
-        if (!mapInitialized || _aisController is null) return Task.CompletedTask;
-        return PushAisAndAtonsAsync(_aisController, _atonController);
-    }
-
-    private async Task PushAisAndAtonsAsync(
-        AisLayerController ais, AtonLayerController? atons)
-    {
-        ais.Push(Data);
-        atons?.Push();
+        if (_live is not { } live) return;
+        live.Ais.Push(Data);
+        live.Atons.Push();
         // The HUD's time-derived state (depth stale / dead badge, tide
         // countdown) changes with no delta arriving; this tick is what
         // shows a silent depth sensor as dead.
-        try { await InvokeAsync(() => _hud?.RefreshAsync(BuildHudLive()) ?? Task.CompletedTask); }
-        catch (ObjectDisposedException) { }
+        await _dataTick.RunAsync("HUD", this, static page => page._hud.RefreshAsync(page.BuildHudLive()));
         // The vessel list in the open Layers panel follows the AIS tick
         // (the page doesn't re-render for every HUD change).
         if (chartPanelOpen) Refresh();
@@ -1489,7 +1436,7 @@
     {
         follow = !follow;
         await Settings.SetFollowBoatAsync(follow);
-        _map?.Layers.View.SetFollow(follow);
+        Layers.View.SetFollow(follow);
     }
 
     /// <summary>The chart turned follow on or off itself (a pan broke it, or
@@ -1518,7 +1465,7 @@
     }
 
     // Holds the chart while a blocking overlay is open.
-    private void HoldChart() => Attempt("Hold the chart still", () => _map?.Layers.View.SetHelmBusy(ChartHold.IsHeld));
+    private void HoldChart() => Attempt("Hold the chart still", () => Layers.View.SetHelmBusy(ChartHold.IsHeld));
 
     private async Task CycleMapOrientation()
     {
@@ -1529,7 +1476,7 @@
             _ => OrientationMode.North,
         };
         await Settings.SetMapOrientationAsync(ChartOrientation.Persisted(mapOrientation));
-        _map?.Layers.View.SetMapOrientation(mapOrientation);
+        Layers.View.SetMapOrientation(mapOrientation);
     }
 
     /// <summary>Helm flipped the "Show ship lines" toggle in the
@@ -1539,7 +1486,7 @@
     private async Task OnToggleShipLines(bool enabled)
     {
         await Settings.SetShipLinesVisibleAsync(enabled);
-        _map?.Layers.OwnShip.SetShipLinesVisible(enabled);
+        Layers.OwnShip.SetShipLinesVisible(enabled);
     }
 
     /// <summary>Helm flipped the "Show laylines" toggle. The frame carries
@@ -1556,7 +1503,7 @@
     private async Task OnToggleServerTrack(bool enabled)
     {
         await Settings.SetServerTrackVisibleAsync(enabled);
-        if (_shipTrack is not null) await _shipTrack.ToggleAsync(enabled);
+        if (_live is not null) await _live.ShipTrack.ToggleAsync(enabled);
     }
 
     /// <summary>Helm picked a new Ship-track window from the
@@ -1564,21 +1511,21 @@
     private async Task OnServerTrackDurationChanged(string duration)
     {
         await Settings.SetServerTrackDurationAsync(duration);
-        if (_shipTrack is not null) await _shipTrack.SetDurationAsync(duration);
+        if (_live is not null) await _live.ShipTrack.SetDurationAsync(duration);
     }
 
     /// <summary>Helm picked a new Ship-track resolution.</summary>
     private async Task OnServerTrackResolutionChanged(string resolution)
     {
         await Settings.SetServerTrackResolutionAsync(resolution);
-        if (_shipTrack is not null) await _shipTrack.SetResolutionAsync(resolution);
+        if (_live is not null) await _live.ShipTrack.SetResolutionAsync(resolution);
     }
 
     /// <summary>Helm flipped Ship-track "within current view".</summary>
     private async Task OnServerTrackWithinBoundsChanged(bool enabled)
     {
         await Settings.SetServerTrackWithinBoundsAsync(enabled);
-        _serverTrack?.SetWithinBounds(enabled);
+        _live?.ServerTrack.SetWithinBounds(enabled);
     }
 
     // Also ends the wait for a raise when no message comes, and ages the
@@ -1586,14 +1533,14 @@
     private void HandleAisTick()
     {
         _anchor.FollowMessage();
-        _ = PushAisTargets();
+        HandleOnRenderer(PushAisTargets);
         HandleOnRenderer(TickEngineHealth);
     }
 
     // The AIS push at once: at the next 3 s tick the moored vessels would
     // follow the tap too late.
     private Task ToggleHarborMode() =>
-        HarborMode.SetAsync(!Settings.HarborMode, _map, () => _ = PushAisTargets());
+        HarborMode.SetAsync(!Settings.HarborMode, _live?.Map, () => _ = PushAisTargets());
 
     /// <summary>Quiet chip: the helm confirmed resuming the paused
     /// plugin. Never throws; a failure is toasted by the service.</summary>
@@ -1601,13 +1548,9 @@
 
     private void ToggleMeasure()
     {
-        if (_map is null)
-        {
-            Toasts.Error(ChartNotReady);
-            return;
-        }
+        if (!IsChartOpen()) return;
         measureActive = !measureActive;
-        _map.Layers.Edit.SetMeasureMode(measureActive);
+        Layers.Edit.SetMeasureMode(measureActive);
     }
 
     // --- FAB (floating action button) --------------------------------
@@ -1630,7 +1573,8 @@
     private void CreateAtChartCenter(Action<double, double> create)
     {
         fabMenuOpen = false;
-        if (_map?.Layers.View.GetMapCenter() is { } center) create(center.Lat, center.Lon);
+        if (Layers.View.GetMapCenter() is { } center) create(center.Lat, center.Lon);
+        else Toasts.Error(ChartNotReady);
     }
 
     // Route + polygon edit methods live in Map.Editing.razor.cs,
@@ -1647,19 +1591,18 @@
         contextMenuY = py;
         contextMenuMapHeight = mapHeight;
         // metersPerPixel is the map scale at the press.
-        contextMenuWp = _activeRouteSync?.ResolvePressedWaypoint(Data, lat, lon, metersPerPixel);
+        contextMenuWp = _live!.ActiveRoute.ResolvePressedWaypoint(Data, lat, lon, metersPerPixel);
         contextMenuSavedWp = contextMenuWp is null
-            ? _savedRoutes?.ResolvePressedWaypoint(_routes.Items, lat, lon, metersPerPixel)
+            ? _live.SavedRoutes.ResolvePressedWaypoint(_routes.Items, lat, lon, metersPerPixel)
             : null;
         contextMenuVisible = true;
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task MakeWaypointNext()
+    private Task MakeWaypointNext(PressedWaypoint wp)
     {
         contextMenuVisible = false;
-        if (contextMenuWp is not { } wp) return;
-        await SetNextWaypointAsync(wp.Index, wp.Route, confirm: false);
+        return SetNextWaypointAsync(wp.Index, wp.Route, confirm: false);
     }
 
     /// <summary>Called from the AIS popup's Buddy link.</summary>
@@ -1765,7 +1708,7 @@
     {
         contextMenuVisible = false;
         measureActive = true;
-        _map?.Layers.Edit.MeasureFromVesselTo(contextMenuLat, contextMenuLon);
+        Layers.Edit.MeasureFromVesselTo(contextMenuLat, contextMenuLon);
     }
 
     // "Measure from here" activates the measure tool with the
@@ -1778,7 +1721,7 @@
     {
         contextMenuVisible = false;
         measureActive = true;
-        _map?.Layers.Edit.MeasureFromPoint(contextMenuLat, contextMenuLon);
+        Layers.Edit.MeasureFromPoint(contextMenuLat, contextMenuLon);
     }
 
     private async Task StopNavigation()
@@ -1799,7 +1742,7 @@
         }
         if (result.Outcome == StopNavigationOutcome.Failed)
         {
-            Toasts.Error($"Stop navigation failed: {result.ErrorMessage ?? "unknown"}");
+            Toasts.Error($"Stop navigation failed: {result.ErrorMessage ?? "server rejected"}");
             return;
         }
         await InvokeAsync(StateHasChanged);
@@ -1811,23 +1754,18 @@
                 "Undo",
                 async () =>
                 {
-                    try
+                    // Brings back the same route, direction and leg
+                    // (or point), superseding a pending stop.
+                    var r = await StopFlow.UndoAsync();
+                    if (!r.Course.Success)
                     {
-                        // Brings back the same route, direction and leg
-                        // (or point), superseding a pending stop.
-                        var r = await StopFlow.UndoAsync();
-                        if (!r.Course.Success)
-                        {
-                            // Say which state the boat is left in: the
-                            // stop may not have landed yet either.
-                            string state = Data.HasActiveCourse ? "still navigating" : "navigation stays stopped";
-                            Toasts.Error($"Undo failed: {r.Course.Error ?? "server rejected"} - {state}");
-                            return;
-                        }
-                        if (r.Warning is { } warning) Toasts.Warning(warning);
-                        else Toasts.Success("Navigation restored");
+                        // Say which state the boat is left in: the
+                        // stop may not have landed yet either.
+                        string state = Data.HasActiveCourse ? "still navigating" : "navigation stays stopped";
+                        Toasts.Error($"Undo failed: {r.Course.Error ?? "server rejected"} - {state}");
                     }
-                    catch (Exception ex) { Toasts.LogException(ex, "Undo"); }
+                    else if (r.Warning is { } warning) Toasts.Warning(warning);
+                    else Toasts.Success("Navigation restored");
                 },
                 durationSec: 6);
         }
@@ -1835,8 +1773,8 @@
 
     private async Task NavigateToWaypoint(SignalkWaypoint wp)
     {
-        if (wp.Latitude is null || wp.Longitude is null) return;
-        await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.DisplayName);
+        if (wp.Latitude is null || wp.Longitude is null) TellNoPosition(wp.DisplayName);
+        else await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.DisplayName);
     }
 
     /// <summary>The &gt; button of the route HUD card.</summary>
@@ -1868,8 +1806,7 @@
     /// </summary>
     private void ReSortAvailableCharts()
     {
-        if (_charts is null) return;
-        availableCharts = _charts.ApplyOrder(availableCharts);
+        availableCharts = _live!.Charts.ApplyOrder(availableCharts);
         UpdateLayerLists();
     }
 
@@ -1882,22 +1819,18 @@
     {
         // Left meanwhile: the catalog and the chart controller are disposed,
         // so nothing below draws or saves.
-        await _catalog!.StartAsync();
+        await _catalog.StartAsync();
         _catalog.Changed += HandleChartCatalogChanged;
         if (_catalog.Charts.Count == 0) return;
         HandleChartCatalogChanged();
         // First-run seeding (once per device; the rules sit with the
         // controller).
-        try
+        await AttemptAsync("Choose the first charts", async () =>
         {
-            var seeding = _charts!.SeedDefaultsOnceAsync(_catalog.Charts);
+            var seeding = _live!.Charts.SeedDefaultsOnceAsync(_catalog.Charts);
             Refresh();
             await seeding;
-        }
-        catch (Exception ex)
-        {
-            if (!_disposing) Logger.LogHandledError("[map] seeding the first charts failed", ex);
-        }
+        });
     }
 
     private void HandleChartCatalogChanged() => HandleOnRenderer(ApplyChartCatalogAsync);
@@ -1906,22 +1839,33 @@
     /// it now carries.</summary>
     private async Task ApplyChartCatalogAsync()
     {
-        if (_catalog is null || _charts is null || !mapInitialized) return;
         availableCharts = [.. _catalog.Charts];
         ReSortAvailableCharts();
         // The order the layers are added in doesn't matter: the
         // reconciler pushes the saved ChartOrder once they are in. The
         // restore draws the list at once and then saves the new chips and
         // order slots, so the list shows before that is done.
-        var restore = _charts.RestoreAsync(_catalog.Charts);
+        var restore = _live!.Charts.RestoreAsync(_catalog.Charts);
         StateHasChanged();
         await restore;
         StateHasChanged();
     }
 
-    // The Layers list can hold the route as it was before a change.
-    private Task ToggleRoute(SignalkRoute route, bool enabled) =>
-        _savedRoutes?.ToggleAsync(_routes.Find(route.Id) ?? route, enabled) ?? Task.CompletedTask;
+    // The Layers list can hold the route as it was before a change, or one
+    // that was just deleted.
+    private async Task ToggleRoute(SignalkRoute route, bool enabled)
+    {
+        if (_live is null) await KeepRouteChoiceAsync(route.Id, enabled);
+        else if (_routes.Find(route.Id) is { } current) await _live.SavedRoutes.ToggleAsync(current, enabled);
+    }
+
+    /// <summary>Switches a route on or off before the chart is there: its start
+    /// draws what the settings hold.</summary>
+    private Task KeepRouteChoiceAsync(string id, bool enabled)
+    {
+        var others = Settings.EnabledRouteIds.Where(other => other != id);
+        return Settings.SetEnabledRoutesAsync(enabled ? others.Append(id) : others);
+    }
 
     // The store's resources as the chart was last given them.
     private readonly ResourceMirror<SignalkRoute> _routes;
@@ -1944,13 +1888,13 @@
         _routes = new("route", r => r.Id, id => ResourceStore.GetRoute(id),
             RedrawRouteAsync, DropRoute, ShowRoutesAsync, ReportFailure, bootstrapped);
         _waypoints = new("waypoint", w => w.Id, id => ResourceStore.GetWaypoint(id),
-            Now<SignalkWaypoint>(w => _resources!.RedrawWaypoint(w)), id => _resources!.DropWaypoint(id),
+            Now<SignalkWaypoint>(w => _live!.Resources.RedrawWaypoint(w)), id => _live!.Resources.DropWaypoint(id),
             ShowResourcesAsync, ReportFailure, bootstrapped);
         _notes = new("note", n => n.Id, id => ResourceStore.GetNote(id),
-            Now<SignalkNote>(n => _resources!.RedrawNote(n)), id => _resources!.DropNote(id),
+            Now<SignalkNote>(n => _live!.Resources.RedrawNote(n)), id => _live!.Resources.DropNote(id),
             ShowResourcesAsync, ReportFailure, bootstrapped);
         _regions = new("region", r => r.Id, id => ResourceStore.GetRegion(id),
-            Now<SignalkRegion>(r => _resources!.RedrawRegion(r)), id => _resources!.DropRegion(id),
+            Now<SignalkRegion>(r => _live!.Resources.RedrawRegion(r)), id => _live!.Resources.DropRegion(id),
             ShowResourcesAsync, ReportFailure, bootstrapped);
     }
 
@@ -1962,27 +1906,25 @@
 
     private async Task RedrawRouteAsync(SignalkRoute route)
     {
-        if (!mapInitialized) return;
-
         // The active route's overlay takes the new points now: it skips a
         // sync whose href did not change.
-        if (!IsActiveRoute(route.Id)) _activeRouteSync?.KeepChanged(route.Id, route);
-        else if (_activeRouteSync is not null)
+        if (!IsActiveRoute(route.Id)) _live!.ActiveRoute.KeepChanged(route.Id, route);
+        else
         {
-            try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items, changed: route); }
+            try { await _live!.ActiveRoute.SyncAsync(Data, EnabledRoutes, _routes.Items, changed: route); }
             catch (Exception ex) { Logger.LogHandledError("[map] redraw of the changed active route failed", ex); }
         }
 
         // After the overlay: a push that fails must not keep the change from
         // the line the helm steers by.
-        _savedRoutes?.Draw(route);
+        _live!.SavedRoutes.Draw(route);
         RefreshRoutePoints();
     }
 
     private void DropRoute(string id)
     {
-        _activeRouteSync?.KeepChanged(id, null);
-        _savedRoutes?.Drop(id);
+        _live!.ActiveRoute.KeepChanged(id, null);
+        _live.SavedRoutes.Drop(id);
     }
 
     private async Task ShowRoutesAsync(IReadOnlyCollection<string> gone)
@@ -1991,9 +1933,9 @@
 
         // The active route goes off the chart now, not with the next data
         // tick.
-        if (_activeRouteSync is not null && gone.Any(IsActiveRoute))
+        if (gone.Any(IsActiveRoute))
         {
-            try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items); }
+            try { await _live!.ActiveRoute.SyncAsync(Data, EnabledRoutes, _routes.Items); }
             catch (Exception ex) { Logger.LogHandledError("[map] taking the removed active route off the chart failed", ex); }
         }
         RefreshRoutePoints();
@@ -2012,73 +1954,42 @@
         if (MobPath.Is(path)) Refresh();
     }
 
-    /// <summary>Guards the MOB raise and clear: a second tap while one is
-    /// under way does not start another.</summary>
-    private bool _mobOpInFlight;
-
     // A raise never clears, whatever the store holds: with a MOB up it
     // raises one more, at this boat's position.
     private async Task RaiseMobAsync()
     {
-        if (_mobOpInFlight) return;
-        _mobOpInFlight = true;
-        try
+        // A missing fix doesn't block the raise: the alarm goes out
+        // without a position, and no mark shows on the chart. A stale
+        // fix puts the mark where the boat last was. The helm is told
+        // of either, so they don't search the wrong water.
+        if (MobFixWarning.For(Data, Time.GetUtcNow().UtcDateTime) is string fixWarning)
         {
-            // A missing fix doesn't block the raise: the alarm goes out
-            // without a position, and no mark shows on the chart. A stale
-            // fix puts the mark where the boat last was. The helm is told
-            // of either, so they don't search the wrong water.
-            if (MobFixWarning.For(Data, Time.GetUtcNow().UtcDateTime) is string fixWarning)
-            {
-                Toasts.Warning(fixWarning);
-            }
-            // The alarm is up at once, without the network; the server and
-            // the MOB's waypoint follow. A null message takes MobService's.
-            await MobService.RaiseAsync(message: null, Data.Latitude, Data.Longitude);
-            Toasts.Show("MOB dropped", ToastLevel.Success, durationSec: 8);
+            Toasts.Warning(fixWarning);
         }
-        finally
-        {
-            _mobOpInFlight = false;
-        }
+        // The alarm is up at once, without the network; the server and
+        // the MOB's waypoint follow. A null message takes MobService's.
+        await MobService.RaiseAsync(message: null, Data.Latitude, Data.Longitude);
+        Toasts.Show("MOB dropped", ToastLevel.Success, durationSec: 8);
     }
 
     // Called after the helm confirmed. Cleared elsewhere meanwhile, there is
     // nothing to do.
-    private async Task ClearMobAsync()
-    {
-        if (_mobOpInFlight || !mobActive) return;
-        _mobOpInFlight = true;
-        try
-        {
-            await MobService.ClearAllAsync();
-        }
-        finally
-        {
-            _mobOpInFlight = false;
-        }
-    }
+    private Task ClearMobAsync() => mobActive ? MobService.ClearAllAsync() : Task.CompletedTask;
 
     /// <summary>"Fit track": the way sailed since the page opened or the
     /// ship track was switched on, or the boat while there is none or the
     /// track is hidden.</summary>
     private async Task ZoomToTrack()
     {
-        var free = await FreeAreaAsync();
-        if (_map is null) return;
-        if (_shipTrack?.Sailed is { } box) _map.Layers.View.FitBounds(box.South, box.West, box.North, box.East, free);
-        else _map.Layers.View.ZoomToBoat();
+        if (!IsChartOpen()) return;
+        var free = await _hudLayout.FreeAreaAsync();
+        if (_live.ShipTrack.Sailed is { } box) Layers.View.FitBounds(box.South, box.West, box.North, box.East, free);
+        else Layers.View.ZoomToBoat();
     }
 
     // Where the HUD lies, for a followed boat to keep clear of it.
-    private void PushHudBoxes() => Attempt("Keep the boat clear of the HUD", () =>
-    {
-        if (_hudLayout is { } hud) _map?.Layers.View.SetHudBoxes(hud.Boxes);
-    });
-
-    // What the HUD leaves of the chart for a fit.
-    private Task<FitInsets> FreeAreaAsync() =>
-        _hudLayout?.FreeAreaAsync() ?? Task.FromResult(default(FitInsets));
+    private void PushHudBoxes() =>
+        Attempt("Keep the boat clear of the HUD", () => Layers.View.SetHudBoxes(_hudLayout.Boxes));
 
     // Zoom the map to the bounding box of the given route. Called from
     // the Resources-page "View" deep-link; the route may not be
@@ -2086,21 +1997,16 @@
     // actually visible after the fit.
     private async Task FocusRoute(SignalkRoute route)
     {
-        if (_map is null) return;
         chartPanelOpen = false;
         if (!EnabledRoutes.Contains(route.Id))
         {
             await ToggleRoute(route, true);
         }
-        if (SavedRoutePoints.Of(route).Bounds is not { } bounds)
-        {
-            if (_savedRoutes?.IsUnreadable(route.Id) != true) Toasts.Warning("Route has no mappable geometry");
-            return;
-        }
+        // Told of when it was switched on.
+        if (SavedRoutePoints.Of(route).Bounds is not { } bounds) return;
         await DisableFollowAsync();
-        var free = await FreeAreaAsync();
-        if (_map is null) return;
-        _map.Layers.View.FitBounds(bounds.South, bounds.West, bounds.North, bounds.East, free);
+        var free = await _hudLayout.FreeAreaAsync();
+        Layers.View.FitBounds(bounds.South, bounds.West, bounds.North, bounds.East, free);
     }
 
     /// <summary>
@@ -2111,15 +2017,15 @@
     /// </summary>
     private void CentreOnBoat()
     {
-        if (_map is null) return;
-        if (Data.Latitude is not double lat || Data.Longitude is not double lon)
+        if (!IsChartOpen()) return;
+        if (Data.Position is not { } boat)
         {
             // Silent no-op would look like a dead button at the helm;
             // tell the user WHY the tap did nothing.
             Toasts.Show("No GPS fix");
             return;
         }
-        _map.Layers.View.PanTo(lat, lon);
+        Layers.View.PanTo(boat.Lat, boat.Lon);
     }
 
     /// <summary>Set at the top of <see cref="DisposeAsync"/>: work that
@@ -2131,14 +2037,13 @@
         // First, so a data tick or a load that is waiting for a server
         // answer stops at its next check. The unsubscribe below only stops
         // new ones.
-        mapInitialized = false;
         _disposing = true;
         // A save that is under way goes on, but its edit is over: it starts no
         // navigation from a chart the helm has left.
         _regionEdit = null;
         _routeEdit = null;
         StopFollowingDrawing();
-        _drawingThrottleInstance?.Dispose();
+        _drawingThrottle.Dispose();
         _routeEditHold?.Dispose();
         DetachEngineHealth();
         MapChrome.Set(false, false);
@@ -2150,7 +2055,7 @@
         ChartHold.Changed -= HoldChart;
         NotificationStore.OnPathChanged -= OnNotificationChanged;
         Buddies.Changed -= HandleBuddiesChanged;
-        _dataThrottleInstance?.Dispose();
+        _dataThrottle.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         AnchorDrop.Changed -= HandleAnchorDropChanged;
         StopFlow.Changed -= HandleStopChanged;
@@ -2172,28 +2077,16 @@
         // Cancelled, not disposed: a scheduled radar refresh may still
         // read the token after teardown.
         _radarCts.Cancel();
-        // From here the map takes every call in silence, so work that comes
-        // back from a server answer draws nothing; the engine is released
-        // below, after the timers stop. The chart catalog stops fetching and
-        // the chart controller stops: nothing may reach the chart or persist
-        // after.
-        _catalog?.Dispose();
-        _charts?.MarkDisposed();
-        _map?.MarkDisposed();
+        // The chart catalog stops fetching and the chart goes silent; the engine
+        // is released below, after the timers stop.
+        _catalog.Dispose();
+        _live?.MarkDisposed();
         _mapReady.Dispose();
         // Before the first await here: a module that lands during the
         // teardown must not measure a page that has left.
-        if (_hudLayout is not null) await _hudLayout.DisposeAsync();
-        if (aisTimer is not null) await aisTimer.DisposeAsync();
-        // Cancel any in-flight Overpass debounce / fetch so a
-        // straggler doesn't push markers to a chart that is gone.
-        if (_marinePoi is not null) await _marinePoi.DisposeAsync();
-        _forecasts?.Dispose();
-        _rainRadar?.Dispose();
+        await _hudLayout.DisposeAsync();
+        if (_aisTimer is not null) await _aisTimer.DisposeAsync();
         await _raceTimer.DisposeAsync();
-        // The engine clears the page's overlays (active route, course
-        // line, laylines, current arrow, rain radar), unhooks the keyboard
-        // shortcuts and releases its map.
-        _map?.Dispose();
+        if (_live is not null) await _live.DisposeAsync();
     }
 }

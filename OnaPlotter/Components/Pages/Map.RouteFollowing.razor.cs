@@ -78,7 +78,7 @@ public partial class Map
 
     private RoutePoints? ListedPoints()
     {
-        if (_listedRouteId is not { } id) return _activeRouteSync?.DrawnPoints(Data);
+        if (_listedRouteId is not { } id) return _live?.ActiveRoute.DrawnPoints(Data);
         if (_routes.Find(id) is not { } route) return null;
         if (!ReferenceEquals(route, _listedSaved?.Route)) _listedSaved = (route, SavedRoutePoints.PointsOf(route));
         return _listedSaved?.Points;
@@ -115,10 +115,10 @@ public partial class Map
 
     // --- Ending the active route early ----------------------------------------
 
-    private Task EndRouteFromMenu()
+    private Task EndRouteFromMenu(PressedWaypoint wp)
     {
         contextMenuVisible = false;
-        return contextMenuWp is { } wp ? EndRouteAsync(wp.Route, wp.Index) : Task.CompletedTask;
+        return EndRouteAsync(wp.Route, wp.Index);
     }
 
     private Task EndListedRouteAsync((RoutePoints Route, int Index) at)
@@ -147,15 +147,15 @@ public partial class Map
     public bool IsTemporaryRoute(string id) => _routes.Find(id)?.IsTemporary == true;
 
     public PointProgress ProgressTo(string routeId, int pointIndex) =>
-        _activeRouteSync?.DrawnPoints(Data) is { Next: { } next } points && points.RouteId == routeId
+        _live!.ActiveRoute.DrawnPoints(Data) is { Next: { } next } points && points.RouteId == routeId
             ? new RoutePointProgress(points.Along, next,
                 RouteApproach.Of(Data, points.Coords[next], Avg.SogMean30Sec ?? Data.SpeedOverGround)).At(pointIndex)
             : default;
 
-    private Task StartRouteFromMenu()
+    private Task StartRouteFromMenu(PressedSavedWaypoint wp)
     {
         contextMenuVisible = false;
-        return contextMenuSavedWp is { } wp ? StartRouteAt(wp) : Task.CompletedTask;
+        return StartRouteAt(wp);
     }
 
     /// <summary>Starts a route at one of its waypoints.</summary>
@@ -166,7 +166,7 @@ public partial class Map
     /// order.</param>
     private async Task StartRouteAsync(string id, RoutePoints? seen, int pointIndex)
     {
-        string label = ShortId.NameOr(_routes.Find(id)?.Name, id);
+        string label = ShortId.NameOr(ResourceStore.GetRoute(id)?.Name, id);
         var replaced = SeenLeg.Of(Data);
         // If there is another course already, a route or a go-to, of this
         // plotter or another, don't silently switch - one stray tap on the
@@ -219,9 +219,10 @@ public partial class Map
                 ToastLevel.Info, durationSec: 8);
         }
         // Force an immediate route draw instead of waiting for
-        // the next delta tick to notice the href change.
-        if (_activeRouteSync is null) return;
-        try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items); }
+        // the next delta tick to notice the href change. Before the chart
+        // is there, its start draws the route.
+        if (_live is not { } live) return;
+        try { await live.ActiveRoute.SyncAsync(Data, EnabledRoutes, _routes.Items); }
         catch (Exception ex) { Toasts.LogException(ex, "Start route"); }
     }
 }

@@ -68,6 +68,8 @@ public class MapPageNextWaypointTests
 
     private void TurnRound() => _reverse = true;
 
+    private void MoveOn() => _index = 1;
+
     /// <summary>What the menu of a press at <paramref name="lat"/> N 8 E
     /// offers to make next; null for nothing.</summary>
     private static async Task<string?> OfferedAt(MapPageFixture page, double lat)
@@ -164,5 +166,27 @@ public class MapPageNextWaypointTests
         await page.ClickAsync("Make WP 2 next");
         await Assert.That(_made).IsEquivalentTo([2, 1], CollectionOrdering.Matching);
         await Assert.That(page.Told).Contains("Back to WP 2");
+    }
+
+    // The card shows the course of the last data tick, and the server has moved
+    // on since.
+    [Test]
+    [Arguments("Next waypoint", """{"href":"/resources/routes/r1","pointIndex":2,"pointTotal":3,"reverse":false}""")]
+    [Arguments("Previous waypoint", """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":3,"reverse":false}""")]
+    [Arguments("Next waypoint", """{"href":"/resources/routes/r2","pointIndex":1,"pointTotal":null,"reverse":false}""")]
+    [Arguments("Next waypoint", "null")]
+    public async Task An_Arrow_Of_A_Card_That_Is_Behind_Makes_No_Waypoint_Next_That_Is_Not_There(string arrow, string course)
+    {
+        await using var page = await SailAsync();
+        MoveOn();
+        await TellAsync(page);
+        await page.Until(() => Progress(page) == "WP 2 of 3");
+        await page.SendAsync("vessels.self", ("navigation.speedOverGround", "3"));
+        await page.SendAsync("vessels.self", ("navigation.course.activeRoute", course));
+
+        await page.ClickElementAsync($"button[aria-label='{arrow}']");
+
+        await Assert.That(_made).IsEmpty();
+        await Assert.That(page.Told).IsEmpty();
     }
 }

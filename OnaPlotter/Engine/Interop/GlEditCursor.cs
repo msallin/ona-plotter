@@ -5,12 +5,12 @@ namespace OnaPlotter.Engine.Interop;
 
 /// <summary>
 /// The crosshair over the chart while measuring
-/// (<c>js/gl/glEditCursor.js</c>, <see cref="PageModules"/>). Asked for
+/// (<c>js/gl/glEditCursor.js</c>, <see cref="ModuleLoader"/>). Asked for
 /// before the module is there it shows once it is; without the module the
 /// chart keeps its cursor and measuring works.
 /// </summary>
 [SupportedOSPlatform("browser")]
-public sealed partial class GlEditCursor
+internal sealed partial class GlEditCursor
 {
     /// <summary>The <c>[JSImport]</c> module name.</summary>
     public const string ModuleName = "glEditCursor";
@@ -19,26 +19,31 @@ public sealed partial class GlEditCursor
     public const string ModulePath = "./js/gl/glEditCursor.js";
 
     private readonly string _elementId;
-    private bool _loaded;
+    private readonly ModuleLoader _modules;
+    private readonly Action<string, bool> _setCrosshair;
     private bool _crosshair;
 
     /// <param name="elementId">The page's element the map draws in.</param>
-    /// <param name="logger">Where a failed import is reported.</param>
-    public GlEditCursor(string elementId, ILogger logger)
+    /// <param name="logger">Where a failed load is reported.</param>
+    public GlEditCursor(string elementId, ILogger logger) : this(elementId, logger, PageModules.Loader, SetCrosshairJs)
     {
-        _elementId = elementId ?? throw new ArgumentNullException(nameof(elementId));
-        ArgumentNullException.ThrowIfNull(logger);
-        _ = PageModules.Start(ModuleName, ModulePath, logger, "the measuring cursor", () =>
+    }
+
+    internal GlEditCursor(string elementId, ILogger logger, ModuleLoader modules, Action<string, bool> setCrosshair)
+    {
+        _elementId = elementId;
+        _modules = modules;
+        _setCrosshair = setCrosshair;
+        _ = modules.Start(ModuleName, ModulePath, logger, "the measuring cursor", () =>
         {
-            _loaded = true;
-            if (_crosshair) SetCrosshairJs(_elementId, true);
+            if (_crosshair) setCrosshair(elementId, true);
         });
     }
 
     public void SetCrosshair(bool crosshair)
     {
         _crosshair = crosshair;
-        if (_loaded) SetCrosshairJs(_elementId, crosshair);
+        if (_modules.IsLoaded(ModuleName)) _setCrosshair(_elementId, crosshair);
     }
 
     [JSImport("setCrosshair", ModuleName)]

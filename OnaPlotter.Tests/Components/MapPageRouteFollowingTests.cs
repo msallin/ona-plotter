@@ -567,4 +567,15 @@ public class MapPageRouteFollowingTests
         await Assert.That((_course.ActiveId, _course.Index)).IsEqualTo(("r1", 2));
         await Assert.That(page.Cut.FindAll(".route-points-card")).IsEmpty();
     }
+
+    [Test]
+    public async Task The_Layers_Panel_Lists_The_Points_Of_A_Route()
+    {
+        await using var page = await OpenAsync();
+
+        await page.ClickInLayersAsync("Routes", "Route r1", "List the points, and start at any of them");
+
+        await page.Until(() => page.Cut.FindComponents<OnaPlotter.Components.Map.RoutePointsSheet>().Count == 1);
+        await Assert.That(page.Cut.FindComponent<OnaPlotter.Components.Map.RoutePointsSheet>().Instance.Title).IsEqualTo("Route r1");
+    }
 }

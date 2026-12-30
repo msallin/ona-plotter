@@ -18,7 +18,7 @@ public partial class Map
     {
         if (Units == _writtenIn) return;
         _writtenIn = Units;
-        _displaySettings?.PushChanged();
+        _live?.Display.PushChanged();
         if (_regionEdit is not null) polygonEditStats = RegionStats(polygonEditCoords);
         if (_routeEdit is not null) routeEditStats = RouteStats(routeEditCoords);
     }

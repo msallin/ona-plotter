@@ -140,11 +140,16 @@ public partial class Map
 
     private async Task FocusNote(SignalkNote note)
     {
-        if (_map is null || note.Position is null) return;
+        if (note.Position is null)
+        {
+            TellNoPosition(ShortId.NameOr(note.Title, note.Id));
+            return;
+        }
+        if (!IsChartOpen()) return;
         chartPanelOpen = false;
         await DisableFollowAsync();
-        _map.Layers.View.PanTo(note.Position.Latitude, note.Position.Longitude);
-        _map.Layers.NotesRegions.OpenNotePopup(note.Id);
+        Layers.View.PanTo(note.Position.Latitude, note.Position.Longitude);
+        Layers.NotesRegions.OpenNotePopup(note.Id);
     }
 
     // ---- Region (create, save, delete, focus, show/hide) -------------
@@ -154,7 +159,7 @@ public partial class Map
     // does not pick that every time.
     private RegionShape _regionShape = RegionShape.Circle;
     // The controller's to keep; the page starts with them shown.
-    private bool RegionsVisible => _resources?.RegionsVisible ?? true;
+    private bool RegionsVisible => _live?.Resources.RegionsVisible ?? true;
 
     private void CreateRegion(double lat, double lon)
     {
@@ -170,11 +175,11 @@ public partial class Map
         if (_regionDraft is not { } draft) return;
         _regionShape = draft.Shape;
         if (draft.Shape == RegionShape.Circle)
-            _map?.Layers.NotesRegions.SetCirclePreview(draft.Lat, draft.Lon, draft.RadiusMeters);
+            Layers.NotesRegions.SetCirclePreview(draft.Lat, draft.Lon, draft.RadiusMeters);
         else ClearCirclePreview();
     }
 
-    private void ClearCirclePreview() => _map?.Layers.NotesRegions.ClearCirclePreview();
+    private void ClearCirclePreview() => Layers.NotesRegions.ClearCirclePreview();
 
     private void CancelRegionDialog()
     {
@@ -275,9 +280,9 @@ public partial class Map
     /// fly without entering edit mode. Asks before re-routing.
     /// </summary>
     public Task JumpToRouteWaypoint(string routeId, int pointIndex)
-        => _activeRouteSync is { } sync && !string.IsNullOrEmpty(routeId) && pointIndex >= 0
+        => !string.IsNullOrEmpty(routeId) && pointIndex >= 0
             // Drawn anew this moment, there is no telling what the tap was for.
-            ? SetNextWaypointAsync(pointIndex, sync.DrawnPoints(Data) is { } points && points.RouteId == routeId
+            ? SetNextWaypointAsync(pointIndex, _live!.ActiveRoute.DrawnPoints(Data) is { } points && points.RouteId == routeId
                 && pointIndex < points.Coords.Length ? points : null, confirm: true)
             : Task.CompletedTask;
 
@@ -361,12 +366,13 @@ public partial class Map
 
     public async Task DeleteRouteById(string id, bool isTemporary)
     {
-        string label = ShortId.NameOr(_routes.Find(id)?.Name, id);
+        string label = ShortId.NameOr(ResourceStore.GetRoute(id)?.Name, id);
         // Off the server it leaves the chart by itself, but it is not known
         // there whether for good, so only here the switch is forgotten.
         bool isGone = await Toasts.DeleteAsync("route", label, 
             () => isTemporary ? RouteRequests.DeleteTemporaryAsync(id) : RouteRequests.DeleteAsync(id));
-        if (isGone && _savedRoutes is { } saved && saved.Enabled.Contains(id)) await saved.ForgetAsync(id);
+        if (!isGone || !EnabledRoutes.Contains(id)) return;
+        await (_live is { } live ? live.SavedRoutes.ForgetAsync(id) : KeepRouteChoiceAsync(id, enabled: false));
     }
 
     /// <summary>
@@ -396,8 +402,8 @@ public partial class Map
             ToggleRegionsVisible(true);
         }
         await DisableFollowAsync();
-        var free = await FreeAreaAsync();
-        _map?.Layers.NotesRegions.FocusRegion(region.Id, free);
+        var free = await _hudLayout.FreeAreaAsync();
+        Layers.NotesRegions.FocusRegion(region.Id, free);
     }
 
     /// <summary>
@@ -407,7 +413,7 @@ public partial class Map
     private async Task DisableFollowAsync()
     {
         // Also when it is off already: it may be waiting to come back.
-        _map?.Layers.View.LetGoOfBoat();
+        Layers.View.LetGoOfBoat();
         if (!follow) return;
         follow = false;
         await Settings.SetFollowBoatAsync(false);
@@ -415,7 +421,7 @@ public partial class Map
 
     private void ToggleRegionsVisible(bool visible)
     {
-        _resources?.SetRegionsVisible(visible, _regions.Items);
+        _live?.Resources.SetRegionsVisible(visible, _regions.Items);
     }
 
 }

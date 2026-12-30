@@ -34,7 +34,10 @@ public sealed class NavigationData
     /// <summary>Last fix, stale or not (<see cref="IsPositionStale"/>):
     /// the chart keeps the boat there, marked stale, and MOB or a radio
     /// call still have a position.</summary>
+    public (double Lat, double Lon)? Position => _fix.Position;
+    /// <inheritdoc cref="Position"/>
     public double? Latitude => _fix.Position?.Lat;
+    /// <inheritdoc cref="Position"/>
     public double? Longitude => _fix.Position?.Lon;
     /// <summary>Reading from <c>environment.depth.belowTransducer</c>
     /// (metres from the transducer to the seabed); null unless live.

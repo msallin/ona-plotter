@@ -81,11 +81,8 @@ public sealed class ActiveRouteController(
     /// not to be the route's any more: no press resolves on it.</param>
     private sealed record Drawing(RoutePoints Points, int WpIndex, string Name, bool IsCurrent);
 
-    /// <summary>Visible state for the page: id of the route whose REGULAR
-    /// polyline is currently hidden because it's also the active route.
-    /// Null when no suppression is in effect.
-    /// Read by the page's route-edit panel binding (an in-place edit of
-    /// the active route is detected by id-match).</summary>
+    /// <summary>Id of the route whose saved polyline is hidden because the
+    /// active overlay draws it; null while none is.</summary>
     public string? ActiveRouteRegularSuppressed => _savedLine.HiddenId;
 
     /// <summary>True when the saved polyline of route <paramref name="id"/>

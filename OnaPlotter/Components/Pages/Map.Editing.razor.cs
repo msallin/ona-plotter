@@ -26,8 +26,6 @@ namespace OnaPlotter.Components.Pages;
 /// </summary>
 public partial class Map
 {
-    private const string ChartNotReady = "The chart is not ready yet; try again in a moment";
-
     private const string DrawingUnread = "The drawing could not be read, so nothing was saved";
 
     // Without a first frame the helm has nothing to draw on. A chart that
@@ -66,11 +64,7 @@ public partial class Map
     /// caller goes on.</summary>
     private async Task<bool> EnterEditAsync()
     {
-        if (_map is null)
-        {
-            Toasts.Error(ChartNotReady);
-            return false;
-        }
+        if (!IsChartOpen()) return false;
         if (IsChartUnstarted)
         {
             Toasts.Error("The chart did not start, so nothing can be drawn on it. Reload the page to try again");
@@ -102,7 +96,7 @@ public partial class Map
         try
         {
             open();
-            _map!.Layers.Edit.DrawingChanged += _drawingThrottle.Request;
+            Layers.Edit.DrawingChanged += _drawingThrottle.Request;
             MirrorDrawing();
             return true;
         }
@@ -115,17 +109,12 @@ public partial class Map
     }
 
     /// <summary>For the end of an edit, and of the page.</summary>
-    private void StopFollowingDrawing()
-    {
-        if (_map is not null) _map.Layers.Edit.DrawingChanged -= _drawingThrottle.Request;
-    }
+    private void StopFollowingDrawing() => Layers.Edit.DrawingChanged -= _drawingThrottle.Request;
 
     /// <summary>A drag changes the drawing in every frame, and rendering the
     /// page that often slows the drag down on a tablet. The panel gets the
     /// first change at once and the last one always.</summary>
-    private RenderThrottle? _drawingThrottleInstance;
-    private RenderThrottle _drawingThrottle =>
-        _drawingThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDrawingChanged, Time, Logger);
+    private RenderThrottle _drawingThrottle = null!;
 
     private void HandleDrawingChanged() => HandleOnRenderer(async () =>
     {
@@ -143,15 +132,12 @@ public partial class Map
 
     /// <summary>Changes the open drawing from its panel, which shows the
     /// result at once.</summary>
-    private void ChangeDrawing(Action<IEditLayer> change)
-    {
-        if (_map is not { } map) return;
+    private void ChangeDrawing(Action<IEditLayer> change) =>
         Attempt($"Change the {(polygonEditMode ? "region" : "route")} drawing", () =>
         {
-            change(map.Layers.Edit);
+            change(Layers.Edit);
             MirrorDrawing();
         });
-    }
 
     /// <summary>For a question about the open edit, which is asked on what
     /// the page read last when the drawing cannot be read: the helm must be

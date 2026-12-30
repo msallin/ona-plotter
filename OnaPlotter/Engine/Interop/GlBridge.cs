@@ -13,8 +13,8 @@ namespace OnaPlotter.Engine.Interop;
 /// (JS reads it during the call). The camera crosses as seven numbers
 /// rather than a span: a <c>MemoryView</c> is a JS object, and the camera
 /// is the one thing that crosses every moving frame.
-/// <para>Browser only: nothing in the tests may reference this file
-/// (CA1416 is an error); tests use <see cref="IGlBridge"/> fakes.</para>
+/// <para>Browser only, and nothing but forwards: tests use
+/// <see cref="IGlBridge"/> fakes.</para>
 /// </summary>
 [SupportedOSPlatform("browser")]
 internal sealed partial class GlBridge : IGlBridge
@@ -25,13 +25,8 @@ internal sealed partial class GlBridge : IGlBridge
     /// <summary>Module path below the app base.</summary>
     public const string ModulePath = "js/gl/glInterop.js";
 
-    // The module is imported, and the exports handed to it, once per app:
-    // a cold import is shared by every map that starts during it.
-    private static Task? s_module;
-
     private readonly int _renderer;
     private readonly FailureLog _failures;
-    private IGlRendererEvents? _events;
 
     private GlBridge(int renderer, ILogger logger)
     {
@@ -44,23 +39,15 @@ internal sealed partial class GlBridge : IGlBridge
     /// context for one map. Throws a <c>JSException</c> when the module does
     /// not load. The next map waits again for an import that took longer
     /// than <paramref name="importTimeout"/>, and asks again for one that
-    /// failed (<see cref="ModuleImport"/>).</summary>
+    /// failed (<see cref="ModuleLoader"/>).</summary>
     /// <param name="moduleUrl">Absolute URL of <see cref="ModulePath"/>.</param>
     /// <param name="importTimeout">Longest wait for the module.</param>
     /// <exception cref="WebGlUnavailableException">The browser gives no
     /// fitting context.</exception>
     public static async Task<GlBridge> LoadAsync(string moduleUrl, ILogger logger, TimeSpan importTimeout)
     {
-        var module = s_module ??= ImportAsync(moduleUrl);
-        try
-        {
-            await module.WaitAsync(importTimeout);
-        }
-        catch
-        {
-            if (ReferenceEquals(s_module, module)) s_module = null;
-            throw;
-        }
+        // The time limit ends this wait, not the load.
+        await PageModules.Loader.Load(ModuleName, moduleUrl, static () => ConnectJs("OnaPlotter.dll")).WaitAsync(importTimeout);
         try
         {
             return new GlBridge(CreateRendererJs(), logger);
@@ -71,30 +58,9 @@ internal sealed partial class GlBridge : IGlBridge
         }
     }
 
-    private static async Task ImportAsync(string moduleUrl)
-    {
-        await ModuleImport.ImportAsync(ModuleName, moduleUrl);
-        await ConnectJs("OnaPlotter.dll");
-    }
+    public void Connect(IGlRendererEvents events) => GlExports.Connect(events, _failures);
 
-    public void Connect(IGlRendererEvents events)
-    {
-        _events = events;
-        GlExports.Target = events;
-        GlExports.Failures = _failures;
-    }
-
-    /// <summary>Stops routing events to this bridge's engine, unless
-    /// another map's engine took over meanwhile.</summary>
-    public void Disconnect()
-    {
-        if (_events is not null && ReferenceEquals(GlExports.Target, _events))
-        {
-            GlExports.Target = null;
-            GlExports.Failures = null;
-        }
-        _events = null;
-    }
+    public void Disconnect() => GlExports.Disconnect(_failures);
 
     public void Mount(string elementId) => MountJs(_renderer, elementId);
 
@@ -332,160 +298,4 @@ internal sealed partial class GlBridge : IGlBridge
 
     [JSImport("reinit", ModuleName)]
     private static partial bool ReinitJs(int renderer);
-}
-
-/// <summary>
-/// The renderer's events into C#: <c>glInterop.js</c> takes these from
-/// <c>getDotnetRuntime(0).getAssemblyExports("OnaPlotter.dll")</c> and calls
-/// them with numbers only. Each forwards to the one connected
-/// <see cref="IGlRendererEvents"/> (the live engine host) and is a JS entry
-/// point, so an exception is logged here and never thrown into the
-/// renderer's animation frame.
-/// </summary>
-[SupportedOSPlatform("browser")]
-public static partial class GlExports
-{
-    internal static IGlRendererEvents? Target;
-    // The connected bridge's failure log. [JSExport]s are static, so the
-    // live map's instances (this and Target) are reached through fields.
-    internal static FailureLog? Failures;
-
-    [JSExport]
-    public static void Frame(double nowMs)
-    {
-        try { Target?.OnFrame(nowMs); }
-        catch (Exception ex) { Fail(nameof(Frame), ex); }
-    }
-
-    [JSExport]
-    public static void Wake(double nowMs)
-    {
-        try { Target?.OnWake(nowMs); }
-        catch (Exception ex) { Fail(nameof(Wake), ex); }
-    }
-
-    [JSExport]
-    public static void NetworkOnline(double nowMs)
-    {
-        try { Target?.OnNetworkOnline(nowMs); }
-        catch (Exception ex) { Fail(nameof(NetworkOnline), ex); }
-    }
-
-    [JSExport]
-    public static void RendererFailed(double nowMs)
-    {
-        try { Target?.OnRendererFailed(nowMs); }
-        catch (Exception ex) { Fail(nameof(RendererFailed), ex); }
-    }
-
-    [JSExport]
-    public static void CameraStep(double lat, double lon, double zoom, double bearingDeg)
-    {
-        try { Target?.OnCameraStep(lat, lon, zoom, bearingDeg); }
-        catch (Exception ex) { Fail(nameof(CameraStep), ex); }
-    }
-
-    [JSExport]
-    public static void CameraEnd()
-    {
-        try { Target?.OnCameraEnd(); }
-        catch (Exception ex) { Fail(nameof(CameraEnd), ex); }
-    }
-
-    [JSExport]
-    public static void CameraPanBy(double dx, double dy)
-    {
-        try { Target?.OnCameraPanBy(dx, dy); }
-        catch (Exception ex) { Fail(nameof(CameraPanBy), ex); }
-    }
-
-    [JSExport]
-    public static void CameraJump(double lat, double lon, double zoom)
-    {
-        try { Target?.OnCameraJump(lat, lon, zoom); }
-        catch (Exception ex) { Fail(nameof(CameraJump), ex); }
-    }
-
-    [JSExport]
-    public static void Pointer(double type, double pointerId, double x, double y, double wheelDelta,
-        double timeMs, double buttons, double kind)
-    {
-        try { Target?.OnPointer(type, pointerId, x, y, wheelDelta, timeMs, buttons, kind); }
-        catch (Exception ex) { Fail(nameof(Pointer), ex); }
-    }
-
-    [JSExport]
-    public static void PointerLeave(double nowMs)
-    {
-        try { Target?.OnPointerLeave(nowMs); }
-        catch (Exception ex) { Fail(nameof(PointerLeave), ex); }
-    }
-
-    [JSExport]
-    public static void CancelInput(double nowMs)
-    {
-        try { Target?.OnCancelInput(nowMs); }
-        catch (Exception ex) { Fail(nameof(CancelInput), ex); }
-    }
-
-    [JSExport]
-    public static void Resize(double width, double height, double devicePixelRatio)
-    {
-        try { Target?.OnResize(width, height, devicePixelRatio); }
-        catch (Exception ex) { Fail(nameof(Resize), ex); }
-    }
-
-    [JSExport]
-    public static void ReducedMotion(bool reduced)
-    {
-        try { Target?.OnReducedMotion(reduced); }
-        catch (Exception ex) { Fail(nameof(ReducedMotion), ex); }
-    }
-
-    [JSExport]
-    public static void ZoomButton(double direction)
-    {
-        try { Target?.OnZoomButton(direction); }
-        catch (Exception ex) { Fail(nameof(ZoomButton), ex); }
-    }
-
-    [JSExport]
-    public static void TileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs)
-    {
-        try { Target?.OnTileLoaded(id, widthPx, heightPx, page, pageLayers, nowMs); }
-        catch (Exception ex) { Fail(nameof(TileLoaded), ex); }
-    }
-
-    [JSExport]
-    public static void TileFailed(int id, int httpStatus, double nowMs)
-    {
-        try { Target?.OnTileFailed(id, httpStatus, nowMs); }
-        catch (Exception ex) { Fail(nameof(TileFailed), ex); }
-    }
-
-    [JSExport]
-    public static void TileBytesReady(int id, int length, double nowMs)
-    {
-        try { Target?.OnTileBytesReady(id, length, nowMs); }
-        catch (Exception ex) { Fail(nameof(TileBytesReady), ex); }
-    }
-
-    [JSExport]
-    public static void ContextLost(double nowMs)
-    {
-        try { Target?.OnContextLost(nowMs); }
-        catch (Exception ex) { Fail(nameof(ContextLost), ex); }
-    }
-
-    [JSExport]
-    public static void ContextRestored(double nowMs)
-    {
-        try { Target?.OnContextRestored(nowMs); }
-        catch (Exception ex) { Fail(nameof(ContextRestored), ex); }
-    }
-
-    private static void Fail(string entry, Exception ex)
-    {
-        Failures?.Log(entry, ex);
-    }
 }

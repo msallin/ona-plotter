@@ -24,17 +24,15 @@ public static class ModuleImports
 
     /// <summary>Imports the module at <paramref name="path"/>. Failures reach
     /// the caller, whose next call asks the server again.</summary>
-    public static async Task<IJSObjectReference> ImportModuleAsync(
-        this IJSRuntime js, string path, CancellationToken ct = default)
+    public static async Task<IJSObjectReference> ImportModuleAsync(this IJSRuntime js, string path)
     {
         var failures = s_failures.GetOrCreateValue(js);
         int failed = failures.GetValueOrDefault(path);
         string url = failed == 0 ? path : string.Create(CultureInfo.InvariantCulture, $"{path}#{failed}");
         try
         {
-            return await js.InvokeAsync<IJSObjectReference>("import", ct, url);
+            return await js.InvokeAsync<IJSObjectReference>("import", url);
         }
-        catch (JSDisconnectedException) { throw; }
         catch (JSException)
         {
             // Set, not raised: callers that waited for the same URL saw one failure.
