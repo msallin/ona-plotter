@@ -721,8 +721,10 @@ uploads). What both sides must hold:
   while live, counting on across `Invalidate`. A reply for a retired id is
   stale, and a stale load gets an immediate `FreeTiles([id])`.
 - **Only a 404 means "no such tile".** Every other status is transient and
-  retried. `TileReply.Unusable` (damaged, too large) is failed while retained,
-  in the view as in the ring, and never downshifts.
+  retried. `TileReply.Unusable` means that the server answered with a tile that
+  is no use. Data (damaged, too large) is failed while retained, in the view as
+  in the ring, and never downshifts. An image that did not decode is transient:
+  the device may have been short of memory, and what lies under it stays drawn.
 - **Holes** (`ChartTileSource.Missing`). Where a tile failed, a source shows
   nothing. With `MissingTile.Coarser` the nearest coarser tile there is lies
   under every tile of the view, loaded or not, as a loaded one may have gaps;

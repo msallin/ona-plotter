@@ -836,13 +836,13 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public void OnTileFailed(int id, int httpStatus, double nowMs)
     {
         if (!IsLive) return;
-        // Once per tile: it is not asked for again.
-        if (httpStatus == TileReply.Unusable)
+        if (Tiles.HasVector && Frame.TryGetRequested(id, out var key) && Tiles.OfSource(key.Source).Style is { } style)
         {
-            if (Frame.TryGetRequested(id, out _)) _logger.LogWarning("[gl] a tile is left out: damaged, or over {MaxBytes} bytes", DecodeLimits.MaxBytes);
+            // Once per tile: data that is no use is not asked for again.
+            if (httpStatus == TileReply.Unusable) _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is left out: over {MaxBytes} bytes",
+                key.Tile.Z, key.Tile.X, key.Tile.Y, DecodeLimits.MaxBytes);
+            else if (httpStatus == 404) VectorTiles.OnNotFound(key, style, nowMs);
         }
-        else if (httpStatus == 404 && Tiles.HasVector && Frame.TryGetRequested(id, out var key) && Tiles.OfSource(key.Source).Style is { } style)
-            VectorTiles.OnNotFound(key, style, nowMs);
         Frame.OnTileFailed(id, httpStatus, nowMs);
         _tileStall.Progress(nowMs);
         RequestFrame();

@@ -1125,6 +1125,57 @@ describe('which answers become stored tiles', () => {
     });
 });
 
+describe('tiles only the browser has', () => {
+    // Those of the session that installed the worker, and those that fell out
+    // of the tile cache.
+    const TILES = 'ona-plotter-tiles-v1';
+    const TILE = 'http://boat.local:3000/signalk/chart-tiles/noaa/12/1/2.png';
+    const settle = () => new Promise((r) => { setImmediate(r); });
+
+    it('answers and stores the browser\'s copy without a server, and compares it once that is back', async () => {
+        const w = loadWorker(SUB, { browserCopy: async () => new Response('first', { headers: { 'content-type': 'image/png' } }) });
+        assert.equal(await (await fetchEvent(w, TILE)).text(), 'first');
+        await settle();
+        assert.equal(await w.caches.text(TILES, TILE), 'first');
+
+        w.fetchImpl = async () => new Response('second', { headers: { 'content-type': 'image/png' } });
+        assert.equal(await (await fetchEvent(w, TILE)).text(), 'first');
+        assert.equal(await w.caches.text(TILES, TILE), 'second');
+    });
+
+    it('asks the server first', async () => {
+        const w = loadWorker(SUB, { fetch: async () => new Response('second'), browserCopy: async () => new Response('first') });
+        assert.equal(await (await fetchEvent(w, TILE)).text(), 'second');
+    });
+
+    it('takes no copy that is not a tile', async () => {
+        for (const copy of [new Response('<html>Sign in', { headers: { 'content-type': 'text/html' } }),
+                            new Response('', { status: 404 })]) {
+            const w = loadWorker(SUB, { browserCopy: async () => copy });
+            const answer = await fetchEvent(w, TILE);
+            await settle();
+            assert.equal(answer.headers.get('X-Ona-Offline'), '1');
+            assert.equal(await w.caches.text(TILES, TILE), undefined);
+        }
+    });
+
+    it('answers the copy when the cache cannot be opened', async () => {
+        const w = loadWorker(SUB, { browserCopy: async () => new Response('first') });
+        w.caches.open = () => Promise.reject(new DOMException('corrupt', 'UnknownError'));
+        assert.equal(await (await fetchEvent(w, TILE)).text(), 'first');
+    });
+
+    it('waits 5 s at most for a browser that asks the server for a copy it has not', async () => {
+        const w = loadWorker(SUB, { browserCopy: (_, { signal }) => new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason));
+        }) });
+        const asked = fetchEvent(w, TILE);
+        await settle();
+        w.fireTimers(5000);
+        assert.equal((await asked).status, 504);
+    });
+});
+
 describe('stored tiles that got old', () => {
     const TILES = 'ona-plotter-tiles-v1';
     const DAY = 24 * 60 * 60 * 1000;
@@ -1190,18 +1241,14 @@ describe('stored tiles that got old', () => {
         const html = { 'content-type': 'text/html' };
         for (const answer of [new Response('', { status: 500 }), new Response(null, { status: 204 }),
                               new Response('<html>Sign in', { headers: html }),
-                              new Response('<html>Cannot GET', { status: 404, headers: html })]) {
+                              // The server without its charts plugin, and the plugin before it has
+                              // loaded its charts, or without the disk they are on.
+                              new Response('<html>Cannot GET', { status: 404, headers: html }),
+                              new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain' } })]) {
             w.fetchImpl = async () => answer;
             await fetchEvent(w, tile(1));
             assert.equal(await stored(w), 'first');
         }
-    });
-
-    it('removes one the chart no longer has', async () => {
-        const w = await aDayLater();
-        w.fetchImpl = async () => new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain' } });
-        await fetchEvent(w, tile(1));
-        assert.equal(await stored(w), undefined);
     });
 
     it('asks for two at a time and for each once', async () => {

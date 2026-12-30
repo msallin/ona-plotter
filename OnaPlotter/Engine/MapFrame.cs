@@ -677,7 +677,7 @@ public sealed class MapFrame
         // For a file that came, the link was told then.
         if (!arrived) TellLink(chart.Origin, key, httpStatus);
         SwapCoordinator.MarkCheck(chart);
-        if (httpStatus == TileReply.Unusable)
+        if (httpStatus == TileReply.Unusable && chart.Kind == TileSourceKind.Bytes)
         {
             _retries.OnUnusable(key);
             chart.MarkTileChanged(key.Tile);
