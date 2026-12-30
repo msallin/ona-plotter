@@ -28,12 +28,18 @@ public enum NavigationStateClass
 
 /// <summary>The one table of <c>navigation.state</c> values: those of the
 /// Signal K schema, what the NMEA 0183 and NMEA 2000 parsers send for AIS, and
-/// a few plain words that plugins publish.</summary>
+/// a few plain words and other spellings that plugins may publish.</summary>
 public static class NavigationStates
 {
-    // Signal K's own spelling. The schema has forms with a suffix, such as
+    // Signal K's own spelling first. The schema has forms with a suffix, such as
     // "restricted manouverability underwater operations".
-    private const string RestrictedPrefix = "restricted manouverability";
+    private static readonly string[] RestrictedPrefixes =
+    [
+        "restricted manouverability",
+        "restricted manoeuverability",
+        "restricted maneuverability",
+        "restricted manoeuvrability",
+    ];
 
     private static readonly FrozenDictionary<string, NavigationStateClass> Classes =
         new Dictionary<string, NavigationStateClass>
@@ -50,12 +56,15 @@ public static class NavigationStates
             ["trawling-hauling"] = NavigationStateClass.Fishing,
             ["engaged in fishing"] = NavigationStateClass.Fishing,
             ["constrained by draft"] = NavigationStateClass.ConstrainedByDraft,
+            ["constrained by her draught"] = NavigationStateClass.ConstrainedByDraft,
             ["motoring"] = NavigationStateClass.UnderWay,
             ["sailing"] = NavigationStateClass.Sailing,
             ["pushing"] = NavigationStateClass.UnderWay,
             ["pilotage"] = NavigationStateClass.UnderWay,
             ["towing < 200m"] = NavigationStateClass.UnderWay,
             ["towing > 200m"] = NavigationStateClass.UnderWay,
+            ["power-driven vessel towing astern"] = NavigationStateClass.UnderWay,
+            ["power-driven vessel towing alongside"] = NavigationStateClass.UnderWay,
             ["hazardous material high speed"] = NavigationStateClass.UnderWay,
             ["hazardous material wing in ground"] = NavigationStateClass.UnderWay,
             ["drifting"] = NavigationStateClass.UnderWay,
@@ -70,8 +79,10 @@ public static class NavigationStates
     {
         if (state is null) return NavigationStateClass.Unknown;
         if (Classes.TryGetValue(state, out var known)) return known;
-        return state.StartsWith(RestrictedPrefix, StringComparison.Ordinal)
-            ? NavigationStateClass.Restricted
-            : NavigationStateClass.Unknown;
+        foreach (string prefix in RestrictedPrefixes)
+        {
+            if (state.StartsWith(prefix, StringComparison.Ordinal)) return NavigationStateClass.Restricted;
+        }
+        return NavigationStateClass.Unknown;
     }
 }

@@ -15,8 +15,11 @@ namespace OnaPlotter.Services.Alarms;
 /// ship makes under 1 kn.</param>
 /// <param name="AnchorMaxRadiusM">The anchor alarm's swing radius, m.</param>
 /// <param name="Zones">The helm's chosen sailing-area zones.</param>
+/// <param name="CourseIsApproximate">The velocity rests on a magnetic COG
+/// without a variation: good enough for the alarm, not for a duty.</param>
 public readonly record struct CpaOwnState(
-    Cpa.OwnSnapshot Snap, double SogMs, bool Anchored, double? AnchorMaxRadiusM, CpaZones.ZoneSet Zones)
+    Cpa.OwnSnapshot Snap, double SogMs, bool Anchored, double? AnchorMaxRadiusM, CpaZones.ZoneSet Zones,
+    bool CourseIsApproximate)
 {
     /// <summary>
     /// Own state from the navigation data, or null when the position or
@@ -42,8 +45,8 @@ public readonly record struct CpaOwnState(
         // regardless of the helm's magnetic display preference. The alarm
         // alone may use the uncorrected magnetic COG as an approximation
         // (CourseOverGroundIsApproximate): a warning off by the variation
-        // beats none. Nothing is drawn or classified from it. Both ride a
-        // short GPS gap on the last known motion, until it is lost.
+        // beats none. Nothing is drawn or classified from it. COG and SOG
+        // ride a short GPS gap on the last known motion, until it is lost.
         double? cog = data.CourseOverGroundTrueResolved;
         double? sog = data.SpeedOverGroundLastKnown;
         // A pin without a radius (backing down) keeps a measured motion,
@@ -60,7 +63,8 @@ public readonly record struct CpaOwnState(
         // passing protection too (an armed anchor has its own branch).
         double limitSog = stopped && !anchored ? 0
             : sog is double s && double.IsFinite(s) ? s : 0;
-        return new CpaOwnState(snap.Value, limitSog, anchored, data.AnchorMaxRadius, zones);
+        return new CpaOwnState(snap.Value, limitSog, anchored, data.AnchorMaxRadius, zones,
+            data.CourseOverGroundIsApproximate);
     }
 }
 
@@ -233,18 +237,23 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         st.At = now;
         st.Own = own;
         st.Last = result;
-        if (result.Threat != Cpa.Threat.None) HoldCrossing(v.Context, own.Snap, pos, cog, sog, now);
+        if (result.Threat != Cpa.Threat.None) HoldCrossing(v.Context, own, pos, cog, sog, now);
         return result;
     }
 
     /// <summary>Remembers the side of a crossing for as long as the target is
     /// in a band: before that there is no risk of collision, and either boat
-    /// may still turn without a duty.</summary>
-    private void HoldCrossing(string context, in Cpa.OwnSnapshot own, AisDeadReckoning.Position at,
+    /// may still turn without a duty. An approximate own course tells no side:
+    /// what is held stays.</summary>
+    private void HoldCrossing(string context, in CpaOwnState own, AisDeadReckoning.Position at,
         double cog, double sog, DateTime now)
     {
-        var category = Colregs.CategoryOf(own.Lat, own.Lon, Math.Atan2(own.Vx, own.Vy), own.SogMs,
-            at.Latitude, at.Longitude, cog, sog, EncounterOf(context, now));
+        var snap = own.Snap;
+        var held = EncounterOf(context, now);
+        var category = own.CourseIsApproximate
+            ? held
+            : Colregs.CategoryOf(snap.Lat, snap.Lon, Math.Atan2(snap.Vx, snap.Vy), snap.SogMs,
+                at.Latitude, at.Longitude, cog, sog, held);
         if (category is Colregs.Category.CrossingFromPort or Colregs.Category.CrossingFromStarboard)
             _crossings[context] = (category, now);
     }
@@ -261,7 +270,14 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
             return new CpaAssessment(Cpa.Threat.None, null, CpaLimitSet.Normal, pos);
         }
 
-        st.Overtaking = OvertakingNow(own.Snap, p, cog, sog, st.Overtaking);
+        // An approximate own course neither begins nor ends an overtaking.
+        if (!own.CourseIsApproximate)
+        {
+            // Rule 13(d) cuts both ways: a later change of the bearing makes no
+            // overtaking of a crossing either, and relieves nobody of its duty.
+            bool mayBegin = p.TcpaMin > 0 && CrossingOf(v.Context, now) == Colregs.Category.Indeterminate;
+            st.Overtaking = OvertakingNow(own.Snap, p, cog, sog, st.Overtaking, mayBegin);
+        }
         bool overtaken = CpaLimitSelector.IsOvertaken(own.Snap, p.TargetEastM, p.TargetNorthM, cog, sog, st.WasOvertaken);
         if (CpaLimitSelector.BothSlow(own.SogMs, sog, st.WasSlow)) st.BothSlowSince ??= now;
         else st.BothSlowSince = null;
@@ -300,23 +316,23 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
     /// <summary>
     /// The overtaking under way between the two boats, by one rule for both
     /// directions (<see cref="CpaLimitSelector.IsOvertaken"/>). It starts with
-    /// the overtaking boat more than 22.5 deg abaft the other's beam and the
-    /// closest approach still ahead, and lasts whatever the bearing becomes:
+    /// the overtaking boat more than 22.5 deg abaft the other's beam, the
+    /// closest approach still ahead and no crossing under way
+    /// (<paramref name="mayBegin"/>), and lasts whatever the bearing becomes:
     /// until the two are a mile apart, or the overtaking boat no longer makes
     /// more way along the other's course.
     /// </summary>
     private static Colregs.Category OvertakingNow(in Cpa.OwnSnapshot own, in Cpa.Passage p,
-        double cog, double sog, Colregs.Category held)
+        double cog, double sog, Colregs.Category held, bool mayBegin)
     {
-        bool ahead = p.TcpaMin > 0;
         bool weDid = held == Colregs.Category.Overtaking;
-        if ((weDid || ahead)
+        if ((weDid || mayBegin)
             && CpaLimitSelector.IsOvertaken(own, p.TargetEastM, p.TargetNorthM, cog, sog, weDid))
             return Colregs.Category.Overtaking;
 
         // The same with the boats swapped; the rule reads the velocity only.
         bool theyDid = held == Colregs.Category.BeingOvertaken;
-        if (!theyDid && !ahead) return Colregs.Category.Indeterminate;
+        if (!theyDid && !mayBegin) return Colregs.Category.Indeterminate;
         var target = new Cpa.OwnSnapshot(0, 0, Math.Sin(cog) * sog, Math.Cos(cog) * sog, sog);
         return CpaLimitSelector.IsOvertaken(target, -p.TargetEastM, -p.TargetNorthM,
                 Math.Atan2(own.Vx, own.Vy), own.SogMs, theyDid)
@@ -360,10 +376,15 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         if (_states.TryGetValue(context, out var st) && Lasts(st.At, now)
             && st.Overtaking != Colregs.Category.Indeterminate)
             return st.Overtaking;
-        return _crossings.TryGetValue(context, out var crossing) && Lasts(crossing.At, now)
+        return CrossingOf(context, now);
+    }
+
+    /// <summary>The side of the crossing under way; Indeterminate for
+    /// none.</summary>
+    private Colregs.Category CrossingOf(string context, DateTime now) =>
+        _crossings.TryGetValue(context, out var crossing) && Lasts(crossing.At, now)
             ? crossing.Side
             : Colregs.Category.Indeterminate;
-    }
 
     private static bool Lasts(DateTime at, DateTime now) => (now - at).Duration() <= StateExpiry;
 

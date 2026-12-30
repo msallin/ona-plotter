@@ -40,6 +40,14 @@ public class NavigationStatesTests
     [Arguments("under way using engine", NavigationStateClass.UnderWay)]
     [Arguments("under way sailing", NavigationStateClass.Sailing)]
     [Arguments("engaged in fishing", NavigationStateClass.Fishing)]
+    // Other spellings.
+    [Arguments("restricted manoeuverability", NavigationStateClass.Restricted)]
+    [Arguments("restricted maneuverability", NavigationStateClass.Restricted)]
+    [Arguments("restricted manoeuvrability", NavigationStateClass.Restricted)]
+    [Arguments("restricted manoeuvrability underwater operations", NavigationStateClass.Restricted)]
+    [Arguments("constrained by her draught", NavigationStateClass.ConstrainedByDraft)]
+    [Arguments("power-driven vessel towing astern", NavigationStateClass.UnderWay)]
+    [Arguments("power-driven vessel towing alongside", NavigationStateClass.UnderWay)]
     [Arguments(null, NavigationStateClass.Unknown)]
     public async Task EveryStateHasItsClass(string? state, NavigationStateClass expected)
         => await Assert.That(NavigationStates.ClassOf(state)).IsEqualTo(expected);

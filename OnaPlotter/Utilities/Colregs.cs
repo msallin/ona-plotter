@@ -141,8 +141,9 @@ public static class Colregs
     /// tell, so the caller remembers it; <see cref="Category.Indeterminate"/>
     /// for none. An overtaking stands above the bearing of the moment: Rule
     /// 13(d), a later change of it makes neither a crossing vessel. A crossing
-    /// keeps its side, however the bearing wanders over the bow, unless they
-    /// come to meet head-on or the target now comes from the other side.</param>
+    /// keeps its side, however the bearing wanders over the bow or abaft the
+    /// beam, unless they come to meet head-on or the target now comes from the
+    /// other side.</param>
     public static Category CategoryOf(
         double ownLat, double ownLon, double ownCogRad, double ownSogMs,
         double tgtLat, double tgtLon, double tgtCogRad, double tgtSogMs,

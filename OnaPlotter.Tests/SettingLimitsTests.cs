@@ -28,19 +28,19 @@ public class SettingLimitsTests
         new(SettingKeys.ChartSaturationPercent, 100, 50, 150, s => s.ChartSaturationPercent, (s, v) => s.SetChartSaturationPercentAsync((int)v), IsWhole: true),
         new(SettingKeys.ChartBrightnessPercent, 100, 50, 150, s => s.ChartBrightnessPercent, (s, v) => s.SetChartBrightnessPercentAsync((int)v), IsWhole: true),
         new(SettingKeys.ChartUpscaleLevels, 2, 0, 5, s => s.ChartUpscaleLevels, (s, v) => s.SetChartUpscaleLevelsAsync((int)v), IsWhole: true),
-        new(SettingKeys.DepthAlarmThreshold, 2, 0, 50, s => s.DepthAlarmThreshold, (s, v) => s.SetDepthAlarmThresholdAsync(v)),
-        new(SettingKeys.CpaAlarmNm, 0.25, 0.01, 5, s => s.CpaAlarmNm, (s, v) => s.SetCpaAlarmNmAsync(v),
+        new(SettingKeys.DepthAlarmThreshold, 2, 0, 200, s => s.DepthAlarmThreshold, (s, v) => s.SetDepthAlarmThresholdAsync(v)),
+        new(SettingKeys.CpaAlarmNm, 0.25, 0.01, 20, s => s.CpaAlarmNm, (s, v) => s.SetCpaAlarmNmAsync(v),
             Given: [.. CustomCpa, (SettingKeys.CpaWarnNm, "0.01")]),
-        new(SettingKeys.TcpaAlarmMin, 6, 1, 120, s => s.TcpaAlarmMin, (s, v) => s.SetTcpaAlarmMinAsync(v),
+        new(SettingKeys.TcpaAlarmMin, 6, 1, 240, s => s.TcpaAlarmMin, (s, v) => s.SetTcpaAlarmMinAsync(v),
             Given: [.. CustomCpa, (SettingKeys.TcpaWarnMin, "1")]),
-        new(SettingKeys.CpaWarnNm, 0.5, 0.01, 10, s => s.CpaWarnNm, (s, v) => s.SetCpaWarnNmAsync(v),
+        new(SettingKeys.CpaWarnNm, 0.5, 0.01, 20, s => s.CpaWarnNm, (s, v) => s.SetCpaWarnNmAsync(v),
             Given: [.. CustomCpa, (SettingKeys.CpaAlarmNm, "0.01")]),
-        new(SettingKeys.TcpaWarnMin, 12, 1, 120, s => s.TcpaWarnMin, (s, v) => s.SetTcpaWarnMinAsync(v),
+        new(SettingKeys.TcpaWarnMin, 12, 1, 240, s => s.TcpaWarnMin, (s, v) => s.SetTcpaWarnMinAsync(v),
             Given: [.. CustomCpa, (SettingKeys.TcpaAlarmMin, "1")]),
         new(SettingKeys.WindShiftAlarmThreshold, 30, 5, 90, s => s.WindShiftAlarmThreshold, (s, v) => s.SetWindShiftAlarmThresholdAsync(v)),
         new(SettingKeys.WindShiftLookbackMinutes, 10, 1, 30, s => s.WindShiftLookbackMinutes, (s, v) => s.SetWindShiftLookbackMinutesAsync(v)),
         new(SettingKeys.WindShiftMinTrueWindSpeed, 5, 0, 20, s => s.WindShiftMinTrueWindSpeed, (s, v) => s.SetWindShiftMinTrueWindSpeedAsync(v)),
-        new(SettingKeys.AnchorTideSafetyMargin, 0.5, 0, 5, s => s.AnchorTideSafetyMargin, (s, v) => s.SetAnchorTideSafetyMarginAsync(v)),
+        new(SettingKeys.AnchorTideSafetyMargin, 0.5, 0, 20, s => s.AnchorTideSafetyMargin, (s, v) => s.SetAnchorTideSafetyMarginAsync(v)),
         new(SettingKeys.AnchorTideHorizonHours, 24, 1, 168, s => s.AnchorTideHorizonHours, (s, v) => s.SetAnchorTideHorizonHoursAsync(v)),
         new(SettingKeys.AnchorIncompleteAlarmMinutes, 5, 1, 60, s => s.AnchorIncompleteAlarmMinutes, (s, v) => s.SetAnchorIncompleteAlarmMinutesAsync(v)),
         new(SettingKeys.AnchorAutoRadiusSafetyMargin, 5, 0, 20, s => s.AnchorAutoRadiusSafetyMargin, (s, v) => s.SetAnchorAutoRadiusSafetyMarginAsync(v)),
@@ -87,6 +87,20 @@ public class SettingLimitsTests
 
             await Assert.That(c.Get(settings)).IsEqualTo(held).Because($"stored {entered}");
         }
+    }
+
+    [Test]
+    public async Task AHighAlarmLimit_IsNotLowered()
+    {
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.DepthAlarmThreshold, "60");
+        await kv.SetAsync(SettingKeys.CpaSailingArea, "custom");
+        await kv.SetAsync(SettingKeys.CpaAlarmNm, "6");
+        var settings = SettingsServiceFactory.Create(kv);
+
+        await settings.InitializeAsync();
+
+        await Assert.That((settings.DepthAlarmThreshold, settings.CpaAlarmNm)).IsEqualTo((60.0, 6.0));
     }
 
     [Test]

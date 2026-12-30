@@ -18,15 +18,16 @@ const STORED = {
     'ona.units.v1': 'imperial-us',
     'ona.cpaSailingArea.v1': 'custom',
     'ona.cpaAlarmNm.v1': '0.0987',
-    'ona.cpaWarnNm.v1': '9.8765',
-    'ona.tcpaAlarmMin.v1': '110',
-    'ona.tcpaWarnMin.v1': '120',
-    'ona.depthAlarmThreshold.v1': '49.123',
+    'ona.cpaWarnNm.v1': '19.8765',
+    'ona.tcpaAlarmMin.v1': '230',
+    'ona.tcpaWarnMin.v1': '240',
+    'ona.depthAlarmThreshold.v1': '199.123',
+    'ona.anchorTideSafetyMargin.v1': '19.876',
     'ona.arrivalCircleMeters.v1': '987.65',
 };
 
 /** What of the page's number fields and their units cannot be read: "cpa-warn-nm
- * 11.366 needs 52 px of 31". */
+ * 22.873 needs 52 px of 31". */
 function unreadable() {
     const pen = document.createElement('canvas').getContext('2d');
     const found = [];
@@ -57,7 +58,7 @@ for (const viewport of VIEWPORTS) {
             for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
         }, STORED);
         await page.goto('settings');
-        await expect(page.locator('#cpa-warn-nm')).toHaveValue('11.366');
+        await expect(page.locator('#cpa-warn-nm')).toHaveValue('22.873');
         const { count, found } = await page.evaluate(unreadable);
         expect(count).toBeGreaterThan(8);
         expect(found).toEqual([]);

@@ -19,7 +19,7 @@ public class CpaThreatEvaluatorTests
     private static CpaOwnState Own(double cogDeg = 0, double sogMs = 5, CpaZones.ZoneSet? zones = null,
         bool anchored = false, double? swingM = null)
         => new(Cpa.PrecomputeOwn(OwnLat, OwnLon, cogDeg * Math.PI / 180, anchored ? 0 : sogMs)!.Value,
-            sogMs, anchored, swingM, zones ?? CpaZones.Coastal);
+            sogMs, anchored, swingM, zones ?? CpaZones.Coastal, CourseIsApproximate: false);
 
     private static AisVessel Target(double northM, double eastM, double cogDeg, double sogMs,
         DateTime fix, string ctx = "vessels.urn:mrn:imo:mmsi:211000001")
@@ -427,16 +427,15 @@ public class CpaThreatEvaluatorTests
     }
 
     [Test]
-    public async Task Overtaking_EndsWhenTheOtherBoatIsNoLongerSlower()
+    [Arguments(20, -100, 30, Colregs.Category.CrossingFromPort)] // on its crossing course
+    [Arguments(-300, 0, 0, Colregs.Category.BeingOvertaken)] // astern: now it overtakes us
+    public async Task Overtaking_EndsWhenTheOtherBoatIsNoLongerSlower(
+        int northM, int eastM, int cogDeg, Colregs.Category expected)
     {
-        // It speeds up on its crossing course, and then overtakes us.
         var ev = await Overtaking();
         var t1 = T0.AddSeconds(1);
-        ev.Assess(Target(20, -100, 30, 9, t1), Own(), t1);
-        await Assert.That(ev.EncounterOf(Ctx, t1)).IsEqualTo(Colregs.Category.CrossingFromPort);
-        var t2 = T0.AddSeconds(2);
-        ev.Assess(Target(-300, 0, 0, 9, t2), Own(), t2);
-        await Assert.That(ev.EncounterOf(Ctx, t2)).IsEqualTo(Colregs.Category.BeingOvertaken);
+        ev.Assess(Target(northM, eastM, cogDeg, 9, t1), Own(), t1);
+        await Assert.That(ev.EncounterOf(Ctx, t1)).IsEqualTo(expected);
     }
 
     [Test]
@@ -458,6 +457,141 @@ public class CpaThreatEvaluatorTests
         await Assert.That(ev.EncounterOf(Ctx, later)).IsEqualTo(Colregs.Category.Indeterminate);
         ev.Assess(SlowerAbeam(later), Own(), later);
         await Assert.That(ev.EncounterOf(Ctx, later)).IsEqualTo(Colregs.Category.Indeterminate);
+    }
+
+    // --- a crossing does not become an overtaking ---------------------------
+
+    /// <summary>The encounters named in four minutes, judged once a second, from
+    /// the first one on.</summary>
+    /// <param name="bearingDeg">Where the target bears at the start.</param>
+    /// <param name="rangeM">How far off it is at the start.</param>
+    /// <param name="ownCog">Our course, by the second.</param>
+    /// <param name="ownSogMs">Our speed.</param>
+    /// <param name="targetCog">Its course, by the second.</param>
+    /// <param name="targetSogMs">Its speed.</param>
+    private static List<Colregs.Category> EncountersOf(double bearingDeg, double rangeM,
+        Func<int, double> ownCog, double ownSogMs, Func<int, double> targetCog, double targetSogMs)
+    {
+        static (double North, double East) Along(double deg, double length)
+            => (length * Math.Cos(deg * Math.PI / 180), length * Math.Sin(deg * Math.PI / 180));
+
+        var ev = New();
+        var (north, east) = Along(bearingDeg, rangeM);
+        var named = new List<Colregs.Category>();
+        for (int s = 0; s < 240; s++)
+        {
+            var now = T0.AddSeconds(s);
+            ev.Assess(Target(north, east, targetCog(s), targetSogMs, now), Own(ownCog(s), ownSogMs), now);
+            var encounter = ev.EncounterOf(Ctx, now);
+            if (named.Count > 0 || encounter != Colregs.Category.Indeterminate) named.Add(encounter);
+            var (ownNorth, ownEast) = Along(ownCog(s), ownSogMs);
+            var (targetNorth, targetEast) = Along(targetCog(s), targetSogMs);
+            north += targetNorth - ownNorth;
+            east += targetEast - ownEast;
+        }
+        return named;
+    }
+
+    // Two seconds of noise in a course, enough to take the other boat past the
+    // line 22.5 degrees abaft the beam.
+    private static double Wavering(int second) => second is 60 or 61 ? 359 : 0;
+
+    [Test]
+    public async Task ACrossingFromStarboard_StaysOne_WhenNoiseTakesItAbaftOurBeam()
+        => await Assert.That(EncountersOf(112, 1500, Wavering, 3, _ => 333.7, 4.18).Distinct())
+            .IsEquivalentTo([Colregs.Category.CrossingFromStarboard]);
+
+    [Test]
+    public async Task ACrossingFromPort_StaysOne_WhenNoiseTakesUsAbaftItsBeam()
+        => await Assert.That(EncountersOf(292, 1500, _ => 333.7, 4.18, Wavering, 3).Distinct())
+            .IsEquivalentTo([Colregs.Category.CrossingFromPort]);
+
+    [Test]
+    public async Task ACrossing_StaysOne_WhenOurOwnTurnTakesItAbaftOurBeam()
+        => await Assert.That(EncountersOf(100, 1200, s => s < 60 ? 0 : 340, 3, _ => 325, 4.5).Distinct())
+            .IsEquivalentTo([Colregs.Category.CrossingFromStarboard]);
+
+    [Test]
+    public async Task AfterACrossingIsOver_AnOvertakingMayBegin()
+    {
+        var ev = New();
+        ev.Assess(Crosser(100, 60, T0), Own(), T0);
+        // In no band any more, and then up from astern.
+        int over = (int)CpaThreatEvaluator.StateExpiry.TotalSeconds + 1;
+        for (int s = 1; s < over; s++) ev.Assess(Target(5000, 5000, 90, 5, T0.AddSeconds(s)), Own(), T0.AddSeconds(s));
+        var now = T0.AddSeconds(over);
+        ev.Assess(Target(-300, 0, 0, 9, now), Own(), now);
+        await Assert.That(ev.EncounterOf(Ctx, now)).IsEqualTo(Colregs.Category.BeingOvertaken);
+    }
+
+    // --- an uncorrected magnetic course holds nothing ------------------------
+
+    /// <summary>Own ship on 000 true at 5 m/s, told as 020 magnetic where the
+    /// variation is 20 degrees west.</summary>
+    private static NavigationData OnAMagneticCourse()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyPosition(OwnLat, OwnLon);
+        nav.Apply("navigation.courseOverGroundMagnetic", 20 * Math.PI / 180);
+        nav.Apply("navigation.speedOverGround", 5.0);
+        return nav;
+    }
+
+    /// <summary>Judges the target once a second, from
+    /// <paramref name="fromS"/> to <paramref name="toS"/>, and says what duty
+    /// it leaves.</summary>
+    private static string? JudgedFor(CpaThreatEvaluator ev, NavigationData nav,
+        Func<DateTime, AisVessel> target, int fromS, int toS)
+    {
+        for (int s = fromS; s <= toS; s++)
+            ev.Assess(target(T0.AddSeconds(s)), CpaOwnState.From(nav, CpaZones.Coastal)!.Value, T0.AddSeconds(s));
+        var now = T0.AddSeconds(toS);
+        var last = target(now);
+        return EncounterColregs.Of(ev, nav, new FakeSettings { OwnVesselType = Colregs.VesselType.Power }, last,
+                AisDeadReckoning.PositionAt(last, now)!.Value, now) is { } r
+            ? $"{r.Category} {r.Role}"
+            : null;
+    }
+
+    [Test]
+    // Bearing 010: on the starboard bow, which 020 makes the port bow.
+    [Arguments(600, 106, 134, 1, "CrossingFromStarboard GiveWay")]
+    // Bearing 255: just abaft the port beam, which 020 makes well abaft it.
+    [Arguments(-78, -290, 45, 7, "CrossingFromPort StandOn")]
+    // Bearing 125: up from astern, which 020 makes the starboard beam.
+    [Arguments(-172, 246, 340, 9, "BeingOvertaken StandOn")]
+    public async Task TheDutyIsThatOfTheTrueCourse_OnceTheVariationArrives(
+        int northM, int eastM, int cogDeg, int sogMs, string expected)
+    {
+        var ev = New();
+        var nav = OnAMagneticCourse();
+        AisVessel At(DateTime now) => Target(northM, eastM, cogDeg, sogMs, now);
+        await Assert.That(JudgedFor(ev, nav, At, 0, 5)).IsNull();
+        await Assert.That(ev.EncounterOf(Ctx, T0.AddSeconds(5))).IsEqualTo(Colregs.Category.Indeterminate);
+
+        nav.Apply("navigation.magneticVariation", -20 * Math.PI / 180);
+
+        await Assert.That(JudgedFor(ev, nav, At, 5, 6)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(400, 300, 270, 5, Colregs.Category.CrossingFromStarboard)]
+    [Arguments(300, 0, 0, 2, Colregs.Category.Overtaking)]
+    public async Task AnEncounterFromTheTrueCourse_OutlastsATimeWithoutOne(
+        int northM, int eastM, int cogDeg, int sogMs, Colregs.Category expected)
+    {
+        var ev = New();
+        ev.Assess(Target(northM, eastM, cogDeg, sogMs, T0), Own(), T0);
+        // Longer than a state lasts that nothing refreshes. On the course told
+        // now the boat comes from the other side, and nobody overtakes.
+        var approximate = Own(cogDeg: 60) with { CourseIsApproximate = true };
+        var now = T0;
+        for (int s = 1; s <= 40; s++)
+        {
+            now = T0.AddSeconds(s);
+            ev.Assess(Target(300, 100, 180, 5, now), approximate, now);
+        }
+        await Assert.That(ev.EncounterOf(Ctx, now)).IsEqualTo(expected);
     }
 
     // --- raising gates ----------------------------------------------------
