@@ -210,8 +210,8 @@ jobs:
       # skip themselves on WebKit.
       #
       # The CHROMIUM specs run there alone: WebKit takes many minutes for the
-      # layout, hung-tiles counts on Chromium's connection limit, and only that
-      # leg's stack has the radar.
+      # layout, hung-tiles counts on Chromium's connection limit, live-server is
+      # about the server's part, and only that leg's stack has the radar.
       #
       # Fuzz skips itself without FUZZ_CLICKS, which only a run started by hand
       # has. It logs its seed, so a failure reproduces on a dev machine.
@@ -243,7 +243,7 @@ jobs:
             fuzz
           CHROMIUM: >-
             hud-layout layout-matrix mouse-touchscreen long-press weather hung-tiles
-            radar radar-resume
+            radar radar-resume live-server
           BROWSER: ${{ matrix.browser }}
           SHARD: ${{ matrix.shard }}/3
         run: |
@@ -258,7 +258,7 @@ jobs:
             -e FUZZ_CLICKS -e RADAR \
             "mcr.microsoft.com/playwright:v$version-noble" \
             npx playwright test --project="$BROWSER" --reporter=list \
-            --workers=1 --shard="$SHARD" \
+            --shard="$SHARD" \
             $FILES
 
       # The list reporter writes no HTML report; the per-test screenshot
