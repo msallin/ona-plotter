@@ -116,14 +116,14 @@ public sealed class Aton
         {
             case SkPaths.Name:
                 {
-                    var v = AsString(rawValue);
+                    var v = AsString(rawValue, Name);
                     if (Name == v) return false;
                     Name = v;
                     return true;
                 }
             case SkPaths.Mmsi:
                 {
-                    var v = AsString(rawValue);
+                    var v = AsString(rawValue, Mmsi);
                     if (Mmsi == v) return false;
                     Mmsi = v;
                     return true;
@@ -134,7 +134,7 @@ public sealed class Aton
                 return ApplyAtonType(rawValue);
             case SkPaths.Sensors.AisClass:
                 {
-                    var v = AsString(rawValue);
+                    var v = AsString(rawValue, AisClass);
                     if (AisClass == v) return false;
                     AisClass = v;
                     return true;
@@ -151,18 +151,8 @@ public sealed class Aton
     private bool ApplyIdentityBundle(JsonElement bundle)
     {
         bool changed = false;
-        if (bundle.TryGetProperty("name", out var n)
-            && n.ValueKind == JsonValueKind.String)
-        {
-            var nameStr = n.GetString();
-            if (Name != nameStr) { Name = nameStr; changed = true; }
-        }
-        if (bundle.TryGetProperty("mmsi", out var m)
-            && m.ValueKind == JsonValueKind.String)
-        {
-            var mmsiStr = m.GetString();
-            if (Mmsi != mmsiStr) { Mmsi = mmsiStr; changed = true; }
-        }
+        if (bundle.TextOf("name") is { } name && Name != name) { Name = name; changed = true; }
+        if (bundle.TextOf("mmsi") is { } mmsi && Mmsi != mmsi) { Mmsi = mmsi; changed = true; }
         if (bundle.TryGetProperty("atonType", out var t))
         {
             changed |= ApplyAtonType(t);
@@ -206,12 +196,7 @@ public sealed class Aton
             {
                 if (TypeId != v0) { TypeId = v0; changed = true; }
             }
-            if (el.TryGetProperty("name", out var nameEl)
-                && nameEl.ValueKind == JsonValueKind.String)
-            {
-                var v = nameEl.GetString();
-                if (TypeName != v) { TypeName = v; changed = true; }
-            }
+            if (el.TextOf("name") is { } name && TypeName != name) { TypeName = name; changed = true; }
             return changed;
         }
         // Bare-number form: just the id. A non-integral or out-of-range
@@ -253,6 +238,12 @@ public sealed class Aton
         _ => held,
     };
 
-    private static string? AsString(DeltaValue rawValue) =>
-        rawValue.IsNull ? null : rawValue.ToString();
+    // JSON null clears. An element is an object or a text that is none, and
+    // leaves what is held.
+    private static string? AsString(DeltaValue rawValue, string? held) => rawValue.Kind switch
+    {
+        DeltaValueKind.Null => null,
+        DeltaValueKind.Element => held,
+        _ => rawValue.ToString(),
+    };
 }

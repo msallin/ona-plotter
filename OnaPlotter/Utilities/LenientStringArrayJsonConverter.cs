@@ -10,6 +10,7 @@ namespace OnaPlotter.Utilities;
 /// <code>
 /// ["DEPARE", "LNDARE"]           -> DEPARE, LNDARE
 /// ["DEPARE", 7, {"id": "X"}]     -> DEPARE
+/// ["DEPARE", "\ud800"]           -> DEPARE (half a surrogate pair is no text)
 /// "DEPARE", 7, {}, null          -> null (the rest of the document still reads)
 /// </code>
 /// </summary>
@@ -27,7 +28,7 @@ public sealed class LenientStringArrayJsonConverter : JsonConverter<string[]?>
         var texts = new List<string>();
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
-            if (reader.TokenType == JsonTokenType.String) texts.Add(reader.GetString()!);
+            if (reader.TokenType == JsonTokenType.String && reader.TextOrNull() is { } text) texts.Add(text);
             else reader.Skip();
         }
         return [.. texts];

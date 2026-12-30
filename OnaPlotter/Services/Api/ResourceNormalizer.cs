@@ -96,8 +96,8 @@ internal static class ResourceNormalizer
 
     /// <summary>Like <see cref="Read{T}"/>, but when that throws it returns what
     /// can be read of the outline, the hazard mark and the name, so that one bad
-    /// field does not end a hazard's alarm. It is a hazard unless its fields can
-    /// be read and have no mark, or one that says no.</summary>
+    /// field does not end a hazard's alarm. It is a hazard unless it is an object
+    /// that has no mark, or one that says no.</summary>
     public static SignalkRegion ReadRegion(JsonElement value)
     {
         try
@@ -107,21 +107,17 @@ internal static class ResourceNormalizer
         catch (JsonException) { }
         var region = new SignalkRegion { Stored = value, IsHazard = true };
         if (value.ValueKind != JsonValueKind.Object) return region;
-        try
+        var feature = value.Field("feature");
+        var geometry = feature.Field("geometry");
+        if (geometry.Field("type").TextOrNull() is { } type)
         {
-            var feature = value.Field("feature");
-            var geometry = feature.Field("geometry");
-            if (geometry.Field("type") is { ValueKind: JsonValueKind.String } type)
+            region.Feature = new GeoJsonFeature
             {
-                region.Feature = new GeoJsonFeature
-                {
-                    Geometry = new GeoJsonGeometry { Type = type.GetString()!, Coordinates = geometry.Field("coordinates") },
-                };
-            }
-            region.IsHazard = value.IsMarkedHazard() || feature.Field("properties").IsMarkedHazard();
-            if (value.Field("name") is { ValueKind: JsonValueKind.String } name) region.Name = name.GetString();
+                Geometry = new GeoJsonGeometry { Type = type, Coordinates = geometry.Field("coordinates") },
+            };
         }
-        catch (InvalidOperationException) { } // Text that is no valid Unicode.
+        region.IsHazard = value.IsMarkedHazard() || feature.Field("properties").IsMarkedHazard();
+        region.Name = value.Field("name").TextOrNull();
         return region;
     }
 }

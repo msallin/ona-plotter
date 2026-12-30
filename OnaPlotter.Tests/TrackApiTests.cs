@@ -602,4 +602,22 @@ public class TrackApiTests
         await Assert.That(pts[0].WindDirectionTrue).IsEqualTo(4.71);
     }
 
+    [Test]
+    public async Task A_Broken_Text_Costs_Its_Column_Or_Row_And_No_Others()
+    {
+        string body = """
+        {
+            "values": [{"path":"navigation.position","method":"\ud800"},{"path":"\ud800"}],
+            "data": [
+                ["\ud800", [-76, 24], 1],
+                ["2026-04-23T14:00:00Z\ud800", [-76, 24], 1],
+                ["2026-04-23T14:02:00Z", [-76, 24], 1]
+            ]
+        }
+        """;
+
+        var points = (await LastHourAsync(HistoryApi(body))).Value;
+
+        await Assert.That(points!.Single().Timestamp.Minute).IsEqualTo(2);
+    }
 }

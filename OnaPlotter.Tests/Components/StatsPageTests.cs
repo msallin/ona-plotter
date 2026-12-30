@@ -55,7 +55,7 @@ public sealed class StatsPageTests
     [Test]
     [Arguments(501, "The server has no history provider", "signalk-parquet")]
     [Arguments(500, "Couldn't load the track", "no luck")]
-    [Arguments(null, "No track data for this window", "navigation.position")]
+    [Arguments(null, "No track data for this window", "default history provider")]
     public async Task Without_A_Track_The_Page_Says_Why(int? failedWith, string title, string message)
     {
         await using var ctx = NewContext();

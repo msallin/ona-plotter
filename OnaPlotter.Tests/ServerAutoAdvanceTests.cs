@@ -15,6 +15,7 @@ public class ServerAutoAdvanceTests
     // A later server's: it has the setting, so it may move the route on.
     [Arguments("""{"autoAdvance":"eta"}""", "eta", null, true)]
     [Arguments("""{"autoAdvance":true}""", "true", null, true)]
+    [Arguments("""{"autoAdvance":"\ud800"}""", "\"\\ud800\"", null, true)]
     [Arguments("""{"autoAdvance":null}""", null, null, false)]
     [Arguments("{}", null, null, false)]
     public async Task Read_TellsTheModeAndWhoMovesOn(string course, string? raw, RouteAdvanceMode? mode, bool advances)

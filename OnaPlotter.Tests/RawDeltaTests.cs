@@ -42,7 +42,6 @@ public class RawDeltaTests
     [Arguments(""" "Only 'instant' and 'fixed' policies supported" """, "-")]
     [Arguments("""{"context":"vessels.self","updates":[""", "-")]
     [Arguments("""{"context":"vessels.self","updates":[1]}""", "-")]
-    [Arguments("""{"context":"vessels.self","updates":[{"values":[{"path":"name","value":"Bad \ud83d"}]}]}""", "-")]
     [Arguments("", "-")]
     public async Task What_Is_No_Delta_Is_One_Row_With_Its_Text(string json, string context)
     {
@@ -84,6 +83,8 @@ public class RawDeltaTests
     [Arguments("""{"path":"a","value":{"b":1,"c":2,"d":3,"e":4,"f":5}}""", "a", "{b, c, d, e, …}")]
     [Arguments("""{"path":"a","value":"0123456789012345678901234567890123456789012345678901234567890"}""", "a",
         "\"01234567890123456789012345678901234567890123456789012345678…\"")]
+    [Arguments("""{"path":"a","value":"Bad \ud83d"}""", "a", "\"Bad \\ud83d\"")]
+    [Arguments("""{"path":"\ud800","value":1}""", "(no path)", "1")]
     public async Task A_Value_Is_Told_In_One_Line(string value, string path, string summary)
     {
         var row = RawDelta.Parse($$"""{"updates":[{"values":[{{value}}]}]}""", Now).Single();
@@ -116,5 +117,16 @@ public class RawDeltaTests
         var row = RawDelta.Parse($$"""{"updates":[{{update}}]}""", Now).Single();
 
         await Assert.That((row.Source, row.SourceLabel)).IsEqualTo((source, label));
+    }
+
+    [Test]
+    public async Task A_Broken_Text_Of_An_Update_Costs_Only_Itself()
+    {
+        var row = RawDelta.Parse("""
+            {"context":"\ud800","updates":[{"$source":"\ud800","timestamp":"\ud800","values":[{"path":"a","value":1}]}]}
+            """, Now).Single();
+
+        await Assert.That((row.TimeLabel, row.ContextLabel, row.SourceLabel, row.Path))
+            .IsEqualTo((Clock(Now), "-", "", "a"));
     }
 }

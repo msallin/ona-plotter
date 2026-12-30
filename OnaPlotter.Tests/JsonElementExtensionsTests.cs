@@ -231,4 +231,16 @@ public class JsonElementExtensionsTests
         // A half-parsed fix must never leak: outputs are zeroed on false.
         await Assert.That(LatLon(json)).IsEqualTo((false, 0.0, 0.0));
     }
+
+    [Test]
+    [Arguments("\"lost\"", true)]
+    [Arguments("\"tracking\"", false)]
+    [Arguments("7", false)]
+    [Arguments("\"\\ud800\"", false)]
+    public async Task IsText_IsTrueForThatStringOnly(string json, bool isLost)
+    {
+        using var doc = JsonDocument.Parse(json);
+
+        await Assert.That(doc.RootElement.IsText("lost")).IsEqualTo(isLost);
+    }
 }

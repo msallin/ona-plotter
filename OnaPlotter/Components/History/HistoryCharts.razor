@@ -38,7 +38,7 @@
                        checked="@_enabled.Contains(chart.Identifier)"
                        disabled="@(!renderable)"
                        @onchange="e => Toggle(chart, e.Value is true)" />
-                <span>@(string.IsNullOrEmpty(chart.Name) ? chart.Identifier : chart.Name)</span>
+                <span>@chart.Name</span>
                 @if (badge is not null)
                 {
                     <span class="chart-format-badge" aria-label="@($"{badge}: {refusal}")">@badge</span>

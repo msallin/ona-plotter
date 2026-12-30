@@ -129,12 +129,12 @@ public sealed class CourseApi : ICourseApi
     {
         if (course.ValueKind != JsonValueKind.Object
             || !course.TryGetProperty("activeRoute", out var route) || route.ValueKind != JsonValueKind.Object
-            || !route.TryGetProperty("href", out var href) || href.ValueKind != JsonValueKind.String)
+            || route.TextOf("href") is not { } href)
             return null;
         int? pointIndex = route.TryGetProperty("pointIndex", out var index) && index.ValueKind == JsonValueKind.Number
             && index.TryGetInt32(out int i) ? i : null;
         bool reverse = route.TryGetProperty("reverse", out var rv) && rv.ValueKind == JsonValueKind.True;
-        return new(href.GetString()!, pointIndex, reverse);
+        return new(href, pointIndex, reverse);
     }
 
     public async Task<ApiResult> ClearAsync(CancellationToken ct = default) =>

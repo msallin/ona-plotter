@@ -119,6 +119,7 @@ public class ResourceNormalizerTests
     [Arguments("""{"name":7,"isHazard":"yes"}""", null, true)]
     [Arguments("""{"name":7,"feature":{"properties":{"isHazard":true}}}""", null, true)]
     [Arguments("""{"name":"\ud800","isHazard":false}""", null, false)]
+    [Arguments("""{"name":"Bay","feature":{"geometry":{"type":"\ud800"}}}""", "Bay", false)]
     [Arguments("42", null, true)]
     public async Task ReadRegion_ThatCannotBeRead_IsAHazard_UnlessItSaysItIsNone(string json, string? name, bool isHazard)
     {

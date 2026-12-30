@@ -38,6 +38,20 @@ public class ResourceExporterTests
     }
 
     [Test]
+    [Arguments(null)]
+    [Arguments(" ")]
+    public async Task ADescriptionThatStandsOnlyInTheProperties_IsInTheFile(string? own)
+    {
+        var route = MakeRoute("Passage C", own, [[8.5, 47.4], [8.6, 47.5]]);
+        route.Feature!.Properties = new GeoJsonProperties { Description = "Keep the red buoy to port" };
+
+        await Assert.That(ResourceExporter.RouteGpx(route)!).Contains("<desc>Keep the red buoy to port</desc>");
+        using var json = JsonDocument.Parse(ResourceExporter.RouteGeoJson(route)!);
+        await Assert.That(json.RootElement.GetProperty("properties").GetProperty("description").GetString())
+            .IsEqualTo("Keep the red buoy to port");
+    }
+
+    [Test]
     public async Task RouteGeoJson_EmitsLineStringInLonLatOrder()
     {
         var route = MakeRoute("Passage B", null, [[8.5, 47.4], [8.6, 47.5]]);

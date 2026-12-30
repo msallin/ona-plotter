@@ -100,10 +100,8 @@ public sealed class NotificationsApi : INotificationsApi
         ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.SelfNotification(path)), _logger,
             static root => root.ValueKind == JsonValueKind.Object
                 && root.TryGetProperty("value", out var value)
-                && value.ValueKind == JsonValueKind.Object
-                && value.TryGetProperty("state", out var state)
-                && state.ValueKind == JsonValueKind.String
-                    ? state.GetString()!
+                && value.TextOf("state") is { } state
+                    ? state
                     : throw new JsonException("no state"),
             ct, CallTimeout);
 

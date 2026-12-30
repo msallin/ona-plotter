@@ -185,7 +185,6 @@ public class ChartApiTests
     [Arguments("null")]
     [Arguments("7")]
     [Arguments("""{ "tilemapUrl": "https://bad/{z}/{x}/{y}", "minzoom": 3.5 }""")]
-    [Arguments("""{ "tilemapUrl": "https://bad/{z}/{x}/{y}", "name": 7 }""")]
     public async Task GetAllAsync_Leaves_Out_Only_The_Chart_It_Cannot_Read(string malformed)
     {
         var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ =>
@@ -221,12 +220,15 @@ public class ChartApiTests
     }
 
     [Test]
-    public async Task GetAllAsync_Gives_A_Chart_Whose_Name_Is_Null_An_Empty_One()
+    [Arguments("null")]
+    [Arguments("\"\"")]
+    [Arguments("7")]
+    public async Task GetAllAsync_Gives_A_Chart_Whose_Name_Is_No_Text_That_Of_Its_Id(string name)
     {
         var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ =>
-            """{ "c": { "name": null, "tilemapUrl": "https://c/{z}/{x}/{y}" } }"""));
+            $$"""{ "c": { "name": {{name}}, "tilemapUrl": "https://c/{z}/{x}/{y}" } }"""));
 
-        await Assert.That(SkOnly(await api.GetAllAsync()).Single().Name).IsEqualTo("");
+        await Assert.That(SkOnly(await api.GetAllAsync()).Single().Name).IsEqualTo("c");
     }
 
     [Test]
@@ -357,5 +359,21 @@ public class ChartApiTests
             ["OpenStreetMap", "OpenSeaMap", "OpenStreetMap vector", "Other vector"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(charts[^1].VectorStyleId).IsNull();
         await Assert.That(charts[^1].IsRenderable).IsFalse();
+    }
+
+    // Half a surrogate pair is no text: it costs that text, not the chart.
+    [Test]
+    public async Task GetAllAsync_Lists_A_Chart_Without_Its_Broken_Texts()
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => """
+            { "c": { "name": "\ud800", "description": "\ud800", "layers": ["\ud800", "SOUNDG"],
+                     "bounds": [8.5, 47, 9, "\ud800"], "tilemapUrl": "https://c/{z}/{x}/{y}" } }
+            """));
+
+        var chart = SkOnly(await api.GetAllAsync()).Single();
+
+        await Assert.That((chart.Identifier, chart.Name, chart.Description, chart.Bounds))
+            .IsEqualTo(("c", "c", (string?)null, (double[]?)null));
+        await Assert.That(chart.Layers!).IsEquivalentTo(["SOUNDG"]);
     }
 }

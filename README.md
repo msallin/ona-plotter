@@ -63,6 +63,9 @@ alternatives and requirements.
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flags on AIS targets |
 
+Track history comes from the server's default history provider: with more than
+one installed, make the one that holds your trips the default.
+
 ## Contributing
 
 See [`AGENTS.md`](AGENTS.md) for the architecture, tests and development setup.

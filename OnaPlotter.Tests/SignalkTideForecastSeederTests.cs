@@ -350,4 +350,19 @@ public class SignalkTideForecastSeederTests
             tidePublishing: true, fetched: true, fetchedFor, current, TimeSpan.FromMinutes(minutes)))
             .IsEqualTo(expected);
     }
+
+    [Test]
+    public async Task Parse_A_Broken_Text_Costs_Only_Itself()
+    {
+        var f = Parse("""
+            {"datum": "\ud800", "station": {"name": "\ud800"},
+             "extremes": [
+              {"time": "\ud800", "level": 0.1, "low": true},
+              {"time": "2025-03-29T00:45:00Z", "level": 0.03, "label": "\ud800"},
+              {"time": "2025-03-29T07:20:00Z", "level": 1.9, "label": "Low"}]}
+            """)!;
+
+        await Assert.That(f.Extremes.Select(e => (e.Level, e.IsLow))).IsEquivalentTo(new[] { (0.03, false), (1.9, true) });
+        await Assert.That((f.Datum, f.StationName)).IsEqualTo(((string?)null, (string?)null));
+    }
 }

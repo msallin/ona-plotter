@@ -677,6 +677,8 @@ public class RadarApiTests
     [Arguments("HTTP 400: [\"message\"]", "HTTP 400: [\"message\"]")]
     [Arguments("HTTP 400: {\"message\":\"Control gain value 101 is out of range\"}", "Control gain value 101 is out of range")]
     [Arguments("HTTP 404: {\"message\":\"Radar nav9 not found\"}\n", "Radar nav9 not found")]
+    [Arguments("HTTP 400: {\"message\":\"\\ud800\"}", "HTTP 400: {\"message\":\"\\ud800\"}")]
+    [Arguments("HTTP 400: {\"message\":\"x\",\"\\ud800\\ud800\":1}", "HTTP 400: {\"message\":\"x\",\"\\ud800\\ud800\":1}")]
     public async Task WriteErrorText_UnwrapsOnlyAProviderEnvelope(string? error, string? expected)
     {
         await Assert.That(RadarApi.WriteErrorText(error, 400)).IsEqualTo(expected);

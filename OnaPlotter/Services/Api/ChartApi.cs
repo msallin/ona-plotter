@@ -101,8 +101,8 @@ public sealed class ChartApi : IChartApi
             if (entry.Deserialize(SignalkWebJsonContext.Default.SignalkChart) is { } chart)
             {
                 if (string.IsNullOrEmpty(chart.Identifier)) chart.Identifier = key;
-                // A null in the answer is written over the default.
-                chart.Name ??= "";
+                // The helm must be able to tell its row from the others.
+                if (string.IsNullOrEmpty(chart.Name)) chart.Name = chart.Identifier;
                 return chart;
             }
             _logger.LogWarning("Chart list: ignoring server chart {Key}, it is empty", key);

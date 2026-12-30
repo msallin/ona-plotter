@@ -89,11 +89,12 @@ public class ResourceCreatedAtParsingTests
               "epochMs":   {{MobWaypoint("", ", \"createdAt\": 1797822495782")}},
               "object":    {{MobWaypoint(", \"createdAt\": { \"value\": \"2026-12-21T03:08:15Z\" }", "")}},
               "array":     {{MobWaypoint("", ", \"createdAt\": [\"2026-12-21T03:08:15Z\"]")}},
+              "brokenText": {{MobWaypoint(", \"createdAt\": \"\\ud800\"", "")}},
               "valid":     {{MobWaypoint(", \"createdAt\": \"2026-12-21T03:08:15.782Z\"", "")}}
             }
             """);
 
-        await Assert.That(list.Count).IsEqualTo(8);
+        await Assert.That(list.Count).IsEqualTo(9);
         foreach (var wp in list.Where(w => w.Id != "valid"))
             await Assert.That(wp.CreatedAt).IsNull();
         // The fields after a skipped object / array still read.

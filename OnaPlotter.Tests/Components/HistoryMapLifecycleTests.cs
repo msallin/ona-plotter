@@ -144,10 +144,10 @@ public class HistoryMapLifecycleTests
     }
 
     [Test]
-    [Arguments(501, "The server has no history provider")]
-    [Arguments(500, "Couldn't load the track")]
-    [Arguments(null, "No track data for this window")]
-    public async Task Without_A_Track_The_Page_Says_Why(int? failedWith, string title)
+    [Arguments(501, "The server has no history provider", "signalk-parquet")]
+    [Arguments(500, "Couldn't load the track", "no luck")]
+    [Arguments(null, "No track data for this window", "default history provider")]
+    public async Task Without_A_Track_The_Page_Says_Why(int? failedWith, string title, string message)
     {
         var api = new PendingTrackApi();
         await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
@@ -158,6 +158,7 @@ public class HistoryMapLifecycleTests
             ? ApiResult<TrackPoint[]>.Fail("no luck", status) : ApiResult<TrackPoint[]>.Ok([])));
 
         await Eventually.Is(() => EmptyTitle(cut) == title);
+        await Assert.That(cut.FindComponent<Stub<EmptyState>>().Instance.Parameters.Get(e => e.Message)).Contains(message);
     }
 
     [Test]

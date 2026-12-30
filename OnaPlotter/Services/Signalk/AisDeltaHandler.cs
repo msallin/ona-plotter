@@ -141,7 +141,7 @@ internal sealed class AisDeltaHandler
         target.TryGetProperty("status", out var status) && IsLostStatus(status);
 
     private static bool IsLostStatus(JsonElement status) =>
-        status.ValueKind == JsonValueKind.String && status.ValueEquals(LostStatus);
+        status.IsText(LostStatus);
 
     private const string LostStatus = "lost";
 

@@ -103,13 +103,13 @@ public sealed class HistoryChartsTests : IDisposable
     public async Task A_Chart_That_Ona_Cannot_Draw_Is_Listed_With_The_Reason_And_Cannot_Be_Ticked()
     {
         var wms = Chart("harbour", null);
-        (wms.Name, wms.Type) = ("", "WMS");
+        wms.Type = "WMS";
         var cut = await StartedAsync(wms);
 
         cut.Find("button").Click();
 
         var row = cut.Find(".chart-item-unsupported");
-        await Assert.That(row.TextContent).Contains("harbour").Because("a chart without a name goes by its id");
+        await Assert.That(row.TextContent).Contains("harbour");
         await Assert.That(row.GetAttribute("title")).IsNotNullOrEmpty();
         await Assert.That(row.QuerySelector(".chart-format-badge")).IsNotNull();
         await Assert.That(row.QuerySelector("input")!.HasAttribute("disabled")).IsTrue();

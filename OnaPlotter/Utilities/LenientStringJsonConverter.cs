@@ -10,13 +10,14 @@ namespace OnaPlotter.Utilities;
 /// <code>
 /// "Engine Room"      -> Engine Room
 /// 7, true, {}, null  -> null (the rest of the document still reads)
+/// "\ud800"           -> null (half a surrogate pair is no text)
 /// </code>
 /// </summary>
 public sealed class LenientStringJsonConverter : JsonConverter<string?>
 {
     public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        if (reader.TokenType == JsonTokenType.String) return reader.GetString();
+        if (reader.TokenType == JsonTokenType.String) return reader.TextOrNull();
         // A whole object or array, so that the parent goes on with the next
         // property; nothing for a number or a boolean.
         reader.Skip();

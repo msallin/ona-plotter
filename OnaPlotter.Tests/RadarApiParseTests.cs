@@ -426,4 +426,14 @@ public class RadarApiParseTests
             System.Globalization.CultureInfo.CurrentCulture = prev;
         }
     }
+
+    [Test]
+    [Arguments("""{ "color": "\ud800" }""", 0, 0)]
+    [Arguments("""{ "color": { "\ud800": 9, "g": 128 } }""", 128, 255)]
+    public async Task LegendPixel_BrokenText_CostsOnlyItself(string json, int g, int a)
+    {
+        var p = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.LegendPixel);
+
+        await Assert.That(p!.Color).IsEqualTo(new RadarColor(0, (byte)g, 0, (byte)a));
+    }
 }
