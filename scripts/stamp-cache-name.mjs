@@ -40,11 +40,13 @@
 // no _framework/ or js/ directory, or an APP_SHELL entry or
 // appsettings.json is not in the publish - each would ship a worker
 // that cannot boot offline after an update, or whose install 404s so
-// no update ever activates. It also fails when the content hash cannot
+// no update ever activates. It fails without the runtime loader too:
+// the app would not start. It also fails when the content hash cannot
 // be computed (no APP_SHELL entries, an unreadable file): a name not
-// derived from the contents could repeat across builds and leave an old cache in
-// place. It also fails when wwwroot holds an earlier publish's
-// fingerprinted files, so the list names exactly this build's files.
+// derived from the contents could repeat across builds and leave an
+// old cache in place. It also fails when wwwroot holds an earlier
+// publish's fingerprinted files, so the list names exactly this
+// build's files.
 //
 
 import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
@@ -76,6 +78,11 @@ export const PRECACHED_DIRS = ['_framework', 'js'];
  *  (the server negotiates them under the original URL) and source maps. */
 const NOT_LOADED = /\.(br|gz|map)$/;
 
+/** The runtime loader, which _framework/blazor.webassembly.js imports by
+ *  this very name: index.html has no import map to lead it to a
+ *  fingerprinted one (dotnet.q22suwrh1j.js). */
+const RUNTIME_LOADER = '_framework/dotnet.js';
+
 // A content-fingerprinted file name and the asset it is a version of:
 // the SDK's 10-char base36 fingerprint or a bundle's 8-char esbuild hash.
 //   "_framework/OnaPlotter.fs8ygj2sr2.wasm" -> "_framework/OnaPlotter.wasm"
@@ -87,6 +94,7 @@ const FINGERPRINTED = /^(.+)\.(?:[a-z0-9]{10}|[A-Z0-9]{8})(\.[a-z]+)$/;
  * Paths relative to wwwroot, '/'-separated and sorted, of every file
  * under PRECACHED_DIRS that the browser loads. Throws when a directory
  * is missing: a publish without it is not one the worker can boot.
+ * Throws when RUNTIME_LOADER is missing: the app would not start.
  * Throws when two fingerprinted versions of one asset are present: the
  * folder holds an earlier publish's files, which must not be precached
  * (or deployed). Every Release build changes the app assembly's
@@ -107,6 +115,10 @@ function publishedAssets(wwwroot) {
         for (const file of filesUnder(dir)) {
             if (!NOT_LOADED.test(file)) assets.push(`${name}/${file}`);
         }
+    }
+    if (!assets.includes(RUNTIME_LOADER)) {
+        throw new Error(`no ${RUNTIME_LOADER} in ${wwwroot}; the app could not start. ` +
+                        'Does the build fingerprint it (OverrideHtmlAssetPlaceholders)?');
     }
     assets.sort();
     const versions = new Map();
@@ -248,6 +260,7 @@ export function verifyServiceWorker(swPath) {
     for (const name of PRECACHED_DIRS) {
         if (!assets.some((rel) => rel.startsWith(`${name}/`))) problems.push(`PUBLISHED_ASSETS lists nothing under ${name}/`);
     }
+    if (!assets.includes(RUNTIME_LOADER)) problems.push(`PUBLISHED_ASSETS lacks the runtime loader ${RUNTIME_LOADER}`);
     const wwwroot = dirname(swPath);
     const absent = assets.filter((rel) => !existsSync(join(wwwroot, rel)));
     if (absent.length > 0) problems.push(`PUBLISHED_ASSETS names files that are not published: ${absent.join(', ')}`);
