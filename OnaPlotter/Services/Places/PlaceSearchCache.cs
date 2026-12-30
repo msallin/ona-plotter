@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Places;
 
@@ -10,19 +11,23 @@ namespace OnaPlotter.Services.Places;
 /// across a season; caching avoids redundant Photon round-trips
 /// when the helm reopens the search box on a familiar query.
 ///
+/// <para>The provider ranks by where the boat is, so an answer holds
+/// only near where it was searched for.</para>
+///
 /// <para>Why FIFO over true LRU: simpler, and at <c>MaxEntries=20</c>
 /// the difference is irrelevant. The "most recent 20" is good enough;
 /// promoting on cache-hit would require a write on every hit, and
 /// the localStorage write cost dwarfs the FIFO miss-rate cost.</para>
 /// <para>Storage shape: a single JSON array under
-/// <see cref="StorageKey"/>. Bumping the key version to
-/// <c>places.cache.v2</c> is the migration path if the entry shape
-/// ever changes; v1 entries on the helm's localStorage become
-/// orphans we ignore-then-overwrite.</para>
+/// <see cref="StorageKey"/>. The key's version goes up when what is
+/// stored no longer answers a search, so that old answers do not hide
+/// new ones; the store of the version before is removed.</para>
 /// </summary>
 public sealed class PlaceSearchCache
 {
-    public const string StorageKey = "places.cache.v1";
+    public const string StorageKey = "places.cache.v2";
+
+    internal const string OutdatedStorageKey = "places.cache.v1";
 
     /// <summary>Cap on cached queries. 20 covers a typical season's
     /// worth of regular-haunts plus a long tail of one-offs without
@@ -30,6 +35,8 @@ public sealed class PlaceSearchCache
     /// at 5-10 MB depending on browser; one query (10 results, ~150
     /// bytes each) is roughly 1.5 KB, so 20 entries is &lt; 30 KB.</summary>
     public const int MaxEntries = 20;
+
+    private const double MaxMovedMeters = 100 * Format.MetersPerNm;
 
     private readonly IKeyValueStore _kv;
     private readonly ILogger<PlaceSearchCache> _logger;
@@ -48,18 +55,26 @@ public sealed class PlaceSearchCache
 
     /// <summary>Lookup a query (case-insensitive on the cache key).
     /// Returns null on miss; the caller falls through to the live
-    /// provider and writes back via <see cref="PutAsync"/>.</summary>
-    public async Task<IReadOnlyList<PlaceResult>?> TryGetAsync(string query, CancellationToken ct = default)
+    /// provider and writes back via <see cref="PutAsync"/>. An answer
+    /// searched for more than 100 nm from <paramref name="position"/> is
+    /// a miss; without either position it is a hit, so that the search
+    /// works offline and without a fix.</summary>
+    public async Task<IReadOnlyList<PlaceResult>?> TryGetAsync(
+        string query, (double Lat, double Lon)? position, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return null;
         var entries = await EnsureLoadedAsync(ct);
         var key = NormaliseKey(query);
         foreach (var entry in entries)
         {
-            if (entry.Query == key) return entry.Results;
+            if (entry.Query == key) return IsFarFrom(entry, position) ? null : entry.Results;
         }
         return null;
     }
+
+    private static bool IsFarFrom(CachedQuery entry, (double Lat, double Lon)? position) =>
+        entry is { Lat: { } lat, Lon: { } lon } && position is { } now
+        && GeoMath.HaversineMeters(lat, lon, now.Lat, now.Lon) > MaxMovedMeters;
 
     /// <summary>Cache the (query, results) pair. Newest first, FIFO-
     /// trim past <see cref="MaxEntries"/>. No-op when results are
@@ -67,7 +82,9 @@ public sealed class PlaceSearchCache
     /// word the provider couldn't match, and caching the miss would
     /// keep returning empty even after the user finishes the
     /// word.</summary>
-    public async Task PutAsync(string query, IReadOnlyList<PlaceResult> results, CancellationToken ct = default)
+    public async Task PutAsync(
+        string query, IReadOnlyList<PlaceResult> results, (double Lat, double Lon)? position,
+        CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return;
         if (results.Count == 0) return;
@@ -78,7 +95,7 @@ public sealed class PlaceSearchCache
         // policy: the new write displaces the old position).
         entries.RemoveAll(e => e.Query == key);
 
-        entries.Insert(0, new CachedQuery(key, [.. results]));
+        entries.Insert(0, new CachedQuery(key, [.. results], position?.Lat, position?.Lon));
         if (entries.Count > MaxEntries)
         {
             entries.RemoveRange(MaxEntries, entries.Count - MaxEntries);
@@ -91,6 +108,7 @@ public sealed class PlaceSearchCache
         if (_entries is not null) return _entries;
         try
         {
+            await _kv.RemoveAsync(OutdatedStorageKey, ct);
             var raw = await _kv.GetAsync(StorageKey, ct);
             if (string.IsNullOrWhiteSpace(raw)) { _entries = []; return _entries; }
             var loaded = JsonSerializer.Deserialize(raw, OnaJsonContext.Default.CachedQueryArray);
@@ -138,12 +156,14 @@ public sealed class PlaceSearchCache
         {
             if (r is null) continue;
             if (string.IsNullOrWhiteSpace(r.Name)) continue;
-            if (!double.IsFinite(r.Lat) || !double.IsFinite(r.Lon)) continue;
-            if (r.Lat < -90 || r.Lat > 90 || r.Lon < -180 || r.Lon > 180) continue;
+            if (!ChartPosition.IsOnGlobe(r.Lat, r.Lon)) continue;
             ok.Add(r);
         }
         if (ok.Count == 0) return null;
-        return entry with { Results = ok.ToArray() };
+        // A position that is none counts as not known: one that is not a
+        // number could not be written again.
+        bool placed = entry is { Lat: { } lat, Lon: { } lon } && ChartPosition.IsOnGlobe(lat, lon);
+        return entry with { Results = ok.ToArray(), Lat = placed ? entry.Lat : null, Lon = placed ? entry.Lon : null };
     }
 
     private async Task PersistAsync(List<CachedQuery> entries, CancellationToken ct)
@@ -173,8 +193,9 @@ public sealed class PlaceSearchCache
 }
 
 /// <summary>
-/// One cache entry: the canonical-form query + the provider results
-/// it returned. Persisted as a JSON array of these. Public because
-/// the source-gen JSON context needs to see it.
+/// One cache entry: the canonical-form query, the provider results
+/// it returned and where the boat was, if it had a fix. Persisted as a
+/// JSON array of these. Public because the source-gen JSON context
+/// needs to see it.
 /// </summary>
-public sealed record CachedQuery(string Query, PlaceResult[] Results);
+public sealed record CachedQuery(string Query, PlaceResult[] Results, double? Lat = null, double? Lon = null);

@@ -15,7 +15,7 @@ namespace OnaPlotter.Tests.Services.Places;
 ///     display_name head, range checks).</description></item>
 ///   <item><description>HTTP path - a stubbed
 ///     <see cref="HttpMessageHandler"/> verifies the URL shape, the
-///     User-Agent header, and the empty-list-on-failure contract.</description></item>
+///     User-Agent header, and that a refusal finds nothing.</description></item>
 ///   <item><description>Rate limit - a fake clock confirms the second
 ///     call waits the required <see cref="NominatimPlaceSearchService.MinRequestInterval"/>
 ///     after the first.</description></item>
@@ -30,9 +30,7 @@ public class NominatimPlaceSearchServiceTests
             Lat: "52.5170365",
             Lon: "13.3888599",
             Name: "Berlin",
-            DisplayName: "Berlin, 10117, Germany",
-            Type: "city",
-            AddressType: "city");
+            DisplayName: "Berlin, 10117, Germany");
 
         var r = NominatimPlaceSearchService.TryMapResult(row);
 
@@ -54,9 +52,7 @@ public class NominatimPlaceSearchServiceTests
             Lat: "47.0",
             Lon: "8.0",
             Name: null,
-            DisplayName: "Hauptstrasse, Luzern, Switzerland",
-            Type: "highway",
-            AddressType: null);
+            DisplayName: "Hauptstrasse, Luzern, Switzerland");
 
         var r = NominatimPlaceSearchService.TryMapResult(row);
         await Assert.That(r).IsNotNull();
@@ -72,9 +68,7 @@ public class NominatimPlaceSearchServiceTests
             Lat: lat,
             Lon: lon,
             Name: name,
-            DisplayName: name,
-            Type: null,
-            AddressType: null);
+            DisplayName: name);
         await Assert.That(NominatimPlaceSearchService.TryMapResult(row)).IsNull();
     }
 
@@ -84,16 +78,8 @@ public class NominatimPlaceSearchServiceTests
         var badLat = new NominatimResult(
             Lat: "91.0", Lon: "0.0",
             Name: "ImpossibleNorth",
-            DisplayName: "ImpossibleNorth",
-            Type: null, AddressType: null);
+            DisplayName: "ImpossibleNorth");
         await Assert.That(NominatimPlaceSearchService.TryMapResult(badLat)).IsNull();
-
-        var badLon = new NominatimResult(
-            Lat: "0.0", Lon: "181.0",
-            Name: "ImpossibleEast",
-            DisplayName: "ImpossibleEast",
-            Type: null, AddressType: null);
-        await Assert.That(NominatimPlaceSearchService.TryMapResult(badLon)).IsNull();
     }
 
     [Test]
@@ -103,8 +89,7 @@ public class NominatimPlaceSearchServiceTests
         // regardless. Pinning that we always parse invariantly.
         var row = new NominatimResult(
             Lat: "52.5", Lon: "13.4",
-            Name: "x", DisplayName: "x",
-            Type: null, AddressType: null);
+            Name: "x", DisplayName: "x");
 
         // Switch to a comma-decimal culture for the duration of the
         // call so a regression to CurrentCulture would surface.
@@ -160,15 +145,9 @@ public class NominatimPlaceSearchServiceTests
 
         await svc.SearchAsync("New York");
 
-        // AbsoluteUri preserves the percent-encoding in the query
-        // string. Uri.ToString() helpfully decodes %20 -> space which
-        // would obscure whether the OUTBOUND request was correctly
-        // encoded.
-        var url = handler.LastRequest!.RequestUri!.AbsoluteUri;
-        await Assert.That(url.Contains("nominatim.openstreetmap.org/search")).IsTrue();
-        await Assert.That(url.Contains("format=jsonv2")).IsTrue();
-        // Encoded space.
-        await Assert.That(url.Contains("q=New%20York")).IsTrue();
+        // AbsoluteUri keeps the percent-encoding; ToString() would decode it.
+        await Assert.That(handler.LastRequest!.RequestUri!.AbsoluteUri).IsEqualTo(
+            "https://nominatim.openstreetmap.org/search?q=New%20York&format=jsonv2&limit=10");
     }
 
     [Test]
@@ -210,23 +189,38 @@ public class NominatimPlaceSearchServiceTests
     }
 
     [Test]
-    [Arguments("status")]
-    [Arguments("network")]
-    [Arguments("malformed")]
-    public async Task SearchAsync_AFailedRequest_ReturnsEmpty(string failure)
+    public async Task SearchAsync_ARefusedRequest_FindsNothingAndIsLogged()
     {
-        HttpMessageHandler handler = failure switch
-        {
-            "status" => new RecordingHandler("[]") { Status = HttpStatusCode.TooManyRequests },
-            "network" => new ThrowingHandler(),
-            _ => new RecordingHandler("{not-json"),
-        };
+        var logger = new RecordingLogger<NominatimPlaceSearchService>();
         var svc = new NominatimPlaceSearchService(
-            new HttpClient(handler), NullLogger<NominatimPlaceSearchService>.Instance, TimeProvider.System);
+            new HttpClient(new RecordingHandler("[]") { Status = HttpStatusCode.TooManyRequests }),
+            logger, TimeProvider.System);
 
-        var r = await svc.SearchAsync("Berlin");
+        var results = await svc.SearchAsync("Berlin");
 
-        await Assert.That(r.Count).IsEqualTo(0);
+        await Assert.That(results).IsEmpty();
+        await Assert.That(logger.Entries.Single().Message).Contains("429");
+    }
+
+    [Test]
+    public async Task SearchAsync_GivenUpWhileWaitingItsTurn_ThrowsAndSendsNothing()
+    {
+        var handler = new TimestampingHandler("[]");
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var svc = new NominatimPlaceSearchService(
+            new HttpClient(handler), NullLogger<NominatimPlaceSearchService>.Instance, time);
+        await svc.SearchAsync("Berlin");
+
+        using var caller = new CancellationTokenSource();
+        var waiting = svc.SearchAsync("Bre", caller.Token);
+        caller.Cancel();
+        await Assert.That(async () => await waiting).Throws<OperationCanceledException>();
+        await Assert.That(handler.RequestCount).IsEqualTo(1);
+
+        // Its turn is free again.
+        time.Advance(NominatimPlaceSearchService.MinRequestInterval);
+        await svc.SearchAsync("Bremen").WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(handler.RequestCount).IsEqualTo(2);
     }
 
     [Test]
@@ -270,6 +264,22 @@ public class NominatimPlaceSearchServiceTests
         // proceeds to the handler, the second Task completes.
         time.Advance(TimeSpan.FromTicks(1));
         await second;
+        await Assert.That(handler.RequestCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task SearchAsync_AfterTheClockWasSetBack_SendsTheNextOne()
+    {
+        var handler = new TimestampingHandler("[]");
+        var clock = new SplitClock { Wall = TestClock.FixedUtcNow };
+        var svc = new NominatimPlaceSearchService(
+            new HttpClient(handler), NullLogger<NominatimPlaceSearchService>.Instance, clock);
+        await svc.SearchAsync("Berlin");
+
+        clock.Wall -= TimeSpan.FromHours(1);
+        clock.Monotonic += NominatimPlaceSearchService.MinRequestInterval;
+        await svc.SearchAsync("Bremen");
+
         await Assert.That(handler.RequestCount).IsEqualTo(2);
     }
 

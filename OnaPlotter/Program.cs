@@ -304,22 +304,19 @@ builder.Services.AddSingleton<ClientErrorRelay>();
 builder.Services.AddSingleton<ResourceStore>();
 
 // Place search: Merged(own places, Caching(Fallback(Photon, Nominatim))).
-// Photon takes a position-provider thunk so each search call can
-// add &lat=&lon= to bias results by proximity to the helm's current
-// fix. The thunk reads NavigationData live each call - if the SK
-// feed hasn't yielded a position yet, returns null and Photon skips
-// the bias params (global ranking).
+// Photon ranks by proximity to the helm's fix, and the cache holds an
+// answer only near where it was asked for. Null before the SK feed has
+// yielded a position.
+static Func<(double Lat, double Lon)?> SelfPosition(IServiceProvider sp)
+{
+    var nav = sp.GetRequiredService<NavigationData>();
+    return () => nav.Latitude is double lat && nav.Longitude is double lon ? (lat, lon) : null;
+}
 builder.Services.AddSingleton<PhotonPlaceSearchService>(sp =>
     new PhotonPlaceSearchService(
         sp.GetRequiredService<HttpClient>(),
         sp.GetRequiredService<ILogger<PhotonPlaceSearchService>>(),
-        () =>
-        {
-            var nav = sp.GetRequiredService<NavigationData>();
-            return nav.Latitude is double lat && nav.Longitude is double lon
-                ? (lat, lon)
-                : null;
-        }));
+        SelfPosition(sp)));
 builder.Services.AddSingleton<NominatimPlaceSearchService>();
 builder.Services.AddSingleton<PlaceSearchCache>();
 builder.Services.AddSingleton<OwnPlacesSearch>();
@@ -330,7 +327,8 @@ builder.Services.AddSingleton(sp =>
         secondary: sp.GetRequiredService<NominatimPlaceSearchService>());
     var caching = new CachingPlaceSearchService(
         fallback,
-        sp.GetRequiredService<PlaceSearchCache>());
+        sp.GetRequiredService<PlaceSearchCache>(),
+        SelfPosition(sp));
     return new MergedPlaceSearchService(
         sp.GetRequiredService<OwnPlacesSearch>(),
         caching);

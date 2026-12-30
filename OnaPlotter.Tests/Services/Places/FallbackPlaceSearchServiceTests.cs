@@ -119,8 +119,8 @@ public class FallbackPlaceSearchServiceTests
     public async Task Cancellation_Token_Threads_Through_To_Both_Providers()
     {
         // Both providers see the same external token so they can
-        // honour cancellation themselves (Photon's CallTimeout linked
-        // CTS, Nominatim's rate-limit gate).
+        // honour cancellation themselves (the request, Nominatim's
+        // rate-limit gate).
         using var cts = new CancellationTokenSource();
         var primary = new StubProvider();  // empty
         var secondary = new StubProvider();  // empty

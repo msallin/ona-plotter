@@ -4,12 +4,8 @@ using OnaPlotter.Services.Places;
 namespace OnaPlotter.Tests.Services.Places;
 
 /// <summary>
-/// Pins the Photon-feature -> PlaceResult mapping. The HTTP path is
-/// not exercised here (would need a fake HttpClient) - those are
-/// covered by the contract tests on the IPlaceSearchService interface
-/// when we add a fake-server harness later. The interesting logic
-/// today is in the static helpers, which are the tightest contract
-/// to lock in.
+/// Pins the Photon client: the request's address and what is made of the
+/// answer. The failure policy is <c>ResourceHttp</c>'s and tested there.
 /// </summary>
 public class PhotonPlaceSearchServiceTests
 {
@@ -22,9 +18,7 @@ public class PhotonPlaceSearchServiceTests
                 Name: "Berlin",
                 City: null,
                 State: "Berlin",
-                Country: "Germany",
-                CountryCode: "DE",
-                Type: "city"));
+                Country: "Germany"));
 
         var result = PhotonPlaceSearchService.TryMapFeature(feature);
 
@@ -40,12 +34,12 @@ public class PhotonPlaceSearchServiceTests
     {
         var noCoords = new PhotonFeature(
             new PhotonGeometry(null),
-            new PhotonProperties(Name: "X", null, null, null, null, null));
+            new PhotonProperties(Name: "X", null, null, null));
         await Assert.That(PhotonPlaceSearchService.TryMapFeature(noCoords)).IsNull();
 
         var oneCoord = new PhotonFeature(
             new PhotonGeometry([12.0]),
-            new PhotonProperties(Name: "X", null, null, null, null, null));
+            new PhotonProperties(Name: "X", null, null, null));
         await Assert.That(PhotonPlaceSearchService.TryMapFeature(oneCoord)).IsNull();
     }
 
@@ -54,12 +48,12 @@ public class PhotonPlaceSearchServiceTests
     {
         var noName = new PhotonFeature(
             new PhotonGeometry([1.0, 1.0]),
-            new PhotonProperties(Name: null, null, null, null, null, null));
+            new PhotonProperties(Name: null, null, null, null));
         await Assert.That(PhotonPlaceSearchService.TryMapFeature(noName)).IsNull();
 
         var blankName = new PhotonFeature(
             new PhotonGeometry([1.0, 1.0]),
-            new PhotonProperties(Name: "   ", null, null, null, null, null));
+            new PhotonProperties(Name: "   ", null, null, null));
         await Assert.That(PhotonPlaceSearchService.TryMapFeature(blankName)).IsNull();
     }
 
@@ -70,30 +64,23 @@ public class PhotonPlaceSearchServiceTests
         // taught us not to trust upstream coordinate sanity.
         var badLat = new PhotonFeature(
             new PhotonGeometry([0.0, 91.0]),
-            new PhotonProperties(Name: "ImpossibleNorth", null, null, null, null, null));
+            new PhotonProperties(Name: "ImpossibleNorth", null, null, null));
         await Assert.That(PhotonPlaceSearchService.TryMapFeature(badLat)).IsNull();
-
-        var nanLon = new PhotonFeature(
-            new PhotonGeometry([double.NaN, 0.0]),
-            new PhotonProperties(Name: "Nope", null, null, null, null, null));
-        await Assert.That(PhotonPlaceSearchService.TryMapFeature(nanLon)).IsNull();
     }
 
     [Test]
-    [Arguments("Fowl Cay", "Exuma", null, "Bahamas", "BS", "island", "Fowl Cay - Exuma, Bahamas")]
+    [Arguments("Fowl Cay", "Exuma", null, "Bahamas", "Fowl Cay - Exuma, Bahamas")]
     // the state stands in for a missing city
-    [Arguments("Berlin", null, "Berlin", "Germany", "DE", "city", "Berlin - Berlin, Germany")]
-    [Arguments("Greenland Sea", null, null, "International", null, "sea", "Greenland Sea - International")]
+    [Arguments("Berlin", null, "Berlin", "Germany", "Berlin - Berlin, Germany")]
+    [Arguments("Greenland Sea", null, null, "International", "Greenland Sea - International")]
     public async Task BuildDisplayLabel_JoinsWhatIsThere(
-        string name, string? city, string? state, string country, string? countryCode, string type, string expected)
+        string name, string? city, string? state, string country, string expected)
     {
         var props = new PhotonProperties(
             Name: name,
             City: city,
             State: state,
-            Country: country,
-            CountryCode: countryCode,
-            Type: type);
+            Country: country);
         await Assert.That(PhotonPlaceSearchService.BuildDisplayLabel(name, props))
             .IsEqualTo(expected);
     }
@@ -117,6 +104,19 @@ public class PhotonPlaceSearchServiceTests
     }
 
     [Test]
+    public async Task SearchAsync_AsksForPlacesAndForWhatABoatGoesTo()
+    {
+        var handler = new RecordingHandler();
+        var svc = new PhotonPlaceSearchService(new HttpClient(handler), NullLogger<PhotonPlaceSearchService>.Instance);
+
+        await svc.SearchAsync("Studland Bay");
+
+        await Assert.That(handler.LastRequest!.RequestUri!.AbsoluteUri).IsEqualTo(
+            "https://photon.komoot.io/api/?q=Studland%20Bay&limit=10&dedupe&osm_tag=place"
+            + "&osm_tag=leisure:marina&osm_tag=natural:bay&osm_tag=natural:cape&osm_tag=landuse:harbour");
+    }
+
+    [Test]
     public async Task SearchAsync_Appends_LatLon_When_Position_Available()
     {
         // Position thunk returns the helm's current fix -> URL gets
@@ -130,11 +130,10 @@ public class PhotonPlaceSearchServiceTests
 
         await svc.SearchAsync("marina");
 
-        var url = handler.LastRequest!.RequestUri!.AbsoluteUri;
-        await Assert.That(url.Contains("lat=52.3879")).IsTrue();
-        await Assert.That(url.Contains("lon=13.0582")).IsTrue();
-        await Assert.That(url.Contains("dedupe")).IsTrue();
-        await Assert.That(url.Contains("osm_tag=place")).IsTrue();
+        await Assert.That(handler.LastRequest!.RequestUri!.AbsoluteUri).IsEqualTo(
+            "https://photon.komoot.io/api/?q=marina&limit=10&dedupe&osm_tag=place"
+            + "&osm_tag=leisure:marina&osm_tag=natural:bay&osm_tag=natural:cape&osm_tag=landuse:harbour"
+            + "&lat=52.3879&lon=13.0582");
     }
 
     [Test]
@@ -162,6 +161,37 @@ public class PhotonPlaceSearchServiceTests
             await Assert.That(url).DoesNotContain("lat=").Because(name);
             await Assert.That(url).DoesNotContain("lon=").Because(name);
         }
+    }
+
+    [Test]
+    public async Task SearchAsync_MapsTheHitsItCanShow()
+    {
+        const string body = """
+            {"type":"FeatureCollection","features":[
+              {"geometry":{"type":"Point","coordinates":[3.0,39.4]},
+               "properties":{"name":"Marina de Cala d'Or","city":"Santanyi","country":"Spain","osm_id":1}},
+              null,
+              {"geometry":{"type":"Point","coordinates":[3.0,39.4]},"properties":{}}
+            ]}
+            """;
+        var svc = new PhotonPlaceSearchService(
+            ApiTestHelpers.JsonClient(_ => body), NullLogger<PhotonPlaceSearchService>.Instance);
+
+        var results = await svc.SearchAsync("marina");
+
+        await Assert.That(results).IsEquivalentTo([new PlaceResult(
+            "Marina de Cala d'Or", "Marina de Cala d'Or - Santanyi, Spain", 39.4, 3.0, PlaceSource.Photon)]);
+    }
+
+    [Test]
+    [Arguments("{}")]
+    [Arguments("null")]
+    public async Task SearchAsync_AnAnswerWithoutHits_FindsNothing(string body)
+    {
+        var svc = new PhotonPlaceSearchService(
+            ApiTestHelpers.JsonClient(_ => body), NullLogger<PhotonPlaceSearchService>.Instance);
+
+        await Assert.That(await svc.SearchAsync("marina")).IsEmpty();
     }
 
     private sealed class ThrowingHandler : HttpMessageHandler

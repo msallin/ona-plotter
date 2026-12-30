@@ -7,8 +7,14 @@ internal static class ChartPosition
 {
     /// <summary>Both are numbers and the latitude is within the poles. The
     /// longitude may be past 180: what lies across the antimeridian is written
-    /// that way.</summary>
+    /// that way. What comes from outside the app is held to
+    /// <see cref="IsOnGlobe"/>.</summary>
     public static bool IsValid(double lat, double lon) => Math.Abs(lat) <= 90 && double.IsFinite(lon);
+
+    /// <summary>Whether a position from outside the app (a geocoder, a store)
+    /// is one: numbers, the latitude within 90 and the longitude within 180
+    /// degrees, unlike <see cref="IsValid"/>.</summary>
+    public static bool IsOnGlobe(double lat, double lon) => Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180;
 
     /// <summary>The longitude within 180 degrees, for where one past that is
     /// not allowed: <c>181 -> -179</c>.</summary>

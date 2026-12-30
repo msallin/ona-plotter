@@ -24,16 +24,16 @@ public class PlaceSearchCacheTests
     public async Task Empty_Cache_Returns_Null_On_Miss()
     {
         var (cache, _) = NewCache();
-        await Assert.That(await cache.TryGetAsync("anything")).IsNull();
+        await Assert.That(await cache.TryGetAsync("anything", null)).IsNull();
     }
 
     [Test]
     public async Task Put_Then_Get_Roundtrips()
     {
         var (cache, _) = NewCache();
-        await cache.PutAsync("Berlin", new[] { Pl("Berlin", 52.5, 13.4) });
+        await cache.PutAsync("Berlin", new[] { Pl("Berlin", 52.5, 13.4) }, null);
 
-        var hit = await cache.TryGetAsync("Berlin");
+        var hit = await cache.TryGetAsync("Berlin", null);
         await Assert.That(hit).IsNotNull();
         await Assert.That(hit!.Count).IsEqualTo(1);
         await Assert.That(hit[0].Name).IsEqualTo("Berlin");
@@ -44,11 +44,11 @@ public class PlaceSearchCacheTests
     public async Task Lookup_Is_Case_Insensitive_And_Trim_Tolerant()
     {
         var (cache, _) = NewCache();
-        await cache.PutAsync("Fowl Cay", new[] { Pl("Fowl Cay") });
+        await cache.PutAsync("Fowl Cay", new[] { Pl("Fowl Cay") }, null);
 
-        await Assert.That(await cache.TryGetAsync("fowl cay")).IsNotNull();
-        await Assert.That(await cache.TryGetAsync("FOWL CAY")).IsNotNull();
-        await Assert.That(await cache.TryGetAsync("  Fowl Cay  ")).IsNotNull();
+        await Assert.That(await cache.TryGetAsync("fowl cay", null)).IsNotNull();
+        await Assert.That(await cache.TryGetAsync("FOWL CAY", null)).IsNotNull();
+        await Assert.That(await cache.TryGetAsync("  Fowl Cay  ", null)).IsNotNull();
     }
 
     [Test]
@@ -58,9 +58,9 @@ public class PlaceSearchCacheTests
         // pin "no results" - the helm finishing the word should re-query
         // live, not return an empty cache entry.
         var (cache, kv) = NewCache();
-        await cache.PutAsync("foo", Array.Empty<PlaceResult>());
+        await cache.PutAsync("foo", Array.Empty<PlaceResult>(), null);
 
-        await Assert.That(await cache.TryGetAsync("foo")).IsNull();
+        await Assert.That(await cache.TryGetAsync("foo", null)).IsNull();
         await Assert.That(kv.Values.ContainsKey(PlaceSearchCache.StorageKey)).IsFalse();
     }
 
@@ -68,10 +68,10 @@ public class PlaceSearchCacheTests
     public async Task Repeat_Put_Replaces_Same_Key()
     {
         var (cache, _) = NewCache();
-        await cache.PutAsync("Berlin", new[] { Pl("Berlin v1") });
-        await cache.PutAsync("Berlin", new[] { Pl("Berlin v2") });
+        await cache.PutAsync("Berlin", new[] { Pl("Berlin v1") }, null);
+        await cache.PutAsync("Berlin", new[] { Pl("Berlin v2") }, null);
 
-        var hit = await cache.TryGetAsync("Berlin");
+        var hit = await cache.TryGetAsync("Berlin", null);
         await Assert.That(hit!.Count).IsEqualTo(1);
         await Assert.That(hit[0].Name).IsEqualTo("Berlin v2");
     }
@@ -84,19 +84,44 @@ public class PlaceSearchCacheTests
         // be gone after the 25th insertion.
         for (int i = 0; i < PlaceSearchCache.MaxEntries + 5; i++)
         {
-            await cache.PutAsync($"q{i}", new[] { Pl($"q{i}") });
+            await cache.PutAsync($"q{i}", new[] { Pl($"q{i}") }, null);
         }
 
         // The 5 oldest were evicted: q0..q4 should miss.
         for (int i = 0; i < 5; i++)
         {
-            await Assert.That(await cache.TryGetAsync($"q{i}")).IsNull();
+            await Assert.That(await cache.TryGetAsync($"q{i}", null)).IsNull();
         }
         // q5..q24 should still hit.
         for (int i = 5; i < PlaceSearchCache.MaxEntries + 5; i++)
         {
-            await Assert.That(await cache.TryGetAsync($"q{i}")).IsNotNull();
+            await Assert.That(await cache.TryGetAsync($"q{i}", null)).IsNotNull();
         }
+    }
+
+    [Test]
+    public async Task AStoredResultOffTheGlobe_IsLeftOut()
+    {
+        var kv = new InMemoryKv();
+        kv.Values[PlaceSearchCache.StorageKey] =
+            """[{"Query":"hanko","Results":[{"Name":"Nowhere","DisplayLabel":"Nowhere","Lat":91,"Lon":22.9,"Source":"Photon"},{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"Photon"}]}]""";
+        var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
+
+        await Assert.That((await cache.TryGetAsync("Hanko", null))!.Single().Name).IsEqualTo("Hanko");
+    }
+
+    [Test]
+    public async Task AStoredPositionThatIsNone_CountsAsNotKnown()
+    {
+        var kv = new InMemoryKv();
+        kv.Values[PlaceSearchCache.StorageKey] =
+            """[{"Query":"hanko","Results":[{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"Photon"}],"Lat":1e999,"Lon":22.9}]""";
+        var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
+
+        await Assert.That(await cache.TryGetAsync("Hanko", (0, 0))).IsNotNull();
+        // The list it is in can still be written.
+        await cache.PutAsync("Berlin", [Pl("Berlin")], null);
+        await Assert.That(kv.Values[PlaceSearchCache.StorageKey]).Contains("hanko");
     }
 
     [Test]
@@ -104,14 +129,16 @@ public class PlaceSearchCacheTests
     {
         var kv = new InMemoryKv();
         var cache1 = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
-        await cache1.PutAsync("Marathon", new[] { Pl("Marathon", 24.7, -81.1) });
+        await cache1.PutAsync("Marathon", new[] { Pl("Marathon", 24.7, -81.1) }, (24.6, -81.0));
 
         // A second instance reading the same kv (= browser reload + same
         // localStorage) should see the entry.
         var cache2 = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
-        var hit = await cache2.TryGetAsync("Marathon");
+        var hit = await cache2.TryGetAsync("Marathon", null);
         await Assert.That(hit).IsNotNull();
         await Assert.That(hit![0].Lat).IsEqualTo(24.7);
+        // ... and where it was searched from.
+        await Assert.That(await cache2.TryGetAsync("Marathon", (60.0, 25.0))).IsNull();
     }
 
     [Test]
@@ -124,9 +151,20 @@ public class PlaceSearchCacheTests
             $$$"""[{"Query":"hanko","Results":[{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"{{{stored}}}"}]}]""";
         var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
 
-        var hit = await cache.TryGetAsync("Hanko");
+        var hit = await cache.TryGetAsync("Hanko", null);
 
         await Assert.That(hit!.Single().Source).IsEqualTo(Enum.Parse<PlaceSource>(stored, ignoreCase: true));
+    }
+
+    [Test]
+    public async Task TheEarlierVersionsAnswers_AreRemovedUnread()
+    {
+        var (cache, kv) = NewCache();
+        kv.Values[PlaceSearchCache.OutdatedStorageKey] =
+            """[{"Query":"hanko","Results":[{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"Photon"}]}]""";
+
+        await Assert.That(await cache.TryGetAsync("Hanko", null)).IsNull();
+        await Assert.That(kv.Values).IsEmpty();
     }
 
     [Test]
@@ -139,11 +177,11 @@ public class PlaceSearchCacheTests
         kv.Values[PlaceSearchCache.StorageKey] = "{not valid json";
         var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
 
-        await Assert.That(await cache.TryGetAsync("anything")).IsNull();
+        await Assert.That(await cache.TryGetAsync("anything", null)).IsNull();
 
         // Subsequent put writes valid JSON.
-        await cache.PutAsync("Berlin", new[] { Pl("Berlin") });
-        await Assert.That(await cache.TryGetAsync("Berlin")).IsNotNull();
+        await cache.PutAsync("Berlin", new[] { Pl("Berlin") }, null);
+        await Assert.That(await cache.TryGetAsync("Berlin", null)).IsNotNull();
         // The corrupt entry was overwritten with valid JSON.
         await Assert.That(kv.Values[PlaceSearchCache.StorageKey].StartsWith('['))
             .IsTrue();

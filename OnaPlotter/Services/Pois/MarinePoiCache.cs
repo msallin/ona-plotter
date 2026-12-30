@@ -229,8 +229,7 @@ public sealed class MarinePoiCache : IAsyncDisposable
                 if (poi is null) continue;
                 if (string.IsNullOrWhiteSpace(poi.Id)) continue;
                 if (poi.Categories is not { Count: > 0 } || poi.Tags is null) continue;
-                if (!double.IsFinite(poi.Lat) || !double.IsFinite(poi.Lon)) continue;
-                if (poi.Lat < -90 || poi.Lat > 90 || poi.Lon < -180 || poi.Lon > 180) continue;
+                if (!ChartPosition.IsOnGlobe(poi.Lat, poi.Lon)) continue;
                 _entries[poi.Id] = new Entry(poi);
             }
             return _entries;

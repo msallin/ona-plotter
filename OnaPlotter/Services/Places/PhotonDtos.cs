@@ -28,14 +28,10 @@ internal sealed record PhotonGeometry(
 /// <summary>
 /// The fields we actually render. Photon decorates each feature
 /// with a deeper graph (extent bbox, postcode, district, etc.) but
-/// the helm-facing dropdown only needs name + locality + country
-/// + type (so a "city" row can read differently from a "marina"
-/// or a "harbour" row).
+/// the helm-facing dropdown only needs name + locality + country.
 /// </summary>
 internal sealed record PhotonProperties(
     [property: JsonPropertyName("name")] string? Name,
     [property: JsonPropertyName("city")] string? City,
     [property: JsonPropertyName("state")] string? State,
-    [property: JsonPropertyName("country")] string? Country,
-    [property: JsonPropertyName("countrycode")] string? CountryCode,
-    [property: JsonPropertyName("type")] string? Type);
+    [property: JsonPropertyName("country")] string? Country);
