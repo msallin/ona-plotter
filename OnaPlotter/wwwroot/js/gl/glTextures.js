@@ -2,14 +2,14 @@
 // an engine layer owns and fills row by row from C# memory, keyed by an id
 // C# chose (GpuTexture.Id, never reused). The generic primitive under the
 // radar picture (R8 cells, a colour table) and any later data or external
-// picture layer; the tile pool (glTilePool.js) and the two atlases are
+// picture layer; the tile pool (glTilePool.js) and the atlases are
 // separate and keep their units.
 //
 // Units. A created texture is bound for upload on UNIT_TEXTURES (3), the
 // first unit of the created textures; a program that samples them binds
-// them from there up at draw time. Units 0 (sprite atlas), 1 (tile pages)
-// and 2 (label atlas) are never touched here, and the drawer rebinds what
-// it samples every frame.
+// them from there up at draw time. The units of the atlases and of the
+// tile pages (the other UNIT_* constants of glPrograms.js) are never
+// touched here, and the drawer rebinds what it samples every frame.
 //
 // Uploads. Rows arrive as a MemoryView over WASM memory (a GpuTexture's
 // caller's span, e.g. RadarPolarImage.RowRun). They are copied into one

@@ -2,8 +2,9 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// id -> position lookups for the page-local resource lists. A drained
-/// batch of 200 ids builds the index once (<see cref="Build"/>) and each
-/// apply does an O(1) <see cref="IndexOf"/> instead of an O(M) scan.
+/// batch of ids builds the index once (<see cref="Build"/>): an id already in
+/// the list is then found by <see cref="IndexOf"/> in O(1), a new one costs a
+/// scan.
 /// </summary>
 public static class IdIndex
 {

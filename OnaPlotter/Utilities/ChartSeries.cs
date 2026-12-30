@@ -6,9 +6,8 @@ namespace OnaPlotter.Utilities;
 /// over EVERY in-window sample, so axis bounds and the mean line are not
 /// skewed by the decimation. Built in one pass straight from the series'
 /// storage by <see cref="RollingScalarSeries.ChartIn"/> /
-/// <see cref="RollingDirectionSeries.ChartIn"/>, so a 2 h window of 1 Hz
-/// samples costs ~600 vertex allocations instead of a 7,200-entry copy
-/// per render.
+/// <see cref="RollingDirectionSeries.ChartIn"/>, without a copy of the window:
+/// 2 h of the wind's samples, one every 5 s, are 1,440.
 /// </summary>
 /// <param name="Vertices">Oldest to newest; first and last in-window
 /// samples always included so the line spans all of them.</param>
@@ -23,6 +22,9 @@ public sealed record ChartSeries(
     /// <summary>Time between the oldest and newest in-window sample.</summary>
     public TimeSpan Span => Vertices.Count < 2 ? TimeSpan.Zero : Vertices[^1].Time - Vertices[0].Time;
 }
+
+/// <summary>A vertex of a <see cref="ChartSeries"/>.</summary>
+public readonly record struct TimeSeriesSample(DateTime Time, double Value);
 
 /// <summary>
 /// Single-pass accumulator behind <see cref="ChartSeries"/>. The caller

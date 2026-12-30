@@ -1,0 +1,36 @@
+@* The boat polar on the wind rose, drawn inside its SVG. It depends on the
+   true wind speed alone, so Blazor renders it again only for another one: the
+   page renders with every wind reading. *@
+@using System.Text
+@inject IPolarService Polar
+
+@if (Polar.GetPolarCurve(TwsKn) is { Length: > 0 } curve)
+{
+    <polyline fill="none" style="stroke: var(--sk-cyan);" stroke-width="2" opacity="0.7"
+              stroke-dasharray="4,3" points="@Points(curve)">
+        <title>Boat polar: target boat speed at each TWA for the current TWS (@Units.Speed.Text(Unit.Knots.ToSi(TwsKn)) @Units.Speed.Symbol)</title>
+    </polyline>
+}
+
+@code {
+    /// <summary>Knots, rounded by the caller to what is worth a redraw.</summary>
+    [Parameter, EditorRequired] public double TwsKn { get; set; }
+
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    /// <summary>Down the starboard side, then back up its mirror image to
+    /// port.</summary>
+    private static string Points((double Twa, double Speed)[] curve)
+    {
+        var points = new StringBuilder();
+        void Add(double twaDeg, double speedKn)
+        {
+            var (x, y) = WindRoseScale.At(twaDeg * GeoMath.DegToRad, WindRoseScale.RadiusOf(speedKn));
+            if (points.Length > 0) points.Append(' ');
+            points.Append(FormattableString.Invariant($"{x:F1},{y:F1}"));
+        }
+        foreach (var (twa, speed) in curve) Add(twa, speed);
+        for (int i = curve.Length - 1; i >= 0; i--) Add(-curve[i].Twa, curve[i].Speed);
+        return points.ToString();
+    }
+}

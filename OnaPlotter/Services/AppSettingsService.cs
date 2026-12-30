@@ -151,9 +151,10 @@ public sealed class AppSettingsService : IAppSettings
     public string Theme => Of(s_theme).Value;
     private static readonly Declaration<string> s_theme = Setting.Text(
         SettingKeys.Theme, SettingDefaults.Theme, normalize: NormalizeTheme);
-    public string WindHeroMode => Of(s_windHeroMode).Value;
-    private static readonly Declaration<string> s_windHeroMode = Setting.Text(
-        SettingKeys.WindHeroMode, SettingDefaults.WindHeroMode, normalize: NormalizeWindHeroMode);
+    public WindReference WindHeroMode => Of(s_windHeroMode).Value;
+    private static readonly Declaration<WindReference> s_windHeroMode = Setting.Choice(SettingKeys.WindHeroMode,
+        SettingDefaults.WindHeroMode, WindReferences.Parse, WindReferences.ToSetting,
+        normalize: v => Enum.IsDefined(v) ? v : SettingDefaults.WindHeroMode);
     public string MapOrientation => Of(s_mapOrientation).Value;
     private static readonly Declaration<string> s_mapOrientation = Setting.Text(SettingKeys.MapOrientation, SettingDefaults.MapOrientation);
     public string ShipOrientationSource => Of(s_shipOrientationSource).Value;
@@ -726,13 +727,7 @@ public sealed class AppSettingsService : IAppSettings
         _ => SettingDefaults.Theme,
     };
 
-    public Task SetWindHeroModeAsync(string value) => SetAsync(s_windHeroMode, value);
-
-    private static string NormalizeWindHeroMode(string? raw) => raw switch
-    {
-        "apparent" or "true" => raw,
-        _ => SettingDefaults.WindHeroMode,
-    };
+    public Task SetWindHeroModeAsync(WindReference value) => SetAsync(s_windHeroMode, value);
 
     public Task SetMapOrientationAsync(string value) => SetAsync(s_mapOrientation, value);
 

@@ -22,7 +22,7 @@ internal sealed class FakeSettings : IAppSettings
     public string? LastManualNightOverrideSunCluster { get; set; }
     public bool ChartsSeeded { get; set; } = SettingDefaults.ChartsSeeded;
     public string Theme { get; set; } = SettingDefaults.Theme;
-    public string WindHeroMode { get; set; } = SettingDefaults.WindHeroMode;
+    public WindReference WindHeroMode { get; set; } = SettingDefaults.WindHeroMode;
     public string MapOrientation { get; set; } = SettingDefaults.MapOrientation;
     public string ShipOrientationSource { get; set; } = SettingDefaults.ShipOrientationSource;
     public int FollowLookAheadPercent { get; set; } = (int)SettingDefaults.FollowLookAheadPercent.Default;
@@ -133,7 +133,10 @@ internal sealed class FakeSettings : IAppSettings
     public bool HasSettingsSubscribers => OnSettingsChanged is not null;
     public void InvokeOnSettingsChanged() => OnSettingsChanged?.Invoke();
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    /// <summary>The storage's answer, which <see cref="InitializeAsync"/>
+    /// waits for.</summary>
+    public Task Loaded { get; set; } = Task.CompletedTask;
+    public Task InitializeAsync() => Loaded;
     public Task SetNightModeAsync(bool v) { NightMode = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
     public Task MarkManualNightToggleAsync(string? sunCluster)
     {
@@ -159,7 +162,7 @@ internal sealed class FakeSettings : IAppSettings
     }
     public Task SetNightModeAutoAsync(bool v) => Task.CompletedTask;
     public Task SetThemeAsync(string v) => Task.CompletedTask;
-    public Task SetWindHeroModeAsync(string v) { WindHeroMode = v; return Task.CompletedTask; }
+    public Task SetWindHeroModeAsync(WindReference v) { WindHeroMode = v; return Task.CompletedTask; }
     public Task SetMapOrientationAsync(string v) => Task.CompletedTask;
     public Task SetFollowLookAheadPercentAsync(int v) { FollowLookAheadPercent = v; return Task.CompletedTask; }
     public Task SetFollowResumeSecondsAsync(int v) { FollowResumeSeconds = v; return Task.CompletedTask; }

@@ -26,18 +26,16 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class Directions
 {
-    private const double TwoPi = 2 * Math.PI;
-
     /// <summary>An angle in radians wrapped into 0..2π.
     /// <code>-0.1 -> 2π - 0.1    2π -> 0    -1e-17 -> 0</code></summary>
     public static double Normalize(double rad)
     {
-        double r = rad % TwoPi;
+        double r = rad % Math.Tau;
         if (r >= 0) return r;
         // A remainder a hair below zero rounds up to exactly 2π when
         // shifted; that is north.
-        r += TwoPi;
-        return r < TwoPi ? r : 0;
+        r += Math.Tau;
+        return r < Math.Tau ? r : 0;
     }
 
     /// <summary>Magnetic to true, in 0..2π.
@@ -76,7 +74,7 @@ public static class Directions
     {
         if (Convert(a, b.Reference, variationRad) is not { } inB) return null;
         double d = Normalize(inB.Rad - b.Rad);
-        return d > Math.PI ? d - TwoPi : d;
+        return d > Math.PI ? d - Math.Tau : d;
     }
 
     /// <summary>
@@ -100,7 +98,7 @@ public static class Directions
     // Variation to 0.01 deg: far below the whole degrees any label shows,
     // and steady, so a source publishing it with float noise every second
     // doesn't count as a new reference (every AIS popup would be rebuilt).
-    private const double VariationQuantumRad = 0.01 * Math.PI / 180;
+    private const double VariationQuantumRad = 0.01 * GeoMath.DegToRad;
 
     private static double QuantiseVariation(double v) =>
         Math.Round(v / VariationQuantumRad) * VariationQuantumRad;
@@ -118,7 +116,7 @@ public static class Directions
     /// <summary>Label text: whole degrees as <see cref="Format.Degrees"/>
     /// rounds them, the degree sign and the reference.
     /// <code>100°M    0°T (for 359.6°)    --° (null)</code></summary>
-    /// <remarks>Allocation-free: every label is one of 721 interned
+    /// <remarks>Allocation-free: every label is one of 721 pre-built
     /// strings (<c>"0°T".."359°T"</c>, <c>"0°M".."359°M"</c>, <c>"--°"</c>),
     /// so a frame or an AIS push with 200 targets builds no text.</remarks>
     public static string Text(DirectionReading? reading)

@@ -59,7 +59,7 @@ const BOAT_SPEED_MS = 2.57;             // ~5 kn
 
 // The extras draw from their own PRNG stream so adding targets never
 // shifts the own-vessel jitter sequence (which seeds from FAKE_SEED
-// directly, as it always has).
+// directly).
 const EXTRAS_SEED_SALT = 0x5EED_A15;
 
 function readNumber(env, name, fallback, parse, isValid, rule) {
@@ -136,7 +136,8 @@ export function ownVesselDelta(cfg, tick, rng, timestamp) {
         { path: 'environment.wind.angleApparent', value: awa },
         { path: 'environment.wind.speedApparent', value: aws },
     ];
-    // Design data on the first tick and then once a minute, so
+    // Design data on the first tick and then every STATIC_EVERY_SENDS ticks
+    // (once a minute at the default 1 s tick), so
     // OnaPlotter's DraftFromSignalK auto-fills at once without hammering
     // the bus. The static vessel.draft in
     // docker/signalk-config/settings.json emits no deltas.
@@ -152,7 +153,7 @@ const OWN_STATIC_VALUES = [
 // --- AIS targets ---
 // Five named vessels at fixed offsets (degrees from the centre). One
 // crosses near the guard zone on a predictable cadence; one loiters; the
-// rest hold steady courses. They drift without bound, as they always have.
+// rest hold steady courses. They drift without bound.
 const NAMED_TARGETS = [
     { name: 'SALTY BREEZE', mmsi: '211999001', shipType: 36, callsign: 'DEV01',
         offsetLat: 0.015, offsetLon: 0.010, sog: 2.0, cog: Math.PI * 0.75 },

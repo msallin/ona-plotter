@@ -39,9 +39,7 @@
 // renderer refuses the context and the page has no chart).
 //
 // Per frame nothing here creates an object, array, closure or string: the
-// uniforms are packed into Float32Arrays made once. That is by
-// construction, not measured (node:test has no allocation counter, and
-// V8 may still box a double).
+// uniforms are packed into Float32Arrays made once.
 
 import {
     BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES, UNIT_TILES, UNIT_TEXTURES,
@@ -49,7 +47,7 @@ import {
 } from './glPrograms.js';
 import { RUN_ATLAS, RUN_MISSING } from './glBuffers.js';
 import {
-    worldToClip, snapToDevicePixels, CAM_LENGTH, CAM_SCALE, CAM_SIN, CAM_COS,
+    worldToClip, snapToDevicePixels, CAM_LENGTH, CAM_SCALE, CAM_WIDTH, CAM_SIN, CAM_COS,
 } from './glCamera.js';
 
 export const MIN_DEPTH_BITS = 16;
@@ -173,7 +171,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         current = null;
         const width = gl.drawingBufferWidth;
         const height = gl.drawingBufferHeight;
-        const dpr = width / exported[5];
+        const dpr = width / exported[CAM_WIDTH];
         snapToDevicePixels(exported, dpr, snapped);
         frameUniform[0] = width;
         frameUniform[1] = height;

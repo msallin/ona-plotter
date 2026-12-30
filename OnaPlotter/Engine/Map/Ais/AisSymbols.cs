@@ -9,11 +9,11 @@ namespace OnaPlotter.Engine.Map.Ais;
 /// </summary>
 public static class AisSymbols
 {
-    /// <summary>Chevron of an AIS target (<c>AIS_ICON_SIZE</c>): a little
-    /// under the own boat's 30 px so the own boat stays the biggest.</summary>
+    /// <summary>Chevron of an AIS target: a little under the own
+    /// boat's 30 px so the own boat stays the biggest.</summary>
     public const float AisIconPx = 28;
 
-    /// <summary>Outline triangle of a radar ARPA target (<c>RADAR_ICON_SIZE</c>).</summary>
+    /// <summary>Outline triangle of a radar ARPA target.</summary>
     public const float RadarIconPx = 26;
 
     /// <summary>Bullseye of a SART, MOB or EPIRB beacon, unlike a vessel on

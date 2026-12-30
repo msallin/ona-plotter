@@ -473,7 +473,7 @@ binds units 3 to 8 sets 1 active again before the next batch.
   (`texture: QuadRecord.MapNameTexture`, §6.4) with only the sources added to
   it, a cap on new labels per frame and on height, and no empty pills.
   Everything else here holds for both.
-- **JS side** (`glRenderer.js`). Every canvas is released
+- **JS side** (`glAtlasTextures.js`). Every canvas is released
   (`width = height = 0`) before the call returns, as iOS counts every canvas
   against one small budget, and no texture side exceeds `MAX_TEXTURE_SIZE`.
 - **Drawing placed labels.** A layer draws them through `PlacedLabelBatch`

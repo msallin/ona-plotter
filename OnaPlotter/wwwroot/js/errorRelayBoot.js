@@ -1,26 +1,13 @@
-// Synchronous bootstrap of the client-error relay. Loaded as a
-// regular (non-module) <script> in index.html BEFORE
-// blazor.webassembly.js so the listeners and console.error wrapper
-// are armed before the Blazor runtime starts catching its own
-// exceptions. Exposes window.__onaErrorRelay.report for any explicit
-// relay calls (the C# ClientErrorRelay service uses it).
+// The client-error relay: posts the page's errors to the plugin's log.
+// window.__onaErrorRelay.report takes reports from C# (ClientErrorRelay).
 //
-// Why synchronous inline-style rather than a deferred module:
-//   - Blazor WASM logs unhandled component exceptions via
-//     console.error, then catches them so window.onerror never
-//     fires. If our wrapper isn't installed BEFORE the first
-//     console.error fires, that error vanishes from the relay
-//     and the helm sees the banner with nothing on the server.
-//   - ES module imports run after DOM-ready, often after the first
-//     Blazor render tick. Too late for boot-time exceptions.
-//
-// Self-installs on first execution; the install guard turns
-// subsequent loads (e.g. via service worker re-fetch) into no-ops.
+// A classic script ahead of blazor.webassembly.js, not a module: Blazor
+// catches its own exceptions and only console.errors them, and a module
+// runs too late for those of the boot.
 
 (function () {
     if (window.__onaErrorRelay) return; // already installed
 
-    // ---- Constants ----------------------------------------------------
     // At most five reports a second, so a render loop does not flood the
     // log. The banner of an error whose console.error was just sent is
     // dropped: it adds nothing.
@@ -35,10 +22,7 @@
     var lastSendMs = -Infinity;
     var pausedUntilMs = 0;
     var relayUrl = null;
-    // Re-entrancy guard: any path inside the wrapper that ends up
-    // triggering another console.error (very unlikely but possible
-    // if a future contributor adds logging to formatErrorLike or
-    // sendOnce) would otherwise crash-loop.
+    // A console.error raised inside the wrapper must not recurse.
     var inWrapper = false;
     // A server that refuses (no plugin, standalone host, not signed in) is
     // not asked again: each post would add a "Failed to load resource" line.
@@ -54,9 +38,6 @@
     function resolveRelayUrl() {
         if (relayUrl) return relayUrl;
         try {
-            // baseHref rather than `base` - the latter reads as a
-            // weakly-reserved word and trips up some minifiers /
-            // strict-mode passes even though plain ES6 accepts it.
             var baseHref = document.baseURI || (window.location.origin + '/');
             relayUrl = new URL('log', baseHref).toString();
         } catch (_e) {
@@ -78,9 +59,7 @@
                     url: window.location.href,
                     userAgent: navigator.userAgent || '',
                 }),
-                // keepalive lets the request finish even if the page
-                // is unloading mid-crash; otherwise an onerror during
-                // tab close would silently drop. Firefox needs >= 116.
+                // Sent also while the page unloads mid-crash.
                 keepalive: true,
             }).then(function (resp) {
                 if (resp.ok) return;
@@ -90,10 +69,8 @@
         } catch (_) { /* best-effort */ }
     }
 
-    // Returns true iff the throttle gate just opened (and updates the
-    // timestamp). Callers do `if (!throttleOk()) return;` BEFORE
-    // building the payload so we don't allocate strings + scan
-    // arguments on every dropped event during a render-error storm.
+    // Asked before the payload is built: a render-error storm then costs
+    // next to nothing.
     function throttleOk() {
         var now = performance.now();
         if (now - lastSendMs < MIN_INTERVAL_MS) return false;
@@ -111,7 +88,6 @@
         catch (_) { return String(arg); }
     }
 
-    // window 'error': synchronous global exceptions.
     window.addEventListener('error', function (e) {
         if (!throttleOk()) return;
         var err = (e && e.error) || e;
@@ -120,7 +96,6 @@
             (err && err.stack) || '');
     });
 
-    // 'unhandledrejection': orphaned Promise rejections.
     window.addEventListener('unhandledrejection', function (e) {
         if (!throttleOk()) return;
         var r = e && e.reason;
@@ -129,18 +104,10 @@
             (r && r.stack) || '');
     });
 
-    // console.error wrapper: Blazor WASM catches component
-    // exceptions internally and only logs via console.error before
-    // showing the banner. This is the critical hook - without it,
-    // every Razor lifecycle exception vanishes from the relay.
-    // The wrapper runs ONLY the throttle check on the hot path; the
-    // payload-building only happens when we're actually going to send.
-    // NEVER call console.error from inside the wrapper (would
-    // recurse infinitely; the inWrapper guard catches that).
+    // Every Razor lifecycle exception comes through console.error only.
     var originalConsoleError = console.error.bind(console);
     var wrapped = function () {
-        // Always pass through to the original first so devtools
-        // see the entry even if our throttle gate drops it.
+        // Passed on also when the gate drops it, for the devtools.
         var args = arguments;
         var passthrough = function () {
             return originalConsoleError.apply(console, args);
@@ -169,27 +136,17 @@
     try { Object.defineProperty(wrapped, 'name', { value: 'console.error' }); } catch (_) { }
     console.error = wrapped;
 
-    // MutationObserver on the banner: belt-and-braces fallback.
-    // If a future Blazor release changes the console.error shape so
-    // our extractor misses the stack, at least the timestamp + the
-    // banner's own innerText reach the server.
-    //
-    // Reads `el.style.display` directly rather than getComputedStyle
-    // so we don't trigger a synchronous style recalc on every banner
-    // mutation - Blazor toggles inline style, so the property read
-    // is sufficient and free.
+    // The banner is the fallback for an error without a console.error. Its
+    // inline style is what Blazor toggles, and reading it forces no style
+    // recalculation.
     function attachBannerObserver() {
         var el = document.getElementById('blazor-error-ui');
         if (!el) {
-            // DOM not yet parsed; retry on DOMContentLoaded.
             document.addEventListener('DOMContentLoaded', attachBannerObserver, { once: true });
             return;
         }
         var lastVisible = false;
         var isVisible = function () {
-            // Blazor sets `style="display: block"` on the banner when
-            // it shows; the default empty inline style means hidden
-            // (CSS .blazor-error-ui starts at display:none).
             return el.style.display && el.style.display !== 'none';
         };
         var check = function () {
@@ -203,9 +160,6 @@
         };
         check();
         var observer = new MutationObserver(check);
-        // attributeFilter narrows the wakeup to the only mutations
-        // that change visibility; we don't need childList/subtree
-        // for that, so they're omitted to keep the observer quiet.
         observer.observe(el, {
             attributes: true,
             attributeFilter: ['style', 'class'],
@@ -213,9 +167,6 @@
     }
     attachBannerObserver();
 
-    // Public surface for the C# ClientErrorRelay helper. Anything
-    // that wants to relay a custom message from outside this file
-    // goes through window.__onaErrorRelay.report({ message, stack }).
     window.__onaErrorRelay = {
         report: function (payload) {
             if (!throttleOk()) return;

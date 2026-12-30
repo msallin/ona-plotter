@@ -62,7 +62,7 @@ public static class SettingDefaults
     public const bool RememberPassword = false;
 
     public const string Theme = "system";
-    public const string WindHeroMode = "apparent";
+    public const WindReference WindHeroMode = WindReference.Apparent;
     public const string MapOrientation = "north";
     public const string ShipOrientationSource = ShipOrientationResolver.DefaultSetting;
     public const string ServerTrackDuration = "all";

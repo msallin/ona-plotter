@@ -64,6 +64,7 @@ public class AppSettingsContractTests
         : t == typeof(IEnumerable<string>) ? new[] { "a" }
         : t == typeof(OnaPlotter.Utilities.CpaSailingArea) ? OnaPlotter.Utilities.CpaSailingArea.Harbour
         : t == typeof(OnaPlotter.Utilities.CoordinateFormat) ? OnaPlotter.Utilities.CoordinateFormat.Dms
+        : t == typeof(OnaPlotter.Utilities.WindReference) ? OnaPlotter.Utilities.WindReference.True
         : t == typeof(OnaPlotter.Utilities.UnitChoice) ? OnaPlotter.Utilities.UnitChoice.Metric
         : t == typeof(OnaPlotter.Utilities.ChartThemeChoice) ? OnaPlotter.Utilities.ChartThemeChoice.Dark
         : t == typeof(OnaPlotter.Utilities.Colregs.VesselType) ? OnaPlotter.Utilities.Colregs.VesselType.Power
@@ -190,6 +191,8 @@ public class AppSettingsContractTests
             ? Enum.GetValues<OnaPlotter.Utilities.CpaSailingArea>().Cast<object>().Append((OnaPlotter.Utilities.CpaSailingArea)99).ToArray()
         : t == typeof(OnaPlotter.Utilities.CoordinateFormat)
             ? Enum.GetValues<OnaPlotter.Utilities.CoordinateFormat>().Cast<object>().Append((OnaPlotter.Utilities.CoordinateFormat)99).ToArray()
+        : t == typeof(OnaPlotter.Utilities.WindReference)
+            ? Enum.GetValues<OnaPlotter.Utilities.WindReference>().Cast<object>().Append((OnaPlotter.Utilities.WindReference)99).ToArray()
         : t == typeof(OnaPlotter.Utilities.UnitChoice)
             ? Enum.GetValues<OnaPlotter.Utilities.UnitChoice>().Cast<object>().Append((OnaPlotter.Utilities.UnitChoice)99).ToArray()
         : t == typeof(OnaPlotter.Utilities.ChartThemeChoice)

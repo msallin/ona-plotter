@@ -7,6 +7,6 @@ public enum WindChartView
     /// <summary>Degrees, 0 to 360.</summary>
     Direction,
 
-    /// <summary>Knots.</summary>
+    /// <summary>In the helm's speed unit.</summary>
     Speed,
 }

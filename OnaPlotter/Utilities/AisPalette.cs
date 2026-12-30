@@ -27,10 +27,7 @@ public static class AisPalette
     /// <summary>Maps a SignalK <c>design.aisShipType</c> string to the
     /// closest palette entry by substring match. Returns the Default
     /// cream for unrecognised or null types.
-    /// <para>Per-vessel hot path on every AIS update (200+ vessels at
-    /// ~3 Hz). Uses <see cref="StringComparison.OrdinalIgnoreCase"/>
-    /// instead of allocating a lowercased copy + Contains chain so
-    /// the loop's per-vessel string allocations drop from ~3 to 0.</para></summary>
+    /// <para>Allocates nothing.</para></summary>
     public static Rgba ShipTypeColor(string? shipType)
     {
         if (string.IsNullOrWhiteSpace(shipType)) return Default;

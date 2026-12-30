@@ -42,8 +42,7 @@
 // that cannot boot offline after an update, or whose install 404s so
 // no update ever activates. It also fails when the content hash cannot
 // be computed (no APP_SHELL entries, an unreadable file): a name not
-// derived from the contents, such as 'ona-plotter-unknown' on a machine
-// without git, could repeat across builds and leave an old cache in
+// derived from the contents could repeat across builds and leave an old cache in
 // place. It also fails when wwwroot holds an earlier publish's
 // fingerprinted files, so the list names exactly this build's files.
 //

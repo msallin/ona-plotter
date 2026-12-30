@@ -7,8 +7,6 @@ public interface IPolarService
     double[] TwsValues { get; }
     double[] TwaValues { get; }
 
-    event Action? OnPolarChanged;
-
     Task InitializeAsync();
 
     /// <summary>Stores the file and takes it into use. A faulty one throws a

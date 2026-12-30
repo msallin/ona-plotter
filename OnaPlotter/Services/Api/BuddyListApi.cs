@@ -5,11 +5,11 @@ namespace OnaPlotter.Services.Api;
 
 /// <summary>HTTP client for sbender9/signalk-buddylist-plugin's REST
 /// surface (<see cref="SignalKUrls.BuddiesPath"/>). Returns the helm's
-/// buddy list, from which <see cref="OnaPlotter.Services.AisStore.UpdateBuddies"/>
-/// stamps the IsBuddy flag on every tracked vessel; null when the plugin
-/// isn't installed or the request fails, which says nothing about who is
-/// a buddy. Transport and error
-/// policy is <see cref="ResourceHttp"/>'s.</summary>
+/// buddy list as <see cref="SignalkBuddy"/> records keyed by URN; the caller
+/// adds "vessels." for <see cref="OnaPlotter.Services.AisStore.UpdateBuddies"/>,
+/// which stamps the IsBuddy flag on every tracked vessel. Null when the plugin
+/// isn't installed or the request fails, which says nothing about who is a
+/// buddy. Transport and error policy is <see cref="ResourceHttp"/>'s.</summary>
 public sealed class BuddyListApi : IBuddyListApi
 {
     private readonly HttpClient _http;

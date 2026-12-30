@@ -16,16 +16,9 @@ public static class Cpa
 
     /// <summary>
     /// Pre-computed own-vessel state for the per-target loop in
-    /// <see cref="OnaPlotter.Services.Alarms.CpaAlarmRule"/> / <see cref="OnaPlotter.Services.Map.AisLayerController"/>.
-    /// The own-ship sin/cos of COG don't
-    /// vary across the loop, so hoisting the trig out of the inner
-    /// call avoids ~2 trig ops per AIS target per tick (200 vessels
-    /// × ~3 Hz = ~1200 trig/sec on Pi 5 ARM).
-    /// <para>Lat/Lon kept as separate fields rather than a tuple so
-    /// the struct fits in two SSE registers; SOG is stored explicitly
-    /// (rather than recovered from sqrt(Vx² + Vy²)) so the stationary
-    /// guard in <see cref="ComputePassage"/>
-    /// is a single comparison.</para>
+    /// <see cref="OnaPlotter.Services.Alarms.CpaThreatEvaluator"/>. SOG is
+    /// stored explicitly (rather than recovered from sqrt(Vx² + Vy²)) so the
+    /// stationary guard in <see cref="ComputePassage"/> is a single comparison.
     /// </summary>
     public readonly record struct OwnSnapshot(
         double Lat, double Lon,
@@ -103,7 +96,7 @@ public static class Cpa
     /// position and v its velocity relative to own ship (x east, y north):
     /// across = v.x*u.y - v.y*u.x; time = -(r.x*u.y - r.y*u.x) / across;
     /// distance = (r + v*time) . u. Example: own north at 5 m/s, target
-    /// 600 m north and 600 m east heading west at 5 m/s: across = 5,
+    /// 600 m north and 600 m east heading west at 5 m/s: across = -5,
     /// time = 120 s, distance = 0 m (it crosses right at the bow).</para>
     /// </summary>
     public static Passage? ComputePassage(
@@ -113,8 +106,8 @@ public static class Cpa
         if (cog2Rad is null || sog2Ms is null) return null;
         // Defence-in-depth: PrecomputeOwn already gates non-finite
         // inputs on construction, but a caller could hand-build an
-        // OwnSnapshot in tests or via reflection. The struct is
-        // public; treat it as untrusted input and guard explicitly.
+        // OwnSnapshot. The struct is public; treat it as untrusted input
+        // and guard explicitly.
         if (!double.IsFinite(own.Lat) || !double.IsFinite(own.Lon)
             || !double.IsFinite(own.Vx) || !double.IsFinite(own.Vy)
             || !double.IsFinite(own.SogMs))

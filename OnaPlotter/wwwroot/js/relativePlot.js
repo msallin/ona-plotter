@@ -105,8 +105,8 @@ export const PALETTE_TOKENS = Object.freeze({
 export const RIM_MARGIN_PX = 22;
 /** Gap around the legend. */
 export const GAP_PX = 8;
-/** Band kept clear at the top for the alarm banner even while none shows,
- * so the plot doesn't jump when a MOB or CPA alarm raises one. */
+/** Band kept clear for the alarm banner, at the edge it sits on, even
+ * while none shows, so the plot doesn't jump when an alarm raises one. */
 export const BANNER_RESERVE_PX = 56;
 /** The widest the legend gets beside the circle, as a fraction of the
  * width; past it the legend goes above the circle. */
@@ -538,7 +538,7 @@ let updateFailed = false;
  * context-restore hooks, never from update. */
 function relayout() {
     if (!attached) return;
-    const { canvas, root, legend, state, resize } = attached;
+    const { canvas, root, legend, state } = attached;
     const rect = canvas.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     state.cssWidth = rect.width;

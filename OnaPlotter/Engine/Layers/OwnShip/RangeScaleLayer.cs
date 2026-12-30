@@ -73,7 +73,7 @@ public sealed class NoRangeScaleChip : IRangeScaleChip
 /// </summary>
 public sealed class RangeScaleLayer : IRangeScaleLayer, IFrameStage, IDisposable
 {
-    /// <summary>The chip's stay after a zoom ends (<c>PINCH_PREVIEW_LINGER_MS</c>).</summary>
+    /// <summary>The chip's stay after a zoom ends.</summary>
     public const double LingerMs = 700;
 
     private readonly GlEngineHost _host;

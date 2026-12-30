@@ -36,11 +36,10 @@ public enum LaylineChanges
 /// world copy nearest the boat, so a waypoint across the antimeridian
 /// draws its laylines next to the boat's rather than a world away.</para>
 ///
-/// <para>Colours, weights and dashes are the layer's, and so is the
-/// toggle. <see cref="MapFrameBuilder"/> sends a layline record on every
-/// fifth fix only, and none while the helm hides them or without a true
-/// wind direction, so a frame without one leaves the laylines as drawn; the
-/// layer calls <see cref="Clear"/> when the helm turns them off.</para>
+/// <para>Colours, weights and dashes are the layer's.
+/// <see cref="MapFrameBuilder"/> sends no layline record while the helm hides
+/// them or without a fresh fix and a usable true wind. A frame without a
+/// record takes them off: the layer calls <see cref="Clear"/>.</para>
 /// </summary>
 public sealed class LaylineGeometry
 {

@@ -275,9 +275,9 @@ SetVectorBaseTileUrlAsync(headingMagnetic) => vectorBaseTileUrl.v1=headingMagnet
 SetVectorBaseTileUrlAsync() => vectorBaseTileUrl.v1=;
 SetWindForecastVisibleAsync(True) => windForecastVisible.v1=true;
 SetWindForecastVisibleAsync(False) => windForecastVisible.v1=false;
-SetWindHeroModeAsync(x) => windHeroMode.v1=apparent;
-SetWindHeroModeAsync(headingMagnetic) => windHeroMode.v1=apparent;
-SetWindHeroModeAsync() => windHeroMode.v1=apparent;
+SetWindHeroModeAsync(Apparent) => windHeroMode.v1=apparent;
+SetWindHeroModeAsync(True) => windHeroMode.v1=true;
+SetWindHeroModeAsync(99) => windHeroMode.v1=apparent;
 SetWindShiftAlarmThresholdAsync(12.5) => windShiftAlarmThreshold.v1=12.5;
 SetWindShiftAlarmThresholdAsync(-7.3) => windShiftAlarmThreshold.v1=5.0;
 SetWindShiftAlarmThresholdAsync(99999.9) => windShiftAlarmThreshold.v1=90.0;

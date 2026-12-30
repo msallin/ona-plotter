@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
 
@@ -180,7 +181,7 @@ public sealed class PolarTable
         for (double t = from; ; t = Math.Min(to, Math.Floor(t) + 1))
         {
             double bsp = Speed(t, twsKn);
-            double vmg = bsp * Math.Abs(Math.Cos(t * Math.PI / 180.0));
+            double vmg = bsp * Math.Abs(Math.Cos(t * GeoMath.DegToRad));
             if (bsp > 0 && (best is null || vmg > best.Value.VmgKn)) best = new OptimalPoint(t, bsp, vmg);
             if (t >= to) return best;
         }

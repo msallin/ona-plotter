@@ -102,6 +102,18 @@ public sealed class WindRosePartsTests
         await Assert.That(ticks.SequenceEqual(["20", "10", "0", "350", "340"])).IsTrue();
     }
 
+    [Test]
+    public async Task Legend_HasTheColoursOfTheDots()
+    {
+        var stops = WindRoseScale.LegendStops;
+
+        await Assert.That(stops.Select(s => s.Offset).SequenceEqual(["0%", "25%", "50%", "75%", "100%"])).IsTrue();
+        await Assert.That(stops.Select(s => s.Color).SequenceEqual(
+            new[] { 0, 0.25, 0.5, 0.75, 1 }.Select(WindRoseScale.SpeedColor))).IsTrue();
+        await Assert.That(stops[0].Color).IsEqualTo("rgb(68,1,84)");
+        await Assert.That(stops[^1].Color).IsEqualTo("rgb(253,231,37)");
+    }
+
     private static double[] X(string points) => [.. points.Split(' ')
         .Select(p => double.Parse(p.Split(',')[0], CultureInfo.InvariantCulture))];
 

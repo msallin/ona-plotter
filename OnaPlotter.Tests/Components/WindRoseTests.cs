@@ -7,6 +7,7 @@ using OnaPlotter.Components.Pages;
 using OnaPlotter.Components.Wind;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -18,22 +19,43 @@ public sealed class WindRoseTests
     {
         private readonly BunitContext _ctx = new();
         private readonly SignalkClient _client;
+        private readonly PolarService _polar = new(new InMemoryKv(), NullLogger<PolarService>.Instance);
 
         public FakeTimeProvider Clock { get; } = TestClock.New();
         public FakeTrackApi Track { get; } = new();
+        public FakeSettings Settings { get; } = new();
 
         public Rig()
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             _client = StaleBadgesTests.ClientOver(new NavigationData(Clock), Clock);
             _ctx.Services.AddSingleton(_client);
-            _ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance));
+            _ctx.Services.AddSingleton<IPolarService>(_polar);
             _ctx.Services.AddSingleton<TimeProvider>(Clock);
-            _ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
+            _ctx.Services.AddSingleton<IAppSettings>(Settings);
             _ctx.Services.AddSingleton<INavigationAverages>(new NavigationAverages(_client, Track, Clock));
         }
 
         public IRenderedComponent<WindRose> Open() => _ctx.Render<WindRose>();
+
+        public Task LoadPolarAsync() => _polar.ImportAsync("TWA,6,12\n40,4,5\n150,5,7");
+
+        /// <summary>A true wind of this speed, and time for the page to draw
+        /// it.</summary>
+        public void TrueSpeed(double knots)
+        {
+            Receive("environment.wind.speedTrue", Unit.Knots.ToSi(knots));
+            Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        /// <summary>An apparent wind speed with no angle yet.</summary>
+        public void SpeedAlone()
+        {
+            Receive("environment.wind.speedApparent", 7);
+            Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        public Task LeaveAsync() => _ctx.DisposeComponentsAsync();
 
         private void Receive(string path, double value) => _client.ProcessMessage(
             $$"""{"context":"vessels.self","updates":[{"$source":"mast","timestamp":"{{Clock.GetUtcNow():O}}","values":[{"path":"{{path}}","value":{{value.ToString(CultureInfo.InvariantCulture)}} }]}]}""");
@@ -45,6 +67,26 @@ public sealed class WindRoseTests
             Receive("environment.wind.angleApparent", 0.6);
             Receive("environment.wind.speedApparent", 7);
             Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        /// <summary>A reading of both winds, and time for the page to draw
+        /// it.</summary>
+        public void BothWinds()
+        {
+            Receive("environment.wind.directionTrue", 4.71);
+            Receive("environment.wind.speedTrue", 5);
+            Wind();
+        }
+
+        /// <summary>A true wind from 90° that turns at a steady rate, a
+        /// reading every 5 s for three minutes.</summary>
+        public void TurningWind(double degPerMin)
+        {
+            for (int i = 0; i <= 36; i++)
+            {
+                Receive("environment.wind.directionTrue", (90 + degPerMin * i / 12) * GeoMath.DegToRad);
+                Clock.Advance(TimeSpan.FromSeconds(5));
+            }
         }
 
         /// <summary>A reading that is not of the wind, and the time given.</summary>
@@ -80,6 +122,102 @@ public sealed class WindRoseTests
             await _ctx.DisposeAsync();
             await _client.DisposeAsync();
         }
+    }
+
+    private static string Hero(IRenderedComponent<WindRose> page) => string.Join(" ",
+        new[] { ".wind-hero-eyebrow", ".wind-hero-value", ".wind-hero-angle" }.Select(c => page.Find(".card-hero " + c).TextContent.Trim()));
+
+    private static string MeanChip(IRenderedComponent<WindRose> page) => string.Join(" ",
+        page.Find(".wind-badges [title^='Mean']").TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static void Choose(IRenderedComponent<WindRose> page, string reference) =>
+        page.FindAll("[aria-label='Wind reference'] button").Single(b => b.TextContent.Trim() == reference).Click();
+
+    [Test]
+    public async Task TheChosenWind_IsShown_AndKept()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        rig.BothWinds();
+        rig.Clock.Advance(NavigationAverages.WindSamplePeriod);
+        rig.BothWinds();
+        await Assert.That(Hero(page)).IsEqualTo("Apparent wind 13.6 34°");
+        await Assert.That(page.Find(".card-spd .wind-hero-eyebrow").TextContent).IsEqualTo("AWS");
+        await Assert.That(MeanChip(page)).IsEqualTo("Mean 13.6 kn");
+
+        Choose(page, "True");
+
+        await Assert.That(Hero(page)).IsEqualTo("True wind 9.7 270°T");
+        await Assert.That(page.Find(".card-spd .wind-hero-eyebrow").TextContent).IsEqualTo("TWS");
+        await Assert.That(page.Find(".card-dir .wind-hero-eyebrow").TextContent).IsEqualTo("TWD");
+        await Assert.That(MeanChip(page)).IsEqualTo("Mean 9.7 kn");
+        await Assert.That(rig.Settings.WindHeroMode).IsEqualTo(WindReference.True);
+
+        Choose(page, "Apparent");
+        await Assert.That(Hero(page)).IsEqualTo("Apparent wind 13.6 34°");
+        await Assert.That(rig.Settings.WindHeroMode).IsEqualTo(WindReference.Apparent);
+    }
+
+    [Test]
+    [Arguments(0, "Steady", "wind-shift-weak")]
+    [Arguments(2, "▲ +2.0°/min Veering", "wind-shift-mid")]
+    [Arguments(-4, "▼ -4.0°/min Backing", "wind-shift-strong")]
+    public async Task TheShift_IsNamedAndGraded(double degPerMin, string words, string grade)
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+
+        rig.TurningWind(degPerMin);
+
+        var headline = page.Find(".wind-shift-headline");
+        string text = string.Join(" ", headline.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        await Assert.That(text).StartsWith(words);
+        await Assert.That(headline.QuerySelector(".wind-shift-value")!.ClassList).Contains(grade);
+    }
+
+    [Test]
+    public async Task ASpeed_IsShown_BeforeItsAngle()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+
+        rig.SpeedAlone();
+
+        await Assert.That(Hero(page)).IsEqualTo("Apparent wind 13.6 --");
+    }
+
+    [Test]
+    public async Task ThePolar_IsDrawnAgain_OnlyForAnotherTenthOfTheTrueWind()
+    {
+        await using var rig = new Rig();
+        await rig.LoadPolarAsync();
+        var page = rig.Open();
+        rig.TrueSpeed(9);
+        var polar = page.FindComponent<WindRosePolar>();
+        string points = polar.Find("polyline").GetAttribute("points")!;
+        int renders = polar.RenderCount;
+
+        rig.TrueSpeed(9.04);
+        await Assert.That(polar.RenderCount).IsEqualTo(renders);
+
+        rig.TrueSpeed(9.2);
+        await Assert.That(polar.RenderCount).IsEqualTo(renders + 1);
+        await Assert.That(polar.Find("polyline").GetAttribute("points")).IsNotEqualTo(points);
+        await Assert.That(polar.Find("title").TextContent).Contains("9.2 kn");
+    }
+
+    [Test]
+    public async Task APageLeftWhileItLoads_AsksForNoHistory()
+    {
+        await using var rig = new Rig();
+        var storage = new TaskCompletionSource();
+        rig.Settings.Loaded = storage.Task;
+        rig.Open();
+
+        await rig.LeaveAsync();
+        storage.SetResult();
+
+        await Assert.That(rig.Track.Requests).IsEmpty();
     }
 
     private static int Dots(IRenderedComponent<WindRose> page) => page.FindAll(".wind-rose-svg .wind-rose-speed circle").Count;

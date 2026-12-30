@@ -15,14 +15,8 @@
 
 <PageTitle>Dashboard</PageTitle>
 
-@* Three-state empty pattern (matches WindRose). When the WS hasn't
-   delivered any data yet:
-     - !IsConnected -> "offline" (server unreachable; the dashboard
-       cards below will show stale "--" rather than fresh data)
-     - IsConnected + no fix yet -> "waiting" (connection up, but the
-       boat hasn't reported a position / SOG yet - typically the
-       first 1-2 s after a connect, or a sensor that hasn't booted)
-   Once LastReceivedUtc is set the empty-state hides; cards render. *@
+@* Shown until the first delta: offline, or connected and still waiting. The
+   cards render under it, with dashes. *@
 @if (Data.LastReceivedUtc is null)
 {
     <div class="mb-4">
@@ -39,10 +33,8 @@
     </div>
 }
 
-@* === Primary: the three values you check most often ===
-   Units sit inline after each digit in .dash-unit (small + muted),
-   not as a separate caption below; saves vertical space without
-   losing the "this is the unit, not part of the number" cue. *@
+@* === Primary: the three values checked most often, units inline to save
+   height === *@
 <DashboardSection Section="DashboardSectionId.Primary" Title="Primary"
                   Open="IsOpen(DashboardSectionId.Primary)" OnToggle="Toggle">
     <div class="row g-3 mb-4 mt-2">
@@ -309,7 +301,6 @@
     /// landing), so that the page fits the screen.</summary>
     private readonly Dictionary<DashboardSectionId, bool> _sectionOpen = [];
     private bool _isMobileViewport;
-    private bool _viewportProbed;
 
     private bool IsOpen(DashboardSectionId section) =>
         _sectionOpen.TryGetValue(section, out var open)
@@ -320,8 +311,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || _viewportProbed) return;
-        _viewportProbed = true;
+        if (!firstRender) return;
         // One-shot viewport probe at first render. Goes through the
         // shared platform/viewport.js helper so the (max-width: 600px)
         // breakpoint stays in lockstep with app.css.
@@ -333,8 +323,10 @@
         try
         {
             var viewport = await JS.ImportModuleAsync("./js/platform/viewport.js");
-            var isMobile = await viewport.InvokeAsync<bool>("isMobile");
-            if (isMobile && !_isMobileViewport)
+            bool isMobile;
+            try { isMobile = await viewport.InvokeAsync<bool>("isMobile"); }
+            finally { await viewport.DisposeQuietlyAsync(); }
+            if (isMobile)
             {
                 _isMobileViewport = true;
                 StateHasChanged();

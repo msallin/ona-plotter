@@ -18,8 +18,7 @@ internal sealed class OwnShipMarkers : IDisposable
     /// <summary>The own boat's box, CSS px.</summary>
     public const float BoatSizePx = 30;
 
-    /// <summary>The boat's opacity while its fix is stale
-    /// (<c>STALE_BOAT_OPACITY</c>).</summary>
+    /// <summary>The boat's opacity while its fix is stale.</summary>
     public const double StaleOpacity = 0.35;
 
     /// <summary>Draw order of the boat in <see cref="SceneSlot.Icons"/>:

@@ -114,11 +114,7 @@ public readonly record struct PlacedLabel(
 /// labels ride on their anchors; under a zoom or a turn they may meet each
 /// other until the next pass, never a Danger label.</para>
 ///
-/// <para><b>Latency.</b> A Distress or Danger label appears in the frame whose Tick
-/// first sees its candidate (or the camera that brings it on screen): one
-/// frame. A lower label follows within
-/// <see cref="DefaultMinPassInterval"/> plus one pass, a pass taking
-/// ceil(candidates / labels per slice) frames when the budget runs out.</para>
+/// <para><b>Latency.</b> See <c>docs/engine/contract.md</c>, 6.2.</para>
 ///
 /// <para><b>Determinism.</b> The Danger labels of a frame depend only on
 /// the candidates, the metrics, the camera of that frame and the Danger

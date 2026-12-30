@@ -10,7 +10,7 @@
    pushes a stale `_query` back to the DOM.
 
    Trade-off: programmatic value updates (clear button, fill on
-   pick) need a JS hop. That's what searchBoxJs.js provides.
+   pick) need a JS hop. That's what searchBox.js provides.
 
    Every input, clear and pick cancels the search under way; its
    token also tells a late answer to be dropped. *@
@@ -168,7 +168,7 @@
     /// once it is actually visible.</summary>
     private bool _focusPending;
 
-    protected override void OnInitialized() => _script = new JsModule(JS, "./js/searchBoxJs.js");
+    protected override void OnInitialized() => _script = new JsModule(JS, "./js/searchBox.js");
 
     private async Task HandleInput(ChangeEventArgs e)
     {
