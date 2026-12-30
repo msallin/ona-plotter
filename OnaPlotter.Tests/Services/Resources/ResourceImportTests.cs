@@ -19,7 +19,7 @@ public class ResourceImportTests
     public async Task EveryItemOfTheFile_IsStored_AsTheFileHasIt()
     {
         NewRegion? region = null;
-        var routes = new FakeRouteApi();
+        var routes = new FakeRouteApi { CreateHook = FakeRouteApi.Stores };
         var regions = new FakeRegionApi
         {
             CreateHook = r =>

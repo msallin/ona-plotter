@@ -59,9 +59,9 @@ public static class CogSourceResolver
     public static CogSource Parse(string? raw) =>
         (raw ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            "truerealtime" or "truelive" => CogSource.TrueRealtime,
-            "magneticsmoothed" or "magsmoothed" => CogSource.MagneticSmoothed,
-            "magneticrealtime" or "magrealtime" or "maglive" => CogSource.MagneticRealtime,
+            "truerealtime" => CogSource.TrueRealtime,
+            "magneticsmoothed" => CogSource.MagneticSmoothed,
+            "magneticrealtime" => CogSource.MagneticRealtime,
             _ => CogSource.TrueSmoothed,
         };
 

@@ -28,7 +28,8 @@ public class SignalkClientStaleTests
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: TestAis.Atons(time),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
-            time: time);
+            time: time,
+            tokens: new FakeTokens());
     }
 
     [Test]

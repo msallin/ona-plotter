@@ -54,29 +54,6 @@ public class MainLayoutMapTopbarTests
         public Task LogoutAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 
-    /// <summary>A server without a course, or on <see cref="ActiveRoute"/>.</summary>
-    private sealed class FakeCourseApi : ICourseApi
-    {
-        public ActiveRoutePoint? ActiveRoute { get; set; }
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
-            => Task.FromResult(ApiResult<ServerCourse>.Ok(new(ActiveRoute, ServerAutoAdvance.Absent)));
-        private static readonly Task<ApiResult> Ok = Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => Ok;
-        public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => Ok;
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => Ok;
-        /// <summary>The next waypoints asked for, oldest first.</summary>
-        public List<int> PointIndexes { get; } = [];
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
-        {
-            PointIndexes.Add(pointIndex);
-            return Ok;
-        }
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Ok;
-    }
-
     private sealed class Rig : IAsyncDisposable
     {
         public required BunitContext Ctx { get; init; }
@@ -134,13 +111,17 @@ public class MainLayoutMapTopbarTests
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var settings = new FakeSettings { Theme = theme, KeepScreenAwake = keepAwake };
         var toasts = new FakeToastService();
-        var course = new FakeCourseApi();
+        var course = new FakeCourseApi
+        {
+            Course = FakeCourseApi.Answering(),
+            Command = FakeCourseApi.Accepting("pointIndex"),
+        };
         var notifications = new ServerNotificationStore();
         var alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(notifications, NoopNotificationsApi.Instance,
             NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create())], time, settings);
         var baseUrl = new FakeBaseUrl();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
-            TestAis.Store(time), new HttpClient(), settings, notifications, TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time);
+            TestAis.Store(time), new HttpClient(), settings, notifications, TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, new FakeTokens());
         // As in the app, where the alarms hear of a notification first.
         notifications.OnPathChanged += _ => alarms.Evaluate(signalk.Data, []);
         var holder = new MapSessionHolder();
@@ -153,7 +134,11 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IAlarmManager>(alarms);
-        ctx.Services.AddSingleton(new AutoAdvanceService(signalk, settings, new CourseQueue(course, signalk), alarms, notifications, toasts,
+        var queue = new CourseQueue(course, signalk);
+        var banners = new PassedWaypointBanners(signalk, alarms, time);
+        var offers = new NextWaypointOffers(signalk, queue, banners, notifications, toasts, time);
+        ctx.Services.AddSingleton(offers);
+        ctx.Services.AddSingleton(new AutoAdvanceService(signalk, settings, queue, offers, banners, notifications, toasts,
             OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore(), time));
         ctx.Services.AddSingleton(new UpdateChecker(new HttpClient(), new FakeNav("http://localhost/"), time));
         ctx.Services.AddSingleton(new AppUpdateService(ctx.JSInterop.JSRuntime, NullLogger<AppUpdateService>.Instance));
@@ -288,7 +273,7 @@ public class MainLayoutMapTopbarTests
     {
         await using var rig = await MakeAsync(withMap: false);
         rig.Settings.AutoAdvanceWaypoints = false;
-        rig.Course.ActiveRoute = new("/resources/routes/a", 3, false);
+        rig.Course.Course = FakeCourseApi.Answering(new("/resources/routes/a", 3, false));
         rig.Signalk.Data.ApplyCourseNextPointPosition(47.0, 8.0);
         rig.Signalk.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
         rig.Signalk.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
@@ -296,11 +281,11 @@ public class MainLayoutMapTopbarTests
         await rig.Cut.InvokeAsync(rig.Ctx.Services.GetRequiredService<AutoAdvanceService>().OnDataChanged);
         await rig.Cut.InvokeAsync(() =>
             rig.Notifications.Apply("notifications.navigation.arrivalCircleEntered", "alert", "arrived"));
-        await Assert.That(rig.Course.PointIndexes).IsEmpty();
+        await Assert.That(rig.Course.Calls).IsEmpty();
 
         await rig.Cut.Find("button.alarm-action").ClickAsync(new());
 
-        await Assert.That(rig.Course.PointIndexes).IsEquivalentTo([4]);
+        await Assert.That(rig.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
         await Assert.That(rig.Cut.FindAll(".alarm-body")).IsEmpty();
     }
 

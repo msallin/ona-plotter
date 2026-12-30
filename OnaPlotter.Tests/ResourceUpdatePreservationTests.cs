@@ -246,7 +246,7 @@ public class ResourceUpdatePreservationTests
         // by the time the helm edits.
         var waypoints = new OnaPlotter.Tests.Services.Resources.FakeWaypointApi();
         var store = new OnaPlotter.Services.Resources.ResourceStore(
-            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), waypoints,
+            new OnaPlotter.Tests.FakeRouteApi(), waypoints,
             new OnaPlotter.Tests.Services.Resources.FakeNoteApi(), new OnaPlotter.Tests.Services.Resources.FakeRegionApi(),
             new FakeSignalkClient(),
             NullLogger<OnaPlotter.Services.Resources.ResourceStore>.Instance, TimeProvider.System);

@@ -142,26 +142,6 @@ public class RadarOverlayManagerTests
             Task.FromResult(ApiResult.Ok);
     }
 
-    internal sealed class FakeTokens(string? token) : ITokenStore
-    {
-        public string? Token { get; private set; } = token;
-        public DateTime? ExpiresAtUtc => Token is null ? null : DateTime.MaxValue;
-        public bool IsValid => Token is not null;
-        public event Action? OnTokenChanged;
-        public bool HasSubscribers => OnTokenChanged is not null;
-
-        /// <summary>A re-login: a new token, announced.</summary>
-        public void Replace(string? next)
-        {
-            Token = next;
-            OnTokenChanged?.Invoke();
-        }
-
-        public Task SetAsync(string server, string t, DateTime expiresAtUtc, bool persist, CancellationToken ct = default) => Task.CompletedTask;
-        public Task ClearAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task LoadAsync(CancellationToken ct = default) => Task.CompletedTask;
-    }
-
     /// <summary>A HALO-like radar's capabilities: real geometry and a
     /// range list.</summary>
     internal static RadarCapabilities FullCaps() => new()
@@ -202,7 +182,7 @@ public class RadarOverlayManagerTests
         baseUrl ??= new FakeBaseUrl("https://test.local:443");
         var store = new RadarStateStore(time, baseUrl);
         var mgr = new RadarOverlayManager(api, host, baseUrl, settings ?? new FakeSettings(),
-            store, time, logger ?? NullLogger<RadarOverlayManager>.Instance, tokens ?? new FakeTokens(null));
+            store, time, logger ?? NullLogger<RadarOverlayManager>.Instance, tokens ?? new FakeTokens());
         var rig = new Rig { Mgr = mgr, Host = host, Api = api, Store = store, Time = time };
         mgr.OnError = rig.Errors.Add;
         return rig;
@@ -1561,7 +1541,7 @@ public class RadarOverlayManagerTests
     [Test]
     public async Task No_Valid_Token_No_Token_Query()
     {
-        var r = NewRig(tokens: new FakeTokens(null));
+        var r = NewRig(tokens: new FakeTokens());
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
 
         await Assert.That(r.Host.Started[0].SpokeDataUrl).DoesNotContain("token=");

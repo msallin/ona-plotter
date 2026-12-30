@@ -10,7 +10,7 @@ namespace OnaPlotter.Tests;
 /// The APPROACH alarm fires once per arrival, judged by the distance or by
 /// the server's flags, and stays silent on later ticks (so dismissal
 /// sticks). The interplay with auto-advance is in
-/// <see cref="AutoAdvanceServiceTests"/>.
+/// <see cref="PassedWaypointBannersTests"/>.
 /// </summary>
 public class WaypointApproachAlarmRuleTests
 {

@@ -6,7 +6,6 @@ using OnaPlotter.Components.Pages;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -97,7 +96,8 @@ public class StaleBadgesTests
         serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
         atons: TestAis.Atons(clock),
         radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
-        time: clock);
+        time: clock,
+        tokens: new FakeTokens());
 
     [Test]
     public async Task SailSteer_NamesTheSilentInstruments_AndRecovers()
@@ -260,7 +260,7 @@ public class StaleBadgesTests
         ctx.Services.AddSingleton<TimeProvider>(clock);
         ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.WeatherForecastStore());
         ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
-            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), source, new FakeSignalkClient(), new FakeUnitPreferences(), () => null, clock,
+            new OnaPlotter.Tests.FakeRouteApi(), source, new FakeSignalkClient(), new FakeUnitPreferences(), () => null, clock,
             NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
     }
 }

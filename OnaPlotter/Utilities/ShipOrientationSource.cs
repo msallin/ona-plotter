@@ -51,9 +51,9 @@ public static class ShipOrientationResolver
     public static ShipOrientationSource Parse(string? raw) =>
         (raw ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            "headingmagnetic" or "headingmag" or "hdgmag" => ShipOrientationSource.HeadingMagnetic,
+            "headingmagnetic" => ShipOrientationSource.HeadingMagnetic,
             "cogtrue" => ShipOrientationSource.CogTrue,
-            "cogmagnetic" or "cogmag" => ShipOrientationSource.CogMagnetic,
+            "cogmagnetic" => ShipOrientationSource.CogMagnetic,
             _ => ShipOrientationSource.HeadingTrue,
         };
 

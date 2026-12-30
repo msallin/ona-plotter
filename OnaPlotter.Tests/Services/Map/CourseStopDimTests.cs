@@ -1,8 +1,6 @@
-using OnaPlotter.Tests.Services.Resources;
 using OnaPlotter.Tests.Services.Routes;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
@@ -26,25 +24,12 @@ public class CourseStopDimTests
 
     private static bool[] Stopping(ChartCallRecorder chart) => [.. chart.Calls.Select(c => (bool)c.Arguments[0]!)];
 
-    private sealed class ClearingCourseApi : ICourseApi
-    {
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default) => throw new NotImplementedException();
-    }
-
     private static (StopNavigationFlow flow, FakeSignalkClient client, FakeTimeProvider time) NewFlow()
     {
         var client = new FakeSignalkClient();
         client.Connect();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-        var flow = Plotter.StopOf(new ClearingCourseApi(), client, _ => { }, time);
+        var flow = Plotter.StopOf(new FakeCourseApi { Command = FakeCourseApi.Accepting("clear") }, client, _ => { }, time);
         return (flow, client, time);
     }
 
@@ -105,7 +90,8 @@ public class CourseStopDimTests
         var client = new FakeSignalkClient();
         client.Connect();
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
-        var api = new GatedCourseApi();
+        var answer = new TaskCompletionSource<ApiResult>();
+        var api = new FakeCourseApi { Command = call => call == "clear" ? answer.Task : null };
         var flow = Plotter.StopOf(api, client, _ => { }, new FakeTimeProvider());
         var (dim, chart) = NewDim(flow);
 
@@ -113,24 +99,10 @@ public class CourseStopDimTests
         dim.Sync();
         await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true }, CollectionOrdering.Matching);
 
-        api.Answer.SetResult(ApiResult.Fail("refused"));
+        answer.SetResult(ApiResult.Fail("refused"));
         await request;
         dim.Sync();
         await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true, false }, CollectionOrdering.Matching);
-    }
-
-    private sealed class GatedCourseApi : ICourseApi
-    {
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public TaskCompletionSource<ApiResult> Answer { get; } = new();
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Answer.Task;
-        public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default) => throw new NotImplementedException();
     }
 
     [Test]

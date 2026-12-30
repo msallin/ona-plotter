@@ -162,6 +162,8 @@ builder.Services.AddSingleton<AlarmPublisher>();
 // run as services, independent of any mounted component. SafetyBootstrap
 // resolves them so their subscriptions exist from startup.
 builder.Services.AddSingleton<AlarmEvaluationDriver>();
+builder.Services.AddSingleton<PassedWaypointBanners>();
+builder.Services.AddSingleton<NextWaypointOffers>();
 builder.Services.AddSingleton<AutoAdvanceService>();
 
 // SignalK REST API clients (one per concern).

@@ -27,7 +27,7 @@ internal sealed class RecordBuffer
 
     /// <summary>A shape's line as drawn, its dashes running on round every
     /// vertex; <paramref name="closed"/> back to its first point.</summary>
-    public void Path(RouteShape shape, bool closed, float widthPx, float dashPx, float gapPx, Rgba color)
+    public void Path(WorldLine shape, bool closed, float widthPx, float dashPx, float gapPx, Rgba color)
     {
         double length = 0;
         for (int i = 1; i < shape.Count + (closed ? 1 : 0); i++)

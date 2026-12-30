@@ -47,8 +47,8 @@ public readonly record struct RouteEndResult(bool IsEnded, string? Error, bool I
 /// once more: only the one that was sent is followed.</para>
 ///
 /// <para>A copy that is not followed is deleted, unless the server may still
-/// come to follow it, or somebody has it in use; what stays <see cref="TemporaryRouteSweeper"/> clears
-/// up.</para>
+/// come to follow it, or somebody has it in use;
+/// <see cref="TemporaryRouteSweeper"/> clears up what stays.</para>
 /// </summary>
 /// <param name="queue">Asks the server for its course, and sends.</param>
 /// <param name="requests">Compares the route with what the helm saw.</param>

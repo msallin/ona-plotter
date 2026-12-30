@@ -37,7 +37,7 @@ internal static class RouteStepBack
     /// since, or was followed from its end.</summary>
     private static bool LeadsThere(SignalkRoute source, SignalkRoute copy, int from)
     {
-        double[][] stored = RouteShape.Of(source).Line, copied = RouteShape.Of(copy).Line;
+        double[][] stored = SavedRoutePoints.Of(source).Line, copied = SavedRoutePoints.Of(copy).Line;
         if (stored.Length < copied.Length) return false;
         JsonElement[] entries = copy.Feature?.Properties?.CoordinatesMeta is { ValueKind: JsonValueKind.Array } meta
             ? [.. meta.EnumerateArray()] : [];

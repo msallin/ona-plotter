@@ -25,7 +25,7 @@ namespace OnaPlotter.Services.Signalk;
 /// <see cref="NavigationData.Apply"/>.</item>
 /// </list>
 /// When adding a self path:
-/// 1. Subscribe it in the matching tier in <c>SignalkClient.Tiers</c>.
+/// 1. Subscribe it in the matching tier in <see cref="SignalkSubscriptions.Tiers"/>.
 /// 2. If it is a number / bool / string, add the case to the matching
 ///    <c>NavigationData.Apply*</c> switch; nothing to do here. One that
 ///    never goes stale but belongs to the boat or its server is a

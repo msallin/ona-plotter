@@ -19,7 +19,7 @@ public class SignalkClientSubscriptionPathsTests
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         return new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(time), new TrackBuffer(time),
             TestAis.Store(time), ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), new FakeSettings(),
-            new ServerNotificationStore(), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: null,
+            new ServerNotificationStore(), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
             connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
     }
 
@@ -34,7 +34,7 @@ public class SignalkClientSubscriptionPathsTests
 
         await client.StartAsync();
 
-        var expected = SignalkClient.Tiers.Select(t =>
+        var expected = SignalkSubscriptions.Tiers.Select(t =>
             $$"""{"context":"{{t.Context}}","subscribe":[{{string.Join(',', t.Paths.Select(p => $$"""{"path":"{{p}}","policy":"instant"}"""))}}]}""");
         await Assert.That(string.Join('\n', socket.Sent.Select(Normalized))).IsEqualTo(string.Join('\n', expected));
 
@@ -51,7 +51,7 @@ public class SignalkClientSubscriptionPathsTests
     public async Task Every_Path_The_Boat_Reads_Is_Subscribed()
     {
         // The wildcard of the notifications covers those with a handler.
-        bool IsSubscribed(string path) => SignalkClient.OwnBoatPaths.Contains(path)
+        bool IsSubscribed(string path) => SignalkSubscriptions.OwnBoatPaths.Contains(path)
             || path.StartsWith("notifications.", StringComparison.Ordinal);
         var read = SelfDeltaHandler.ShapedPaths.Where(p => p != "")
             .Concat(Enum.GetValues<InstrumentChannel>().Select(InstrumentFreshnessTests.PathOf));
@@ -73,7 +73,7 @@ public class SignalkClientSubscriptionPathsTests
     public async Task Every_Path_Subscribed_For_Own_Boat_Is_Read()
     {
         var unread = new List<string>();
-        foreach (string path in SignalkClient.SelfPaths.Where(p => !p.Contains('*')))
+        foreach (string path in SignalkSubscriptions.SelfPaths.Where(p => !p.Contains('*')))
         {
             await using var client = NewClient();
             bool isRead = false;
@@ -90,7 +90,7 @@ public class SignalkClientSubscriptionPathsTests
     {
         // The instruments are in Every_Path_The_Boat_Reads_Is_Subscribed.
         await using var client = NewClient();
-        foreach (string path in SignalkClient.OwnBoatPaths) Tell(client, path);
+        foreach (string path in SignalkSubscriptions.OwnBoatPaths) Tell(client, path);
 
         var d = client.Data;
         (string What, object? Value)[] shown =
@@ -120,7 +120,7 @@ public class SignalkClientSubscriptionPathsTests
         // Subscribing the same path under two tiers of the same kind of
         // context (vessels.self is one of vessels.*) means the server
         // delivers it twice.
-        var twice = SignalkClient.Tiers
+        var twice = SignalkSubscriptions.Tiers
             .SelectMany(t => t.Paths.Select(p => (Context: t.Context.Split('.')[0], Path: p)))
             .GroupBy(x => x)
             .Where(g => g.Count() > 1)
@@ -135,7 +135,7 @@ public class SignalkClientSubscriptionPathsTests
     public async Task Both_Kinds_Of_A_Target_Bring_The_Same_Paths(string context, string other)
     {
         // Distress beacons are tracked as vessels, base stations as AtoNs.
-        IReadOnlyList<string> PathsOf(string c) => SignalkClient.Tiers.Single(t => t.Context == c).Paths;
+        IReadOnlyList<string> PathsOf(string c) => SignalkSubscriptions.Tiers.Single(t => t.Context == c).Paths;
 
         await Assert.That(PathsOf(other)).IsEquivalentTo(PathsOf(context));
     }
@@ -144,7 +144,7 @@ public class SignalkClientSubscriptionPathsTests
     public async Task RadarControls_Tier_Subscribes_The_Controls_The_Overlay_Reads()
     {
         // mayara publishes many more; the plotter reads no other one live.
-        var tier = SignalkClient.Tiers.Single(t => t.Name == "RadarControls");
+        var tier = SignalkSubscriptions.Tiers.Single(t => t.Name == "RadarControls");
 
         await Assert.That(tier.Context).IsEqualTo("vessels.self");
         await Assert.That(tier.Paths).IsEquivalentTo(new[]
@@ -158,6 +158,6 @@ public class SignalkClientSubscriptionPathsTests
     public async Task Every_Server_Notification_Of_Own_Boat_Is_Subscribed()
     {
         // Without it an alarm the server decides on is silent here.
-        await Assert.That(SignalkClient.SelfPaths).Contains("notifications.*");
+        await Assert.That(SignalkSubscriptions.SelfPaths).Contains("notifications.*");
     }
 }

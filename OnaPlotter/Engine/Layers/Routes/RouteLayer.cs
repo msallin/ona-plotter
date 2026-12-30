@@ -162,9 +162,9 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     {
         if (_disposed || string.IsNullOrEmpty(id)) return;
         var shape = _saved.Put(id, name, coords, totalMeters, pointLabels, out bool described);
-        if (shape != RouteShapeResult.Invalid) _undrawable.Remove(id);
+        if (shape != WorldLineResult.Invalid) _undrawable.Remove(id);
         else if (_undrawable.Add(id)) ReportInvalid(SavedRoute, id, name);
-        if (shape != RouteShapeResult.Unchanged) _savedDirty = true;
+        if (shape != WorldLineResult.Unchanged) _savedDirty = true;
         // A frame also refreshes the open popup and tooltip.
         if (_savedDirty || described) _host.RequestFrame();
     }
@@ -279,7 +279,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     /// <summary>What the route's popup says now; false once it is not drawn
     /// (any more), or not as the active or the saved one.
-    /// <paramref name="centerX"/> is <see cref="RouteShape.DrawnCenterX"/>.</summary>
+    /// <paramref name="centerX"/> is <see cref="WorldLine.DrawnCenterX"/>.</summary>
     internal bool TryGetRoute(string id, bool active, out RouteInfo info, out double centerX)
     {
         info = default;

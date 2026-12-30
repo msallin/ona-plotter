@@ -31,10 +31,10 @@ public class SignalKUrlsTests
     public async Task StreamWs_Https_ToWss()
     {
         // Uri.ToString() strips the default wss port 443.
-        var uri = SignalKUrls.StreamWs("https://example.com:443", "self");
+        var uri = SignalKUrls.StreamWs("https://example.com:443");
         await Assert.That(uri.Scheme).IsEqualTo("wss");
         await Assert.That(uri.Host).IsEqualTo("example.com");
-        await Assert.That(uri.PathAndQuery).IsEqualTo("/signalk/v1/stream?subscribe=self");
+        await Assert.That(uri.PathAndQuery).IsEqualTo("/signalk/v1/stream?subscribe=none");
     }
 
     /// <summary>Without the clean-up "uuid/" and "uuid" would not compare equal, and a

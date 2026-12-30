@@ -1,3 +1,4 @@
+using OnaPlotter.Services.Api;
 using System.Text.Json;
 using Bunit;
 using OnaPlotter.Models;
@@ -181,6 +182,7 @@ public class MapPageResourcesTests
     {
         var page = new MapPageFixture();
         page.Routes.Routes.Add(Route("r1", "Harbour", 8.0));
+        page.Routes.DeleteHook = _ => ApiResult.Ok;
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
         page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
         page.Notes.Notes.Add(new() { Id = "n1", Title = "Shop", Position = new() { Latitude = 47, Longitude = 8 } });

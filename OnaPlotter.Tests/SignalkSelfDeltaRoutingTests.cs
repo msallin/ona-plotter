@@ -76,7 +76,8 @@ public class SignalkSelfDeltaRoutingTests
             serverNotifs: notifs,
             atons: TestAis.Atons(time),
             radarState: radar,
-            time: time);
+            time: time,
+            tokens: new FakeTokens());
         var rig = new Rig { Client = client, Ais = ais, Track = track, Notifications = notifs, Radar = radar, Time = time };
         client.OnDataChanged += () => rig.DataChanged++;
         return rig;

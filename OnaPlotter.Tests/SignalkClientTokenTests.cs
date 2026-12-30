@@ -1,6 +1,5 @@
 using System.Net.WebSockets;
 using System.Threading.Channels;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -21,8 +20,9 @@ public class SignalkClientTokenTests
         var baseUrl = new FakeBaseUrl(server);
         var tokens = new TokenStore(new InMemoryKv(), baseUrl, time);
         await tokens.SetAsync(server, "jwt", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
+        var log = new RecordingLoggerFactory();
         var connects = Channel.CreateUnbounded<Uri>();
-        await using var client = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(time),
+        await using var client = new SignalkClient(baseUrl, log, new NavigationData(time),
             new TrackBuffer(time), TestAis.Store(time), new HttpClient(), new FakeSettings(), new ServerNotificationStore(),
             TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens,
             connect: (url, _) =>
@@ -35,6 +35,9 @@ public class SignalkClientTokenTests
 
         await client.StartAsync();
         await Assert.That(await NextAsync()).IsEqualTo("ws://boat.local:3000/signalk/v1/stream?subscribe=none&token=jwt");
+        // Logs are shared to get help with a connection.
+        await Assert.That(log.Entries.Select(e => e.Message)).Contains("Connecting to SignalK at ws://boat.local:3000/signalk/v1/stream?subscribe=none (token: True)");
+        await Assert.That(log.Entries.Where(e => e.Message.Contains("jwt"))).IsEmpty();
 
         baseUrl.BaseUrl = "http://other.local:3000";
         await Assert.That(await NextAsync()).IsEqualTo("ws://other.local:3000/signalk/v1/stream?subscribe=none");

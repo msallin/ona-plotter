@@ -64,7 +64,7 @@ public class HistoryMapLifecycleTests
         var baseUrl = new FakeBaseUrl();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(time), new TrackBuffer(time),
             TestAis.Store(time), new HttpClient(), settings, new ServerNotificationStore(), TestAis.Atons(time),
-            new RadarStateStore(time, new FakeBaseUrl()), time);
+            new RadarStateStore(time, new FakeBaseUrl()), time, new FakeTokens());
 
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton(vectorBase ?? ApiTestHelpers.VectorBase(settings));
@@ -931,7 +931,7 @@ public class HistoryMapLifecycleTests
     public async Task A_Load_While_The_Helm_Is_Asked_Does_Not_Change_The_Trip_They_Chose(string action)
     {
         var api = new OneTripApi();
-        var routes = new FakeRouteApi();
+        var routes = new FakeRouteApi { CreateHook = FakeRouteApi.Stores };
         await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi(), routes: routes);
         var files = ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
         files.Mode = JSRuntimeMode.Loose;

@@ -6,6 +6,7 @@
    debugger workflow. *@
 
 @page "/raw"
+@using OnaPlotter.Services.Signalk
 @implements IDisposable
 @inject SignalkClient Client
 @inject IJSRuntime JS
@@ -141,8 +142,8 @@
     private ElementReference logBox;
 
     // --- Path filter ---------------------------------------------
-    private static readonly string[] AvailablePaths = [.. SignalkClient.OwnBoatPaths.Order(StringComparer.Ordinal)];
-    private readonly HashSet<string> selectedPaths = [.. SignalkClient.SelfPaths];
+    private static readonly string[] AvailablePaths = [.. SignalkSubscriptions.OwnBoatPaths.Order(StringComparer.Ordinal)];
+    private readonly HashSet<string> selectedPaths = [.. SignalkSubscriptions.SelfPaths];
 
     protected override void OnInitialized()
     {
@@ -209,9 +210,9 @@
         if (!selectedPaths.Remove(path)) selectedPaths.Add(path);
     }
 
-    private void SelectDefaults() => Select(SignalkClient.SelfPaths);
+    private void SelectDefaults() => Select(SignalkSubscriptions.SelfPaths);
 
-    private void SelectAll() => Select(SignalkClient.OwnBoatPaths);
+    private void SelectAll() => Select(SignalkSubscriptions.OwnBoatPaths);
 
     private void SelectNone() => Select([]);
 

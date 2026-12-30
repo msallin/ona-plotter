@@ -129,7 +129,7 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
     /// <summary>The points of a route as the stream has told it, in the order they
     /// are followed; null when they are not known or cannot be read.</summary>
     internal double[][]? PointsOf(string id, bool reverse) =>
-        store.GetRoute(id) is { } route && RouteShape.Of(route).Line is { Length: > 1 } line
+        store.GetRoute(id) is { } route && SavedRoutePoints.Of(route).Line is { Length: > 1 } line
             ? RouteProgress.InTravelOrder(line, reverse) : null;
 
     /// <summary>Brings back the course that a Stop has cleared: the route on the

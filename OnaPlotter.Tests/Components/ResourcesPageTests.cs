@@ -606,8 +606,8 @@ public class ResourcesPageTests
             regions ??= new FakeRegionApi();
             _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance,
                 TimeProvider.System);
-            _ctx.Services.AddSingleton(Plotter.StopOf(new NoCourseApi(), client, _ => { }, Time));
-            _ctx.Services.AddSingleton(new RouteRequests(new CourseQueue(course ?? new NoCourseApi(), client), routes, _store, client));
+            _ctx.Services.AddSingleton(Plotter.StopOf(new FakeCourseApi(), client, _ => { }, Time));
+            _ctx.Services.AddSingleton(new RouteRequests(new CourseQueue(course ?? new FakeCourseApi(), client), routes, _store, client));
             _ctx.Services.AddSingleton<IToastService>(Toasts);
             _ctx.Services.AddSingleton(new ShareService(_ctx.JSInterop.JSRuntime, Toasts));
             _ctx.Services.AddSingleton(new FileDownload(_ctx.JSInterop.JSRuntime));
@@ -629,19 +629,5 @@ public class ResourcesPageTests
         }
 
         public void Dispose() => _ctx.Dispose();
-    }
-
-    /// <summary>The page's Stop button is not under test.</summary>
-    private sealed class NoCourseApi : ICourseApi
-    {
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default) => throw new NotSupportedException();
     }
 }

@@ -1,152 +1,19 @@
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.ServerNotifications;
+using static OnaPlotter.Tests.AutoAdvanceFixture;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pins <see cref="AutoAdvanceService"/>: edge-triggered advance on
 /// perpendicularPassed / arrivalCircleEntered, the 8 s cooldown, the
-/// idempotent absolute pointIndex PUT, no move without a known leg to go
-/// to, APPROACH banner removal, and the manual Next WP action.
+/// idempotent absolute pointIndex PUT, and no move without a known leg to
+/// go to.
 /// </summary>
 public class AutoAdvanceServiceTests
 {
-    private sealed class FakeCourseApi : ICourseApi
-    {
-        public List<string> Calls { get; } = [];
-        public ApiResult Result { get; set; } = ApiResult.Ok;
-        public Action? OnSetIndex { get; set; }
-        public required NavigationData Data { get; init; }
-        /// <summary>Null: the server is where <see cref="Data"/> says.</summary>
-        public ApiResult<ActiveRoutePoint?>? Server { get; set; }
-        /// <summary>What the server tells of moving routes on by
-        /// itself.</summary>
-        public ServerAutoAdvance AutoAdvance { get; set; } = ServerAutoAdvance.Absent;
-        public int Asked { get; private set; }
-        /// <summary>Set to hold the answers back.</summary>
-        public TaskCompletionSource? Gate { get; set; }
-
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public async Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
-        {
-            Asked++;
-            var answer = Server ?? ApiResult<ActiveRoutePoint?>.Ok(
-                new(Data.ActiveRouteHref ?? "", Data.ActiveRoutePointIndex ?? 0, Data.ActiveRouteReverse ?? false));
-            // Waypoint n is where ActiveLeg has it, that of another route
-            // elsewhere.
-            (double, double)? next = answer.Value is { PointIndex: int index } at
-                ? (47.0 + index, at.Href == "/resources/routes/b" ? 9.0 : 8.0) : null;
-            if (Gate is { } gate) await gate.Task;
-            return answer.Success
-                ? ApiResult<ServerCourse>.Ok(new(answer.Value, AutoAdvance, next))
-                : ApiResult<ServerCourse>.Fail(answer.Error, answer.StatusCode);
-        }
-
-        public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
-
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
-        {
-            Calls.Add($"pointIndex={pointIndex}");
-            OnSetIndex?.Invoke();
-            return Task.FromResult(Result);
-        }
-    }
-
-    private sealed class ApproachRule : SingleAlarmRule
-    {
-        public override AlarmRuleId Id => AlarmRuleId.Approach;
-        public string Title => "APPROACH";
-        public override int Priority => 250;
-        public override bool AutoClear => false;
-        public bool Fire { get; set; } = true;
-        public string? Key { get; set; }
-        public override AlarmInfo? Check(AlarmEvaluationContext ctx) =>
-            Fire ? new AlarmInfo(Id, Title, "100 m to WP", AlarmSeverity.Warn, TargetKey: Key
-                ?? WaypointApproachAlarmRule.TargetKeyOf(ctx.Data.CourseNextPointLatitude ?? 0, ctx.Data.CourseNextPointLongitude ?? 0)) : null;
-    }
-
-    private sealed record Fixture(
-        AutoAdvanceService Service, SignalkClient Signalk, FakeCourseApi Course,
-        ApproachRule Rule, AlarmManager Alarms, ToastService Toasts, FakeTimeProvider Time, FakeSettings Settings,
-        ServerNotificationStore Notifications, CourseQueue Queue)
-    {
-        public NavigationData Data => Signalk.Data;
-    }
-
-    /// <param name="alarmRule">In place of <see cref="ApproachRule"/>.</param>
-    /// <param name="alarmsOf">What the service gets in place of the manager.</param>
-    private static Fixture NewFixture(Func<ServerNotificationStore, IAlarmRule>? alarmRule = null,
-        Func<AlarmManager, IAlarmManager>? alarmsOf = null)
-    {
-        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var settings = new FakeSettings { AutoAdvanceWaypoints = true };
-        var notifications = new ServerNotificationStore(time);
-        var signalk = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(time),
-            track: new TrackBuffer(TimeProvider.System),
-            ais: TestAis.Store(time),
-            http: new HttpClient(),
-            settings: settings,
-            serverNotifs: notifications,
-            atons: TestAis.Atons(time),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
-            time: time);
-        var course = new FakeCourseApi { Data = signalk.Data };
-        var rule = new ApproachRule();
-        var alarms = AlarmManagerFactory.Create([alarmRule?.Invoke(notifications) ?? rule], time, settings);
-        var toasts = new ToastService();
-        var queue = new CourseQueue(course, signalk);
-        var routes = OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore();
-        // One route of its own, and one that was ended early.
-        routes.HandleResourceDelta("routes", "b", Route());
-        routes.HandleResourceDelta("routes", "early-end", Route(copyOf: "a"));
-        var svc = new AutoAdvanceService(signalk, settings, queue, alarmsOf?.Invoke(alarms) ?? alarms, notifications, toasts, routes, time);
-        signalk.MarkConnectionOpened();
-        signalk.RaiseConnectionChanged();
-        _ = svc.OnDataChanged();
-        time.Advance(AutoAdvanceService.LiveSettle);
-        return new Fixture(svc, signalk, course, rule, alarms, toasts, time, settings, notifications, queue);
-    }
-
-    private static System.Text.Json.JsonElement Route(string? copyOf = null)
-    {
-        var route = System.Text.Json.Nodes.JsonNode.Parse("""
-            {"name":"Day sail","feature":{"type":"Feature","properties":{},
-             "geometry":{"type":"LineString","coordinates":[[8,47],[8,48],[8,49],[8,50],[8,51],[8,52],[8,53]]}}}
-            """)!.AsObject();
-        if (copyOf is not null) TemporaryRoute.Set(route, "Day sail", copyOf);
-        return System.Text.Json.JsonSerializer.SerializeToElement(route);
-    }
-
-    private static void ActiveLeg(NavigationData d, int index = 1, int total = 5)
-    {
-        d.ApplyCourseNextPointPosition(47.0 + index, 8.0);
-        d.Apply("navigation.course.activeRoute.pointIndex", index);
-        d.Apply("navigation.course.activeRoute.pointTotal", total);
-    }
-
-    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(400);
-
-    /// <summary>Runs the detector and moves the clock on a little.</summary>
-    private static async Task Tick(Fixture f)
-    {
-        var t = f.Service.OnDataChanged();
-        f.Time.Advance(Step);
-        await t;
-    }
-
     [Test]
     public async Task ALateCircleFlagOfTheWaypointBefore_MovesNothing_UntilTheBoatIsAtTheNext()
     {
@@ -249,28 +116,6 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Course.Calls.Contains("pointIndex=5")).IsEqualTo(moves);
     }
 
-    /// <summary>Time passes and the server sends nothing.</summary>
-    private static void Quiet(Fixture f, TimeSpan span)
-    {
-        for (var t = TimeSpan.Zero; t < span; t += TimeSpan.FromSeconds(1)) f.Time.Advance(TimeSpan.FromSeconds(1));
-    }
-
-    private const string Arrival = "navigation.course.calcValues.arrivalCircleEntered";
-    private const string Perpendicular = "navigation.course.calcValues.perpendicularPassed";
-    private const string RouteA = "/resources/routes/a";
-    private const string ServerArrival = "notifications.navigation.arrivalCircleEntered";
-
-    /// <summary>On leg 3 of route a, as is the server.</summary>
-    private static async Task<Fixture> OnLeg3(Func<ServerNotificationStore, IAlarmRule>? rule = null,
-        Func<AlarmManager, IAlarmManager>? alarmsOf = null)
-    {
-        var f = NewFixture(rule, alarmsOf);
-        f.Data.ApplyString("navigation.course.activeRoute.href", RouteA);
-        ActiveLeg(f.Data, index: 3, total: 9);
-        await Tick(f);
-        return f;
-    }
-
     /// <summary>The data is live again; past the wait that follows a
     /// pause.</summary>
     private static async Task Settled(Fixture f)
@@ -279,15 +124,6 @@ public class AutoAdvanceServiceTests
         f.Time.Advance(AutoAdvanceService.LiveSettle);
         await Tick(f);
     }
-
-    private static async Task Flag(Fixture f, string path, bool value)
-    {
-        f.Data.ApplyBool(path, value);
-        await Tick(f);
-    }
-
-    private static bool Warned(Fixture f) =>
-        f.Toasts.Active.Any(t => t.Message.StartsWith("Waypoint reached, but it is not certain which one"));
 
     [Test]
     public async Task AnArrivalQueuedDuringASleep_WaitsForTheBacklog_AndAdvancesFromTheServersLeg()
@@ -348,27 +184,6 @@ public class AutoAdvanceServiceTests
         // Both flags of one arrival, the held course still the old one.
         await Flag(f, Perpendicular, true);
         await Assert.That(f.Course.Calls).IsEmpty();
-    }
-
-    [Test]
-    public async Task AfterAReconnect_AnotherPlotterWasQuicker_TheBannerGoesWithTheCourse()
-    {
-        var f = await OnLeg3();
-        f.Alarms.Evaluate(f.Data, []);
-        f.Course.Server = ApiResult<ActiveRoutePoint?>.Ok(new(RouteA, 4, false));
-        await Flag(f, Arrival, true);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-        // The flags can come before the course.
-        await Flag(f, Arrival, false);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-        ActiveLeg(f.Data, index: 4, total: 9);
-        await Tick(f);
-
-        await Assert.That(f.Course.Calls).IsEmpty();
-        f.Time.Advance(WaypointApproachAlarmRule.PassedHold);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-        await Tick(f);
-        await Assert.That(Warned(f)).IsFalse();
     }
 
     [Test]
@@ -486,20 +301,6 @@ public class AutoAdvanceServiceTests
     }
 
     [Test]
-    public async Task AnotherPlotterEndedTheRoute_TheBannerGoesWithTheCourse()
-    {
-        var f = await OnLeg3();
-        f.Alarms.Evaluate(f.Data, []);
-        f.Course.Server = ApiResult<ActiveRoutePoint?>.Ok(null);
-        await Flag(f, Arrival, true);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-        f.Data.ClearCourse();
-        await Tick(f);
-
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-    }
-
-    [Test]
     [Arguments(4, true)]
     [Arguments(3, false)]
     public async Task AFlagStillTrueAfterAReconnect_TellsTheHelm_OnlyOnAnotherLeg(int index, bool warned)
@@ -597,11 +398,6 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Alarms.ActiveAlarm is not null).IsEqualTo(banner);
     }
 
-    private sealed class UnclearableAlarms(AlarmManager inner) : ForwardingAlarmManager(inner)
-    {
-        public override void Clear(AlarmInfo alarm) => throw new InvalidOperationException("boom");
-    }
-
     [Test]
     public async Task AFailureWhileTheDataIsLookedAt_IsToasted()
     {
@@ -613,6 +409,27 @@ public class AutoAdvanceServiceTests
         f.Time.Advance(WaypointApproachAlarmRule.PassedHold);
 
         await Assert.That(f.Toasts.Active.Any(t => t.Message.StartsWith("Auto-advance failed"))).IsTrue();
+    }
+
+    [Test]
+    public async Task AStopWhileTheServerIsAsked_MovesNothing_AndIsNoFailure()
+    {
+        var (f, advance) = await Asking();
+        await f.Queue.StopAsync();
+        await Answered(f, advance);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["clear"]);
+        await Assert.That(f.Toasts.Active).IsEmpty();
+    }
+
+    [Test]
+    public async Task AWaypointAddedAtTheEndWhileTheServerIsAsked_IsNoReasonToStay()
+    {
+        var (f, advance) = await Asking();
+        f.Data.Apply("navigation.course.activeRoute.pointTotal", 10);
+        await Answered(f, advance);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
     }
 
     [Test]
@@ -821,18 +638,6 @@ public class AutoAdvanceServiceTests
         await Assert.That(Warned(f)).IsEqualTo(!reset);
     }
 
-    private const string EarlyEnd = "/resources/routes/early-end";
-
-    /// <summary>The route is replaced by one that ends earlier, on the way to
-    /// the same waypoint; the stream tells the route first.</summary>
-    private static async Task EndEarly(Fixture f, int index, int total)
-    {
-        f.Data.ApplyString("navigation.course.activeRoute.href", EarlyEnd);
-        await Tick(f);
-        ActiveLeg(f.Data, index, total);
-        await Tick(f);
-    }
-
     [Test]
     public async Task AnArrivalAlreadyTold_IsNotToldAgain_WhenTheRouteIsEndedEarly()
     {
@@ -929,14 +734,14 @@ public class AutoAdvanceServiceTests
         ActiveLeg(f.Data, index: 3, total: 9);
         await Flag(f, Arrival, true);
         var banner = ServerBanner(f);
-        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
+        await Assert.That(f.Offers.CanMoveOn(banner)).IsTrue();
 
         f.Data.ApplyString("navigation.course.activeRoute.href", href);
         f.Data.Apply("navigation.course.activeRoute.pointIndex", index);
         f.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
         f.Data.ApplyCourseNextPointPosition(50.0, 8.0);
         await Tick(f);
-        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
+        await Assert.That(f.Offers.CanMoveOn(banner)).IsFalse();
         await Flag(f, Arrival, false);
         Quiet(f, AutoAdvanceService.Cooldown);
 
@@ -964,24 +769,6 @@ public class AutoAdvanceServiceTests
         await Assert.That(Warned(f)).IsFalse();
     }
 
-    /// <summary>The client's own banner goes by the point held, which is the one
-    /// of the route before for a moment.</summary>
-    [Test]
-    public async Task NextWaypointByHand_DoesNotSkipTheWaypointOfAnotherRoute()
-    {
-        var f = await OnLeg3();
-        f.Settings.AutoAdvanceWaypoints = false;
-        f.Alarms.Evaluate(f.Data, []);
-        f.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/b");
-        f.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
-        f.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
-
-        await f.Service.NextWaypointAsync(f.Alarms.ActiveAlarm!);
-
-        await Assert.That(f.Course.Asked).IsEqualTo(1);
-        await Assert.That(f.Course.Calls).IsEmpty();
-    }
-
     /// <summary>Another plotter puts a waypoint in before the one the boat is at:
     /// it has that one's number now.</summary>
     [Test]
@@ -995,18 +782,6 @@ public class AutoAdvanceServiceTests
 
         await Assert.That(f.Course.Asked).IsEqualTo(1);
         await Assert.That(f.Course.Calls).IsEmpty();
-    }
-
-    [Test]
-    public async Task TheServersBanner_MovesOnTheRouteThatEndsEarly()
-    {
-        var f = await OnLeg3();
-        f.Settings.AutoAdvanceWaypoints = false;
-        var banner = ServerBanner(f);
-
-        await EndEarly(f, index: 3, total: 7);
-
-        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
     }
 
     /// <summary>The helm skips to another waypoint at the moment the boat arrives:
@@ -1094,6 +869,25 @@ public class AutoAdvanceServiceTests
     }
 
     [Test]
+    public async Task TheFinalWaypoint_IsNotReportedOnceTheHeldCourseHasLeftIt_WhenTheServerDoesNotAnswer()
+    {
+        var f = await OnLeg3();
+        ActiveLeg(f.Data, index: 8, total: 9);
+        await Tick(f);
+        Quiet(f, AutoAdvanceService.LiveSettle);
+        f.Course.Server = ApiResult<ActiveRoutePoint?>.Fail("offline");
+        f.Course.Gate = new TaskCompletionSource();
+        f.Data.ApplyBool(Arrival, true);
+        var advance = f.Service.OnDataChanged();
+        await Assert.That(f.Course.Asked).IsEqualTo(1);
+        ActiveLeg(f.Data, index: 2, total: 9);
+        await Answered(f, advance);
+
+        await Assert.That(f.Course.Calls).IsEmpty();
+        await Assert.That(f.Toasts.Active).IsEmpty();
+    }
+
+    [Test]
     public async Task TheFinalWaypoint_IsNotReportedOnceTheServerHasLeftIt()
     {
         // The helm went back to an earlier waypoint and the data does not
@@ -1173,6 +967,21 @@ public class AutoAdvanceServiceTests
     }
 
     [Test]
+    public async Task UnknownNumberOfPoints_TellsTheHelm()
+    {
+        var f = NewFixture();
+        f.Data.ApplyString("navigation.course.activeRoute.href", RouteA);
+        f.Data.ApplyCourseNextPointPosition(50.0, 8.0);
+        f.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
+        await Tick(f);
+        Quiet(f, AutoAdvanceService.LiveSettle);
+        await Flag(f, Perpendicular, true);
+
+        await Assert.That(f.Course.Calls).IsEmpty();
+        await Assert.That(f.Toasts.Active.Select(t => t.Message).Single()).Contains("does not tell which one comes next");
+    }
+
+    [Test]
     public async Task Disabled_OrNoCourse_DoesNothing()
     {
         var f = NewFixture();
@@ -1187,241 +996,6 @@ public class AutoAdvanceServiceTests
         f.Settings.AutoAdvanceWaypoints = true;
         await Tick(f);
         await Assert.That(f.Course.Calls.Count).IsEqualTo(1);
-    }
-
-    /// <summary>The alarms as the app has them, evaluated once a second; the
-    /// server moves the course as soon as it is asked to.</summary>
-    private static async Task<Fixture> OnLeg3WithTheRealRule(bool autoAdvance = true)
-    {
-        var f = await OnLeg3(notifications => new WaypointApproachAlarmRule(notifications));
-        f.Settings.AutoAdvanceWaypoints = autoAdvance;
-        f.Course.OnSetIndex = () =>
-        {
-            ActiveLeg(f.Data, index: 4, total: 9);
-            f.Data.ApplyBool(Arrival, false);
-        };
-        f.Alarms.Evaluate(f.Data, []);
-        return f;
-    }
-
-    private static void Evaluate(Fixture f, int seconds)
-    {
-        for (int i = 0; i < seconds; i++)
-        {
-            f.Time.Advance(TimeSpan.FromMilliseconds(AlarmManager.EvaluationIntervalMs));
-            f.Alarms.Evaluate(f.Data, []);
-        }
-    }
-
-    [Test]
-    public async Task AnArrivalAutoAdvanceMovesOnFrom_IsStillAnnounced_AndItsBannerGoesByItself()
-    {
-        var f = await OnLeg3WithTheRealRule();
-        await Flag(f, Arrival, true);
-        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
-
-        Evaluate(f, 1);
-        await Assert.That(f.Alarms.AllActiveAlarms.Select(a => a.TargetKey!))
-            .IsEquivalentTo([WaypointApproachAlarmRule.TargetKeyOf(50.0, 8.0)]);
-        // "Next WP" would skip the waypoint ahead.
-        await Assert.That(f.Service.CanMoveOn(f.Alarms.ActiveAlarm!)).IsFalse();
-        Evaluate(f, 7);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-        // No further delta is needed.
-        f.Time.Advance(TimeSpan.FromSeconds(3));
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-        Evaluate(f, 5);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-    }
-
-    /// <summary>The step comes in two halves, which the page may look between.
-    /// The banner goes by itself in either order, and never offers a
-    /// move.</summary>
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task AWaypointTheServerMovesOnFrom_IsAnnounced_AndItsBannerGoesByItself(bool pointFirst)
-    {
-        var f = await OnLeg3WithTheRealRule();
-        f.Data.ApplyString("navigation.course.autoAdvance", "either");
-        f.Data.Apply("navigation.course.calcValues.distance", 20);
-        await Tick(f);
-
-        if (pointFirst) f.Data.ApplyCourseNextPointPosition(51.0, 8.0);
-        else f.Data.Apply("navigation.course.activeRoute.pointIndex", 4);
-        await Tick(f);
-        Evaluate(f, 1);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-        if (pointFirst) f.Data.Apply("navigation.course.activeRoute.pointIndex", 4);
-        else f.Data.ApplyCourseNextPointPosition(51.0, 8.0);
-        await Tick(f);
-        Evaluate(f, 1);
-
-        await Assert.That(f.Alarms.AllActiveAlarms.Select(a => a.TargetKey!))
-            .IsEquivalentTo([WaypointApproachAlarmRule.TargetKeyOf(50.0, 8.0)]);
-        await Assert.That(f.Service.CanMoveOn(f.Alarms.ActiveAlarm!)).IsFalse();
-        await Assert.That(f.Course.Calls).IsEmpty();
-        await Assert.That(f.Toasts.Active).IsEmpty();
-        f.Time.Advance(WaypointApproachAlarmRule.PassedHold);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-    }
-
-    /// <summary>The server has the setting, and it is off: the helm moves on by
-    /// hand, whatever this plotter's own switch says.</summary>
-    [Test]
-    public async Task WithTheServersSettingOff_TheHelmMovesOnFromTheBanner()
-    {
-        var f = await OnLeg3WithTheRealRule();
-        f.Data.ApplyString("navigation.course.autoAdvance", "off");
-        await Flag(f, Arrival, true);
-        Evaluate(f, 1);
-        await Assert.That(f.Course.Calls).IsEmpty();
-        var banner = f.Alarms.ActiveAlarm!;
-        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
-
-        await f.Service.NextWaypointAsync(banner);
-        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
-    }
-
-    [Test]
-    public async Task ABannerHeldOverAReconnect_StillGoes_AndTheNextWaypointsStays()
-    {
-        var f = await OnLeg3WithTheRealRule();
-        await Flag(f, Arrival, true);
-        Evaluate(f, 8);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-        // The course is gone for a moment just when the hold is over.
-        f.Signalk.RaiseConnectionChanged();
-        f.Data.ClearCourse();
-        await Tick(f);
-        f.Time.Advance(TimeSpan.FromSeconds(2.5));
-        ActiveLeg(f.Data, index: 4, total: 9);
-        f.Data.ApplyBool(Arrival, true);
-        f.Alarms.Evaluate(f.Data, []);
-        await Tick(f);
-        f.Time.Advance(TimeSpan.FromSeconds(4));
-
-        await Assert.That(f.Alarms.AllActiveAlarms.Select(a => a.TargetKey!))
-            .IsEquivalentTo([WaypointApproachAlarmRule.TargetKeyOf(51.0, 8.0)]);
-    }
-
-    [Test]
-    public async Task NextWaypointByHand_TakesTheBannerAwayAtOnce()
-    {
-        var f = await OnLeg3WithTheRealRule(autoAdvance: false);
-        await Flag(f, Arrival, true);
-        Evaluate(f, 1);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-
-        await f.Service.NextWaypointAsync(f.Alarms.ActiveAlarm!);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-        Evaluate(f, 5);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-    }
-
-    [Test]
-    public async Task TheBannerOfAWaypointTheCourseStaysAt_StaysUntilDismissed()
-    {
-        var f = await OnLeg3WithTheRealRule(autoAdvance: false);
-        await Flag(f, Arrival, true);
-        Evaluate(f, 60);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-
-        await f.Alarms.DismissAsync(f.Alarms.ActiveAlarm!);
-        Evaluate(f, 600);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-    }
-
-    [Test]
-    public async Task ACourseEndedRightAfterTheArrival_TakesTheBannerAway()
-    {
-        var f = await OnLeg3WithTheRealRule(autoAdvance: false);
-        await Flag(f, Arrival, true);
-        Evaluate(f, 1);
-        f.Data.ClearCourse();
-        await Tick(f);
-
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-    }
-
-    [Test]
-    [Arguments(null)]
-    [Arguments(ServerArrival)]
-    public async Task ACourseChange_KeepsTheBannerOfTheNewWaypoint_AndTheServersOwn(string? key)
-    {
-        // The alarms may be evaluated before the banners are looked at.
-        var f = await OnLeg3();
-        f.Rule.Key = key;
-        ActiveLeg(f.Data, index: 4, total: 9);
-        f.Alarms.Evaluate(f.Data, []);
-        await Tick(f);
-
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-    }
-
-    [Test]
-    public async Task AutoAdvanceOff_ACourseChangeStillTakesThePassedWaypointsBannerAway()
-    {
-        var f = await OnLeg3();
-        f.Settings.AutoAdvanceWaypoints = false;
-        f.Alarms.Evaluate(f.Data, []);
-        ActiveLeg(f.Data, index: 4, total: 9);
-        await Tick(f);
-
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task AfterAReconnect_AClearedCourse_TakesTheBannerOnlyIfItStaysCleared(bool resent)
-    {
-        var f = await OnLeg3();
-        f.Alarms.Evaluate(f.Data, []);
-        f.Signalk.RaiseConnectionChanged();
-        f.Data.ClearCourse();
-        await Tick(f);
-        if (resent) ActiveLeg(f.Data, index: 3, total: 9);
-        await Tick(f);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-        // Nothing more comes from the server.
-        for (int i = 0; i < 4; i++) f.Time.Advance(TimeSpan.FromSeconds(1));
-
-        await Assert.That(f.Alarms.ActiveAlarm is not null).IsEqualTo(resent);
-    }
-
-    [Test]
-    public async Task AWaypointThatOnlyJitters_KeepsItsBanner()
-    {
-        // The two round to different banner keys.
-        var f = await OnLeg3();
-        f.Data.ApplyCourseNextPointPosition(47.0000049, 8.0);
-        await Tick(f);
-        f.Alarms.Evaluate(f.Data, []);
-        f.Data.ApplyCourseNextPointPosition(47.0000051, 8.0);
-        await Tick(f);
-
-        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
-    }
-
-    [Test]
-    public async Task ANewWaypointHeldBeforeTheAdvanceIsAnswered_KeepsItsBanner()
-    {
-        var f = await OnLeg3();
-        f.Alarms.Evaluate(f.Data, []);
-        f.Course.OnSetIndex = () =>
-        {
-            ActiveLeg(f.Data, index: 4, total: 9);
-            f.Time.Advance(TimeSpan.FromMilliseconds(AlarmManager.EvaluationIntervalMs));
-            f.Alarms.Evaluate(f.Data, []);
-        };
-        await Flag(f, Arrival, true);
-
-        f.Time.Advance(WaypointApproachAlarmRule.PassedHold);
-
-        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
-        await Assert.That(f.Alarms.AllActiveAlarms.Select(a => a.TargetKey!))
-            .IsEquivalentTo([WaypointApproachAlarmRule.TargetKeyOf(51.0, 8.0)]);
     }
 
     [Test]
@@ -1447,6 +1021,18 @@ public class AutoAdvanceServiceTests
     }
 
     [Test]
+    public async Task AnAdvanceThatThrows_ToastsOnce_AndIsTriedAgain()
+    {
+        var f = await OnLeg3();
+        f.Course.OnSetIndex = () => throw new InvalidOperationException("boom");
+        await Flag(f, Arrival, true);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4", "pointIndex=4"]);
+        await Assert.That(f.Toasts.Active.Count(t => t.Message.StartsWith("Auto-advance failed"))).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task AFailedAdvance_IsNotTriedAgain_OnceTheFlagIsReset()
     {
         var f = await OnLeg3();
@@ -1456,142 +1042,5 @@ public class AutoAdvanceServiceTests
         Quiet(f, AutoAdvanceService.Cooldown);
 
         await Assert.That(f.Course.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ACourseMovedBackToAPassedWaypoint_BringsItsBannerBack()
-    {
-        var f = await OnLeg3();
-        f.Alarms.Evaluate(f.Data, []);
-        ActiveLeg(f.Data, index: 4, total: 9);
-        await Tick(f);
-        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
-
-        ActiveLeg(f.Data, index: 3, total: 9);
-        await Tick(f);
-        f.Time.Advance(TimeSpan.FromMilliseconds(AlarmManager.EvaluationIntervalMs));
-        f.Alarms.Evaluate(f.Data, []);
-
-        await Assert.That(f.Alarms.ActiveAlarm?.TargetKey).IsEqualTo(WaypointApproachAlarmRule.TargetKeyOf(50.0, 8.0));
-    }
-
-    [Test]
-    [Arguments(3, true)]
-    [Arguments(5, false)]
-    public async Task ManualNextWaypoint_MovesOneLeg_OnlyFromTheLegTheHelmSaw(int serverIndex, bool moves)
-    {
-        // Resumed: the course held may be of before the sleep.
-        var f = await OnLeg3();
-        f.Alarms.Evaluate(f.Data, []);
-        f.Course.Server = ApiResult<ActiveRoutePoint?>.Ok(new(RouteA, serverIndex, false));
-
-        await f.Service.NextWaypointAsync(f.Alarms.ActiveAlarm!);
-
-        await Assert.That(f.Course.Calls).IsEquivalentTo(moves ? ["pointIndex=4"] : Array.Empty<string>());
-        await Assert.That(f.Alarms.ActiveAlarm is null).IsEqualTo(moves);
-        await Assert.That(f.Toasts.Active.Any(t => t.Message.StartsWith("Next waypoint failed"))).IsEqualTo(!moves);
-    }
-
-    [Test]
-    [Arguments(RouteA, 3, null, true)]
-    [Arguments(RouteA, 3, ServerArrival, true)]
-    [Arguments(RouteA, 3, "another waypoint", false)]
-    [Arguments(RouteA, 8, null, false)]
-    [Arguments(RouteA, null, null, false)]
-    [Arguments(null, null, null, false)]
-    public async Task ManualNextWaypoint_IsOfferedOnlyWhereTheRouteGoesOn(string? href, int? index, string? key, bool offered)
-    {
-        var f = NewFixture();
-        f.Data.ApplyCourseNextPointPosition(47.0, 8.0);
-        if (href is not null) f.Data.ApplyString("navigation.course.activeRoute.href", href);
-        if (index is int i) ActiveLeg(f.Data, i, total: 9);
-        f.Rule.Key = key;
-        if (key == ServerArrival) f.Notifications.Apply(key, "alert", "arrived");
-        f.Alarms.Evaluate(f.Data, []);
-        var approach = f.Alarms.ActiveAlarm!;
-
-        await Assert.That(f.Service.CanMoveOn(approach)).IsEqualTo(offered);
-        await f.Service.NextWaypointAsync(approach);
-        await Assert.That(f.Course.Calls.Count).IsEqualTo(offered ? 1 : 0);
-    }
-
-    /// <summary>The banner of the server's arrival notification.</summary>
-    private static AlarmInfo ServerBanner(Fixture f)
-    {
-        f.Rule.Key = ServerArrival;
-        f.Notifications.Apply(ServerArrival, "alert", "arrived");
-        f.Alarms.Evaluate(f.Data, []);
-        return f.Alarms.ActiveAlarm!;
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task ManualNextWaypoint_OnAServerBanner_CountsOnlyForTheLegItWasRaisedOn(bool autoAdvance)
-    {
-        var f = await OnLeg3();
-        f.Settings.AutoAdvanceWaypoints = autoAdvance;
-        var banner = ServerBanner(f);
-        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
-        int changes = 0;
-        f.Service.OnOffersChanged += () => changes++;
-
-        // Another plotter moved the route on. The server resets its
-        // notification only with the next position; until then somebody may
-        // silence it.
-        ActiveLeg(f.Data, index: 4, total: 9);
-        await Tick(f);
-        f.Notifications.Apply(ServerArrival, "alert", "arrived", status: new NotificationStatus(true, false, true, true));
-        await Assert.That(changes).IsEqualTo(1);
-        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
-        await f.Service.NextWaypointAsync(banner);
-        await Assert.That(f.Course.Calls).IsEmpty();
-        await Assert.That(f.Toasts.Active.Any(t => t.Message.StartsWith("Next waypoint failed"))).IsTrue();
-
-        // The boat arrives at the next one as well.
-        f.Notifications.Clear(ServerArrival);
-        f.Notifications.Apply(ServerArrival, "alert", "arrived");
-        await Assert.That(changes).IsEqualTo(2);
-        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
-        await f.Service.NextWaypointAsync(banner);
-        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=5"]);
-    }
-
-    [Test]
-    [Arguments(false, true)]
-    [Arguments(true, false)]
-    public async Task ACourseThatComesAfterTheServerBanner_IsItsLeg_OnlySoonAfterAConnect(bool late, bool offered)
-    {
-        // The page loads at a waypoint and the course comes over REST; or a
-        // route is started while the banner of a go-to stands.
-        var f = NewFixture();
-        f.Signalk.RaiseConnectionChanged();
-        if (late) Quiet(f, AutoAdvanceService.LiveSettle);
-        var banner = ServerBanner(f);
-        f.Data.ApplyString("navigation.course.activeRoute.href", RouteA);
-        ActiveLeg(f.Data, index: 3, total: 9);
-        await Tick(f);
-
-        await Assert.That(f.Service.CanMoveOn(banner)).IsEqualTo(offered);
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task AServerBannerReplayedOnANewLink_CountsForTheLegHeldThen(bool courseFirst)
-    {
-        var f = await OnLeg3();
-        var banner = ServerBanner(f);
-        f.Notifications.Reset();
-        f.Signalk.RaiseConnectionChanged();
-        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
-
-        // After the notification the course may be a move of another plotter.
-        if (!courseFirst) f.Notifications.Apply(ServerArrival, "alert", "arrived");
-        ActiveLeg(f.Data, index: 4, total: 9);
-        await Tick(f);
-        if (courseFirst) f.Notifications.Apply(ServerArrival, "alert", "arrived");
-
-        await Assert.That(f.Service.CanMoveOn(banner)).IsEqualTo(courseFirst);
     }
 }

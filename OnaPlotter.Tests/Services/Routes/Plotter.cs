@@ -64,7 +64,7 @@ internal sealed class Plotter : IDisposable
     public RoutePoints Shown()
     {
         var leg = RouteLeg.Of(Client.Data);
-        var coords = RouteProgress.InTravelOrder(RouteShape.Of(Store.GetRoute(leg.RouteId)!).Line, leg.Reverse);
+        var coords = RouteProgress.InTravelOrder(SavedRoutePoints.Of(Store.GetRoute(leg.RouteId)!).Line, leg.Reverse);
         return new(leg.RouteId, coords, RouteProgress.AlongMeters(coords), null, leg.Index, leg.Reverse);
     }
 

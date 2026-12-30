@@ -25,7 +25,8 @@ public class SignalkClientNotificationTests
             serverNotifs: store,
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
+            time: TestClock.New(),
+            tokens: new FakeTokens());
         // Hello would normally set self-context; do it explicitly so
         // context-matching on the URN delta below is deterministic.
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");

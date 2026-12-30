@@ -5,8 +5,7 @@ namespace OnaPlotter.Utilities;
 /// <summary>
 /// Builds the per-waypoint text the chart shows next to a route point
 /// (saved-route dot tooltips, active-route waypoint tooltips, the
-/// route-edit list) from the route's <c>coordinatesMeta</c>. C# decides
-/// the wording; JS only escapes and renders it.
+/// route-edit list) from the route's <c>coordinatesMeta</c>.
 /// <para>
 /// A point's label is its name, unless the name is the generic numbered
 /// <c>WPn</c> (the chart already numbers every point), joined with its
@@ -41,7 +40,7 @@ internal static class RoutePointLabels
         return labels;
     }
 
-    /// <summary>True when at least one point has a label, so callers
-    /// can skip shipping an all-null array over interop.</summary>
+    /// <summary>True when at least one point has a label, so that a plain
+    /// route holds no labels.</summary>
     public static bool Any(string?[] labels) => Array.Exists(labels, l => l is not null);
 }

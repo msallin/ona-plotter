@@ -33,6 +33,7 @@ public class MapPageSaveTests
             """)!;
         route.Id = "r1";
         page.Routes.Routes.Add(route);
+        page.Routes.UpdateHook = _ => Task.CompletedTask;
         page.Routes.CreateHook = (id, name) =>
         {
             copies.Add(id);

@@ -52,7 +52,8 @@ public class DerivedDataCpaTests
                 serverNotifs: Store,
                 atons: TestAis.Atons(Time),
                 radarState: new OnaPlotter.Services.Radar.RadarStateStore(Time, new FakeBaseUrl()),
-                time: Time);
+                time: Time,
+                tokens: new FakeTokens());
             // The source only asks whether the connection is up.
             var connection = new FakeSignalkClient();
             connection.Connect();

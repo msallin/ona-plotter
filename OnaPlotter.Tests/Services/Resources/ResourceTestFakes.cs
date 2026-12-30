@@ -7,65 +7,9 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Tests.Services.Resources;
 
 /// <summary>
-/// Shared <c>I*Api</c> fakes for the resource-store fixtures. Both
-/// <see cref="ResourceStoreTests"/> (unit-level) and
-/// <see cref="ResourceLifecycleTests"/> (integration-level) drive the
-/// same store + the same SK delta path; lifting the fakes up here
-/// keeps a single point of update when the production interfaces grow
-/// a method (otherwise the two fixtures drift in lockstep).
+/// The <c>I*Api</c> fakes of the resource-store fixtures, beside
+/// <see cref="FakeRouteApi"/>.
 /// </summary>
-internal sealed class FakeRouteApi : IRouteApi
-{
-    public List<SignalkRoute> Routes { get; } = [];
-    public int LoadCount { get; private set; }
-    /// <summary>Optional pre-return hook so a test can gate the GetAllAsync
-    /// task on a TaskCompletionSource (lets us drive coalesce-during-flight
-    /// + dispose-during-flight scenarios deterministically).</summary>
-    public Func<Task>? LoadHook { get; set; }
-    public async Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
-    {
-        LoadCount++;
-        if (LoadHook is { } hook) await hook();
-        return [.. Routes];
-    }
-    /// <summary>Runs before a geometry is answered.</summary>
-    public Func<Task>? GeometryHook { get; set; }
-    public async Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
-    {
-        if (GeometryHook is { } hook) await hook();
-        return Routes.Find(r => r.Id == SignalKUrls.ExtractRouteId(href)) is { } route
-            ? RouteGeometry.Of(route)
-            : ApiResult<RouteGeometry>.Fail("no geometry");
-    }
-    /// <summary>The server's answer to a create, by id and name.</summary>
-    public Func<string, string, ResourceWriteResult<SignalkRoute>>? CreateHook { get; set; }
-    /// <summary>The line of the last route created.</summary>
-    public double[][] CreatedLatLon { get; private set; } = [];
-    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default)
-    {
-        CreatedLatLon = coordsLatLon;
-        return Task.FromResult(CreateHook?.Invoke(id, name)
-            ?? ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
-    }
-    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, JsonObject body, CancellationToken ct = default) =>
-        throw new NotSupportedException();
-    public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
-        Task.FromResult(Routes.Find(r => r.Id == id) is { } route
-            ? ApiResult<SignalkRoute>.Ok(route)
-            : ApiResult<SignalkRoute>.Fail("not found", 404));
-
-    /// <summary>Runs before a change is answered.</summary>
-    public Func<RouteChanges, Task>? UpdateHook { get; set; }
-    public async Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default)
-    {
-        if (UpdateHook is { } hook) await hook(changes);
-        return ResourceWriteResult<SignalkRoute>.Stored(stored);
-    }
-    public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
-}
-
 internal sealed class FakeWaypointApi : IWaypointApi
 {
     public List<SignalkWaypoint> Waypoints { get; } = [];
@@ -152,29 +96,6 @@ internal sealed class FakeRegionApi : IRegionApi
         => Task.FromResult(CreateHook?.Invoke(region) ?? ResourceWriteResult<SignalkRegion>.Stored(new SignalkRegion { Id = region.Id, Name = region.Name }));
     public Task<ResourceWriteResult<SignalkRegion>> UpdatePolygonAsync(SignalkRegion stored, RegionEdit edit, CancellationToken ct = default)
         => Task.FromResult(ResourceWriteResult<SignalkRegion>.Stored(stored));
-    public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
-        => Task.FromResult(ApiResult.Ok);
-}
-
-/// <summary>RouteApi fake that throws on every call; used to drive
-/// the reconcile-on-reconnect failure path. Other fakes still return
-/// success so per-type degradation is visible.</summary>
-internal sealed class ThrowingRouteApi : IRouteApi
-{
-    public Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default)
-        => throw new HttpRequestException("simulated server outage");
-    public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
-        => Task.FromResult(ApiResult<RouteGeometry>.Fail("no geometry"));
-    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
-        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name }));
-    public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, JsonObject body, CancellationToken ct = default) =>
-        throw new NotSupportedException();
-    public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
-        Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
-
-    public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default) =>
-        Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
 }

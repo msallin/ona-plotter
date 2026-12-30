@@ -3,14 +3,14 @@ using System.Text.Json.Serialization;
 namespace OnaPlotter.Models;
 
 /// <summary>
-/// Snapshot of <c>/skServer/loginStatus</c>. Tells the helm whether the
-/// SK server has security enabled at all, whether the current browser
-/// session is logged in, and whether write actions are gated. Used by
-/// the not-logged-in banner so the helm sees a warning BEFORE they
-/// try to save a route and lose work to a 401.
+/// Snapshot of <c>/skServer/loginStatus</c>: whether the server has security
+/// enabled at all, and whether this session is logged in. Used by the
+/// not-logged-in banner so the helm sees a warning BEFORE they try to save a
+/// route and lose work to a 401.
 ///
-/// <para>Field names mirror the upstream JSON exactly so the parser
-/// is a one-shot deserialise; no defensive renaming.</para>
+/// <para>The answer's <c>readOnlyAccess</c> is left out: it is the server's
+/// configuration, true even for a logged-in admin, and says nothing about
+/// this session.</para>
 /// </summary>
 public sealed class LoginStatus
 {
@@ -32,14 +32,8 @@ public sealed class LoginStatus
     [JsonPropertyName("authenticationRequired")]
     public bool AuthenticationRequired { get; set; }
 
-    /// <summary>Server-config flag, not a per-user authority: signalk-server
-    /// reports it true by default, even for a logged-in admin, so it must not
-    /// gate the banner.</summary>
-    [JsonPropertyName("readOnlyAccess")]
-    public bool ReadOnlyAccess { get; set; }
-
     /// <summary>The banner shows when security is on and the session is not
-    /// logged in; <c>status</c> is the per-session truth.</summary>
+    /// logged in.</summary>
     [JsonIgnore]
     public bool ShouldShowLoginWarning =>
         AuthenticationRequired

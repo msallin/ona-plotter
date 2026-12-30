@@ -268,7 +268,7 @@ public partial class Map
     /// <param name="coords">Its readable points, each <c>[lat, lon]</c>.</param>
     private bool HasPointsToEdit(SignalkRoute route, out double[][] coords)
     {
-        coords = RouteShape.ReadablePoints(route);
+        coords = SavedRoutePoints.ReadablePoints(route);
         if (coords.Length >= 2) return true;
         Toasts.Error($"Route '{RouteLabel(route)}' has no readable geometry; can't edit it");
         return false;
@@ -496,7 +496,7 @@ public partial class Map
         else if (isLate && save.AsCopy && edit.KeptDraft is { } kept)
             await KeepRouteDraftAsync(edit, kept, CancellationToken.None);
 
-        var points = RouteShape.ReadablePoints(route);
+        var points = SavedRoutePoints.ReadablePoints(route);
         Toasts.Success((isLate ? "The save that got no answer went through after all: route" : "Saved route")
             + $" '{RouteLabel(route)}' ({points.Length} waypoints)"
             + (_disposing && isNew ? "; switch it on in Layers" : ""));
@@ -596,7 +596,7 @@ public partial class Map
         try
         {
             var started = await StopFlow.SupersedeWithStartAsync(
-                () => RouteRequests.StartAsync(route.Id, RouteShape.PointsOf(route), 0, SeenLeg.Of(Data), ct));
+                () => RouteRequests.StartAsync(route.Id, SavedRoutePoints.PointsOf(route), 0, SeenLeg.Of(Data), ct));
             if (!started.Course.Success)
                 Toasts.Error($"Route saved but couldn't start navigation: {started.Course.Error ?? "tap the route in Layers to activate"}");
             // Given up, the helm was told to look whether navigation started.

@@ -10,6 +10,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -46,7 +47,7 @@ public sealed class RawStreamTests
         var client = new SignalkClient(ApiTestHelpers.FixedBaseUrl(), NullLoggerFactory.Instance,
             new NavigationData(), new TrackBuffer(TimeProvider.System), TestAis.Store(time),
             ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), new FakeSettings(),
-            new ServerNotificationStore(), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: null,
+            new ServerNotificationStore(), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
             connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
         client.MarkConnectionOpened();
         var ctx = new BunitContext();
@@ -128,7 +129,7 @@ public sealed class RawStreamTests
         client.OnDataChanged += () => heard.TrySetResult();
         await client.StartAsync();
         int subscribed = socket.Sent.Length;
-        await Assert.That(subscribed).IsEqualTo(SignalkClient.Tiers.Length);
+        await Assert.That(subscribed).IsEqualTo(SignalkSubscriptions.Tiers.Length);
 
         await rig.ToggleFilterAsync();
         await rig.ClickAsync(".path-chip", "navigation.position");
@@ -157,7 +158,7 @@ public sealed class RawStreamTests
 
         await Assert.That(rig.Values()).IsEquivalentTo(["2"]);
         await Assert.That(rig.Page.Find(".rawstream-filter-count").TextContent.Trim())
-            .IsEqualTo($"({SignalkClient.SelfPaths.Count} selected)");
+            .IsEqualTo($"({SignalkSubscriptions.SelfPaths.Count} selected)");
     }
 
     [Test]
@@ -188,7 +189,7 @@ public sealed class RawStreamTests
         await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(0);
 
         await rig.ToggleFilterAsync();
-        await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(SignalkClient.OwnBoatPaths.Count);
+        await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(SignalkSubscriptions.OwnBoatPaths.Count);
 
         await rig.ToggleFilterAsync();
         await Assert.That(rig.Page.FindAll(".path-chip").Count).IsEqualTo(0);
