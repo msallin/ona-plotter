@@ -215,7 +215,7 @@ public partial class Map
         // The ship track as the helm left it (default on). Not awaited:
         // the rest of the page's start (charts, routes) doesn't wait for
         // a slow history endpoint.
-        if (Settings.ServerTrackVisible) _ = live.ShipTrack.ToggleAsync(true);
+        if (Settings.ServerTrackVisible) _ = live.ShipTrack.StartAsync();
     }
 
     /// <summary>Follows the resources, before <see cref="DrawResourcesAsync"/>

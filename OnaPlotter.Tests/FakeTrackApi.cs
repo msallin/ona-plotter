@@ -13,6 +13,8 @@ internal sealed class FakeTrackApi : ITrackApi
     /// <summary>Holds the answers to the requests made from here on back
     /// until it is done.</summary>
     public Task Gate { get; set; } = Task.CompletedTask;
+    /// <summary>A request goes on after it was cancelled.</summary>
+    public bool Deaf { get; set; }
     public List<(TimeSpan? Window, TimeSpan Resolution, TrackFetchPathSet PathSet)> Requests { get; } = [];
 
     public async Task<ApiResult<TrackPoint[]>> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, TimeSpan? window,
@@ -21,7 +23,7 @@ internal sealed class FakeTrackApi : ITrackApi
     {
         Requests.Add((window, resolution, pathSet));
         var points = Answer is null ? Points : Answer(window.GetValueOrDefault(), resolution);
-        await Gate.WaitAsync(ct);
+        await Gate.WaitAsync(Deaf ? CancellationToken.None : ct);
         return points is null ? ApiResult<TrackPoint[]>.Fail() : ApiResult<TrackPoint[]>.Ok(points);
     }
 }

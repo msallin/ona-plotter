@@ -30,7 +30,14 @@ internal sealed class ShipTrack(
     /// null while there is none or the track is hidden.</summary>
     public GeoBounds? Sailed => server.Visible ? LiveTrail.Extent(local.GetSnapshot(), _shownUtc) : null;
 
-    /// <summary>Switches both parts on or off.</summary>
+    /// <summary>Shows both parts on a page that opens with them on.</summary>
+    public Task StartAsync()
+    {
+        _shownUtc = NowUtc;
+        return LoadAsync(server.StartAsync());
+    }
+
+    /// <summary>The helm switches both parts on or off.</summary>
     public Task ToggleAsync(bool visible)
     {
         _shownUtc = NowUtc;

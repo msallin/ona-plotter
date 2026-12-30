@@ -67,12 +67,13 @@ public sealed class RollingDirectionSeries
     /// <summary>
     /// Chart view of the trailing <paramref name="window"/>: at most
     /// about <paramref name="maxVertices"/> stride-sampled vertices plus
-    /// min / max / mean over every non-zero-weight in-window sample, read
-    /// straight from storage without copying the window.
-    /// <para>The values are unwrapped degrees, so they may lie outside
-    /// 0 to 360: each sample is the one before plus the short way round to it,
-    /// which keeps a wind about north one line and its mean in the north.
-    /// Example: 355, 5, 355 give -5, 5, -5.</para>
+    /// min / max / circular mean over every non-zero-weight in-window sample,
+    /// read straight from storage without copying the window.
+    /// <para>The values are degrees within half a turn of the mean, itself
+    /// rounded to 45°, so they may lie outside 0 to 360. A wind about north is
+    /// one line with its mean in the north (355, 5, 355 give -5, 5, -5), and
+    /// however often the wind goes round, a direction keeps its value. What
+    /// passes the direction opposite the mean jumps by a turn.</para>
     /// Empty when nothing is in the window or the window exceeds the
     /// retention.
     /// </summary>
@@ -80,20 +81,26 @@ public sealed class RollingDirectionSeries
     {
         int firstIdx = _buffer.TryPrepareQuery(window, 0, out var cutoff) ? _buffer.FirstIndexSince(cutoff) : _buffer.End;
         int count = 0;
-        for (int i = firstIdx; i < _buffer.End; i++)
-            if (_buffer[i].Weight > 0) count++;
-        var builder = new ChartSeriesBuilder(count, maxVertices);
-        double previous = 0, unwrapped = 0;
+        double sumSin = 0, sumCos = 0;
         for (int i = firstIdx; i < _buffer.End; i++)
         {
             var s = _buffer[i];
             if (s.Weight <= 0) continue;
-            double deg = s.AngleRad * GeoMath.RadToDeg;
-            unwrapped += Angle.Delta(previous, deg);
-            previous = deg;
-            builder.Add(s.Ts, unwrapped);
+            count++;
+            var (sin, cos) = Math.SinCos(s.AngleRad);
+            sumSin += sin * s.Weight;
+            sumCos += cos * s.Weight;
         }
-        return builder.Build(_buffer.Now);
+        double mean = Math.Atan2(sumSin, sumCos) * GeoMath.RadToDeg;
+        // Rounded, so that the frame stands still while the mean drifts.
+        double centre = Math.Round(mean / 45) * 45;
+        var builder = new ChartSeriesBuilder(count, maxVertices);
+        for (int i = firstIdx; i < _buffer.End; i++)
+        {
+            var s = _buffer[i];
+            if (s.Weight > 0) builder.Add(s.Ts, centre + Angle.Delta(centre, s.AngleRad * GeoMath.RadToDeg));
+        }
+        return builder.Build(_buffer.Now, mean);
     }
 
     /// <summary>Circular mean over the trailing <paramref name="window"/>,
