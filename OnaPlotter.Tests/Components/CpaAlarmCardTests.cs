@@ -45,6 +45,22 @@ public class CpaAlarmCardTests
     }
 
     [Test]
+    public async Task MetricUnits_ReadTheLimitsInKilometres_ShortOnesInMetres()
+    {
+        using var ctx = new BunitContext();
+        ctx.ShowIn(UnitSystem.Metric);
+        var (cut, settings) = Render(ctx);
+        await Assert.That(cut.Find(".cpa-summary .cpa-tier-alarm").TextContent.Trim())
+            .IsEqualTo("Alarm within 0.46 km ahead in 6 min");
+
+        cut.Find("#cpa-area-harbour").Change(true);
+        settings.InvokeOnSettingsChanged();
+
+        await Assert.That(cut.Find(".cpa-summary .cpa-tier-alarm").TextContent.Trim())
+            .IsEqualTo("Alarm within 50 m ahead in 2 min");
+    }
+
+    [Test]
     public async Task Custom_ShowsTheNumbersAsInputs()
     {
         using var ctx = new BunitContext();

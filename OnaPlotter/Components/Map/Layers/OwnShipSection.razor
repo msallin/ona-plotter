@@ -53,12 +53,10 @@
                         value="@ServerTrackDuration"
                         @onchange="OnDurationChange"
                         aria-label="Ship track duration">
-                    <option value="1h">Last 1 hour</option>
-                    <option value="6h">Last 6 hours</option>
-                    <option value="1d">Last 24 hours</option>
-                    <option value="3d">Last 3 days</option>
-                    <option value="7d">Last 7 days</option>
-                    <option value="all">All time</option>
+                    @foreach (var (value, label) in TrackChoices.Durations)
+                    {
+                        <option value="@value">@label</option>
+                    }
                 </select>
             </label>
             <label class="chart-item track-history-row">
@@ -89,10 +87,8 @@
     [Parameter] public bool ShowKeyboardHints { get; set; }
 
     [Parameter] public bool ServerTrackVisible { get; set; }
-    [Parameter] public string ServerTrackDuration { get; set; } = "1d";
-    /// <summary>Sampling resolution from the SK history ladder
-    /// (1s..4h).</summary>
-    [Parameter] public string ServerTrackResolution { get; set; } = "1m";
+    [Parameter, EditorRequired] public string ServerTrackDuration { get; set; } = "";
+    [Parameter, EditorRequired] public string ServerTrackResolution { get; set; } = "";
     [Parameter] public bool ServerTrackWithinBounds { get; set; }
     [Parameter] public EventCallback<bool> OnToggleServerTrack { get; set; }
     [Parameter] public EventCallback<string> OnServerTrackDurationChanged { get; set; }
@@ -106,15 +102,9 @@
     /// no separate persistence (consistent with sibling sections).</summary>
     private bool expanded = false;
 
-    private async Task OnDurationChange(ChangeEventArgs e)
-    {
-        var v = e.Value?.ToString() ?? "1d";
-        await OnServerTrackDurationChanged.InvokeAsync(v);
-    }
+    private Task OnDurationChange(ChangeEventArgs e) =>
+        OnServerTrackDurationChanged.InvokeAsync((string)e.Value!);
 
-    private async Task OnResolutionChange(ChangeEventArgs e)
-    {
-        var v = e.Value?.ToString() ?? "1m";
-        await OnServerTrackResolutionChanged.InvokeAsync(v);
-    }
+    private Task OnResolutionChange(ChangeEventArgs e) =>
+        OnServerTrackResolutionChanged.InvokeAsync((string)e.Value!);
 }

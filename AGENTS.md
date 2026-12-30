@@ -236,6 +236,8 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
   `DisposeQuietlyAsync`; only an import needs its own `JSDisconnectedException`
   catch. `JsModule` holds a module that is imported once and shared.
 - **Zero compiler warnings.** Warnings fail the build.
+- **A switch expression over an enum of ours has no default arm.** The
+  compiler then reports a new value at every switch that must answer it.
 - **No history in comments.** They say why the current shape is what it is. No
   "was X, now Y", no PR numbers.
 

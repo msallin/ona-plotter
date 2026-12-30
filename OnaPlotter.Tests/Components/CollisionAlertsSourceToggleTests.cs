@@ -18,11 +18,12 @@ public class CollisionAlertsSourceToggleTests
     private static (IRenderedComponent<CollisionAlertsSourceToggle> cut, FakeSettings settings,
         FakeCollisionAlertSource source, FakeSignalkClient client)
         Render(BunitContext ctx, bool enabled = true,
-            CollisionAlertsPresence presence = CollisionAlertsPresence.Absent)
+            CollisionAlertsPresence presence = CollisionAlertsPresence.Absent, bool connected = true)
     {
         var settings = new FakeSettings { UseServerCollisionAlerts = enabled };
         var source = new FakeCollisionAlertSource { Presence = presence };
         var client = new FakeSignalkClient();
+        if (connected) client.Connect();
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<ICollisionAlertSource>(source);
         ctx.Services.AddSingleton<ISignalkClient>(client);
@@ -139,18 +140,30 @@ public class CollisionAlertsSourceToggleTests
         await Assert.That(source.PresenceReads).IsEqualTo(reads + 2);
     }
 
+    private const string NotConnected = "Not connected: this plotter raises every CPA alarm itself.";
+
+    [Test]
+    public async Task WithoutALink_NothingIsSaidAboutThePlugin_UntilItIsUp()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _, _, client) = Render(ctx, connected: false);
+        await Assert.That(cut.Find(".collision-alerts-source").TextContent).IsEqualTo(NotConnected);
+
+        client.Connect();
+
+        cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent.StartsWith("Plugin not found"));
+    }
+
     [Test]
     public async Task ALostConnection_ShowsAtOnce()
     {
         using var ctx = new BunitContext();
-        var (cut, _, source, client) = Render(ctx);
-        client.Connect();
+        var (cut, _, _, client) = Render(ctx, presence: CollisionAlertsPresence.Active);
         client.RaiseDataChanged();
 
-        source.Presence = CollisionAlertsPresence.Stale;
         client.Disconnect();
 
-        cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent.StartsWith("Plugin found"));
+        cut.WaitForState(() => cut.Find(".collision-alerts-source").TextContent == NotConnected);
     }
 
     [Test]

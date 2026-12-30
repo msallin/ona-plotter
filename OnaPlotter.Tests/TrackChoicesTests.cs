@@ -8,12 +8,13 @@ public sealed class TrackChoicesTests
     private static readonly TimeSpan Fallback = TimeSpan.FromTicks(1);
 
     [Test]
-    [Arguments("6h", 6)]
-    [Arguments("1d", 24)]
-    [Arguments("365d", 365 * 24)]
-    [Arguments("all", 36500 * 24)]
-    public async Task A_Window_Stands_For_Its_Time(string choice, int hours) =>
-        await Assert.That(TrackChoices.SpanOf(choice, Fallback)).IsEqualTo(TimeSpan.FromHours(hours));
+    public async Task A_Window_Not_On_Offer_Stands_For_Its_Time_Too() =>
+        await Assert.That(TrackChoices.SpanOf("365d", Fallback)).IsEqualTo(TimeSpan.FromDays(365));
+
+    [Test]
+    public async Task Each_Window_On_Offer_Stands_For_Its_Time() =>
+        await Assert.That(TrackChoices.Durations.Select(d => TrackChoices.SpanOf(d.Value, Fallback).TotalHours))
+            .IsEquivalentTo([1.0, 6, 24, 72, 168, 36500 * 24]);
 
     [Test]
     public async Task Each_Resolution_On_Offer_Stands_For_Its_Time() =>

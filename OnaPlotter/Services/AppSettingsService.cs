@@ -185,11 +185,11 @@ public sealed class AppSettingsService : IAppSettings
     /// unification rationale).</summary>
     public bool ServerTrackVisible => Of(s_serverTrackVisible).Value;
     private static readonly Declaration<bool> s_serverTrackVisible = Setting.Bool(SettingKeys.ServerTrackVisible, SettingDefaults.ServerTrackVisible);
-    /// <summary>Helm-picked window (1h..7d / all).</summary>
+    /// <summary>Helm-picked window, one of <see cref="TrackChoices.Durations"/>.</summary>
     public string ServerTrackDuration => Of(s_serverTrackDuration).Value;
     private static readonly Declaration<string> s_serverTrackDuration = Setting.Text(
         SettingKeys.ServerTrackDuration, SettingDefaults.ServerTrackDuration, normalize: NormalizeServerTrackDuration);
-    /// <summary>Sampling resolution (1s..4h).</summary>
+    /// <summary>Sampling resolution, one of <see cref="TrackChoices.Resolutions"/>.</summary>
     public string ServerTrackResolution => Of(s_serverTrackResolution).Value;
     private static readonly Declaration<string> s_serverTrackResolution = Setting.Text(
         SettingKeys.ServerTrackResolution, SettingDefaults.ServerTrackResolution, normalize: NormalizeServerTrackResolution);
@@ -753,22 +753,11 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetServerTrackWithinBoundsAsync(bool value) => SetQuietAsync(s_serverTrackWithinBounds, value);
 
-    /// <summary>Whitelist guard so a corrupted localStorage value
-    /// doesn't pin the helm to an invalid duration that the API
-    /// rejects. Falls back to the "all" default.</summary>
-    private static string NormalizeServerTrackDuration(string? raw) => raw switch
-    {
-        "1h" or "6h" or "1d" or "3d" or "7d" or "all" => raw,
-        _ => SettingDefaults.ServerTrackDuration,
-    };
+    private static string NormalizeServerTrackDuration(string value) =>
+        TrackChoices.Durations.Any(c => c.Value == value) ? value : SettingDefaults.ServerTrackDuration;
 
-    /// <summary>Same whitelist pattern for the resolution ladder;
-    /// matches the values the History page dropdown ships.</summary>
-    private static string NormalizeServerTrackResolution(string? raw) => raw switch
-    {
-        "1s" or "30s" or "1m" or "5m" or "15m" or "30m" or "1h" or "4h" => raw,
-        _ => SettingDefaults.ServerTrackResolution,
-    };
+    private static string NormalizeServerTrackResolution(string value) =>
+        TrackChoices.Resolutions.Any(c => c.Value == value) ? value : SettingDefaults.ServerTrackResolution;
 
     public Task SetAtonsVisibleAsync(bool value) => SetAsync(s_atonsVisible, value);
 
