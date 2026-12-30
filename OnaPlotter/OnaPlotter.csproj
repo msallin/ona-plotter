@@ -4,7 +4,11 @@
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <!-- `dotnet run` hosts the app through the Gateway package below, which
+         needs this to serve index.html for / and the app's routes.
+         OverrideHtmlAssetPlaceholders stays off: it publishes dotnet.js
+         under a fingerprinted name only, and index.html has no import map
+         to find it. -->
     <StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>
     <!-- Ships only the invariant culture instead of the 2.6 MB of ICU
          tables that Blazor otherwise bundles (icudt_CJK/no_CJK/EFIGS).

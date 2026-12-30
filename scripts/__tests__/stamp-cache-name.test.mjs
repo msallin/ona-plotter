@@ -233,6 +233,12 @@ test('a publish without _framework/ -> refused', (t) => {
     assertRefused(wwwroot(t, { files: shellFilesWithout('_framework/dotnet.js') }), /no _framework\/ directory/);
 });
 
+test('a publish whose runtime loader is only there under a fingerprinted name -> refused', (t) => {
+    // blazor.webassembly.js imports ./dotnet.js: the app would not start.
+    const files = { ...shellFilesWithout('_framework/dotnet.js'), '_framework/dotnet.q22suwrh1j.js': '/* runtime */' };
+    assertRefused(wwwroot(t, { files }), /no _framework\/dotnet\.js in /);
+});
+
 test('an earlier publish\'s fingerprinted files -> refused', (t) => {
     // `dotnet publish -o X` into a folder that was not emptied keeps the
     // previous build's app assembly next to this one's; precaching (and
@@ -281,6 +287,7 @@ test('verify rejects the unstamped source worker', (t) => {
         'CACHE_NAME is the unstamped source placeholder ona-plotter-dev',
         'PUBLISHED_ASSETS lists nothing under _framework/',
         'PUBLISHED_ASSETS lists nothing under js/',
+        'PUBLISHED_ASSETS lacks the runtime loader _framework/dotnet.js',
     ]);
 });
 
@@ -299,6 +306,15 @@ test('verify rejects a list naming files the publish lacks', (t) => {
     rmSync(join(swPath, '..', '_framework/dotnet.js'));
     assert.deepEqual(verifyServiceWorker(swPath),
         ['PUBLISHED_ASSETS names files that are not published: _framework/dotnet.js']);
+});
+
+test('verify rejects a list with the runtime loader only under a fingerprinted name', (t) => {
+    const swPath = wwwroot(t);
+    stampServiceWorker(swPath);
+    const fingerprinted = '_framework/dotnet.q22suwrh1j.js';
+    put(join(swPath, '..'), fingerprinted, '/* runtime */');
+    writeFileSync(swPath, readFileSync(swPath, 'utf8').replace('_framework/dotnet.js', fingerprinted));
+    assert.deepEqual(verifyServiceWorker(swPath), ['PUBLISHED_ASSETS lacks the runtime loader _framework/dotnet.js']);
 });
 
 test('verify rejects a worker without the list declaration', (t) => {
