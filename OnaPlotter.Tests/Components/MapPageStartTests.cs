@@ -11,8 +11,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>The Map page's start: the chart list is asked for beside the
-/// engine's start and drawn once the chart can take it, and neither it nor
-/// the buddies hold up the rest.</summary>
+/// engine's start and drawn once the chart can take it, and does not hold up
+/// the rest.</summary>
 public class MapPageStartTests
 {
     private static SignalkChart Chart(string id) =>
@@ -308,257 +308,51 @@ public class MapPageStartTests
         await page.Until(() => Drawn(page).Count >= 2);
     }
 
+    // No other page has read it yet.
     [Test]
-    public async Task Buddies_That_Do_Not_Come_Hold_Up_Nothing_And_Count_Once_They_Do()
+    public async Task The_Stored_Polar_Is_There_For_The_Race_Card()
     {
-        const string friend = "urn:mrn:imo:mmsi:123456789";
         await using var page = Page();
-        page.Charts.AddRange(List("c1", "c2"));
-        var answer = new TaskCompletionSource<HttpResponseMessage>();
-        page.Answer = request => request.RequestUri!.AbsolutePath == SignalKUrls.BuddiesPath ? answer.Task : null;
-
+        page.Settings.SailingMode = "race";
+        page.Storage.Values[SettingKeys.Polar] = "TWA,10\n40,10\n150,10";
         await page.RenderAsync();
-        await page.Until(() => Drawn(page).Count == 2);
 
-        await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
-        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
-        answer.SetResult(Json("{\"" + friend + "\":{}}"));
-        await page.Until(() => page.Ais.GetVessels().Single().IsBuddy);
+        await page.ReceiveAsync("vessels.self",
+            ("environment.wind.angleTrueWater", "1"), ("environment.wind.speedTrue", "5"));
+
+        await page.Until(() => page.Cut.FindAll(".race-panel").Count == 1);
     }
 
-    // The helm adds a buddy while the start's read is still out.
     [Test]
-    public async Task An_Older_Buddy_List_Does_Not_Replace_A_Newer_One()
-    {
-        const string friend = "vessels.urn:mrn:imo:mmsi:123456789";
-        await using var page = Page();
-        var first = new TaskCompletionSource<HttpResponseMessage>();
-        int reads = 0;
-        page.Answer = request =>
-            request.RequestUri!.AbsolutePath != SignalKUrls.BuddiesPath ? null
-            : request.Method == HttpMethod.Get && ++reads == 1 ? first.Task
-            : Task.FromResult(Json("{\"" + friend["vessels.".Length..] + "\":{}}"));
-        await page.RenderAsync();
-        await page.ReceiveAsync(friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnToggleBuddy(friend, "123456789", "Friend", currentlyBuddy: false));
-        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsTrue();
-
-        first.SetResult(Json("{}"));
-        await page.Cut.InvokeAsync(() => { });
-
-        await Assert.That(reads).IsEqualTo(2);
-        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsTrue();
-    }
-
-    // The helm removes a buddy and leaves before the new list is there: its
-    // collision alarm must not stay off.
-    [Test]
-    public async Task A_Buddy_Removed_Just_Before_The_Page_Is_Left_Is_No_Buddy_Any_More()
+    public async Task A_Buddy_The_Helm_Removes_Is_None_On_The_Chart_And_In_The_List_At_Once()
     {
         const string friend = "urn:mrn:imo:mmsi:123456789";
         await using var page = Page();
         var after = new TaskCompletionSource<HttpResponseMessage>();
-        int reads = 0;
+        bool isRemoved = false;
         page.Answer = request =>
-            request.RequestUri!.AbsolutePath == SignalKUrls.BuddiesPath && ++reads > 1 ? after.Task
-            : request.RequestUri.AbsolutePath.StartsWith(SignalKUrls.BuddiesPath) ? Task.FromResult(Json("{\"" + friend + "\":{}}"))
-            : null;
-        await page.RenderAsync();
-        await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
-        await page.Until(() => page.Ais.GetVessels().Single().IsBuddy);
-        var removing = page.Cut.InvokeAsync(() => page.Cut.Instance.OnToggleBuddy("vessels." + friend, "123456789", "Friend", currentlyBuddy: true));
-        await page.Until(() => reads == 2);
-
-        await page.Cut.InvokeAsync(async () => await page.Cut.Instance.DisposeAsync());
-        after.SetResult(Json("{}"));
-        await removing;
-
-        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
-    }
-
-    [Test]
-    public async Task A_Removed_Buddy_Is_None_Any_More_When_The_List_Cannot_Be_Read_Again()
-    {
-        const string friend = "urn:mrn:imo:mmsi:123456789";
-        await using var page = Page();
-        int reads = 0;
-        page.Answer = request =>
-            request.RequestUri!.AbsolutePath == SignalKUrls.BuddiesPath && ++reads > 1 ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway))
-            : request.RequestUri.AbsolutePath.StartsWith(SignalKUrls.BuddiesPath) ? Task.FromResult(Json("{\"" + friend + "\":{}}"))
-            : null;
-        await page.RenderAsync();
-        await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
-        await page.Until(() => page.Ais.GetVessels().Single().IsBuddy);
-
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnToggleBuddy("vessels." + friend, "123456789", "Friend", currentlyBuddy: true));
-
-        await Assert.That(reads).IsGreaterThan(1);
-        await page.ClickAsync("Layers panel");
-        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
-        await Assert.That(page.Cut.FindComponent<LayersPanel>().Instance.Buddies).IsEmpty();
-    }
-
-    // The page before this one sent a later read, and it answers first.
-    [Test]
-    public async Task A_Page_Whose_First_Buddy_List_Is_Outdated_Reads_It_Again()
-    {
-        const string friend = "urn:mrn:imo:mmsi:123456789";
-        await using var page = Page();
-        var first = new TaskCompletionSource<HttpResponseMessage>();
-        int reads = 0;
-        page.Answer = request =>
-            request.RequestUri!.AbsolutePath != SignalKUrls.BuddiesPath ? null
-            : ++reads == 1 ? first.Task
-            : Task.FromResult(Json("{\"" + friend + "\":{}}"));
-        await page.RenderAsync();
-        page.Ais.UpdateBuddies(["vessels." + friend]);
-
-        first.SetResult(Json("{}"));
-
-        await page.ClickAsync("Layers panel");
-        await page.Until(() => page.Cut.FindComponent<LayersPanel>().Instance.Buddies.Count == 1);
-    }
-
-    /// <summary>A boat the server's buddy list named at the page's start,
-    /// and the plugin that answers from then on.</summary>
-    private sealed class BuddyPlugin
-    {
-        public const string Friend = "urn:mrn:imo:mmsi:123456789";
-        public const string Listed = "{\"" + Friend + "\":{\"name\":\"Friend\"}}";
-
-        /// <summary>The list, null while it cannot be read.</summary>
-        public string? List { get; set; } = Listed;
-        public (HttpStatusCode Status, string Body) Write { get; set; } = (HttpStatusCode.OK, "{}");
-        public int Reads { get; private set; }
-
-        public async Task<MapPageFixture> OpenPageAsync()
-        {
-            var page = Page();
-            page.Answer = Answer;
-            await page.RenderAsync();
-            await page.ReceiveAsync("vessels." + Friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
-            await page.Until(() => Reads == 1);
-            return page;
-        }
-
-        /// <summary>The plugin tells every plotter of a change of its list,
-        /// and the page's next AIS tick comes.</summary>
-        public static async Task TellAsync(MapPageFixture page, bool buddy)
-        {
-            await page.ReceiveAsync("vessels." + Friend, ("buddy", buddy ? "true" : "false"));
-            page.Time.Advance(AisPushTimer.Interval);
-        }
-
-        public static bool IsBuddy(MapPageFixture page) => page.Ais.GetVessels().Single().IsBuddy;
-
-        public static Task ToggleAsync(MapPageFixture page, bool remove) => page.Cut.InvokeAsync(() =>
-            page.Cut.Instance.OnToggleBuddy("vessels." + Friend, "123456789", "Friend", currentlyBuddy: remove));
-
-        private Task<HttpResponseMessage>? Answer(HttpRequestMessage request)
         {
             if (!request.RequestUri!.AbsolutePath.StartsWith(SignalKUrls.BuddiesPath)) return null;
-            if (request.Method != HttpMethod.Get)
-                return Task.FromResult(new HttpResponseMessage(Write.Status) { Content = new StringContent(Write.Body) });
-            Reads++;
-            return List is null ? null : Task.FromResult(Json(List));
-        }
-    }
+            if (isRemoved) return after.Task;
+            isRemoved = request.Method == HttpMethod.Delete;
+            return Task.FromResult(Json("{\"" + friend + "\":{\"name\":\"Friend\"}}"));
+        };
+        await page.RenderAsync();
+        await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
+        await page.ClickAsync("Layers panel");
+        await page.Until(() => page.Cut.FindComponent<LayersPanel>().Instance.Buddies.Count == 1);
+        int pushes = await page.Cut.InvokeAsync(() => page.Calls.GetValueOrDefault("UpdateAisTargets"));
 
-    [Test]
-    public async Task A_Buddy_Removed_On_Another_Plotter_Is_None_Any_More_Here_After_One_Read()
-    {
-        var plugin = new BuddyPlugin();
-        await using var page = await plugin.OpenPageAsync();
-        await page.Until(() => BuddyPlugin.IsBuddy(page));
+        var removing = page.Cut.InvokeAsync(() => page.Cut.Instance.OnToggleBuddy("vessels." + friend, "123456789", "Friend", currentlyBuddy: true));
 
-        plugin.List = "{}";
-        await page.ReceiveAsync("vessels." + BuddyPlugin.Friend, ("buddy", "false"));
-        await Assert.That(BuddyPlugin.IsBuddy(page)).IsTrue().Because("a vessel could forge the delta; only the list counts");
-        page.Time.Advance(AisPushTimer.Interval);
+        await page.Until(() => page.Calls.GetValueOrDefault("UpdateAisTargets") > pushes);
+        await Assert.That(page.Cut.FindComponent<LayersPanel>().Instance.Buddies).IsEmpty();
 
-        await page.Until(() => !BuddyPlugin.IsBuddy(page));
-        await Assert.That(plugin.Reads).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task A_Vessel_That_Keeps_Calling_Itself_A_Buddy_Costs_One_Read_In_Half_A_Minute()
-    {
-        var plugin = new BuddyPlugin { List = "{}" };
-        await using var page = await plugin.OpenPageAsync();
-
-        for (int i = 0; i < 5; i++) await BuddyPlugin.TellAsync(page, buddy: true);
-        await page.Cut.InvokeAsync(() => { });
-        await Assert.That(plugin.Reads).IsEqualTo(2);
-        await Assert.That(BuddyPlugin.IsBuddy(page)).IsFalse();
-
-        page.Time.Advance(TimeSpan.FromSeconds(30));
-        await page.Until(() => plugin.Reads == 3);
-    }
-
-    [Test]
-    public async Task A_Buddy_Removed_Elsewhere_While_The_List_Cannot_Be_Read_Is_Asked_For_Again()
-    {
-        var plugin = new BuddyPlugin();
-        await using var page = await plugin.OpenPageAsync();
-        await page.Until(() => BuddyPlugin.IsBuddy(page));
-
-        plugin.List = null;
-        await BuddyPlugin.TellAsync(page, buddy: false);
-        await page.Until(() => plugin.Reads == 2);
-        await Assert.That(BuddyPlugin.IsBuddy(page)).IsTrue().Because("a failed read does not say that there are no buddies");
-
-        plugin.List = "{}";
-        page.Time.Advance(TimeSpan.FromSeconds(33));
-        await page.Until(() => !BuddyPlugin.IsBuddy(page));
-    }
-
-    // A server started anew has forgotten that it told of the removal.
-    [Test]
-    public async Task A_Buddy_Removed_While_The_Link_Was_Down_Is_None_Any_More_Once_It_Is_Back()
-    {
-        var plugin = new BuddyPlugin();
-        await using var page = await plugin.OpenPageAsync();
-        await page.Until(() => BuddyPlugin.IsBuddy(page));
-
-        plugin.List = "{}";
-        await ReconnectAsync(page);
-
-        await page.Until(() => !BuddyPlugin.IsBuddy(page));
-    }
-
-    // Another plotter was first: the plugin refuses with a 404 what is not
-    // on its list, and with a 400 what is.
-    [Test]
-    [Arguments(true, HttpStatusCode.NotFound, "Removed Friend from buddies")]
-    [Arguments(false, HttpStatusCode.BadRequest, "Added Friend to buddies")]
-    public async Task A_Buddy_Changed_Elsewhere_Already_Is_Changed_Here_Too(bool remove, HttpStatusCode refusal, string told)
-    {
-        var plugin = new BuddyPlugin { List = remove ? BuddyPlugin.Listed : "{}" };
-        await using var page = await plugin.OpenPageAsync();
-        await page.Until(() => BuddyPlugin.IsBuddy(page) == remove);
-
-        plugin.List = remove ? "{}" : BuddyPlugin.Listed;
-        plugin.Write = (refusal, """{"message":"refused"}""");
-        await BuddyPlugin.ToggleAsync(page, remove);
-
-        await Assert.That(BuddyPlugin.IsBuddy(page)).IsEqualTo(!remove);
-        await Assert.That(page.Told).IsEquivalentTo([told]);
-    }
-
-    [Test]
-    [Arguments("{}", HttpStatusCode.Unauthorized, "Buddy update failed: refused")]
-    [Arguments(null, HttpStatusCode.Unauthorized, "Buddy update failed: refused")]
-    [Arguments("{}", HttpStatusCode.NotFound, "Buddy update failed: refused")]
-    [Arguments(null, HttpStatusCode.NotFound, "Buddy update failed: buddy-list plugin not installed")]
-    public async Task A_Buddy_That_Was_Not_Added_Is_Said_With_The_Reason(string? list, HttpStatusCode refusal, string told)
-    {
-        var plugin = new BuddyPlugin { List = list, Write = (refusal, """{"message":"refused"}""") };
-        await using var page = await plugin.OpenPageAsync();
-
-        await BuddyPlugin.ToggleAsync(page, remove: false);
-
-        await Assert.That(BuddyPlugin.IsBuddy(page)).IsFalse();
-        await Assert.That(page.Told).IsEquivalentTo([told]);
+        // The new list comes once the helm has left the page.
+        await page.LeaveAsync();
+        after.SetResult(Json("{}"));
+        await removing;
+        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
@@ -642,6 +436,29 @@ public class MapPageStartTests
 
         await Assert.That(page.Calls.ContainsKey("AddChartLayer")).IsFalse();
         await Assert.That(page.Settings.ChartsSeeded).IsFalse();
+    }
+
+    // The helm leaves as the resources are drawn, or as the keys are set up.
+    [Test]
+    [Arguments("AddWaypointMarker")]
+    [Arguments("EnableKeyboardShortcutsAsync")]
+    public async Task A_Page_Left_During_Its_Start_Goes_No_Further(string during)
+    {
+        var storage = new RecordingKv { Values = { ["hints.welcome.v1.dismissed"] = "1" } };
+        await using var page = new MapPageFixture { Storage = storage };
+        page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
+        int requests = 0;
+        page.Answer = _ => { requests++; return null; };
+        (int, int) Asked() => (requests, storage.Reads.Count);
+        var left = new TaskCompletionSource<(Task, (int, int))>();
+        page.During(during, () => left.SetResult((page.LeaveAsync(), Asked())));
+
+        await page.OpenAsync();
+        var (leaving, before) = await left.Task;
+        await leaving;
+        for (int i = 0; i < 5; i++) await page.Cut.InvokeAsync(async () => await Task.Yield());
+
+        await Assert.That(await page.Cut.InvokeAsync(Asked)).IsEqualTo(before);
     }
 
     // A page with a route, a waypoint, a note and a region, opened while the

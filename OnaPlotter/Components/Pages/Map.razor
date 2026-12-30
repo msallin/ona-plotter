@@ -1,7 +1,6 @@
 @* Chartplotter: live map with HUD instruments, AIS targets, MOB, anchor watch. *@
 
 @page "/map"
-@using System.Net
 @using OnaPlotter.Components.Map
 @using OnaPlotter.Engine
 @using OnaPlotter.Engine.Charts
@@ -16,7 +15,6 @@
 @using OnaPlotter.Services.Resources
 @using OnaPlotter.Services.Routes
 @using OnaPlotter.Services.ServerNotifications
-@using OnaPlotter.Services.Startup
 @using OnaPlotter.Services.State
 @using OnaPlotter.Services.Weather
 @implements IAsyncDisposable
@@ -38,7 +36,7 @@
 @inject ITrackApi TrackApi
 @inject ServerTrackStore ServerTracks
 @inject ISignalKBaseUrl SkBaseUrl
-@inject IBuddyListApi BuddyListApi
+@inject BuddyFlow Buddies
 @inject IPolarService Polar
 @inject IAppSettings Settings
 @inject IClientCapabilities ClientCaps
@@ -487,7 +485,7 @@
                      OnToggleRegionsVisible="ToggleRegionsVisible"
                      Vessels="BuildVesselList"
                      VesselCount="AisStore.GetVessels().Length"
-                     Buddies="loadedBuddies"
+                     Buddies="Buddies.List"
                      EnabledCharts="@(_charts?.EnabledCharts ?? new HashSet<string>())"
                      EnabledRoutes="EnabledRoutes"
                      QuickBarCharts="@(_charts?.QuickBarCharts ?? new HashSet<string>())"
@@ -642,11 +640,15 @@
         // Before the chart, which may take long: the MOB button is there
         // from the first render.
         NotificationStore.OnPathChanged += OnNotificationChanged;
+        Buddies.Changed += HandleBuddiesChanged;
         CreateAnchorFlow();
         _raceTimer = new RaceTimer(Time, Refresh);
         _layerLists = new(ResourceStore);
         _autoNight = new AutoNight(Settings, Time);
     }
+
+    // For the HUD's race card.
+    protected override Task OnInitializedAsync() => Polar.InitializeAsync();
 
     // OSM marine-POI overlay (Layers > Marine services): owns the
     // cache-first render loop and the debounced Overpass fetch on
@@ -728,12 +730,6 @@
     // next"; null = none. Recomputed on every open and only read while the
     // menu is visible.
     private PressedWaypoint? contextMenuWp;
-    private IReadOnlyList<SignalkBuddy> loadedBuddies = [];
-    // The AisStore.BuddyHints the list held has answered.
-    private int _buddyHintsAnswered;
-    private long? _buddyHintReadAt;
-    // A vessel that forges its buddy flag costs one read in this time.
-    private static readonly TimeSpan BuddyHintReadInterval = TimeSpan.FromSeconds(30);
     // Note / Region / Waypoint CRUD state lives in the Map.razor.cs
     // code-behind; they all share the context-menu -> dialog ->
     // save shape and moving them out keeps this file focused on
@@ -988,12 +984,7 @@
         // on (Map.razor is not safety-critical infrastructure).
         // A new link replays every vessel at once: they are pushed after
         // the initial delay, not up to a whole interval later.
-        if (SignalkClient.IsConnected)
-        {
-            aisTimer?.Restart();
-            // The list may have changed while no delta could tell.
-            KickBuddyRead();
-        }
+        if (SignalkClient.IsConnected) aisTimer?.Restart();
         _anchor.HandleConnectionChanged();
         ConnectForecasts();
         Refresh();
@@ -1037,7 +1028,7 @@
         TrackBuffer.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1));
 
     // Draws the server's anchor; the page hands it the data of each tick.
-    // Created in OnAfterRenderAsync once the chart engine has opened.
+    // Created once the chart engine has opened (Map.Start.razor.cs).
     private ServerAnchorController? _anchorSync;
 
     // Every Stop Navigation (the request guard, the course it clears, the
@@ -1062,366 +1053,6 @@
     private Task NavigateCourseAsync(Func<ICourseApi, Task<ApiResult>> destination, string to) =>
         Toasts.CommandAsync("Navigate", () => StopFlow.SupersedeWithAsync(() => Course.SetAsync(destination)),
             success: $"Navigating to {to}");
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        // MainLayout chrome (the alarm banner) makes room for the bottom
-        // edit panels (route, region, anchor) and the anchor alarm card.
-        MapChrome.Set(ShapeEditing || AnchorPanelOpen, AnchorDragging);
-        // An edit ends with a render: a reinit it held runs now.
-        PollDeferredReinit();
-        if (!firstRender) return;
-
-        // Initial-render setup is a long sequence of awaits
-        // (the chart, REST seeds, settings restores). If the
-        // helm navigates AWAY mid-load, DisposeAsync runs concurrently
-        // and disposes the map; an await that resumes after that may
-        // throw ObjectDisposedException. Catching it round the whole body
-        // keeps a page left during its load from ending in the error UI.
-        try
-        {
-        // Not awaited: the chart does not wait for the HUD's measuring,
-        // which reports its own failures.
-        _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes, Time);
-        _ = _hudLayout.AttachAsync(MapElementId);
-        var map = await MapEngines.CreateAsync(Logger);
-        // Navigated away while the engine was loading: DisposeAsync has
-        // already run, so this map must not reach the topbar, the
-        // radar host or the controllers; what loaded is released.
-        if (_disposing)
-        {
-            map.Dispose();
-            return;
-        }
-        _map = map;
-        PageTheme.Applied += RefreshMapPalette;
-        _mapReady.Attach(map.Health, () => _ = InvokeAsync(StateHasChanged));
-        MapEngines.Publish(map);
-
-        // The manager and the host are singletons shared with the next
-        // Map instance: a page disposed while the import was in flight
-        // must not hand them its module, clear the new page's overlays
-        // or take over their live-state run.
-        if (!_radarCts.IsCancellationRequested)
-        {
-            // The last page's engine is gone, but the manager still
-            // claims its overlays are running. Tell it to forget what it
-            // sent, so its next pass starts them on this engine, whose
-            // session attaches its radar once the map is up.
-            RadarOverlay.OnHostModuleReplaced();
-            // Its overlay-start failures and warnings are toasted. The
-            // singleton keeps these two: they hold the toasts, not the page.
-            RadarOverlay.OnError = Toasts.Error;
-            RadarOverlay.OnWarning = Toasts.Warning;
-            RadarOverlay.OnChanged += Refresh;
-            // Live radar state (stream + REST fallback poll) for as long
-            // as the page is mounted; DisposeAsync cancels it.
-            RadarOverlay.Start(_radarCts.Token);
-        }
-
-        // Per-tick / per-event sync controllers. Each owns a slice of
-        // what it has drawn so the page stays a thin
-        // wiring layer that forwards data + UI events.
-        // Constructed once the chart engine has opened; it ends with the
-        // session, which the page marks disposed in
-        // DisposeAsync.
-        AttachAnchor(map);
-        // A stop started before the chart opened (another page) dims at once.
-        _stopDim = new CourseStopDim(StopFlow, map);
-        StopFlow.Changed += HandleStopChanged;
-        _stopDim.Sync();
-        _savedRoutes = new SavedRoutesController(
-            map,
-            Settings,
-            isDrawnAsActive: id => _activeRouteSync?.SuppressesSavedRoute(id) == true,
-            onUnreadable: route => Toasts.Warning(
-                $"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read."));
-        _activeRouteSync = new ActiveRouteController(
-            map,
-            RouteApi,
-            isCourseStopping: () => CourseStopping,
-            // The page has the routes, so the controller calls back through here.
-            onRestoreSavedRoute: id =>
-            {
-                if (_routes.Find(id) is { } former) _savedRoutes!.Draw(former);
-            },
-            onRouteMissing: () => Toasts.Warning(
-                "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
-            time: Time,
-            logger: ActiveRouteLogger);
-        _aisController = new AisLayerController(
-            map, AisStore, MooredVessels, Threats, Settings, UnitPreferences, Time, AisLayerLogger);
-        _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);
-        _marinePoi = new MarinePoiController(
-            MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
-        _rainRadar = new RainRadarController(map, Settings, RainRadar, Toasts, Time, Logger);
-        _rainRadar.StatusChanged += Refresh;
-        AttachForecasts(map);
-        _displaySettings = new MapDisplaySettingsController(Settings, UnitPreferences, map, ReportFailure);
-        // Seed from persisted settings so a helm's last picked window /
-        // resolution / clip-to-bounds choice carries across reloads.
-        _serverTrack = new ServerTrackController(
-            map, TrackApi, ServerTracks, Time, AisStore.AgeOf, msg => Toasts.Info(msg),
-            initialDuration: Settings.ServerTrackDuration,
-            initialResolution: Settings.ServerTrackResolution,
-            initialWithinBounds: Settings.ServerTrackWithinBounds);
-        _shipTrack = new ShipTrack(
-            _serverTrack, map, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
-        _charts = new ChartLayerController(
-            map, Settings, Settings, ChartLayerLogger,
-            toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
-            toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"),
-            vectorBaseWanted: VectorBase.SetWanted)
-        {
-            // Re-sort the page-side availableCharts list when the
-            // controller mutates the persisted draw order. The
-            // markup binds against availableCharts directly so the
-            // re-sort propagates without an extra render call.
-            OnChartOrderChanged = ReSortAvailableCharts,
-        };
-        _resources = new MapResourceController(map, MobRaiseTime, ReportFailure);
-
-        // Without a saved view or a position the chart opens on the world
-        // and goes to the boat at its first fix (HandleDataChanged).
-        var opening = OpeningView.For(Settings, Data.Latitude, Data.Longitude);
-        _awaitsFirstFix = opening == OpeningView.World;
-
-        // Start mounts the map: the call that makes every other one work.
-        // The slow-client flag first, so the engine's tile and frame
-        // choices come from the source the page's own perf gates use.
-        await ClientCaps.InitializeAsync();
-        // A quick tap to another page during the await above removes
-        // #mapDiv, which the start mounts into.
-        if (_disposing) return;
-        map.Start(new MapInitRequest(
-            MapElementId, opening.Lat, opening.Lon, opening.Zoom,
-            ClientCaps.IsSlowClient, ChartUpscale.MapMaxZoom,
-            Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
-        // Only now are the layers the chart's own. They go with it.
-        map.Layers.Charts.DepthShadesChanged += Refresh;
-        map.Layers.RainRadar.DrawnChanged += _rainRadar.UpdateStatus;
-        mapInitialized = true;
-        // Before the first frame, so the chart never shows in the page's
-        // colours first.
-        Attempt("Set the chart's theme", () => map.Layers.Style.SetChartTheme(Settings.ChartTheme));
-        // Context loss and restore, tile stalls: Map.EngineHealth.razor.cs.
-        AttachEngineHealth(map);
-
-        // Tell the chart where the SignalK server lives so its origin-bound
-        // URLs (flag images) target the configured server rather than the
-        // page origin. With the default same-origin setup this pushes "" and
-        // existing relative URLs keep working.
-        Attempt("Set the server's address for the flags", () => map.Layers.Ais.SetSignalKBaseUrl(SkBaseUrl.BaseUrl));
-
-        // The ship track as the helm left it (default on). Not awaited:
-        // the rest of the page's start (charts, routes) doesn't wait for
-        // a slow history endpoint.
-        if (Settings.ServerTrackVisible) _ = _shipTrack.ToggleAsync(true);
-
-        // Wire ResourceStore subscriptions BEFORE we read the
-        // snapshot below so a delta / startup-load completion that
-        // lands between the read and the subscribe doesn't fall on
-        // the floor. The mirrors fold a Replace that fires 50+ Changed
-        // events into one batch, and hold it until the snapshot is drawn
-        // (_resourceBootstrapDone).
-        // A page left during the awaits above has already unsubscribed;
-        // subscribing now would leave these handlers behind for good.
-        if (_disposing) return;
-        ResourceStore.OnRouteChanged += _routes.Changed;
-        ResourceStore.OnRouteRemoved += _routes.Removed;
-        ResourceStore.OnWaypointChanged += _waypoints.Changed;
-        // A MOB's server raise stamp landing after its pin was drawn
-        // redraws the pin the same way.
-        MobRaiseTime.RaiseTimeChanged += _waypoints.Changed;
-        ResourceStore.OnWaypointRemoved += _waypoints.Removed;
-        ResourceStore.OnNoteChanged += _notes.Changed;
-        ResourceStore.OnNoteRemoved += _notes.Removed;
-        ResourceStore.OnRegionChanged += _regions.Changed;
-        ResourceStore.OnRegionRemoved += _regions.Removed;
-
-        // try/finally: a throw before or during the draw must not park
-        // the mirrors for the rest of the page's life (an unhandled
-        // render exception does not unmount the page). After a teardown
-        // they apply nothing: DisposeAsync stopped them.
-        try
-        {
-            // Resources (routes / waypoints / notes / regions) come from
-            // ResourceStore. The store is populated at app startup
-            // (ConnectionBootstrap kicks RefreshAllAsync) and kept fresh via
-            // SK resources.* deltas + reconnect reconcile, so reading the
-            // snapshot here avoids a duplicate REST round-trip on every
-            // mount. Cold-start cases where the startup-load hasn't completed
-            // yet land an empty snapshot; the per-id Changed events fired
-            // during the store's bulk Replace then drop the markers in via
-            // the mirrors a moment later (idempotent on the chart: a waypoint
-            // already on the map is not added again).
-
-            // The saved choice of routes first: one that comes later is
-            // drawn as it comes, and a save meanwhile keeps the rest.
-            // Settings init is idempotent (SettingsBootstrap runs it at the
-            // app's start), so this call is essentially free.
-            await Settings.InitializeAsync();
-            _savedRoutes?.Restore();
-            _routes.Load(ResourceStore.Routes);
-            _waypoints.Load(ResourceStore.Waypoints);
-            _notes.Load(ResourceStore.Notes);
-            _regions.Load(ResourceStore.Regions);
-
-            UpdateLayerLists();
-            StateHasChanged();
-
-            // First-paint barrier. Everything above is the chart shell
-            // + the resource snapshot the helm sees on reload. The
-            // bootstrap below (marker pushes, charts/radars/buddies
-            // fetch, settings restore, layer pushes) would otherwise stack
-            // 96+ microtasks behind a single timer-fire and pin the main
-            // thread for ~2.5 s on a throttled / slow client. Yielding
-            // here gives the browser a chance to paint the shell
-            // before the heavy fan-out runs; each subsequent Task.Yield
-            // breaks the next batch into its own timer-fire so the
-            // helm sees progressive paint instead of one giant hang.
-            await Task.Yield();
-
-            // Batch-push markers via the resource controller. The
-            // mirrors hold the lists; the controller draws them.
-            _resources!.DrawAll(_waypoints.Items, _notes.Items, _regions.Items);
-        }
-        finally
-        {
-            _resourceBootstrapDone.TrySetResult();
-        }
-
-        await Task.Yield();
-
-        // Charts and buddies are not in ResourceStore: each has its own
-        // endpoint. Neither holds up the rest of the start.
-        var firstCharts = DrawFirstChartsAsync();
-
-        // Radar device discovery runs beside the rest of the bootstrap:
-        // the list waits on every radar's /state (capped at 3 s), which
-        // must not hold up the chart. Empty when no radar provider is
-        // installed, the common case; the Layers panel hides the
-        // section entirely then.
-        _ = RefreshRadarsAsync();
-
-        // Optional: buddy-list plugin. Silently no-ops if not installed.
-        // The list read tags the vessels tracked by then and those that come
-        // later; ReadBuddiesOnHint takes over what changes since.
-        KickBuddyRead();
-        StateHasChanged();
-
-        // Wake lock is managed globally from MainLayout, not per-page,
-        // so the screen doesn't sleep when the helm switches to Wind /
-        // History mid-watch. No-op here.
-
-        await Task.Yield();
-
-        foreach (var routeId in EnabledRoutes)
-            if (_routes.Find(routeId) is { } route) Attempt($"Show route {routeId}", () => _savedRoutes.Draw(route));
-
-        follow = Settings.FollowBoat;
-        nightMode = Settings.NightMode;
-        mapOrientation = ChartOrientation.Parse(Settings.MapOrientation);
-
-        // The engine opens in day colours, so only a helm in night mode
-        // needs the push.
-        if (nightMode) Attempt("Show night mode", () => map.Layers.Style.SetNightMode(true));
-        // The rest are pushed whatever the value, so the page does not
-        // depend on the engine's own defaults.
-        PushHudBoxes();
-        HoldChart();
-        Attempt("Follow the boat", () => map.Layers.View.SetFollow(follow));
-        Attempt("Turn the chart", () => map.Layers.View.SetMapOrientation(mapOrientation));
-        Attempt("Show the ship lines", () => map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
-        ShowForecasts();
-        Attempt("Show harbor mode", () => map.Layers.Ais.SetHarborMode(Settings.HarborMode));
-        // Every settings-driven renderer value (COG vectors, radar and
-        // distance rings, radar bearing options, AtoN and AIS-label
-        // visibility, big type, chart filter), so the chart shows the helm's
-        // persisted choices on the first paint and a radar overlay that
-        // starts later finds them. Before the AtoN push below so hidden
-        // AtoNs never flash; chart layers added earlier take the filter
-        // when it lands. The controller records what it sent, so the
-        // helm's first change after this always reaches the chart.
-        // Same reason as before the ResourceStore subscriptions.
-        if (_disposing) return;
-        Settings.OnSettingsChanged += HandleSettingsChanged;
-        _displaySettings.PushAll();
-
-        SignalkClient.OnDataChanged += HandleDataChangedThrottled;
-        SignalkClient.OnConnectionChanged += HandleConnectionChanged;
-        // It may have changed while the page started.
-        SyncForecastLink();
-        AnchorDrop.Changed += HandleAnchorDropChanged;
-        CollisionPause.Changed += Refresh;
-        RouteForecasts.Changed += HandleRouteForecastChanged;
-        PushRouteForecast();
-
-        // ResourceStore subscriptions (per-id delta + REST reconcile)
-        // moved up to fire BEFORE we read the snapshot from the
-        // store, so a Replace that lands during page mount doesn't
-        // fall on the floor. See the snapshot block earlier in this
-        // method.
-
-        // MOB cross-reload recovery is owned by MobService itself
-        // (kicked once by ConnectionBootstrap at startup + re-runs on every WS
-        // reconnect edge via the service's internal subscription).
-        // No manual kick needed here; routing it through this page
-        // would make MOB recovery run only while the helm happens to
-        // be on the chart page.
-
-        KickInitialDataSyncAfterSubscribe();
-
-        await Task.Yield();
-
-        // The timer and the subscription below outlive a page left
-        // during the yield (DisposeAsync has already run).
-        if (_disposing) return;
-        aisTimer = new AisPushTimer(Time, PageVisibility, HandleAisTick);
-        // AtoNs push once after init, then on the AIS tick. Their
-        // visibility went out with the display settings above.
-        _atonController!.Push();
-
-        // Marine-POI overlay: push initial visibility (= "any category
-        // enabled?") so the layer matches the helm's
-        // persisted choice. The first OnMapBoundsChanged below will
-        // fire the cache-render / fetch path when the map settles.
-        Attempt("Show the marine POIs", _marinePoi.Init);
-        // No resource-poll timer here. ResourceStore subscribes
-        // to resources.* SK deltas at startup and reconciles via REST
-        // on every reconnect, so waypoints / routes / notes / regions
-        // added from another plotter land on the chart within delta
-        // RTT (or one reconnect cycle for offline-edits), so a REST
-        // poll would be redundant.
-
-        await AttemptAsync("Set up the keyboard shortcuts", () => map.Layers.View.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys));
-
-        await _firstRun!.ShowTipAsync();
-
-        // Resolve any deep-link from /map?focus=<type>:<id> or
-        // ?edit=<type>:<id> - set by the Resources page's View / Edit
-        // buttons. Waits for the target when its list is still out.
-        await AttemptAsync("Show what the link points at", ApplyMapDeepLinkAsync);
-
-        // If a route-edit draft survived the last session (save
-        // failed mid-edit, accidental tab close, browser crash),
-        // prompt the helm to restore. AFTER deep-link so the
-        // deep-link target wins on contention; AFTER welcome so
-        // first-ever helms see the welcome card before the more
-        // niche restore prompt.
-        await AttemptAsync("Restore the route draft", MaybeShowRouteDraftRestoreAsync);
-        await firstCharts;
-        if (_disposing) return;
-        // The restored state is on the map: with the first frame, the
-        // UI tests' data-map-ready.
-        _mapReady.MarkPageReady();
-        }
-        catch (ObjectDisposedException) { /* navigated away during load */ }
-        // The page left while a browser call was in flight, so the DOM it
-        // targets is gone. While the page is mounted a JSException is a
-        // real bug and surfaces.
-        catch (JSException) when (_disposing) { }
-    }
 
     // Act on the link the page was opened with, then drop it from the
     // address, so a reload does not do it again. Silent no-op for a query
@@ -1732,29 +1363,6 @@
         Units: Units);
 
     /// <summary>
-    /// Closes the seed-vs-subscribe race in <c>OnAfterRenderAsync</c>:
-    /// <see cref="SignalkClient.SeedSelfCourseFromRestAsync"/> fires its
-    /// <c>OnDataChanged</c> right after the WebSocket connects, long
-    /// before <c>OnAfterRenderAsync</c> has finished its REST seeds +
-    /// chart / route restores and reaches the subscription line. Without
-    /// a kick, <see cref="NavigationData"/> holds the active-route href
-    /// but the map is oblivious - and on a moored vessel with no live
-    /// position deltas, nothing ever triggers a follow-up sync, so the
-    /// helm sees their active route silently disappear on every page
-    /// reload. Calling <see cref="HandleDataChanged"/> once after the
-    /// subscription lands catches up; the diff-based logic in
-    /// <see cref="ActiveRouteController.SyncAsync"/> keeps it a no-op when the seed
-    /// hasn't landed yet, and the seed's own <c>OnDataChanged</c> (now
-    /// subscribed) handles the late case.
-    /// </summary>
-    private void KickInitialDataSyncAfterSubscribe()
-    {
-        // Through the throttle so the next delta inside the window
-        // coalesces into the trailing fire instead of a second pass.
-        _dataThrottle.Request();
-    }
-
-    /// <summary>
     /// Leading + trailing throttle around <see cref="HandleDataChanged"/>.
     /// SignalK deltas land per path, so a well-instrumented vessel fires
     /// 5-10 <c>OnDataChanged</c> events a second while nothing visible
@@ -1910,7 +1518,7 @@
     /// <summary>
     /// Forwards the AIS push to <see cref="AisLayerController"/>. Stays as
     /// an instance method (not a direct call site) because the AIS
-    /// timer + harbour-mode handler + buddy-toggle path all need a
+    /// timer + harbour-mode handler + buddy changes all need a
     /// consistent gate: skip if the map isn't initialised yet.
     /// </summary>
     private Task PushAisTargets()
@@ -2035,7 +1643,6 @@
     private void HandleAisTick()
     {
         _anchor.FollowMessage();
-        ReadBuddiesOnHint();
         _ = PushAisTargets();
         HandleOnRenderer(TickEngineHealth);
     }
@@ -2112,47 +1719,17 @@
         await SetNextWaypointAsync(wp.Index, wp.Route, confirm: false);
     }
 
-    /// <summary>Called from the AIS popup's Buddy link. Adds or removes the
-    /// target via the plugin's REST API, then reads the buddy list again and
-    /// retags the tracked AIS vessels.</summary>
-    public async Task OnToggleBuddy(string context, string? mmsi, string? name, bool currentlyBuddy)
-    {
-        // Plugin's API takes URNs like "urn:mrn:imo:mmsi:NNN", not the
-        // leading "vessels." prefix that SignalK contexts carry.
-        string urn = context.StartsWith("vessels.", StringComparison.Ordinal)
-            ? context["vessels.".Length..] : context;
-        string friendly = string.IsNullOrWhiteSpace(name)
-            ? (mmsi is { } m ? $"MMSI {m}" : urn) : name!;
+    /// <summary>Called from the AIS popup's Buddy link.</summary>
+    public Task OnToggleBuddy(string context, string? mmsi, string? name, bool currentlyBuddy) =>
+        Buddies.ToggleAsync(context, mmsi, name, currentlyBuddy);
 
-        var r = currentlyBuddy
-            ? await BuddyListApi.RemoveAsync(urn)
-            : await BuddyListApi.AddAsync(urn, friendly);
-        if (r.Success)
-        {
-            AisStore.SetBuddy($"vessels.{urn}", !currentlyBuddy);
-            if (currentlyBuddy) loadedBuddies = [.. loadedBuddies.Where(b => b.Urn != urn)];
-        }
-        else
-        {
-            // The plugin refuses what another plotter did already, so its
-            // list tells whether the helm got what was asked for.
-            var list = await RefreshBuddiesAsync();
-            if (list is null || list.Any(b => b.Urn == urn) == currentlyBuddy)
-            {
-                bool noPlugin = list is null && r.StatusCode == (int)HttpStatusCode.NotFound;
-                string reason = noPlugin ? "buddy-list plugin not installed"
-                    : r.Error ?? "buddy-list plugin missing or you're not signed in.";
-                Toasts.Error($"Buddy update failed: {reason}");
-                return;
-            }
-        }
-        Toasts.Success(currentlyBuddy ? $"Removed {friendly} from buddies" : $"Added {friendly} to buddies");
-        if (r.Success) await RefreshBuddiesAsync();
-        // Force an immediate AIS re-push so the open popup (and all
-        // vessel markers) rebind with the new buddy flag - otherwise
-        // the captain waits up to AisPushTimer.Interval to see the change.
+    // The AIS push at once: at the next 3 s tick the open popup and the
+    // markers would follow the tap too late.
+    private void HandleBuddiesChanged() => HandleOnRenderer(async () =>
+    {
         await PushAisTargets();
-    }
+        StateHasChanged();
+    });
 
     /// <summary>
     /// Called from the AIS popup's "Snooze alarm" link. Looks up any
@@ -2196,46 +1773,6 @@
         if (!Alarms.IsSnoozed(context)) return;
         await Alarms.UnsnoozeAsync(context);
         Toasts.Info($"{name ?? "Vessel"} alarms back on");
-    }
-
-    private void KickBuddyRead() => BackgroundKick.Run(RefreshBuddiesAsync, Logger, "buddy list");
-
-    /// <summary>Reads the list when a delta tells that it may have changed on
-    /// another plotter, again until a read succeeds.</summary>
-    private void ReadBuddiesOnHint()
-    {
-        if (AisStore.BuddyHints == _buddyHintsAnswered) return;
-        if (_buddyHintReadAt is { } last && Time.GetElapsedTime(last) < BuddyHintReadInterval) return;
-        _buddyHintReadAt = Time.GetTimestamp();
-        KickBuddyRead();
-    }
-
-    /// <summary>Reads the buddy list from the plugin and retags all tracked
-    /// AIS vessels. Run at the start and on a new link, after the helm added
-    /// or removed one, and on a hint (<see cref="ReadBuddiesOnHint"/>).</summary>
-    /// <returns>The list; null when it could not be read, which leaves the
-    /// buddies as they are.</returns>
-    private async Task<IReadOnlyList<SignalkBuddy>?> RefreshBuddiesAsync()
-    {
-        int hints = AisStore.BuddyHints;
-        int read = AisStore.BeginBuddyRead();
-        var refreshed = await BuddyListApi.GetAllAsync();
-        // The read of the start can still be out when the helm changes a
-        // buddy. A list that comes after the page is left still counts for
-        // the alarms.
-        if (refreshed is null) return null;
-        bool isNewest = AisStore.UpdateBuddies(refreshed.Select(b => $"vessels.{b.Urn}"), read);
-        if (_disposing) return refreshed;
-        if (!isNewest)
-        {
-            // The later read can be one of the page before this one, which
-            // leaves this page without a list.
-            return loadedBuddies.Count == 0 ? await RefreshBuddiesAsync() : refreshed;
-        }
-        _buddyHintsAnswered = hints;
-        loadedBuddies = refreshed;
-        await InvokeAsync(StateHasChanged);
-        return refreshed;
     }
 
     public void OnDismissContextMenu()
@@ -2521,9 +2058,6 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    // ServerTrackController owns the server track;
-    // wired in OnAfterRenderAsync.
-
     // The Night button in the More menu and the keyboard "n" shortcut
     // both land here. The settings change raises OnSettingsChanged, whose
     // handler resyncs the local `nightMode` mirror and pushes the tile
@@ -2672,6 +2206,7 @@
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         ChartHold.Changed -= HoldChart;
         NotificationStore.OnPathChanged -= OnNotificationChanged;
+        Buddies.Changed -= HandleBuddiesChanged;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         AnchorDrop.Changed -= HandleAnchorDropChanged;
