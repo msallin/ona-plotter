@@ -242,7 +242,7 @@ jobs:
             indexed-triangles vector-base vector-names s57-charts chart-theme
             fuzz
           CHROMIUM: >-
-            hud-layout layout-matrix weather hung-tiles
+            hud-layout layout-matrix mouse-touchscreen weather hung-tiles
             radar radar-resume
           BROWSER: ${{ matrix.browser }}
           SHARD: ${{ matrix.shard }}/3
