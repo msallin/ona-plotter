@@ -65,8 +65,8 @@ internal sealed class FakeConfirmationService : IConfirmationService
 
     /// <summary>Auto-answer for <see cref="ChooseAsync"/>. Tests that
     /// exercise the chooser flow set this to one of the offered
-    /// option labels; AutoConfirm gates this - false means return
-    /// null (simulates Cancel) regardless.</summary>
+    /// option labels; any other answers as Cancel, as does AutoConfirm
+    /// false.</summary>
     public string? AutoChooseValue { get; set; }
 
     public Task<string?> ChooseAsync(string message, IReadOnlyList<string> options)
@@ -75,7 +75,7 @@ internal sealed class FakeConfirmationService : IConfirmationService
         LastMessage = message;
         ConfirmLabel = null;
         CancelLabel = "Cancel";
-        return Task.FromResult(AutoConfirm ? AutoChooseValue : null);
+        return Task.FromResult(AutoConfirm ? options.FirstOrDefault(o => o == AutoChooseValue) : null);
     }
 
     /// <summary>Auto-answer for <see cref="MultiChooseAsync"/>. Tests
