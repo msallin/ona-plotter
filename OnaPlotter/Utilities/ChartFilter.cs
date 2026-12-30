@@ -16,15 +16,9 @@ public readonly record struct ChartFilter(int Contrast, int Saturation, int Brig
     /// from background noise - worse than the default washout.</summary>
     public const int MinPercent = 50;
 
-    /// <summary>Upper bound for contrast + saturation. Past 200 the
-    /// chart oversaturates into clown-paint colours that hide the
-    /// printed ink rather than enhance it.</summary>
-    public const int MaxContrastSaturation = 200;
-
-    /// <summary>Upper bound for brightness. Past 150 the chart blooms
-    /// out and the depth contours fade - the opposite of helpful in
-    /// daylight.</summary>
-    public const int MaxBrightness = 150;
+    /// <summary>Upper bound for every channel. Past 150 the chart blooms out:
+    /// colours run into one another and the depth contours fade.</summary>
+    public const int MaxPercent = 150;
 
     /// <summary>Default for every channel (identity, no filter).</summary>
     public const int DefaultPercent = 100;
@@ -33,23 +27,8 @@ public readonly record struct ChartFilter(int Contrast, int Saturation, int Brig
     public static ChartFilter None => new(DefaultPercent, DefaultPercent, DefaultPercent);
 
     /// <summary>The filter with every channel in its supported range.</summary>
-    public ChartFilter Clamped() =>
-        new(ClampContrastSaturation(Contrast), ClampContrastSaturation(Saturation), ClampBrightness(Brightness));
+    public ChartFilter Clamped() => new(Clamp(Contrast), Clamp(Saturation), Clamp(Brightness));
 
-    /// <summary>Clamp a contrast OR saturation slider value into the
-    /// supported range.</summary>
-    public static int ClampContrastSaturation(int value)
-    {
-        if (value < MinPercent) return MinPercent;
-        if (value > MaxContrastSaturation) return MaxContrastSaturation;
-        return value;
-    }
-
-    /// <summary>Clamp a brightness slider value into the supported range.</summary>
-    public static int ClampBrightness(int value)
-    {
-        if (value < MinPercent) return MinPercent;
-        if (value > MaxBrightness) return MaxBrightness;
-        return value;
-    }
+    /// <summary>One channel in its supported range.</summary>
+    public static int Clamp(int percent) => Math.Clamp(percent, MinPercent, MaxPercent);
 }

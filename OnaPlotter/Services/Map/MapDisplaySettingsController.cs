@@ -150,7 +150,8 @@ public sealed class MapDisplaySettingsController(
         _pushed = pushed with { ChartFilter = filter };
     }
 
-    private static ChartFilter FilterOf(IMapDisplaySettings s) =>
+    /// <summary>The chart filter as saved.</summary>
+    internal static ChartFilter FilterOf(IMapDisplaySettings s) =>
         new(s.ChartContrastPercent, s.ChartSaturationPercent, s.ChartBrightnessPercent);
 
     /// <summary>One push's worth of display settings, as sent.</summary>

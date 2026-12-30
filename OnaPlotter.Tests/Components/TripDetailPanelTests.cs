@@ -44,6 +44,24 @@ public sealed class TripDetailPanelTests
     }
 
     [Test]
+    public async Task A_Stay_On_The_Antimeridian_Lies_There()
+    {
+        await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        TrackPoint[] points =
+        [
+            new(Start, 47, 179.9999, 0, null, null, null, null, null),
+            new(Start.AddMinutes(1), 47, -179.9999, 0, null, null, null, null, null),
+        ];
+
+        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, Stay(points)).Add(c => c.Points, new ArraySegment<TrackPoint>(points)));
+
+        string shown = cut.FindAll("code").Single().TextContent;
+        await Assert.That(shown == CoordinateText.Position(47, 180, CoordinateFormat.Ddm)
+            || shown == CoordinateText.Position(47, -180, CoordinateFormat.Ddm)).IsTrue().Because(shown);
+    }
+
+    [Test]
     public async Task In_Feet_And_Miles_Every_Figure_Is()
     {
         await using var ctx = new BunitContext();

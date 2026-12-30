@@ -309,11 +309,83 @@ public class ChartsSectionTests
             .Add(x => x.Charts, [Chart("a", "A")])
             .Add(x => x.Enabled, [])
             .Add(x => x.FilterLimits, limits)
-            .Add(x => x.ContrastPercent, contrast)
-            .Add(x => x.BrightnessPercent, brightness));
+            .Add(x => x.Filter, new ChartFilter(contrast, 100, brightness)));
         cut.Find(".section-toggle").Click();
 
         await Assert.That(cut.FindAll(".chart-filter-limit").Count).IsEqualTo(shown ? 1 : 0);
+    }
+
+    private static IRenderedComponent<ChartsSection> RenderSliders(Bunit.BunitContext ctx, ChartFilter filter,
+        List<ChartFilter>? previews = null, List<ChartFilter>? commits = null)
+    {
+        var cut = ctx.Render<ChartsSection>(p => p
+            .Add(x => x.Charts, [Chart("a", "A")])
+            .Add(x => x.Enabled, [])
+            .Add(x => x.Filter, filter)
+            .Add(x => x.OnFilterPreview, f => previews?.Add(f))
+            .Add(x => x.OnFilterCommit, f => commits?.Add(f)));
+        cut.Find(".section-toggle").Click();
+        return cut;
+    }
+
+    [Test]
+    [Arguments("Chart contrast", 70, 120, 130)]
+    [Arguments("Chart saturation", 110, 70, 130)]
+    [Arguments("Chart brightness", 110, 120, 70)]
+    public async Task A_Slider_Changes_Its_Own_Part_Of_The_Filter(string slider, int contrast, int saturation, int brightness)
+    {
+        using var ctx = new Bunit.BunitContext();
+        List<ChartFilter> previews = [], commits = [];
+        var cut = RenderSliders(ctx, new ChartFilter(110, 120, 130), previews, commits);
+
+        cut.Find($"input[aria-label='{slider}']").Input("70");
+        cut.Find($"input[aria-label='{slider}']").Change("70");
+
+        var expected = new ChartFilter(contrast, saturation, brightness);
+        await Assert.That(previews).IsEquivalentTo([expected]);
+        await Assert.That(commits).IsEquivalentTo([expected]);
+    }
+
+    [Test]
+    public async Task Reset_Commits_The_Default()
+    {
+        using var ctx = new Bunit.BunitContext();
+        List<ChartFilter> commits = [];
+        var cut = RenderSliders(ctx, new ChartFilter(110, 120, 130), commits: commits);
+
+        cut.Find(".chart-filter-reset").Click();
+
+        await Assert.That(commits).IsEquivalentTo([ChartFilter.None]);
+    }
+
+    [Test]
+    public async Task Reset_Is_Off_Until_A_Slider_Leaves_The_Default()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderSliders(ctx, ChartFilter.None);
+        await Assert.That(cut.Find(".chart-filter-reset").HasAttribute("disabled")).IsTrue();
+
+        cut.Find("input[aria-label='Chart contrast']").Input("120");
+
+        await Assert.That(cut.Find(".chart-filter-reset").HasAttribute("disabled")).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Note_On_The_Limits_Follows_A_Drag()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<ChartsSection>(p => p
+            .Add(x => x.Charts, [Chart("a", "A")])
+            .Add(x => x.Enabled, [])
+            .Add(x => x.Filter, new ChartFilter(90, 100, 100))
+            .Add(x => x.FilterLimits, ChartFilterLimits.For(ChartThemeKind.Dark, depths: true, palettes: true)));
+        cut.Find(".section-toggle").Click();
+
+        cut.Find("input[aria-label='Chart contrast']").Input("130");
+        await Assert.That(cut.FindAll(".chart-filter-limit").Count).IsEqualTo(1);
+
+        cut.Find("input[aria-label='Chart contrast']").Input("80");
+        await Assert.That(cut.FindAll(".chart-filter-limit")).IsEmpty();
     }
 
     private static IRenderedComponent<ChartsSection> RenderThemes(Bunit.BunitContext ctx, ChartThemeChoice theme, bool night,

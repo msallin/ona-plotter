@@ -109,10 +109,7 @@ public class MapPageLayersPanelTests
         await using var page = new MapPageFixture();
         page.ChartsHook = () => Task.FromResult<List<SignalkChart>>([.. BuiltInCharts.All]);
         await page.RenderAsync();
-        await page.ClickAsync("Layers panel");
-        await page.Until(() => page.Cut.FindAll(".section-toggle").Any(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Charts")));
-        await page.Cut.InvokeAsync(() => page.Cut.FindAll(".section-toggle")
-            .Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Charts")).ClickAsync(new()));
+        await OpenChartsAsync(page);
 
         await page.Cut.InvokeAsync(() => page.Cut.Find("[role=radiogroup][aria-label='Chart theme'] #chart-theme-Dark")
             .ChangeAsync(new() { Value = "on" }));
@@ -120,6 +117,60 @@ public class MapPageLayersPanelTests
 
         await Assert.That(page.Settings.ChartTheme).IsEqualTo(ChartThemeChoice.Dark);
         await Assert.That(page.LastCall("SetChartTheme")!).IsEquivalentTo(new object?[] { ChartThemeChoice.Dark });
+    }
+
+    [Test]
+    public async Task The_Chart_Filter_Is_Previewed_On_The_Chart_And_Saved_On_Release()
+    {
+        await using var page = new MapPageFixture();
+        page.ChartsHook = () => Task.FromResult<List<SignalkChart>>([.. BuiltInCharts.All]);
+        await page.RenderAsync();
+        await OpenChartsAsync(page);
+        var contrast = () => page.Cut.Find("input[aria-label='Chart contrast']");
+        ChartFilter Saved() => new(page.Settings.ChartContrastPercent,
+            page.Settings.ChartSaturationPercent, page.Settings.ChartBrightnessPercent);
+
+        await page.Cut.InvokeAsync(() => contrast().InputAsync(new() { Value = "120" }));
+        await Assert.That(page.LastCall("SetChartFilter")!).IsEquivalentTo(new object?[] { new ChartFilter(120, 100, 100) });
+        await Assert.That(Saved()).IsEqualTo(ChartFilter.None);
+
+        await page.Cut.InvokeAsync(() => contrast().ChangeAsync(new() { Value = "120" }));
+        await page.Cut.InvokeAsync(() => page.Cut.Find("input[aria-label='Chart saturation']").ChangeAsync(new() { Value = "80" }));
+        await page.Cut.InvokeAsync(() => page.Cut.Find("input[aria-label='Chart brightness']").ChangeAsync(new() { Value = "90" }));
+        await Assert.That(Saved()).IsEqualTo(new ChartFilter(120, 80, 90));
+
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".chart-filter-reset").ClickAsync(new()));
+        await Assert.That(Saved()).IsEqualTo(ChartFilter.None);
+        await Assert.That(contrast().GetAttribute("value")).IsEqualTo("100");
+    }
+
+    // A drag is many steps; each render of the page draws the HUD and the panel.
+    [Test]
+    [Arguments("Chart contrast")]
+    [Arguments("Rain radar opacity")]
+    public async Task A_Step_Of_A_Slider_Drag_Does_Not_Render_The_Page(string slider)
+    {
+        await using var page = new MapPageFixture();
+        page.ChartsHook = () => Task.FromResult<List<SignalkChart>>([.. BuiltInCharts.All]);
+        await page.RenderAsync();
+        await OpenChartsAsync(page);
+        await page.ToggleLayerAsync("Weather", "Rain radar", true);
+        await page.Until(() => page.Told.Contains("Rain radar unavailable"));
+        // Saved behind the page's back: a render of the page would show it.
+        page.Settings.ChartSaturationPercent = 80;
+
+        await page.Cut.InvokeAsync(() => page.Cut.Find($"input[aria-label='{slider}']").InputAsync(new() { Value = "70" }));
+
+        await Assert.That(page.Cut.Find("input[aria-label='Chart saturation']").GetAttribute("value")).IsEqualTo("100");
+    }
+
+    private static async Task OpenChartsAsync(MapPageFixture page)
+    {
+        var header = () => page.Cut.FindAll(".section-toggle")
+            .SingleOrDefault(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Charts"));
+        await page.ClickAsync("Layers panel");
+        await page.Until(() => header() is not null);
+        await page.Cut.InvokeAsync(() => header()!.ClickAsync(new()));
     }
 
     [Test]
@@ -176,7 +227,7 @@ public class MapPageLayersPanelTests
 
         await page.ToggleLayerAsync("Weather", "Rain radar", false);
         await Assert.That(page.Cut.FindAll(".weather-status")).IsEmpty();
-        await Assert.That(page.Layers.Weather.Drawn).IsNull();
+        await Assert.That(page.Layers.RainRadar.Drawn).IsNull();
     }
 
     [Test]

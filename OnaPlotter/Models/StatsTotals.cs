@@ -79,4 +79,15 @@ public sealed record StatsTotals(
     double? AvgTwsMs = null,
     double? MaxTwsMs = null,
     double? AvgAwsMs = null,
-    double? MaxAwsMs = null);
+    double? MaxAwsMs = null)
+{
+    /// <summary>How much of the window the stays and trips cover, 0 to 100; 0
+    /// for an empty window.</summary>
+    public double CoveragePercent => TotalDurationSeconds > 0
+        ? Math.Min(100, 100 * (MovingDurationSeconds + StationaryDurationSeconds) / TotalDurationSeconds)
+        : 0;
+
+    /// <summary>Seconds of the window without a position fix, never below 0.</summary>
+    public double UnknownSeconds =>
+        Math.Max(0, TotalDurationSeconds - MovingDurationSeconds - StationaryDurationSeconds);
+}

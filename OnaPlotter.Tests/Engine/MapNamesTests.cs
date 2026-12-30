@@ -362,7 +362,7 @@ public class MapNamesTests
     {
         var rig = new Rig().With("town", "Town").Settle();
         rig.Charts.AddChartLayer(new ChartSource("seamarks", "s/{z}/{x}/{y}", 1, 18, null, 0, "", true));
-        rig.Host.Tiles.Add("rain/{z}/{x}/{y}", 0, 12, 0, null, SceneSlot.WeatherTiles, 0, 0.5);
+        rig.Host.Tiles.Add("rain/{z}/{x}/{y}", 0, 12, 0, null, SceneSlot.RainRadar, 0, 0.5);
         rig.Settle();
         await Assert.That(rig.Drawn).IsEquivalentTo(["Town"]);
     }

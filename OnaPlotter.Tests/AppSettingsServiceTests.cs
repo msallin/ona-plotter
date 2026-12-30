@@ -156,19 +156,19 @@ public class AppSettingsServiceTests
         await Assert.That(await kv.GetAsync(SettingKeys.DepthAlarmThreshold)).IsEqualTo("4.2");
     }
 
-    // === Weather overlay opacity ===
-    // Pinned because the weather layer and the slider both clamp to [0.05,
+    // === Rain radar opacity ===
+    // Pinned because the rain radar layer and the slider both clamp to [0.05,
     // 0.95]. If the floor/ceiling drifts here, the slider could offer a value
     // the layer does not draw. Ladder of boundary cases follows the same
     // shape every other "double with clamp + invariant culture persistence"
     // setting on this service covers (CpaAlarmNm etc).
 
     [Test]
-    public async Task WeatherOverlayOpacity_DefaultsTo0_5()
+    public async Task RainRadarOpacity_DefaultsTo0_5()
     {
         var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
-        await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(0.5);
+        await Assert.That(svc.RainRadarOpacity).IsEqualTo(0.5);
     }
 
     [Test]
@@ -200,19 +200,19 @@ public class AppSettingsServiceTests
     [Test]
     [Arguments(0.0, 0.05, "0.05")]
     [Arguments(1.5, 0.95, "0.95")]
-    public async Task SetWeatherOverlayOpacity_ClampsAndStores(double set, double clamped, string stored)
+    public async Task SetRainRadarOpacity_ClampsAndStores(double set, double clamped, string stored)
     {
         var kv = new InMemoryKv();
         var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
-        await svc.SetWeatherOverlayOpacityAsync(set);
-        await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(clamped);
+        await svc.SetRainRadarOpacityAsync(set);
+        await Assert.That(svc.RainRadarOpacity).IsEqualTo(clamped);
         await Assert.That(await kv.GetAsync("weatherOverlayOpacity.v1")).IsEqualTo(stored);
     }
 
     [Test]
-    public async Task SetWeatherOverlayOpacity_InRange_KeepsValue_AndFires()
+    public async Task SetRainRadarOpacity_InRange_KeepsValue_AndFires()
     {
         var kv = new InMemoryKv();
         var svc = SettingsServiceFactory.Create(kv);
@@ -221,13 +221,13 @@ public class AppSettingsServiceTests
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
 
-        await svc.SetWeatherOverlayOpacityAsync(0.7);
-        await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(0.7);
+        await svc.SetRainRadarOpacityAsync(0.7);
+        await Assert.That(svc.RainRadarOpacity).IsEqualTo(0.7);
         await Assert.That(fires).IsEqualTo(1);
     }
 
     [Test]
-    public async Task SetWeatherOverlayOpacity_PersistsInvariantCulture()
+    public async Task SetRainRadarOpacity_PersistsInvariantCulture()
     {
         // Same invariant-culture pin every other double setter on this
         // service has - a de-CH / fr-FR helm flipping the slider must
@@ -236,18 +236,18 @@ public class AppSettingsServiceTests
         var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
-        await svc.SetWeatherOverlayOpacityAsync(0.7);
+        await svc.SetRainRadarOpacityAsync(0.7);
         await Assert.That(await kv.GetAsync("weatherOverlayOpacity.v1")).IsEqualTo("0.7");
     }
 
     [Test]
-    public async Task WeatherOverlayOpacity_GarbageStored_FallsBackToDefault()
+    public async Task RainRadarOpacity_GarbageStored_FallsBackToDefault()
     {
         var kv = new InMemoryKv();
         await kv.SetAsync("weatherOverlayOpacity.v1", "banana");
         var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
-        await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(0.5);
+        await Assert.That(svc.RainRadarOpacity).IsEqualTo(0.5);
     }
 
     [Test]
@@ -633,19 +633,19 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task WeatherOverlayOpacity_StoredOutOfRange_LoadClampedToTheSliderRange()
+    public async Task RainRadarOpacity_StoredOutOfRange_LoadClampedToTheSliderRange()
     {
         var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.WeatherOverlayOpacity, "12.5");
+        await kv.SetAsync(SettingKeys.RainRadarOpacity, "12.5");
         var high = SettingsServiceFactory.Create(kv);
         await high.InitializeAsync();
 
-        await kv.SetAsync(SettingKeys.WeatherOverlayOpacity, "-1");
+        await kv.SetAsync(SettingKeys.RainRadarOpacity, "-1");
         var low = SettingsServiceFactory.Create(kv);
         await low.InitializeAsync();
 
-        await Assert.That(high.WeatherOverlayOpacity).IsEqualTo(OnaPlotter.Utilities.WeatherOpacity.MaxFraction);
-        await Assert.That(low.WeatherOverlayOpacity).IsEqualTo(OnaPlotter.Utilities.WeatherOpacity.MinFraction);
+        await Assert.That(high.RainRadarOpacity).IsEqualTo(OnaPlotter.Utilities.RainRadarOpacity.MaxFraction);
+        await Assert.That(low.RainRadarOpacity).IsEqualTo(OnaPlotter.Utilities.RainRadarOpacity.MinFraction);
     }
 
     [Test]

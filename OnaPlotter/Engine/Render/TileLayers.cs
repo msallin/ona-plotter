@@ -17,7 +17,7 @@ public enum SwapState
 }
 
 /// <summary>
-/// The tile layers in the scene (base maps, charts, weather): one
+/// The tile layers in the scene (base maps, charts, rain radar): one
 /// <see cref="MapFrame"/> chart and one <see cref="BatchKind.TexturedQuads"/>
 /// batch each. A vector layer is one too, but its batch is only its key: its
 /// tiles have batches of their own (<see cref="VectorTiles"/>). This is the one place that handles the frame's source
@@ -152,7 +152,7 @@ public sealed class TileLayers
     /// <param name="opacity">Layer opacity, 0..1.</param>
     /// <param name="policy">When its replacements may take over
     /// (<see cref="SwapPolicy.Coverage"/> for charts,
-    /// <see cref="SwapPolicy.Freshness"/> for weather frames).</param>
+    /// <see cref="SwapPolicy.Freshness"/> for rain radar frames).</param>
     public BatchHandle Add(string urlTemplate, double minZoom, double maxNativeZoom, int upscaleLevels, GeoBounds? bounds,
         SceneSlot slot, int order, double opacity, int tileSizePx = ChartTileSource.StandardTileSizePx,
         SwapPolicy policy = SwapPolicy.Coverage) =>
@@ -297,7 +297,7 @@ public sealed class TileLayers
     public bool IsOffline(string urlTemplate) => _frame.IsOriginOffline(urlTemplate);
 
     /// <summary>The share of the layer's staged replacement that is loaded
-    /// (progress for a weather step), or of the drawn chart when nothing is
+    /// (progress for a rain radar step), or of the drawn chart when nothing is
     /// staged; null for an unknown layer.</summary>
     public double? CoverageOf(BatchHandle batch)
     {

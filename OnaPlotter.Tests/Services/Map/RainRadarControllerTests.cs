@@ -12,11 +12,11 @@ namespace OnaPlotter.Tests.Services.Map;
 /// gets it back, and what the chart, the Layers panel and the notice show of
 /// it. The clock starts at 12:00.
 /// </summary>
-public class WeatherOverlayControllerTests
+public class RainRadarControllerTests
 {
-    private sealed class FakeWeather : IWeatherLayer
+    private sealed class FakeRainRadar : IRainRadarLayer
     {
-        private WeatherFrame? _drawn;
+        private RainRadarFrame? _drawn;
 
         /// <summary>The frames given to the chart, by the minute they are of.</summary>
         public List<string> Shown { get; } = [];
@@ -27,11 +27,11 @@ public class WeatherOverlayControllerTests
         /// <summary>Its tiles load at once.</summary>
         public bool Loads { get; set; } = true;
 
-        public WeatherFrame? Drawn => _drawn;
+        public RainRadarFrame? Drawn => _drawn;
         public bool DrawnInFull { get; private set; }
         public event Action? DrawnChanged;
 
-        public void SetWeatherOverlay(WeatherFrame frame, double opacity)
+        public void SetRainRadar(RainRadarFrame frame, double opacity)
         {
             if (Failure is not null) throw Failure;
             Shown.Add(frame.TimeUtc.ToString("HH:mm", CultureInfo.InvariantCulture));
@@ -40,7 +40,7 @@ public class WeatherOverlayControllerTests
             if (Loads) Load(frame);
         }
 
-        public void Load(WeatherFrame frame)
+        public void Load(RainRadarFrame frame)
         {
             _drawn = frame;
             DrawnInFull = true;
@@ -50,9 +50,9 @@ public class WeatherOverlayControllerTests
         /// <summary>The chart moved to where its tiles are not in.</summary>
         public void Pan() => DrawnInFull = false;
 
-        public void SetWeatherOverlayOpacity(double opacity) => Opacities.Add(opacity);
+        public void SetRainRadarOpacity(double opacity) => Opacities.Add(opacity);
 
-        public void ClearWeatherOverlay()
+        public void ClearRainRadar()
         {
             Clears++;
             _drawn = null;
@@ -68,18 +68,18 @@ public class WeatherOverlayControllerTests
         public Rig()
         {
             Toasts = new ToastService(Time);
-            Radar = new WeatherOverlayController(new FakeMapLayers(MapLayers.Silent with { Weather = Chart }), Settings,
+            Radar = new RainRadarController(new FakeMapLayers(MapLayers.Silent with { RainRadar = Chart }), Settings,
                 new RainRadarSource(new HttpClient(new Service(this)), new RecordingLogger<RainRadarSource>()), Toasts, Time, Log);
             Chart.DrawnChanged += Radar.UpdateStatus;
             Radar.StatusChanged += () => Said.Add(Radar.Status ?? "");
         }
 
         public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
-        public FakeWeather Chart { get; } = new();
-        public FakeSettings Settings { get; } = new() { WeatherOverlayOpacity = 0.6 };
+        public FakeRainRadar Chart { get; } = new();
+        public FakeSettings Settings { get; } = new() { RainRadarOpacity = 0.6 };
         public ToastService Toasts { get; }
-        public RecordingLogger<WeatherOverlayController> Log { get; } = new();
-        public WeatherOverlayController Radar { get; }
+        public RecordingLogger<RainRadarController> Log { get; } = new();
+        public RainRadarController Radar { get; }
         public int Reads { get; private set; }
 
         /// <summary>Each status the panel was told of, "" for none.</summary>
@@ -93,7 +93,7 @@ public class WeatherOverlayControllerTests
 
         public string[] Notices => [.. Toasts.Active.Select(t => t.Message)];
 
-        public static WeatherFrame Frame(string minute) =>
+        public static RainRadarFrame Frame(string minute) =>
             new($"https://tiles.example/{minute}/256/{{z}}/{{x}}/{{y}}/2/1_1.png",
                 TestClock.FixedUtcNow.Date + TimeSpan.Parse(minute, CultureInfo.InvariantCulture));
 
@@ -112,11 +112,11 @@ public class WeatherOverlayControllerTests
         /// <summary>The clock goes on to the next look.</summary>
         public Task LookAsync()
         {
-            Time.Advance(WeatherOverlayController.LookInterval);
+            Time.Advance(RainRadarController.LookInterval);
             return LookedAsync();
         }
 
-        public Task LookedAsync() => Time.WaitForTimerAsync(WeatherOverlayController.LookInterval, ++_looks);
+        public Task LookedAsync() => Time.WaitForTimerAsync(RainRadarController.LookInterval, ++_looks);
 
         public void Dispose() => Radar.Dispose();
 
@@ -444,9 +444,9 @@ public class WeatherOverlayControllerTests
         await rig.PassAsync(5);
 
         await Assert.That(rig.Chart.Opacities).IsEquivalentTo([0.6, 0.75, 0.75], CollectionOrdering.Matching);
-        await Assert.That(rig.Settings.WeatherOverlayOpacity).IsEqualTo(0.6);
+        await Assert.That(rig.Settings.RainRadarOpacity).IsEqualTo(0.6);
 
         await rig.Radar.CommitOpacityAsync(80);
-        await Assert.That(rig.Settings.WeatherOverlayOpacity).IsEqualTo(0.8);
+        await Assert.That(rig.Settings.RainRadarOpacity).IsEqualTo(0.8);
     }
 }

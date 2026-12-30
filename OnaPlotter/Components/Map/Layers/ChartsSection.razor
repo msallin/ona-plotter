@@ -193,62 +193,32 @@
         }
     }
 
-    @* Display tweaks. Three CSS-filter sliders: contrast / saturation
-       / brightness. Helms running raster chart PNGs find them washed
-       out at noon and unreadable in glare; small contrast + saturation
-       boosts make a real difference. Brightness range is tighter
-       (50-150) - past 150 the chart blooms out and contour lines fade.
-       Reset button lands every channel back at the identity default. *@
+    @* Display tweaks: helms running raster chart PNGs find them washed out
+       at noon and unreadable in glare; small contrast and saturation boosts
+       make a real difference. *@
     <div class="chart-filter-group" @onclick:stopPropagation>
         <div class="chart-filter-header">
             <span class="chart-filter-title">Display</span>
-            @{
-                bool atDefaults = _displayContrast == 100
-                    && _displaySaturation == 100
-                    && _displayBrightness == 100;
-            }
-            @* Always-visible affordance so the helm doesn't have to
-               nudge a slider just to discover that Reset exists.
-               Disabled (CSS-dimmed + no pointer-events) when every
-               channel already sits at the identity 100, so the
-               disabled state itself communicates "nothing to reset
-               right now". *@
+            @* Always there, so the helm need not move a slider to find it;
+               disabled while there is nothing to reset. *@
             <button class="chart-filter-reset"
                     type="button"
-                    disabled="@atDefaults"
-                    title="@(atDefaults ? "All channels at default" : "Reset to defaults")"
-                    @onclick="HandleResetClicked">Reset</button>
+                    disabled="@AtDefaults"
+                    title="@(AtDefaults ? "All channels at default" : "Reset to defaults")"
+                    @onclick="() => Commit(ChartFilter.None)">Reset</button>
         </div>
-        <div class="slider-row chart-filter-row">
-            <span class="slider-row-label">Contrast</span>
-            <input type="range" class="range-slider slider-row-input"
-                   min="50" max="150" step="5"
-                   value="@_displayContrast"
-                   @oninput="HandleContrastInput"
-                   @onchange="HandleContrastCommit"
-                   aria-label="Chart contrast" />
-            <span class="slider-row-value">@_displayContrast%</span>
-        </div>
-        <div class="slider-row chart-filter-row">
-            <span class="slider-row-label">Saturation</span>
-            <input type="range" class="range-slider slider-row-input"
-                   min="50" max="150" step="5"
-                   value="@_displaySaturation"
-                   @oninput="HandleSaturationInput"
-                   @onchange="HandleSaturationCommit"
-                   aria-label="Chart saturation" />
-            <span class="slider-row-value">@_displaySaturation%</span>
-        </div>
-        <div class="slider-row chart-filter-row">
-            <span class="slider-row-label">Brightness</span>
-            <input type="range" class="range-slider slider-row-input"
-                   min="50" max="150" step="5"
-                   value="@_displayBrightness"
-                   @oninput="HandleBrightnessInput"
-                   @onchange="HandleBrightnessCommit"
-                   aria-label="Chart brightness" />
-            <span class="slider-row-value">@_displayBrightness%</span>
-        </div>
+        <PercentSlider Class="chart-filter-row" Label="Contrast" AriaLabel="Chart contrast"
+                       Min="ChartFilter.MinPercent" Max="ChartFilter.MaxPercent" Value="Filter.Contrast"
+                       OnPreview="v => Preview(Shown with { Contrast = v })"
+                       OnCommit="v => Commit(Shown with { Contrast = v })" />
+        <PercentSlider Class="chart-filter-row" Label="Saturation" AriaLabel="Chart saturation"
+                       Min="ChartFilter.MinPercent" Max="ChartFilter.MaxPercent" Value="Filter.Saturation"
+                       OnPreview="v => Preview(Shown with { Saturation = v })"
+                       OnCommit="v => Commit(Shown with { Saturation = v })" />
+        <PercentSlider Class="chart-filter-row" Label="Brightness" AriaLabel="Chart brightness"
+                       Min="ChartFilter.MinPercent" Max="ChartFilter.MaxPercent" Value="Filter.Brightness"
+                       OnPreview="v => Preview(Shown with { Brightness = v })"
+                       OnCommit="v => Commit(Shown with { Brightness = v })" />
         @if (SlidersLimited)
         {
             <div class="chart-section-hint chart-filter-limit" role="status">
@@ -299,27 +269,12 @@
     /// undrawn choice.</summary>
     [Parameter] public EventCallback<string> OnRemoveSaved { get; set; }
 
-    // ---- CSS-filter sliders (contrast / saturation / brightness) ----
-    // Same preview/commit split as the weather-opacity row in MiscSection:
-    // @oninput pushes the new value to the chart immediately so the
-    // helm sees the chart change as they drag, @onchange fires once on
-    // slider release to persist + broadcast OnSettingsChanged. Without
-    // the split a 1-second drag would pile up ~10 localStorage writes
-    // and as many StateHasChanged cascades.
-    [Parameter] public int ContrastPercent { get; set; } = 100;
-    [Parameter] public int SaturationPercent { get; set; } = 100;
-    [Parameter] public int BrightnessPercent { get; set; } = 100;
-    [Parameter] public EventCallback<int> OnContrastPreview { get; set; }
-    [Parameter] public EventCallback<int> OnContrastCommit { get; set; }
-    [Parameter] public EventCallback<int> OnSaturationPreview { get; set; }
-    [Parameter] public EventCallback<int> OnSaturationCommit { get; set; }
-    [Parameter] public EventCallback<int> OnBrightnessPreview { get; set; }
-    [Parameter] public EventCallback<int> OnBrightnessCommit { get; set; }
-    /// <summary>Reset every channel to identity (100). Wired to a
-    /// single callback rather than three separate
-    /// SetXxxPercentAsync(100) calls so the parent can persist all
-    /// three under one OnSettingsChanged broadcast.</summary>
-    [Parameter] public EventCallback OnFilterReset { get; set; }
+    /// <summary>The committed chart filter.</summary>
+    [Parameter] public ChartFilter Filter { get; set; } = ChartFilter.None;
+    /// <summary>A step of a drag: for the chart, not to be saved.</summary>
+    [Parameter] public Action<ChartFilter>? OnFilterPreview { get; set; }
+    /// <summary>A slider released, or Reset: to be saved.</summary>
+    [Parameter] public EventCallback<ChartFilter> OnFilterCommit { get; set; }
 
     /// <summary>When true, the parent skips the
     /// view filter and feeds the full catalogue
@@ -352,105 +307,30 @@
     private static SignalkChart? SameKindAt(List<SignalkChart> drawn, int index, SignalkChart chart) =>
         index >= 0 && index < drawn.Count && drawn[index].IsOverlay == chart.IsOverlay ? drawn[index] : null;
 
-    // ---- Slider local-display state -------------------------------------
-    // Why this exists: the slider uses the @oninput / @onchange split so
-    // the chart updates live during drag (preview) but only persists on
-    // release (commit). The parameter (Settings.ChartContrastPercent)
-    // doesn't change until commit, so if we bound `value="@ContrastPercent"`
-    // every parent re-render during a drag would snap the slider knob
-    // back to the committed value while the user is still pulling it.
-    // So the input binds to a private _displayX field instead,
-    // updated locally on each oninput. OnParametersSet syncs from the
-    // parameter only when the parameter ACTUALLY changes (commit landed,
-    // or external reset), never on a render-pass-through. Net effect:
-    // the slider tracks the user's drag without parent feedback fighting
-    // the input element.
-    private int _displayContrast = 100;
-    private int _displaySaturation = 100;
-    private int _displayBrightness = 100;
-    // Last parameter values we synced from. Comparing the incoming
-    // parameter against these tells us whether the parent is delivering
-    // a NEW committed value or just re-rendering with the same one.
-    private int _lastContrastParam = 100;
-    private int _lastSaturationParam = 100;
-    private int _lastBrightnessParam = 100;
+    // Set while a drag or a commit is ahead of Filter.
+    private ChartFilter? _dragged;
+
+    private ChartFilter Shown => _dragged ?? Filter;
+
+    private bool AtDefaults => Shown == ChartFilter.None;
 
     // Whether the base charts take less than the sliders say.
-    private bool SlidersLimited
+    private bool SlidersLimited => Shown != FilterLimits.Apply(Shown);
+
+    // A drag step renders nothing by itself, so only a change of what the
+    // section says around the sliders does.
+    private void Preview(ChartFilter filter)
     {
-        get
-        {
-            var set = new ChartFilter(_displayContrast, _displaySaturation, _displayBrightness);
-            return set != FilterLimits.Apply(set);
-        }
+        var said = (AtDefaults, SlidersLimited);
+        _dragged = filter;
+        OnFilterPreview?.Invoke(filter);
+        if (said != (AtDefaults, SlidersLimited)) StateHasChanged();
     }
 
-    protected override void OnParametersSet()
+    private async Task Commit(ChartFilter filter)
     {
-        if (ContrastPercent != _lastContrastParam)
-        {
-            _displayContrast = ContrastPercent;
-            _lastContrastParam = ContrastPercent;
-        }
-        if (SaturationPercent != _lastSaturationParam)
-        {
-            _displaySaturation = SaturationPercent;
-            _lastSaturationParam = SaturationPercent;
-        }
-        if (BrightnessPercent != _lastBrightnessParam)
-        {
-            _displayBrightness = BrightnessPercent;
-            _lastBrightnessParam = BrightnessPercent;
-        }
-    }
-
-    private async Task HandleContrastInput(ChangeEventArgs e)
-    {
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return;
-        _displayContrast = Math.Clamp(pct, 50, 200);
-        await OnContrastPreview.InvokeAsync(_displayContrast);
-    }
-    private Task HandleContrastCommit(ChangeEventArgs e)
-    {
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return Task.CompletedTask;
-        _displayContrast = Math.Clamp(pct, 50, 200);
-        return OnContrastCommit.InvokeAsync(_displayContrast);
-    }
-
-    private async Task HandleSaturationInput(ChangeEventArgs e)
-    {
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return;
-        _displaySaturation = Math.Clamp(pct, 50, 200);
-        await OnSaturationPreview.InvokeAsync(_displaySaturation);
-    }
-    private Task HandleSaturationCommit(ChangeEventArgs e)
-    {
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return Task.CompletedTask;
-        _displaySaturation = Math.Clamp(pct, 50, 200);
-        return OnSaturationCommit.InvokeAsync(_displaySaturation);
-    }
-
-    private async Task HandleBrightnessInput(ChangeEventArgs e)
-    {
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return;
-        _displayBrightness = Math.Clamp(pct, 50, 150);
-        await OnBrightnessPreview.InvokeAsync(_displayBrightness);
-    }
-    private Task HandleBrightnessCommit(ChangeEventArgs e)
-    {
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return Task.CompletedTask;
-        _displayBrightness = Math.Clamp(pct, 50, 150);
-        return OnBrightnessCommit.InvokeAsync(_displayBrightness);
-    }
-
-    private Task HandleResetClicked()
-    {
-        // Local display goes back to 100 immediately so the sliders
-        // visibly snap; the OnFilterReset callback then persists, and
-        // OnParametersSet re-syncs (no-op since values match).
-        _displayContrast = 100;
-        _displaySaturation = 100;
-        _displayBrightness = 100;
-        return OnFilterReset.InvokeAsync();
+        _dragged = filter;
+        await OnFilterCommit.InvokeAsync(filter);
+        _dragged = null;
     }
 }

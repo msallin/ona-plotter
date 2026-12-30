@@ -159,7 +159,7 @@ public class ChartInkTests
             var limits = ChartFilterLimits.For(kind, depths, palettes: true);
             for (int contrast = limits.MinContrast; contrast <= limits.MaxContrast; contrast += 5)
             for (int brightness = limits.MinBrightness; brightness <= limits.MaxBrightness; brightness += 5)
-            for (int saturation = ChartFilter.MinPercent; saturation <= ChartFilter.MaxContrastSaturation; saturation += 25)
+            for (int saturation = ChartFilter.MinPercent; saturation <= ChartFilter.MaxPercent; saturation += 25)
             {
                 chain.Clear();
                 chain.Contrast(contrast / 100.0).Saturate(saturation / 100.0).Brightness(brightness / 100.0);

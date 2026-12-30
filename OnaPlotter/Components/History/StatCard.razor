@@ -1,0 +1,27 @@
+@* One total of the Stats page: what it is, the figure and a line about it.
+   The figure is Si in Unit, or Text where it has no unit of the helm's. *@
+
+<div class="card h-100">
+    <div class="card-body">
+        <h6 class="page-section-header">@Label</h6>
+        <div class="metric-lg">
+            @if (Unit is { } unit)
+            {
+                @unit.Text(Si)<span class="dash-unit">@unit.Symbol</span>
+            }
+            else
+            {
+                @Text
+            }
+        </div>
+        <small class="text-muted">@Hint</small>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public double? Si { get; set; }
+    [Parameter] public Unit? Unit { get; set; }
+    [Parameter] public string? Text { get; set; }
+    [Parameter, EditorRequired] public string Hint { get; set; } = "";
+}

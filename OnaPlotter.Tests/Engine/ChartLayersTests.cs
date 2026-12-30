@@ -17,11 +17,11 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="ChartLayers"/>, <see cref="WeatherLayer"/> and
+/// <see cref="ChartLayers"/>, <see cref="RainRadarLayer"/> and
 /// <see cref="SlotColorFilters"/> through the engine host and
 /// <see cref="FakeGlBridge"/>: grid tiles land exactly on the Web Mercator
 /// grid, antimeridian charts fetch both sides, the downshift triggers, base
-/// charts, weather and overlays stack in slot order with
+/// charts, rain radar and overlays stack in slot order with
 /// <see cref="ChartStack"/>'s opacities as whole-layer tints, a rebuild never
 /// blanks the chart (the same descriptor keeps it, a new edition is staged
 /// behind it, a stalled one is cancelled), the filter and night mode are the
@@ -35,7 +35,7 @@ public class ChartLayersTests
     private const int TileX = 8653, TileY = 5255;
     private const string Grid = "grid/{z}/{x}/{y}";
     private const string Overlay = "seamark/{z}/{x}/{y}";
-    private static readonly WeatherFrame Rain = new("rain/{z}/{x}/{y}", TestClock.FixedUtcNow);
+    private static readonly RainRadarFrame Rain = new("rain/{z}/{x}/{y}", TestClock.FixedUtcNow);
     private const string Vector = "https://v1/{z}/{x}/{y}.pbf";
 
     // The lines' casing goes by it, so neither an overlay, which is
@@ -70,7 +70,7 @@ public class ChartLayersTests
         public GlEngineHost Host { get; }
         public MapAttribution Attribution { get; }
         public ChartLayers Charts { get; }
-        public WeatherLayer Weather { get; }
+        public RainRadarLayer RainRadar { get; }
         /// <summary>Every tile request seen: id -> (source, z, x, y).</summary>
         public Dictionary<int, (int Source, int Z, int X, int Y)> Requests { get; } = [];
 
@@ -82,7 +82,7 @@ public class ChartLayersTests
             Host.Camera.JumpTo(center ?? Corner, zoom, 0);
             Attribution = new MapAttribution(Bridge);
             Charts = new ChartLayers(Host, Attribution, Log, NoOpLayers.Silent);
-            Weather = new WeatherLayer(Host, Attribution, Log);
+            RainRadar = new RainRadarLayer(Host, Attribution, Log);
             Bridge.Settle();
         }
 
@@ -235,19 +235,19 @@ public class ChartLayersTests
     // --- Stacking ------------------------------------------------------------------------------
 
     [Test]
-    public async Task Base_Charts_Weather_And_Overlays_Stack_In_Slot_Order()
+    public async Task Base_Charts_Rain_Radar_And_Overlays_Stack_In_Slot_Order()
     {
         var rig = new Rig();
         rig.Add("overlay", Overlay, overlay: true);
-        rig.Weather.SetWeatherOverlay(Rain, 0.5);
+        rig.RainRadar.SetRainRadar(Rain, 0.5);
         rig.Add("base");
         rig.Settle();
 
         var b = rig.Chart("base");
         var o = rig.Chart("overlay");
-        var w = rig.Weather.Batch;
+        var w = rig.RainRadar.Batch;
         await Assert.That(rig.BatchOf(o).Slot).IsEqualTo(SceneSlot.ChartOverlays);
-        await Assert.That(rig.BatchOf(w).Slot).IsEqualTo(SceneSlot.WeatherTiles);
+        await Assert.That(rig.BatchOf(w).Slot).IsEqualTo(SceneSlot.RainRadar);
         // Base under the rain, the rain under the seamarks.
         await Assert.That(rig.PositionInDrawOrder(b)).IsLessThan(rig.PositionInDrawOrder(w));
         await Assert.That(rig.PositionInDrawOrder(w)).IsLessThan(rig.PositionInDrawOrder(o));
@@ -567,8 +567,8 @@ public class ChartLayersTests
         var filter = Chain(c => c.Contrast(1.3).Saturate(1.1).Brightness(0.95));
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.BaseCharts]).IsEquivalentTo(filter, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.ChartOverlays]).IsEquivalentTo(filter, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // Weather and radar never take the chart filter.
-        await Assert.That(rig.Bridge.SlotMatrices.ContainsKey(SceneSlot.WeatherTiles)).IsFalse();
+        // The rain radar and the radar never take the chart filter.
+        await Assert.That(rig.Bridge.SlotMatrices.ContainsKey(SceneSlot.RainRadar)).IsFalse();
         await Assert.That(rig.Bridge.SlotMatrices.ContainsKey(SceneSlot.RadarSweep)).IsFalse();
         // The picture changed though no batch did: it is drawn again.
         await Assert.That(rig.Bridge.Draws).IsGreaterThan(draws);
@@ -581,7 +581,7 @@ public class ChartLayersTests
         var washed = Chain(c => SlotColorFilters.AppendNight(SlotColorFilters.AppendNightWash(c.Contrast(1.3).Saturate(1.1).Brightness(0.95))));
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.BaseCharts]).IsEquivalentTo(washed, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.ChartOverlays]).IsEquivalentTo(both, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.WeatherTiles]).IsEquivalentTo(night, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.RainRadar]).IsEquivalentTo(night, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.RadarSweep]).IsEquivalentTo(night, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // Icons, labels and tracks keep their C# palettes.
         foreach (var slot in new[] { SceneSlot.Tracks, SceneSlot.Icons, SceneSlot.Labels, SceneSlot.CpaOverlays })
@@ -591,7 +591,7 @@ public class ChartLayersTests
         rig.Host.Theme.SetNight(false);
         rig.Charts.SetChartFilter(ChartFilter.None);
         rig.Settle();
-        foreach (var slot in SlotColorFilters.NightSlots.ToArray())
+        foreach (var slot in new[] { SceneSlot.BaseCharts, SceneSlot.RainRadar, SceneSlot.ChartOverlays, SceneSlot.RadarSweep })
             await Assert.That(rig.Bridge.SlotMatrices[slot]).IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -634,19 +634,19 @@ public class ChartLayersTests
         rig.Add("sk", "sk/{z}/{x}/{y}");
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap");
 
-        rig.Weather.SetWeatherOverlay(Rain, 0.5);
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + WeatherLayer.Attribution);
+        rig.RainRadar.SetRainRadar(Rain, 0.5);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + RainRadarLayer.Attribution);
 
         rig.Charts.RemoveChartLayer("osm");
         // Still drawn until the next frame.
         await Assert.That(rig.Bridge.Attribution).StartsWith("© OpenStreetMap");
         rig.Settle();
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenSeaMap, " + WeatherLayer.Attribution);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenSeaMap, " + RainRadarLayer.Attribution);
 
         // Back on: its first place.
         rig.Add("osm", attribution: "© OpenStreetMap");
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + WeatherLayer.Attribution);
-        rig.Weather.ClearWeatherOverlay();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + RainRadarLayer.Attribution);
+        rig.RainRadar.ClearRainRadar();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap");
     }
 
@@ -685,10 +685,10 @@ public class ChartLayersTests
         await Assert.That(rig.Log.Entries.Any(e => e.Level > LogLevel.Debug)).IsFalse();
 
         rig.Add("a", attribution: "© A");
-        rig.Weather.SetWeatherOverlay(Rain, 0.5);
+        rig.RainRadar.SetRainRadar(Rain, 0.5);
         rig.Settle();
         rig.Charts.Dispose();
-        rig.Weather.Dispose();
+        rig.RainRadar.Dispose();
         rig.Settle();
 
         await Assert.That(rig.Bridge.Batches).IsEmpty();
@@ -696,7 +696,7 @@ public class ChartLayersTests
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
         // Calls after it draw nothing.
         rig.Add("b");
-        rig.Weather.SetWeatherOverlay(Rain, 0.5);
+        rig.RainRadar.SetRainRadar(Rain, 0.5);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }
 

@@ -45,16 +45,9 @@
                    OnRemoveSaved="OnRemoveSavedChart"
                    ShowAll="ChartsShowAll"
                    OnToggleShowAll="OnToggleChartsShowAll"
-                   ContrastPercent="ChartContrastPercent"
-                   SaturationPercent="ChartSaturationPercent"
-                   BrightnessPercent="ChartBrightnessPercent"
-                   OnContrastPreview="OnChartContrastPreview"
-                   OnContrastCommit="OnChartContrastCommit"
-                   OnSaturationPreview="OnChartSaturationPreview"
-                   OnSaturationCommit="OnChartSaturationCommit"
-                   OnBrightnessPreview="OnChartBrightnessPreview"
-                   OnBrightnessCommit="OnChartBrightnessCommit"
-                   OnFilterReset="OnChartFilterReset" />
+                   Filter="ChartFilter"
+                   OnFilterPreview="OnChartFilterPreview"
+                   OnFilterCommit="OnChartFilterCommit" />
 
     <RadarsSection Radars="AvailableRadars"
                    Enabled="EnabledRadars"
@@ -160,15 +153,15 @@
                            OnToggleDrinkingWater="OnToggleMarinePoiDrinkingWater"
                            OnTogglePumpOut="OnToggleMarinePoiPumpOut" />
 
-    <WeatherSection WeatherVisible="WeatherOverlayVisible"
-                    WeatherStatus="@WeatherOverlayStatus"
-                    WeatherOpacityPercent="WeatherOverlayOpacityPercent"
+    <WeatherSection RainRadarVisible="RainRadarVisible"
+                    RainRadarStatus="@RainRadarStatus"
+                    RainRadarOpacityPercent="RainRadarOpacityPercent"
                     WindForecastVisible="WindForecastVisible"
                     TidalCurrentVisible="TidalCurrentVisible"
                     RouteForecastLabels="RouteForecastLabels"
-                    OnToggleWeather="OnToggleWeatherOverlay"
-                    OnWeatherOpacityPreview="OnWeatherOpacityPreview"
-                    OnWeatherOpacityCommit="OnWeatherOpacityCommit"
+                    OnToggleRainRadar="OnToggleRainRadar"
+                    OnRainRadarOpacityPreview="OnRainRadarOpacityPreview"
+                    OnRainRadarOpacityCommit="OnRainRadarOpacityCommit"
                     OnToggleWindForecast="OnToggleWindForecast"
                     OnToggleTidalCurrent="OnToggleTidalCurrent"
                     OnToggleRouteForecastLabels="OnToggleRouteForecastLabels" />
@@ -228,10 +221,11 @@
     /// enabled keyboard hints in Settings.</summary>
     [Parameter] public bool ShowKeyboardHints { get; set; }
     [Parameter] public bool ServerTrackVisible { get; set; }
-    [Parameter] public bool WeatherOverlayVisible { get; set; }
-    /// <summary>See <see cref="WeatherOverlayController.Status"/>.</summary>
-    [Parameter] public string? WeatherOverlayStatus { get; set; }
-    [Parameter] public int WeatherOverlayOpacityPercent { get; set; } = 50;
+    [Parameter] public bool RainRadarVisible { get; set; }
+    /// <summary>See <see cref="RainRadarController.Status"/>.</summary>
+    [Parameter] public string? RainRadarStatus { get; set; }
+    [Parameter] public int RainRadarOpacityPercent { get; set; } =
+        OnaPlotter.Utilities.RainRadarOpacity.FractionToPercent(OnaPlotter.Utilities.RainRadarOpacity.DefaultFraction);
     [Parameter] public bool RegionsVisible { get; set; } = true;
     [Parameter] public bool AtonsVisible { get; set; } = true;
     [Parameter] public bool AisLabelsVisible { get; set; } = true;
@@ -291,9 +285,9 @@
     [Parameter] public EventCallback<string> OnServerTrackDurationChanged { get; set; }
     [Parameter] public EventCallback<string> OnServerTrackResolutionChanged { get; set; }
     [Parameter] public EventCallback<bool> OnServerTrackWithinBoundsChanged { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleWeatherOverlay { get; set; }
-    [Parameter] public EventCallback<int> OnWeatherOpacityPreview { get; set; }
-    [Parameter] public EventCallback<int> OnWeatherOpacityCommit { get; set; }
+    [Parameter] public EventCallback<bool> OnToggleRainRadar { get; set; }
+    [Parameter] public Action<int>? OnRainRadarOpacityPreview { get; set; }
+    [Parameter] public EventCallback<int> OnRainRadarOpacityCommit { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAtonsVisible { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAisLabelsVisible { get; set; }
     [Parameter] public EventCallback<bool> OnToggleWindForecast { get; set; }
@@ -343,23 +337,10 @@
     [Parameter] public EventCallback<OnaPlotter.Utilities.ChartThemeChoice> OnChartTheme { get; set; }
     [Parameter] public bool NightMode { get; set; }
 
-    // Forwarded to ChartsSection's "Display" group at the bottom of
-    // the chart list. Same preview/commit pattern as the weather
-    // opacity row: preview goes to the chart for live feedback, commit
-    // persists to localStorage and broadcasts OnSettingsChanged.
-    [Parameter] public int ChartContrastPercent { get; set; } = 100;
-    [Parameter] public int ChartSaturationPercent { get; set; } = 100;
-    [Parameter] public int ChartBrightnessPercent { get; set; } = 100;
-    [Parameter] public EventCallback<int> OnChartContrastPreview { get; set; }
-    [Parameter] public EventCallback<int> OnChartContrastCommit { get; set; }
-    [Parameter] public EventCallback<int> OnChartSaturationPreview { get; set; }
-    [Parameter] public EventCallback<int> OnChartSaturationCommit { get; set; }
-    [Parameter] public EventCallback<int> OnChartBrightnessPreview { get; set; }
-    [Parameter] public EventCallback<int> OnChartBrightnessCommit { get; set; }
-    /// <summary>Reset every channel to identity (100). One callback so
-    /// the parent can persist all three under a single
-    /// OnSettingsChanged broadcast.</summary>
-    [Parameter] public EventCallback OnChartFilterReset { get; set; }
+    /// <summary>See <see cref="ChartsSection.Filter"/> and its two callbacks.</summary>
+    [Parameter] public OnaPlotter.Utilities.ChartFilter ChartFilter { get; set; } = OnaPlotter.Utilities.ChartFilter.None;
+    [Parameter] public Action<OnaPlotter.Utilities.ChartFilter>? OnChartFilterPreview { get; set; }
+    [Parameter] public EventCallback<OnaPlotter.Utilities.ChartFilter> OnChartFilterCommit { get; set; }
 
     /// <summary>When true, the parent stops applying the viewport
     /// bbox filter to <see cref="FilteredCharts"/> so the helm sees

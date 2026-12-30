@@ -7,43 +7,19 @@ namespace OnaPlotter.Tests;
 public class ChartFilterTests
 {
     [Test]
-    public async Task ClampContrastSaturation_BelowFloor_ClampsUp()
-    {
-        await Assert.That(ChartFilter.ClampContrastSaturation(0)).IsEqualTo(50);
-        await Assert.That(ChartFilter.ClampContrastSaturation(-100)).IsEqualTo(50);
-        await Assert.That(ChartFilter.ClampContrastSaturation(49)).IsEqualTo(50);
-    }
-
-    [Test]
-    public async Task ClampContrastSaturation_AboveCeiling_ClampsDown()
-    {
-        await Assert.That(ChartFilter.ClampContrastSaturation(201)).IsEqualTo(200);
-        await Assert.That(ChartFilter.ClampContrastSaturation(int.MaxValue)).IsEqualTo(200);
-    }
-
-    [Test]
-    public async Task ClampContrastSaturation_InRange_KeepsValue()
-    {
-        await Assert.That(ChartFilter.ClampContrastSaturation(50)).IsEqualTo(50);
-        await Assert.That(ChartFilter.ClampContrastSaturation(100)).IsEqualTo(100);
-        await Assert.That(ChartFilter.ClampContrastSaturation(130)).IsEqualTo(130);
-        await Assert.That(ChartFilter.ClampContrastSaturation(200)).IsEqualTo(200);
-    }
-
-    [Test]
-    public async Task ClampBrightness_RangePinned()
-    {
-        await Assert.That(ChartFilter.ClampBrightness(40)).IsEqualTo(50);
-        await Assert.That(ChartFilter.ClampBrightness(50)).IsEqualTo(50);
-        await Assert.That(ChartFilter.ClampBrightness(120)).IsEqualTo(120);
-        await Assert.That(ChartFilter.ClampBrightness(150)).IsEqualTo(150);
-        await Assert.That(ChartFilter.ClampBrightness(200)).IsEqualTo(150);
-    }
+    [Arguments(int.MinValue, 50)]
+    [Arguments(49, 50)]
+    [Arguments(50, 50)]
+    [Arguments(150, 150)]
+    [Arguments(151, 150)]
+    [Arguments(int.MaxValue, 150)]
+    public async Task Clamp(int percent, int expected) =>
+        await Assert.That(ChartFilter.Clamp(percent)).IsEqualTo(expected);
 
     [Test]
     public async Task Clamped_Puts_Every_Channel_In_Its_Range()
     {
         await Assert.That(new ChartFilter(130, 110, 95).Clamped()).IsEqualTo(new ChartFilter(130, 110, 95));
-        await Assert.That(new ChartFilter(-5, 9999, 9999).Clamped()).IsEqualTo(new ChartFilter(50, 200, 150));
+        await Assert.That(new ChartFilter(-5, 9999, 9999).Clamped()).IsEqualTo(new ChartFilter(50, 150, 150));
     }
 }

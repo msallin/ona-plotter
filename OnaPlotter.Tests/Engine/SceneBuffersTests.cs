@@ -26,7 +26,7 @@ public class SceneBuffersTests
         var order = Enum.GetValues<SceneSlot>().OrderBy(s => (int)s).ToList();
         await Assert.That(order).IsEquivalentTo(
         [
-            SceneSlot.BaseCharts, SceneSlot.WeatherTiles, SceneSlot.ChartOverlays, SceneSlot.MapNames, SceneSlot.Forecast,
+            SceneSlot.BaseCharts, SceneSlot.RainRadar, SceneSlot.ChartOverlays, SceneSlot.MapNames, SceneSlot.Forecast,
             SceneSlot.ChartMarks, SceneSlot.RadarSweep,
             SceneSlot.Regions, SceneSlot.Tracks, SceneSlot.Routes, SceneSlot.CpaOverlays,
             SceneSlot.Icons, SceneSlot.Labels, SceneSlot.EditHandles, SceneSlot.Measure,
@@ -115,13 +115,13 @@ public class SceneBuffersTests
         var line = Lines(s);
         var fill = s.Create(SceneSlot.Regions, BatchKind.Triangles);
         var tiles = Quads(s, SceneSlot.BaseCharts);
-        var weather = Quads(s, SceneSlot.WeatherTiles);
+        var rain = Quads(s, SceneSlot.RainRadar);
         var sprites = Quads(s, SceneSlot.Icons);
         var chunk = s.Create(SceneSlot.Tracks, BatchKind.Lines, coverageWith: line);
         await Assert.That(s[line].CoverageGroup).IsNotEqualTo(SceneBatch.NoCoverage);
         await Assert.That(s[fill].CoverageGroup).IsNotEqualTo(s[line].CoverageGroup);
         await Assert.That(s[tiles].CoverageGroup).IsNotEqualTo(SceneBatch.NoCoverage);
-        await Assert.That(s[weather].CoverageGroup).IsNotEqualTo(s[tiles].CoverageGroup);
+        await Assert.That(s[rain].CoverageGroup).IsNotEqualTo(s[tiles].CoverageGroup);
         await Assert.That(s[sprites].CoverageGroup).IsEqualTo(SceneBatch.NoCoverage);
         await Assert.That(s[chunk].CoverageGroup).IsEqualTo(s[line].CoverageGroup);
         // A part of a sprite batch starts its own group if it draws lines.

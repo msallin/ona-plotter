@@ -11,7 +11,7 @@ namespace OnaPlotter.Engine;
 public enum SceneSlot
 {
     BaseCharts = 0,
-    WeatherTiles = 1,
+    RainRadar = 1,
     ChartOverlays = 2,
     /// <summary>The names of the vector base map: part of the chart, so
     /// everything the helm steers by lies over them. In a slot of their own,
@@ -393,7 +393,7 @@ public sealed class SceneBuffers
 
     /// <summary>Slots whose quads are tile layers.</summary>
     public static bool IsTileSlot(SceneSlot slot) =>
-        slot is SceneSlot.BaseCharts or SceneSlot.WeatherTiles or SceneSlot.ChartOverlays;
+        slot is SceneSlot.BaseCharts or SceneSlot.RainRadar or SceneSlot.ChartOverlays;
 
     private static bool TakesCoverage(SceneSlot slot, BatchKind kind) => kind switch
     {

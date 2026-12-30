@@ -55,6 +55,23 @@ public static class Format
             : $"{ts.Minutes}m{ts.Seconds:D2}s";
     }
 
+    /// <summary>A long duration as one figure, in days from 48 hours. The
+    /// unit is kept on the figure's line.
+    /// <code>5400 -> "1.5 h"    458 000 -> "5.3 d"</code></summary>
+    public static string HoursOrDays(double seconds)
+    {
+        double hours = seconds / 3600;
+        return hours >= 48
+            ? (hours / 24).ToString("F1", CultureInfo.InvariantCulture) + "\u00a0d"
+            : hours.ToString("F1", CultureInfo.InvariantCulture) + "\u00a0h";
+    }
+
+    /// <summary>A reading with its unit behind it, for a table or a text;
+    /// <see cref="Unit.Missing"/> alone for none.
+    /// <code>2.6 m/s in knots -> "5.1 kn"    null -> "--"</code></summary>
+    public static string WithUnit(double? si, Unit unit) =>
+        si is double v && double.IsFinite(v) ? $"{unit.Text(v)} {unit.Symbol}" : Unit.Missing;
+
     /// <summary>Formats ETA as "HH:mm" when it falls on the same local
     /// day as <paramref name="nowLocal"/>, "dd.MM HH:mm" otherwise.
     /// <paramref name="nowLocal"/> is the caller's local wall-clock instant

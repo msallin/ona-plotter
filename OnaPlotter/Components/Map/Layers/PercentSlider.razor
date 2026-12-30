@@ -1,0 +1,54 @@
+@* A percentage slider. A drag previews at every step and commits on release,
+   so that only the release is saved. *@
+
+<div class="slider-row @Class">
+    <span class="slider-row-label">@Label</span>
+    <input type="range" class="range-slider slider-row-input"
+           min="@Min" max="@Max" step="@Step"
+           value="@_shown"
+           @oninput="OnInput"
+           @onchange="OnChange"
+           aria-label="@AriaLabel" />
+    <span class="slider-row-value">@_shown%</span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string AriaLabel { get; set; } = "";
+    /// <summary>The row's own css class.</summary>
+    [Parameter] public string? Class { get; set; }
+    [Parameter, EditorRequired] public int Min { get; set; }
+    [Parameter, EditorRequired] public int Max { get; set; }
+    [Parameter] public int Step { get; set; } = 5;
+    /// <summary>The committed value. The slider takes it over when it changes,
+    /// so a render during a drag does not pull the knob back.</summary>
+    [Parameter, EditorRequired] public int Value { get; set; }
+    /// <summary>A step of a drag. An <see cref="Action{T}"/>, so that the parent
+    /// does not render for it.</summary>
+    [Parameter] public Action<int>? OnPreview { get; set; }
+    [Parameter] public EventCallback<int> OnCommit { get; set; }
+
+    private int _shown;
+    private int? _taken;
+
+    protected override void OnParametersSet()
+    {
+        if (Value == _taken) return;
+        _taken = Value;
+        _shown = Value;
+    }
+
+    private void OnInput(ChangeEventArgs e)
+    {
+        if (Take(e)) OnPreview?.Invoke(_shown);
+    }
+
+    private Task OnChange(ChangeEventArgs e) => Take(e) ? OnCommit.InvokeAsync(_shown) : Task.CompletedTask;
+
+    private bool Take(ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out int percent)) return false;
+        _shown = Math.Clamp(percent, Min, Max);
+        return true;
+    }
+}

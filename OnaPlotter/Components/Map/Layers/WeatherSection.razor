@@ -1,3 +1,5 @@
+@using OnaPlotter.Utilities
+
 @* The "Weather" section: what the forecast services put on the
    chart. *@
 
@@ -9,14 +11,14 @@
     @* RainViewer precipitation. The label says "Rain radar", not
        "Weather": rain is all this layer shows. *@
     <label class="chart-item">
-        <input type="checkbox" checked="@WeatherVisible"
-               @onchange="(e) => OnToggleWeather.InvokeAsync((bool)(e.Value ?? false))" />
+        <input type="checkbox" checked="@RainRadarVisible"
+               @onchange="(e) => OnToggleRainRadar.InvokeAsync((bool)(e.Value ?? false))" />
         <div class="chart-item-body">
             <div class="chart-name">Rain radar</div>
             <div class="chart-desc">RainViewer rain radar (past rain, not a forecast; not wind)</div>
-            @if (WeatherStatus is not null)
+            @if (RainRadarStatus is not null)
             {
-                <div class="chart-desc weather-status">@WeatherStatus</div>
+                <div class="chart-desc weather-status">@RainRadarStatus</div>
             }
         </div>
     </label>
@@ -26,26 +28,11 @@
        the helm can never accidentally land on "fully transparent"
        (looks identical to OFF and confuses a "is it on?" check).
        Step 5% trades fine-grain for stable thumb position on iPad. *@
-    @if (WeatherVisible)
+    @if (RainRadarVisible)
     {
-        @* @oninput drives the live preview (cheap push to the
-           chart) so the helm sees the chart respond as they
-           drag. @onchange (fires on slider release) drives the
-           localStorage write + the global OnSettingsChanged
-           broadcast. Without this split the slider was persisting
-           every intermediate value during a 1-second drag,
-           triggering ~20 disk writes + as many StateHasChanged
-           cascades on every helm tweak. *@
-        <div class="slider-row weather-opacity-row">
-            <span class="slider-row-label">Opacity</span>
-            <input type="range" class="range-slider slider-row-input"
-                   min="5" max="95" step="5"
-                   value="@WeatherOpacityPercent"
-                   @oninput="OnOpacityInput"
-                   @onchange="OnOpacityCommit"
-                   aria-label="Rain radar opacity" />
-            <span class="slider-row-value">@WeatherOpacityPercent%</span>
-        </div>
+        <PercentSlider Class="weather-opacity-row" Label="Opacity" AriaLabel="Rain radar opacity"
+                       Min="RainRadarOpacity.MinPercent" Max="RainRadarOpacity.MaxPercent" Value="RainRadarOpacityPercent"
+                       OnPreview="OnRainRadarOpacityPreview" OnCommit="OnRainRadarOpacityCommit" />
     }
     @* Wind barbs over the whole chart, for now or a later hour: the bar
        at the bottom of the chart chooses it. *@
@@ -79,45 +66,23 @@
 }
 
 @code {
-    [Parameter] public bool WeatherVisible { get; set; }
+    [Parameter] public bool RainRadarVisible { get; set; }
     /// <summary>Of when the rain shown is, or why there is none; null while
     /// the radar is off.</summary>
-    [Parameter] public string? WeatherStatus { get; set; }
+    [Parameter] public string? RainRadarStatus { get; set; }
     [Parameter] public bool WindForecastVisible { get; set; }
     [Parameter] public bool TidalCurrentVisible { get; set; }
     [Parameter] public bool RouteForecastLabels { get; set; } = true;
-    /// <summary>0-100 integer matching the slider input value. The underlying
-    /// setting uses 0.0-1.0; conversion happens in OnOpacityInput so the
-    /// slider stays in pleasant integer ticks the helm can read at a
-    /// glance.</summary>
-    [Parameter] public int WeatherOpacityPercent { get; set; } = 50;
-    [Parameter] public EventCallback<bool> OnToggleWeather { get; set; }
+    [Parameter] public int RainRadarOpacityPercent { get; set; } =
+        RainRadarOpacity.FractionToPercent(RainRadarOpacity.DefaultFraction);
+    [Parameter] public EventCallback<bool> OnToggleRainRadar { get; set; }
     [Parameter] public EventCallback<bool> OnToggleWindForecast { get; set; }
     [Parameter] public EventCallback<bool> OnToggleTidalCurrent { get; set; }
     [Parameter] public EventCallback<bool> OnToggleRouteForecastLabels { get; set; }
-    /// <summary>Fires per slider tick during a drag. Drives the
-    /// live preview only - helm wants instant feedback on the
-    /// chart, not 20 localStorage writes per drag.</summary>
-    [Parameter] public EventCallback<int> OnWeatherOpacityPreview { get; set; }
-    /// <summary>Fires once on slider release. Persists the final
-    /// value.</summary>
-    [Parameter] public EventCallback<int> OnWeatherOpacityCommit { get; set; }
+    /// <summary>A step of the opacity drag: for the chart, not to be saved.</summary>
+    [Parameter] public Action<int>? OnRainRadarOpacityPreview { get; set; }
+    /// <summary>The opacity slider released: to be saved.</summary>
+    [Parameter] public EventCallback<int> OnRainRadarOpacityCommit { get; set; }
 
     private bool expanded = false;
-
-    private async Task OnOpacityInput(ChangeEventArgs e)
-    {
-        // Slider value comes in as a string "5".."95"; defensive
-        // parse so a malformed event doesn't NaN downstream.
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return;
-        WeatherOpacityPercent = Math.Clamp(pct, 5, 95);
-        await OnWeatherOpacityPreview.InvokeAsync(WeatherOpacityPercent);
-    }
-
-    private async Task OnOpacityCommit(ChangeEventArgs e)
-    {
-        if (!int.TryParse(e.Value?.ToString(), out int pct)) return;
-        WeatherOpacityPercent = Math.Clamp(pct, 5, 95);
-        await OnWeatherOpacityCommit.InvokeAsync(WeatherOpacityPercent);
-    }
 }

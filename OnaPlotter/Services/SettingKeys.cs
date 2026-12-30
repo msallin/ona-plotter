@@ -32,7 +32,7 @@ public static class SettingKeys
     public const string ServerTrackWithinBounds = "serverTrackWithinBounds.v1";
     public const string AtonsVisible = "atonsVisible.v1";
     public const string AisLabelsVisible = "aisLabelsVisible.v1";
-    public const string WeatherOverlayOpacity = "weatherOverlayOpacity.v1";
+    public const string RainRadarOpacity = "weatherOverlayOpacity.v1";
     public const string ChartContrastPercent = "chartContrastPercent.v1";
     public const string ChartSaturationPercent = "chartSaturationPercent.v1";
     public const string ChartBrightnessPercent = "chartBrightnessPercent.v1";

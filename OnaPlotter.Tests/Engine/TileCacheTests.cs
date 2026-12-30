@@ -283,7 +283,7 @@ public class TileCacheTests
     public async Task ActiveShare_ActiveChartEvictsItsOwnTilesFirst()
     {
         // Budget 10 tiles, active share 70 %: the active chart's 8th tile
-        // evicts its own oldest, not the older weather tiles.
+        // evicts its own oldest, not the older rain radar tiles.
         var c = Cache(10, activeShare: 0.7);
         c.ActiveSource = Base;
         c.Add(K(Weather, 1), 256, 256);

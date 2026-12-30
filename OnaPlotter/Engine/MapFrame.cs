@@ -306,7 +306,7 @@ public interface IMapFrameSink
 ///     different tile zooms against a tile no finer than what fills it. So a
 ///     republish that lost its tiles never replaces a chart that has
 ///     them, nor one without any tile a blank one.</item>
-///     <item><see cref="SwapPolicy.Freshness"/> (weather): its share of
+///     <item><see cref="SwapPolicy.Freshness"/> (the rain radar): its share of
 ///     visible tiles that are in (loaded or 404'd: "no data here") is at
 ///     least the drawn one's. A frame with holes, or with no data in
 ///     view, replaces the previous frame.</item>
@@ -557,7 +557,7 @@ public sealed class MapFrame
     /// The share of a chart's visible tiles that show all there is
     /// (<see cref="TileSelection.Shown"/>), 0 to 1 (1 when it shows nothing at
     /// this zoom); null for an unknown handle. What a swap compares, and what a
-    /// weather facade may show as progress. Scans the visible set.
+    /// rain radar layer may show as progress. Scans the visible set.
     /// </summary>
     public double? CoverageOf(int source) => ChartOf(source) is { } chart ? _swaps.Coverage(chart) : null;
 
@@ -594,7 +594,7 @@ public sealed class MapFrame
     /// reused, so a reply can never be taken for another source's tile).</param>
     /// <param name="policy">When its replacements may take over:
     /// <see cref="SwapPolicy.Coverage"/> for charts,
-    /// <see cref="SwapPolicy.Freshness"/> for weather frames.</param>
+    /// <see cref="SwapPolicy.Freshness"/> for rain radar frames.</param>
     /// <param name="kind">What its tiles are, and its replacements'.</param>
     /// <exception cref="ArgumentException">The handle is in use.</exception>
     public ChartTiles AddChart(int source, ChartTileSource chart, int rings, string urlTemplate,
