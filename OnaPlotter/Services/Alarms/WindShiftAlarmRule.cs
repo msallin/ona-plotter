@@ -102,7 +102,7 @@ public sealed class WindShiftAlarmRule : SingleAlarmRule
             _anyTwsSeen = true;
             if (minTwsKn > 0)
             {
-                double twsKn = twsMsLive * Format.MsToKnots;
+                double twsKn = twsMsLive * Unit.MsToKnots;
                 if (twsKn < minTwsKn)
                 {
                     _tenths.Clear();

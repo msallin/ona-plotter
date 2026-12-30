@@ -1,0 +1,510 @@
+/* The top bar: connection, Log, update and sign-in chips, search and the menu. */
+
+/* ===== Connection ===== */
+
+.connection-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: middle;
+}
+/* Shape as well as colour: round live, diamond stale, square down. */
+.connection-dot.connected { background-color: var(--sev-ok); }
+.connection-dot.disconnected { background-color: var(--sev-danger); border-radius: 1px; }
+.connection-dot.stale { background-color: var(--sev-warn); border-radius: 1px; transform: rotate(45deg); }
+
+/* Muted while live, loud when stale or offline, on every page. */
+.connection-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    color: var(--sk-top-row-text);
+    padding: 3px 10px;
+    border-radius: 12px;
+    transition: color 0.3s ease, background-color 0.3s ease;
+}
+
+.connection-status.stale {
+    color: var(--sk-text);
+    background: var(--sev-warn-bg);
+    border: 1px solid var(--sev-warn);
+}
+
+.connection-status.stale .connection-dot {
+    animation: cue-dim 1.5s steps(1, end) infinite;
+}
+
+.connection-status.disconnected {
+    color: var(--sk-text);
+    background: var(--sev-danger-bg);
+    border: 1px solid var(--sev-danger);
+    font-weight: 600;
+}
+
+/* Offline only; compact, to fit the top row. */
+.connection-retry {
+    margin-left: 8px;
+    padding: 2px 10px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--sev-warn);
+    background: transparent;
+    border: 1px solid var(--sev-warn);
+    border-radius: 4px;
+    cursor: pointer;
+}
+.connection-retry:hover { background: var(--sev-warn-bg); }
+@media (any-pointer: coarse) {
+    /* Tapped only when the wifi has dropped, so a miss hurts. */
+    .connection-retry { min-height: 44px; padding: 10px 16px; font-size: 0.85rem; }
+}
+
+/* ===== Buttons and chips ===== */
+
+/* Token colours, so it shows on a white topbar too. */
+.alarm-log-btn {
+    background: transparent;
+    border: 1px solid var(--sk-border);
+    color: var(--sk-text-muted);
+    padding: 0 10px;
+    height: 2rem;
+    font-size: 0.72rem;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-left: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+@media (hover: hover) { .alarm-log-btn:hover {
+    background: rgba(var(--sk-accent-rgb), 0.10);
+    color: var(--sk-text);
+    border-color: var(--sk-accent);
+} }
+@media (any-pointer: coarse) {
+    /* 44px, within the 3rem topbar. */
+    .alarm-log-btn { padding: 0 8px; font-size: 0.78rem; height: 44px; min-height: 44px; }
+}
+
+/* Accent filled, to stand out: the server has a newer version. */
+.update-available-chip {
+    background: var(--sk-accent);
+    border: 1px solid var(--sk-accent);
+    color: var(--sk-on-accent);
+}
+
+/* Warning colours: a problem to fix. An anchor, as it opens the admin login. */
+.auth-warning-chip {
+    background: var(--alarm-warn-bg);
+    border: 1px solid var(--alarm-warn-bg);
+    color: var(--alarm-warn-fg);
+    text-decoration: none;
+}
+
+.update-available-chip,
+.auth-warning-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-left: 8px;
+}
+.update-available-chip:hover,
+.auth-warning-chip:hover {
+    filter: brightness(1.1);
+}
+@media (any-pointer: coarse) {
+    .update-available-chip,
+    .auth-warning-chip { min-height: 44px; padding: 10px 16px; font-size: 0.8rem; }
+}
+
+/* Compact only; outranks MainLayout.razor.css's scoped .topbar-icon-btn. */
+.page .top-row .topbar-menu-btn.topbar-icon-btn { display: none; }
+/* A widened window must not stay dimmed by an open drawer. */
+.nav-drawer-backdrop { display: none; }
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .nav-drawer-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: calc(var(--z-modal) - 1);
+        background: rgba(0, 0, 0, 0.45);
+    }
+}
+
+/* Gloved hands on a moving boat: 44px. */
+@media (any-pointer: coarse) {
+    .topbar-icon-btn {
+        min-height: 44px;
+        min-width: 44px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .topbar-icon-btn svg {
+        width: 18px;
+        height: 18px;
+    }
+}
+
+/* ===== Search ===== */
+
+/* Place search; ms-auto from MainLayout lets it grow up to max-width. */
+.topbar-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    /* Pushes the search and what follows to the right. */
+    margin-left: auto;
+    /* Leaves the chips and icons their room on wide screens. */
+    max-width: 320px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.topbar-search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    /* The height of .topbar-icon-btn. */
+    height: 31px;
+    padding: 4px 28px 4px 10px;  /* room for spinner or clear button */
+    background: var(--panel-bg);
+    color: var(--panel-text);
+    border: 1px solid var(--panel-border);
+    border-radius: 4px;
+    font-size: 0.85rem;
+    /* We render our own clear button. */
+    appearance: none;
+}
+/* appearance: none leaves the cancel glyph, beside our own button. */
+.topbar-search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    display: none;
+}
+.topbar-search-input:focus {
+    outline: none;
+    border-color: var(--sk-accent);
+    box-shadow: 0 0 0 2px rgba(var(--sk-accent-rgb), 0.2);
+}
+.topbar-search-input::placeholder {
+    color: var(--sk-text-muted);
+}
+
+/* Absolute, so the input keeps its width while loading. */
+.topbar-search-spinner,
+.topbar-search-clear {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 18px;
+    height: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.topbar-search-spinner {
+    border: 2px solid var(--sk-text-muted);
+    border-top-color: var(--sk-accent);
+    border-radius: 50%;
+    animation: topbar-search-spin 0.7s linear infinite;
+}
+.topbar-search-clear {
+    background: transparent;
+    border: none;
+    color: var(--sk-text-muted);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0;
+}
+.topbar-search-clear:hover {
+    color: var(--sk-text);
+}
+@keyframes topbar-search-spin {
+    to { transform: translateY(-50%) rotate(360deg); }
+}
+
+/* HUD card surface: opaque and two-stroke, readable in night and dark; the halo
+   stays, as it lies over the topbar and isn't contained. */
+.topbar-search-dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    margin: 0;
+    padding: 4px 0;
+    list-style: none;
+    background: var(--hud-card-bg);
+    border: 1px solid var(--hud-card-stroke-in);
+    border-radius: var(--hud-card-radius);
+    /* Stroke for the silhouette over the chart, halo to lift it off the topbar. */
+    box-shadow:
+        0 0 0 1px var(--hud-card-stroke-out),
+        var(--hud-card-halo);
+    max-height: 280px;
+    overflow-y: auto;
+    z-index: var(--z-topbar);
+}
+.topbar-search-row {
+    padding: 6px 10px;
+    cursor: pointer;
+    border-radius: 2px;
+    line-height: 1.25;
+}
+.topbar-search-row--active,
+.topbar-search-row:hover {
+    background: rgba(var(--sk-accent-rgb), 0.15);
+}
+.topbar-search-name {
+    /* The HUD palette's ink. */
+    color: var(--hud-ink);
+    font-size: 0.85rem;
+}
+.topbar-search-meta {
+    color: var(--hud-ink-dim);
+    font-size: 0.72rem;
+    margin-top: 2px;
+}
+.topbar-search-empty {
+    padding: 8px 10px;
+    color: var(--hud-ink-dim);
+    font-size: 0.8rem;
+}
+/* The hint is dimmer than the title: a recovery cue, not the verdict. */
+.topbar-search-empty-title {
+    font-style: italic;
+}
+.topbar-search-empty-hint {
+    margin-top: 2px;
+    font-size: 0.72rem;
+    opacity: 0.7;
+}
+
+/* Divides the helm's own places from online matches. */
+.topbar-search-separator {
+    padding: 6px 10px 4px;
+    color: var(--sk-text-muted);
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    border-top: 1px solid var(--panel-border);
+    margin-top: 4px;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* Only own-data hits carry a badge. */
+.topbar-search-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 0 5px;
+    font-size: 0.6rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--sk-text-muted);
+    background: rgba(var(--sk-accent-rgb), 0.12);
+    border: 1px solid rgba(var(--sk-accent-rgb), 0.25);
+    border-radius: 2px;
+    line-height: 1.4;
+    vertical-align: 1px;
+}
+
+/* The icon buttons' 44px. */
+@media (any-pointer: coarse) {
+    .topbar-search-input {
+        height: 44px;
+        font-size: 1rem;
+    }
+    .topbar-search-row {
+        padding: 10px 12px;
+    }
+}
+
+/* ===== Narrow bars ===== */
+
+/* For the narrow bars alone. */
+.alarm-log-icon,
+.alarm-log-badge { display: none; }
+
+/* Compact device: 44px targets, things give way by priority; the dot, Retry and
+   Notifications never hide. The row never scrolls or wraps, which would clip the
+   search dropdown. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* The browser's immersive mode covers it, and iOS can't fullscreen a page. */
+    .topbar-fullscreen-btn { display: none !important; }
+
+    .top-row .topbar-icon-btn,
+    .topbar-search .topbar-icon-btn,
+    .alarm-log-btn,
+    .connection-retry,
+    .update-available-chip,
+    .auth-warning-chip {
+        flex: 0 0 auto;
+        min-width: 44px;
+        min-height: 44px;
+        height: 44px;
+        margin: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .top-row .topbar-icon-btn svg,
+    .topbar-search .topbar-icon-btn svg,
+    .alarm-log-icon svg {
+        width: 18px;
+        height: 18px;
+    }
+    .page-map .topbar-night-btn { display: none !important; }
+
+    /* The dot alone; its title has the words. !important beats the stale and offline looks. */
+    .connection-status-text { display: none; }
+    .connection-status {
+        flex: 0 0 auto;
+        padding: 0 4px !important;
+        background: transparent !important;
+        border: none !important;
+        font-size: 0 !important;       /* no line box around the dot */
+        cursor: help;
+    }
+    .connection-dot { margin-right: 0; }
+    .connection-retry {
+        padding: 0 8px;
+        font-size: 0.85rem;
+    }
+
+    /* Magnifier until tapped; 16px stops iOS zooming on focus. */
+    .topbar-search {
+        position: static;   /* the results hang off the row */
+        flex: 0 0 auto;
+        max-width: none;
+    }
+    .topbar-search:not(.topbar-search--expanded) .topbar-search-toggle {
+        display: inline-flex;
+    }
+    .topbar-search:not(.topbar-search--expanded) > :not(.topbar-search-toggle) {
+        display: none;
+    }
+    .topbar-search--expanded {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+    /* Results hang off the whole row, as the input may be narrow; the clear button
+       still lands on the input's last 44px. */
+    .topbar-search-dropdown {
+        left: 4px;
+        right: 4px;
+        top: calc(100% + 2px);
+    }
+    .topbar-search-clear {
+        right: 4px;
+        width: 44px;
+        height: 44px;
+    }
+    .topbar-search-spinner { right: 17px; }
+    .topbar-search-input {
+        height: 44px;
+        padding-right: 44px;
+        font-size: 16px;
+        text-overflow: ellipsis;
+    }
+    /* While typing, non-safety chips step aside too; dot, Retry and Notifications stay. */
+    .topbar-search-active .topbar-zoom-btn,
+    .topbar-search-active .update-available-chip,
+    .topbar-search-active .auth-warning-chip { display: none !important; }
+    .top-row .topbar-menu-btn  { display: inline-flex !important; }
+}
+
+/* Below 1024px worded chips wrap below the bar: icon and badge, words in the labels. */
+@media (max-width: 1023px) {
+    .alarm-log-label-full { display: none; }
+    .alarm-log-btn .alarm-log-icon { display: inline-flex; align-items: center; }
+    .alarm-log-btn .alarm-log-badge { display: block; }
+    .alarm-log-btn {
+        position: relative;
+        padding: 0;
+        line-height: 1;
+    }
+    .alarm-log-badge {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        min-width: 16px;
+        height: 16px;
+        padding: 0 3px;
+        border-radius: 8px;
+        background: var(--sev-warn);
+        color: #1f2937;
+        font-size: 0.65rem;
+        font-weight: 700;
+        line-height: 16px;
+        text-align: center;
+    }
+
+    /* Glyph only. */
+    .topbar-chip-label { display: none; }
+    .update-available-chip,
+    .auth-warning-chip {
+        padding: 0;
+        font-size: 1.15rem;
+        line-height: 1;
+    }
+
+    .update-available-chip,
+    .auth-warning-chip,
+    .alarm-log-btn {
+        min-width: 44px;
+        min-height: 44px;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+}
+
+/* The magnifier is phone only, and gone once the search is open: after the icon
+   buttons' compact size, which is as specific and would show it. */
+.topbar-search .topbar-search-toggle { display: none; }
+
+/* Compact: the banner shows only the top alarm, so the topbar button blinks to
+   lead to the rest. Reduced motion keeps the tint and gets an outline. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .alarm-log-btn.alarm-log-btn-active {
+        position: relative;
+        background: rgba(var(--sev-danger-rgb), 0.25);
+    }
+    .alarm-log-btn-active::after {
+        content: "";
+        position: absolute;
+        inset: -1px;
+        border-radius: inherit;
+        background: rgba(var(--sev-danger-rgb), 0.3);
+        box-shadow: 0 0 0 4px rgba(var(--sev-danger-rgb), 0.25);
+        opacity: 0;
+        animation: cue-blink 1.2s steps(1, end) infinite;
+        pointer-events: none;
+    }
+}
+
+/* Zoom drops out when the row is too narrow beside the chips. `topbar` is set in
+   MainLayout.razor.css's phone block, so only phones match. */
+@container topbar (max-width: 199px) {
+    .topbar-zoom-btn { display: none !important; }
+}
+@container topbar (max-width: 253px) {
+    [data-status-chips="1"] .topbar-zoom-btn { display: none !important; }
+}
+@container topbar (max-width: 307px) {
+    [data-status-chips="2"] .topbar-zoom-btn { display: none !important; }
+}
+@container topbar (max-width: 361px) {
+    [data-status-chips="3"] .topbar-zoom-btn { display: none !important; }
+}

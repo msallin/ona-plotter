@@ -99,9 +99,7 @@ public static class OverpassResponseParser
         // fit in a hand-curated whitelist. Walk every key for the
         // prefix and keep the lot. Cap at 8 entries so a malformed
         // OSM element with 200 seamark sub-tags can't blow up the
-        // localStorage entry. The existing keys above (e.g.
-        // seamark:type) won't double-add because Dictionary.set just
-        // overwrites with the same value.
+        // localStorage entry.
         int seamarkCount = 0;
         foreach (var (k, v) in tags)
         {

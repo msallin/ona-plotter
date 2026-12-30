@@ -1,0 +1,202 @@
+/* Cards and dialogs over the whole app. */
+
+/* ===== Shortcut, help and list cards ===== */
+
+.shortcuts-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-modal);
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.shortcuts-card {
+    background: var(--panel-bg-strong);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 20px 24px;
+    max-width: 420px;
+    /* Of the overlay, not the viewport: iOS counts hidden browser chrome in 100vh. */
+    max-height: calc(100% - 32px);
+    overflow-y: auto;
+    color: var(--panel-text);
+    box-shadow: var(--panel-shadow);
+}
+
+/* Wider, so the legend's descriptions don't wrap to four lines. */
+.legend-card {
+    max-width: 720px;
+}
+
+.shortcuts-card h5 {
+    margin: 0 0 14px;
+    font-size: 1rem;
+    color: var(--panel-text);
+    letter-spacing: 0.02em;
+}
+
+.shortcuts-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 8px 14px;
+    align-items: center;
+    font-size: 0.85rem;
+}
+
+.shortcuts-grid kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 4px;
+    padding: 2px 8px;
+    min-width: 28px;
+    text-align: center;
+    color: var(--sk-accent);
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+/* A chord's keys share one grid cell. */
+.shortcuts-grid .kbd-combo {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+}
+
+.shortcuts-hint {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(255,255,255,0.08);
+    font-size: 0.75rem;
+    color: var(--sk-text-muted);
+    line-height: 1.5;
+}
+
+/* ===== Confirmation ===== */
+
+/* Hosted once in MainLayout (ConfirmationDialog.razor, IConfirmationService). */
+.confirm-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    z-index: var(--z-modal);
+}
+.confirm-dialog {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: calc(var(--z-modal) + 1);
+    min-width: min(280px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
+    max-height: calc(var(--app-height) - 32px);
+    overflow-y: auto;
+    padding: 18px 20px 16px;
+    background: var(--sk-surface);
+    color: var(--sk-text);
+    border: 1px solid var(--sk-border);
+    border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    animation: confirm-pop 0.2s ease-out;
+}
+@keyframes confirm-pop {
+    from { transform: translate(-50%, -50%) scale(0.96); opacity: 0; }
+    to   { transform: translate(-50%, -50%) scale(1);    opacity: 1; }
+}
+.confirm-msg {
+    font-size: 0.95rem;
+    line-height: 1.4;
+    color: var(--sk-text);
+}
+/* Themed by tokens; 44px for a thumb. */
+.confirm-input {
+    appearance: none;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--sk-text);
+    background: var(--sk-surface);
+    border: 1px solid var(--sk-border);
+    border-radius: 6px;
+    outline: none;
+    min-height: 44px;
+}
+.confirm-input:focus-visible {
+    border-color: var(--sk-accent-dim);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+}
+.confirm-multichoice {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 12px 0;
+    padding-left: 4px;
+}
+.confirm-multichoice-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    color: var(--sk-text);
+    font-size: 0.95rem;
+}
+.confirm-multichoice-item input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    cursor: pointer;
+    accent-color: var(--sk-accent);
+}
+.confirm-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+}
+.confirm-btn {
+    min-height: 40px;
+    min-width: 88px;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+}
+.confirm-btn-cancel {
+    background: transparent;
+    color: var(--sk-text);
+    border-color: var(--sk-border);
+}
+.confirm-btn-cancel:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+.confirm-btn-primary {
+    background: var(--sk-accent);
+    color: var(--sk-on-accent);
+    border-color: var(--sk-accent);
+}
+.confirm-btn-primary:hover {
+    filter: brightness(1.1);
+}
+.confirm-btn-danger {
+    background: var(--sev-danger);
+    color: var(--sk-on-danger);
+    border-color: var(--sev-danger);
+}
+.confirm-btn-danger:hover {
+    filter: brightness(1.1);
+}
+@media (any-pointer: coarse) {
+    /* Share the row; three wrap on a phone. */
+    .confirm-btn { min-height: 48px; min-width: 110px; padding: 12px 18px; flex: 1 1 110px; }
+    .confirm-dialog { padding: 22px 24px 20px; }
+    .confirm-msg { font-size: 1rem; }
+}

@@ -1,0 +1,83 @@
+/* Before and without the app: the loading screen and the error bar. */
+
+#blazor-error-ui {
+    display: none;
+    background: var(--alarm-danger-bg);
+    color: var(--alarm-danger-fg);
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 12px 20px;
+    position: fixed;
+    z-index: var(--z-fullscreen);
+    box-shadow: 0 -2px 10px rgba(0,0,0,0.3);
+}
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 14px;
+    top: 10px;
+    font-size: 1.2rem;
+}
+#blazor-error-ui .reload { color: inherit; text-decoration: underline; margin-left: 10px; }
+
+/* Shown by index.html until App.razor replaces #app; dark-theme colours, so a
+   cold boot doesn't flash. */
+.boot-shell {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: 'Helvetica Neue', Helvetica, sans-serif;
+    /* Below the error UI, so a glitch can't leave the boot screen over a live page. */
+    z-index: 1;
+}
+.boot-icon svg {
+    width: 96px;
+    height: 96px;
+    border-radius: 18px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+    display: block;
+}
+.boot-title {
+    font-size: 1.5rem;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+}
+/* Boot spinner; a static ring under prefers-reduced-motion. */
+.boot-spinner {
+    width: 32px;
+    height: 32px;
+    border: 3px solid rgba(var(--sk-accent-rgb), 0.18);
+    border-top-color: var(--sk-accent);
+    border-radius: 50%;
+    animation: boot-spin 0.9s linear infinite;
+}
+@keyframes boot-spin {
+    to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .boot-spinner {
+        animation: none;
+    }
+}
+.boot-status {
+    font-size: 0.9rem;
+    color: rgba(226, 232, 240, 0.7);
+    letter-spacing: 0.04em;
+}
+/* Only when version.g.js is present; Settings has the authoritative stamp. */
+.boot-version {
+    position: fixed;
+    bottom: 14px;
+    right: 16px;
+    font-size: 0.7rem;
+    color: rgba(226, 232, 240, 0.4);
+    font-family: ui-monospace, 'Cascadia Mono', 'Source Code Pro', Menlo, monospace;
+    letter-spacing: 0.02em;
+}

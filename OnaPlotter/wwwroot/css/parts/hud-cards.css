@@ -1,0 +1,308 @@
+/* The instrument cards: position, depth, wind, heading, race, radar and anchor. */
+
+/* ===== Position and depth ===== */
+
+.hud-position {
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--hud-ink-dim);
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px solid var(--hud-divider);
+    letter-spacing: 0.02em;
+}
+
+/* The depth alarm's threshold; red while the depth is below it. */
+.hud-threshold {
+    font-size: 0.6rem;
+    color: var(--hud-ink-dim);
+    margin-top: 3px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+.hud-threshold.threshold-active {
+    color: var(--sev-danger);
+    font-weight: 600;
+    animation: cue-dim 2.5s steps(1, end) infinite;
+}
+
+/* .hud-value sets no colour, so these single classes win. */
+.depth-ok { color: var(--sev-ok); }
+.depth-warn { color: var(--sev-warn); }
+.depth-danger { color: var(--sev-danger); font-weight: 700; }
+
+/* A shape as well as red, for colour-blind eyes. */
+.depth-warn-glyph {
+    display: inline-block;
+    margin-left: 6px;
+    font-size: 0.7em;
+    color: var(--sev-danger);
+    vertical-align: middle;
+}
+
+/* Arrow for direction; amber when shallowing 0.3 m/min or more. */
+.depth-trend {
+    display: inline-block;
+    margin-left: 8px;
+    font-size: 0.55em;
+    font-weight: 500;
+    color: var(--hud-ink-dim);
+    vertical-align: middle;
+    font-variant-numeric: tabular-nums;
+}
+.depth-trend-arrow { font-size: 1.1em; margin-right: 1px; }
+.depth-trend.depth-trend-warn {
+    color: var(--sev-warn);
+    font-weight: 600;
+}
+
+/* Tide, shown only when a plugin publishes it. */
+.depth-tide-row {
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px solid var(--hud-divider);
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--hud-ink);
+    white-space: nowrap;
+}
+.depth-tide-arrow {
+    font-size: 0.8rem;
+    color: var(--hud-ink-dim);
+    line-height: 1;
+}
+.depth-tide-label {
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--hud-ink-dim);
+    text-transform: uppercase;
+}
+.depth-tide-time {
+    color: var(--hud-ink);
+}
+.depth-tide-height {
+    margin-left: auto;
+    color: var(--hud-ink-dim);
+}
+/* "~": the tide station is far; the warn tone too. */
+.depth-tide-far {
+    margin-left: auto;
+    font-weight: 700;
+    color: var(--sev-warn);
+}
+.depth-tide-far + .depth-tide-height {
+    margin-left: 0;
+}
+.depth-tide-row.tide-far .depth-tide-time,
+.hud-extra-row.tide-far .hud-extra-v {
+    color: var(--sev-warn);
+}
+
+/* Metadata, not the value. */
+.tide-station-name {
+    margin-left: 8px;
+    font-size: 0.65rem;
+    font-weight: 500;
+    color: var(--sk-text-muted);
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+/* A tide station past TidePrediction.FarStationMeters: another place's tide. */
+.tide-station-name.tide-station-far,
+.anchor-tide-check .tide-station-far {
+    color: var(--sev-warn);
+}
+
+/* ===== Dials ===== */
+
+/* Apparent and true arrows share one circle: the angle between them is the lift.
+   Only the arrows carry colour. */
+/* Theme-aware, or rim and ticks vanish on a white card. */
+.hud-dial-rim         { stroke: var(--hud-ink); opacity: 0.18; }
+.hud-dial-tick-major  { stroke: var(--hud-ink); opacity: 0.55; }
+.hud-dial-tick-minor  { stroke: var(--hud-ink); opacity: 0.30; }
+.hud-dial-cardinal-major { fill: var(--hud-ink-dim); }
+.hud-dial-cardinal-minor { fill: var(--hud-ink-stale); }
+.hud-dial-center      { fill:   var(--hud-ink); opacity: 0.55; }
+
+/* The label names the dial where it shows, the number where compact hides it. */
+.wind-label-aws { display: none; }
+
+.wind-dial g {
+    transform-origin: 0 0;
+    transform-box: view-box;
+    /* No transform transition: with a tick every second the compositor would never rest. */
+}
+
+/* view-box: the needle turns about the viewBox centre. */
+.compass-rose {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    /* No transform transition: a tween per tick keeps the compositor busy. */
+}
+
+/* ===== Race ===== */
+
+/* Race card: target and actual speed, best TWA, and how far off. */
+.race-panel { min-width: 150px; font-size: 0.8rem; }
+.race-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 3px 0;
+    font-variant-numeric: tabular-nums;
+}
+.race-k {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--hud-ink-dim);
+    text-transform: uppercase;
+}
+.race-v { color: var(--hud-ink); font-weight: 600; }
+.race-perf {
+    margin-left: 6px;
+    font-size: 0.68rem;
+    color: var(--hud-ink-dim);
+    font-weight: 500;
+}
+.race-opt {
+    margin-top: 4px;
+    padding-top: 4px;
+    border-top: 1px solid var(--hud-divider);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+}
+.race-opt-delta {
+    margin-left: 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+.race-opt-on   { color: var(--sev-ok); }
+.race-opt-near { color: var(--sev-warn); }
+.race-opt-far  { color: var(--sev-danger); }
+
+/* ===== Anchor ===== */
+
+/* Tapping the card opens Set radius; raising stays with the bar button. */
+.anchor-panel-tappable {
+    cursor: pointer;
+}
+.anchor-panel-tappable:hover {
+    border-color: rgba(var(--sev-warn-rgb), 0.55);
+}
+
+/* Inline with the title, so its absence doesn't change the card's height. Amber
+   is the anchor flow's accent. */
+.anchor-bearing {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    font-size: 0.7rem;
+    color: var(--sk-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.anchor-bearing-value {
+    /* No reflow as the bearing crosses north. */
+    min-width: 2.4rem;
+    text-align: right;
+}
+
+/* Amber, not the red drag pulse, which it must not compete with. */
+.anchor-panel.anchor-incomplete {
+    border-left: 3px solid var(--sev-warn);
+    background-image: linear-gradient(var(--sev-warn-bg), var(--sev-warn-bg));
+}
+.anchor-incomplete-hint {
+    margin-top: 4px;
+    padding: 4px 8px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--sev-warn);
+    background: var(--sev-warn-bg);
+    border-radius: 3px;
+    line-height: 1.3;
+}
+
+/* As .route-info-row: one line. */
+.anchor-info-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px 18px;
+    margin-top: 4px;
+    align-items: baseline;
+}
+/* Label and value inline, as on the route card. */
+.anchor-info-row > div {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+}
+
+/* Tint plus a blinking ::after; contain:paint makes the card a stacking context, so
+   z-index: -1 keeps the wash under the text. */
+.anchor-alarm {
+    border: 1px solid rgba(var(--sev-danger-rgb), 0.6) !important;
+    background:
+        linear-gradient(rgba(var(--sev-danger-rgb), 0.22), rgba(var(--sev-danger-rgb), 0.22)),
+        var(--hud-card-bg);
+    position: relative;
+}
+.anchor-alarm::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: rgba(var(--sev-danger-rgb), 0.3);
+    opacity: 0;
+    animation: cue-blink 1s steps(1, end) infinite;
+    pointer-events: none;
+}
+
+/* ===== Compact map ===== */
+
+@container map (max-width: 719px) or (max-height: 440px) {
+    /* Compact HUD: cards keep their corners, text only; no dials, hero type, depth
+       extras or position, to leave the chart its room. */
+    .hud-stack-tr .wind-dial,
+    .hud-stack-br .hud-card .compass-dial {
+        display: none !important;
+    }
+    .map-container .hud-stack-tr .wind-label-dial { display: none; }
+    .map-container .hud-stack-tr .wind-label-aws { display: inline; }
+
+    /* Anchor values at corner size. */
+    .map-container:not(.big-type) .anchor-panel {
+        --hud-font-route: var(--hud-font-value);
+    }
+    /* The collapsed depth card shows label and value; expanded it has all the rows. */
+    .hud-stack-bl .hud-card:not(.hud-panel-expanded) .hud-threshold,
+    .hud-stack-bl .hud-card:not(.hud-panel-expanded) .depth-tide-row,
+    .hud-stack-bl .hud-card:not(.hud-panel-expanded) .depth-warn-glyph,
+    .hud-stack-bl .hud-card:not(.hud-panel-expanded) .depth-trend,
+    .hud-stack-bl .hud-card:not(.hud-panel-expanded) .hud-extra {
+        display: none;
+    }
+    .hud-stack-tl .hud-card:not(.hud-panel-expanded) .hud-position {
+        display: none;
+    }
+}
+
+/* ===== Big screen ===== */
+
+.map-container.big-type .depth-tide-row {
+    font-size: 0.92rem;
+}

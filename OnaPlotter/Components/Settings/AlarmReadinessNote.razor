@@ -11,6 +11,7 @@
 @inject WeatherForecastStore Weather
 @inject IAlarmManager Alarms
 @inject TimeProvider Time
+@inject ILogger<AlarmReadinessNote> Logger
 
 @if (_line is { } line)
 {
@@ -29,7 +30,7 @@
     protected override void OnInitialized()
     {
         // Deltas arrive tens of times a second; the line needs no such pace.
-        _throttle = new RenderThrottle(TimeSpan.FromMilliseconds(500), RefreshAndRender, Time);
+        _throttle = new RenderThrottle(TimeSpan.FromMilliseconds(500), RefreshAndRender, Time, Logger);
         Client.OnDataChanged += HandleChange;
         Client.OnConnectionChanged += HandleChange;
         AppSettings.OnSettingsChanged += HandleChange;

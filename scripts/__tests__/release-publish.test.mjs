@@ -6,10 +6,13 @@
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appCssText } from '../app-css.mjs';
+import { parseRules } from '../css-cascade.mjs';
 import { bundleInterop, csharpModuleImports } from '../bundle-interop.mjs';
 import { stampServiceWorker } from '../stamp-cache-name.mjs';
 import { dispatch, loadWorker } from '../../OnaPlotter/wwwroot/js/__tests__/serviceWorkerHarness.mjs';
@@ -137,6 +140,30 @@ describe('MSBuild and Docker wiring', () => {
         assert.ok(execs.length >= 4);
         for (const command of execs) assert.doesNotMatch(command, /\$\(MSBuildProjectDirectory\)/);
         assert.match(xml, /bundle-interop\.mjs&quot; &quot;\$\(MSBuildThisFileDirectory\)wwwroot\/js&quot;/);
+    });
+
+    it('bundles the stylesheet\'s parts into the one file index.html loads', (t) => {
+        const target = read(targets).match(/<Target Name="MinifyPublishedCss"[\s\S]*?<\/Target>/)?.[0];
+        assert.ok(target, 'MinifyPublishedCss target');
+        const dir = mkdtempSync(join(tmpdir(), 'ona-css-'));
+        t.after(() => rmSync(dir, { recursive: true, force: true }));
+        cpSync(join(APP, 'wwwroot/css'), join(dir, 'wwwroot/css'), { recursive: true });
+        const css = join(dir, 'wwwroot/css/app.css');
+
+        // The target's own command, with what MSBuild would fill in.
+        const command = target.match(/<Exec Command="([^"]*)"/)[1]
+            .replace(/@\(_CssToMinify->.*\)/, `"${css}"`)
+            .replaceAll('$(PublishDir)', `${dir}/`)
+            .replaceAll('&quot;', '"');
+        execSync(command, { cwd: REPO, stdio: 'pipe' });
+
+        const bundle = readFileSync(css, 'utf8');
+        const classes = (text) => new Set(parseRules(text).flatMap((r) => r.selector.match(/\.[\w-]+/g) ?? []));
+        assert.deepEqual([...classes(bundle)].sort(), [...classes(appCssText())].sort());
+        assert.doesNotMatch(bundle, /@import/);
+        assert.match(bundle, /url\(\.\.\/fonts\/InterVariable\.woff2\)/);
+        // The bundle holds the parts.
+        assert.match(target, /<RemoveDir Directories="\$\(PublishDir\)wwwroot\/css\/parts" \/>/);
     });
 
     it('empties the published wwwroot before the SDK copies a build into it', () => {

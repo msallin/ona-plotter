@@ -19,15 +19,6 @@
 
 <PageTitle>Resources</PageTitle>
 
-@*
-    Page chrome (header, subtitle, max-width gutter) uses the shared
-    .app-page-* classes so this page renders with the same heading
-    scale and spacing as Wind / Settings / etc. The tab of each kind, in
-    Components/Resources, groups a row's buttons with .resource-actions so
-    that they read as one affordance instead of loose chips.
-    Truncated descriptions carry a title attribute so the helm can
-    hover to see the full text without an extra click.
-*@
 <div class="app-page">
     <header class="app-page-header d-flex align-items-start justify-content-between gap-2 flex-wrap">
         <div>
@@ -38,19 +29,9 @@
                 Layers panel is full or when a past plotter left orphans behind.
             </p>
         </div>
-        @* Action cluster: Import + (Cancel during import) + Refresh
-           wrapped in a single flex group so they read as one
-           "data-management toolbar" instead of the title floating
-           between them. justify-content: space-between on three
-           siblings would push Import to the centre and Refresh to the
-           far right with a wide gap between them. *@
+        @* The toolbar group. Import takes GPX or GeoJSON and sorts each
+           feature by its kind; Export is on each row. *@
         <div class="d-flex align-items-start gap-2 flex-wrap">
-            @* Page-level Import. Auto-detects GPX (XML) or GeoJSON (JSON)
-               on the way in and routes each feature to its matching API:
-               LineString -> route, Point + title -> note, Point + name ->
-               waypoint, Polygon / MultiPolygon -> region, GPX rte ->
-               route, GPX wpt -> waypoint. It is the way back of each row's
-               Export. *@
             <label class="btn btn-outline-primary @(IsImporting ? "disabled" : "")"
                    style="white-space:nowrap;"
                    title="Drop in a GPX or GeoJSON file - format auto-detected">
@@ -74,14 +55,7 @@
                     Cancel
                 </button>
             }
-            @* Manual refresh: drop the cache + REST-fetch every resource
-               type. Live deltas usually keep the page current automatically,
-               but the helm sometimes wants a hard "is this REALLY what's
-               on the server" check (e.g. after a server-side restore from
-               backup, after toggling the SK plugin, or just for peace of
-               mind). RefreshAllAsync wipes the in-memory cache and replaces
-               it with the REST snapshot, firing per-type Removed events
-               for any id that disappeared. *@
+            @* Refresh reads every type again from the server. *@
             <button type="button" class="btn btn-outline-secondary"
                     @onclick="HandleManualRefresh"
                     disabled="@loading"
@@ -184,9 +158,7 @@
 
     private void CancelImport() => _importCts?.Cancel();
 
-    /// <summary>Filesystem cap on the import payload. A typical
-    /// season's GPX or GeoJSON dump is under 1 MB, so 8 MB leaves
-    /// ample headroom.</summary>
+    // Size limit of an import file.
     private const long MaxImportBytes = 8 * 1024 * 1024;
 
     private string filter = "";
@@ -205,7 +177,7 @@
 
         // Changes made on another plotter, or by the app elsewhere, show up
         // here without a refresh.
-        _storeThrottle = new RenderThrottle(StoreRenderInterval, ShowStore, Time);
+        _storeThrottle = new RenderThrottle(StoreRenderInterval, ShowStore, Time, Logger);
         ResourceStore.OnReloaded += HandleStoreReloaded;
         ResourceStore.OnRouteChanged += HandleStoreItem;
         ResourceStore.OnRouteRemoved += HandleStoreItem;
@@ -232,11 +204,8 @@
         try
         {
             await ResourceStore.RefreshAllAsync(cause: "manual");
-            // RefreshAllAsync fires per-type Changed/Removed events as
-            // the cache mutates, so HandleStore* hooks above already
-            // copied the new state into our local lists. The explicit
-            // CopyFromStore here is a belt-and-braces sync in case the
-            // event order observation skipped a type.
+            // The store's events reach the rows throttled; the rows must
+            // be current when the button is free again.
             CopyFromStore();
             var failed = ResourceStore.FailedLoads;
             if (failed.Count == 0) Toasts.Info("Resources refreshed.");
@@ -280,8 +249,6 @@
 
     private void CopyFromStore()
     {
-        // List<>(IEnumerable) copies each entry into a fresh list so
-        // the page can mutate (sort, group) without aliasing the store.
         routes    = [.. ResourceStore.Routes.Where(r => !r.IsTemporary)];
         temporaryRoutes = [.. ResourceStore.Routes.Where(r => r.IsTemporary)];
         waypoints = new List<SignalkWaypoint>(ResourceStore.Waypoints);

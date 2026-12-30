@@ -89,19 +89,21 @@
           WorkingDirectory="$(MSBuildThisFileDirectory)../" />
   </Target>
 
-  <!-- Same esbuild pass for the stylesheets: app.css is hand-formatted
-       and heavily commented (~370 KB raw, ~135 KB minified). Paths stay
-       put, so index.html and the service worker need no change. -->
+  <!-- Same esbuild pass for the stylesheets. app.css is a list of imports,
+       one hand-formatted part per surface: bundled into the one file that
+       index.html loads and the service worker precaches, and its parts
+       deleted. The font stays a file of its own. -->
   <Target Name="MinifyPublishedCss"
           AfterTargets="MinifyPublishedJs"
           Condition="'$(Configuration)' == 'Release'">
     <ItemGroup>
-      <_CssToMinify Include="$(PublishDir)wwwroot\css\**\*.css" />
+      <_CssToMinify Include="$(PublishDir)wwwroot\css\**\*.css" Exclude="$(PublishDir)wwwroot\css\parts\**" />
     </ItemGroup>
-    <Message Text="esbuild: minifying wwwroot/css in $(PublishDir)" Importance="high" />
-    <Exec Command="npx --no-install esbuild --minify --allow-overwrite --outdir=&quot;$(PublishDir)wwwroot/css&quot; --outbase=&quot;$(PublishDir)wwwroot/css&quot; @(_CssToMinify->'&quot;%(FullPath)&quot;', ' ')"
+    <Message Text="esbuild: bundling and minifying wwwroot/css in $(PublishDir)" Importance="high" />
+    <Exec Command="npx --no-install esbuild --bundle &quot;--external:*.woff2&quot; --minify --allow-overwrite --outdir=&quot;$(PublishDir)wwwroot/css&quot; --outbase=&quot;$(PublishDir)wwwroot/css&quot; @(_CssToMinify->'&quot;%(FullPath)&quot;', ' ')"
           WorkingDirectory="$(MSBuildThisFileDirectory)../"
           Condition="'@(_CssToMinify)' != ''" />
+    <RemoveDir Directories="$(PublishDir)wwwroot/css/parts" />
   </Target>
 
   <!-- Write the precache list (every published _framework/ file and

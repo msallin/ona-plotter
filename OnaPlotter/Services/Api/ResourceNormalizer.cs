@@ -94,10 +94,10 @@ internal static class ResourceNormalizer
         return region;
     }
 
-    /// <summary><see cref="Read{T}"/> for a region, which where that throws
-    /// comes back with what of its outline, hazard mark and name can be read:
-    /// one bad field must not cost a hazard its alarm. It is a hazard unless
-    /// its fields can be read and have no mark, or one that says no.</summary>
+    /// <summary>Like <see cref="Read{T}"/>, but when that throws it returns what
+    /// can be read of the outline, the hazard mark and the name, so that one bad
+    /// field does not end a hazard's alarm. It is a hazard unless its fields can
+    /// be read and have no mark, or one that says no.</summary>
     public static SignalkRegion ReadRegion(JsonElement value)
     {
         try

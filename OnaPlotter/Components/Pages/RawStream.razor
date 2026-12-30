@@ -11,6 +11,7 @@
 @inject SignalkClient Client
 @inject IJSRuntime JS
 @inject TimeProvider Time
+@inject ILogger<RawStream> Logger
 
 <PageTitle>Raw Stream</PageTitle>
 
@@ -147,7 +148,7 @@
 
     protected override void OnInitialized()
     {
-        _streamThrottle = new RenderThrottle(StreamRenderInterval, () => _ = InvokeAsync(StateHasChanged), Time);
+        _streamThrottle = new RenderThrottle(StreamRenderInterval, () => _ = InvokeAsync(StateHasChanged), Time, Logger);
         Client.OnRawMessage += HandleRawMessage;
     }
 

@@ -19,9 +19,9 @@ internal sealed class ResourceTypeCache<T> where T : class
     private readonly ILogger _logger;
     private readonly string _typeLabel;
     private readonly Func<T, T, bool> _contentEquals;
-    // The ids a delta touched since the running read began (BeginRefresh); null
-    // when none runs. What the read brings may be older than these. With the
-    // changes to make to it, or null when the delta had the whole entry.
+    // Ids a delta touched since BeginRefresh; null when no read runs. The read
+    // may be older: each has the field changes to apply to its answer, or null
+    // when the delta set the whole entry.
     private Dictionary<string, FieldChanges?>? _touched;
     private readonly Func<T, bool>? _hasPlace;
     private readonly Dictionary<string, T> _unusable = new(StringComparer.Ordinal);

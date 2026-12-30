@@ -1,0 +1,255 @@
+/* The alarm banner, what is beyond it, and the chips of snoozed targets. */
+
+/* Centred on the content area, so offset by half the sidebar; 680px at most, so
+   alarms don't swallow a helm screen. The chart's top stacks and chips don't shift
+   for it: moving reads as breakage. */
+.alarm-banner-stack {
+    position: fixed;
+    top: var(--below-topbar);
+    left: calc(50% + var(--page-sidebar-width, 0px) / 2);
+    transform: translateX(-50%);
+    max-width: min(680px, calc(100vw - var(--page-sidebar-width, 0px) - 24px));
+    width: max-content;
+    z-index: var(--z-alarm);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+}
+.alarm-banner-stack > .alarm-banner {
+    border-radius: 0 0 8px 8px;
+}
+.alarm-banner-stack > .alarm-banner:first-child {
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+}
+.alarm-banner {
+    padding: 10px 16px;
+    font-size: 0.9rem;
+    text-align: center;
+    position: relative;      /* for the wash and its z-index */
+    isolation: isolate;
+    /* No backdrop-filter, which would be re-rasterised for as long as the alarm
+       lasts; the backgrounds are opaque and never fade instead. */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;         /* a narrow banner drops its buttons below the text */
+}
+/* Blinks behind the text, away from the ink, so contrast only rises. */
+.alarm-banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--alarm-wash);
+    opacity: 0;
+    pointer-events: none;
+    animation: cue-blink 2.5s steps(1, end) infinite;
+}
+/* Compact: in the thumb zone above the control bar, the top alarm only. A phone
+   never shows just the blinking icon for a danger alarm: a guest wouldn't know it. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .alarm-banner-stack {
+        top: auto;
+        bottom: calc(var(--safe-bottom) + 8px);
+        left: calc(var(--page-sidebar-width, 0px) + var(--safe-left) + 8px);
+        right: calc(var(--safe-right) + 8px);
+        transform: none;
+        width: auto;
+        max-width: none;
+        max-height: 50%;
+        overflow-y: auto;
+    }
+    /* On the chart, clear the control bar. */
+    .page-map .alarm-banner-stack {
+        bottom: calc(var(--safe-bottom) + var(--ctrl-bar-height-compact) + var(--ctrl-bar-offset) + 8px);
+    }
+    /* While bottom panels, lifted safety cards or the anchor drag card are up, the
+       banner goes back under the topbar, so every alarm and bottom control stays
+       tappable. */
+    .page-map.page-map-bottom-panel .alarm-banner-stack,
+    .page-map.page-map-anchor-dragging .alarm-banner-stack {
+        top: var(--below-topbar);
+        bottom: auto;
+    }
+    .alarm-banner-stack > .alarm-banner { border-radius: 8px; }
+    .alarm-banner-stack > .alarm-banner:not(:first-child),
+    .alarm-banner-stack > .alarm-overflow-wide { display: none; }
+    .alarm-banner-stack > .alarm-overflow-compact {
+        display: block;
+        min-height: 44px;
+        border-style: solid;
+        border-radius: 8px;
+        margin-top: 4px;
+    }
+    /* A zero-basis message beside grown buttons squeezed to one word a line. */
+    .alarm-banner .alarm-body { flex: 1 1 16rem; }
+    .alarm-banner .alarm-snooze,
+    .alarm-banner .alarm-action { flex: 1 1 auto; min-width: 120px; min-height: 44px; }
+}
+/* Only the top alarm blinks. */
+.alarm-banner-stack > .alarm-banner:not(:first-child)::after {
+    content: none;
+}
+.alarm-banner-stack > .alarm-banner:not(:first-child) {
+    font-size: 0.82rem;
+    padding: 6px 16px;
+}
+.alarm-body {
+    flex: 1;
+    cursor: pointer;
+    /* A long-press must fire hold-to-dismiss, not the iOS callout. */
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* Wraps to the next line whole. */
+.alarm-place {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+/* Hold to dismiss; the hint grows louder while held. */
+.alarm-body-hold {
+    position: relative;
+    overflow: hidden;
+}
+.alarm-body-hold .alarm-hold-hint {
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 500;
+    opacity: 0.85;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 2px;
+}
+.alarm-body-hold.alarm-holding .alarm-hold-hint {
+    opacity: 1;
+}
+.alarm-body-hold.alarm-holding::after {
+    /* Ink, so the sweep follows the theme. */
+    background: currentColor;
+    opacity: 0.24;
+}
+.alarm-snooze,
+.alarm-action {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid currentColor;
+    color: inherit;
+    padding: 4px 12px;
+    font-size: 0.75rem;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.alarm-snooze:hover,
+.alarm-action:hover { background: rgba(0, 0, 0, 0.5); }
+/* Next WP reads as "do it", against Snooze's "silence". */
+.alarm-action {
+    background: rgba(255, 255, 255, 0.15);
+    font-weight: 600;
+}
+@media (any-pointer: coarse) {
+    .alarm-snooze,
+    .alarm-action { min-height: 44px; padding: 10px 16px; font-size: 0.85rem; }
+}
+
+/* The count beyond MaxActiveAlarms. Solid: it lies straight on the chart. */
+.alarm-overflow {
+    background: var(--panel-bg-strong);
+    border: 1px dashed var(--panel-border);
+    color: var(--panel-text);
+    padding: 6px 12px;
+    font-size: 0.75rem;
+    border-radius: 4px;
+    cursor: pointer;
+    text-align: center;
+    margin-top: 2px;
+}
+.alarm-overflow:hover { background: var(--sk-surface-hover); }
+/* Only compact collapses the stack to one banner and needs this count. */
+.alarm-overflow-compact { display: none; }
+@media (any-pointer: coarse) {
+    .alarm-overflow { min-height: var(--hud-touch-min); font-size: 0.85rem; }
+}
+
+.alarm-banner-danger {
+    /* Opaque: translucency desaturates the alarm colour and the chart must be painted
+       under it. */
+    background: var(--alarm-danger-bg);
+    color: var(--alarm-danger-fg);
+    --alarm-wash: var(--alarm-danger-wash);
+}
+
+.alarm-banner-warn {
+    background: var(--alarm-warn-bg);
+    color: var(--alarm-warn-fg);
+    --alarm-wash: var(--alarm-warn-wash);
+}
+
+/* Muted, so they don't compete with the banner. Tap to un-snooze. */
+.snooze-chips {
+    position: fixed;
+    /* Under the topbar; .snooze-chips-below-banner pushes them under a banner. */
+    top: calc(var(--below-topbar) + 4px);
+    /* Clear of the sidebar and a landscape notch. */
+    left: calc(var(--page-sidebar-width, 0px) + var(--safe-left));
+    right: var(--safe-right);
+    z-index: calc(var(--z-alarm) - 1);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px 12px;
+    pointer-events: none; /* chips themselves re-enable below */
+}
+.snooze-chips.snooze-chips-below-banner {
+    top: calc(var(--below-topbar) + var(--alarm-banner-h, 0px) + 4px);
+}
+.snooze-chip {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(32, 32, 40, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #cbd5e1;
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+.snooze-chip:hover { background: rgba(48, 48, 56, 0.95); }
+.snooze-chip-label { font-weight: 500; }
+.snooze-chip-time { color: #94a3b8; font-variant-numeric: tabular-nums; }
+.snooze-chip-close { color: #94a3b8; font-size: 0.9em; margin-left: 2px; }
+
+/* Compact: the banner is at the bottom, so the chips stay under the topbar. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .snooze-chips.snooze-chips-below-banner { top: calc(var(--below-topbar) + 4px); }
+}
+@media (any-pointer: coarse) {
+    .snooze-chip { min-height: var(--hud-touch-min); min-width: var(--hud-touch-min); padding: 6px 12px; font-size: 0.78rem; }
+}
+
+/* The alarm banner is the most urgent thing to read across the cabin. */
+.page.page-big-type .alarm-banner {
+    font-size: 1.1rem;
+    padding: 14px 18px;
+    min-height: 52px;
+}
+.page.page-big-type .alarm-banner strong {
+    font-size: 1.2rem;
+}
+.page.page-big-type .alarm-snooze,
+.page.page-big-type .alarm-action {
+    font-size: 1rem;
+    padding: 8px 14px;
+    min-height: 44px;
+}
+.page.page-big-type .alarm-hold-hint {
+    font-size: 0.85rem;
+}

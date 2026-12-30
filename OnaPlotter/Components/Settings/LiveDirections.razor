@@ -6,6 +6,7 @@
 @implements IDisposable
 @inject ISignalkClient Client
 @inject TimeProvider Time
+@inject ILogger<LiveDirections> Logger
 
 <span class="d-block">Live: True = @_shown.True, Magnetic = @_shown.Magnetic</span>
 
@@ -21,7 +22,7 @@
 
     protected override void OnInitialized()
     {
-        _throttle = new RenderThrottle(TimeSpan.FromSeconds(1), RefreshAndRender, Time);
+        _throttle = new RenderThrottle(TimeSpan.FromSeconds(1), RefreshAndRender, Time, Logger);
         // Comes when a reading goes stale, too.
         Client.OnDataChanged += _throttle.Request;
     }

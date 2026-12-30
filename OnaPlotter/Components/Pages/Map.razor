@@ -1323,7 +1323,7 @@
     /// </summary>
     private RenderThrottle? _dataThrottleInstance;
     private RenderThrottle _dataThrottle =>
-        _dataThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged, Time);
+        _dataThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDataChanged, Time, Logger);
 
     private void HandleDataChangedThrottled()
     {

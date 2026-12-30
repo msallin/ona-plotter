@@ -66,12 +66,12 @@ public class SailSteerLabelTests
         double twd = twdDeg ?? (((headingDeg ?? HeadingDeg) + twaDeg) % 360 + 360) % 360;
         data.Apply("environment.wind.directionTrue", Rad(twd));
         data.Apply("environment.wind.angleTrueWater", Rad(twaDeg));
-        data.Apply("environment.wind.speedTrue", Tws / Format.MsToKnots);
+        data.Apply("environment.wind.speedTrue", Tws / Unit.MsToKnots);
         data.Apply("environment.wind.angleApparent", Rad(awaDeg));
-        data.Apply("navigation.speedOverGround", 5 / Format.MsToKnots);
+        data.Apply("navigation.speedOverGround", 5 / Unit.MsToKnots);
         if (staleReadouts)
         {
-            data.Apply("environment.wind.speedApparent", 10 / Format.MsToKnots);
+            data.Apply("environment.wind.speedApparent", 10 / Unit.MsToKnots);
             data.Apply("navigation.courseOverGroundTrue", Rad(110));
             time.Advance(InstrumentFreshness.WindStaleAfter + TimeSpan.FromSeconds(1));
             // Newer readings keep the label channels live.
@@ -370,14 +370,14 @@ public class SailSteerLabelTests
         await Assert.That(Meter().GetAttribute("title")!).Contains("by SOG");
 
         var data = ctx.Services.GetRequiredService<SignalkClient>().Data;
-        data.Apply("navigation.speedThroughWater", 4 / Format.MsToKnots);
+        data.Apply("navigation.speedThroughWater", 4 / Unit.MsToKnots);
         cut.Render();
         await Assert.That(Meter().TextContent).Contains("VMG 2.8");
         await Assert.That(Meter().GetAttribute("title")!).Contains("by log");
         await Assert.That(cut.Find(".perf-meter-fill").ClassList).Contains("off-polar");
 
         // The current turns: the log alone says she is as fast as the polar.
-        data.Apply("navigation.speedThroughWater", 6 / Format.MsToKnots);
+        data.Apply("navigation.speedThroughWater", 6 / Unit.MsToKnots);
         cut.Render();
         await Assert.That(cut.Find(".perf-meter-fill").ClassList).DoesNotContain("off-polar");
         await Assert.That(cut.Find(".perf-meter-fill").GetAttribute("style")!).Contains("scaleX(1.000)");

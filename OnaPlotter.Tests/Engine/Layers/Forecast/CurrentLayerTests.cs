@@ -86,7 +86,7 @@ public class CurrentLayerTests
             new(1, Projection.ToWorld(Lat, Lon), 20, 0, LabelAlign.Right, priority, LabelLook.Name, "Freya", 0);
     }
 
-    private static float Ms(double knots) => (float)(knots / Format.MsToKnots);
+    private static float Ms(double knots) => (float)(knots / Unit.MsToKnots);
 
     private static FlowSymbol At(double knots, double lonOffset = 0, float direction = 1.25f) => new(Lat, Lon + lonOffset, Ms(knots), direction);
 

@@ -76,7 +76,7 @@ internal sealed class WindBarbs : IFlowLook
     /// </summary>
     internal static SpriteShape ShapeFor(float speedMs)
     {
-        double steps = Math.Round(speedMs * Format.MsToKnots / StepKn, MidpointRounding.AwayFromZero);
+        double steps = Math.Round(speedMs * Unit.MsToKnots / StepKn, MidpointRounding.AwayFromZero);
         return SpriteShape.WindBarb0 + (int)Math.Clamp(steps, 0, MaxSteps);
     }
 }

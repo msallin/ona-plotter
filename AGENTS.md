@@ -158,6 +158,9 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
 
 ### CSS
 
+- `css/app.css` imports one part per surface (`css/parts/`), and of equal rules
+  the later part wins. In a part: base rules, then states, tiers and Big screen
+  mode. A new part gets an import. The Release publish bundles them.
 - Stacking uses the `--z-*` tiers, safe areas `--safe-*`, `--app-height` and
   `--content-height`. No hardcoded z-index or `env(safe-area-inset-*)`.
 - Chart overlays respond to the map's size (`@container map`), never to `vw` /

@@ -11,10 +11,7 @@ namespace OnaPlotter.Services.Pois;
 /// single Overpass request that unions the matching tag filters and
 /// returns each match's center + tags.
 ///
-/// <para>Tested in isolation: no HTTP, no I/O, no allocations beyond
-/// the StringBuilder. Lets <c>OverpassQueryBuilderTests</c>
-/// pin the exact wire shape for each category combination so a
-/// future tag-mapping change has to come through a test edit.</para>
+/// <para>No HTTP and no I/O.</para>
 ///
 /// <para>Bbox parameter order in Overpass QL is
 /// <c>(south, west, north, east)</c>, NOT <c>(west, south, east, north)</c>
@@ -22,13 +19,9 @@ namespace OnaPlotter.Services.Pois;
 /// </summary>
 public static class OverpassQueryBuilder
 {
-    /// <summary>Server-side timeout in seconds. The default Overpass
-    /// timeout is 180 s; we cap at 25 s because a marine-POI query is
-    /// small (a handful of tag filters in a bbox the helm just
-    /// panned) and waiting longer than that is dead-time on the
-    /// chart - the helm has already moved the viewport.
-    /// <see cref="OverpassPoiService.CallTimeout"/> waits a little
-    /// longer.</summary>
+    /// <summary>Server-side timeout in seconds: Overpass gives up at this
+    /// time; <see cref="OverpassPoiService.CallTimeout"/> is longer, so that its
+    /// answer still arrives.</summary>
     public const int ServerTimeoutSeconds = 25;
 
     /// <summary>Result-size cap (bytes). Public Overpass instances cap
@@ -48,7 +41,7 @@ public static class OverpassQueryBuilder
     /// <param name="north">North bound.</param>
     /// <param name="east">East bound.</param>
     /// <param name="categories">Enabled categories. Empty -> null
-    /// return. The same set always gives the same query.</param>
+    /// return. Enum order, so the same set gives the same query.</param>
     public static string? Build(
         double south, double west, double north, double east,
         IReadOnlySet<MarinePoiCategory> categories)

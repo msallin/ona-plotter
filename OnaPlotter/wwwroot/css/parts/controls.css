@@ -1,0 +1,247 @@
+/* Controls that more than one surface uses. */
+
+/* ===== Buttons ===== */
+
+.btn-primary {
+    color: var(--sk-on-accent);
+    background-color: var(--sk-accent);
+    border-color: var(--sk-accent);
+}
+
+.btn-outline-secondary {
+    color: var(--sk-text-muted);
+    border-color: var(--sk-border);
+}
+
+.btn-outline-secondary:hover {
+    color: var(--sk-text);
+    background-color: var(--sk-surface-hover);
+    border-color: var(--sk-text-muted);
+}
+.btn-outline-danger {
+    color: var(--sk-red);
+    border-color: var(--sk-border);
+}
+.btn-outline-danger:hover {
+    color: var(--sk-on-danger);
+    background-color: var(--sk-red);
+}
+
+/* Bootstrap 5.3 hard-codes this button's grey, so the light themes rebind its
+   --bs-btn-* tokens to ours. */
+.theme-effective-light .btn-outline-secondary {
+    --bs-btn-color: var(--sk-text-muted);
+    --bs-btn-border-color: var(--sk-border);
+    --bs-btn-hover-color: var(--sk-text);
+    --bs-btn-hover-bg: var(--sk-surface-hover);
+    --bs-btn-hover-border-color: var(--sk-accent);
+    --bs-btn-active-color: var(--sk-on-accent);
+    --bs-btn-active-bg: var(--sk-accent);
+    --bs-btn-active-border-color: var(--sk-accent);
+    --bs-btn-disabled-color: var(--sk-text-muted);
+    --bs-btn-disabled-border-color: var(--sk-border);
+}
+
+/* Or outline buttons stay white in night mode and ruin dark adaptation. */
+.night-mode-global .btn-outline-secondary {
+    color: var(--sk-text-muted);
+    border-color: var(--sk-border);
+    background: rgba(30, 5, 5, 0.5);
+}
+.night-mode-global .btn-outline-secondary:hover,
+.night-mode-global .btn-check:checked + .btn-outline-secondary {
+    background: rgba(180, 40, 40, 0.3);
+    border-color: rgba(180, 40, 40, 0.6);
+    color: #ffd4d4;
+}
+.night-mode-global .btn-outline-danger {
+    color: #ff8080;
+    border-color: rgba(255, 60, 60, 0.4);
+    background: rgba(40, 5, 5, 0.5);
+}
+.night-mode-global .btn-outline-danger:hover {
+    background: rgba(200, 40, 40, 0.25);
+    color: #ffb0b0;
+}
+
+.map-btn {
+    /* A 20 px icon would make its button taller than a text one: min-height evens them. */
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    line-height: 1.2;
+    min-height: 32px;
+    box-sizing: border-box;
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
+    border-radius: 8px;
+    color: var(--btn-ink);
+    padding: 6px 12px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    /* Listed properties: transition: all makes every style change check them all. */
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+}
+/* :where adds no weight, so states and variants below win. */
+@media (hover: hover) { .map-btn:where(:not(:disabled)):hover {
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
+    color: var(--btn-hover-ink);
+} }
+/* Caps a larger glyph, so it can't raise the button. */
+.map-btn svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+.map-btn.active {
+    background: var(--btn-active-bg);
+    border-color: var(--btn-active-border);
+    color: var(--btn-active-ink);
+}
+/* Looks disabled, or a busy button reads as clickable on a dark panel. */
+.map-btn:disabled {
+    opacity: 0.45;
+    cursor: progress;
+    filter: saturate(0.6);
+}
+
+/* Enabled while loading: amber says a tap cancels. */
+.map-btn.loading-cancel {
+    border-color: var(--sev-warn);
+    color: var(--sev-warn);
+}
+.map-btn.loading-cancel:hover {
+    background: var(--sev-warn-bg);
+    border-color: var(--sev-warn);
+}
+
+@media (any-pointer: coarse) {
+    .map-btn {
+        min-height: 44px;
+        min-width: 44px;
+        padding: 10px 16px;
+        font-size: 0.85rem;
+    }
+}
+
+.map-btn, .ap-btn, .ap-mode-btn, .ctx-menu-item, .path-chip {
+    /* No double-tap zoom or click delay on buttons over the chart. */
+    touch-action: manipulation;
+}
+
+/* The hold-to-confirm sweep, for --hold-ms (HoldToConfirm.Style). Scaled, not
+   grown, to stay on the compositor. */
+.alarm-body-hold.alarm-holding::after,
+.alarm-action-danger.alarm-holding::after,
+.ap-mode-btn.ap-engage-btn.holding::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform-origin: left center;
+    animation: hold-fill var(--hold-ms) linear forwards;
+    pointer-events: none;
+}
+@keyframes hold-fill {
+    from { transform: scaleX(0); }
+    to   { transform: scaleX(1); }
+}
+
+/* ===== Forms ===== */
+
+.form-control, .input-group-text {
+    background: var(--sk-surface);
+    border-color: var(--sk-border);
+    color: var(--sk-text);
+}
+.form-control:focus {
+    background: var(--sk-surface-hover);
+    border-color: var(--sk-accent);
+    color: var(--sk-text);
+    /* Follows the theme's accent. */
+    box-shadow: 0 0 0 2px rgba(var(--sk-accent-rgb), 0.2);
+}
+.form-label {
+    color: var(--sk-text);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+.form-check-input {
+    background-color: var(--sk-surface);
+    border-color: var(--sk-border);
+}
+.form-check-input:checked {
+    background-color: var(--sk-accent);
+    border-color: var(--sk-accent);
+}
+
+/* Every range input: the browser's white track glares at night. */
+.range-slider {
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+}
+/* One rule per engine: an unknown selector drops the whole list. */
+.range-slider::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hud-btn-border-hover);
+}
+.range-slider::-moz-range-track {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hud-btn-border-hover);
+}
+.range-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    margin-top: -9px;
+    border-radius: 50%;
+    background: var(--sk-accent);
+}
+.range-slider::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 50%;
+    background: var(--sk-accent);
+}
+.range-slider:focus-visible {
+    outline: 2px solid var(--sk-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
+/* ===== Status pills ===== */
+
+/* A pill saying a radar's or region's state; nowrap keeps "NO DATA" whole. */
+.status-chip {
+    display: inline-block;
+    white-space: nowrap;
+    font-size: 0.6rem;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 8px;
+    margin-left: 6px;
+    vertical-align: 2px;
+    letter-spacing: 0.05em;
+    border: 1px solid transparent;
+}
+/* Tokens, so it shows in sun and at night that the antenna radiates. NO DATA and
+   NO HDG say why an overlay paints nothing. */
+.radar-status-standby  { background: transparent; color: var(--sk-text-muted); border-color: currentColor; }
+.radar-status-transmit { background: var(--sev-ok-bg); color: var(--sev-ok); border-color: currentColor; }
+.status-chip-warn,
+.radar-status-warming,
+.radar-status-preparing,
+.radar-status-nodata { background: var(--sev-warn-bg);   color: var(--sev-warn);   border-color: rgba(var(--sev-warn-rgb), 0.45); }
+.status-chip-danger,
+.radar-status-off,
+.radar-status-nohdg  { background: var(--sev-danger-bg); color: var(--sev-danger); border-color: rgba(var(--sev-danger-rgb), 0.45); }

@@ -1,0 +1,333 @@
+/* The control bar and its More and Add menus. */
+
+/* ===== Bar ===== */
+
+.map-controls {
+    position: absolute;
+    bottom: var(--ctrl-bar-offset);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-controls);
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    pointer-events: auto;
+    touch-action: manipulation;
+    /* Opaque, no backdrop-filter: the bar is always on screen and a blur would sample
+       the chart every frame. */
+    background: var(--ctrl-bg);
+    border: 1px solid var(--ctrl-border);
+    border-radius: 14px;
+    padding: 4px;
+    /* A small blur: cheap to raster on a Pi 5. */
+    box-shadow: var(--ctrl-shadow);
+}
+/* The bar's transform makes a stacking context, so the whole bar rises while a
+   More / Add flyout is open: over the edit strip and cards, under popups. */
+.map-controls.menu-open {
+    z-index: calc(var(--z-controls) + 30);
+}
+.ctrl-btn {
+    position: relative;   /* holds the dots and glows of ::after */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    background: transparent;
+    border: none;
+    border-radius: 10px;
+    color: var(--ctrl-ink);
+    padding: 6px 6px;
+    min-width: 46px;
+    font-size: 0.65rem;
+    font-weight: 500;
+    /* No letter-spacing: its trailing space makes centred labels lean left. */
+    letter-spacing: 0;
+    text-align: center;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, transform 0.08s ease;
+    white-space: nowrap;
+}
+
+.ctrl-btn .ctrl-ico {
+    line-height: 0;
+    opacity: 0.85;
+    transition: opacity 0.15s ease;
+}
+
+@media (hover: hover) { .ctrl-btn:hover {
+    background: var(--ctrl-hover-bg);
+    color: var(--ctrl-hover-ink);
+} }
+@media (hover: hover) { .ctrl-btn:hover .ctrl-ico { opacity: 1; } }
+
+.ctrl-btn:active {
+    transform: scale(0.96);
+}
+
+.ctrl-btn.active {
+    background: var(--ctrl-active-bg);
+    color: var(--ctrl-active-ink);
+    box-shadow: inset 0 0 0 1px var(--ctrl-active-ring);
+}
+.ctrl-btn.active .ctrl-ico { color: var(--sk-accent); opacity: 1; }
+
+/* Anchor down without a radius: amber, never the lit look (no drag check runs yet). */
+.ctrl-btn.ctrl-btn-warn {
+    background: var(--sev-warn-bg);
+    color: var(--sev-warn);
+    box-shadow: inset 0 0 0 1px var(--sev-warn);
+}
+.ctrl-btn.ctrl-btn-warn .ctrl-ico { color: var(--sev-warn); opacity: 1; }
+
+.ctrl-sep {
+    width: 1px;
+    margin: 4px 2px;
+    background: var(--ctrl-sep);
+    align-self: stretch;
+}
+
+/* MOB, after every .ctrl-btn state so it keeps its danger look in all of them. */
+.ctrl-btn.ctrl-btn-danger {
+    color: var(--sev-danger);
+}
+@media (hover: hover) { .ctrl-btn.ctrl-btn-danger:hover {
+    background: rgba(var(--sev-danger-rgb), 0.15);
+    color: var(--sev-danger);
+} }
+.ctrl-btn.ctrl-btn-danger.active {
+    background: rgba(var(--sev-danger-rgb), 0.35);
+    color: var(--sk-text);
+    box-shadow: inset 0 0 0 1px rgba(var(--sev-danger-rgb), 0.6);
+}
+.ctrl-btn.ctrl-btn-danger.active .ctrl-ico { color: var(--sev-danger); }
+/* Only opacity animates, so no box-shadow is re-rasterised. */
+.ctrl-btn-danger.active::after,
+.ctrl-btn-confirming::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    animation: cue-blink 1.5s steps(1, end) infinite;
+}
+.ctrl-btn-danger.active::after {
+    box-shadow: inset 0 0 0 1px rgba(var(--sev-danger-rgb), 0.9), 0 0 14px rgba(var(--sev-danger-rgb), 0.6);
+}
+/* Armed Stop Navigation: the next tap invokes it. */
+/* Listed with :hover / .active so armed also beats MOB's. */
+.ctrl-btn.ctrl-btn-confirming,
+.ctrl-btn.ctrl-btn-confirming:is(:hover, .active) {
+    background: var(--alarm-danger-bg);
+    color: var(--alarm-danger-fg);
+    box-shadow: inset 0 0 0 2px var(--sev-danger);
+}
+.ctrl-btn.ctrl-btn-confirming .ctrl-ico { color: inherit; }
+.ctrl-btn-confirming::after {
+    box-shadow: 0 0 0 3px rgba(var(--sev-danger-rgb), 0.35);
+    animation-duration: 0.9s;
+}
+
+@media (any-pointer: coarse) {
+    .ctrl-btn {
+        min-height: 56px;
+        min-width: 64px;
+        padding: 8px 12px;
+        font-size: 0.7rem;
+    }
+    .ctrl-btn .ctrl-ico svg { width: 22px; height: 22px; }
+    .map-controls { padding: 6px; gap: 3px; }
+}
+
+/* ===== Menus ===== */
+
+/* The Add menu's "target: map centre" caption; the rest is .ctrl-more-menu. */
+.map-fab-hint {
+    display: block;
+    padding: 4px 12px 2px;
+    color: #64748b;
+    font-size: 0.7rem;
+    font-style: italic;
+}
+
+/* The More menu opens up from the bar's first slot, over a backdrop that closes it. */
+.ctrl-more-wrap {
+    position: relative;
+    display: inline-flex;
+}
+.ctrl-btn-dot::after,
+.ctrl-btn-waiting::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+}
+/* On More while a toggle in it is on, so no "on" state hides. */
+.ctrl-btn-dot::after {
+    background: var(--sev-warn);
+    box-shadow: 0 0 4px var(--sev-warn);
+}
+/* On Free while follow will resume: calm, nothing is wrong. */
+.ctrl-btn-waiting::after { background: var(--sk-accent); }
+
+.menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-controls) - 1);
+    background: transparent;
+}
+/* absolute on .ctrl-more-wrap, not fixed: it stays over the button as the bar
+   re-centres. */
+.ctrl-more-menu {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    min-width: 200px;
+    /* Of the map: it scrolls rather than being clipped. */
+    max-height: calc(100cqb - var(--panel-bottom) - var(--hud-edge));
+    overflow-y: auto;
+    max-width: calc(100cqi - 2 * var(--hud-edge));
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border: 1px solid rgba(var(--sk-accent-rgb), 0.35);
+    border-radius: 8px;
+    box-shadow: var(--panel-shadow);
+    z-index: var(--z-controls);
+    animation: ctrl-menu-pop 0.16s ease-out;
+}
+@keyframes ctrl-menu-pop {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+.ctrl-more-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 10px;
+    background: transparent;
+    color: var(--panel-text);
+    border: none;
+    border-radius: 5px;
+    font-size: 0.85rem;
+    text-align: left;
+    cursor: pointer;
+}
+@media (hover: hover) { .ctrl-more-item:hover {
+    background: var(--sk-surface-hover);
+} }
+/* Panel ink: it names what is on, in sunlight too. */
+.ctrl-more-item.ctrl-more-active {
+    background: rgba(var(--sk-accent-rgb), 0.18);
+    color: var(--panel-text);
+    font-weight: 600;
+}
+/* Anchor down without an alarm radius. */
+.ctrl-more-item.ctrl-more-warn {
+    background: var(--sev-warn-bg);
+    color: var(--sev-warn);
+}
+/* Armed: the next tap confirms. */
+.ctrl-more-item.ctrl-more-confirming,
+.ctrl-more-item.ctrl-more-confirming:hover {
+    background: var(--alarm-danger-bg);
+    color: var(--alarm-danger-fg);
+    box-shadow: inset 0 0 0 2px var(--sev-danger);
+    font-weight: 700;
+}
+.ctrl-more-item.ctrl-more-confirming .ctrl-more-ico { color: inherit; }
+.ctrl-more-ico {
+    width: 20px;
+    height: 20px;
+    color: var(--sk-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+@media (any-pointer: coarse) {
+    .ctrl-more-item { min-height: 44px; font-size: 0.9rem; }
+}
+
+/* Before the compact block: at equal specificity and !important the later wins. */
+.ctrl-more-overflow { display: none !important; }
+.ctrl-more-sep {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.08);
+    margin: 4px 0;
+}
+
+/* ===== Compact map ===== */
+
+/* .ctrl-btn-overflow buttons leave the bar for their rows in the More menu. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-controls {
+        max-width: calc(100% - 2 * var(--hud-edge));
+        flex-wrap: nowrap;
+        justify-content: center;
+        gap: 4px;
+    }
+    /* 48px for a cold, wet thumb; bar 48 + 12 + 2 = 62px, as --ctrl-bar-height says. */
+    .ctrl-btn {
+        padding: 4px 6px;
+        font-size: 0.75rem;
+        min-height: 48px;
+        min-width: 56px;
+    }
+    .ctrl-btn .ctrl-ico svg { width: 20px; height: 20px; }
+    /* Big screen mode's 72px width would clip MOB. */
+    .page.page-big-type .map-container .ctrl-btn { min-width: 56px; }
+    .ctrl-sep { display: none; }
+    .ctrl-btn-overflow { display: none !important; }
+    /* The bar's overflow moves into the More menu. */
+    .ctrl-more-overflow { display: flex !important; }
+    div.ctrl-more-overflow { display: block !important; }
+    /* After the rule above, so it wins by order. */
+    .ctrl-more-mobile-hide { display: none !important; }
+    .map-container .ctrl-more-item { min-height: 48px; font-size: 1rem; }
+}
+
+/* ===== Medium map ===== */
+
+/* The full bar, slimmer. */
+@container map (min-width: 720px) and (max-width: 1023px) {
+    .ctrl-btn {
+        min-width: 56px;
+        padding-left: 6px;
+        padding-right: 6px;
+    }
+}
+/* Big screen buttons don't fit: they fold into More; Follow stays. */
+@container map (min-width: 720px) and (max-width: 1023px) and (min-height: 441px) {
+    .map-container.big-type .ctrl-btn-overflow,
+    .map-container.big-type .ctrl-sep { display: none !important; }
+    .map-container.big-type .ctrl-more-overflow { display: flex !important; }
+    .map-container.big-type div.ctrl-more-overflow { display: block !important; }
+    .map-container.big-type .ctrl-more-follow { display: none !important; }
+}
+
+/* ===== Big screen ===== */
+
+/* Bigger targets. .page-big-type is on .page, so chrome outside the map
+   (bar, toasts, banner) gets it. */
+.page.page-big-type .ctrl-btn {
+    min-height: 64px;
+    min-width: 72px;
+    padding: 10px 14px;
+    font-size: 0.95rem;
+}
+.page.page-big-type .ctrl-btn .ctrl-lbl { font-size: 1rem; }
+
+.page.page-big-type .ctrl-more-item {
+    min-height: 52px;
+    font-size: 1rem;
+    padding: 10px 14px;
+}

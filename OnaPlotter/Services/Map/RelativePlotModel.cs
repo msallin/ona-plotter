@@ -385,7 +385,7 @@ public sealed class RelativePlotModel
         _building = false;
         bool anchorShown = AnchorShown();
         Range = PickRange(anchorShown);
-        double rangeM = Range.RangeNm * Format.MetersPerNm;
+        double rangeM = Unit.NauticalMiles.ToSi(Range.RangeNm);
 
         // Pin the CPA-band targets beyond the range, drop the others.
         int kept = 0;
@@ -431,7 +431,7 @@ public sealed class RelativePlotModel
     /// picture: it both sizes the range and is drawn.</summary>
     private bool AnchorShown() =>
         _hasAnchor
-        && _anchorDistanceM <= Math.Max(AnchorReachRadii * _anchorRadiusM, AnchorReachMinNm * Format.MetersPerNm);
+        && _anchorDistanceM <= Math.Max(AnchorReachRadii * _anchorRadiusM, AnchorReachMinNm * Unit.MetersPerNm);
 
     /// <summary>Drops the targets past <see cref="MaxTargets"/> (the least
     /// important, the list being in priority order) and logs once per
@@ -467,19 +467,19 @@ public sealed class RelativePlotModel
 
         // At anchor the swing circle sets the scale; under way a default
         // keeps the targets around the boat in view.
-        double minM = anchorShown ? 0 : DefaultMinRangeNm * Format.MetersPerNm;
+        double minM = anchorShown ? 0 : DefaultMinRangeNm * Unit.MetersPerNm;
         double requiredNeedM = requiredM * RangeMargin;
         double needM = Math.Max(minM, requiredNeedM);
         var ladder = Ladder;
         int index = ladder.Length - 1;
         for (int i = 0; i < ladder.Length; i++)
         {
-            if (ladder[i].RangeNm * Format.MetersPerNm >= needM) { index = i; break; }
+            if (Unit.NauticalMiles.ToSi(ladder[i].RangeNm) >= needM) { index = i; break; }
         }
         // Hold one step while what must be shown sits near the smaller
         // range's rim. The floor never holds: it is a ladder value itself.
         if (_rangeIndex >= 0 && index < _rangeIndex
-            && requiredNeedM > ShrinkFraction * ladder[index].RangeNm * Format.MetersPerNm)
+            && requiredNeedM > Unit.NauticalMiles.ToSi(ShrinkFraction * ladder[index].RangeNm))
         {
             index = Math.Min(index + 1, _rangeIndex);
         }
@@ -512,7 +512,7 @@ public sealed class RelativePlotModel
             | (PositionStale ? RelativePlotLayout.FlagFixLost : 0)
             | (OwnRotationRad is not null ? RelativePlotLayout.FlagOwnRotation : 0);
         p[RelativePlotLayout.RangeM] = rangeM;
-        p[RelativePlotLayout.RingStepM] = Range.RingNm * Format.MetersPerNm;
+        p[RelativePlotLayout.RingStepM] = Unit.NauticalMiles.ToSi(Range.RingNm);
         p[RelativePlotLayout.RingCount] = Range.RingCount;
         p[RelativePlotLayout.UpRad] = UpRad;
         p[RelativePlotLayout.OwnRotRad] = OwnRotationRad ?? 0;

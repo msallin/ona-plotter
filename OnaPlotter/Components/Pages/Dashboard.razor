@@ -368,7 +368,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _throttle = new RenderThrottle(RenderInterval, RenderIfChanged, Time);
+        _throttle = new RenderThrottle(RenderInterval, RenderIfChanged, Time, Logger);
         SignalkClient.OnDataChanged += _throttle.Request;
         SignalkClient.OnConnectionChanged += RenderNow;
         Weather.Changed += RenderNow;

@@ -8,8 +8,8 @@ namespace OnaPlotter.Tests;
 /// its time for the route, are in RouteForecastTests.</summary>
 public class RoutePointProgressTests
 {
-    private const double Nm = Format.MetersPerNm;
-    private const double SixKnots = 6 / Format.MsToKnots;
+    private const double Nm = Unit.MetersPerNm;
+    private const double SixKnots = 6 / Unit.MsToKnots;
 
     // Legs of 6, 12 and 6 nm.
     private static readonly double[] Along = [0, 6 * Nm, 18 * Nm, 24 * Nm];
@@ -39,7 +39,7 @@ public class RoutePointProgressTests
     [Arguments(double.NaN, false)]
     public async Task A_Boat_Too_Slow_To_Tell_Has_Distances_Only(double? knots, bool hasTime)
     {
-        var at = new RoutePointProgress(Along, 1, new(3 * Nm, 600, 7200, knots / Format.MsToKnots)).At(3);
+        var at = new RoutePointProgress(Along, 1, new(3 * Nm, 600, 7200, knots / Unit.MsToKnots)).At(3);
 
         await Assert.That(at.Meters).IsEqualTo(21 * Nm);
         await Assert.That(at.Seconds is not null).IsEqualTo(hasTime);

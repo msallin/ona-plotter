@@ -1,0 +1,118 @@
+/* Document, text and what every surface shares. */
+
+html, body {
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    background-color: var(--sk-bg);
+    color: var(--sk-text);
+    /* No touch-action on body: text pages keep pinch-to-zoom for reduced vision.
+       Tap surfaces turn it off below. */
+    /* On the document too: iOS Safari reads a downward drag as "reveal URL bar" or
+       "exit fullscreen". No overflow: hidden, which would stop pages that scroll. */
+    overscroll-behavior: none;
+}
+
+/* iOS Safari ignores user-scalable=no; touch-action: manipulation stops the
+   pinch and double-tap zoom on tap surfaces. */
+.nav-scrollable,
+.chart-panel,
+.chart-quick-bar,
+.hud-stack,
+.confirm-dialog,
+.confirm-backdrop,
+.waypoint-dialog,
+.note-dialog,
+.alarm-banner-stack,
+.toast-stack {
+    touch-action: manipulation;
+}
+
+/* iOS: safe areas, momentum scroll, tap highlight. */
+html {
+    /* Inherited: no grey flash on tap; controls show their own states. */
+    -webkit-tap-highlight-color: transparent;
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    /* No browser pinch or double-tap zoom on the chrome, one-finger pan still works;
+       the chart's canvas sets its own touch-action (gl/glInput.js). */
+    touch-action: pan-x pan-y;
+}
+
+/* Installed app: the document doesn't scroll. <html>'s height includes the safe-area
+   padding, leaving --app-height; pages scroll inside <main>. A Safari tab keeps
+   body scroll so its address bar can collapse. */
+@media all and (display-mode: standalone), all and (display-mode: fullscreen) {
+    html, body {
+        height: 100%;
+        overflow: hidden;
+    }
+}
+
+/* Fullscreen keeps the topbar: it holds the only button that ends it. */
+:fullscreen {
+    overscroll-behavior: none;
+}
+
+a, .btn-link {
+    color: var(--sk-accent);
+}
+
+/* FocusOnNavigate focuses the h1 for screen readers; a ring would suggest a
+   control. Plain :focus, as a scripted focus may count as focus-visible. */
+h1:focus {
+    outline: none;
+}
+
+h2 {
+    font-size: 1.4rem;
+    font-weight: 600;
+    color: var(--sk-text);
+}
+
+.content {
+    padding-top: 1.1rem;
+}
+
+.text-muted {
+    color: var(--sk-text-muted) !important;
+}
+
+/* Inputs always show focus, buttons only for keyboard focus (no halo after a
+   tap). Outline, not box-shadow: it survives an overflow:hidden parent. */
+.form-check-input:focus {
+    box-shadow: 0 0 0 0.1rem var(--sk-bg), 0 0 0 0.25rem var(--sk-accent);
+}
+.btn:focus-visible, .map-btn:focus-visible, .ctrl-btn:focus-visible,
+.chart-quick-chip:focus-visible, .route-action-btn:focus-visible,
+.position-format-option:focus-visible, .section-toggle:focus-visible, [role="button"]:focus-visible {
+    outline: 2px solid var(--sk-accent);
+    outline-offset: 2px;
+    box-shadow: none;
+}
+
+/* Skip link: on screen only when focused. */
+.skip-link {
+    position: absolute;
+    top: -999px;
+    left: 8px;
+    z-index: var(--z-modal);
+    padding: 8px 14px;
+    background: var(--sk-surface);
+    color: var(--sk-text);
+    border: 2px solid var(--sk-accent);
+    border-radius: 6px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.skip-link:focus {
+    top: 8px;
+}
+
+/* Run with steps(1, end): a fade would draw every frame for as long as an alarm
+   lasts. cue-dim keeps text readable. */
+@keyframes cue-blink {
+    0%        { opacity: 1; }
+    50%, 100% { opacity: 0; }
+}
+@keyframes cue-dim {
+    0%        { opacity: 1; }
+    50%, 100% { opacity: 0.55; }
+}

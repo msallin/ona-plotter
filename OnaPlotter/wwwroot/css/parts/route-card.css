@@ -1,0 +1,207 @@
+/* The route card: next waypoint, legs and totals. */
+
+/* A long route name is cut, so the buttons stay in reach. */
+.route-panel { max-width: calc(100cqi - 2 * var(--hud-edge)); }
+
+/* Previous / next waypoint (RouteLegMoves.MoveLegAsync); disabled at the ends. */
+.route-wp-step-btn {
+    appearance: none;
+    background: transparent;
+    border: 1px solid var(--sk-border);
+    color: var(--sk-text);
+    border-radius: 4px;
+    padding: 0 6px;
+    margin: 0 2px;
+    line-height: 1;
+    font-size: 1rem;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.route-wp-step-btn:hover:not(:disabled),
+.route-wp-step-btn:focus-visible {
+    background: var(--sk-surface-hover);
+    border-color: var(--sk-accent-dim);
+    outline: none;
+}
+.route-wp-step-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* Compact: prev / next pinned to the card's edges, leaving the middle to metrics. */
+.route-panel-compact {
+    position: relative;
+}
+.route-panel-compact .hud-card-title {
+    /* The compact title row holds only the positioned buttons. */
+    min-height: 0;
+}
+.route-panel-compact .route-wp-step-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 1;
+}
+.route-panel-compact .route-wp-step-btn:first-of-type {
+    left: 4px;
+}
+.route-panel-compact .route-wp-step-btn:last-of-type {
+    right: 4px;
+}
+/* 56px = 4 offset + 2 margin + 44 chevron + 6 air. */
+.route-panel-compact .route-info-row,
+.route-panel-compact .route-total-row {
+    padding-left: 56px;
+    padding-right: 56px;
+}
+/* The hint box clears the arrows. */
+.route-panel-compact .rule-dormant-hint {
+    margin-left: 48px;
+    margin-right: 48px;
+}
+
+/* One row of metrics: width is plentiful, height isn't. Longer units or a date may
+   wrap a metric to a second row. */
+.route-info-row {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px 14px;
+    margin-top: 4px;
+    align-items: baseline;
+}
+.route-panel-long-units .route-info-row,
+.route-panel-next-day .route-info-row { flex-wrap: wrap; }
+.route-info-item {
+    /* Label and value on one line, unbreakable, so it reads as one item. */
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+/* The route's total and arrival, dimmer than the next waypoint's values; one line. */
+.route-total-row {
+    display: flex;
+    gap: 10px;
+    margin-top: 6px;
+    font-size: 0.75rem;
+    color: var(--sk-text-muted);
+    font-variant-numeric: tabular-nums;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+}
+.map-container.big-type .route-total-row {
+    /* Big screen: a rule keeps the two rows from reading as one. */
+    padding-top: 6px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+.route-total-label {
+    color: var(--sk-text-muted);
+    opacity: 0.7;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: 0.65rem;
+    align-self: center;
+}
+/* Compact shows the short one. */
+.route-total-label-short { display: none; }
+.route-total-value {
+    color: var(--sk-text);
+}
+
+/* --sev-* keeps XTE readable on dark and light cards (Format.XteClass). */
+.xte-ok { color: var(--sev-ok); }
+.xte-warn { color: var(--sev-warn); }
+.xte-danger { color: var(--sev-danger); }
+
+/* A stopping route fades as its line does, pulsing in steps like the alarm cues as
+   it may last through an outage. */
+.route-panel.route-stopping {
+    opacity: 0.45;
+    animation: route-stopping-pulse 1.2s steps(1, end) infinite;
+}
+@keyframes route-stopping-pulse {
+    0%        { opacity: 0.65; }
+    50%, 100% { opacity: 0.45; }
+}
+
+/* ===== Compact map ===== */
+
+@container map (max-width: 719px) or (max-height: 440px) {
+    /* Compact route card: no per-leg TTG / ETA (the footer's totals read steadier).
+       XTE stays: the chart can't show it at phone zoom. */
+    .route-panel {
+        padding: 4px 8px !important;
+    }
+    /* Never wider than the centre stack's cap. */
+    .map-container .route-panel { --hud-font-route: 0.85rem; max-width: 100%; }
+    /* Big screen mode keeps its sizes. */
+    .map-container.big-type .route-panel { --hud-font-route: 1.1rem; }
+    .map-container.big-type .route-total-row { font-size: 0.75rem; gap: 10px; }
+    .map-container.big-type .route-total-label { font-size: 0.65rem; }
+    /* Gutter: 4 + 2 margin + 44 button = 50px, less 8 padding, plus 10 clear. */
+    .map-container .route-panel-compact .route-info-row,
+    .map-container .route-panel-compact .route-total-row {
+        padding-left: 52px;
+        padding-right: 52px;
+    }
+    .map-container .route-info-row {
+        flex-wrap: wrap;
+        gap: 4px 10px;
+    }
+    /* The footer wraps between items rather than run the ETA under the chevron. */
+    .map-container .route-total-row {
+        font-size: 0.65rem;
+        gap: 2px 6px;
+        flex-wrap: wrap;
+    }
+    .map-container .route-total-label {
+        font-size: 0.6rem;
+    }
+    /* "Total" keeps the footer on one line at 384px with an overnight ETA. */
+    .map-container:not(.big-type) .route-total-label-long { display: none; }
+    .map-container:not(.big-type) .route-total-label-short { display: inline; }
+    .route-panel .route-info-item-leg-time { display: none !important; }
+}
+
+/* Two metrics a row, so cells don't reflow as values change; a cell never shrinks
+   below its metric, so a very narrow card wraps to one. */
+@container map (max-width: 719px) {
+    /* At most two a line; min-width breaks a line that can't hold two. */
+    .map-container .route-info-item {
+        flex: 1 1 40%;
+        min-width: max-content;
+    }
+}
+
+/* Phone portrait: the card takes the map's width, so it and its chevrons don't
+   move as values tick. Not on a short map, where a grid would run under them. */
+@container map (max-width: 719px) and (min-height: 441px) {
+    .map-container .route-info-row {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(max-content, 1fr));
+    }
+    .map-container .route-panel {
+        width: calc(100cqi - 2 * var(--hud-edge));
+    }
+}
+/* Narrowest phones: the second value wraps. */
+@container map (max-width: 359px) and (min-height: 441px) {
+    .map-container .route-panel-compact.route-panel-long-units .route-info-row { display: flex; }
+}
+
+/* Short map: the route card (which the popup repeats) and chips step aside. */
+@container map (max-height: 440px) {
+    .map-container:has(.route-popup) .route-panel,
+    .map-container:has(.route-popup) .chart-quick-chip { display: none; }
+}
+
+/* ===== Big screen ===== */
+
+@container map (min-width: 720px) and (max-width: 1023px) and (min-height: 441px) {
+    /* Six values don't always fit a row. */
+    .map-container.big-type .route-info-row { flex-wrap: wrap; }
+}

@@ -1,16 +1,16 @@
-// Cascade guard for app.css. Run via:
+// Cascade guard for app.css and its parts. Run via:
 //   node --test scripts/__tests__/app-css-cascade.test.mjs
 //
 // A rule inside a size tier (`@container map (max-width: 719px)`, the
 // compact-device @media, `(pointer: coarse)`, ...) adds no specificity,
-// so a base rule later in the file that sets the same property at the
-// same or higher specificity silently wins on the very screens the
-// override is for. That is how the phone route card kept its desktop
+// so a base rule that comes later, in the same part or a later one, and
+// sets the same property at the same or higher specificity silently wins
+// on the very screens the override is for: a phone card in its desktop
 // layout. The fix convention: put the override behind its base rule,
 // prefix it with .map-container, or let the base rule read a token the
-// tier redefines. scripts/css-cascade.mjs finds
-// violations; this test runs it over app.css with a short allowlist of
-// later rules that are meant to win.
+// tier redefines. scripts/css-cascade.mjs finds violations; this test runs
+// it over all parts with a short allowlist of later rules that are meant
+// to win.
 //
 // Limits: the detector pairs selectors by the classes of their last
 // compound, so it cannot see two different classes on one element
@@ -29,13 +29,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readdirSync } from 'node:fs';
+import { appCssParts } from '../app-css.mjs';
 import {
     parseRules, findCascadeLosses, specificity, compareSpecificity, propertiesOverlap, lastCompound,
 } from '../css-cascade.mjs';
 
-const APP_CSS = fileURLToPath(new URL('../../OnaPlotter/wwwroot/css/app.css', import.meta.url));
+// The rules of all parts as one sheet; `line` names the part: "parts/hud.css:42".
+const appCssRules = () => appCssParts()
+    .flatMap(({ name, text }) => parseRules(text).map(r => ({ ...r, line: `${name}:${r.line}` })))
+    .map((r, order) => ({ ...r, order }));
 
 // State tiers that must outrank a size tier when they sit on an ancestor
 // of the element: Big HUD / big type keep helm-size type and targets on a
@@ -51,17 +54,10 @@ function hasAncestorState(selector) {
 }
 
 // Later rules that win on purpose or never meet the override's element,
-// as "override selector => later selector", each with its reason; an
-// entry with `props` holds only for those properties.
+// as "override selector => later selector", for these properties only.
 const ALLOWED_PAIRS = new Map([
     // A collapsed waypoint list drops the open sheet's height cap.
-    ['.map-container .route-edit-list => .route-edit-list.collapsed', { props: ['max-height'], reason: 'collapsed chip has no height cap' }],
-    ['.chart-item => .chart-item.chart-item-virtual', { props: ['padding'], reason: 'a fixed row height holds the 44 px button, centred, on every screen' }],
-    // The menu button is hidden on wide screens; the compact-device block
-    // shows it again with its own !important rule.
-    ['.topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'menu button re-shown by the compact !important rule'],
-    ['.top-row .topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'menu button re-shown by the compact !important rule'],
-    ['.topbar-search .topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'different button (search, not menu)'],
+    ['.map-container .route-edit-list => .route-edit-list.collapsed', ['max-height']],
 ]);
 
 // Later rules for one component that keep their own size on purpose, or
@@ -72,7 +68,6 @@ const COMPONENT_RULES = new Map([
     ['.anchor-edit-chips > .map-btn', 'a chip row that must fit its panel; the 44 px height stays'],
     ['.region-mode-toggle .map-btn', 'two halves of one toggle; the 44 px height stays'],
     ['.note-popup-actions .map-btn', 'the popup\'s buttons share one row and may shrink'],
-    ['.confirm-multichoice-item input[type="checkbox"]', 'the whole row is the touch target'],
     ['.polar-plot svg', 'a drawing, not an icon'],
     ['.sailsteer-container svg', 'a drawing, not an icon'],
 ]);
@@ -81,16 +76,22 @@ function allow(later, override, property) {
     if (hasAncestorState(later.selector)) return true;
     if (COMPONENT_RULES.has(later.selector) && !override.selector.includes(later.selector.match(/^\.[-\w]+/)[0])) return true;
     if (later.context.some(c => c.includes('prefers-reduced-motion'))) return true;
-    const entry = ALLOWED_PAIRS.get(`${override.selector} => ${later.selector}`);
-    if (entry === undefined) return false;
-    return typeof entry === 'string' || entry.props.includes(property);
+    return ALLOWED_PAIRS.get(`${override.selector} => ${later.selector}`)?.includes(property) ?? false;
 }
 
-const describe = f => `line ${f.override.line} ${f.override.selector} { ${f.property}: ${f.override.value} } `
-    + `loses to line ${f.beatenBy.line} ${f.beatenBy.selector} { ${f.beatenBy.value} }`;
+const describe = f => `${f.override.line} ${f.override.selector} { ${f.property}: ${f.override.value} } `
+    + `loses to ${f.beatenBy.line} ${f.beatenBy.selector} { ${f.beatenBy.value} }`;
+
+test('app.css: imports every part once, before any rule', () => {
+    const imported = appCssParts().map(p => p.name).slice(0, -1);
+    const files = readdirSync(new URL('../../OnaPlotter/wwwroot/css/parts/', import.meta.url)).map(f => `parts/${f}`);
+    assert.deepEqual([...imported].sort(), files.sort());
+    // A browser ignores an @import that follows a rule.
+    assert.doesNotMatch(appCssParts().at(-1).text, /\}[\s\S]*@import/);
+});
 
 test('app.css: no size-tier override loses to a later base rule', () => {
-    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
+    const rules = appCssRules();
     assert.ok(rules.length > 1000, `parsed ${rules.length} rules; the parser lost track of the file`);
     const findings = findCascadeLosses(rules, { allow });
     assert.deepEqual(findings.map(describe), [],
@@ -98,20 +99,18 @@ test('app.css: no size-tier override loses to a later base rule', () => {
         + 'or add the pair to ALLOWED_PAIRS with its reason.');
 });
 
-test('app.css: every allowlisted pair still exists', () => {
+test('app.css: every allowlisted pair is still a loss', () => {
     // A stale entry would hide a future, real loss under the same names.
-    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
-    const selectors = new Set(rules.map(r => r.selector));
-    for (const pair of ALLOWED_PAIRS.keys()) {
-        const [override, later] = pair.split(' => ');
-        assert.ok(selectors.has(override) && selectors.has(later), `stale allowlist entry: ${pair}`);
-    }
-    for (const later of COMPONENT_RULES.keys()) assert.ok(selectors.has(later), `stale allowlist entry: ${later}`);
+    const losses = findCascadeLosses(appCssRules());
+    const pairs = new Set(losses.map(f => `${f.override.selector} => ${f.beatenBy.selector}`));
+    const winners = new Set(losses.map(f => f.beatenBy.selector));
+    assert.deepEqual([...ALLOWED_PAIRS.keys()].filter(pair => !pairs.has(pair)), []);
+    assert.deepEqual([...COMPONENT_RULES.keys()].filter(later => !winners.has(later)), []);
 });
 
 test('app.css: a focused name input shows its accent border in every theme', () => {
     // The input has no outline, so the border is the only sign of focus.
-    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
+    const rules = appCssRules();
     const focus = rules.find(r => r.selector === '.route-name-input:focus');
     assert.ok(focus.decls.some(d => d.prop === 'border-color' && d.value === 'var(--sk-accent)'));
     const beatsFocus = rules.filter(r => lastCompound(r.selector) === '.route-name-input'
@@ -121,7 +120,7 @@ test('app.css: a focused name input shows its accent border in every theme', () 
 });
 
 test('app.css: Delete keeps its danger colours while it is hovered', () => {
-    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
+    const rules = appCssRules();
     const danger = rules.find(r => r.selector === '.map-btn.route-action-danger');
     const hovered = rules.filter(r => /^\.map-btn(:where\(.*\))?:hover$/.test(r.selector));
     assert.ok(hovered.length > 0);
@@ -133,7 +132,7 @@ test('app.css: Delete keeps its danger colours while it is hovered', () => {
 test('app.css: a touch size follows any pointer, not the primary one', () => {
     // A helm touchscreen with a mouse reports a fine primary pointer. The
     // coachmark explains the long press to someone without a mouse.
-    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
+    const rules = appCssRules();
     const primaryOnly = rules.filter(r => r.context.includes('@media (pointer: coarse)')).map(r => r.selector);
     assert.deepEqual(primaryOnly, ['.touch-coachmark']);
 });

@@ -156,6 +156,16 @@ public class RouteApiTests
     }
 
     [Test]
+    public async Task GetGeometry_TransportTimeoutOrMalformed_Fails()
+    {
+        foreach (var http in ApiTestHelpers.FailingClients())
+        {
+            var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+            await Assert.That((await api.GetGeometryAsync("/resources/routes/abc")).Success).IsFalse();
+        }
+    }
+
+    [Test]
     public async Task GetGeometry_UsesCorrectUrl()
     {
         string? capturedUrl = null;

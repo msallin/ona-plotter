@@ -73,11 +73,11 @@ builder.Services.AddSingleton<IServerSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
 builder.Services.AddSingleton<IVectorBaseSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
+builder.Services.AddSingleton<ITabHolds, TabHolds>();
 // In-progress route-edit snapshots survive a page reload via
 // localStorage. The store is consulted on app start so a save that
 // failed mid-edit (no network, not logged in, accidental refresh)
 // can be recovered rather than silently lost.
-builder.Services.AddSingleton<ITabHolds, TabHolds>();
 builder.Services.AddSingleton<IRouteDraftStore, RouteDraftStore>();
 // Detected once per session (navigator.hardwareConcurrency + UA).
 // Sizes the chart's tile budget; no user-facing knob.

@@ -1,6 +1,6 @@
 /* Icon and label; icons alone while .page.sidebar-collapsed. */
 
-.nav-icon {
+::deep .nav-icon {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -10,14 +10,14 @@
     opacity: 0.7;
 }
 
-.nav-icon svg {
+::deep .nav-icon svg {
     /* Readable at arm's length; currentColor follows the link's state. */
     width: 1.4rem;
     height: 1.4rem;
     display: block;
 }
 
-.nav-label {
+::deep .nav-label {
     display: inline;
     font-size: 0.9rem;
     white-space: nowrap;
@@ -25,11 +25,11 @@
     text-overflow: ellipsis;
 }
 
-.nav-item {
+::deep .nav-item {
     padding: 0 1rem 0.3rem;
 }
 
-.nav-item:first-of-type {
+::deep .nav-item:first-of-type {
     padding-top: 1rem;
 }
 
@@ -87,10 +87,10 @@
 }
 
 /* The rail: links as wide as it, for a 44px target, icons centred. */
-.page.sidebar-collapsed .nav-label {
+.page.sidebar-collapsed .nav-scrollable ::deep .nav-label {
     display: none;
 }
-.page.sidebar-collapsed .nav-item,
+.page.sidebar-collapsed .nav-scrollable ::deep .nav-item,
 .page.sidebar-collapsed .nav-collapse-row {
     padding-inline: 0;
 }
@@ -98,7 +98,7 @@
     justify-content: center;
     padding: 0.5rem;
 }
-.page.sidebar-collapsed .nav-icon {
+.page.sidebar-collapsed .nav-scrollable ::deep .nav-icon {
     width: auto;
 }
 
@@ -122,18 +122,18 @@
 
 /* The compact drawer always has room for labels, collapsed or not. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .page.sidebar-collapsed .nav-label { display: inline; }
-    .page.sidebar-collapsed .nav-item { padding-inline: 1rem; }
+    .page.sidebar-collapsed .nav-scrollable ::deep .nav-label { display: inline; }
+    .page.sidebar-collapsed .nav-scrollable ::deep .nav-item { padding-inline: 1rem; }
     .nav-collapse-row { display: none; }
-    .nav-icon {
+    ::deep .nav-icon {
         width: auto;
         height: 1.5rem;
     }
-    .nav-icon svg {
+    ::deep .nav-icon svg {
         width: 1.2rem;
         height: 1.2rem;
     }
-    .nav-label {
+    ::deep .nav-label {
         font-size: 0.85rem;
     }
     .nav-scrollable ::deep .nav-link,

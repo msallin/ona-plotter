@@ -43,11 +43,7 @@ public static class UniqueRouteName
 
         if (!taken.Contains(baseName)) return baseName;
 
-        // Bounded loop: 9999 candidates is far more than any helm will
-        // ever hit, but the upper limit stops a runaway in pathological
-        // tests / corrupted data. Falls back to the base name unchanged
-        // - the server will then surface the duplicate visually, which
-        // is no worse than today.
+        // The limit ends the search with odd data; the name is then a duplicate.
         for (int i = 2; i < 10000; i++)
         {
             var candidate = $"{baseName} ({i})";

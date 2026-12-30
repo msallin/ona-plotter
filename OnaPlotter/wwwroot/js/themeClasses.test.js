@@ -4,7 +4,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { appCssText } from '../../../scripts/app-css.mjs';
 import { PALETTE_CLASSES } from './themeClasses.js';
 
 const CHART = 'ona-gl-map';
@@ -32,9 +32,7 @@ function backgroundClasses(css) {
 
 describe('PALETTE_CLASSES', () => {
     it('holds every class app.css keys the chart background or --sk-bg on', () => {
-        const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
-
-        const classes = backgroundClasses(css);
+        const classes = backgroundClasses(appCssText());
 
         // Not vacuous: one that only sets --sk-bg's value, one on the chart.
         assert.ok(classes.includes('theme-high-contrast'));

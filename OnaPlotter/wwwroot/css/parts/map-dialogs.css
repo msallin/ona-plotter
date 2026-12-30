@@ -1,0 +1,188 @@
+/* The waypoint, note and region dialogs over the chart. */
+
+.waypoint-dialog {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: var(--z-popup);
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    padding: 16px 20px;
+    min-width: min(220px, calc(100cqi - 2 * var(--hud-edge)));
+    max-width: calc(100cqi - 2 * var(--hud-edge));
+    /* A landscape phone with the keyboard up leaves about 300px. */
+    max-height: calc(100cqb - 2 * var(--hud-edge));
+    overflow-y: auto;
+    box-shadow: var(--panel-shadow);
+}
+
+/* Wider, for the description. */
+.note-dialog { min-width: 300px; max-width: min(92vw, 460px); }
+.note-dialog-body {
+    margin-top: 8px;
+    resize: vertical;
+    min-height: 80px;
+    font-family: inherit;
+    line-height: 1.4;
+}
+
+/* The note, waypoint and region dialogs' buttons. */
+.dialog-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+/* Dialog fields stack; the edit bar's fixed width would share a row. */
+.waypoint-dialog .route-name-input {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+}
+.waypoint-dialog .route-name-input + .route-name-input {
+    margin-top: 8px;
+}
+
+/* ===== Position ===== */
+
+/* Format and Paste over the fields, and below them how the position was read,
+   checked before saving. */
+.position-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 10px 0;
+}
+.position-entry-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+/* Three segments on one track; only the chosen one is filled. */
+.position-format {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    /* Inset shadow, not a border, so a touch segment gets the full height. */
+    box-shadow: inset 0 0 0 1px var(--panel-border);
+    border-radius: 9px;
+}
+.position-format-option {
+    min-width: 3.8em;
+    min-height: 28px;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--panel-text-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+@media (hover: hover) { .position-format-option:hover {
+    color: var(--panel-text);
+} }
+.position-format-option.active {
+    background: rgba(var(--sk-accent-rgb), 0.3);
+    box-shadow: inset 0 0 0 1px rgba(var(--sk-accent-rgb), 0.7);
+    color: var(--panel-text);
+}
+.position-paste {
+    gap: 6px;
+}
+.position-field {
+    display: grid;
+    grid-template-columns: 5.5em 1fr;
+    align-items: center;
+    font-size: 0.8rem;
+    color: var(--panel-text-muted);
+}
+.position-field .route-name-input {
+    font-variant-numeric: tabular-nums;
+}
+/* Thicker too: at night the focus ring is as red. */
+.waypoint-dialog .route-name-input.is-invalid {
+    border-color: var(--sev-danger);
+    box-shadow: 0 0 0 1px var(--sev-danger);
+}
+.position-reading {
+    /* A fixed box, so nothing moves as the text changes. */
+    min-height: 2.6em;
+    width: 0;
+    min-width: 100%;
+    font-size: 0.8rem;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    color: var(--panel-text);
+}
+.position-refused {
+    color: var(--sev-danger);
+    font-weight: 600;
+}
+@media (any-pointer: coarse) {
+    .position-entry .map-btn,
+    .position-format-option { min-width: 48px; min-height: 44px; }
+    .position-format { padding: 0; }
+    .position-field .route-name-input { min-height: 44px; }
+    /* Under 16px iOS Safari zooms on focus. */
+    .waypoint-dialog .route-name-input { font-size: 16px; }
+    /* Touch label size on a compact map too. */
+    .waypoint-dialog { --hud-font-label: 0.7rem; }
+}
+/* Landscape phone: side by side, so position and Save show together. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .waypoint-dialog:has(.position-entry) {
+        width: 500px;
+        max-width: calc(100cqi - 2 * var(--hud-edge));
+        padding-block: 10px;
+    }
+    .position-entry {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        margin: 6px 0;
+    }
+    .position-entry-tools, .position-reading { grid-column: 1 / -1; }
+    .position-entry ~ .note-dialog-body {
+        height: 44px;
+        min-height: 44px;
+        margin-top: 0;
+    }
+}
+
+/* ===== Region ===== */
+
+/* Styled like the name input. */
+.region-radius-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+}
+.region-radius-chips .map-btn {
+    font-size: 0.75rem;
+    padding: 4px 10px;
+    min-width: 0;
+}
+@media (any-pointer: coarse) {
+    .region-radius-chips .map-btn {
+        font-size: 0.78rem;
+        padding: 10px 14px;
+        min-height: 44px;
+        min-width: 44px;
+    }
+}
+
+.region-mode-toggle {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 10px;
+}
+.region-mode-toggle .map-btn {
+    flex: 1;
+    padding: 6px 10px;
+    font-size: 0.82rem;
+}

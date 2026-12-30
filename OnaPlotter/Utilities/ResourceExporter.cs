@@ -62,7 +62,7 @@ public static class ResourceExporter
     /// the description as <c>desc</c>. Numbered names (WP1, WP2, ...)
     /// are left out: they say nothing a reader's own numbering doesn't,
     /// and a route OnaPlotter saved (generic names on every point) then
-    /// exports as bare positions, as it always did.
+    /// exports as bare positions.
     /// <code>
     /// coordinatesMeta [{name:"WP1", description:"2026-12-15 16:00 · TWS 13.9 kn"}, {name:"Buoy A"}]
     ///   -> &lt;rtept ..&gt;&lt;desc&gt;2026-12-15 16:00 · TWS 13.9 kn&lt;/desc&gt;&lt;/rtept&gt;
@@ -101,7 +101,7 @@ public static class ResourceExporter
     /// <c>{ name, description? }</c> entry per exported point (names as
     /// OnaPlotter writes them), so the file re-imports with its point
     /// data; otherwise (no meta, or numbered names only) the properties
-    /// carry name / description / distance only, as they always did.</summary>
+    /// carry name / description / distance only.</summary>
     public static string? RouteGeoJson(SignalkRoute route)
     {
         if (WholeLine(route) is not { } line) return null;
@@ -382,11 +382,8 @@ public static class ResourceExporter
         return closed;
     }
 
-    // Properties-bag construction is inlined at each export site via
-    // the per-shape named records (GeoJsonRouteProperties,
-    // GeoJsonWaypointProperties, GeoJsonTitleDescProperties,
-    // GeoJsonRegionProperties) so source-gen, not reflection, picks
-    // the shape. See OnaPlotter/Models/GeoJsonDtos.cs.
+    // The properties bags are named records, so their serialiser is generated
+    // at compile time (Models/GeoJsonDtos.cs).
 }
 
 /// <summary>Opt-in toggles for per-trkpt extensions emitted by

@@ -8,8 +8,7 @@ namespace OnaPlotter.Services.Pois;
 /// <summary>
 /// Marine-POI provider backed by the public Overpass API. Default
 /// endpoint is <c>https://overpass-api.de/api/interpreter</c>; the
-/// constructor accepts an override for tests (or a future SignalK
-/// server-side proxy plugin).
+/// constructor accepts an override for tests.
 ///
 /// <para>Politeness: one in-flight request at a time. The public
 /// Overpass instance documents a "no parallel requests, no bulk

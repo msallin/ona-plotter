@@ -1,0 +1,89 @@
+/* Paths: the Signal K paths in use. */
+
+/* Paths page: the Signal K paths used, by what, from which plugin, and whether live. */
+.paths-table {
+    display: grid;
+    /* live, path, value, used for, publisher */
+    grid-template-columns: 40px minmax(220px, 1.2fr) minmax(130px, 0.9fr) minmax(180px, 1.2fr) minmax(180px, 1.3fr);
+    gap: 0;
+    border: 1px solid var(--sk-border);
+    border-radius: 6px;
+    overflow: hidden;
+    margin-bottom: 8px;
+    /* Rows are display:contents, so the group's table is what skips (.rawstream-entry). */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
+}
+.paths-row {
+    display: contents;
+}
+.paths-row > span,
+.paths-row > code {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--sk-border);
+    background: var(--sk-surface);
+    font-size: 0.85rem;
+    line-height: 1.35;
+}
+.paths-row:last-child > * { border-bottom: none; }
+.paths-row-header > span {
+    background: var(--sk-surface-hover);
+    color: var(--sk-text-muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 600;
+}
+.paths-row-live .paths-live { color: var(--sev-ok); font-weight: 700; }
+.paths-row-missing .paths-live,
+.paths-row-unchecked .paths-live { color: var(--sk-text-muted); }
+.paths-row-missing > * { opacity: 0.7; }
+/* A path that should be set but isn't (anchor radius while not armed). */
+.paths-row-warn .paths-live,
+.paths-row-warn .paths-value { color: var(--sev-warn); font-weight: 700; }
+.paths-path {
+    font-family: var(--bs-font-monospace, monospace);
+    color: var(--sk-text);
+    font-size: 0.78rem;
+    word-break: break-all;
+}
+.paths-plugin code {
+    font-size: 0.75rem;
+    color: var(--sk-accent);
+    background: transparent;
+    padding: 0;
+}
+.paths-value {
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.78rem;
+    color: var(--sev-ok);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.paths-row-missing .paths-value { color: var(--sk-text-muted); }
+
+/* On phones each row is its own grid. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .paths-table { display: block; }
+    .paths-row.paths-row-header { display: none; }
+    .paths-row {
+        display: grid;
+        grid-template-columns: 40px 1fr;
+        grid-template-rows: auto auto auto auto;
+        grid-template-areas:
+            "live path"
+            ".    value"
+            ".    use"
+            ".    plugin";
+        border-bottom: 1px solid var(--sk-border);
+    }
+    .paths-row > span,
+    .paths-row > code { border-bottom: none; }
+    .paths-row .paths-live { grid-area: live; }
+    .paths-row .paths-path { grid-area: path; }
+    .paths-row .paths-value { grid-area: value; }
+    .paths-row .paths-use { grid-area: use; color: var(--sk-text-muted); }
+    .paths-row .paths-plugin { grid-area: plugin; font-size: 0.75rem; }
+}

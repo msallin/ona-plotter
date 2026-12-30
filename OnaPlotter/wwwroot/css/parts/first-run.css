@@ -1,0 +1,101 @@
+/* First run: the welcome card and the long-press hint. */
+
+/* First-run welcome card; it stands in for the touch coachmark that first visit. */
+/* Absolute: centred on the chart, leaving topbar and sidebar usable. */
+.welcome-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    z-index: calc(var(--z-modal) - 1);
+    animation: welcome-fade 0.2s ease-out;
+}
+.welcome-card {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: var(--z-modal);
+    width: min(92cqi, 440px);
+    /* A landscape phone is short: scroll so "Got it" stays reachable. */
+    max-height: calc(100cqb - 32px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border: 1px solid rgba(var(--ann-route-rgb), 0.5);
+    border-radius: 10px;
+    padding: 22px 26px;
+    box-shadow: var(--panel-shadow);
+    animation: welcome-pop 0.22s ease-out;
+}
+.welcome-card h3 {
+    margin: 0 0 6px 0;
+    font-size: 1.25rem;
+    color: var(--panel-text);
+    letter-spacing: 0.01em;
+}
+.welcome-sub { color: var(--panel-text-muted); margin: 0 0 14px 0; font-size: 0.9rem; }
+.welcome-steps {
+    margin: 0 0 18px 0;
+    padding-left: 1.4em;
+    font-size: 0.88rem;
+    line-height: 1.5;
+}
+.welcome-steps li { margin-bottom: 10px; color: var(--panel-text); }
+.welcome-steps strong { color: inherit; font-weight: 700; }
+.welcome-kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    background: rgba(var(--ann-route-rgb), 0.18);
+    border: 1px solid rgba(var(--ann-route-rgb), 0.5);
+    border-radius: 3px;
+    color: var(--panel-text);
+    font-family: var(--bs-font-monospace, monospace);
+    font-size: 0.82em;
+}
+.welcome-dismiss {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+@keyframes welcome-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes welcome-pop {
+    from { opacity: 0; transform: translate(-50%, -46%) scale(0.96); }
+    to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Touch only: the long-press hint, shown once. */
+.touch-coachmark {
+    display: none;
+    /* In .map-container, above the bar and centre cards whatever their height. */
+    position: absolute;
+    bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 0px) + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    /* Under the controls tier: the More menu and Layers open over this spot. */
+    z-index: var(--z-quick-bar);
+    padding: 10px 18px;
+    /* The UI's own surface; a custom pulsing box jars on the chart. */
+    background: var(--sk-surface);
+    color: var(--sk-text);
+    font-size: 0.85rem;
+    border-radius: 999px;
+    border: 1px solid var(--sk-border);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    cursor: pointer;
+    /* Once, then rests: an endless animation keeps the GPU awake. */
+    animation: coachmark-pop 0.3s ease-out;
+    pointer-events: auto;
+    max-width: calc(100% - 2 * var(--hud-edge));
+    text-align: center;
+}
+@media (pointer: coarse) {
+    .touch-coachmark { display: block; }
+}
+@keyframes coachmark-pop {
+    from { transform: translate(-50%, 12px); opacity: 0; }
+    to { transform: translate(-50%, 0); opacity: 1; }
+}

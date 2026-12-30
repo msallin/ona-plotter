@@ -64,6 +64,22 @@ public class ResourceNormalizerTests
         await Assert.That(result.Longitude).IsNull();
     }
 
+    // A waypoint without the MOB block must not be taken for a MOB.
+    [Test]
+    [Arguments("""{"description":"Quiet bay"}""", "Quiet bay", false, false, null)]
+    [Arguments("""{"isMob":true,"isActive":true,"mobAlarmId":"alarm-1"}""", null, true, true, "alarm-1")]
+    public async Task Waypoint_LiftsDescriptionAndMobMarks_FromFeatureProperties(
+        string properties, string? description, bool isMob, bool isActive, string? alarmId)
+    {
+        var json = """{"feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.5,47.5]},"properties":""" + properties + "}}";
+        var wp = ResourceNormalizer.ReadWaypoint(JsonDocument.Parse(json).RootElement)!;
+
+        var result = ResourceNormalizer.Waypoint("w1", wp);
+
+        await Assert.That((result.Description, result.IsMob, result.IsMobActive, result.MobAlarmId))
+            .IsEqualTo((description, isMob, isActive, alarmId));
+    }
+
     [Test]
     public async Task Note_WithoutPosition_IsDropped()
     {

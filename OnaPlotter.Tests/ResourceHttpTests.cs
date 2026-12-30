@@ -8,10 +8,9 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the shared failure policy in <see cref="ResourceHttp"/>
-/// and the API clients that go through it. Every read and write must turn a
-/// non-2xx, a transport failure, an HttpClient timeout or a malformed
-/// body into a failed result (never an exception into Blazor's
+/// Pins the shared failure policy in <see cref="ResourceHttp"/>. Every read
+/// and write must turn a non-2xx, a transport failure, an HttpClient timeout
+/// or a malformed body into a failed result (never an exception into Blazor's
 /// renderer); only a caller-initiated cancel may propagate.
 /// </summary>
 public partial class ResourceHttpTests
@@ -26,18 +25,6 @@ public partial class ResourceHttpTests
     [JsonSerializable(typeof(Dictionary<string, Dto>))]
     [JsonSerializable(typeof(string))]
     private sealed partial class TestJsonContext : JsonSerializerContext;
-
-    /// <summary>Simulates HttpClient's internal timeout: the handler
-    /// throws a TaskCanceledException although the caller's token was
-    /// never cancelled.</summary>
-    private static HttpClient TimeoutClient() =>
-        ApiTestHelpers.MockClient(_ => throw new TaskCanceledException("timeout"));
-
-    private static HttpClient NetworkDownClient() =>
-        ApiTestHelpers.MockClient(_ => throw new HttpRequestException("DNS fail"));
-
-    private static HttpClient MalformedClient() =>
-        ApiTestHelpers.JsonClient(_ => "{ not json");
 
     // --- GetTextAsync -----------------------------------------------
 
@@ -69,7 +56,7 @@ public partial class ResourceHttpTests
     {
         var logger = new RecordingLogger<ResourceHttpTests>();
 
-        var r = await ResourceHttp.GetTextAsync(NetworkDownClient(), Url, logger);
+        var r = await ResourceHttp.GetTextAsync(ApiTestHelpers.NetworkDownClient(), Url, logger);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.StatusCode).IsNull();
@@ -80,7 +67,7 @@ public partial class ResourceHttpTests
     [Test]
     public async Task GetText_Timeout_FailsWithoutThrowing()
     {
-        var r = await ResourceHttp.GetTextAsync(TimeoutClient(), Url, NullLogger.Instance);
+        var r = await ResourceHttp.GetTextAsync(ApiTestHelpers.TimeoutClient(), Url, NullLogger.Instance);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("request timed out");
@@ -142,7 +129,7 @@ public partial class ResourceHttpTests
     [Test]
     public async Task GetJson_NetworkFailure_FailsWithoutStatus()
     {
-        var r = await ResourceHttp.GetJsonAsync(NetworkDownClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
+        var r = await ResourceHttp.GetJsonAsync(ApiTestHelpers.NetworkDownClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.StatusCode).IsNull();
@@ -152,7 +139,7 @@ public partial class ResourceHttpTests
     [Test]
     public async Task GetJson_HttpClientTimeout_Fails()
     {
-        var r = await ResourceHttp.GetJsonAsync(TimeoutClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
+        var r = await ResourceHttp.GetJsonAsync(ApiTestHelpers.TimeoutClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("request timed out");
@@ -161,7 +148,7 @@ public partial class ResourceHttpTests
     [Test]
     public async Task GetJson_MalformedBody_Fails()
     {
-        var r = await ResourceHttp.GetJsonAsync(MalformedClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
+        var r = await ResourceHttp.GetJsonAsync(ApiTestHelpers.MalformedClient(), Url, NullLogger.Instance, TestJsonContext.Default.Dto);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsEqualTo("malformed response");
@@ -279,137 +266,11 @@ public partial class ResourceHttpTests
     [Test]
     public async Task GetDict_AnyFailure_ReturnsNull()
     {
-        await Assert.That(await ResourceHttp.GetDictAsync(NetworkDownClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
-        await Assert.That(await ResourceHttp.GetDictAsync(TimeoutClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
-        await Assert.That(await ResourceHttp.GetDictAsync(MalformedClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
+        await Assert.That(await ResourceHttp.GetDictAsync(ApiTestHelpers.NetworkDownClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
+        await Assert.That(await ResourceHttp.GetDictAsync(ApiTestHelpers.TimeoutClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
+        await Assert.That(await ResourceHttp.GetDictAsync(ApiTestHelpers.MalformedClient(), Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
         var notFound = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
         await Assert.That(await ResourceHttp.GetDictAsync(notFound, Url, NullLogger.Instance, TestJsonContext.Default.DictionaryStringDto)).IsNull();
-    }
-
-    // --- Clients that read through the policy ----------------------
-
-    [Test]
-    public async Task ChartApi_TransportTimeoutOrMalformed_FallsBackToBuiltIns()
-    {
-        // The helm must keep the built-in basemaps whatever the SK
-        // server does; a timeout or a garbage body must not escape.
-        foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
-        {
-            var api = ApiTestHelpers.ChartApi(http);
-            var charts = await api.GetAllAsync();
-            await Assert.That(charts.Count).IsEqualTo(api.BuiltIns.Count);
-        }
-    }
-
-    [Test]
-    public async Task ChartApi_ServerError_FallsBackToBuiltIns()
-    {
-        var http = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));
-        var api = ApiTestHelpers.ChartApi(http);
-
-        var charts = await api.GetAllAsync();
-
-        await Assert.That(charts.Count).IsEqualTo(api.BuiltIns.Count);
-    }
-
-    [Test]
-    public async Task RouteApi_GetGeometry_TransportTimeoutOrMalformed_Fails()
-    {
-        foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
-        {
-            var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
-            await Assert.That((await api.GetGeometryAsync("/resources/routes/abc")).Success).IsFalse();
-        }
-    }
-
-    [Test]
-    public async Task PathApi_FlattensTree_AndFailsToEmpty()
-    {
-        var ok = new PathApi(
-            ApiTestHelpers.JsonClient(_ => """{"navigation":{"speedOverGround":{"value":3.1}}}"""),
-            ApiTestHelpers.FixedBaseUrl(), NullLogger<PathApi>.Instance);
-        await Assert.That(await ok.GetAvailablePathsAsync()).Contains("navigation.speedOverGround");
-
-        foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
-        {
-            var api = new PathApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<PathApi>.Instance);
-            await Assert.That(await api.GetAvailablePathsAsync()).IsEmpty();
-        }
-    }
-
-    [Test]
-    public async Task TrackApi_TransportTimeoutOrMalformed_IsAFailure()
-    {
-        foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
-        {
-            var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
-            await Assert.That((await api.GetServerTrackPointsAsync(null, null, TimeSpan.FromHours(1), TimeSpan.FromSeconds(30))).Success).IsFalse();
-        }
-    }
-
-    [Test]
-    public async Task RadarApi_Reads_TransportTimeoutOrMalformed_DegradeToNull()
-    {
-        // A failed list read is null (not an empty list) so the radar
-        // manager keeps the radars and overlays it has.
-        foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
-        {
-            var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
-            await Assert.That(await api.GetAllAsync()).IsNull();
-            await Assert.That(await api.GetStateAsync("r1")).IsNull();
-            await Assert.That(await api.GetCapabilitiesAsync("r1")).IsNull();
-        }
-    }
-
-    [Test]
-    public async Task RadarApi_SetControl_PutsWithoutNullFields_AndSurfacesServerError()
-    {
-        // Mayara rejects bodies carrying "auto":null etc. with HTTP 400,
-        // so the PUT body must omit unset optional fields.
-        string? body = null;
-        HttpMethod? method = null;
-        string? url = null;
-        var http = ApiTestHelpers.MockClient(req =>
-        {
-            method = req.Method;
-            url = req.RequestUri!.ToString();
-            body = req.Content!.ReadAsStringAsync().Result;
-            return new HttpResponseMessage(HttpStatusCode.BadRequest)
-            {
-                Content = new StringContent("""{"success":false,"error":"Control range value 12000 is not a legal value","controlId":"range"}"""),
-            };
-        });
-        var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
-        var value = new ControlValue { Value = JsonDocument.Parse("12000").RootElement };
-
-        var r = await api.SetControlAsync("r1", "range", value);
-
-        await Assert.That(method).IsEqualTo(HttpMethod.Put);
-        await Assert.That(url).IsEqualTo(ApiTestHelpers.TestBase + SignalKUrls.RadarControl("r1", "range"));
-        await Assert.That(body).IsEqualTo("""{"value":12000}""");
-        await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.Error).IsEqualTo("Control range value 12000 is not a legal value");
-        await Assert.That(r.StatusCode).IsEqualTo(400);
-    }
-
-    [Test]
-    public async Task BuddyListApi_Add_PostsUrnAndName()
-    {
-        string? body = null;
-        HttpMethod? method = null;
-        var http = ApiTestHelpers.MockClient(req =>
-        {
-            method = req.Method;
-            body = req.Content!.ReadAsStringAsync().Result;
-            return new HttpResponseMessage(HttpStatusCode.OK);
-        });
-        var api = new BuddyListApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<BuddyListApi>.Instance);
-
-        var r = await api.AddAsync("urn:mrn:imo:mmsi:338246284", "Morning Star");
-
-        await Assert.That(r.Success).IsTrue();
-        await Assert.That(method).IsEqualTo(HttpMethod.Post);
-        await Assert.That(body).IsEqualTo("""{"urn":"urn:mrn:imo:mmsi:338246284","name":"Morning Star"}""");
     }
 
     // --- Write methods share one failure policy ------------------------
@@ -454,8 +315,8 @@ public partial class ResourceHttpTests
     [Arguments("PUT")]
     public async Task Write_NetworkFailureAndTimeout_FailWithoutStatus(string verb)
     {
-        var down = await Write(verb, NetworkDownClient());
-        var slow = await Write(verb, TimeoutClient());
+        var down = await Write(verb, ApiTestHelpers.NetworkDownClient());
+        var slow = await Write(verb, ApiTestHelpers.TimeoutClient());
 
         await Assert.That(down.Error).IsEqualTo("DNS fail");
         await Assert.That(down.StatusCode).IsNull();
@@ -644,8 +505,8 @@ public partial class ResourceHttpTests
     [Test]
     public async Task PostCreate_NetworkFailureAndTimeout_FailWithoutStatus()
     {
-        var down = await ResourceHttp.PostCreateAsync(NetworkDownClient(), Url, new() { ["a"] = 1 });
-        var slow = await ResourceHttp.PostCreateAsync(TimeoutClient(), Url, new() { ["a"] = 1 });
+        var down = await ResourceHttp.PostCreateAsync(ApiTestHelpers.NetworkDownClient(), Url, new() { ["a"] = 1 });
+        var slow = await ResourceHttp.PostCreateAsync(ApiTestHelpers.TimeoutClient(), Url, new() { ["a"] = 1 });
 
         await Assert.That(down.Error).IsEqualTo("DNS fail");
         await Assert.That(down.StatusCode).IsNull();

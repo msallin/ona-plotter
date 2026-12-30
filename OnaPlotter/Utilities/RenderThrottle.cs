@@ -26,6 +26,7 @@ public sealed class RenderThrottle : IDisposable
     private readonly TimeSpan _interval;
     private readonly Action _fire;
     private readonly TimeProvider _time;
+    private readonly ILogger _logger;
     private ITimer? _timer;
     private SynchronizationContext? _context;
     private long _lastFire;
@@ -36,13 +37,16 @@ public sealed class RenderThrottle : IDisposable
     /// <param name="interval">Minimum spacing between fires.</param>
     /// <param name="fire">Work to run, typically a render request.</param>
     /// <param name="time">Clock and timer, injected so tests drive time.</param>
-    public RenderThrottle(TimeSpan interval, Action fire, TimeProvider time)
+    /// <param name="logger">Told of a trailing fire that throws: it has no
+    /// caller to throw to.</param>
+    public RenderThrottle(TimeSpan interval, Action fire, TimeProvider time, ILogger logger)
     {
         if (interval <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(interval), interval, "Interval must be positive.");
         _interval = interval;
         _fire = fire ?? throw new ArgumentNullException(nameof(fire));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>Ask for a fire. Runs now when the interval since the last
@@ -89,9 +93,8 @@ public sealed class RenderThrottle : IDisposable
         }
         catch (Exception ex)
         {
-            // Left as an unobserved task exception: thrown out of a timer
-            // callback it would end the runtime.
-            _ = Task.FromException(ex);
+            // Thrown out of a timer callback it would end the runtime.
+            _logger.LogHandledError("[render] a delayed render failed", ex);
         }
     }
 

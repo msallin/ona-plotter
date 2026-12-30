@@ -25,7 +25,7 @@ public class RelativePlotModelTests
 {
     private const double OwnLat = 54.3;
     private const double OwnLon = 10.9;
-    private const double Nm = Format.MetersPerNm;
+    private const double Nm = Unit.MetersPerNm;
     private static readonly DateTime Now = TestClock.FixedUtcNow;
 
     private static double Rad(double deg) => deg * Math.PI / 180.0;

@@ -55,21 +55,10 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
     {
         if (string.IsNullOrWhiteSpace(query)) return Task.FromResult<IReadOnlyList<PlaceResult>>([]);
 
-        // Query parameters per photon.komoot.io:
-        //   q=<text>          : the helm-typed search string
-        //   limit=N           : cap on results
-        //   dedupe            : Photon-side de-duplication so multiple OSM rows for
-        //                       the same location collapse to one row (e.g. node +
-        //                       way + relation for a city all reduce to one hit).
-        //   osm_tag=...       : places (town, island, ...) and what a boat goes
-        //                       to besides: marinas, bays, capes and harbour
-        //                       areas. Several are combined with OR. Without the
-        //                       filter roads and buildings are mixed in.
-        //   lat,lon           : OPTIONAL bias by proximity to the helm's current
-        //                       fix. Re-ranks results so a "marina" search from
-        //                       the Mediterranean returns Mediterranean marinas
-        //                       before global ones. Skipped before the first
-        //                       SignalK position fix lands (selfPosition() is null).
+        // osm_tag: places (town, island, ...) and what a boat goes to besides
+        // (marinas, bays, capes, harbour areas); without them roads and
+        // buildings mix in. dedupe: one hit for the node, way and relation of a
+        // place. lat, lon: once there is a fix, what is near the boat ranks first.
         var url = EndpointBase
             + "?q=" + Uri.EscapeDataString(query)
             + "&limit=" + Geocoder.ResultLimit

@@ -1,0 +1,315 @@
+/* Forecasts: table, HUD card and the bar that sets their time. */
+
+/* The forecast table (HUD, Dashboard, "Forecast here") in the host's ink, for
+   night. One grid, rows as display: contents; .wx-cols-N by the columns shown. */
+.wx-card {
+    font-variant-numeric: tabular-nums;
+}
+.wx-card-title {
+    font-weight: 600;
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
+}
+.wx-message {
+    font-size: 0.8rem;
+    color: var(--sk-text-muted);
+    margin-bottom: 4px;
+}
+.wx-table {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    column-gap: 12px;
+    row-gap: 2px;
+    justify-content: start;
+    align-items: baseline;
+}
+.wx-table.wx-cols-5 { grid-template-columns: repeat(5, auto); }
+.wx-table.wx-cols-6 { grid-template-columns: repeat(6, auto); }
+.wx-head,
+.wx-row {
+    display: contents;
+}
+.wx-head > span,
+.wx-row > span {
+    white-space: nowrap;
+}
+.wx-head > span {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--sk-text-muted);
+}
+/* Arrows left and speeds right, both lined up; the speed carries the baseline. */
+.wx-wind {
+    display: flex;
+    align-items: center;
+    gap: 0.3em;
+}
+.wx-arrow {
+    flex: none;
+    width: 1em;
+    height: 1em;
+}
+.wx-kn {
+    margin-left: auto;
+    align-self: baseline;
+}
+.wx-strong { color: var(--sev-warn); font-weight: 600; }
+.wx-gale   { color: var(--sev-danger); font-weight: 700; }
+.wx-footer {
+    margin-top: 6px;
+    font-size: 0.75rem;
+    color: var(--sk-text-muted);
+}
+.wx-card-compact .wx-table {
+    column-gap: 8px;
+    font-size: 0.85rem;
+}
+/* Only the table scrolls sideways; title and footer stay. */
+.dash-weather .wx-table,
+.wx-here-card .wx-table {
+    overflow-x: auto;
+}
+/* Compact: the HUD's column gap. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .dash-weather .wx-table { column-gap: 8px; }
+}
+/* Collapsed, one title row at touch height. */
+.hud-wx-title {
+    align-items: center;
+}
+.hud-wx-offline {
+    flex: none;
+    margin-left: auto;
+}
+.hud-wx-summary {
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+@media (any-pointer: coarse) {
+    .hud-wx-card { min-height: 44px; }
+}
+/* The whole map width on a phone. */
+.wx-here-card {
+    max-width: min(560px, calc(100% - 32px));
+}
+.wx-here-actions {
+    margin-top: 12px;
+    display: flex;
+    justify-content: flex-end;
+}
+/* The next-WP forecast on the Big screen route card and in waypoint tooltips; a
+   compact map drops the latter. */
+.route-wx-row {
+    margin-top: 4px;
+    font-size: 0.85rem;
+    color: var(--hud-ink-dim);
+    white-space: nowrap;
+}
+/* Compact: three forecast rows (the header is the first child). */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .hud-wx-rows .wx-row:nth-child(n+5),
+    .route-wx-label { display: none; }
+    /* Fits a 360px phone unscrolled. */
+    .wx-here-card { width: calc(100% - 32px); padding: 16px 12px; }
+    .wx-here-card .wx-table { column-gap: 6px; font-size: 0.85rem; }
+
+    .map-container:not(.big-type) .hud-wx-summary {
+        font-size: 0.8rem;
+    }
+    /* Keeps its 44px with smaller type. */
+    .map-container .hud-wx-card:not(.hud-panel-expanded) {
+        display: flex;
+        align-items: center;
+    }
+}
+
+/* Narrow and short: the Wx summary wraps after "·", leaving the route card two
+   metrics a line between the corners. */
+@container map (max-width: 719px) and (max-height: 440px) {
+    /* max-content first, or wrappable text shrinks to the corner's cap. */
+    .map-container .hud-wx-card:not(.hud-panel-expanded) {
+        width: max-content;
+        max-width: 10.5rem;
+    }
+    .map-container .hud-wx-card:not(.hud-panel-expanded) .hud-wx-summary { white-space: normal; }
+    .map-container .hud-wx-card .hud-card-name { flex-shrink: 0; }
+    /* "offline" takes its own line. */
+    .map-container .hud-wx-card:not(.hud-panel-expanded) .hud-wx-title:has(> .hud-wx-offline) {
+        flex-wrap: wrap;
+        row-gap: 2px;
+    }
+}
+
+/* ===== Forecast time ===== */
+
+/* The time of the forecasts, last in .hud-stack-bc; its width capped at a thumb's
+   travel over 48 hours. */
+.forecast-bar {
+    box-sizing: border-box;
+    width: 460px;
+    max-width: 100%;
+    border-left: 3px solid transparent;
+}
+/* Another time than now must show. */
+.forecast-bar-later {
+    border-left-color: var(--sk-accent);
+}
+.forecast-bar-later .forecast-bar-time {
+    color: var(--sk-accent);
+}
+.forecast-bar-head {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    white-space: nowrap;
+}
+.forecast-bar-time {
+    margin-left: auto;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+.forecast-bar-loading {
+    font-size: 0.75rem;
+    color: var(--hud-ink-dim);
+}
+.forecast-bar-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.forecast-bar-btn {
+    flex: 0 0 auto;
+    padding: 0 8px;
+    border: 1px solid var(--hud-btn-border);
+    border-radius: 6px;
+    background: var(--hud-btn-bg);
+    color: var(--hud-ink);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    touch-action: manipulation;
+}
+.forecast-bar-btn:hover:not(:disabled) {
+    background: var(--hud-btn-bg-hover);
+    border-color: var(--hud-btn-border-hover);
+}
+.forecast-bar-btn.active {
+    border-color: var(--sk-accent);
+    color: var(--sk-accent);
+}
+.forecast-bar-btn:disabled {
+    opacity: 0.4;
+}
+.forecast-bar-slider {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: var(--hud-touch-min);
+    touch-action: none;
+}
+.forecast-bar-problem,
+.forecast-bar-brief {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--sev-warn);
+}
+.forecast-bar-brief { display: none; }
+/* Short, wide map: one row. The text has a set width, so the slider stays put. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .map-container .forecast-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: 10px;
+    }
+    .map-container .forecast-bar-head {
+        flex: 0 0 8.4rem;
+        flex-direction: column;
+        gap: 0;
+    }
+    .map-container .forecast-bar-time { margin-left: 0; }
+    /* Loading stands in for the name: there is no room beside it. */
+    .map-container .forecast-bar-head:has(.forecast-bar-loading) .hud-card-name { display: none; }
+    .map-container .forecast-bar-controls { flex: 1 1 0; min-width: 0; }
+    .map-container .forecast-bar-problem { flex: 1 0 100%; }
+}
+/* While a route is edited on a compact map only the time stays, in one
+   line: the waypoint list needs the room. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container.editing .forecast-bar { width: 340px; }
+    .map-container.editing .forecast-bar-controls { display: none; }
+    .map-container.editing .forecast-bar-head {
+        flex: 1 1 auto;
+        flex-direction: row;
+        gap: 10px;
+    }
+    .map-container.editing .forecast-bar-time { margin-left: auto; }
+}
+/* Short, wide map while editing: no room above the edit bar, so the time takes the
+   free corner left of the control bar. --bc-stack-h then counts the card alone. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .map-container.editing > .hud-stack.hud-stack-bc {
+        left: 0;
+        right: 0;
+        width: auto;
+        max-width: none;
+        transform: none;
+    }
+    .map-container.editing > .hud-stack-bc > .forecast-bar {
+        /* Half the control bar while editing: four buttons. */
+        --controls-half: 125px;
+        --corner-left: var(--hud-edge);
+        position: absolute;
+        left: var(--corner-left);
+        bottom: calc(var(--ctrl-bar-offset) - var(--panel-bottom) - var(--edit-bar-h, 0px));
+        width: max-content;
+        max-width: calc(50% - var(--controls-half) - var(--corner-left) - var(--hud-gap));
+        min-height: var(--ctrl-bar-height);
+        flex-direction: column;
+        flex-wrap: nowrap;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 2px 6px;
+    }
+    .map-container.big-type.editing > .hud-stack-bc > .forecast-bar { --controls-half: 146px; }
+    html:fullscreen .map-container.editing > .hud-stack-bc > .forecast-bar {
+        --corner-left: max(24px, var(--safe-left));
+    }
+    .map-container.editing > .hud-stack-bc .forecast-bar-head {
+        flex: 0 0 auto;
+        max-width: 100%;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0;
+    }
+    .map-container.editing > .hud-stack-bc .hud-card-name { max-width: 100%; }
+    /* A line each where one is too narrow. */
+    .map-container.editing > .hud-stack-bc .forecast-bar-time {
+        margin-left: 0;
+        white-space: normal;
+        line-height: 1.15;
+    }
+    .map-container.editing > .hud-stack-bc .forecast-bar-time > span { white-space: nowrap; }
+    /* A problem replaces the name, briefly, above the time; screen readers get it all. */
+    .map-container.editing > .hud-stack-bc .forecast-bar:has(.forecast-bar-problem) :is(.hud-card-name, .forecast-bar-loading) {
+        display: none;
+    }
+    .map-container.editing > .hud-stack-bc .forecast-bar-brief {
+        display: block;
+        order: -1;
+        white-space: nowrap;
+        font-size: 0.7rem;
+        line-height: 1.15;
+    }
+    .map-container.editing > .hud-stack-bc .forecast-bar-problem {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
+/* The narrowest: two-digit hours still fit. */
+@container map (max-height: 440px) and (min-width: 560px) and (max-width: 639px) {
+    .map-container.editing > .hud-stack-bc .forecast-bar-time { font-size: 0.85rem; }
+}

@@ -1,0 +1,116 @@
+/* The list of a route's points. */
+
+/* Only the rows scroll; heads and actions stay. */
+.route-points-card {
+    width: min(560px, calc(100% - 32px));
+    max-width: none;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.route-points-card h5 {
+    margin-bottom: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.route-points-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 44px;
+}
+.route-point-row,
+.route-points-passed {
+    width: 100%;
+    min-height: 44px;
+    border: 0;
+    border-top: 1px solid var(--panel-border);
+    background: transparent;
+    color: var(--panel-text);
+    font-size: 0.9rem;
+    text-align: right;
+    touch-action: manipulation;
+}
+.route-point-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 3.4rem 4rem 3.9rem 6.4rem;
+    gap: 6px;
+    align-items: center;
+    padding: 0 6px;
+    font-variant-numeric: tabular-nums;
+}
+.route-points-saved .route-point-row { grid-template-columns: minmax(0, 1fr) 3.4rem 6rem; }
+.route-points-head {
+    min-height: 0;
+    border-top: 0;
+    padding-bottom: 4px;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: var(--panel-text-muted);
+    flex-shrink: 0;
+}
+.route-points-unit { text-transform: none; }
+.route-point-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    min-width: 0;
+}
+.route-point-number { font-weight: 600; }
+.route-point-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.route-point-mark {
+    padding: 1px 6px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    font-size: 0.7rem;
+}
+.route-point-leg { color: var(--panel-text-muted); }
+.route-point-passed { color: var(--panel-text-muted); }
+.route-point-next { font-weight: 600; }
+.route-point-row[aria-pressed="true"] { background: rgba(var(--sk-accent-rgb), 0.25); }
+.route-points-passed {
+    text-align: left;
+    padding: 0 6px;
+    color: var(--panel-text-muted);
+}
+.route-points-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+    flex-shrink: 0;
+}
+.route-points-foot .map-btn { min-height: 44px; }
+.route-points-close { margin-left: auto; }
+.route-points-chosen {
+    flex-basis: 100%;
+    color: var(--panel-text);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+.route-points-none { margin: 8px 0 0; font-size: 0.85rem; flex-shrink: 0; }
+.route-points-hint { color: var(--panel-text-muted); font-size: 0.85rem; }
+@container map (max-width: 719px) or (max-height: 440px) {
+    .route-points-card { padding: 12px; }
+    .route-point-row {
+        grid-template-columns: minmax(0, 1fr) 2.8rem 2.9rem 3rem;
+        font-size: 0.85rem;
+    }
+    /* Only a passage needs this room from the names. */
+    .route-points-long .route-point-row { grid-template-columns: minmax(0, 1fr) 3.5rem 3.9rem 3rem; }
+    /* Names identify a waypoint: the next one is first and bold. */
+    .route-point-mark-next { display: none; }
+    .route-points-saved .route-point-row { grid-template-columns: minmax(0, 1fr) 6rem; }
+    .route-point-leg { display: none; }
+    /* Fits a 390px phone on one line. */
+    .route-points-foot { gap: 6px; }
+    .map-container .route-points-foot .map-btn { padding: 0 9px; }
+}

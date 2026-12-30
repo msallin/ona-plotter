@@ -1,0 +1,505 @@
+/* The HUD: corner and centre stacks, the cards and their type. */
+
+/* ===== Cards ===== */
+
+/* No blur (GPU and glare), no feathered halo: contain:paint would clip it. */
+.hud-card {
+    background: var(--hud-card-bg);
+    border: 1px solid var(--hud-card-stroke-in);
+    /* Outer stroke only: contain:paint would clip a halo. */
+    box-shadow: 0 0 0 1px var(--hud-card-stroke-out);
+    border-radius: var(--hud-card-radius);
+    padding: var(--hud-card-pad-y) var(--hud-card-pad-x);
+    color: var(--hud-ink);
+    font-family: var(--hud-font);
+    font-variant-numeric: var(--hud-tnum);
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
+    /* The numbers tick with every delta; containment keeps their layout, style and
+       paint work from reaching the map. */
+    contain: layout style paint;
+}
+.hud-card[role="button"] {
+    cursor: pointer;
+}
+
+/* The HUD stacks take no pointer; these buttons must, also outside a .hud-card. */
+.route-wp-step-btn,
+.ap-btn,
+.ap-mode-btn {
+    pointer-events: auto;
+}
+/* Wider by content, so the detail fits without crowding the chart. */
+.hud-panel-expanded {
+    border-color: rgba(0, 0, 0, 0.85);
+    /* Over its siblings in the stack. */
+    position: relative;
+    z-index: 1;
+}
+
+/* A stack is a stacking context at --z-hud; while a card is expanded it rises over
+   the bar and the centre stack. An open flyout (.map-controls.menu-open) stays on top. */
+.hud-stack:has(.hud-panel-expanded) {
+    z-index: calc(var(--z-controls) + 5);
+}
+
+.hud-extra {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--hud-divider);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+}
+.hud-extra-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    /* A long station name must truncate, not widen the row. */
+    min-width: 0;
+}
+.hud-extra-row > .hud-extra-k {
+    flex: 0 0 auto;
+}
+.hud-extra-row > .hud-extra-v {
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: right;
+}
+.hud-extra-k {
+    color: var(--hud-ink-dim);
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+}
+.hud-extra-v {
+    color: var(--hud-ink);
+    font-weight: 500;
+    white-space: nowrap;
+    /* Station names can be very long: the ellipsis needs a non-inline box and a width
+       of its own, as nothing up the chain constrains the depth card. */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: block;
+    max-width: 24ch;
+}
+
+.hud-position-format {
+    width: 100%;
+    align-items: center;
+    padding: 0;
+    background: none;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+
+/* Three type sizes by token. Tabular digits so 9.8 to 10.1 doesn't twitch; nowrap
+   so the unit never drops to a second line. */
+.hud-value {
+    font-size: var(--hud-font-value);
+    font-weight: 500; /* reads better in sunlight */
+    font-variant-numeric: var(--hud-tnum);
+    line-height: 1.1;
+    white-space: nowrap;
+    transition: color 0.3s ease;
+}
+
+/* The card's hero number. */
+.hud-value.hud-primary {
+    font-size: var(--hud-font-primary);
+    font-weight: 600;
+}
+
+.hud-label {
+    font-size: var(--hud-font-label);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--hud-ink-dim);
+    /* flex, not inline-flex: the title keeps its own line above a dial or value. */
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+/* Stale (amber, sensor lagging) or dead (red, don't trust); dead also dims the value. */
+.hud-stale-badge {
+    /* Legible at arm's length in sunlight. */
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 1px 5px;
+    border-radius: 8px;
+    color: var(--sev-warn);
+    background: var(--sev-warn-bg);
+    border: 1px solid rgba(var(--sev-warn-rgb), 0.45);
+    text-transform: uppercase;
+    line-height: 1.1;
+}
+.hud-dead-badge {
+    color: var(--sev-danger);
+    background: var(--sev-danger-bg);
+    border-color: rgba(var(--sev-danger-rgb), 0.45);
+}
+.hud-value-dead,
+.dash-stale {
+    opacity: 0.55;
+    text-decoration: line-through;
+    text-decoration-color: rgba(var(--sev-danger-rgb), 0.5);
+}
+
+.hud-unit {
+    font-size: 0.75rem;
+    color: var(--hud-ink-stale);
+    margin-left: 3px;
+}
+
+/* Shared by the route and anchor cards; .hud-card-progress adds "WP 3 of 7". */
+.hud-card-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+}
+.hud-card-name {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--sk-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.hud-card-progress {
+    font-size: 0.7rem;
+    color: var(--sk-accent);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+/* On the route card it opens the list of the route's points. */
+button.hud-card-progress {
+    background: transparent;
+    border: 0;
+    padding: 0 4px;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
+.hud-card-progress-alarm { color: var(--sev-danger); }
+
+/* !important outranks the .hud-value tier rules: tiers set --hud-font-route. */
+.route-value {
+    font-size: var(--hud-font-route) !important;
+}
+
+/* Amber: something to do, but quiet. */
+.rule-dormant-hint {
+    margin-top: 6px;
+    padding: 4px 8px;
+    font-size: 0.7rem;
+    color: var(--sev-warn);
+    background: var(--sev-warn-bg);
+    border-left: 3px solid var(--sev-warn);
+    border-radius: 3px;
+    line-height: 1.3;
+}
+
+/* ===== Stacks ===== */
+
+/* A flex column per corner, 0px wide by container-type so cards don't widen it
+   (hudLayout.js measures them). Bottom corners are written bottom-up, so tab
+   order matches the eye. No pointer: the chart pans under it. */
+.hud-stack {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    gap: var(--hud-gap);
+    pointer-events: none;
+    container-type: inline-size;
+    z-index: var(--z-hud);
+    max-width: var(--hud-stack-max-w);
+}
+.hud-stack-tl {
+    top: var(--hud-edge);
+    left: var(--hud-edge);
+    align-items: flex-start;
+}
+.hud-stack-tr {
+    top: var(--hud-edge);
+    right: var(--hud-edge);
+    align-items: flex-end;
+}
+.hud-stack-bl {
+    bottom: var(--hud-edge);
+    left: var(--hud-edge);
+    align-items: flex-start;
+}
+.hud-stack-br {
+    bottom: var(--hud-edge);
+    right: var(--hud-edge);
+    align-items: flex-end;
+}
+/* Denser than route and anchor cards, to leave the chart room. */
+.hud-stack-tl,
+.hud-stack-tr,
+.hud-stack-bl,
+.hud-stack-br {
+    --hud-font-label:   clamp(0.6rem,  1.2dvh, 0.7rem);
+    --hud-font-value:   clamp(0.95rem, 2.6dvh, 1.2rem);
+    --hud-font-primary: clamp(1.3rem,  3.6dvh, 1.8rem);
+    --hud-card-pad-x: 8px;
+    --hud-card-pad-y: 5px;
+}
+:is(.hud-stack-tl, .hud-stack-tr, .hud-stack-bl, .hud-stack-br) .hud-extra { font-size: 0.7rem; }
+/* Route and anchor cards, above the control bar; content-sized, so a short anchor
+   card stays narrow. */
+.hud-stack-bc {
+    bottom: var(--panel-bottom);
+    left: 50%;
+    transform: translateX(-50%);
+    align-items: center;
+    /* Not a size container: that gives the absolute stack zero intrinsic width and
+       squeezes the route card. */
+    container-type: normal;
+    width: max-content;
+    max-width: min(var(--hud-stack-bc-max-w), calc(100% - 2 * var(--hud-edge)));
+}
+
+/* From 1280px the bar and centre stack fit between the bottom corners. Below that
+   the corners lift above both (--bc-stack-h from hudLayout.js), so they can't overlap. */
+@container map (min-width: 1280px) {
+    .hud-stack-bc {
+        max-width: min(var(--hud-stack-bc-max-w), calc(100% - 2 * (var(--hud-stack-max-w) + var(--hud-edge) + var(--hud-gap))));
+    }
+}
+@container map (max-width: 1279px) {
+    .hud-stack-bl,
+    .hud-stack-br {
+        bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 0px));
+    }
+}
+/* Short, wide map: lifted corners would hit the top cards, so they stay beside
+   the compact bar, each capped to half the map minus half the bar. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .hud-stack-bl,
+    .hud-stack-br {
+        bottom: var(--hud-edge);
+        max-width: calc(50% - 170px - var(--hud-edge) - var(--hud-gap));
+    }
+    /* A wide card above a corner card may reach over the bar; the corner card is at
+       least bar-high, so what sits on it clears the bar. */
+    .map-container .hud-stack-bl > .hud-card:last-child,
+    .map-container .hud-stack-br > .hud-card:last-child {
+        min-height: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) - var(--hud-edge));
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+    }
+    /* Cards can overflow that cap and meet the centre stack, so it slides and narrows
+       between them (--br/--bl/--tl-stack-w from hudLayout.js). Where no room is left the
+       right side wins: the autopilot card must take taps, readouts may be covered. */
+    .map-container:not(.editing) > .hud-stack-bc {
+        --bc-room-left: calc(var(--hud-edge) + max(var(--bl-stack-w, 0px), var(--tl-stack-w, 0px)));
+        --bc-room-right: calc(var(--hud-edge) + var(--br-stack-w, 0px));
+        max-width: min(var(--hud-stack-bc-max-w), calc(100% - var(--bc-room-left) - var(--bc-room-right)));
+        align-items: flex-end;
+        transform: translateX(min(
+            max(-50%, calc(var(--bc-room-left) - 50cqw)),
+            calc(50cqw - var(--bc-room-right) - 100%)));
+    }
+    /* Fullscreen moves the corners in from the edges; the centre stack keeps clear. */
+    html:fullscreen .map-container:not(.editing) > .hud-stack-bc {
+        --bc-room-left: calc(max(24px, var(--safe-left)) + max(var(--bl-stack-w, 0px), var(--tl-stack-w, 0px)));
+        --bc-room-right: calc(max(24px, var(--safe-right)) + var(--br-stack-w, 0px));
+    }
+}
+/* Compact: the chart chips take a band along the top; the top corners start below. */
+@container map (max-width: 719px) {
+    .map-container:has(> .chart-quick-bar) > .hud-stack-tl,
+    .map-container:has(> .chart-quick-bar) > .hud-stack-tr {
+        top: calc(var(--hud-edge) + 44px + var(--hud-gap));
+    }
+}
+
+/* Editing hides the cards (hidden, so they return as they were), but for a dragging
+   anchor, an autopilot that steers or may (.ap-unconfirmed, for Stby) and the
+   forecast time, without which the barbs don't say when they are for. */
+.map-container.editing > .hud-stack > :not(.anchor-alarm, .forecast-bar, .autopilot-panel.ap-engaged, .autopilot-panel.ap-unconfirmed) {
+    display: none;
+}
+/* The cards that stay sit above the edit bar (--edit-bar-h). The doubled class
+   outranks the corner and Big screen placements. */
+.map-container.editing > .hud-stack.hud-stack-bc {
+    bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px));
+}
+/* Short map: the autopilot card draws over the waypoint list, as Stby must take the
+   tap. An open Layers panel or More / Add flyout stays on top. */
+.map-container.editing > .hud-stack.hud-stack-br {
+    bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
+    z-index: calc(var(--z-controls) + 20);
+}
+.map-container.editing:has(> .chart-panel) > .hud-stack.hud-stack-br {
+    z-index: var(--z-hud);
+}
+/* While editing, a read-only depth and SOG strip replaces the corner cards. */
+.hud-safety-strip {
+    position: absolute;
+    top: var(--hud-edge);
+    left: var(--hud-edge);
+    z-index: var(--z-hud);
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+/* Compact: the hint and list take the top, so the strip sits bottom-left beside the
+   lifted autopilot card. It draws over the list where there is no room, so depth
+   stays readable. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container > .hud-safety-strip {
+        top: auto;
+        bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
+        z-index: calc(var(--z-controls) + 20);
+    }
+    .map-container:has(> .chart-panel) > .hud-safety-strip {
+        z-index: var(--z-hud);
+    }
+}
+/* Short map: side by side, to keep the strip low. */
+@container map (max-height: 440px) {
+    .map-container > .hud-safety-strip {
+        flex-direction: row;
+        gap: 12px;
+    }
+}
+@container map (min-width: 720px) and (min-height: 441px) {
+    html:fullscreen .hud-safety-strip { top: max(24px, var(--safe-top)); }
+}
+html:fullscreen .hud-safety-strip { left: max(24px, var(--safe-left)); }
+
+/* Fullscreen: clear of notches, home indicator and Dynamic Island. */
+html:fullscreen .hud-stack-tl,
+html:fullscreen .hud-stack-tr {
+    top: max(24px, var(--safe-top));
+}
+html:fullscreen .hud-stack-tl { left: max(24px, var(--safe-left)); }
+html:fullscreen .hud-stack-tr { right: max(24px, var(--safe-right)); }
+html:fullscreen .hud-stack-bl { left: max(24px, var(--safe-left)); }
+html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
+
+/* The stack takes no pointer; each card opts in. */
+.hud-stack > .hud-card {
+    pointer-events: auto;
+    flex: 0 0 auto;
+}
+/* Touch floor for every control on a card, whatever the density. */
+.hud-card button,
+.hud-card [role="button"] {
+    min-height: var(--hud-touch-min);
+    min-width: var(--hud-touch-min);
+}
+
+/* The HDG card aligns right around its dial; expanded it is wider, and label and
+   value are centred under the dial. */
+.hud-stack-br .hud-card {
+    text-align: right;
+}
+.hud-stack-br .hud-label {
+    justify-content: flex-end;
+}
+.hud-stack-br .hud-card.hud-panel-expanded {
+    text-align: center;
+}
+.hud-stack-br .hud-card.hud-panel-expanded .hud-label {
+    justify-content: center;
+}
+.hud-stack-tr .hud-card {
+    text-align: center;
+}
+.hud-stack-tr .hud-label {
+    justify-content: center;
+}
+.hud-stack-tr .hud-card .wind-dial,
+.hud-stack-br .hud-card .compass-dial {
+    display: block;
+    margin: 4px auto;
+}
+
+@media (any-pointer: coarse) {
+    .hud-stack,
+    .hud-safety-strip {
+        --hud-card-pad-x: 16px;
+        --hud-card-pad-y: 10px;
+    }
+    /* Prefixed: the strip keeps its size on a compact map. */
+    .map-container > .hud-safety-strip { --hud-font-value: 1.8rem; }
+}
+
+/* ===== Compact map ===== */
+
+/* Compact map, by the MAP's size (sidebar and Split View change it). Tokens go
+   on its children, as a query can't style its container; RouteLayer keeps the
+   limits in C#. After the stacks, whose type sizes it replaces. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container > * {
+        --map-tier: compact;
+        --ctrl-bar-height: var(--ctrl-bar-height-compact);
+        --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
+        /* Smaller phone type; Big screen mode's rules outrank it. */
+        --hud-font-value:   1.1rem;
+        --hud-font-primary: 1.3rem;
+        --hud-font-label:   0.65rem;
+    }
+    .map-container:not(.big-type) > * {
+        --hud-card-pad-x: 10px;
+        --hud-card-pad-y: 6px;
+    }
+
+    /* All four corners read at one size. */
+    .hud-stack-tl .hud-value,
+    .hud-stack-tr .hud-value,
+    .hud-stack-bl .hud-value,
+    .hud-stack-br .hud-value {
+        font-size: var(--hud-font-value);
+        font-weight: 500;
+    }
+
+    /* Inline, or the unit can reflow before its number ("kn 6.4"). */
+    .hud-unit {
+        margin-left: 0.15em;
+    }
+    .map-container:not(.big-type) .hud-unit {
+        font-size: 0.65rem;
+    }
+
+    /* On the route card. Here, before Big screen mode's label, which is as specific. */
+    .map-container .route-info-item .hud-label {
+        font-size: 0.6rem;
+        opacity: 0.7;
+    }
+}
+
+/* ===== Big screen ===== */
+
+/* Big screen mode (.big-type), for a 21"+ helm read from 1-2 m. */
+.map-container.big-type .hud-value {
+    font-size: 2.2rem;
+}
+.map-container.big-type .hud-value.hud-primary {
+    font-size: 3.4rem;
+}
+.map-container.big-type .hud-label {
+    /* 16px: the smallest text read from 1-2 m. */
+    font-size: 1rem;
+}
+.map-container.big-type .hud-position,
+.map-container.big-type .hud-extra {
+    font-size: 0.9rem;
+}
+.map-container.big-type .hud-extra-k {
+    font-size: 0.72rem;
+}

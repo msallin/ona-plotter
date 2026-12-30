@@ -76,16 +76,7 @@
                 var historyCount = Alarms.DismissedHistory.Count;
                 var activeCount = Alarms.ActiveAlarms.Count;
             }
-            @* Always render the Notifications button. Earlier we
-               only rendered it when any of {active, history,
-               snoozed} was non-empty, but that hid the helm's entry
-               point to the log when the boat was quiet, which is
-               exactly when the helm is most likely to want to look
-               back. The icon swap (warning vs history) + badge
-               count already convey "is anything live?" without
-               needing to hide the chrome. On phones the
-               alarm-log-btn-active class drives a blink animation
-               as a second cue next to the bottom-anchored banner. *@
+            @* Always rendered: with no alarm the log is where the helm looks back. *@
             @{
                 var snoozedCount = Alarms.SnoozedTargets.Count;
                 var badgeCount = activeCount > 0 ? activeCount : historyCount;
@@ -177,27 +168,17 @@
                 </a>
             }
 
-            @* Place-search box. Only rendered on the Map page (off-
-               map pages have no map to fly + no pin overlay to
-               drop, so a search would do nothing visible). Sits
-               BEFORE the right-side cluster's `ms-auto` button so
-               the search input grows into the gap between the
-               status chips on the left and the icon buttons on
-               the right. Pick handler flies the map + drops the
-               search pin on the chart. *@
+            @* Place search, on the Map page only: there is no other chart to fly
+               to. The search box (margin-left: auto) or, off the map, the night
+               button (ms-auto) pushes the icon buttons to the right, so the
+               ones after it sit flush. *@
             @if (IsMapRoute)
             {
                 <SearchBox OnPicked="HandlePlacePicked" OnCleared="HandlePlaceCleared"
                            OnExpandedChanged="HandleSearchExpandedChanged" />
             }
 
-            @* Zoom in / out. Only rendered when the Map page is
-               active; other pages have no map to zoom, so showing
-               inert zoom buttons would be a lie. The right-side
-               cluster carries `ms-auto` (on the SearchBox above
-               when the map is shown, else on the first icon below)
-               so the whole group right-aligns; subsequent buttons
-               sit flush. *@
+            @* Zoom, on the Map page only: no other page has a map to zoom. *@
             @if (IsMapRoute)
             {
                 <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-zoom-btn"
@@ -212,14 +193,7 @@
                 </button>
             }
 
-            @* Night / day toggle. Moon = currently in day, tap to go
-               night. Sun = currently in night, tap to go day. Same
-               icon-button shape + size as the fullscreen control
-               right next to it so the topbar reads as a row of
-               consistent glyph buttons. `ms-auto` only applies when
-               the zoom cluster isn't rendered (non-map pages); on
-               the map page the zoom-in button carries the auto-margin
-               and Night sits flush with the rest. *@
+            @* Night / day toggle: the moon goes to night, the sun back to day. *@
             <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-night-btn @(IsMapRoute ? "" : "ms-auto")"
                     @onclick="ToggleNightMode"
                     title="@(Settings.NightMode ? "Night mode on - tap to disable" : "Night mode")"
@@ -234,20 +208,8 @@
                 }
             </button>
 
-            @* Fullscreen button. Only rendered when the browser can
-               actually fullscreen a non-video element - iPad Safari
-               (tab mode) cannot, so we simply hide the button there;
-               the user installs the app via Share -> Add to Home
-               Screen to get a true fullscreen launcher. See wwwroot/js/platform/fullscreen.js
-               ::isSupported(). Standalone PWAs also hide the button
-               because they're already fullscreen at launch.
-               NO Blazor @onclick - fullscreen.js wires a native
-               click listener via attachTrigger() below. Requesting
-               fullscreen on Safari / iOS must happen synchronously
-               from a user gesture; a Blazor @onclick round-trips
-               through the Blazor event dispatcher and often loses
-               the user-gesture context, which makes
-               requestFullscreen() silently reject. *@
+            @* Fullscreen, hidden where the browser can't (iPad Safari in a tab, a
+               standalone app). No @onclick: fullscreen.js wires the click. *@
             <button @ref="fsBtnRef"
                     class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-fullscreen-btn @(fullscreenSupported ? "" : "d-none")"
                     title="@(isFullscreen ? "Exit fullscreen" : "Enter fullscreen")"
@@ -346,11 +308,7 @@
     // last reported it; only matters while the theme is "system".
     private bool _systemDark;
     private DotNetObjectReference<MainLayout>? fsSelfRef;
-    // Element reference for the fullscreen button. fullscreen.js wires
-    // a native click listener to this ref instead of going through
-    // Blazor's @onclick, because Safari / iOS require
-    // requestFullscreen() to run inside a synchronous user-gesture
-    // context and Blazor's event dispatcher breaks that chain.
+    // fullscreen.js wires a native click listener to this button.
     private ElementReference fsBtnRef;
     private bool isFullscreen;
     // Whether the browser can fullscreen the document root. iPad
@@ -478,11 +436,6 @@
 
     private Task ToggleNightMode() => NightToggle.ToggleAsync(Settings, SignalkClient.Data.SunState);
 
-    // The fullscreen button dispatches through a native click listener
-    // wired from fullscreen.js::attachTrigger (synchronous with the user
-    // gesture, which Safari requires); routing it through Blazor
-    // dispatch would break that gesture chain.
-
     /// <summary>Upcall from deadman.js on any pointer or key input.</summary>
     [JSInvokable]
     public void OnDeadmanTouch() => Deadman.Touch();
@@ -507,7 +460,7 @@
         // data arrives.
         SignalkClient.OnResumed();
         // Back from logging in on the server's admin tab, the helm sees the
-        // not-logged-in chip clear now, not at the 5-min poll. The probe
+        // not-logged-in chip clear now, not at the next poll. The probe
         // handles its own errors.
         _ = LoginPoller.RefreshAsync();
     }
@@ -604,9 +557,6 @@
         try { PageTheme.Announce(); }
         catch (Exception ex) { Logger.LogHandledError("[layout] a map did not take the theme", ex); }
     }
-
-    // Topbar zoom and search act on the Map page's live map
-    // (IMapSessionHolder). No-op while no Map page has a map.
 
     /// <summary>Optional JS wiring failed in JS (typically an import
     /// that WebKit aborts with "Importing a module script failed" while

@@ -1,0 +1,155 @@
+/* Settings. */
+
+/* The name takes only its width, so a near miss toggles nothing; "More" is a full
+   target whose negative margins keep the line's height. */
+.setting-field + .setting-field { margin-top: 1rem; }
+.setting-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.setting-name { min-width: 0; }
+.setting-name > span.form-label { display: inline-block; }
+.setting-more {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -13px -8px -7px 0;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: var(--sk-text-muted);
+    font-size: 0.85rem;
+    text-decoration: underline;
+    text-align: right;
+}
+.setting-hint { margin-top: 0.25rem; }
+/* Each limit stays whole; on a narrow card a group wraps. */
+.cpa-tier {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin-top: 0.5rem;
+}
+.cpa-tier > .input-group {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    width: auto;
+}
+.cpa-tier .form-control { width: 0; min-width: calc(6ch + 1.5rem); }
+/* Narrowest phones: the words give way, not the number. */
+@media (max-width: 359.98px) {
+    .app-page .input-group > * { padding-inline: 0.5rem; }
+    .app-page .btn-group > .btn { padding-inline: 0.25rem; }
+}
+.setting-details {
+    margin-top: 0.5rem;
+    padding-left: 0.75rem;
+    border-left: 2px solid var(--sk-text-muted);
+    color: var(--sk-text-muted);
+    font-size: 0.85rem;
+}
+.setting-details > :last-child { margin-bottom: 0; }
+.alarm-readiness { display: block; margin-bottom: 0.25rem; }
+.alarm-readiness-blocked { color: var(--sev-danger); font-weight: 600; }
+
+/* Marks where the Settings filter matched, then fades. */
+.settings-highlight {
+    animation: settings-flash 1.2s ease-out forwards;
+    position: relative;
+}
+@keyframes settings-flash {
+    0%   { background: rgba(var(--ann-route-rgb), 0.35); }
+    100% { background: transparent; }
+}
+
+/* Tabular digits: the timestamp's width stays put. */
+.build-stamp {
+    font-size: 0.72rem;
+    color: var(--sk-text-muted);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    text-align: right;
+    padding-top: 0.4rem;
+    white-space: nowrap;
+}
+.build-stamp code {
+    color: var(--sk-text);
+    font-size: 0.72rem;
+}
+.build-stamp-time,
+.storage-persistence {
+    display: block;
+    opacity: 0.7;
+}
+
+/* ===== Polar ===== */
+
+/* A failure shows the parse error here, to read beside the CSV. */
+.polar-status {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 0 8px 0;
+    padding: 8px 12px;
+    font-size: 0.8rem;
+    border-radius: 5px;
+    border: 1px solid transparent;
+}
+.polar-status-icon {
+    font-size: 1rem;
+    line-height: 1;
+    flex-shrink: 0;
+}
+.polar-status-ok {
+    background: var(--sev-ok-bg);
+    border-color: var(--sev-ok);
+    color: var(--sev-ok);
+}
+.polar-status-error {
+    background: var(--sev-danger-bg);
+    border-color: var(--sev-danger);
+    color: var(--sev-danger);
+    font-family: var(--bs-font-monospace, monospace);
+    word-break: break-word;
+}
+
+/* The loaded polar, to check the upload; the legend stacks below on phones. */
+.polar-plot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 12px;
+    max-width: 360px;
+}
+.polar-plot svg {
+    width: 100%;
+    height: auto;
+    max-width: 320px;
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.polar-plot-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-top: 10px;
+    justify-content: center;
+    font-size: 0.72rem;
+    color: var(--sk-text-muted);
+}
+.polar-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+}
+.polar-legend-swatch {
+    display: inline-block;
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
+}

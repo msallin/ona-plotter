@@ -6,7 +6,7 @@ namespace OnaPlotter.Tests;
 /// colours of the theme.</summary>
 public class SpeedColorTests
 {
-    private static double Ms(double knots) => knots / Format.MsToKnots;
+    private static double Ms(double knots) => knots / Unit.MsToKnots;
 
     [Test]
     [Arguments(0, false, 0.0)]

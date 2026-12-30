@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Utilities;
 
@@ -11,6 +13,7 @@ public class RenderThrottleTests
         public readonly FakeTimeProvider Time = TestClock.New();
         public int Fires;
         public Action? OnFire;
+        public readonly RecordingLogger<RenderThrottle> Log = new();
         public RenderThrottle Throttle { get; }
 
         public Harness(int intervalMs = 300)
@@ -19,7 +22,7 @@ public class RenderThrottleTests
             {
                 Fires++;
                 OnFire?.Invoke();
-            }, Time);
+            }, Time, Log);
         }
 
         public void Advance(int ms) => Time.Advance(TimeSpan.FromMilliseconds(ms));
@@ -49,7 +52,7 @@ public class RenderThrottleTests
         // A monotonic clock starts near zero on a freshly booted kiosk.
         int fires = 0;
         using var throttle = new RenderThrottle(TimeSpan.FromMilliseconds(300), () => fires++,
-            new DelegateTimeProvider(static () => new DateTime(0, DateTimeKind.Utc)));
+            new DelegateTimeProvider(static () => new DateTime(0, DateTimeKind.Utc)), NullLogger.Instance);
 
         throttle.Request();
 
@@ -143,7 +146,7 @@ public class RenderThrottleTests
     }
 
     [Test]
-    public async Task TrailingFireThatThrows_StaysInTheThrottle_AndLaterFiresStillCome()
+    public async Task TrailingFireThatThrows_IsLogged_AndLaterFiresStillCome()
     {
         var h = new Harness();
         h.Throttle.Request();
@@ -156,6 +159,10 @@ public class RenderThrottleTests
         h.Advance(300);
 
         await Assert.That(h.Fires).IsEqualTo(3);
+        var (level, message, exception) = h.Log.Entries.Single();
+        await Assert.That(level).IsEqualTo(LogLevel.Error);
+        await Assert.That(message).IsEqualTo("[render] a delayed render failed");
+        await Assert.That(exception?.Message).IsEqualTo("render failed");
     }
 
     [Test]
@@ -177,9 +184,9 @@ public class RenderThrottleTests
     [Test]
     public async Task NonPositiveInterval_Throws()
     {
-        await Assert.That(() => new RenderThrottle(TimeSpan.Zero, () => { }, TimeProvider.System))
+        await Assert.That(() => new RenderThrottle(TimeSpan.Zero, () => { }, TimeProvider.System, NullLogger.Instance))
             .ThrowsExactly<ArgumentOutOfRangeException>();
-        await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }, TimeProvider.System))
+        await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }, TimeProvider.System, NullLogger.Instance))
             .ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
@@ -191,7 +198,7 @@ public class RenderThrottleTests
         using var t = new RenderThrottle(TimeSpan.FromMilliseconds(20), () =>
         {
             if (Interlocked.Increment(ref fires) == 2) done.TrySetResult();
-        }, TimeProvider.System);
+        }, TimeProvider.System, NullLogger.Instance);
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(null);
         try

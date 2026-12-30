@@ -76,7 +76,7 @@ public static class WeatherFormat
     public static string GustClass(double? gustMs, double? windMs, UnitSystem units)
     {
         if (!IsShownGust(gustMs, windMs, units, out _)) return "";
-        double kn = gustMs!.Value * Format.MsToKnots;
+        double kn = gustMs!.Value * Unit.MsToKnots;
         return kn >= GaleGustKn ? "wx-gale" : kn >= StrongGustKn ? "wx-strong" : "";
     }
 

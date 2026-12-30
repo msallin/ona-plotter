@@ -371,24 +371,27 @@ public class GeoJsonBuilderTests
     }
 
     [Test]
-    public async Task FeatureBody_WithMobMetadata_EmitsKeysInsideProperties()
+    public async Task FeatureBody_WithMobMetadata_EmitsKeysInsidePropertiesOnly()
     {
-        // MOB-as-waypoint composition: isMob/isActive/mobAlarmId must
-        // ride INSIDE feature.properties so the post-deserialise lift
-        // in ResourceNormalizer.Waypoint round-trips.
+        // ResourceNormalizer.Waypoint lifts the three from feature.properties;
+        // createdAt stays at the top level.
         var body = GeoJsonBuilder.FeatureBody(
             "MOB: 14:32:07",
             GeoJsonBuilder.Point(47.5, 8.5),
             description: null,
+            createdAt: new DateTime(2026, 5, 9, 14, 32, 7, DateTimeKind.Utc),
             isMob: true, isActive: true, mobAlarmId: "alarm-id-abc");
-        var json = Serialize(body);
 
-        // Keys land inside the properties block, NOT at the top-level
-        // (nothing reads a top-level copy).
-        await Assert.That(json).Contains("\"properties\":");
-        await Assert.That(json).Contains("\"isMob\":true");
-        await Assert.That(json).Contains("\"isActive\":true");
-        await Assert.That(json).Contains("\"mobAlarmId\":\"alarm-id-abc\"");
+        using var json = JsonDocument.Parse(Serialize(body));
+        var root = json.RootElement;
+        var properties = root.GetProperty("feature").GetProperty("properties");
+
+        await Assert.That(properties.GetProperty("isMob").GetBoolean()).IsTrue();
+        await Assert.That(properties.GetProperty("isActive").GetBoolean()).IsTrue();
+        await Assert.That(properties.GetProperty("mobAlarmId").GetString()).IsEqualTo("alarm-id-abc");
+        await Assert.That(root.GetProperty("createdAt").GetString()).StartsWith("2026-05-09T14:32:07");
+        foreach (var key in new[] { "isMob", "isActive", "mobAlarmId" })
+            await Assert.That(root.TryGetProperty(key, out _)).IsFalse();
     }
 
     [Test]
@@ -408,62 +411,5 @@ public class GeoJsonBuilderTests
         await Assert.That(json).DoesNotContain("isMob");
         await Assert.That(json).DoesNotContain("isActive");
         await Assert.That(json).DoesNotContain("mobAlarmId");
-    }
-
-    [Test]
-    public async Task FeatureBody_WithMobMetadata_DoesNotEmitMobKeysAtTopLevel()
-    {
-        // Nothing reads a top-level isMob/isActive/mobAlarmId copy.
-        // Emitting one would inflate every MOB waypoint's wire payload.
-        var body = GeoJsonBuilder.FeatureBody(
-            "MOB: 14:32:07",
-            GeoJsonBuilder.Point(47.5, 8.5),
-            description: null,
-            isMob: true, isActive: false, mobAlarmId: "alarm-id-xyz");
-        var json = Serialize(body);
-
-        // Find the substring START of feature.properties; everything
-        // before it is "top-level". A naive Contains check catches
-        // the "key appears anywhere" case but we want "key appears
-        // ONLY inside feature.properties" - count the occurrences.
-        int isMobOccurrences = CountOccurrences(json, "\"isMob\":");
-        int isActiveOccurrences = CountOccurrences(json, "\"isActive\":");
-        int alarmIdOccurrences = CountOccurrences(json, "\"mobAlarmId\":");
-
-        await Assert.That(isMobOccurrences).IsEqualTo(1);
-        await Assert.That(isActiveOccurrences).IsEqualTo(1);
-        await Assert.That(alarmIdOccurrences).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task FeatureBody_WithMobMetadata_AndCreatedAt_EmitsBothBlocks()
-    {
-        // Combo case: a MOB raise carries a createdAt at the top-
-        // level (resources-fs round-trips arbitrary fields) AND the
-        // MOB triple inside properties.
-        var when = new DateTime(2026, 5, 9, 14, 32, 7, DateTimeKind.Utc);
-        var body = GeoJsonBuilder.FeatureBody(
-            "MOB: 14:32:07",
-            GeoJsonBuilder.Point(47.5, 8.5),
-            description: null,
-            createdAt: when,
-            isMob: true, isActive: true, mobAlarmId: "alarm-combo");
-        var json = Serialize(body);
-
-        await Assert.That(json).Contains("\"createdAt\":\"2026-05-09T14:32:07");
-        await Assert.That(json).Contains("\"isMob\":true");
-        await Assert.That(json).Contains("\"mobAlarmId\":\"alarm-combo\"");
-    }
-
-    private static int CountOccurrences(string haystack, string needle)
-    {
-        int count = 0;
-        int idx = 0;
-        while ((idx = haystack.IndexOf(needle, idx, StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            idx += needle.Length;
-        }
-        return count;
     }
 }

@@ -12,6 +12,7 @@
 @inject ICollisionAlertSource Source
 @inject ISignalkClient Client
 @inject TimeProvider Time
+@inject ILogger<CollisionAlertsSourceToggle> Logger
 
 <div class="form-check form-switch mt-3">
     <input class="form-check-input" type="checkbox" role="switch"
@@ -43,7 +44,7 @@
 
     protected override void OnInitialized()
     {
-        _dataThrottle = new RenderThrottle(TimeSpan.FromSeconds(1), HandleChange, Time);
+        _dataThrottle = new RenderThrottle(TimeSpan.FromSeconds(1), HandleChange, Time, Logger);
         Refresh();
         Client.OnDataChanged += HandleData;
         Client.OnConnectionChanged += HandleChange;
