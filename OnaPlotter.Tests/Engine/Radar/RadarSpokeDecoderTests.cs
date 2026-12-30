@@ -248,6 +248,7 @@ public class RadarSpokeDecoderTests
     private const byte AngleTag = (1 << 3) | 0;
     private const byte BearingTag = (2 << 3) | 0;
     private const byte RangeTag = (3 << 3) | 0;
+    private const byte DataTag = (5 << 3) | 2;
 
     [Test]
     public async Task AKnownFieldWithTheWrongWireType_IsSkippedAsUnknown()
@@ -260,6 +261,18 @@ public class RadarSpokeDecoderTests
         await Assert.That(s.Angle).IsEqualTo(3u);
         await Assert.That(s.Range).IsEqualTo(9u);
         await Assert.That(s.DataLength).IsEqualTo(0);
+    }
+
+    // angle, bearing, range and time, each sent as four fixed bytes.
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    [Arguments(3)]
+    [Arguments(4)]
+    public async Task ANumberWithTheWrongWireType_IsSkippedAsUnknown(int field)
+    {
+        var s = Single(WrapSpokeBody([(byte)((field << 3) | 5), 9, 9, 9, 9, DataTag, 1, 7]));
+        await Assert.That((s.Angle, s.Bearing, s.Range, s.DataLength, s.ValueOutOfRange)).IsEqualTo((0u, (uint?)null, 0u, 1, false));
     }
 
     [Test]

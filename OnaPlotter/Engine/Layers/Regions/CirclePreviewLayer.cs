@@ -26,11 +26,10 @@ internal sealed class CirclePreviewLayer : IFrameStage, IDisposable
     private WorldPoint _world;
     private long _cameraVersion = -1;
     private bool _dirty;
-    private bool _disposed;
 
     public CirclePreviewLayer(GlEngineHost host)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _host = host;
         _colors = new ThemeColors(host, () => _dirty = _shown, ColorToken);
         _circle = new CircleFigure(host.Scene, SceneSlot.Regions, fillOrder: 1, edgeOrder: 2);
         host.AddStage(FramePhase.Layers, this);
@@ -47,7 +46,7 @@ internal sealed class CirclePreviewLayer : IFrameStage, IDisposable
             Clear();
             return;
         }
-        if (_disposed || _shown && lat == _lat && lon == _lon && radiusMeters == _radiusMeters) return;
+        if (_shown && lat == _lat && lon == _lon && radiusMeters == _radiusMeters) return;
         (_lat, _lon, _radiusMeters) = (lat, lon, radiusMeters);
         _world = Projection.ToWorld(lat, lon);
         _radiusWorld = CircleFigure.RadiusWorld(radiusMeters, lat);
@@ -58,7 +57,7 @@ internal sealed class CirclePreviewLayer : IFrameStage, IDisposable
     /// <summary>Takes the circle off the chart.</summary>
     public void Clear()
     {
-        if (_disposed || !_shown) return;
+        if (!_shown) return;
         _shown = _dirty = false;
         _circle.Remove();
         _host.RequestFrame();
@@ -76,11 +75,9 @@ internal sealed class CirclePreviewLayer : IFrameStage, IDisposable
         _cameraVersion = camera.Version;
     }
 
-    /// <summary>Takes the circle off the engine. Idempotent.</summary>
+    /// <summary>Takes the circle off the engine.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _colors.Dispose();
         _circle.Dispose();

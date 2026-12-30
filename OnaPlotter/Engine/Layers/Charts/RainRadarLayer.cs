@@ -61,13 +61,12 @@ public sealed class RainRadarLayer : IRainRadarLayer, IFrameStage, IWakeSource, 
     private (ChartTiles? Tiles, long View, long Generation) _coversOf;
     private double _frameMs;
     private LogGate _stalled = LogGate.UntilRecovered();
-    private bool _disposed;
 
     public RainRadarLayer(GlEngineHost host, MapAttribution attribution, ILogger logger)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _host = host;
+        _attribution = attribution;
+        _logger = logger;
         host.AddStage(FramePhase.Layers, this);
         host.AddWakeSource(this);
     }
@@ -90,7 +89,6 @@ public sealed class RainRadarLayer : IRainRadarLayer, IFrameStage, IWakeSource, 
 
     public void SetRainRadar(RainRadarFrame frame, double opacity)
     {
-        if (_disposed) return;
         if (double.IsFinite(opacity)) _opacity = RainRadarOpacity.ClampFraction(opacity);
         _asked = frame;
         if (_batch.IsNone)
@@ -107,14 +105,14 @@ public sealed class RainRadarLayer : IRainRadarLayer, IFrameStage, IWakeSource, 
 
     public void SetRainRadarOpacity(double opacity)
     {
-        if (_disposed || !double.IsFinite(opacity)) return;
+        if (!double.IsFinite(opacity)) return;
         _opacity = RainRadarOpacity.ClampFraction(opacity);
         if (!_batch.IsNone) ApplyOpacity();
     }
 
     public void ClearRainRadar()
     {
-        if (_disposed || _batch.IsNone) return;
+        if (_batch.IsNone) return;
         var batch = _batch;
         _batch = BatchHandle.None;
         _asked = _staged = Drawn = null;
@@ -146,7 +144,7 @@ public sealed class RainRadarLayer : IRainRadarLayer, IFrameStage, IWakeSource, 
     // Of the drawn frame, as its tiles were last chosen.
     private bool CoversView()
     {
-        if (_host.Tiles.Find(_batch) is not { Tiles: var tiles }) return false;
+        var tiles = _host.Tiles.Find(_batch)!.Tiles;
         var of = (tiles, tiles.ComputedForVersion, tiles.TileGeneration);
         if (of == _coversOf) return _covers;
         _coversOf = of;
@@ -180,21 +178,19 @@ public sealed class RainRadarLayer : IRainRadarLayer, IFrameStage, IWakeSource, 
     // Stages the newest frame when it is not the one drawn.
     private void StageIfNew()
     {
-        if (_asked is null || _asked == Drawn) return;
-        _host.Tiles.ReplaceUrl(_batch, _asked.TileUrl, _host.Bridge.Now());
+        if (_asked == Drawn) return;
+        _host.Tiles.ReplaceUrl(_batch, _asked!.TileUrl, _host.Bridge.Now());
         _staged = _asked;
     }
 
     private void ApplyOpacity()
     {
-        if (_host.Tiles.Find(_batch) is { } layer && layer.Opacity != _opacity) _host.Tiles.SetOpacity(_batch, _opacity);
+        if (_host.Tiles.Find(_batch)!.Opacity != _opacity) _host.Tiles.SetOpacity(_batch, _opacity);
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
         ClearRainRadar();
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveWakeSource(this);
     }

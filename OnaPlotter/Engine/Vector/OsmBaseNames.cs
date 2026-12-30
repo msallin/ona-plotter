@@ -18,7 +18,8 @@ public static class OsmBaseNames
     // Of the cities, those a chart of a whole coast has: the large ports.
     private const ushort MajorCityRank = 12;
 
-    // The rules of a layer follow each other.
+    // The rules of a layer follow each other, and one for the first ranks of a
+    // value is followed by one for the others.
     private static readonly NameRule[] AllRules =
     [
         new("place", "class", "city", NameClass.MajorCity, MajorCityRank),

@@ -522,6 +522,20 @@ public class GestureRecognizerTests
         await Assert.That(r.Cam.Zoom).IsEqualTo(10.0);
     }
 
+    [Test]
+    public async Task Pinch_Fingers_Brought_Together_On_One_Point_Keep_The_Zoom_They_Had()
+    {
+        var r = new Rig();
+        r.Down(1, 400, 300, 0);
+        r.Down(2, 500, 300, 1);
+        r.Move(2, 600, 300, 10);
+        await Assert.That(r.Cam.Zoom).IsEqualTo(11.0);
+
+        r.Move(2, 400, 300, 20);
+
+        await Assert.That(r.Cam.Zoom).IsEqualTo(11.0);
+    }
+
     // --- Wheel ------------------------------------------------------------------
 
     [Test]
@@ -606,6 +620,19 @@ public class GestureRecognizerTests
     }
 
     [Test]
+    public async Task Wheel_Up_And_Down_Again_In_One_Window_Leaves_The_Zoom_Of_A_Fit()
+    {
+        var r = new Rig();
+        r.Cam.JumpTo(zoom: 10.3);
+        r.Wheel(200, 150, -100, 0);
+        r.Wheel(200, 150, 100, 20);
+        r.G.Tick(40);
+        await Assert.That(r.Cam.Zoom).IsEqualTo(10.3);
+        await Assert.That(r.Events).IsEmpty();
+        await Assert.That(r.G.IsIdle).IsTrue();
+    }
+
+    [Test]
     public async Task Wheel_WhileFollowing_PivotsOnTheBoat()
     {
         var r = new Rig();
@@ -653,12 +680,6 @@ public class GestureRecognizerTests
         await Assert.That(r.G.IsIdle).IsTrue();
     }
 
-    [Test]
-    public async Task Constructor_NullCamera_Throws()
-    {
-        await Assert.That(() => new GestureRecognizer(null!)).Throws<ArgumentNullException>();
-    }
-
     // --- Malformed input -------------------------------------------------------
 
     [Test]
@@ -692,18 +713,6 @@ public class GestureRecognizerTests
         await Assert.That(r.G.MalformedRecords).IsEqualTo(2L);
         await Assert.That(r.Events.Count).IsEqualTo(0);
         await Assert.That(r.G.IsIdle).IsTrue();
-    }
-
-    [Test]
-    public async Task Tick_NonFiniteTime_IsIgnored()
-    {
-        var r = new Rig();
-        r.Down(1, 400, 300, 0);
-        r.G.Tick(double.NaN);
-        r.G.Tick(double.PositiveInfinity);
-        await Assert.That(r.Events.Count).IsEqualTo(0);
-        r.Up(1, 400, 300, 100);
-        await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.Tap], CollectionOrdering.Matching);
     }
 
     // --- Lost pointers -----------------------------------------------------------
@@ -966,6 +975,36 @@ public class GestureRecognizerTests
         await Assert.That(r.BoundsChanges).IsEqualTo(bounds);
         await Assert.That(r.Events.Count).IsEqualTo(0);
         await Assert.That(r.G.IsIdle).IsTrue();
+    }
+
+    [Test]
+    public async Task DoubleTap_AtMaxZoom_Is_Told_And_Moves_Nothing()
+    {
+        var r = new Rig();
+        r.Cam.JumpTo(zoom: r.Cam.MaxZoom);
+        long v = r.Cam.Version;
+
+        r.Down(1, 300, 200, 0);
+        r.Up(1, 300, 200, 60);
+        r.Down(1, 300, 200, 200);
+        r.Up(1, 300, 200, 260);
+
+        await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.Tap, GestureKind.Tap, GestureKind.DoubleTap], CollectionOrdering.Matching);
+        await Assert.That(r.Cam.Version).IsEqualTo(v);
+    }
+
+    [Test]
+    public async Task A_Drag_Moves_The_Camera_Also_With_Nobody_Listening()
+    {
+        var cam = new MapCamera(W, H);
+        cam.JumpTo(new WorldPoint(0.5, 0.3), 10);
+        var under = cam.ScreenToWorld(new ScreenPoint(300, 200));
+        var g = new GestureRecognizer(cam);
+
+        g.Process([(double)PointerEventType.Down, 1, 300, 200, 0, 0, 1, (double)PointerKind.Touch]);
+        g.Process([(double)PointerEventType.Move, 1, 360, 200, 0, 20, 1, (double)PointerKind.Touch]);
+
+        await Assert.That(Px(cam.WorldToScreen(under), new ScreenPoint(360, 200))).IsLessThan(1e-6);
     }
 
     // --- Every gesture in turn --------------------------------------------------

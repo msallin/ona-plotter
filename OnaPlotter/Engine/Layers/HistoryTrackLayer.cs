@@ -77,7 +77,6 @@ internal sealed class HistoryTrackLayer : IHitSource
         foreach (var s in payload)
         {
             var points = s.Points.Span;
-            if (points.IsEmpty) continue;
             var world = new WorldPoint[points.Length];
             for (int i = 0; i < world.Length; i++)
             {
@@ -257,11 +256,6 @@ internal sealed class HistoryTrackLayer : IHitSource
         if (!hit.IsHit || key < 0 || key >= _segments.Count || _segments[(int)key].Batch != hit.Target.Batch) return false;
         segment = _segments[(int)key];
         if (segment.IsDot) return true;
-        if (hit.Segment < 0)
-        {
-            point = 0;
-            return true;
-        }
         var pw = tester.World;
         var a = segment.World[hit.Segment];
         var b = segment.World[hit.Segment + 1];

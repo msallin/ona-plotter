@@ -57,6 +57,8 @@ public partial class RadarSpokeStreamTests
         /// before its cancellation is seen.</summary>
         public bool AbortDisposesReceive { get; init; }
         public Exception? CloseReplyThrows { get; init; }
+        /// <summary>Runs as a receive ends, before its result is seen.</summary>
+        public Action? BeforeStep { get; init; }
 
         public override WebSocketCloseStatus? CloseStatus => _status;
         public override string? CloseStatusDescription => _description;
@@ -76,6 +78,7 @@ public partial class RadarSpokeStreamTests
                 await Task.Delay(Timeout.Infinite, cancellationToken);
                 throw new InvalidOperationException("unreachable");
             }
+            BeforeStep?.Invoke();
             switch (step)
             {
                 case FrameStep f:
@@ -315,6 +318,65 @@ public partial class RadarSpokeStreamTests
         await started.Task.WaitAsync(Bound);
         connection.Close();
         await cancelled.Task.WaitAsync(Bound);
+        await Assert.That(listener.TryNext(out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task ACloseRightAfterTheOpen_NeverConnects()
+    {
+        int connects = 0;
+        var stream = new RadarSpokeStream(new RecordingLogger<RadarSpokeStream>(), new FakeTimeProvider(), (_, _) =>
+        {
+            connects++;
+            return Task.FromResult<WebSocket>(new ScriptedWebSocket());
+        });
+        var (connection, listener) = Open(FakeUrl, stream);
+        connection.Close();
+        await Task.Yield();
+        await Assert.That(connects).IsEqualTo(0);
+        await Assert.That(listener.TryNext(out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task ACloseAsTheHandshakeCompletes_LetsTheSocketGoUnreported()
+    {
+        var ws = new ScriptedWebSocket(new FrameStep([1]));
+        IRadarSpokeConnection? connection = null;
+        var stream = new RadarSpokeStream(new RecordingLogger<RadarSpokeStream>(), new FakeTimeProvider(), (_, _) =>
+        {
+            connection!.Close();
+            return Task.FromResult<WebSocket>(ws);
+        });
+        (connection, var listener) = Open(FakeUrl, stream);
+        await ws.Disposed.Task.WaitAsync(Bound);
+        await Assert.That(listener.TryNext(out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task ACloseFromTheOpenedReport_ReadsNoFrame()
+    {
+        bool read = false;
+        var ws = new ScriptedWebSocket(new FrameStep([1])) { BeforeStep = () => read = true };
+        var listener = new Listener { OnOpenedAction = static c => c.Close() };
+        Scripted(ws).Open(FakeUrl, listener);
+        await ws.Disposed.Task.WaitAsync(Bound);
+        await Assert.That(await listener.NextAsync()).IsEqualTo("open");
+        await Assert.That(listener.TryNext(out _)).IsFalse();
+        await Assert.That(read).IsFalse();
+    }
+
+    // The runtime had the frame, or the failure, before it saw the abort.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AReceiveThatEndsAsTheOwnerCloses_IsNotReported(bool fails)
+    {
+        IRadarSpokeConnection? connection = null;
+        ReceiveStep last = fails ? new ThrowStep(null, "aborted", WebSocketState.Aborted) : new FrameStep([1, 2]);
+        var ws = new ScriptedWebSocket(last) { BeforeStep = () => connection!.Close() };
+        (connection, var listener) = Open(FakeUrl, Scripted(ws));
+        await ws.Disposed.Task.WaitAsync(Bound);
+        await Assert.That(await listener.NextAsync()).IsEqualTo("open");
         await Assert.That(listener.TryNext(out _)).IsFalse();
     }
 

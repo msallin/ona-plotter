@@ -84,7 +84,6 @@ public sealed class ChunkedBatch
     public ChunkedBatch(SceneBuffers scene, SceneSlot slot, BatchKind kind, int floatsPerRecord,
         int recordsPerChunk = DefaultRecordsPerChunk)
     {
-        ArgumentNullException.ThrowIfNull(scene);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(floatsPerRecord);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(recordsPerChunk);
         _scene = scene;

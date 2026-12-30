@@ -29,11 +29,10 @@ internal sealed class AnchorFigures : IDisposable
     private readonly SceneBuffers _scene;
     private readonly float[] _quads = new float[3 * QuadRecord.Floats];
     private readonly float[] _line = new float[LineRecord.Floats];
-    private bool _disposed;
 
     public AnchorFigures(SceneBuffers scene)
     {
-        _scene = scene ?? throw new ArgumentNullException(nameof(scene));
+        _scene = scene;
         Pin = scene.Create(SceneSlot.Routes, BatchKind.TexturedQuads);
         Ring = new CircleFigure(scene, SceneSlot.Routes, RingFillOrder, RingEdgeOrder);
         Line = scene.Create(SceneSlot.Routes, BatchKind.Lines);
@@ -112,11 +111,9 @@ internal sealed class AnchorFigures : IDisposable
         HandleShown = false;
     }
 
-    /// <summary>Destroys the batches. Idempotent.</summary>
+    /// <summary>Destroys the batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _scene.Destroy(Pin);
         Ring.Dispose();
         _scene.Destroy(Line);

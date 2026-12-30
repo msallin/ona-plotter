@@ -62,7 +62,6 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     private bool _candidatesDirty;
     private long _nextKeyBase;
     private bool _paused;
-    private bool _disposed;
 
     /// <param name="time">The streams' timers (reconnects, the stale
     /// watchdog).</param>
@@ -73,8 +72,8 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     public RadarLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, TimeProvider time,
         IRadarSpokeTransport? transport = null, IPageVisibility? visibility = null)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _host = host;
+        _logger = logger;
         _time = time;
         _transport = transport ?? new RadarSpokeStream(logger, _time);
         // Every picture reads its rings' colour in each frame.
@@ -93,7 +92,8 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
 
     public IRadarOverlayHost Overlays => this;
 
-    /// <summary>Own boat, null while unknown or the fix is stale.</summary>
+    /// <summary>Own boat, null while unknown or the fix is stale; never one
+    /// coordinate without the other.</summary>
     public double? BoatLatitude { get; private set; }
 
     /// <inheritdoc cref="BoatLatitude"/>
@@ -122,8 +122,6 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     /// GPU's texture limit).</exception>
     public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(cfg);
-        if (_disposed) return NotStarted;
         if (Find(cfg.RadarId) is { } existing)
         {
             // The manager forgets the stream state of a start it saw fail;
@@ -177,7 +175,6 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     }
 
     private static readonly Task<bool> Started = Task.FromResult(true);
-    private static readonly Task<bool> NotStarted = Task.FromResult(false);
 
     private RadarPicture? Find(string radarId)
     {
@@ -223,7 +220,6 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     /// while hidden opens no socket until shown.</summary>
     public void SetPaused(bool paused)
     {
-        if (_disposed || paused == _paused) return;
         _paused = paused;
         foreach (var p in _pictures)
         {
@@ -235,7 +231,7 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
             }
             catch (Exception ex)
             {
-                _logger.LogHandledError($"Radar {p.RadarId}: the spoke stream failed to {(paused ? "pause" : "resume")}", ex);
+                _logger.LogHandledError($"Radar {p.RadarId}: the spoke stream failed as the page was hidden or shown", ex);
             }
         }
     }
@@ -338,11 +334,9 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
         public void Run(double t) => layer.WriteLabels();
     }
 
-    /// <summary>Closes every stream and frees its textures and batches. Idempotent.</summary>
+    /// <summary>Closes every stream and frees its textures and batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _visibility?.Dispose();
         foreach (var p in _pictures) p.Dispose();
         _pictures.Clear();

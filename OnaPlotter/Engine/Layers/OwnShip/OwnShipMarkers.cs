@@ -34,7 +34,6 @@ internal sealed class OwnShipMarkers : IDisposable
     private readonly float[] _boatRecord = new float[QuadRecord.Floats];
     private readonly AtlasSprite _chevron;
     private readonly AtlasSprite _ring;
-    private bool _disposed;
 
     public OwnShipMarkers(SceneBuffers scene, SpriteAtlas atlas)
     {
@@ -72,11 +71,9 @@ internal sealed class OwnShipMarkers : IDisposable
         _scene.Set(Boat, origin, _boatRecord, BoatOrder);
     }
 
-    /// <summary>Destroys the batch. Idempotent.</summary>
+    /// <summary>Destroys the batch.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _scene.Destroy(Boat);
     }
 }

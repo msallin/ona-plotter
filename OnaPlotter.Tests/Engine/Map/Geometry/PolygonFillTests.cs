@@ -154,10 +154,109 @@ public class PolygonFillTests
         [
             [], [P(0.1, 0.1)], [P(0.1, 0.1), P(0.2, 0.2)], [P(0.1, 0.1), P(0.1, 0.1), P(0.1, 0.1)],
             [P(0.1, 0.1), P(0.2, 0.2), P(0.3, 0.3)], [P(0.1, 0.1), P(0.3, 0.1), P(0.2, 0.1), P(0.4, 0.1)],
+            [.. Enumerable.Repeat(P(0.1, 0.1), Earcut.HashPoints + 1)],
         ];
         foreach (var ring in degenerate)
         {
             await Assert.That(Area(Fill(fill, ring))).IsEqualTo(0).Within(1e-15);
+        }
+    }
+
+    // The point is a corner of the triangles around it.
+    [Test]
+    public async Task A_Hole_Without_Points_Is_None_And_One_Of_A_Point_Takes_No_Area()
+    {
+        var fill = new PolygonFill();
+
+        var triangles = Fill(fill, Square(0.125, 0.125, 1), [], [P(0.3, 0.6)], Square(0.5, 0.25, 0.25));
+
+        await Assert.That(fill.UsedTrapezoids).IsFalse();
+        await Assert.That(Area(triangles)).IsEqualTo(1 - 0.0625).Within(1e-12);
+        await Assert.That(triangles).Contains(P(0.3, 0.6));
+    }
+
+    // A slice off each corner in turn, from any corner on.
+    [Test]
+    public async Task A_Hole_At_A_Corner_Of_The_Ring_Is_Cut_Out_There()
+    {
+        var fill = new PolygonFill();
+        foreach (var hole in new WorldPoint[][] { [P(0, 0), P(0.5, 0.1), P(0.5, 0.2)], [P(0, 1), P(0.5, 0.9), P(0.5, 0.8)],
+            [P(1, 0), P(0.5, 0.1), P(0.5, 0.2)], [P(1, 1), P(0.5, 0.9), P(0.5, 0.8)] })
+        {
+            for (int first = 0; first < 4; first++)
+            {
+                var square = Square(0, 0, 1);
+                var triangles = Fill(fill, [.. square[first..], .. square[..first]], hole);
+                await Assert.That(fill.UsedTrapezoids).IsFalse();
+                await Assert.That(Area(triangles)).IsEqualTo(1 - 0.025).Within(1e-12);
+            }
+        }
+    }
+
+    // No ear is left of these until they are cut in two, and not between two
+    // corners at one place, nor along an edge there is.
+    [Test]
+    [Arguments("0,0 8,0 8,8 0,8 | 1,4 1,5 1,6 | 1,6 4,3 2,2")]
+    [Arguments("0,0 9,0 9,9 0,9 | 9,0 7,1 6,3 | 2,7 7,7 5,1")]
+    [Arguments("0,0 8,0 8,8 0,8 | 8,0 8,0 6,3 4,4 | 5,4 6,3 6,4 | 8,0 7,2 8,0 8,0 | 8,0 8,0 5,2 8,0")]
+    public async Task Holes_That_Meet_At_Their_Corners_Are_Left_Open_By_Ears(string polygon)
+    {
+        WorldPoint[][] rings = [.. polygon.Split(" | ").Select(ring => ring.Split(' ')
+            .Select(p => p.Split(',').Select(double.Parse).ToArray()).Select(p => P(p[0], p[1])).ToArray())];
+        var fill = new PolygonFill();
+
+        var triangles = Fill(fill, rings);
+
+        await Assert.That(fill.UsedTrapezoids).IsFalse();
+        await Assert.That(Area(triangles)).IsEqualTo(RingArea(rings[0]) - rings.Skip(1).Sum(RingArea)).Within(1e-12);
+    }
+
+    // The second hole's first corner is the last of the first hole.
+    [Test]
+    public async Task A_Hole_At_The_Corner_Of_Another_Is_Joined_There()
+    {
+        var fill = new PolygonFill();
+        WorldPoint[][] rings = [[P(0, 0), P(5, 0), P(5, 5), P(0, 5)], [P(5, 5), P(4, 1), P(1, 2)], [P(1, 2), P(2, 4), P(1, 4)]];
+
+        var triangles = Fill(fill, rings);
+
+        await Assert.That(fill.UsedTrapezoids).IsFalse();
+        await Assert.That(Area(triangles)).IsEqualTo(RingArea(rings[0]) - RingArea(rings[1]) - RingArea(rings[2])).Within(1e-12);
+    }
+
+    [Test]
+    public async Task Earcut_Leaves_Out_A_Hole_Beside_The_Ring()
+    {
+        var (points, starts) = Join(Square(0, 0, 1), Square(-2, 0.25, 0.5), Square(0.25, 0.25, 0.5));
+
+        var corners = new Earcut().Triangulate(points, starts).ToArray();
+
+        await Assert.That(Area([.. corners.Select(c => points[c])])).IsEqualTo(0.75).Within(1e-12);
+        await Assert.That(corners.Any(c => c is >= 4 and < 8)).IsFalse();
+    }
+
+    // While the holes are joined, while ears are cut, and while a ring without
+    // one is cut in two.
+    [Test]
+    public async Task Earcut_Stops_Soon_After_Its_Work_Is_Used_Up()
+    {
+        var rng = new Random(Seed);
+        WorldPoint[][] manyHoles = [Square(0, 0, 1),
+            .. Enumerable.Range(0, 100).Select(i => Star(rng, 0.05 + 0.1 * (i % 10), 0.05 + 0.1 * (i / 10), 0.04, 12))];
+        WorldPoint[][] earless = [Square(0, 0, 9), [P(9, 0), P(7, 1), P(6, 3)], [P(2, 7), P(7, 7), P(5, 1)]];
+        var earcut = new Earcut();
+        foreach (var rings in new[] { manyHoles, earless })
+        {
+            var (points, starts) = Join(rings);
+            earcut.Triangulate(points, starts);
+            long needed = long.MaxValue - earcut.WorkLeft;
+
+            for (long work = 0; work < needed; work += Math.Max(1, needed / 100))
+            {
+                await Assert.That(earcut.Triangulate(points, starts, work).Length).IsEqualTo(0);
+                await Assert.That(earcut.WorkLeft).IsBetween(-3 * points.Length, -1);
+            }
+            await Assert.That(earcut.Triangulate(points, starts, needed).IsEmpty).IsFalse();
         }
     }
 

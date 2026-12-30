@@ -20,6 +20,5 @@ public static class ChartThemeKinds
         ChartThemeKind.Light => "light",
         ChartThemeKind.HighContrast => "high-contrast",
         ChartThemeKind.Night => "night",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };
 }

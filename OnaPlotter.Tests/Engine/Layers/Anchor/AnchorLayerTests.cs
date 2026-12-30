@@ -45,7 +45,8 @@ public class AnchorLayerTests
         public AnchorLayer Layer { get; }
         public FakeTimeProvider Clock { get; } = new(Now);
 
-        public Rig(double lat = Lat, double lon = Lon, double zoom = 17, double bearing = 0)
+        public Rig(double lat = Lat, double lon = Lon, double zoom = 17, double bearing = 0,
+            int atlasCapacity = int.MaxValue, bool pressesTaken = false)
         {
             var log = new RecordingLogger<AnchorLayerTests>();
             Bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
@@ -56,11 +57,16 @@ public class AnchorLayerTests
                 log, 0, ChartUpscale.MapMaxZoom, gridPhaseMs: 0, labelMetrics: Glyphs,
                 labelBudgetClock: new SteppingTimeProvider(TimeSpan.FromMilliseconds(0.001)));
             Glyphs.Attach(Host);
+            Packing = CappedPacking.On(Host.Atlas, atlasCapacity);
+            // By a layer that hears of them first.
+            if (pressesTaken) Host.Gesture += e => { if (e.Kind == GestureKind.Press) Host.Gestures.TryCapture(e.PointerId); };
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(lat, lon), zoom, bearing);
             Layer = new AnchorLayer(Host, Glyphs, Clock);
             Bridge.Settle();
         }
+
+        public CappedPacking Packing { get; }
 
         public AnchorFigures F => Layer.Figures;
 
@@ -408,6 +414,7 @@ public class AnchorLayerTests
         // A non-finite move of a watch is ignored.
         rig.Drop(500, 380);
         rig.Layer.SetAnchorPosition(Lat, double.NaN);
+        rig.Layer.SetAnchorPosition(double.NaN, Lon);
         rig.Run();
         await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
     }
@@ -420,7 +427,8 @@ public class AnchorLayerTests
         rig.Layer.UpdateAnchorRadius(30);
         rig.Layer.SetAnchorRaising(true);
         rig.Layer.SetAnchorMoveMode(true);
-        rig.Run();
+        rig.Layer.SetAnchorPosition(Lat, Lon);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
         rig.Drop(500, 380, radius: 40);
         rig.Run();
@@ -966,6 +974,20 @@ public class AnchorLayerTests
     }
 
     [Test]
+    public async Task A_Press_Another_Layer_Took_Does_Not_Move_The_Anchor()
+    {
+        var rig = new Rig(pressesTaken: true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
+        rig.Run();
+
+        rig.DragFrom(500, 380, 60, 40);
+
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
+    }
+
+    [Test]
     public async Task A_Press_Beside_The_Handle_Pans_And_Leaves_The_Anchor()
     {
         var rig = new Rig();
@@ -1338,6 +1360,21 @@ public class AnchorLayerTests
     }
 
     [Test]
+    public async Task A_Watch_Whose_Pin_The_Atlas_Has_No_Room_For_Has_Its_Circle_And_The_Pin_Once_It_Has()
+    {
+        var rig = new Rig(atlasCapacity: 0);
+        rig.Drop(500, 380);
+        rig.Run();
+        await Assert.That(rig.Has(rig.F.Ring.Edge)).IsTrue();
+        await Assert.That(rig.Has(rig.F.Pin)).IsFalse();
+
+        rig.Packing.Capacity = int.MaxValue;
+        rig.Host.Atlas.Invalidate();
+        rig.Run();
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
+    }
+
+    [Test]
     public async Task A_Theme_Change_Whose_Frame_Failed_Recolours_The_Watch_In_The_Next()
     {
         var rig = new Rig();
@@ -1474,7 +1511,6 @@ public class AnchorLayerTests
         rig.DragFrom(500, 380, 30, 0, lift: false);
 
         rig.Layer.Dispose();
-        rig.Layer.Dispose();
         rig.Bridge.Pointer(PointerEventType.Move, 7, 600, 380, atMs: 4);
         rig.Bridge.Frame();
         rig.Host.OnCancelInput(rig.Bridge.Clock);
@@ -1483,8 +1519,5 @@ public class AnchorLayerTests
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Host.Labels!.SourceCount).IsEqualTo(0);
         await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 380), PointerKind.Touch).IsHit).IsFalse();
-        rig.Drop(400, 300);
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
     }
 }

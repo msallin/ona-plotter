@@ -54,7 +54,6 @@ internal sealed class ActiveRoute : IDisposable
     private WorldPoint _lastAt;
     private readonly AtlasSprite _dotSprite;
     private readonly AtlasSprite _passedSprite;
-    private bool _disposed;
 
     public ActiveRoute(GlEngineHost host)
     {
@@ -112,7 +111,7 @@ internal sealed class ActiveRoute : IDisposable
         Text = 8,
     }
 
-    public Change Set(double[][]? coords, int next, string? routeId, string? name, double totalMeters, bool stopping)
+    public Change Set(double[][]? coords, int next, string routeId, string? name, double totalMeters, bool stopping)
     {
         bool was = IsDrawn;
         var shape = Shape.Set(coords);
@@ -122,8 +121,6 @@ internal sealed class ActiveRoute : IDisposable
             return (was ? Change.Drawing : 0) | (shape == WorldLineResult.Invalid ? Change.Invalid : 0);
         }
         next = Math.Clamp(next, 0, Shape.Count - 1);
-        routeId ??= "";
-        if (!double.IsFinite(totalMeters)) totalMeters = 0;
         var change = Change.None;
         if (!was || shape == WorldLineResult.Changed || next != Next || stopping != Stopping) change |= Change.Drawing;
         if (next != _lastNext || Shape.World[next] != _lastAt || !string.Equals(routeId, _lastRoute, StringComparison.Ordinal))
@@ -197,8 +194,7 @@ internal sealed class ActiveRoute : IDisposable
         float widthPx, float dashPx, float gapPx, Rgba color)
     {
         int n = Polylines.WriteRecords(world, shifted, widthPx, dashPx, gapPx, color, _records);
-        if (n > 0) _scene.Set(batch, origin, _records.AsSpan(0, n * LineRecord.Floats), order);
-        else _scene.Remove(batch);
+        _scene.SetOrRemove(batch, origin, _records.AsSpan(0, n * LineRecord.Floats), order);
     }
 
     private void WriteDots(ReadOnlySpan<WorldPoint> world, WorldPoint shifted, WorldPoint origin)
@@ -217,8 +213,7 @@ internal sealed class ActiveRoute : IDisposable
             QuadRecord.WriteSprite(_records.AsSpan(n++ * QuadRecord.Floats), (float)(world[i].X - shifted.X),
                 (float)(world[i].Y - shifted.Y), rect, 0, 0, 0, northUp: false, i < Next ? passedTint : aheadTint);
         }
-        if (n > 0) _scene.Set(Dots, origin, _records.AsSpan(0, n * QuadRecord.Floats), DotOrder);
-        else _scene.Remove(Dots);
+        _scene.SetOrRemove(Dots, origin, _records.AsSpan(0, n * QuadRecord.Floats), DotOrder);
     }
 
     /// <summary>The next waypoint's marker, each other waypoint's disc and,
@@ -294,11 +289,9 @@ internal sealed class ActiveRoute : IDisposable
         return IsDrawn && hit.IsHit && (hit.Target.Batch == Dots || hit.Target.Batch == Marker) && index < Shape.Count;
     }
 
-    /// <summary>Destroys the batches. Idempotent.</summary>
+    /// <summary>Destroys the batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _scene.Destroy(Passed);
         _scene.Destroy(Planned);
         _scene.Destroy(Dots);

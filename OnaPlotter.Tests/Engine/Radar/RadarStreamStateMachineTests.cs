@@ -1114,6 +1114,94 @@ public class RadarStreamStateMachineTests
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.Closed);
     }
 
+    public enum LostBy { Close, Resume, FrameAfterASleep }
+
+    [Test]
+    [Arguments(LostBy.Close, true)]
+    [Arguments(LostBy.Close, false)]
+    [Arguments(LostBy.Resume, true)]
+    [Arguments(LostBy.Resume, false)]
+    [Arguments(LostBy.FrameAfterASleep, true)]
+    [Arguments(LostBy.FrameAfterASleep, false)]
+    public async Task APictureLostHandlerThatEndsTheStream_IsTheLastWord(LostBy cause, bool dispose)
+    {
+        var rig = new Rig();
+        rig.Machine.Connect();
+        rig.Painted();
+        if (cause == LostBy.Resume) rig.Machine.Pause();
+        rig.Time.Sleeps(TimeSpan.FromSeconds(5));
+        int frames = rig.Frames.Frames, reports = rig.States.Count;
+        rig.Machine.PictureLost += () =>
+        {
+            if (dispose) rig.Machine.Dispose();
+            else rig.Machine.Pause();
+        };
+
+        if (cause == LostBy.Close) rig.Socket.CloseFromServer(1006);
+        else if (cause == LostBy.Resume) rig.Machine.Resume();
+        else rig.Socket.Frame();
+        rig.Ms(120_000);
+
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
+        await Assert.That(rig.Frames.Frames).IsEqualTo(frames);
+        // A pause reports closed itself, once.
+        await Assert.That(rig.StateNames[reports..]).IsEquivalentTo(dispose || cause == LostBy.Resume ? [] : new[] { "Closed" });
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task APictureKeptHandlerThatEndsTheStream_IsTheLastWord(bool dispose)
+    {
+        var rig = new Rig();
+        rig.Machine.Connect();
+        rig.Painted();
+        rig.Machine.Pause();
+        int reports = rig.States.Count;
+        rig.Machine.PictureKept += () =>
+        {
+            if (dispose) rig.Machine.Dispose();
+            else rig.Machine.Pause();
+        };
+
+        rig.Machine.Resume();
+
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
+        await Assert.That(rig.States.Count).IsEqualTo(reports);
+    }
+
+    [Test]
+    public async Task APictureLostInThe1008Wait_ByAHandlerThatDisposes_ReopensNothing()
+    {
+        var rig = new Rig();
+        rig.Machine.Connect();
+        rig.Painted();
+        rig.Socket.CloseFromServer(RadarStreamStateMachine.CloseTooSlow);
+        rig.Machine.PictureLost += () => rig.Machine.Dispose();
+        // The reopen comes before the watchdog, on a picture too old.
+        rig.Time.Sleeps(TimeSpan.FromSeconds(5));
+        rig.Ms(500);
+        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AMachineNobodyListensTo_RunsTheSame()
+    {
+        var time = new SleepingTimeProvider();
+        var transport = new FakeTransport();
+        var log = new RecordingLogger<RadarStreamStateMachine>();
+        using var machine = new RadarStreamStateMachine("r1", SpokeUrl, 2048, paused: false, transport, new ScriptedFrames(), time, log);
+        machine.Connect();
+        transport.Last.Frame();
+        machine.Pause();
+        machine.Resume();
+        transport.Last.Frame();
+        await Assert.That(machine.State).IsEqualTo(RadarStreamState.Live);
+        time.Advance(TimeSpan.FromSeconds(5));
+        await Assert.That(machine.State).IsEqualTo(RadarStreamState.Stale);
+        await Assert.That(log.Entries.Count(e => e.Level >= LogLevel.Warning)).IsEqualTo(0);
+    }
+
     [Test]
     public async Task APictureLostHandlerThatPausesOnUnplacedSpokes_ReportsNoNoHeading()
     {

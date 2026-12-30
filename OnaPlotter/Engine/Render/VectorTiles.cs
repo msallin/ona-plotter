@@ -74,12 +74,12 @@ public sealed class VectorTiles
     public VectorTiles(MapFrame frame, SceneBuffers scene, VectorTileStore store, ChartTheme theme, ILogger logger,
         Action requestFrame, TimeProvider? budgetClock = null)
     {
-        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
-        _scene = scene ?? throw new ArgumentNullException(nameof(scene));
-        _store = store ?? throw new ArgumentNullException(nameof(store));
-        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _requestFrame = requestFrame ?? throw new ArgumentNullException(nameof(requestFrame));
+        _frame = frame;
+        _scene = scene;
+        _store = store;
+        _theme = theme;
+        _logger = logger;
+        _requestFrame = requestFrame;
         _budgetClock = budgetClock ?? TimeProvider.System;
     }
 
@@ -126,15 +126,14 @@ public sealed class VectorTiles
         return worked || left;
     }
 
-    private void Work(VectorTileEntry entry, TileLayer? layer, double t, bool cameraBusy)
+    private void Work(VectorTileEntry entry, TileLayer layer, double t, bool cameraBusy)
     {
         var (key, id) = (entry.Key, entry.Id);
         VectorTileDecoder decoder;
         long heldBytes = 0;
         try
         {
-            // The frame cancels the tiles of a source with the source.
-            if (layer?.Style is not { } style) throw new InvalidOperationException($"no vector layer draws source {key.Source}");
+            var style = layer.Style!;
             decoder = DecoderFor(style);
             if (!decoder.Step(entry, PaletteOf(layer, style), cameraBusy)) return;
             if (decoder.Failure == DecodeFailure.None)
@@ -206,11 +205,11 @@ public sealed class VectorTiles
         return faded.Palette;
     }
 
-    /// <summary>Draws the layer's selection in its opacity, order and the
+    /// <summary>Draws a vector layer's selection in its opacity, order and the
     /// page's theme, and hides its other tiles.</summary>
     internal void Draw(TileLayer layer)
     {
-        if (layer.Style is not { } style) return;
+        var style = layer.Style!;
         int source = layer.Source;
         var palette = PaletteOf(layer, style);
         foreach (var place in layer.Tiles.Selection.Draw)
@@ -285,9 +284,8 @@ public sealed class VectorTiles
         _held.AddRange(_store.Keys);
         foreach (var key in _held)
         {
-            // One restored before may have been evicted for this one.
-            if (!_store.TryGet(key, out var entry)) continue;
-            long? bytes = entry.State == VectorTileState.Ready ? entry.HeldBytes : null;
+            _store.TryGet(key, out var entry);
+            long? bytes = entry!.State == VectorTileState.Ready ? entry.HeldBytes : null;
             if (_frame.Restore(key, bytes, out int id, entry.HasGaps)) _store.Rekey(key, id);
             else Drop(key);
         }

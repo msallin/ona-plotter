@@ -141,9 +141,9 @@ internal sealed class ViewNotice(GlEngineHost host, List<LimitedChart> charts)
         return false;
     }
 
+    // None where the box has no inside: such places are off the screen.
     private bool HasMissedPlace(TileLayer layer, WorldPoint northWest, WorldPoint southEast)
     {
-        if (northWest.X >= southEast.X || northWest.Y >= southEast.Y) return false;
         for (int i = 0; i < PlacesAcross * PlacesAcross; i++)
         {
             var place = new WorldPoint(

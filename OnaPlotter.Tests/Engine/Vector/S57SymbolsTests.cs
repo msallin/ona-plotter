@@ -211,6 +211,10 @@ public class S57SymbolsTests
     }
 
     [Test]
+    public async Task A_Sounding_Is_Drawn_Without_A_Symbol() =>
+        await Assert.That(Of(S57Layer.Sounding, depth: 3)).IsNull();
+
+    [Test]
     public async Task Each_Shape_Stands_For_What_Its_Name_Says()
     {
         (S57Shape Shape, S57HazardState State)[] hazards =

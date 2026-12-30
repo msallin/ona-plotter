@@ -227,18 +227,13 @@ internal sealed class RadarPictureTextures : IDisposable
         return true;
     }
 
-    // A texture the GPU did not make outside a context loss, in two frames in
-    // a row (the renderer refuses textures as soon as its context goes, a
-    // moment before the loss reaches C#): the picture is not drawable
-    // until it is made. Each frame tries again (the spoke frames ask for
-    // them), so it never spins the frame loop by itself.
+    // A texture the GPU did not make in two frames in a row (the renderer
+    // refuses textures as soon as its context goes, a moment before the loss
+    // reaches C# and the frames stop): the picture is not drawable until it is
+    // made. Each frame tries again (the spoke frames ask for them), so it
+    // never spins the frame loop by itself.
     private void NotMade()
     {
-        if (_host.IsContextLost)
-        {
-            _refusedFrames = 0;
-            return;
-        }
         if (++_refusedFrames < 2)
         {
             _host.RequestFrame();

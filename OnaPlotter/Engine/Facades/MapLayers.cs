@@ -74,8 +74,8 @@ public interface IViewLayer
     /// <summary>One zoom step (half a level) in or out.</summary>
     void ZoomByStep(bool zoomIn);
 
-    /// <summary>Zooms in or out by <paramref name="levels"/> zoom levels; a
-    /// value that is not finite and above 0 does nothing.</summary>
+    /// <summary>Zooms in or out by <paramref name="levels"/> zoom
+    /// levels.</summary>
     void ZoomByLevels(bool zoomIn, double levels);
 
     /// <summary>Pans and zooms to fit the box in the part of the chart

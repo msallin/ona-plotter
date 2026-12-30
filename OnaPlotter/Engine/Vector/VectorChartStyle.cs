@@ -35,7 +35,6 @@ public sealed class VectorChartStyle
         ChartThemeKind.Light => Light,
         ChartThemeKind.HighContrast => HighContrast,
         ChartThemeKind.Night => Night,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };
 
     /// <summary><see cref="ChartTileSource.ZoomOffset"/> of its

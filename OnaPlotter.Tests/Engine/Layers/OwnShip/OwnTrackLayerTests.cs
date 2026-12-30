@@ -189,6 +189,21 @@ public class OwnTrackLayerTests
     }
 
     [Test]
+    public async Task A_Server_With_No_Track_Any_More_Takes_The_Drawn_One_Off()
+    {
+        var rig = NewRig();
+        rig.Session.Layers.Track.SetServerTrack(Short, true);
+        rig.Run();
+        await Assert.That(Segments(rig, Track(rig).ServerBatch)).IsGreaterThan(0);
+
+        rig.Session.Layers.Track.SetServerTrack([], true);
+        rig.Run();
+
+        await Assert.That(Segments(rig, Track(rig).ServerBatch)).IsEqualTo(0);
+        await Assert.That(Track(rig).ServerFixes).IsNull();
+    }
+
+    [Test]
     public async Task An_Animated_Move_Splits_The_Clipped_Track_Once_When_It_Settles()
     {
         var rig = NewRig();

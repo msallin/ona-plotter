@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
@@ -120,6 +121,83 @@ public class GlEngineHostTests
         host.OnPointer(0, 1, 1, 1, 0, 20, 1, 1);
         host.RequestFrame();
         await Assert.That(bridge.Log).IsEmpty();
+    }
+
+    [Test]
+    public async Task What_The_Renderer_Still_Reports_After_Dispose_Does_Nothing()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        var raised = new List<string>();
+        rig.Host.ZoomButton += _ => raised.Add("zoom button");
+        rig.Host.NetworkOnline += () => raised.Add("online");
+        rig.Health.Failed += () => raised.Add("failed");
+        IGlRendererEvents events = rig.Host;
+        rig.Host.Dispose();
+        rig.Bridge.ClearLog();
+        long camera = rig.Host.Camera.Version;
+        double now = rig.Bridge.Clock;
+        Dictionary<string, Action> reports = new()
+        {
+            ["frame"] = () => events.OnFrame(now),
+            ["wake"] = () => events.OnWake(now),
+            ["online"] = () => events.OnNetworkOnline(now),
+            ["renderer failed"] = () => events.OnRendererFailed(now),
+            ["camera step"] = () => events.OnCameraStep(10, 20, 5, 0),
+            ["camera end"] = events.OnCameraEnd,
+            ["camera pan"] = () => events.OnCameraPanBy(10, 10),
+            ["camera jump"] = () => events.OnCameraJump(10, 20, 5),
+            ["pointer"] = () => events.OnPointer((double)PointerEventType.Down, 1, 10, 10, 0, now, 1, (double)PointerKind.Touch),
+            ["pointer leave"] = () => events.OnPointerLeave(now),
+            ["cancel"] = () => events.OnCancelInput(now),
+            ["resize"] = () => events.OnResize(200, 100, 2),
+            ["reduced motion"] = () => events.OnReducedMotion(true),
+            ["zoom button"] = () => events.OnZoomButton(1),
+            ["tile loaded"] = () => events.OnTileLoaded(1, 256, 256, 1, 64, now),
+            ["tile failed"] = () => events.OnTileFailed(1, 404, now),
+            ["tile file"] = () => events.OnTileBytesReady(1, 10, now),
+            ["context lost"] = () => events.OnContextLost(now),
+            ["context restored"] = () => events.OnContextRestored(now),
+        };
+
+        var acted = new List<string>();
+        foreach (var (name, report) in reports)
+        {
+            report();
+            if (raised.Count > 0 || rig.Bridge.Log.Count > 0 || rig.Host.Camera.Version != camera) acted.Add(name);
+            raised.Clear();
+            rig.Bridge.ClearLog();
+            camera = rig.Host.Camera.Version;
+        }
+
+        await Assert.That(acted).IsEmpty();
+        await Assert.That(rig.Host.ReducedMotion).IsFalse();
+        await Assert.That(rig.Logger.Entries).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Host_That_Was_Never_Mounted_Leaves_The_Renderer_Alone()
+    {
+        var bridge = new FakeGlBridge();
+        var host = new GlEngineHost(bridge, new MapEngineHealth(), TileBudget.For(false), new RecordingLogger<GlEngineHostTests>());
+
+        host.Measure();
+        host.SetSlotColorMatrix(SceneSlot.BaseCharts, new float[ColorMatrixLayout.Length]);
+        host.Dispose();
+
+        await Assert.That(bridge.Log).IsEmpty();
+        await Assert.That(() => host.Mount("m")).Throws<ObjectDisposedException>();
+    }
+
+    [Test]
+    public async Task A_Host_Is_Mounted_Once()
+    {
+        var rig = new Rig();
+        rig.Bridge.ClearLog();
+
+        await Assert.That(() => rig.Host.Mount("other")).Throws<InvalidOperationException>();
+
+        await Assert.That(rig.Bridge.Log).IsEmpty();
     }
 
     // --- Frame order --------------------------------------------------------------------
@@ -398,19 +476,6 @@ public class GlEngineHostTests
         rig.Bridge.FrameAt(failedAt);
 
         await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(TileRetryPolicy.RetryBaseMs - 10);
-    }
-
-    [Test]
-    public async Task A_Wake_Before_Mount_Or_After_Dispose_Does_Nothing()
-    {
-        var rig = new Rig();
-        rig.Settle();
-        rig.Host.Dispose();
-        rig.Bridge.ClearLog();
-
-        rig.Host.OnWake(5000);
-
-        await Assert.That(rig.Bridge.Log).IsEmpty();
     }
 
     [Test]
@@ -1658,6 +1723,21 @@ public class GlEngineHostTests
     }
 
     [Test]
+    public async Task A_Change_Of_The_Motion_Preference_Is_Drawn_And_Its_Repeat_Is_Not()
+    {
+        var rig = new Rig();
+        rig.Settle();
+
+        rig.Bridge.ChangeReducedMotion(true);
+        await Assert.That(rig.Host.ReducedMotion).IsTrue();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Settle();
+
+        rig.Bridge.ChangeReducedMotion(true);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
     public async Task A_Renderer_That_Cannot_Rebuild_Reports_The_Engine_Failed()
     {
         var rig = new Rig();
@@ -1701,7 +1781,6 @@ public class GlEngineHostTests
         rig.Host.Scene.Set(rig.Host.Scene.Create(SceneSlot.Tracks, BatchKind.Lines), default, new float[LineRecord.Floats]);
         rig.Bridge.Frame();
 
-        await Assert.That(GlEngineHost.GroupsAreContiguous(rig.Host.Scene.InDrawOrder())).IsTrue();
         var groups = rig.Bridge.DrawOrder.Select(h => rig.Bridge.Batches[h].Group).ToArray();
         await Assert.That(groups.Distinct().Count()).IsEqualTo(2);
         await Assert.That(groups.Zip(groups.Skip(1)).Count(p => p.First != p.Second)).IsEqualTo(1);

@@ -223,7 +223,6 @@ public sealed class LabelLooks
         ChartThemeKind.Light => bigType ? LightBigType : Light,
         ChartThemeKind.HighContrast => bigType ? HighContrastBigType : HighContrast,
         ChartThemeKind.Dark or ChartThemeKind.Night => bigType ? DarkBigType : Dark,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };
 
     public string FontFamily { get; } = MapFontFamily;
@@ -256,7 +255,6 @@ public sealed class LabelLooks
     /// <paramref name="table"/>, in the colours of <paramref name="theme"/>.</summary>
     public void WriteTable(Span<double> table, ChartTheme theme)
     {
-        ArgumentNullException.ThrowIfNull(theme);
         for (int look = 0; look < Count; look++)
         {
             var s = Of((LabelLook)look);

@@ -174,7 +174,6 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     private bool _candidatesDirty = true;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it (its label metrics).</param>
@@ -184,8 +183,8 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// labels.</exception>
     public WaypointLayer(GlEngineHost host, GlyphAtlas glyphs, TimeProvider clock)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _host = host;
+        _clock = clock;
         _labelStage = new LabelStage(this);
         _copies.Clear();
         _hits = new Hits(this);
@@ -243,8 +242,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     public void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,
         bool isActive)
     {
-        ArgumentNullException.ThrowIfNull(id);
-        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
+        if (!double.IsFinite(lat) || !double.IsFinite(lon)) return;
         if (_byId.TryGetValue(id, out var pin)) Unlist(pin);
         else
         {
@@ -282,7 +280,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// drawn already too.</summary>
     public void SetPositionFormat(CoordinateFormat format)
     {
-        if (_disposed || format == _positionFormat) return;
+        if (format == _positionFormat) return;
         _positionFormat = format;
         var mobs = ActiveMobs;
         if (mobs.Count == 0) return;
@@ -299,7 +297,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// <summary>The unit of the distance to the active MOBs.</summary>
     public void SetUnits(UnitSystem units)
     {
-        if (_disposed || units.Distance == _distanceUnit) return;
+        if (units.Distance == _distanceUnit) return;
         _distanceUnit = units.Distance;
         var mobs = ActiveMobs;
         if (mobs.Count == 0) return;
@@ -312,8 +310,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// id not drawn is ignored.</summary>
     public void RemoveWaypointMarker(string id)
     {
-        ArgumentNullException.ThrowIfNull(id);
-        if (_disposed || !_byId.Remove(id, out var pin)) return;
+        if (!_byId.Remove(id, out var pin)) return;
         _byKey.Remove(pin.Key);
         Unlist(pin);
         Changed();
@@ -332,7 +329,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         (double, double)? boat = lat is double la && lon is double lo && double.IsFinite(la) && double.IsFinite(lo)
             ? (la, lo)
             : null;
-        if (_disposed || boat == _boat) return;
+        if (boat == _boat) return;
         _boat = boat;
         _boatWorld = boat is { } b ? Projection.ToWorld(b.Item1, b.Item2) : null;
         var mobs = ActiveMobs;
@@ -366,7 +363,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// where; false once it left. Allocates nothing.</summary>
     public bool TryGet(long key, out WaypointInfo info, out WorldPoint world)
     {
-        if (_disposed || !_byKey.TryGetValue(key, out var pin))
+        if (!_byKey.TryGetValue(key, out var pin))
         {
             info = default;
             world = default;
@@ -463,7 +460,6 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     // step, and a frame for the labels.
     private void OnElapsedDue()
     {
-        if (_disposed) return;
         var now = _clock.GetUtcNow();
         var mobs = ActiveMobs;
         for (int i = 0; i < mobs.Count; i++)
@@ -511,7 +507,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         }
         double bearing = GeoMath.BearingDeg(boat.Lat, boat.Lon, pin.Lat, pin.Lon);
         double meters = GeoMath.HaversineMeters(boat.Lat, boat.Lon, pin.Lat, pin.Lon);
-        if (!MobText.TryWriteBearing(_text, bearing, meters, _distanceUnit, out int written)) return;
+        MobText.TryWriteBearing(_text, bearing, meters, _distanceUnit, out int written);
         var text = _text.AsSpan(0, written);
         if (!text.SequenceEqual(pin.LineText)) pin.LineText = _lineTexts.Get(text);
     }
@@ -532,7 +528,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             var pin = mobs[i];
             _candidates[n++] = new LabelCandidate(pin.Key * KeyKinds + PinLabel, pin.World, PinOffsetPx, 0, LabelAlign.Right,
                 LabelPriority.Distress, LabelLook.CpaDanger, pin.PinText, MobDiameterPx);
-            if (pin.LineText.Length == 0 || _boatWorld is not { } boatWorld) continue;
+            if (_boatWorld is not { } boatWorld) continue;
             var boat = WorldWrap.Continue(boatWorld, pin.World.X);
             var middle = new WorldPoint((boat.X + pin.World.X) / 2, (boat.Y + pin.World.Y) / 2);
             _candidates[n++] = new LabelCandidate(pin.Key * KeyKinds + LineLabel, middle, 0, 0, LabelAlign.Center,
@@ -614,11 +610,9 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     }
 
     /// <summary>Takes the layer off the engine: its stages, hit and label
-    /// source, timer and batches. Idempotent.</summary>
+    /// source, timer and batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _elapsedTimer.Dispose();
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveStage(FramePhase.Labels, _labelStage);

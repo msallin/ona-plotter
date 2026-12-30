@@ -48,11 +48,7 @@ public static class UrlOrigin
     ///   (<c>data:</c>).</item>
     /// </list>
     /// </summary>
-    public static string Of(string urlTemplate)
-    {
-        ArgumentNullException.ThrowIfNull(urlTemplate);
-        return OfClean(Clean(urlTemplate));
-    }
+    public static string Of(string urlTemplate) => OfClean(Clean(urlTemplate));
 
     private static string OfClean(string url)
     {
@@ -74,7 +70,7 @@ public static class UrlOrigin
             if (special)
             {
                 int start = 0;
-                while (start < rest.Length && IsSlash(rest[start], special: true)) start++;
+                while (start < rest.Length && IsSlash(rest[start])) start++;
                 return Authority(scheme + "://", scheme, rest, start, special: true);
             }
             if (rest.StartsWith("//", StringComparison.Ordinal)) return Authority(scheme + "://", scheme, rest, 2, special: false);
@@ -82,7 +78,7 @@ public static class UrlOrigin
             return OwnOrigin(url);
         }
         // The page is http(s), a special scheme: a leading \ is a /.
-        if (url.Length >= 2 && IsSlash(url[0], special: true) && IsSlash(url[1], special: true))
+        if (url.Length >= 2 && IsSlash(url[0]) && IsSlash(url[1]))
             return Authority("//", "", url, 2, special: true);
         if (IsRelative(url)) return "";
         return OwnOrigin(url);
@@ -117,7 +113,7 @@ public static class UrlOrigin
     // (no scheme) nor a placeholder (which could stand for one).
     private static bool IsRelative(string url)
     {
-        if (url[0] is '/' or '\\' or '.' or '?' or '#') return true;
+        if ("/\\.?#".Contains(url[0])) return true;
         int end = url.AsSpan().IndexOfAny("/\\?#");
         var first = end < 0 ? url.AsSpan() : url.AsSpan(0, end);
         return first.IndexOfAny(':', '{') < 0;
@@ -156,7 +152,7 @@ public static class UrlOrigin
         _ => "\0",
     };
 
-    private static bool IsSlash(char c, bool special) => c == '/' || (special && c == '\\');
+    private static bool IsSlash(char c) => c is '/' or '\\';
 
     // The index of the colon after a valid scheme, else -1.
     private static int SchemeEnd(string url)

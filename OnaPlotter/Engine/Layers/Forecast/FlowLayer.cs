@@ -47,12 +47,11 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
     private bool _dirty;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
-    private bool _disposed;
 
     public FlowLayer(GlEngineHost host, IFlowLook look, int order)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _look = look ?? throw new ArgumentNullException(nameof(look));
+        _host = host;
+        _look = look;
         _order = order;
         _copies.Clear();
         Batch = host.Scene.Create(SceneSlot.Forecast, BatchKind.TexturedQuads);
@@ -86,7 +85,6 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
 
     public void Set(IReadOnlyList<FlowSymbol> symbols)
     {
-        if (_disposed) return;
         Buffers.EnsureCapacityKeeping(ref _marks, symbols.Count);
         int n = 0;
         bool changed = false;
@@ -207,11 +205,9 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         _dirty |= _count > 0;
     }
 
-    /// <summary>Takes the layer off the engine. Idempotent.</summary>
+    /// <summary>Takes the layer off the engine.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _colors.Dispose();
         _host.Scene.Destroy(Batch);

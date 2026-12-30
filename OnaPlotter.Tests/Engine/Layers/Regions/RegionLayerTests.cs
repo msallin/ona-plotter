@@ -400,10 +400,12 @@ public class RegionLayerTests
             rig.Bridge.Settle();
             rig.Add("c", tangled, hazard: true);
             rig.Add("d", tangled, hazard: true, title: "Wreck");
+            rig.Add("e", tangled, hazard: true, title: null);
             rig.Bridge.Settle();
         }
-        await Assert.That(rig.Notices).Count().IsEqualTo(2);
-        await Assert.That(rig.Notices[^1]).Contains("The hazard area Wreck is not filled");
+        await Assert.That(rig.Notices).Count().IsEqualTo(3);
+        await Assert.That(rig.Notices[1]).Contains("The hazard area Wreck is not filled");
+        await Assert.That(rig.Notices[2]).Contains("The hazard area e is not filled");
     }
 
     [Test]
@@ -611,6 +613,19 @@ public class RegionLayerTests
     }
 
     [Test]
+    public async Task A_Point_Of_A_Wide_Region_Is_Drawn_Beside_The_Camera()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: -179, zoom: 5);
+        rig.Regions.Add(new RegionSpec("belt", [[[-10, -180], [-10, 180], [10, 180], [10, -180]]], 1));
+        rig.Bridge.Settle();
+        rig.Regions.TryGetFocus("belt", out long key, out _, out _, out _);
+
+        var at = rig.Host.Camera.WorldToScreen(rig.Regions.Drawn(key, Projection.ToWorld(0, 179)));
+
+        await Assert.That(at.X).IsEqualTo(512 - 2 * 256d * 32 / 360).Within(0.1);
+    }
+
+    [Test]
     public async Task A_Wide_Region_Whose_Middle_Is_Off_Screen_Is_Drawn_Where_Its_End_Reaches_Into_A_Turned_View()
     {
         // A third of the world wide, its middle about half a world away: the
@@ -733,7 +748,7 @@ public class RegionLayerTests
     }
 
     [Test]
-    public async Task Disposed_It_Takes_Everything_Off_And_Ignores_The_Page()
+    public async Task Disposed_It_Takes_Everything_Off()
     {
         var rig = new AnnotationRig();
         rig.Add("a", rig.Box(300, 200, 200, 100), hazard: true);
@@ -743,10 +758,6 @@ public class RegionLayerTests
         await Assert.That(rig.Bridge.Batches.Count).IsGreaterThan(4);
 
         rig.Layer.Dispose();
-        rig.Layer.Dispose();
-        rig.Add("b", rig.Box(300, 200, 200, 100));
-        rig.Layer.AddNoteMarker("m", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
-        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 100);
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Batches.Values.Where(b => b.Slot is SceneSlot.Regions or SceneSlot.Icons)).IsEmpty();

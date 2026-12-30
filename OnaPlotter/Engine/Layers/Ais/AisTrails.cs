@@ -93,7 +93,7 @@ internal sealed class AisTrails
         // A new stream, a replaced trail, one trimmed past all it held, a new
         // origin or a long path length starts again from its first point.
         if (!stream.Live || changedFrom <= first || first >= stream.End || origin != stream.Origin
-            || LengthAt(stream, first) > LineRecord.LengthRestartWorld)
+            || stream.Ring[(int)(first & stream.Mask) * LineRecord.Floats + LineRecord.Length] > LineRecord.LengthRestartWorld)
         {
             stream.Origin = origin;
             stream.Live = true;
@@ -157,10 +157,6 @@ internal sealed class AisTrails
         stream.Ring = [];
         stream.Mask = -1;
     }
-
-    // The length a held record starts at, 0 for one not held.
-    private static float LengthAt(Stream stream, long k) =>
-        k >= stream.First && k < stream.End ? stream.Ring[(int)(k & stream.Mask) * LineRecord.Floats + LineRecord.Length] : 0;
 
     // The path length at the start of the segment after `k`: its own start
     // plus its length.

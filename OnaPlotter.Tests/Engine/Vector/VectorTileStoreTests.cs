@@ -143,6 +143,8 @@ public class VectorTileStoreTests
         await Assert.That(rig.Store.Free(Key(1))).IsTrue();
 
         // What the builder still says about it is ignored.
+        rig.Store.MarkDecoding(Key(1));
+        rig.Store.MarkParked(Key(1));
         rig.Store.MarkReady(Key(1), 9, hasGaps: false);
         await Assert.That(rig.Store.TryGet(Key(1), out _) || rig.Store.TryGetById(1, out _)).IsFalse();
         await Assert.That(rig.Next()).IsNull();

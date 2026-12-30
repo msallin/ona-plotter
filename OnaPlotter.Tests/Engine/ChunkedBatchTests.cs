@@ -87,7 +87,6 @@ public class ChunkedBatchTests
         first.Set(O, Records(0, 4), changedFrom: 2);
 
         var order = s.InDrawOrder().ToArray();
-        await Assert.That(GlEngineHost.GroupsAreContiguous(order)).IsTrue();
         await Assert.That(order.Select(b => b.CoverageGroup).ToArray()).IsEquivalentTo(
             [s[first.Handle].CoverageGroup, s[first.Handle].CoverageGroup, s[second.Handle].CoverageGroup], CollectionOrdering.Matching);
     }
@@ -221,6 +220,36 @@ public class ChunkedBatchTests
         // Destroy gives every handle back, the spares' too.
         track.Destroy();
         await Assert.That(s.HandleCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task NoRecords_LeaveNothingInTheScene()
+    {
+        var s = new SceneBuffers();
+        var track = Track(s, recordsPerChunk: 4);
+        track.Set(O, Records(6, 5), first: 6);
+        await Assert.That(s.Count).IsEqualTo(2);
+
+        track.Set(O, [], first: 6);
+
+        await Assert.That(s.Count).IsEqualTo(0);
+        await Assert.That(track.ChunkCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task OlderRecordsInFront_KeepTheChunksThatWereThere()
+    {
+        var s = new SceneBuffers();
+        var track = Track(s, recordsPerChunk: 4);
+        track.Set(O, Records(4, 8), first: 4);
+        s.TakeChanges();
+        var (second, third) = (Chunk(track, 1), Chunk(track, 2));
+
+        track.Set(O, Records(0, 12));
+
+        await Assert.That((Chunk(track, 1), Chunk(track, 2))).IsEqualTo((second, third));
+        await Assert.That(Upserted(s, track)).IsEquivalentTo([0L]);
+        await Assert.That(s[Chunk(track, 0)].Vertices.ToArray()).IsEquivalentTo(Records(0, 4), CollectionOrdering.Matching);
     }
 
     [Test]

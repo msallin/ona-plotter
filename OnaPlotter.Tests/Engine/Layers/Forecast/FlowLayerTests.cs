@@ -166,6 +166,48 @@ public class FlowLayerTests
     }
 
     [Test]
+    public async Task On_A_Chart_Of_The_Whole_World_A_Barb_Goes_To_The_Copy_Nearer_The_Middle()
+    {
+        var rig = new Rig();
+        Look(0.45);
+        rig.Show(new FlowSymbol(0, -180, Ms(10), 1), new FlowSymbol(0, 0, Ms(10), 1));
+        var before = At();
+
+        // Less than half a world on: only the first has another copy nearer.
+        Look(0.55);
+
+        var after = At();
+        double world = rig.Camera.Scale;
+        await Assert.That(after.First - before.First).IsEqualTo(0.9 * world).Within(0.1);
+        await Assert.That(after.Second - before.Second).IsEqualTo(-0.1 * world).Within(0.1);
+
+        // On by a little, none has.
+        Look(0.56);
+        await Assert.That(At().First - after.First).IsEqualTo(-0.01 * world).Within(0.1);
+
+        void Look(double x)
+        {
+            rig.Host.MoveCamera(static (camera, to) => camera.JumpTo(new WorldPoint(to, 0.5), 1), x);
+            rig.Bridge.Settle();
+        }
+
+        (double First, double Second) At() => (rig.QuadAt(rig.Wind.Batch, 0).X, rig.QuadAt(rig.Wind.Batch, 1).X);
+    }
+
+    [Test]
+    public async Task A_Barb_The_Atlas_Has_No_Room_For_Is_Left_Out_And_The_Others_Stand()
+    {
+        var rig = new Rig();
+        rig.Show(new FlowSymbol(Lat, Lon, Ms(10), 1));
+        rig.FillSpriteAtlas();
+
+        rig.Show(new FlowSymbol(Lat, Lon, Ms(10), 1), new FlowSymbol(Lat + 0.1, Lon, Ms(20), 1));
+
+        await Assert.That(rig.Quads(rig.Wind.Batch)).IsEqualTo(1);
+        await Assert.That(rig.Shape()).IsEqualTo(SpriteShape.WindBarb0 + 2);
+    }
+
+    [Test]
     public async Task A_Change_Of_Theme_Draws_The_Barbs_In_The_New_Colours()
     {
         var rig = new Rig();
@@ -205,14 +247,13 @@ public class FlowLayerTests
     }
 
     [Test]
-    public async Task A_Disposed_Layer_Is_Off_The_Chart_And_Stays_Off()
+    public async Task A_Disposed_Layer_Is_Off_The_Chart()
     {
         var rig = new Rig();
         rig.Show(new FlowSymbol(Lat, Lon, Ms(10), 1));
 
         rig.Wind.Dispose();
-        rig.Wind.Dispose();
-        rig.Show(new FlowSymbol(Lat, Lon, Ms(20), 1));
+        rig.Bridge.Settle();
 
         await Assert.That(rig.Has(rig.Wind.Batch)).IsFalse();
     }

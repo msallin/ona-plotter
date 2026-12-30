@@ -581,7 +581,6 @@ public class AisLabelCandidatesTests
         var (_, labels) = Build(Vessel(A, identity: Identity()));
         await Assert.That(() => labels.Rebuild(Open with { Zoom = double.NaN })).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => labels.Rebuild(Open with { Zoom = double.PositiveInfinity })).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new AisLabelCandidates(null!)).Throws<ArgumentNullException>();
     }
 
     [Test]

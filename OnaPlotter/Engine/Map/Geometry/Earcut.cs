@@ -112,8 +112,8 @@ public sealed class Earcut
             var (min, max) = Polylines.Bounds(points[..outerEnd]);
             _minX = min.X;
             _minY = min.Y;
-            double size = Math.Max(max.X - min.X, max.Y - min.Y);
-            _invSize = size > 0 ? CurveCells / size : 0;
+            // Infinite for a ring that is one place: it has no ears.
+            _invSize = CurveCells / Math.Max(max.X - min.X, max.Y - min.Y);
         }
         Clip(outer, filtered: false);
         return Triangles;
@@ -155,7 +155,6 @@ public sealed class Earcut
     // Drops duplicate and collinear points from start to end.
     private int Filter(int start, int end = None)
     {
-        if (start == None) return start;
         if (end == None) end = start;
         int p = start;
         bool again;
@@ -180,7 +179,6 @@ public sealed class Earcut
     // tries again without the degenerate points, then in two halves.
     private void Clip(int ear, bool filtered)
     {
-        if (ear == None) return;
         if (!filtered && _invSize > 0) IndexCurve(ear);
         int stop = ear;
         while (_nodes[ear].Prev != _nodes[ear].Next)

@@ -149,12 +149,13 @@ public class SwapCoordinatorTests
     }
 
     [Test]
-    public async Task Coverage_OfAChartShowingNothing_IsOne()
+    public async Task Coverage_OfAChartShowingNothing_IsOne_AndCoversNoView()
     {
         var r = new Rig();
         r.Cam.SetViewport(0, 0, 1);
         r.Select();
         await Assert.That(r.Swaps.Coverage(r.DrawnChart)).IsEqualTo(1.0);
+        await Assert.That(r.Swaps.CoversView(r.DrawnChart)).IsFalse();
     }
 
     [Test]

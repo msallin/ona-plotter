@@ -32,7 +32,6 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
     private LabelCandidate[] _candidates = [];
     private int _candidateCount;
     private Unit _unit = UnitSystem.NauticalMetric.Speed;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="arrows">The arrows the figures belong to.</param>
@@ -69,13 +68,13 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
     /// <summary>Takes what the arrows show now.</summary>
     public void Update()
     {
-        if (_disposed || _arrows.SymbolsVersion == _symbolsVersion) return;
+        if (_arrows.SymbolsVersion == _symbolsVersion) return;
         Offer();
     }
 
     public void SetUnit(Unit unit)
     {
-        if (_disposed || ReferenceEquals(unit, _unit)) return;
+        if (ReferenceEquals(unit, _unit)) return;
         _unit = unit;
         _texts.Clear();
         if (_arrows.Count > 0) Offer();
@@ -85,8 +84,6 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Labels, this);
         _host.RemoveWakeSource(this);
         _glyphs.RemoveSource(this);

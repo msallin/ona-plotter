@@ -1177,8 +1177,9 @@ public class RadarLayerTests
         await Assert.That(await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75))).IsTrue();
         await Assert.That(rig.States.Count).IsEqualTo(states + 1);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
-        await Assert.That(async () => await rig.Layer.StartOverlayAsync(
-            new RadarOverlayStartConfig("r2", "https://boat.local/x", Spokes, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
+        foreach (string url in (string[])["https://boat.local/x", "radars/r2/spokes"])
+            await Assert.That(async () => await rig.Layer.StartOverlayAsync(
+                new RadarOverlayStartConfig("r2", url, Spokes, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
         await Assert.That(async () => await rig.Layer.StartOverlayAsync(
             new RadarOverlayStartConfig("r3", Url, 0, SpokeLength, Range, null, 0.75))).Throws<RadarOverlayException>();
         await Assert.That(async () => await rig.Layer.StartOverlayAsync(
@@ -1186,7 +1187,7 @@ public class RadarLayerTests
     }
 
     [Test]
-    public async Task Disposed_It_Closes_Every_Socket_And_Frees_Everything_And_Starts_Nothing()
+    public async Task Disposed_It_Closes_Every_Socket_And_Frees_Everything()
     {
         var rig = new Rig();
         var p = await rig.Start();
@@ -1199,10 +1200,33 @@ public class RadarLayerTests
         await Assert.That(rig.Socket.Closed).IsTrue();
         await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(0);
         await Assert.That(rig.Has(p.Picture)).IsFalse();
-        await Assert.That(await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75))).IsFalse();
     }
 
     // --- Range, settings, the page --------------------------------------------------------------
+
+    [Test]
+    public async Task A_Radar_Behind_Https_Sends_Its_Spokes_Over_Wss()
+    {
+        var rig = new Rig();
+        const string url = "wss://boat.local/spokes";
+
+        await Assert.That(await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", url, Spokes, SpokeLength, Range, null, 0.75))).IsTrue();
+        await Assert.That(rig.Socket.Url.AbsoluteUri).IsEqualTo(url);
+    }
+
+    [Test]
+    public async Task A_Range_And_An_Offset_For_A_Radar_Not_Shown_Are_Taken_And_Change_Nothing()
+    {
+        var rig = new Rig();
+        await rig.Start();
+        rig.Bridge.Settle();
+
+        await Assert.That(await rig.Layer.UpdateRangeAsync("r2", 926)).IsTrue();
+        await Assert.That(await rig.Layer.UpdateAntennaOffsetAsync("r2", new(30, 10))).IsTrue();
+        // Nor does the offset an antenna has already.
+        await Assert.That(await rig.Layer.UpdateAntennaOffsetAsync("r1", default)).IsTrue();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
 
     [Test]
     public async Task A_New_Range_Relabels_The_Rings_At_Once_With_The_Boat_Still()
@@ -1495,6 +1519,24 @@ public class RadarLayerTests
         await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
         await Assert.That(rig.Has(p.Picture)).IsFalse();
         await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Picture_Waits_For_The_Gpus_Limit_Without_Saying_No_Room()
+    {
+        var rig = new Rig();
+        rig.Bridge.MaxTextureSizePx = 0;
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(10));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
+
+        rig.Bridge.MaxTextureSizePx = 4096;
+        rig.Socket.Frame(Spoke(11));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
+        await Assert.That(rig.States).DoesNotContain("r1 NoGpu");
     }
 
     [Test]

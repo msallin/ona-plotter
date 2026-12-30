@@ -35,4 +35,23 @@ public class MapEngineHealthTests
 
         await Assert.That(string.Join(",", seen)).IsEqualTo("lost,restored,stalled");
     }
+
+    [Test]
+    public async Task A_Failure_Is_Told_Once_And_Its_End_Only_After_One()
+    {
+        var health = new MapEngineHealth();
+        var seen = new List<string>();
+        health.Failed += () => seen.Add("failed");
+        health.Recovered += () => seen.Add("recovered");
+
+        health.RaiseRecovered();
+        health.RaiseFailed(MapEngineFailure.Stopped);
+        health.RaiseFailed(MapEngineFailure.Stopped);
+        await Assert.That(health.HasFailed).IsTrue();
+        health.RaiseRecovered();
+        health.RaiseRecovered();
+
+        await Assert.That(string.Join(",", seen)).IsEqualTo("failed,recovered");
+        await Assert.That(health.HasFailed).IsFalse();
+    }
 }

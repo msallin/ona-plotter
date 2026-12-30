@@ -73,7 +73,6 @@ internal static class LabelLayout
         LabelAlign.Right => (c.OffsetXPx, c.OffsetYPx - height / 2),
         LabelAlign.Center => (c.OffsetXPx - width / 2, c.OffsetYPx - height / 2),
         LabelAlign.Above => (c.OffsetXPx - width / 2, c.OffsetYPx - height),
-        _ => throw new ArgumentOutOfRangeException(nameof(c), c.Align, "IsValid lets only the defined alignments through"),
     };
 
     /// <summary>The square a protected symbol covers, centred on the anchor.</summary>

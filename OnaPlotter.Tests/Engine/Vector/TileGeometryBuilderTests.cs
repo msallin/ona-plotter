@@ -184,6 +184,15 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.Count(s => s.Color == Palette.Coast)).IsEqualTo(isSlit ? 2 : 4);
     }
 
+    // As wide as 40 of the tile's 4,096 units, along its middle.
+    [Test]
+    public async Task A_Short_Shore_Where_The_Sea_Is_Cut_Is_One()
+    {
+        var built = BuiltTile.Of(Water(Rect(1000, 2048, 1040, 3000)), 6);
+        await Assert.That(built.LineSegments.Count).IsEqualTo(4);
+        await Assert.That(built.LineSegments.All(s => s.Color == Palette.Coast)).IsTrue();
+    }
+
     [Test]
     public async Task A_Lake_That_Ends_Where_The_Sea_Is_Cut_Has_Its_Whole_Shore()
     {
@@ -329,15 +338,22 @@ public class TileGeometryBuilderTests
     }
 
     [Test]
-    public async Task A_Damaged_Feature_Fails_The_Tile_And_Not_The_Builder()
+    [Arguments(false, DecodeFailure.BadGeometry)]
+    [Arguments(true, DecodeFailure.BadTags)]
+    public async Task A_Damaged_Feature_Fails_The_Tile_And_Not_The_Builder(bool inItsTags, DecodeFailure expected)
     {
-        byte[] tile = Tile("water", l => l.Polygon([Rect(0, 0, 900, 900)]).Feature(MvtGeometryType.Polygon, [MvtWriter.Command(7, 1)]));
+        byte[] tile = Tile("water", l =>
+        {
+            l.Polygon([Rect(0, 0, 900, 900)]);
+            if (inItsTags) l.Message(new ProtoWriter().Packed(2, [0]).ToArray());
+            else l.Feature(MvtGeometryType.Polygon, [MvtWriter.Command(7, 1)]);
+        });
         var builder = new TileGeometryBuilder(OsmBaseStyle.Style);
         var index = new MvtTileIndex();
         MvtReader.Index(tile, index);
         builder.Start(index, 8, Palette);
         await Assert.That(builder.Continue(tile, index, int.MaxValue, true)).IsTrue();
-        await Assert.That(builder.Failure).IsEqualTo(DecodeFailure.BadGeometry);
+        await Assert.That(builder.Failure).IsEqualTo(expected);
         await Assert.That(builder.RecordBytes).IsEqualTo(0);
 
         byte[] sound = Water(Rect(0, 0, 900, 900));
@@ -412,6 +428,25 @@ public class TileGeometryBuilderTests
         var over = Of(DecodeLimits.MaxRecordBytes / perFeature + 1);
         await Assert.That(over.Failure).IsEqualTo(DecodeFailure.TooManyRecords);
         await Assert.That(over.RecordBytes).IsEqualTo(0);
+    }
+
+    // As many lakes as fit, with four lines each. Sixty of them on the side of a
+    // long one cut that in pieces, which are more lines than it has edges.
+    [Test]
+    [Arguments(100, DecodeFailure.None)]
+    [Arguments(0, DecodeFailure.TooManyRecords)]
+    public async Task The_Pieces_Of_Edges_In_Common_Count_Too(int apart, DecodeFailure expected)
+    {
+        const int Long = 1, Beside = 60, LakeBytes = 4 * 12 + 6 * 2 + 4 * 36;
+        const int Fit = DecodeLimits.MaxRecordBytes / LakeBytes - 1 - Long - Beside;
+        byte[] tile = Tile("water", l =>
+        {
+            void Lake(int x, int y, int width, int height) => l.Polygon([Rect(x, y, x + width, y + height)], ("class", "lake"));
+            Lake(0, 1000, 65536, 100);
+            for (int i = 0; i < Beside; i++) Lake(1024 * i + 256, 1100 + apart, 512, 100);
+            for (int i = 0; i < Fit; i++) Lake(20 + 200 * (i % 320), 3000 + 200 * (i / 320), 1, 1);
+        }, extent: 65536);
+        await Assert.That(BuiltTile.Of(tile, 8, options: new BuilderOptions(ThinPx: 0)).Failure).IsEqualTo(expected);
     }
 
     [Test]
@@ -535,6 +570,22 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.All(d => d.X0 == d.X1 && d.Y0 == d.Y1)).IsTrue();
         await Assert.That(built.HasGaps).IsTrue();
         await Assert.That(built.SameRecordsAs(BuiltTile.Of(tile, 3, style, quantum: () => 1))).IsTrue();
+    }
+
+    [Test]
+    public async Task Dots_Count_Among_The_Records_Of_A_Tile_Which_Ends_With_The_Last_That_Fits()
+    {
+        var style = new VectorStyle("s", [new("a", new("", []), 0, 16, StylePart.Dot, 0, new(0, 4, 1, 4))]);
+        int[] many = [.. Enumerable.Range(0, 2 * 240_000).Select(i => i % 100)];
+        BuiltTile Of(int features) => BuiltTile.Of(new MvtWriter().Layer("a", l =>
+        {
+            for (int i = 0; i < features; i++) l.Points(many);
+        }).ToArray(), 3, style, quantum: () => 1);
+
+        await Assert.That(Of(1).Failure).IsEqualTo(DecodeFailure.None);
+        var two = Of(2);
+        await Assert.That(two.Failure).IsEqualTo(DecodeFailure.TooManyRecords);
+        await Assert.That(Of(4).Calls).IsEqualTo(two.Calls);
     }
 
     // A dashed edge runs round each area of a feature and round its holes, but

@@ -118,12 +118,12 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     /// <param name="marks">The marks whose names the labels toggle and harbour
     /// mode hide with the vessels'.</param>
     public AisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger,
-        IReadOnlyList<IMarkNames>? marks = null)
+        IMarkNames[] marks)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _animator = animator ?? throw new ArgumentNullException(nameof(animator));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _marks = marks is null ? [] : [.. marks];
+        _host = host;
+        _animator = animator;
+        _logger = logger;
+        _marks = marks;
         Scene = new AisScene();
         Candidates = new AisLabelCandidates(Scene);
         _colors = new AisColors(host, OnColors);
@@ -172,7 +172,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     /// until one is taken again.</summary>
     public bool UpdateAisTargets(AisUpdatePayload update)
     {
-        if (_disposed || update is null) return false;
+        if (_disposed) return false;
         bool applied;
         try
         {
@@ -214,7 +214,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     /// <see cref="VesselFocused"/> (its popup opens); false when the chart does not hold it.</summary>
     public bool FocusVessel(string context)
     {
-        if (_disposed || context is null || !Scene.TryGetSlot(context, out int slot)) return false;
+        if (!Scene.TryGetSlot(context, out int slot)) return false;
         // Through the animator: it eases to a near vessel, and lands on the
         // zoom a running move goes to, where a jump would stop between two
         // zoom steps.
@@ -236,7 +236,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         WorldPoint? boat = lat is double la && lon is double lo && double.IsFinite(la) && double.IsFinite(lo)
             ? Projection.ToWorld(la, lo)
             : null;
-        if (_disposed || boat == _boat) return;
+        if (boat == _boat) return;
         _boat = boat;
         // A drawn projection moves; an overlay with an own CPA point and
         // no projection yet (no fix before) gets one.
@@ -288,8 +288,8 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     void IPlacedLabelStyle.Style(in PlacedLabel label, ref WorldPoint anchor, ref Rgba tint)
     {
         if (!Candidates.TryResolve(label.Key, out int slot, out var kind) || kind == AisLabelKind.CpaChip) return;
-        var generations = _markers.Generations;
-        if (slot < generations.Length && generations[slot] == Scene.Generation(slot)) anchor = _markers.Drawn[slot];
+        // This frame's Layers stage drew every vessel the placer read.
+        anchor = _markers.Drawn[slot];
         if (kind == AisLabelKind.Name) tint = Rgba.White.WithOpacity(Scene[slot].Opacity);
     }
 
@@ -331,7 +331,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
             _lines.Write(Scene, _markers.Drawn, _colors, _origin.Value, _boat);
             _linesDirty = false;
         }
-        _markers.ReducedMotion = _host.ReducedMotion;
+        _markers.SetReducedMotion(_host.ReducedMotion);
         double? pulse = _markers.WriteAnimated(t, Scene, camera);
         if (pulse <= t) _host.RequestPulseFrame(t);
         _nextPulse = pulse > t ? pulse : null;
@@ -432,10 +432,9 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     }
 
     /// <summary>Leaves the frame, the hits and the placer, and takes every
-    /// batch out of the scene. Idempotent.</summary>
+    /// batch out of the scene.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
         _disposed = true;
         _host.Gesture -= _onGesture;
         _host.HoverChanged -= _onHover;

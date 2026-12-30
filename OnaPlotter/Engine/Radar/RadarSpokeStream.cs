@@ -78,8 +78,6 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
 
     public IRadarSpokeConnection Open(Uri url, IRadarSpokeConnectionEvents events)
     {
-        ArgumentNullException.ThrowIfNull(url);
-        ArgumentNullException.ThrowIfNull(events);
         var connection = new Connection(this, events);
         connection.Start(url);
         return connection;

@@ -18,11 +18,10 @@ public readonly record struct RadarTextureSplit(int Spokes, int Parts, int RowsP
     /// <summary>The split of <paramref name="spokes"/> rows under a
     /// <paramref name="maxTextureSize"/> limit; false when even
     /// <see cref="RadarRecord.MaxParts"/> parts cannot hold them (a GPU
-    /// below WebGL2's 2048 minimum, or no renderer: a limit under 1).</summary>
+    /// below WebGL2's 2048 minimum).</summary>
     public static bool TryFor(int spokes, int maxTextureSize, out RadarTextureSplit split)
     {
         split = default;
-        if (spokes < 1 || maxTextureSize < 1) return false;
         int parts = (spokes + maxTextureSize - 1) / maxTextureSize;
         if (parts > RadarRecord.MaxParts) return false;
         split = new RadarTextureSplit(spokes, parts, (spokes + parts - 1) / parts);

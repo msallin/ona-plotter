@@ -156,7 +156,6 @@ public sealed class AisLabelCandidates : ILabelSource
 
     public AisLabelCandidates(AisScene scene)
     {
-        ArgumentNullException.ThrowIfNull(scene);
         _scene = scene;
     }
 
@@ -246,12 +245,10 @@ public sealed class AisLabelCandidates : ILabelSource
                     AisSymbols.IconPx(identity) / 2 + NameGapPx, 0, LabelAlign.Right, priority, LabelLook.Name, text, symbol),
                     new OrderKey(tier, range, slot, AisLabelKind.Name));
             }
-            // A beacon always has a text (its category at least); it stays in
-            // the test so a beacon can never end up with neither.
-            else if (beacon || alarmBand)
+            else if (alarmBand)
             {
                 Add(ref n, new LabelCandidate(AisSlotKey.Of(slot, generation, (int)AisLabelKind.Symbol), drawn.Position,
-                    0, 0, LabelAlign.Center, beacon ? LabelPriority.Distress : LabelPriority.Danger, LabelLook.Name, "", symbol),
+                    0, 0, LabelAlign.Center, LabelPriority.Danger, LabelLook.Name, "", symbol),
                     new OrderKey(TierAlarmSymbol, range, slot, AisLabelKind.Symbol));
             }
         }
@@ -324,7 +321,7 @@ public sealed class AisLabelCandidates : ILabelSource
         double tcpaMin = payload.TcpaMin is double t && double.IsFinite(t) ? t : double.NaN;
         var text = _chipText[slot];
         if (text is not null && ReferenceEquals(_chipTitle[slot], identity.Title)
-            && _chipCpa[slot] == payload.Cpa && _chipTcpaMin[slot].Equals(tcpaMin))
+            && Nullable.Equals(_chipCpa[slot], payload.Cpa) && _chipTcpaMin[slot].Equals(tcpaMin))
             return text;
         text = payload.Cpa is { } cpa && !double.IsNaN(tcpaMin)
             ? string.Create(CultureInfo.InvariantCulture, $"{identity.Title}\n{cpa.Number}{cpa.Unit.Symbol}  T -{tcpaMin:F0}′")
@@ -355,7 +352,6 @@ public sealed class AisLabelCandidates : ILabelSource
             Cpa.Threat.Alarm => LabelPriority.Danger,
             Cpa.Threat.Warn => LabelPriority.Warn,
             Cpa.Threat.None => LabelPriority.NamedVessel,
-            _ => throw new ArgumentOutOfRangeException(nameof(band), band, null),
         };
 
     private void ResetSlot(int slot, int generation)

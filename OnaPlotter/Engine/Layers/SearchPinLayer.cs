@@ -40,14 +40,13 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
     private bool _dirty;
     private bool _pulsing;
     private double _start;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="view">The view, whose place search sets the pin.</param>
     public SearchPinLayer(GlEngineHost host, ViewLayer view)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _view = view ?? throw new ArgumentNullException(nameof(view));
+        _host = host;
+        _view = view;
         _colors = new ThemeColors(host, OnColors, StrokeToken);
         _batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
         _sprite = new AtlasSprite(host.Atlas);
@@ -121,11 +120,9 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
         if (_pulsing && ViewBox.Shows(camera, at, SizePx)) _host.RequestPulseFrame(t);
     }
 
-    /// <summary>Takes the pin off the engine. Idempotent.</summary>
+    /// <summary>Takes the pin off the engine.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _colors.Dispose();
         _host.Scene.Destroy(_batch);

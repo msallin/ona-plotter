@@ -172,6 +172,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private double[] _lookOf = new double[16];
     private double[] _sizes = new double[32];
     private double[] _placements = new double[16 * PlacementStride];
+    // Given by Attach, before anything else is asked of the atlas: the host
+    // needs the atlas to be made.
     private GlEngineHost? _host;
     private IFrameStage? _stage;
     private double _dpr = 1;
@@ -214,8 +216,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         _heightLimit = maxHeightPx;
         _texture = texture;
         _newPerFrame = newPerFrame;
-        _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _bridge = bridge;
+        _logger = logger;
         _looks = looks ?? LabelLooks.Dark;
         _onContextRestored = OnContextRestored;
         UpdateLookMetrics();
@@ -263,7 +265,6 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// <exception cref="InvalidOperationException">Attached already.</exception>
     public void Attach(GlEngineHost host, IFrameStage? stage = null)
     {
-        ArgumentNullException.ThrowIfNull(host);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_host is not null) throw new InvalidOperationException("the glyph atlas is attached already");
         _host = host;
@@ -280,17 +281,16 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// to the placer.</exception>
     public void AddSource(ILabelSource source)
     {
-        ArgumentNullException.ThrowIfNull(source);
         if (_direct.Contains(source) || IsPlacerSource(source))
             throw new InvalidOperationException("the label source is read by the glyph atlas already");
         _direct.Add(source);
-        _host?.RequestFrame();
+        _host!.RequestFrame();
     }
 
     public bool RemoveSource(ILabelSource source)
     {
         if (!_direct.Remove(source)) return false;
-        _host?.RequestFrame();
+        _host!.RequestFrame();
         return true;
     }
 
@@ -299,7 +299,6 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// labels calls it when the theme or the type size changes.</summary>
     public void SetLooks(LabelLooks looks)
     {
-        ArgumentNullException.ThrowIfNull(looks);
         if (ReferenceEquals(looks, _looks)) return;
         _looks = looks;
         UpdateLookMetrics();
@@ -314,7 +313,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private void Invalidate()
     {
         _invalid = true;
-        _host?.RequestFrame();
+        _host!.RequestFrame();
     }
 
     public bool TryMeasure(string text, LabelLook look, out float widthPx, out float heightPx)
@@ -324,9 +323,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         return held;
     }
 
-    /// <exception cref="ArgumentOutOfRangeException">An undefined look.</exception>
-    public LabelLookMetrics LookMetrics(LabelLook look) =>
-        (uint)look < (uint)_lookMetrics.Length ? _lookMetrics[(int)look] : _looks.MetricsOf(look);
+    public LabelLookMetrics LookMetrics(LabelLook look) => _lookMetrics[(int)look];
 
     /// <summary>Where <paramref name="text"/> in <paramref name="look"/> is in
     /// the texture (draw it with <see cref="QuadRecord.GlyphTexture"/>), or
@@ -363,8 +360,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// <summary>The Glyphs stage: draws the labels that are new.</summary>
     internal void Update(double t)
     {
-        var camera = _host?.Camera;
-        if (camera is null) return;
+        var camera = _host!.Camera;
         _frameMs = t;
         bool scan = _retryScan | SourcesChanged();
         bool rebuild = _invalid || camera.PixelRatioVersion != _builtRatioVersion;
@@ -402,7 +398,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             // for here since nothing else may ask (a map at rest).
             _invalid = true;
             _retryScan = true;
-            _host?.RequestFrame();
+            _host!.RequestFrame();
             throw;
         }
         finally
@@ -412,12 +408,12 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             _work.Clear();
         }
         // A text measured as nothing is read again next frame.
-        if (_retryScan) _host?.RequestFrame();
+        if (_retryScan) _host!.RequestFrame();
     }
 
     // --- Reading the sources ---------------------------------------------------------
 
-    private LabelPlacer? Placer => _texture == QuadRecord.GlyphTexture ? _host?.Labels : null;
+    private LabelPlacer? Placer => _texture == QuadRecord.GlyphTexture ? _host!.Labels : null;
 
     private bool IsPlacerSource(ILabelSource source)
     {
@@ -636,22 +632,20 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         {
             var e = _work[i];
             if (Unmeasured(e)) continue;
-            switch (_slots.Place(e, Entries, out var displaced))
+            var result = _slots.Place(e, Entries, out var displaced);
+            if (result == SlotResult.NeedsCompaction)
             {
-                case SlotResult.Placed:
-                    EnsurePlacements(ref _batchTexts, placed + 1);
-                    WritePlacement(_batchTexts, placed++, e);
-                    break;
-                case SlotResult.LeftOut:
-                    // A repack may still hold it: ConsiderRoom decides after the batch.
-                    break;
-                case SlotResult.NeedsCompaction:
-                    Array.Clear(_batchTexts, 0, placed);
-                    ReadLargestSize();
-                    Compact(_slots.LiveInOrder(Entries, GlyphSlots.RoomOrder));
-                    return 0;
-                default:
-                    throw new InvalidOperationException($"unknown slot result for '{e.Text}'");
+                Array.Clear(_batchTexts, 0, placed);
+                ReadLargestSize();
+                Compact(_slots.LiveInOrder(Entries, GlyphSlots.RoomOrder));
+                return 0;
+            }
+            // One left out may still be held by a repack: ConsiderRoom decides
+            // after the batch.
+            if (result == SlotResult.Placed)
+            {
+                EnsurePlacements(ref _batchTexts, placed + 1);
+                WritePlacement(_batchTexts, placed++, e);
             }
             if (displaced is null) continue;
             // A live one is placed after `e` in this batch: in free room, a
@@ -758,7 +752,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private void QueueInOrder(GlyphEntry e)
     {
         int at = _work.Count;
-        while (at > 0 && GlyphSlots.RebuildOrder(e, _work[at - 1]) < 0) at--;
+        while (GlyphSlots.RebuildOrder(e, _work[at - 1]) < 0) at--;
         e.Queued = true;
         _work.Insert(at, e);
     }
@@ -771,7 +765,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     {
         var order = _slots.LiveInOrder(Entries, GlyphSlots.RebuildOrder);
         ReleaseSlots();
-        _dpr = camera.DevicePixelRatio > 0 ? camera.DevicePixelRatio : 1;
+        _dpr = camera.DevicePixelRatio;
         _builtRatioVersion = camera.PixelRatioVersion;
         _invalid = false;
         if (order.Count > 0)
@@ -988,8 +982,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     {
         if (_disposed) return;
         _disposed = true;
-        if (_host is null) return;
-        _host.Health.ContextRestored -= _onContextRestored;
+        _host!.Health.ContextRestored -= _onContextRestored;
         _host.RemoveStage(FramePhase.Glyphs, _stage!);
         _host.RemoveWakeSource(this);
     }

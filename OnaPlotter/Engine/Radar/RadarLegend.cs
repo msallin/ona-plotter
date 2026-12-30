@@ -82,9 +82,9 @@ internal sealed class LegendColorConverter : JsonConverter<RadarColor>
         }
 
         byte r = 0, g = 0, b = 0, a = 255;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        // The reader holds the whole value, so the end of the object comes.
+        for (reader.Read(); reader.TokenType != JsonTokenType.EndObject; reader.Read())
         {
-            if (reader.TokenType != JsonTokenType.PropertyName) continue;
             var name = reader.TextOrNull();
             reader.Read();
             // If the value isn't a primitive number, advance the

@@ -36,13 +36,12 @@ internal sealed class LowerLabels : IDisposable
     public LowerLabels(GlEngineHost host, ILabelSource source, GlyphAtlas glyphs, int texture, SceneSlot slot, int order = 0,
         LowerLabels? above = null, IVersionedObstacles? around = null)
     {
-        if (host.Labels is not { } labels) throw new ArgumentException("the engine places no labels", nameof(host));
         _host = host;
         _source = source;
         _glyphs = glyphs;
         _texture = texture;
         _order = order;
-        _placer = new LowerLabelPlacer(host.Camera, labels, source, glyphs, above?._placer, around);
+        _placer = new LowerLabelPlacer(host.Camera, host.Labels!, source, glyphs, above?._placer, around);
         Batch = host.Scene.Create(slot, BatchKind.TexturedQuads);
     }
 

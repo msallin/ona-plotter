@@ -62,8 +62,8 @@ public sealed class MapLifetime
     {
         _bridge = bridge;
         _loadFailure = loadFailure;
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _tag = tag ?? throw new ArgumentNullException(nameof(tag));
+        _logger = logger;
+        _tag = tag;
         _budgetClock = budgetClock;
         _gridPhaseMs = gridPhaseMs;
         _visibility = visibility ?? BrowserPage.Visibility(logger);
@@ -110,8 +110,6 @@ public sealed class MapLifetime
     public GlEngineHost? Start(string elementId, TileBudget budget, double minZoom, double maxZoom,
         Action<GlEngineHost> attach, bool placesLabels = false)
     {
-        ArgumentNullException.ThrowIfNull(budget);
-        ArgumentNullException.ThrowIfNull(attach);
         if (_gated) return null;
         if (_startAttempted) throw new InvalidOperationException($"{_tag} the map is initialised already");
         _startAttempted = true;

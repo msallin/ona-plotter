@@ -71,7 +71,6 @@ public sealed class PlacedLabelBatch : IDisposable
     private int[] _leaderOf = [];
     private WorldPoint[] _leaderAnchor = [];
     private int _leaderCount;
-    private bool _disposed;
 
     /// <param name="host">The engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -87,9 +86,9 @@ public sealed class PlacedLabelBatch : IDisposable
         Rgba leaderColor, IPlacedLabelStyle? style = null)
     {
         _style = style;
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _glyphs = glyphs ?? throw new ArgumentNullException(nameof(glyphs));
-        _source = source ?? throw new ArgumentNullException(nameof(source));
+        _host = host;
+        _glyphs = glyphs;
+        _source = source;
         _order = order;
         _leaderWidthPx = leaderWidthPx;
         _leaderColor = leaderColor;
@@ -127,7 +126,7 @@ public sealed class PlacedLabelBatch : IDisposable
     /// stay exact), when anything they depend on changed.</summary>
     public void Write(WorldPoint origin)
     {
-        if (_disposed || _host.Labels is not { } placer) return;
+        var placer = _host.Labels!;
         var camera = _host.Camera;
         if (!_dirty && origin == _origin && placer.Version == _placedVersion && _glyphs.MetricsVersion == _glyphVersion)
         {
@@ -202,11 +201,9 @@ public sealed class PlacedLabelBatch : IDisposable
         return true;
     }
 
-    /// <summary>Destroys both batches. Idempotent.</summary>
+    /// <summary>Destroys both batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.Scene.Destroy(Labels);
         if (Leaders != BatchHandle.None) _host.Scene.Destroy(Leaders);
     }

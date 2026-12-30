@@ -165,6 +165,76 @@ public class S57MarkReaderTests
         await Assert.That((marks.Length, lacks)).IsEqualTo((S57MarkReader.MaxMarks, true));
     }
 
+    [Test]
+    public async Task What_Comes_After_The_Last_Mark_Allowed_Is_Still_Read()
+    {
+        int[] points = [.. Enumerable.Range(0, S57MarkReader.MaxMarks).SelectMany(i => new[] { i % 4096, i / 4096 })];
+
+        var (soundings, lacks) = Sound(t => t
+            .Layer("UWTROC", l => l.Points(points).Line([[0, 0, 16, 16]]))
+            .Layer("SOUNDG", l => l.Points([1, 1], ("DEPTH", 2.0))));
+
+        await Assert.That((soundings.Length, lacks)).IsEqualTo((1, false));
+    }
+
+    [Test]
+    public async Task A_Layer_Of_More_Keys_Than_Any_Chart_Has_Is_Told_And_Left_Out()
+    {
+        static byte[] Tile(int keys) => new MvtWriter().Layer("UWTROC", l =>
+        {
+            for (int i = 0; i < keys; i++) l.Tag($"k{i}", 1);
+            l.Points([1, 1]);
+        }).ToArray();
+
+        var most = Read(Tile(S57MarkReader.MaxKeys));
+        var more = Read(Tile(S57MarkReader.MaxKeys + 1));
+
+        await Assert.That((most.Marks.Length, most.Lacks)).IsEqualTo((1, false));
+        await Assert.That((more.Marks.Length, more.Lacks)).IsEqualTo((0, true));
+    }
+
+    // Each of these layers has its shape and its depth under one name; another
+    // layer's says nothing.
+    [Test]
+    [Arguments("BOYLAT", "BCNSHP", 3)]
+    [Arguments("BCNLAT", "BOYSHP", 3)]
+    [Arguments("BCNLAT", "TOPSHP", 3)]
+    [Arguments("TOPMAR", "BOYSHP", 1)]
+    [Arguments("BOYLAT", "VALSOU", 3)]
+    [Arguments("WRECKS", "DEPTH", 30)]
+    [Arguments("OBSTRN", "DEPTH", 30)]
+    [Arguments("UWTROC", "DEPTH", 30)]
+    public async Task The_Shape_Or_Depth_Of_Another_Layer_Is_Not_Read(string layer, string attribute, int value)
+    {
+        var marks = Read(t => t.Layer(layer, l => l.Points([1, 1], (attribute, value)).Points([1, 1])));
+
+        await Assert.That(marks[0]).IsEqualTo(marks[1]);
+    }
+
+    // Without a shape an installation buoy is a super-buoy; one whose shape does
+    // not read may be any.
+    [Test]
+    [Arguments("round")]
+    [Arguments(-1)]
+    [Arguments(1001)]
+    [Arguments(2.5)]
+    public async Task A_Code_That_Does_Not_Read_Is_Not_As_If_There_Were_None(object shape)
+    {
+        var marks = Read(t => t.Layer("BOYINB", l => l.Points([1, 1], ("BOYSHP", shape)).Points([1, 1])));
+
+        await Assert.That(marks.Select(m => m.Symbol.Shape)).IsEquivalentTo([S57Shape.Buoy, S57Shape.BuoySuper],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Of_The_Mooring_Facilities_Only_Buoys_Are_Marks()
+    {
+        const int Dolphin = 1, Buoy = 7;
+        var marks = Read(t => t.Layer("MORFAC", l => l.Points([1, 1], ("CATMOR", Dolphin)).Points([2, 2], ("CATMOR", Buoy))));
+
+        await Assert.That(Units(marks)).IsEquivalentTo([(2.0, 2.0)]);
+    }
+
     private static byte[] Mixed() => new MvtWriter()
         .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 2.5)))
         .Layer("BOYLAT", l => l.Points([10, 10], RedCan).Points([20, 20], RedCan))
@@ -203,6 +273,14 @@ public class S57MarkReaderTests
         var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l.Points([-1, 5, 4096, 5, 5, 4096, 0, 0], ("DEPTH", 1.0))));
 
         await Assert.That((soundings.Length, lacks)).IsEqualTo((1, false));
+    }
+
+    [Test]
+    public async Task Only_Points_Are_Soundings()
+    {
+        var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l.Line([[0, 0, 16, 16]], ("DEPTH", 1.0))));
+
+        await Assert.That((soundings.Length, lacks)).IsEqualTo((0, false));
     }
 
     [Test]
@@ -253,6 +331,21 @@ public class S57MarkReaderTests
         await Assert.That(Read(t => t.Layer("WRECKS", l => l.Polygon([TestRings.Rect(0, 0, 1000, 1000)])))).IsEmpty();
     }
 
+    [Test]
+    [Arguments(-1000, 100, -100, 900)]
+    [Arguments(4200, 100, 5000, 900)]
+    [Arguments(100, -1000, 900, -100)]
+    [Arguments(100, 4200, 900, 5000)]
+    [Arguments(100, 4096, 900, 5000)]
+    [Arguments(4096, 100, 5000, 900)]
+    public async Task An_Area_Beside_The_Tile_Has_Its_Depth_In_The_Next(int west, int north, int east, int south) =>
+        await Assert.That(Figures([TestRings.Rect(west, north, east, south)])).IsEmpty();
+
+    // Its longest side passes the tile's corner.
+    [Test]
+    public async Task An_Area_Whose_Box_Alone_Reaches_Into_The_Tile_Has_Its_Depth_In_The_Next() =>
+        await Assert.That(Figures([[-3100, -3100, 3000, -3100, -3100, 3000]])).IsEmpty();
+
     // 30 CSS px wide and cut by the edge, 14 of them in one tile: neither has
     // the least width, and one of them has more than half.
     [Test]
@@ -281,6 +374,22 @@ public class S57MarkReaderTests
         await Assert.That(Figures([[-1000, 0, -800, 0, -800, 3300, 1000, 3300, 1000, 4096, -1000, 4096]]))
             .IsEquivalentTo([(500.5, 3698.5)]);
     }
+
+    // The side of the tile is the longest edge, and the area lies outside it
+    // there: down the west side, and along the north side.
+    [Test]
+    public async Task A_Side_Of_The_Tile_Is_No_Edge_The_Area_Lies_Beside()
+    {
+        await Assert.That(Figures([[-1000, 0, 0, 0, 0, 3300, 300, 3300, 300, 4096, -1000, 4096]]))
+            .IsEquivalentTo([(299.5, 3698.5)]);
+        await Assert.That(Figures([[-1000, -200, 4096, -200, 4096, 0, -800, 0, -800, 3300, 1000, 3300, 1000, 4096, -1000, 4096]]))
+            .IsEquivalentTo([(500.5, 3698.5)]);
+    }
+
+    // A spike into the tile, nowhere a row of units high.
+    [Test]
+    public async Task An_Area_No_Row_Meets_In_The_Tile_Has_No_Depth_There() =>
+        await Assert.That(Figures([[-1000, 0, -800, 0, -800, 3300, 700, 3300, -800, 3301, -800, 4096, -1000, 4096]])).IsEmpty();
 
     // The same, with the area leaning, so that no edge in the tile is a row.
     [Test]

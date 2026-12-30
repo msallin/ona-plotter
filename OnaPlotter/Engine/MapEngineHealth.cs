@@ -54,7 +54,7 @@ public interface IMapEngineHealth
 
     /// <summary>True from <see cref="Failed"/> to
     /// <see cref="Recovered"/>.</summary>
-    bool HasFailed => Failure is not null;
+    bool HasFailed { get; }
 
     /// <summary>Why it failed; null while it has not.</summary>
     MapEngineFailure? Failure { get; }

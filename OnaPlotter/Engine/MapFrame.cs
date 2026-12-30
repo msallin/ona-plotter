@@ -269,8 +269,6 @@ public sealed class MapFrame
     /// random one. Tests pin it.</param>
     public MapFrame(MapCamera camera, TileBudget budget, IMapFrameSink sink, double? gridPhaseMs = null)
     {
-        ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(sink);
         _camera = camera;
         _cache = new TileCache(budget);
         _retries = new TileRetryPolicy(_cache, gridPhaseMs);
@@ -278,7 +276,9 @@ public sealed class MapFrame
         _swaps = new SwapCoordinator(_charts, _cache, _retries, _links, _inFlight);
         _sink = sink;
         _stateOf = id => _retries.SelectionStateOf(new TileKey(_stateSource, id));
-        _isForgottenOnRestore = key => ChartOf(key.Source) is not { Chart.Missing: MissingTile.Coarser };
+        // The failures of a chart removed while the context was lost are still
+        // there: they go with the next retain.
+        _isForgottenOnRestore = key => ChartOf(key.Source)?.Chart.Missing != MissingTile.Coarser;
         _cancelIfNotRetained = key =>
         {
             if (_cache.IsRetained(key)) return false;
@@ -434,7 +434,6 @@ public sealed class MapFrame
         SwapPolicy policy = SwapPolicy.Coverage, TileSourceKind kind = TileSourceKind.Texture)
     {
         ThrowIfInSink();
-        ArgumentNullException.ThrowIfNull(urlTemplate);
         if (ChartOf(source) is not null) throw new ArgumentException($"source {source} is already a chart", nameof(source));
         var tiles = new ChartTiles(source, chart, rings, urlTemplate, policy, kind) { Origin = _links.IdOf(urlTemplate) };
         _charts.Add(tiles);
@@ -491,7 +490,6 @@ public sealed class MapFrame
     {
         ThrowIfInSink();
         Advance(nowMs);
-        ArgumentNullException.ThrowIfNull(urlTemplate);
         var old = ChartOf(current);
         if (old is null || old.IsStaged) throw new ArgumentException($"source {current} is not a drawn chart", nameof(current));
         if (_swaps.DrawnChartOf(next) is not null) throw new ArgumentException($"source {next} is already a chart", nameof(next));
@@ -555,7 +553,7 @@ public sealed class MapFrame
 
     /// <summary>Whether the tile is on screen, or to lie under one that is, not
     /// only near it.</summary>
-    public bool IsWanted(TileKey key) => ChartOf(key.Source) is { } chart && chart.Selection.IsWanted(key.Tile);
+    public bool IsWanted(TileKey key) => ChartOf(key.Source)!.Selection.IsWanted(key.Tile);
 
     /// <summary>A tile's residency: loaded, gapped, failed, or pending (not yet
     /// requested, or in flight).</summary>
@@ -623,17 +621,15 @@ public sealed class MapFrame
         }
         _retryWakeMs = null;
         _arrived.Remove(key);
+        var chart = ChartOf(key.Source)!;
         // Decoded data says nothing about the link: its file did, when it came.
-        if (ChartOf(key.Source) is { Kind: TileSourceKind.Texture } answered) LinkAnswered(answered.Origin, key);
+        if (chart.Kind == TileSourceKind.Texture) LinkAnswered(chart.Origin, key);
         else _links.ForgetProbe(key, _nowMs);
         _retries.OnLoaded(key);
         foreach (var evicted in _cache.Add(key, bytes, page, pageLayers, hasGaps)) Retire(evicted, _frees);
-        if (ChartOf(key.Source) is { } chart)
-        {
-            chart.OnTileLoaded(key.Tile);
-            chart.MarkTileChanged(key.Tile);
-            SwapCoordinator.MarkCheck(chart);
-        }
+        chart.OnTileLoaded(key.Tile);
+        chart.MarkTileChanged(key.Tile);
+        SwapCoordinator.MarkCheck(chart);
         CallSink(SinkCall.Free, null);
     }
 
@@ -650,7 +646,7 @@ public sealed class MapFrame
         ThrowIfInSink();
         Advance(nowMs);
         if (!_ids.TryGetKey(id, out key) || !_inFlight.Contains(key)) return false;
-        if (_arrived.Add(key) && ChartOf(key.Source) is { } chart) LinkAnswered(chart.Origin, key);
+        if (_arrived.Add(key)) LinkAnswered(ChartOf(key.Source)!.Origin, key);
         _retryWakeMs = null;
         return true;
     }
@@ -676,16 +672,8 @@ public sealed class MapFrame
         // Every request in flight is retained: requests come only from the
         // current selections, and every retain cancels (retires) those
         // whose tile left. A reply for a tile that left is therefore stale.
-        bool retained = _cache.IsRetained(key);
-        Debug.Assert(retained, "an in-flight request outside the retained set");
-        // Defence in depth for Release builds, where the assert is gone;
-        // a probe answered here is lost, never left in flight.
-        var chart = retained ? ChartOf(key.Source) : null;
-        if (chart is null)
-        {
-            _links.ForgetProbe(key, _nowMs);
-            return;
-        }
+        Debug.Assert(_cache.IsRetained(key), "an in-flight request outside the retained set");
+        var chart = ChartOf(key.Source)!;
         // For a file that came, the link was told then.
         if (!arrived) TellLink(chart.Origin, key, httpStatus);
         SwapCoordinator.MarkCheck(chart);
@@ -751,7 +739,7 @@ public sealed class MapFrame
         _cancels.Clear();
         for (int i = FetchesPerOrigin; i < _originIds.Count; i++)
         {
-            if (!_ids.TryGetKey(_originIds[i], out var key)) continue;
+            _ids.TryGetKey(_originIds[i], out var key);
             _inFlight.Remove(key);
             Cancel(key);
             // The view did not just bring it, so it makes no demand.
@@ -917,8 +905,7 @@ public sealed class MapFrame
         bool any = false;
         foreach (var key in _retries.TakeDue(_nowMs, _inFlight))
         {
-            if (ChartOf(key.Source) is not { } chart) continue;
-            chart.RequestsStale = true;
+            ChartOf(key.Source)!.RequestsStale = true;
             any = true;
         }
         return any;

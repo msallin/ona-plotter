@@ -10,7 +10,7 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// the layer projects <see cref="FramePos"/> once per frame and hands the
 /// same value to each figure along with its record.
 /// </summary>
-public readonly struct GeoPosition : IEquatable<GeoPosition>
+public readonly struct GeoPosition
 {
     private readonly WorldPoint _world;
     private readonly bool _isSet;
@@ -40,8 +40,4 @@ public readonly struct GeoPosition : IEquatable<GeoPosition>
     /// <summary>Same latitude and longitude (<c>0</c> equals
     /// <c>-0</c>).</summary>
     public bool Equals(GeoPosition other) => Lat.Equals(other.Lat) && Lon.Equals(other.Lon);
-
-    public override bool Equals(object? obj) => obj is GeoPosition other && Equals(other);
-
-    public override int GetHashCode() => HashCode.Combine(Lat, Lon);
 }

@@ -43,9 +43,12 @@ public class PointRowsTests
     }
 
     [Test]
-    public async Task A_Gap_Outside_The_Square_Leaves_Nothing_Open()
+    [Arguments(1, 1, 0)]
+    // The square is one point of the tile, in the gap's row.
+    [Arguments(6, 10, 3)]
+    public async Task A_Gap_Outside_The_Square_Leaves_Nothing_Open(int levels, int x, int y)
     {
-        var (open, taken, isAll) = Take(gapColumn: 3, gapRow: 3, levels: 1, x: 1, y: 0);
+        var (open, taken, isAll) = Take(gapColumn: 3, gapRow: 3, levels, x, y);
         await Assert.That(isAll).IsTrue();
         await Assert.That(open.All(r => r == 0) && taken.All(r => r == ulong.MaxValue)).IsTrue();
     }

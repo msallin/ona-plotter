@@ -90,6 +90,5 @@ public struct RadarSocketStats
         RadarRejectReason.Angle => $"angle out of range ({LastRejectAngle}, spokesPerRevolution {spokesPerRevolution}, max angle seen {MaxAngleSeen})",
         RadarRejectReason.NoHeading => "no heading",
         RadarRejectReason.ValueOutOfRange => "value past 32 bits",
-        _ => throw new ArgumentOutOfRangeException(nameof(LastReject), LastReject, null),
     };
 }

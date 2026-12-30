@@ -91,14 +91,13 @@ public sealed class RangeScaleLayer : IRangeScaleLayer, IFrameStage, IDisposable
     private string? _label;
     private double _widthPx = double.NaN;
     private double _zoomSent = double.NaN;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="chip">The page element.</param>
     public RangeScaleLayer(GlEngineHost host, IRangeScaleChip chip)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _chip = chip ?? throw new ArgumentNullException(nameof(chip));
+        _host = host;
+        _chip = chip;
         _zoom = host.Camera.Zoom;
         _cameraVersion = host.Camera.Version;
         _scale = new RangeScale(UnitSystem.NauticalMetric);
@@ -111,7 +110,6 @@ public sealed class RangeScaleLayer : IRangeScaleLayer, IFrameStage, IDisposable
 
     public void SetCovered(RangeScaleCover card, bool covered)
     {
-        if (_disposed) return;
         bool hidden = _cover != RangeScaleCover.None;
         _cover = covered ? _cover | card : _cover & ~card;
         if (_cover != RangeScaleCover.None != hidden) _chip.SetHidden(!hidden);
@@ -119,7 +117,7 @@ public sealed class RangeScaleLayer : IRangeScaleLayer, IFrameStage, IDisposable
 
     public void SetUnits(UnitSystem units)
     {
-        if (_disposed || units == _scale.Units) return;
+        if (units == _scale.Units) return;
         _scale = new RangeScale(units);
         Send(exact: false);
     }
@@ -177,12 +175,9 @@ public sealed class RangeScaleLayer : IRangeScaleLayer, IFrameStage, IDisposable
         _chip.Update(pick.Label, pick.WidthPx, zoom);
     }
 
-    /// <summary>Takes the stage off the engine and the chip off the page.
-    /// Idempotent.</summary>
+    /// <summary>Takes the stage off the engine and the chip off the page.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.Camera.BoundsChanged -= _onRest;
         _host.RemoveStage(FramePhase.Layers, this);
         _chip.Dispose();

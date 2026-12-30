@@ -4,6 +4,7 @@ using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Layers.Forecast;
 using OnaPlotter.Engine.Map;
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
@@ -107,6 +108,16 @@ public class S57MarksTests
         await Assert.That(rig.Marks.HasFigure(0)).IsTrue();
         await Assert.That(HitAt(rig, Center, 14, 0)).IsEqualTo(S57Shape.WreckDanger);
         await Assert.That(HitAt(rig, Center, 18, 0)).IsNull();
+    }
+
+    // Round a figure of three digits the ring is wider.
+    [Test]
+    public async Task A_Hazard_With_A_Long_Figure_Is_Hit_On_All_Of_Its_Ring()
+    {
+        var rig = Rig([Hazard(Center, 120)]);
+
+        await Assert.That(HitAt(rig, Center, 18, 0)).IsEqualTo(S57Shape.WreckDeep);
+        await Assert.That(rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, 0))[1]).IsEqualTo(S57MarkLooks.WideRingPx);
     }
 
     [Test]
@@ -500,6 +511,26 @@ public class S57MarksTests
         await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo([S57Shape.WreckDanger]);
     }
 
+    // It is chosen a frame before the atlas has its sprite, and until then it is
+    // in the way of no label.
+    [Test]
+    public async Task Labels_Are_Told_Once_A_Mark_Has_Its_Sprite()
+    {
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, [RedCan(At(0.1, 0))]) };
+        var above = rig.Host.Tiles.Add("above/{z}/{x}/{y}", new ChartTileSource(1, 18, 0), SceneSlot.BaseCharts, 1000, 1);
+        rig.Add("enc");
+        rig.Settle();
+        await Assert.That(Chosen(rig)).IsEmpty();
+
+        rig.Host.Tiles.SetOrder(above, -1);
+        for (int i = 0; i < 10 && Chosen(rig).Count == 0; i++) rig.Bridge.Frame();
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(0);
+        long version = rig.Marks.ChoiceVersion;
+        rig.Bridge.Frame();
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+        await Assert.That(rig.Marks.ChoiceVersion).IsGreaterThan(version);
+    }
+
     // Most charts lie on a map of images, whose tiles come all through a pan.
     [Test]
     public async Task Only_A_Chart_Above_Makes_The_Marks_Be_Chosen_Again()
@@ -603,14 +634,19 @@ public class S57MarksTests
     [Test]
     public async Task More_Looks_Than_Are_Kept_Are_Drawn_In_Grey()
     {
-        var marks = new List<Sighted>();
-        // Three colours of 13 each: more looks than are kept.
-        for (int i = 0; i <= S57Marks.MaxLooks; i++)
-            marks.Add(new Sighted("BOYLAT", At(-0.3 + i % 30 * 0.02, -0.3 + i / 30 * 0.02),
-                [("BOYSHP", 2), ("COLOUR", $"{1 + i % 13},{1 + i / 13 % 13},{1 + i / 169 % 13}")]));
-        var rig = Rig([.. marks]);
+        // Buoys of three colours each, no two alike and none of them grey. The
+        // twelve hazards have their looks from the first.
+        int[] codes = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13];
+        var colours = from a in codes from b in codes from c in codes where a != b && b != c select $"{a},{b},{c}";
+        const int Kept = S57Marks.MaxLooks - 12, Beyond = 3;
+        var marks = colours.Take(Kept + Beyond).Select((colour, i) => new Sighted("BOYLAT",
+            At(-0.3 + i % 30 * 0.02, -0.3 + i / 30 * 0.02), [("BOYSHP", 2), ("COLOUR", colour)])).ToArray();
+        var rig = Rig(marks);
 
-        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(marks.Count);
+        var grey = S57MarkLooks.Of(S57MarkLooks.Plain(S57Shape.BuoyCan), rig.Host.Theme.Kind);
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(marks.Length);
+        await Assert.That(Enumerable.Range(0, marks.Length).Count(i => (int)rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, i))[3] == grey.Fill.Packed))
+            .IsEqualTo(Beyond);
     }
 
     // --- Failing ----------------------------------------------------------------------------------
@@ -634,6 +670,10 @@ public class S57MarksTests
         await Assert.That(HitAt(rig, At(0.2, 0), 0, 0)).IsNull();
         await Assert.That(HitAt(rig, At(0.1, 0), 0, 0)).IsEqualTo(S57Shape.RockDeep);
         await Assert.That(HitAt(rig, At(0.1, 0), -12, 0)).IsNull();
+        var labels = new LabelGrid();
+        labels.Reset(rig.Camera.ViewportWidth, rig.Camera.ViewportHeight);
+        ((ILabelObstacles)rig.Marks).AddObstaclesTo(labels);
+        await Assert.That(labels.Obstacles.Length).IsEqualTo(1);
         // Said once, however often the marks are written.
         rig.Look(12.5);
         await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("no room"))).IsEqualTo(1);

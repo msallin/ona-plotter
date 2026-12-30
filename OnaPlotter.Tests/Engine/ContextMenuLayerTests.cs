@@ -1,6 +1,8 @@
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map;
+using OnaPlotter.Services.Map;
 using static OnaPlotter.Tests.Engine.ViewRig;
 
 namespace OnaPlotter.Tests.Engine;
@@ -86,6 +88,20 @@ public class ContextMenuLayerTests
 
         await Assert.That(r.Page.Menus.Single().Y).IsEqualTo(400.0);
         await Assert.That(r.Overlay.Buzzes).IsEquivalentTo([ContextMenuLayer.LongPressVibrateMs]);
+    }
+
+    [Test]
+    public async Task A_Chart_With_No_Page_Over_It_Opens_The_Menu_Too()
+    {
+        var r = new ViewRig();
+        var page = new FakeMapPageCallbacks();
+        var calls = new PageCalls<IMapPageCallbacks>(page, r.Log, "[map]");
+        using var menu = new ContextMenuLayer(r.Host, calls, r.Edits, overlay: null);
+
+        LongPress(r, 300, 200);
+        await calls.Run;
+
+        await Assert.That(page.Menus.Single().X).IsEqualTo(300.0);
     }
 
     [Test]

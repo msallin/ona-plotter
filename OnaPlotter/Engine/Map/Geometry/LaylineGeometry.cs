@@ -115,9 +115,9 @@ public sealed class LaylineGeometry
             BoatPort = new WorldSegment(start, VectorGeometry.Destination(boat.Lat, boat.Lon, tacks.Port, LengthMeters));
             changes |= LaylineChanges.Boat;
         }
-        if (laylines.WpLat is double wpLat && laylines.WpLon is double wpLon)
+        if (laylines.WpLat is double wpLat)
         {
-            if (UpdateWaypointLines(boat, wpLat, wpLon, tacks, bearingsChanged))
+            if (UpdateWaypointLines(boat, wpLat, laylines.WpLon!.Value, tacks, bearingsChanged))
                 changes |= LaylineChanges.Waypoint;
         }
         else if (HasWaypointLines)

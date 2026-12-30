@@ -69,14 +69,14 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     private PxBox[] _boxes = [];
     private long _marksSeen = -1, _theme = -1, _atlas = -1;
     private long _obstacleVersion;
-    private bool _hasFailed, _lacksSprite, _loggedNoRoom, _disposed;
+    private bool _hasFailed, _lacksSprite, _loggedNoRoom;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="logger">The page's logger.</param>
     public S57Marks(GlEngineHost host, ILogger logger)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _host = host;
+        _logger = logger;
         _digits = new DepthDigits(host.Atlas);
         _soundings = new S57Soundings(host.Scene);
         host.AddStage(FramePhase.Layers, this);
@@ -85,7 +85,6 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
 
     public void SetUnits(UnitSystem units)
     {
-        ArgumentNullException.ThrowIfNull(units);
         if (ReferenceEquals(units.Depth, _depth)) return;
         _depth = units.Depth;
         _unitChanged = true;
@@ -206,7 +205,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         }
         if (!chosen && !moved && !themed && _host.Atlas.Version == _atlas) return;
         // Which sprites there are can change what is drawn without a choice.
-        if (Write() && !chosen) _obstacleVersion++;
+        if (Write()) _obstacleVersion++;
     }
 
     // The looks there are in the theme's colours; the hazards' from the first,
@@ -237,10 +236,12 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
 
     private AtlasSprite LookOf(S57Symbol symbol)
     {
+        // A hazard's look is that of its shape, asked for from the first.
+        if (symbol.IsHazard) symbol = S57Symbol.Of(symbol.Shape);
         if (_looks.TryGetValue(symbol, out var sprite)) return sprite;
         if (_looks.Count >= MaxLooks)
         {
-            symbol = S57MarkLooks.Plain(symbol);
+            symbol = S57MarkLooks.Plain(symbol.Shape);
             if (_looks.TryGetValue(symbol, out sprite)) return sprite;
         }
         sprite = new AtlasSprite(_host.Atlas);
@@ -384,8 +385,6 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveHitSource(this);
         Drop();

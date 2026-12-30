@@ -283,7 +283,6 @@ public sealed class GestureRecognizer
     /// (the engine's), so engaging follow stops any coast.</summary>
     public GestureRecognizer(MapCamera camera)
     {
-        ArgumentNullException.ThrowIfNull(camera);
         _camera = camera;
         _camera.FollowEngaged += CancelMotion;
     }
@@ -351,7 +350,6 @@ public sealed class GestureRecognizer
     /// Call after <see cref="Process"/> for the same frame.</summary>
     public void Tick(double tMs)
     {
-        if (!double.IsFinite(tMs)) return;
         _lastT = Math.Max(_lastT, tMs);
         AdvanceTimers(tMs);
         EndInteractionIfIdle(tMs);
@@ -367,11 +365,10 @@ public sealed class GestureRecognizer
     /// </summary>
     public void CancelAll(double tMs)
     {
-        double t = double.IsFinite(tMs) ? tMs : _lastT;
         try
         {
             // Only the last pointer raises anything, once it is gone.
-            while (_pointerCount > 0) RemovePointerAt(_pointerCount - 1, _pointers[_pointerCount - 1].Last, t, cancelled: true);
+            while (_pointerCount > 0) RemovePointerAt(_pointerCount - 1, _pointers[_pointerCount - 1].Last, tMs, cancelled: true);
         }
         finally
         {
@@ -384,7 +381,7 @@ public sealed class GestureRecognizer
             _doubleTapCandidate = false;
             _fling.Clear();
             _phase = Phase.Idle;
-            EndInteractionIfIdle(t);
+            EndInteractionIfIdle(tMs);
         }
     }
 
@@ -597,8 +594,6 @@ public sealed class GestureRecognizer
             case Phase.Dragging:
                 Emit(GestureKind.DragMove, pos, t, p.Id);
                 return;
-            default:
-                return;
         }
     }
 
@@ -615,7 +610,7 @@ public sealed class GestureRecognizer
             _pinchStartDistance = dist;
             _pinchStartZoom = _camera.Zoom;
         }
-        double zoom = _pinchStartDistance >= MinPinchDistancePx && dist >= MinPinchDistancePx
+        double zoom = dist >= MinPinchDistancePx
             ? _pinchStartZoom + Math.Log2(dist / _pinchStartDistance)
             : _camera.Zoom;
         // While following the camera owns the centre: no translation, and
@@ -667,7 +662,7 @@ public sealed class GestureRecognizer
                 // The zoom is free while the fingers move and lands on the
                 // snap grid on release.
                 _camera.ZoomAround(_pinchCentroid, _camera.Snap(_camera.Zoom));
-                _phase = _pointerCount == 0 ? Phase.Idle : Phase.PinchEnded;
+                _phase = Phase.PinchEnded;
                 return;
             case Phase.PinchEnded:
             case Phase.LongPressed:
@@ -677,8 +672,6 @@ public sealed class GestureRecognizer
                 _phase = Phase.Idle;
                 _eventPointer = removed.Kind;
                 Emit(GestureKind.DragEnd, pos, t, removed.Id, cancelled);
-                return;
-            default:
                 return;
         }
     }

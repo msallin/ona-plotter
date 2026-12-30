@@ -77,7 +77,6 @@ internal sealed class OwnShipLines : IDisposable
     private double _ringsStray;
     private Rgba _ringsColor;
     private float[] _records = new float[(CourseLineGeometry.RingSegments + 1) * LineRecord.Floats];
-    private bool _disposed;
 
     public OwnShipLines(SceneBuffers scene)
     {
@@ -237,11 +236,9 @@ internal sealed class OwnShipLines : IDisposable
         Buffers.EnsureCapacityKeeping(ref _records, floats);
     }
 
-    /// <summary>Destroys the batches. Idempotent.</summary>
+    /// <summary>Destroys the batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _scene.Destroy(Rings);
         _scene.Destroy(Laylines);
         _scene.Destroy(Current);

@@ -223,6 +223,7 @@ public class MvtGeometryTests
             .Bytes(4, new ProtoWriter().Varint(9).Varint(past32).Varint(0).ToArray()).ToArray(), DecodeFailure.BadGeometry);
         yield return () => ("a command cut short", new ProtoWriter().Varint(3, 2).Bytes(4, [0x80]).ToArray(), DecodeFailure.Truncated);
         yield return () => ("a delta cut short", new ProtoWriter().Varint(3, 2).Bytes(4, [9, 0, 0x80]).ToArray(), DecodeFailure.Truncated);
+        yield return () => ("a first delta cut short", new ProtoWriter().Varint(3, 1).Bytes(4, [9, 0x80, 0x80]).ToArray(), DecodeFailure.Truncated);
         yield return () => ("more points than bytes", new ProtoWriter().Varint(3, 2)
             .Packed(4, [C(MoveTo, 1), 0, 0, C(LineTo, 100), 2, 2]).ToArray(), DecodeFailure.Truncated);
         yield return () => ("more than 250 000 points", new ProtoWriter().Varint(3, 1)

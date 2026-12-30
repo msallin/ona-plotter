@@ -10,10 +10,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// that read as measuring scaffolding, each labelled at its north edge
 /// (<see cref="LabelAnchor"/>). Off by default; independent of harbour mode.
 ///
-/// <para><b>Settings</b> are coerced: a base that is not positive and finite
-/// and a count below 1 keep the value held, and the count stops at
-/// <see cref="MaxCount"/>. Labels are built once per change of the settings,
-/// never per fix.</para>
+/// <para>The settings hold the base and the count to their ranges before they
+/// come here. Labels are built once per change of them, never per fix.</para>
 ///
 /// <para><b>Geometry.</b> A ring is the circle on the Mercator plane at the
 /// boat's latitude, <see cref="Segments"/> chords, so a fix moves the rings
@@ -60,12 +58,10 @@ internal sealed class DistanceRings
     /// <summary>Applies the helm's settings; true when what is drawn changed.</summary>
     public bool Set(bool enabled, double baseNm, int count)
     {
-        double b = double.IsFinite(baseNm) && baseNm > 0 ? baseNm : BaseNm;
-        int c = count >= 1 ? Math.Min(count, MaxCount) : Count;
-        bool changed = enabled != Enabled || (enabled && (b != BaseNm || c != Count));
+        bool changed = enabled != Enabled || (enabled && (baseNm != BaseNm || count != Count));
         Enabled = enabled;
-        BaseNm = b;
-        Count = c;
+        BaseNm = baseNm;
+        Count = count;
         return changed;
     }
 
@@ -134,7 +130,6 @@ internal sealed class DistanceRings
     internal static string LabelText(double meters, Unit unit)
     {
         double radius = unit.FromSi(meters);
-        if (!double.IsFinite(radius) || radius <= 0) return "";
         string digits;
         if (radius < 1)
         {

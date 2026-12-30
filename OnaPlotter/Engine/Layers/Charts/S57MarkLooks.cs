@@ -67,10 +67,10 @@ internal static class S57MarkLooks
         ChartThemeKind.Light => Light,
         ChartThemeKind.HighContrast => HighContrast,
         ChartThemeKind.Night => Night,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown chart theme"),
     };
 
-    /// <summary>The sprite to ask the atlas for.</summary>
+    /// <summary>The sprite to ask the atlas for, of a mark that has a symbol:
+    /// not of an area's depth.</summary>
     public static SpriteSpec Of(S57Symbol symbol, ChartThemeKind kind)
     {
         var theme = ThemeOf(kind);
@@ -92,8 +92,7 @@ internal static class S57MarkLooks
             if (symbol.Color(2) != 0) third = theme.Colors[symbol.Color(2)];
         }
         var edge = isLand ? theme.Coast : theme.Edge;
-        var sprite = shape == S57Shape.AreaDepth ? SpriteShape.ChartAreaDepth : (SpriteShape)(FirstShape + (int)shape);
-        return new SpriteSpec(sprite, Drawing(shape).SizePx, StrokePx, fill, edge,
+        return new SpriteSpec((SpriteShape)(FirstShape + (int)shape), Drawing(shape).SizePx, StrokePx, fill, edge,
             Fill2: second, Fill3: third, Pattern: (SpritePattern)symbol.Pattern);
     }
 
@@ -152,8 +151,10 @@ internal static class S57MarkLooks
             or S57Shape.ObstructionDeep or S57Shape.ObstructionCovers or S57Shape.ObstructionDanger => (20, Square(5.5f)),
         S57Shape.AreaDepth => (24, default),
         // All topmarks stand in one place over their mark.
-        _ when shape.Family() == S57Family.Topmark => (58, new(-7, -29, 7, 0.5f)),
-        _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, "a shape without a size"),
+        S57Shape.TopTriangleUp or S57Shape.TopTriangleDown or S57Shape.TopSphere or S57Shape.TopTwoSpheres or S57Shape.TopCan
+            or S57Shape.TopX or S57Shape.TopCross or S57Shape.TopConesPoint or S57Shape.TopConesBase or S57Shape.TopDiamond
+            or S57Shape.TopSquare or S57Shape.TopConesUp or S57Shape.TopConesDown or S57Shape.TopBoard
+            => (58, new(-7, -29, 7, 0.5f)),
     };
 
     private static PxBox Square(float half) => new(-half, -half, half, half);
@@ -163,13 +164,11 @@ internal static class S57MarkLooks
     public static SpriteSpec Ring(S57Shape shape, bool wide, ChartThemeKind kind)
     {
         var theme = ThemeOf(kind);
-        var sprite = shape.Family() switch
-        {
-            S57Family.Wreck => SpriteShape.ChartWreckDepth,
-            S57Family.Rock => SpriteShape.ChartRockDepth,
-            S57Family.Area => SpriteShape.ChartAreaDepth,
-            _ => SpriteShape.ChartObstructionDepth,
-        };
+        var family = shape.Family();
+        var sprite = family == S57Family.Wreck ? SpriteShape.ChartWreckDepth
+            : family == S57Family.Rock ? SpriteShape.ChartRockDepth
+            : family == S57Family.Area ? SpriteShape.ChartAreaDepth
+            : SpriteShape.ChartObstructionDepth;
         var fill = shape.State() switch
         {
             S57HazardState.Deep => theme.DeepRing,
@@ -207,11 +206,7 @@ internal static class S57MarkLooks
         return colors;
     }
 
-    /// <summary>A symbol's shape in grey, for when there are more looks than are
+    /// <summary>A mark's shape in grey, for when there are more looks than are
     /// kept.</summary>
-    public static S57Symbol Plain(S57Symbol symbol)
-    {
-        var plain = S57Symbol.Of(symbol.Shape, c1: symbol.IsHazard ? 0 : Grey);
-        return symbol.HasDepth ? plain.WithDepth() : plain;
-    }
+    public static S57Symbol Plain(S57Shape shape) => S57Symbol.Of(shape, c1: Grey);
 }

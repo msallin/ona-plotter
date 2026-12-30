@@ -23,7 +23,7 @@ public sealed class ChartTheme
     private ChartThemeKind? _sent;
     private bool _onRaster;
 
-    public ChartTheme(IGlBridge bridge) => _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+    public ChartTheme(IGlBridge bridge) => _bridge = bridge;
 
     /// <summary>Counts the changes.</summary>
     public long Version { get; private set; }
@@ -123,7 +123,6 @@ public sealed class ChartTheme
         ChartThemeChoice.Dark => ChartThemeKind.Dark,
         ChartThemeChoice.Light => ChartThemeKind.Light,
         ChartThemeChoice.HighContrast => ChartThemeKind.HighContrast,
-        _ => throw new ArgumentOutOfRangeException(nameof(Choice), Choice, "unknown chart theme"),
     };
 
     private void Recolor()

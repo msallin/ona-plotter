@@ -121,7 +121,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private readonly IDisposable? _visibility;
     // The view at the last settle: a settle elsewhere is a move.
     private (WorldPoint Center, double Zoom) _rested;
-    private bool _disposed;
 
     /// <param name="host">The started engine.</param>
     /// <param name="page">The page's callbacks.</param>
@@ -137,18 +136,17 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         TimeProvider time, IKeyboardInput? keyboard = null, IPageOverlay? overlay = null,
         IPageVisibility? visibility = null)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _host = host;
         _camera = host.Camera;
         (_openedAt, _openedZoom) = (_camera.Center, _camera.Zoom);
         _page = new PageCalls<IMapPageCallbacks>(page, logger, "[map]");
         _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame, () => host.ReducedMotion);
-        ArgumentNullException.ThrowIfNull(time);
         _anchor = new FollowAnchor(_camera, _animator, () => _host.Gestures.IsIdle, host.RequestFrame, time);
         _contextMenu = new ContextMenuLayer(host, _page, edits, overlay);
         _resume = new FollowResume(time, () => _host.Gestures.IsIdle && !_animator.IsMoving, ResumeFollow,
             () => _page.Post(static (p, resume) => p.SetFollowWaiting(resume.IsArmed), _resume!, "follow resume"));
         _keyboard = new KeyboardLayer(keyboard, _camera, _animator, _page, logger, _resume.Restart);
-        _reportTimer = time.CreateTimer(static s => ((ViewLayer)s!).OnReportDue(), this,
+        _reportTimer = time.CreateTimer(static s => ((ViewLayer)s!).ReportBounds(), this,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _camera.FollowDisengaged += OnFollowDisengaged;
         _camera.HelmPanned += OnHelmPanned;
@@ -187,17 +185,14 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// </summary>
     public void ApplyFrame(in ViewFrame frame)
     {
-        if (_disposed) return;
-        bool fix = frame.HasFix && double.IsFinite(frame.Lat) && double.IsFinite(frame.Lon);
-        _frame = fix ? frame : frame with { HasFix = false };
+        _frame = frame;
         _anchor.Update(_frame, _orientation.Mode);
-        if (fix && _follow) FollowFix(force: false);
+        if (frame.HasFix && _follow) FollowFix(force: false);
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
     }
 
     public void SetMapOrientation(OrientationMode mode)
     {
-        if (_disposed) return;
         bool turnedBefore = _orientation.Mode != OrientationMode.North;
         _orientation.SetMode(mode);
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
@@ -208,7 +203,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     public void SetFollow(bool follow)
     {
-        if (_disposed) return;
         _follow = _comesBack = follow;
         _resume.Cancel();
         if (follow)
@@ -222,7 +216,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     public void LetGoOfBoat()
     {
-        if (_disposed) return;
         _follow = false;
         _resume.Cancel();
         StopFollowing();
@@ -237,14 +230,10 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     public void SetFollowLookAhead(double fraction)
     {
-        if (_disposed) return;
         _anchor.SetLookAhead(fraction);
     }
 
-    public void SetFollowResume(TimeSpan delay)
-    {
-        if (!_disposed) _resume.SetDelay(delay);
-    }
+    public void SetFollowResume(TimeSpan delay) => _resume.SetDelay(delay);
 
     public void SetHelmBusy(bool busy)
     {
@@ -259,14 +248,10 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         HoldChanged();
     }
 
-    public void SetHudBoxes(double[] boxes)
-    {
-        if (!_disposed) _anchor.SetHudBoxes(boxes);
-    }
+    public void SetHudBoxes(double[] boxes) => _anchor.SetHudBoxes(boxes);
 
     public void PanTo(double lat, double lon)
     {
-        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         var target = Near(Projection.ToWorld(lat, lon));
         if (_camera.IsFollowing && IsOnAnchor(target)) return;
         _animator.PanTo(target);
@@ -276,13 +261,13 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         // A move that has only been asked for counts as one too.
         bool moved = _animator.IsMoving || _camera.Center != _openedAt || _camera.Zoom != _openedZoom;
-        if (_disposed || moved || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(zoom)) return;
+        if (moved) return;
         _host.MoveCamera(static (camera, to) => camera.JumpTo(to.At, to.Zoom), (At: Near(Projection.ToWorld(lat, lon)), Zoom: zoom));
     }
 
     public void ZoomToBoat()
     {
-        if (_disposed || !_frame.HasFix) return;
+        if (!_frame.HasFix) return;
         double zoom = Math.Max(_animator.TargetZoom, BoatMinZoom);
         // Following, the boat is on the anchor already: zoom about it and
         // keep follow.
@@ -292,29 +277,22 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     public void ZoomByStep(bool zoomIn) => ZoomBy(zoomIn ? _camera.ZoomStep : -_camera.ZoomStep);
 
-    public void ZoomByLevels(bool zoomIn, double levels)
-    {
-        if (double.IsFinite(levels) && levels > 0) ZoomBy(zoomIn ? levels : -levels);
-    }
+    public void ZoomByLevels(bool zoomIn, double levels) => ZoomBy(zoomIn ? levels : -levels);
 
-    public void FitBounds(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets)
-    {
-        if (!_disposed) Fit(minLat, minLon, maxLat, maxLon, insets);
-    }
+    public void FitBounds(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) =>
+        Fit(Projection.ToWorld(minLat, minLon), Projection.ToWorld(maxLat, maxLon), FitMaxZoom, insets);
 
     public void FlyToSearchResult(double lat, double lon, double? zoom)
     {
-        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         var target = Near(Projection.ToWorld(lat, lon));
         _resume.Cancel();
-        double z = zoom is { } given && double.IsFinite(given) ? given : Math.Max(_animator.TargetZoom, SearchMinZoom);
-        _animator.FlyTo(target, z, SearchFlyMs);
+        _animator.FlyTo(target, zoom ?? Math.Max(_animator.TargetZoom, SearchMinZoom), SearchFlyMs);
         SetSearchPin(target);
     }
 
     public void ClearSearchPin()
     {
-        if (!_disposed && SearchPin is not null) SetSearchPin(null);
+        if (SearchPin is not null) SetSearchPin(null);
     }
 
     /// <summary>The keys reach the page through its
@@ -323,15 +301,8 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     public (double Lat, double Lon)? GetMapCenter()
     {
-        if (_disposed) return null;
         var (lat, lon) = Projection.ToLatLon(_camera.Center);
         return (lat, Projection.NormalizeLongitude(lon));
-    }
-
-    // The debounce ran out.
-    private void OnReportDue()
-    {
-        if (!_disposed) ReportBounds();
     }
 
     // The bounds report, now (a pending debounce is dropped).
@@ -355,8 +326,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _visibility?.Dispose();
         _page.Close();
         _reportTimer.Dispose();
@@ -374,23 +343,13 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _keyboard.Dispose();
     }
 
-    private void ZoomBy(double delta)
-    {
-        if (!_disposed) _animator.ZoomAbout(_camera.Snap(_animator.TargetZoom + delta), _camera.ViewportCenter);
-    }
-
-    private void Fit(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets)
-    {
-        if (!double.IsFinite(minLat) || !double.IsFinite(minLon) || !double.IsFinite(maxLat) || !double.IsFinite(maxLon)) return;
-        Fit(Projection.ToWorld(minLat, minLon), Projection.ToWorld(maxLat, maxLon), FitMaxZoom, insets);
-    }
+    private void ZoomBy(double delta) => _animator.ZoomAbout(_camera.Snap(_animator.TargetZoom + delta), _camera.ViewportCenter);
 
     /// <summary>Fits a box of world points, as <see cref="FitBounds"/>
     /// does, stopping at <paramref name="maxZoom"/>. The box may run past the
     /// antimeridian; it is shown in the world copy nearest the camera.</summary>
     internal void Fit(WorldPoint a, WorldPoint b, double maxZoom, FitInsets insets)
     {
-        if (_disposed) return;
         double shift = Near(new WorldPoint((a.X + b.X) / 2, 0)).X - (a.X + b.X) / 2;
         var min = new WorldPoint(a.X + shift, a.Y);
         var max = new WorldPoint(b.X + shift, b.Y);
@@ -402,7 +361,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// also when it was to follow the boat again.</summary>
     internal void Show(WorldPoint center, double zoom)
     {
-        if (_disposed) return;
         _resume.Cancel();
         _animator.SetView(center, zoom);
     }
@@ -420,7 +378,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     private void HoldChanged()
     {
-        if (_disposed) return;
         bool busy = _helmBusy || _popupOpen;
         _resume.Hold(busy || _pageHidden);
         _anchor.Hold(busy);
@@ -437,7 +394,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     // The wait after a pan is over.
     private void ResumeFollow()
     {
-        if (_disposed) return;
         _follow = true;
         if (!_frame.HasFix) _camera.ArmFollow();
         else
@@ -480,7 +436,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     private void OnFollowDisengaged()
     {
-        if (!_follow) return;
         _follow = false;
         PostFollow();
     }

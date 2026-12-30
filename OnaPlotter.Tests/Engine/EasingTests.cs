@@ -58,6 +58,13 @@ public class EasingTests
     }
 
     [Test]
+    public async Task CubicBezier_Is_Solved_Also_Where_The_Curve_Is_Flat()
+    {
+        // x(s) stands still at one half; the value is of the same bisection.
+        await Assert.That(Easing.CubicBezier(0.5001, 1, 0, 0, 1)).IsEqualTo(0.5438103).Within(1e-6);
+    }
+
+    [Test]
     [Arguments(0.0, 0.0)]
     [Arguments(0.125, 0.129162)]
     [Arguments(0.25, 0.5)]

@@ -22,17 +22,18 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     private readonly ILogger _logger;
     private readonly Action? _refreshVectorAddress;
     private readonly MapAttribution _credits;
-    // Whether a base layer of images stays under everything.
-    private readonly bool _hasRasterLayer;
-    // The vector base layer, and its batch once it has an address. The address
-    // asked for last and the one drawn differ while a new edition is staged.
-    private readonly (HistoryBaseLayer Layer, int Order)? _vector;
+    // The vector base layer and its paint order, and its batch once it has an
+    // address. The address asked for last and the one drawn differ while a new
+    // edition is staged.
+    private readonly HistoryBaseLayer _vector;
+    private readonly int _vectorOrder;
     private BatchHandle _vectorBatch = BatchHandle.None;
     private string? _vectorUrl, _drawnUrl;
     private bool _swapPending;
+    // Made by StartVector.
     private MapStyleLayer? _style;
     // A stalled address, to stage again at the next sign that it may load.
-    private StalledSwapRetry? _retry;
+    private readonly StalledSwapRetry _retry;
     private string? _stalledUrl;
     private StalledAddress _stall;
     // The raster map in its place, until the vector map covers the view.
@@ -41,6 +42,8 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
 
     /// <summary>Draws the raster layers of <paramref name="layers"/>; the
     /// vector one waits for <see cref="StartVector"/>.</summary>
+    /// <param name="layers"><see cref="HistoryBaseLayer.For"/>: one of them is
+    /// the vector one.</param>
     /// <param name="refreshVectorAddress">Told when the vector tiles' address
     /// may be out of date.</param>
     public HistoryBaseMap(GlEngineHost host, IReadOnlyList<HistoryBaseLayer> layers, ILogger logger, Action? refreshVectorAddress)
@@ -49,7 +52,8 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
         _logger = logger;
         _refreshVectorAddress = refreshVectorAddress;
         _credits = new MapAttribution(host.Bridge);
-        bool vectorKnown = layers.Any(b => b.Vector && b.Url.Length > 0);
+        _retry = new StalledSwapRetry(host);
+        _vector = layers.Single(b => b.Vector);
         for (int i = 0; i < layers.Count; i++)
         {
             var b = layers[i];
@@ -57,31 +61,28 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
             // credit where the address comes later.
             if (b.Vector)
             {
-                _vector = (b, i);
+                _vectorOrder = i;
                 if (b.Url.Length > 0) _credits.Add(b.Attribution);
             }
-            else if (string.IsNullOrEmpty(b.Url) || (b.StandIn && vectorKnown)) continue;
-            else
+            else if (!b.StandIn || _vector.Url.Length == 0)
             {
                 var batch = AddRaster(b, i);
                 if (b.StandIn) _standIn = (batch, b.Attribution);
                 _credits.Add(b.Attribution);
             }
         }
-        _hasRasterLayer = layers.Any(b => b is { Vector: false, Overlay: false, StandIn: false, Url.Length: > 0 });
     }
 
     /// <summary>Whether a map of images lies under what is drawn.</summary>
-    public bool HasImages => _hasRasterLayer || _standIn is not null;
+    public bool HasImages => _standIn is not null;
 
     /// <summary>The vector map's names, once made (tests).</summary>
     internal MapNames? Names { get; private set; }
 
-    /// <summary>Starts the vector layer, if there is one: its names, and its
+    /// <summary>Starts the vector layer: its names, and its
     /// tiles where the address is known.</summary>
     public void StartVector()
     {
-        if (_vector is not { } vector) return;
         Names = new MapNames(_host, _logger);
         try
         {
@@ -91,8 +92,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
             _host.NetworkOnline += _refreshVectorAddress;
             _host.VectorTiles.AddressDoubted += _refreshVectorAddress;
             _host.AddWakeSource(this);
-            _retry = new StalledSwapRetry(_host);
-            SetUrl(vector.Layer.Url);
+            if (_vector.Url.Length > 0) SetUrl(_vector.Url);
         }
         catch
         {
@@ -104,14 +104,13 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     }
 
     /// <summary>Bigger names, as on the chart page.</summary>
-    public void SetBigType(bool enabled) => _style?.SetBigType(enabled);
+    public void SetBigType(bool enabled) => _style!.SetBigType(enabled);
 
     /// <summary>Draws the vector layer from <paramref name="url"/>, the last
     /// address asked for; the old one's tiles stay until the new ones cover
-    /// them. Nothing without such a layer, or for an empty address.</summary>
+    /// them.</summary>
     public void SetUrl(string url)
     {
-        if (_vector is not { } vector || string.IsNullOrEmpty(url)) return;
         // One that took over since the last frame is the drawn one.
         if (_swapPending && !_host.Tiles.IsSwapPending(_vectorBatch)) SettleSwap();
         if (url == _vectorUrl)
@@ -122,8 +121,8 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
         var source = VectorTiles.SourceOf(OsmBaseStyle.Chart, 0, OsmBaseStyle.MaxZoom, null);
         if (_vectorBatch.IsNone)
         {
-            _vectorBatch = _host.Tiles.Add(url, source, SceneSlot.BaseCharts, vector.Order, vector.Layer.Opacity, OsmBaseStyle.Chart);
-            if (vector.Layer.Url.Length == 0) _credits.Add(vector.Layer.Attribution);
+            _vectorBatch = _host.Tiles.Add(url, source, SceneSlot.BaseCharts, _vectorOrder, _vector.Opacity, OsmBaseStyle.Chart);
+            if (_vector.Url.Length == 0) _credits.Add(_vector.Attribution);
             _drawnUrl = url;
         }
         else
@@ -153,7 +152,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     {
         _ranAtMs = t;
         if (_swapPending) SettleSwap();
-        if (_retry is { } retry && _stall.MayAsk(retry.Take(), t) && !_host.Tiles.IsOffline(_stalledUrl!)) SetUrl(_stalledUrl!);
+        if (_stall.MayAsk(_retry.Take(), t) && !_host.Tiles.IsOffline(_stalledUrl!)) SetUrl(_stalledUrl!);
         if (!StandInMayGo) return;
         var (batch, attribution) = _standIn!.Value;
         _standIn = null;
@@ -171,7 +170,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     private void ForgetStalled()
     {
         _stalledUrl = null;
-        _retry!.Waiting = false;
+        _retry.Waiting = false;
     }
 
     // A replacement that took over is the drawn address; a stalled one is
@@ -185,7 +184,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
                 break;
             case SwapState.Cancelled:
                 _stalledUrl = _vectorUrl;
-                _retry!.Waiting = true;
+                _retry.Waiting = true;
                 _vectorUrl = _drawnUrl;
                 if (_stall.Url != _stalledUrl)
                     _logger.LogWarning("[history] the vector map's new tiles did not load; the ones drawn stay");
@@ -213,7 +212,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
         _host.NetworkOnline -= _refreshVectorAddress;
         _host.VectorTiles.AddressDoubted -= _refreshVectorAddress;
         _host.RemoveWakeSource(this);
-        _retry?.Dispose();
-        Names?.Dispose();
+        _retry.Dispose();
+        Names!.Dispose();
     }
 }

@@ -59,7 +59,6 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     private long _cameraSeen = -1, _tilesSeen = -1;
     private bool _noticeIsStale, _marksMissing;
     private bool _failed;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="page">Told the notice whenever it is another one.</param>
@@ -68,9 +67,9 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     /// <param name="logger">The page's logger.</param>
     public ChartLimits(GlEngineHost host, IMapPageCallbacks page, S57Marks marks, ILogger logger)
     {
-        _marks = marks ?? throw new ArgumentNullException(nameof(marks));
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _marks = marks;
+        _host = host;
+        _logger = logger;
         _page = new PageCalls<IMapPageCallbacks>(page, logger, "[map]");
         _view = new ViewNotice(host, _charts);
         host.AddStage(FramePhase.Layers, this);
@@ -286,8 +285,6 @@ public sealed class ChartLimits : IFrameStage, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _page.Close();
         _host.RemoveStage(FramePhase.Layers, this);
         Clear();

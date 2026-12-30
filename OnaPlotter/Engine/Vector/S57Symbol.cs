@@ -4,7 +4,7 @@ namespace OnaPlotter.Engine.Vector;
 /// <see cref="S57Shapes"/>'s.</summary>
 // When adding a shape: add it before AreaDepth, its SpriteShape in the same
 // place with its drawing in glChartSprites.js, what it stands for in S57Shapes,
-// and its size and box in S57MarkLooks. The last two throw for one they lack.
+// and its size and box in S57MarkLooks. The compiler asks for the last two.
 public enum S57Shape : byte
 {
     Islet,
@@ -93,7 +93,6 @@ internal static class S57Shapes
         S57Shape.ObstructionDanger => (S57Family.Obstruction, S57HazardState.Dangerous),
         // Whatever its depth: that is written on it.
         S57Shape.AreaDepth => (S57Family.Area, S57HazardState.Dangerous),
-        _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, "a shape without a kind"),
     };
 }
 

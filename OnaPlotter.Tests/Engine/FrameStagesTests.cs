@@ -205,11 +205,15 @@ public class FrameStagesTests
         {
             if (e.Kind == GestureKind.Tap) host.HitTest(new ScreenPoint(e.Position.X + 1, e.Position.Y), e.Pointer);
         };
+        host.Gesture += e =>
+        {
+            if (e.Kind == GestureKind.Tap) host.HitTest(new ScreenPoint(e.Position.X + 1, e.Position.Y), PointerKind.Mouse);
+        };
         Tap();
-        await Assert.That(source.Tests).IsEqualTo(4);
+        await Assert.That(source.Tests).IsEqualTo(5);
         host.HitTest(at, PointerKind.Touch);
         host.HitTest(at, PointerKind.Touch);
-        await Assert.That(source.Tests).IsEqualTo(6);
+        await Assert.That(source.Tests).IsEqualTo(7);
     }
 
     [Test]
@@ -352,6 +356,31 @@ public class FrameStagesTests
         await Assert.That(host.Labels).IsNull();
         await Assert.That(() => host.AddLabelSource(new FakeLabelSource())).Throws<InvalidOperationException>();
         await Assert.That(host.RemoveLabelSource(new FakeLabelSource())).IsFalse();
+    }
+
+    private sealed class WakeAt(double? at) : IWakeSource
+    {
+        public double? NextWakeMs => at;
+    }
+
+    [Test]
+    public async Task A_Wake_Source_Is_Added_Once_And_Asked_Until_It_Is_Removed()
+    {
+        var (host, bridge) = Make();
+        bridge.Settle();
+        double due = bridge.Clock + 500;
+        var source = new WakeAt(due);
+        host.AddWakeSource(source);
+
+        await Assert.That(() => host.AddWakeSource(source)).Throws<InvalidOperationException>();
+        host.RequestFrame();
+        bridge.Frame();
+        await Assert.That(bridge.WakeDueAt).IsEqualTo(due);
+
+        await Assert.That(host.RemoveWakeSource(source)).IsTrue();
+        host.RequestFrame();
+        bridge.Frame();
+        await Assert.That(bridge.WakeDueAt).IsNull();
     }
 
     private sealed class PointSource(HitTarget target, WorldPoint at) : IHitSource

@@ -228,13 +228,42 @@ public class VectorTilesTests
         await Assert.That(Colors(rig)).IsEquivalentTo(CoastIn(OsmBaseStyle.LightPalette));
     }
 
+    private static TileGeometryBuilder Build(byte[] tile)
+    {
+        var (index, builder) = (new MvtTileIndex(), new TileGeometryBuilder(OsmBaseStyle.Style));
+        MvtReader.Index(tile, index);
+        builder.Start(index, 8, OsmBaseStyle.LightPalette);
+        while (!builder.Continue(tile, index, int.MaxValue, allowLargePolygons: true)) { }
+        return builder;
+    }
+
+    [Test]
+    public async Task Areas_Too_Many_For_One_Batch_Cover_Each_Other_As_One_In_Every_World_Copy()
+    {
+        // 16 900 square islands of water: more corners than a batch can name.
+        var crowded = Build(new MvtWriter().Layer("water", l =>
+        {
+            for (int i = 0; i < 16_900; i++) l.Polygon([TestRings.Rect(i % 130 * 31, i / 130 * 31, i % 130 * 31 + 20, i / 130 * 31 + 20)], ("class", "lake"));
+        }).ToArray());
+        await Assert.That(crowded.FillBatches).IsEqualTo(2);
+        var scene = new SceneBuffers();
+        var id = new TileId(8, 132, 90);
+        var tile = new VectorTileBatches(scene, SceneSlot.BaseCharts, TileFeatures.None);
+
+        tile.Fill(id, crowded, 50, OsmBaseStyle.LightPalette);
+        tile.DrawAt(new PlacedTile(id, id.X), 50, OsmBaseStyle.LightPalette);
+        tile.DrawAt(new PlacedTile(id, id.X + 256), 50, OsmBaseStyle.LightPalette);
+        tile.EndPass();
+
+        var groups = scene.InDrawOrder().ToArray().Where(b => b.Kind == BatchKind.IndexedTriangles).GroupBy(b => b.CoverageGroup).ToList();
+        await Assert.That(groups.Select(g => g.Count())).IsEquivalentTo([2, 2]);
+        await Assert.That(groups.All(g => g.Select(b => b.Origin).Distinct().Count() == 1)).IsTrue();
+    }
+
     [Test]
     public async Task A_Colour_That_Is_Not_The_Palettes_Stays_And_Does_Not_Stop_The_Frame()
     {
-        var (index, builder, scene) = (new MvtTileIndex(), new TileGeometryBuilder(OsmBaseStyle.Style), new SceneBuffers());
-        MvtReader.Index(Coast(), index);
-        builder.Start(index, 8, OsmBaseStyle.LightPalette);
-        while (!builder.Continue(Coast(), index, int.MaxValue, allowLargePolygons: true)) { }
+        var (builder, scene) = (Build(Coast()), new SceneBuffers());
         var id = new TileId(8, 132, 90);
         var tile = new VectorTileBatches(scene, SceneSlot.BaseCharts, TileFeatures.None);
         tile.Fill(id, builder, 50, OsmBaseStyle.DarkPalette);
@@ -610,6 +639,21 @@ public class VectorTilesTests
         rig.Bridge.Clock += VectorTiles.DoubtIntervalMs;
         FailView(0.3);
         await Assert.That(doubts).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Missing_Tiles_Are_Holes_Also_Where_Nobody_Listens_For_The_Doubt()
+    {
+        var rig = new Rig();
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        var missing = rig.Bridge.Pending.Values.ToList();
+        await Assert.That(missing.Count).IsGreaterThanOrEqualTo(VectorTiles.MissingTiles);
+
+        rig.Bridge.FailAll(404);
+        rig.Bridge.Settle();
+
+        await Assert.That(missing.All(p => rig.Host.Frame.StateOf(new TileKey(p.Source, new TileId(p.Z, p.X, p.Y))) == TileState.Failed)).IsTrue();
     }
 
     // --- A new address ---------------------------------------------------------------------------

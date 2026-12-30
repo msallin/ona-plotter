@@ -164,9 +164,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
     protected abstract void DrawHandle(RecordBuffer records, int index, WorldPoint at);
 
     /// <summary>Asks for the sprites in <see cref="Colors"/>.</summary>
-    protected virtual void AskSprites()
-    {
-    }
+    protected abstract void AskSprites();
 
     private void OnColors()
     {

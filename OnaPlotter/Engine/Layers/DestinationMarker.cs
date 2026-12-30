@@ -21,7 +21,6 @@ internal sealed class DestinationMarker : IDisposable
     private readonly int _order;
     private readonly float[] _record = new float[QuadRecord.Floats];
     private readonly AtlasSprite _sprite;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="order">Draw order in <see cref="SceneSlot.Icons"/>.</param>
@@ -60,11 +59,9 @@ internal sealed class DestinationMarker : IDisposable
         _host.Scene.Set(Batch, origin, _record, _order);
     }
 
-    /// <summary>Destroys the batch. Idempotent.</summary>
+    /// <summary>Destroys the batch.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.Scene.Destroy(Batch);
     }
 }

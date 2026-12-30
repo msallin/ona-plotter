@@ -19,12 +19,12 @@ internal sealed class TileCovers
     private TileLayer _layer = null!;
     private bool _isUnderAnother;
 
-    /// <summary>The chart whose tiles are asked for next.</summary>
+    /// <summary>The chart whose tiles are asked for next, a base chart as every
+    /// electronic one.</summary>
     public void Of(TileLayers layers, TileLayer layer)
     {
         _layer = layer;
         _isUnderAnother = false;
-        if (layer.Slot != SceneSlot.BaseCharts) return;
         foreach (var other in layers.Layers) _isUnderAnother |= other.Slot == SceneSlot.BaseCharts && other.Order > layer.Order;
     }
 
