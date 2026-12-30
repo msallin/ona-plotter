@@ -457,6 +457,7 @@
         // All that Dispose takes back is set up before the first await.
         _handleDataThrottle = new RenderThrottle(HandleDataThrottle, HandleSignalkData, Time, Logger);
         SignalkClient.OnDataChanged += HandleSignalkDataThrottled;
+        SignalkClient.OnConnectionChanged += HandleConnectionChanged;
         // The charts run to now, also while nothing comes in at all.
         _chartClock = Time.CreateTimer(_ => HandleSignalkDataThrottled(), null,
             NavigationAverages.WindSamplePeriod, NavigationAverages.WindSamplePeriod);
@@ -481,6 +482,14 @@
         {
             await ReseedAsync(newMinutes);
         }
+    }
+
+    /// <summary>A sleep or an outage leaves a hole in the samples, which the
+    /// server may have recorded. It is looked for in all the history read so
+    /// far, which a later change of window does not ask for again.</summary>
+    private void HandleConnectionChanged()
+    {
+        if (SignalkClient.IsConnected) _ = InvokeAsync(() => ReseedAsync(Math.Max(windowMinutes, _seededMinutes)));
     }
 
     private async Task ReseedAsync(int windowMin)
@@ -525,6 +534,7 @@
     {
         _disposed = true;
         SignalkClient.OnDataChanged -= HandleSignalkDataThrottled;
+        SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         _chartClock?.Dispose();
         _handleDataThrottle?.Dispose();
         _seedCts?.Cancel();

@@ -233,11 +233,7 @@ public sealed class StopNavigationFlow : IDisposable
         Changed?.Invoke();
         try
         {
-            result = await _queue.StopAsync();
-        }
-        catch (Exception ex)
-        {
-            result = ApiResult.Fail(ex.Message);
+            result = await ApiResult.Try(() => _queue.StopAsync());
         }
         finally
         {

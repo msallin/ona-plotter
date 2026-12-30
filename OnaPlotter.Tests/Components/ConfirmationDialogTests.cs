@@ -22,8 +22,10 @@ public class ConfirmationDialogTests
         public BunitJSModuleInterop Module { get; }
         public IRenderedComponent<ConfirmationDialog> Cut { get; }
 
-        public Rig()
+        /// <param name="runtime">Stands before the page's runtime.</param>
+        public Rig(Func<IJSRuntime, IJSRuntime>? runtime = null)
         {
+            if (runtime is not null) Ctx.Services.AddSingleton(runtime(Ctx.JSInterop.JSRuntime));
             Ctx.Services.AddSingleton<IPendingQuestion>(Confirmations);
             Ctx.Services.AddSingleton(Chart);
             Ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -194,6 +196,20 @@ public class ConfirmationDialogTests
         await rig.PressOnDialogAsync("Escape");
 
         await Assert.That(await asked).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Dialog_Left_While_Its_Script_Loads_Holds_No_Focus_And_Raises_Nothing()
+    {
+        var held = new HeldImport(Viewport);
+        using var rig = new Rig(held.Around);
+        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
+
+        await rig.Cut.InvokeAsync(async () => await rig.Cut.Instance.DisposeAsync());
+        await rig.Cut.InvokeAsync(held.Arrive.SetResult);
+
+        await Assert.That(rig.Ctx.Renderer.UnhandledException.IsCompleted).IsFalse();
+        await Assert.That(rig.Module.Invocations["attachFocusTrap"]).IsEmpty();
     }
 
     [Test]

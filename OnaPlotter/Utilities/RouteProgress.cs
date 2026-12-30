@@ -120,10 +120,9 @@ public static class RouteProgress
     /// point nearest to the boat.</summary>
     private static (double Meters, double Part) LegFrom(double[] a, double[] b, double lat, double lon)
     {
-        const double metersPerDegree = GeoMath.EarthRadiusMeters * GeoMath.DegToRad;
-        double metersPerDegreeLon = metersPerDegree * Math.Cos(lat * GeoMath.DegToRad);
-        double ax = GeoMath.LongitudeDelta(lon, a[1]) * metersPerDegreeLon, ay = (a[0] - lat) * metersPerDegree;
-        double dx = GeoMath.LongitudeDelta(a[1], b[1]) * metersPerDegreeLon, dy = (b[0] - a[0]) * metersPerDegree;
+        double metersPerDegreeLon = GeoMath.MetersPerDegree * Math.Cos(lat * GeoMath.DegToRad);
+        double ax = GeoMath.LongitudeDelta(lon, a[1]) * metersPerDegreeLon, ay = (a[0] - lat) * GeoMath.MetersPerDegree;
+        double dx = GeoMath.LongitudeDelta(a[1], b[1]) * metersPerDegreeLon, dy = (b[0] - a[0]) * GeoMath.MetersPerDegree;
         double length2 = dx * dx + dy * dy;
         // Two waypoints on one spot: the leg is that spot, passed.
         double part = length2 > 0 ? Math.Clamp(-(ax * dx + ay * dy) / length2, 0, 1) : 1;

@@ -21,6 +21,7 @@ public class MapHudTests
     {
         public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
+        public Task<bool> HasNoProviderAsync(CancellationToken ct = default) => Task.FromResult(false);
     }
 
     /// <summary>Stub <see cref="INavigationAverages"/>: empty buffers,
@@ -1653,6 +1654,13 @@ public class MapHudTests
         public List<string> States { get; } = [];
         public List<double> Nudges { get; } = [];
         public ApiResult Answer { get; set; } = ApiResult.Ok;
+        public bool NoProvider { get; set; }
+        public int ProviderQuestions { get; private set; }
+        public Task<bool> HasNoProviderAsync(CancellationToken ct = default)
+        {
+            ProviderQuestions++;
+            return Task.FromResult(NoProvider);
+        }
         public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default)
         {
             lock (States) States.Add(state);
@@ -1750,6 +1758,23 @@ public class MapHudTests
 
         var toast = ctx.Services.GetRequiredService<IToastService>().Active.Single();
         await Assert.That((toast.Level, toast.Message)).IsEqualTo((ToastLevel.Error, told));
+    }
+
+    [Test]
+    [Arguments(500, "The server has no autopilot plugin", 1)]
+    // It may have been carried out: the warning does not wait for a question.
+    [Arguments(null, "Autopilot: no answer to standby. Check the pilot", 0)]
+    public async Task A_Refusal_Of_A_Server_Without_A_Pilot_Plugin_Says_That(int? status, string told, int asked)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, _) = RenderStandbyAutopilot(ctx);
+        ap.Answer = ApiResult.Fail("Invalid Data supplied.", status);
+        ap.NoProvider = true;
+
+        await cut.InvokeAsync(() => cut.Find(".ap-mode-btn").Click());
+
+        var toast = ctx.Services.GetRequiredService<IToastService>().Active.Single();
+        await Assert.That((toast.Level, toast.Message, ap.ProviderQuestions)).IsEqualTo((ToastLevel.Error, told, asked));
     }
 
     [Test]
