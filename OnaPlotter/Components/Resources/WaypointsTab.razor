@@ -1,0 +1,94 @@
+@* The waypoints of the Resources page, MOB pins among them. *@
+
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Resources
+@inherits ResourceTab<SignalkWaypoint>
+@inject ResourceStore ResourceStore
+@inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore Notifications
+@inject OnaPlotter.Services.IAppSettings Settings
+
+@{
+    var rows = Matching();
+}
+<ResourceTable Columns="s_columns" IsEmpty="rows.Count == 0" EmptyMessage="@EmptyMessage">
+    @foreach (var w in rows)
+    {
+        <tr>
+            <td>@w.DisplayName</td>
+            <td>@CoordinateText.Position(w.Latitude, w.Longitude, Settings.PositionFormat)</td>
+            <td class="text-end">
+                <div class="resource-actions" role="group" aria-label="Waypoint actions">
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => OpenOnMap(w.Id, edit: false)">View</button>
+                    @* No Edit on a MOB waypoint: the pin stays as raised, the
+                       record every plotter correlates with the MOB alarm.
+                       Rename refuses for the same reason. *@
+                    @if (!w.IsMob)
+                    {
+                        <button class="btn btn-sm btn-outline-secondary"
+                                @onclick="() => Rename(w)">Edit</button>
+                    }
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => Export(w)"
+                            title="Export (asks GPX or GeoJSON)">Export</button>
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => Share(w)"
+                            title="Share via system share or copy GeoJSON to clipboard">Share</button>
+                    <button class="btn btn-sm btn-outline-danger"
+                            @onclick="() => Delete(w.Id, w.Name)">Delete</button>
+                </div>
+            </td>
+        </tr>
+    }
+</ResourceTable>
+
+@code {
+    private static readonly string[] s_columns = ["Name", "Position"];
+
+    protected override ResourceKind Kind => ResourceKind.Waypoint;
+
+    protected override string? NameOf(SignalkWaypoint waypoint) => waypoint.Name;
+
+    private Task Rename(SignalkWaypoint w)
+    {
+        // The store may know of the MOB before the row does.
+        if (w.IsMob || ResourceStore.GetWaypoint(w.Id)?.IsMob == true)
+        {
+            Toasts.Warning($"MOB waypoint '{w.DisplayName}' cannot be renamed (correlation preserved)");
+            return Task.CompletedTask;
+        }
+        return RenameAsync("name", w.Name, name => ResourceStore.UpdateWaypointAsync(w.Id, name, null));
+    }
+
+    private Task Export(SignalkWaypoint w) => ExportAsync(w.DisplayName,
+        () => ResourceExporter.WaypointGpx(w), () => ResourceExporter.WaypointGeoJson(w, Stamp()));
+
+    private Task Share(SignalkWaypoint w) => ShareAsync(w.DisplayName, w.Latitude, w.Longitude,
+        (lat, lon) => SharedPin.Text(w, lat, lon, Stamp()));
+
+    // This page is where the helm prunes MOB pins (test raises, false alarms),
+    // and the only place to get rid of an active one whose alarm is gone. Which
+    // pin an alarm belongs to is not matched: the link can be missing while the
+    // raise is being sent.
+    private async Task Delete(string id, string? name)
+    {
+        if (RefusesMobDelete(id)) return;
+        string label = ShortId.NameOr(name, id);
+        string question = IsActiveMobPin(id)
+            ? $"This MOB is still marked active. Delete '{label}' and its position?"
+            : $"Delete waypoint '{label}'?";
+        // The alarm may come while the question is open.
+        if (!await Confirmations.ConfirmAsync(question) || RefusesMobDelete(id)) return;
+        await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
+    }
+
+    // Of the store, not the row, which can be behind.
+    private bool IsActiveMobPin(string id) => ResourceStore.GetWaypoint(id) is { IsMob: true, IsMobActive: true };
+
+    private bool RefusesMobDelete(string id)
+    {
+        if (!IsActiveMobPin(id) || !Notifications.IsMobShowing) return false;
+        Toasts.Warning("This MOB is still active. Clear it on the chart first.");
+        return true;
+    }
+}

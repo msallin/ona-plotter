@@ -1,5 +1,4 @@
 using OnaPlotter.Engine;
-using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
@@ -60,7 +59,7 @@ internal sealed class LayerLists(ResourceStore store)
     /// <summary>Whether a chart covers some of the view: also one whose bounds
     /// are not known, and any while the view is not.</summary>
     public static bool IsInView(SignalkChart chart, GeoBounds? view) =>
-        view is not { } v || ChartLayers.BoundsOf(chart.Bounds) is not { } bounds || ChartPosition.BoxesOverlap(v, bounds);
+        view is not { } v || GeoBounds.FromChart(chart.Bounds) is not { } bounds || ChartPosition.BoxesOverlap(v, bounds);
 
     // A pan of a few metres changes no list worth making again.
     private static GeoBounds? Rounded(GeoBounds? view) => view is { } v

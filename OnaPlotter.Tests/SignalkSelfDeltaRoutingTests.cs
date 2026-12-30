@@ -1002,6 +1002,18 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task CollisionAlertsStatus_AnOlderHeartbeat_DoesNotReplaceTheNewer()
+    {
+        var r = NewRig();
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        r.SelfAt(TestClock.FixedUtcNow.AddSeconds(30), "navigation.collisionAlerts.status", """{"evaluating":true}""");
+        r.SelfAt(TestClock.FixedUtcNow, "navigation.collisionAlerts.status", """{"evaluating":false}""");
+
+        await Assert.That(r.Data.CollisionAlertsStatus!.Evaluating).IsTrue();
+        await Assert.That(r.Data.CollisionAlertsStatus!.ReceivedUtc).IsEqualTo(TestClock.FixedUtcNow.AddSeconds(30));
+    }
+
+    [Test]
     [Arguments("""{"evaluating":"yes"}""")]
     [Arguments("""{"preset":"coastal"}""")]
     [Arguments("1")]

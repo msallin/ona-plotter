@@ -29,25 +29,11 @@ public sealed class MapAttribution
 
     /// <summary>A layer with <paramref name="html"/> as its credit went on
     /// the map; empty or null is no credit.</summary>
-    public void Add(string? html)
-    {
-        if (string.IsNullOrEmpty(html)) return;
-        int i = IndexOf(html);
-        if (i < 0) _credits.Add((html, 1));
-        else _credits[i] = (html, _credits[i].Count + 1);
-        Publish();
-    }
+    public void Add(string? html) => Replace(null, html);
 
     /// <summary>A layer with <paramref name="html"/> as its credit left the
     /// map; a credit no layer holds is ignored.</summary>
-    public void Remove(string? html)
-    {
-        if (string.IsNullOrEmpty(html)) return;
-        int i = IndexOf(html);
-        if (i < 0 || _credits[i].Count == 0) return;
-        _credits[i] = (html, _credits[i].Count - 1);
-        Publish();
-    }
+    public void Remove(string? html) => Replace(html, null);
 
     /// <summary>A layer's credit changed from <paramref name="old"/> to
     /// <paramref name="next"/>: one line sent, at most. The new credit is

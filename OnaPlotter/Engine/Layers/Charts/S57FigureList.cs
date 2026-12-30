@@ -110,7 +110,7 @@ internal sealed class S57FigureList
         Buffers.EnsureCapacityDiscarding(ref _order, most);
         Buffers.EnsureCapacityDiscarding(ref _soundings, most);
         _unit = unit;
-        _scale = 256 * Math.Pow(2, step);
+        _scale = MapCamera.TileSizePx * Math.Pow(2, step);
         _spacing = SpacingPx / _scale;
         (_sin, _cos) = Math.SinCos(bearingDeg * Math.PI / 180);
         // What a turn of a step moves a place in reach by.

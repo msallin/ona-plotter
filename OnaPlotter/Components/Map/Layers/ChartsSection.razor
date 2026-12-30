@@ -3,16 +3,12 @@
 @using OnaPlotter.Models
 @using OnaPlotter.Utilities
 
-@* Chart overlays (tile layers). Single inline list: each chart row
-   carries a quick-bar checkbox; charts that are currently rendering
-   on the map get inline reorder arrows that edit their position in
-   the draw stack. One row per chart, rather than a separate active
-   stack above the list, avoids a two-tap surprise (ticking a
-   checkbox that adds to the quick bar but doesn't render) and keeps
-   the reorder affordance next to the chart it moves. *@
+@* The tile charts, one row each with its quick-bar checkbox and the arrows
+   that order the draw stack. There is no second list of the drawn charts: a
+   tick that only adds to the quick bar would seem to draw nothing. *@
 
-@* There with no chart listed too (a text filter): the theme, the display
-   sliders and Show all are not the rows'. *@
+@* The section also shows with no chart listed: the theme, Show all, the
+   display sliders and a saved chart that cannot be drawn are not the rows'. *@
 <SectionHeader Title="Charts" Count="@Charts.Count"
                Expanded="@expanded"
                OnToggle="() => expanded = !expanded" />
@@ -62,14 +58,9 @@
             </div>
         }
     </div>
-    @* Row shape is the same for every chart - reorder arrows always
-       present so the affordance is stable and the row doesn't
-       jump width when rendering flips. Disabled state on an arrow
-       when the chart isn't in the draw stack (or is already at an
-       end) carries the meaning "nothing to move right now". A
-       rendering chart shows a green dot next to its name, not a
-       row highlight, which would compete with the quick-bar's own
-       active chip. *@
+    @* Every row has both arrows, disabled where there is nothing to move, so
+       that a row keeps its width. A drawn chart gets a dot and no row
+       highlight, which would compete with the quick bar's active chip. *@
     @* An arrow moves a chart past the next drawn one in this list,
        whatever lies between the two in the saved order. *@
     var enabledInOrder = Charts.Where(c => Enabled.Contains(c.Identifier)).ToList();
@@ -90,7 +81,7 @@
         string? badge = ChartRenderKindText.Badge(chart, kind);
         string? refusal = ChartRenderKindText.Refusal(chart);
         string? notShown = ChartRenderKindText.NotShown(chart);
-        @* Only of a chart switched on: nothing looks for the tiles of
+        @* Only for a chart that is switched on: nobody asks for the tiles of
            another. *@
         string? missing = refusal is null && SavedNotDrawn.Any(s => s.Id == chart.Identifier)
             ? ChartRenderKindText.MissingTiles(chart) : null;

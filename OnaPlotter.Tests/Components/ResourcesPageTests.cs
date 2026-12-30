@@ -2,8 +2,10 @@ using OnaPlotter.Tests.Services.Routes;
 using OnaPlotter.Services.Routes;
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -294,6 +296,120 @@ public class ResourcesPageTests
     }
 
     [Test]
+    public async Task AMobTheStoreKnowsOfBeforeItsRow_IsNotRenamed()
+    {
+        var server = new FakeResourceServer("waypoints") { Server = { ["w1"] = JsonNode.Parse(Anchorage)! } };
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "Buoy");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+        // The first change shows at once, so that the next one is still held.
+        await cut.InvokeAsync(() => f.Store.CreateWaypointAsync(new NewWaypoint("w2", "Mark", 54.0, 11.0)));
+        server.Server["w1"] = JsonNode.Parse(ClearedMob)!;
+        await cut.InvokeAsync(() => f.Store.RefreshAllAsync());
+
+        cut.FindAll("tbody tr").Single(r => r.TextContent.Contains("WPT 14:02"))
+            .QuerySelectorAll("button").Single(b => b.TextContent == "Edit").Click();
+
+        await Assert.That(f.Toasts.Active.Single().Message).StartsWith("MOB waypoint 'WPT 14:02' cannot be renamed");
+        await Assert.That(f.Confirmations.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("Routes", "View", "focus=route:r1")]
+    [Arguments("Routes", "Edit", "edit=route:r1")]
+    [Arguments("Waypoints", "View", "focus=waypoint:w1")]
+    [Arguments("Notes", "View", "focus=note:n1")]
+    [Arguments("Regions", "View", "focus=region:g1")]
+    [Arguments("Regions", "Edit", "edit=region:g1")]
+    public async Task ARowOpensItsResourceOnTheChart(string tab, string button, string link)
+    {
+        using var f = OneOfEach();
+        var cut = await f.RenderAsync();
+        OpenTab(cut, tab);
+
+        Click(cut, button);
+
+        await Assert.That(Uri.UnescapeDataString(f.Uri)).EndsWith($"/map?{link}");
+    }
+
+    [Test]
+    [Arguments("Routes", "Passage|2|-")]
+    [Arguments("Regions", "Shoal|3|Rocks")]
+    [Arguments("Notes", "Fuel|47.40000°N 008.50000°E|Diesel")]
+    public async Task ARow_TellsWhatTheResourceHolds(string tab, string cells)
+    {
+        using var f = OneOfEach();
+        f.Settings.PositionFormat = OnaPlotter.Utilities.CoordinateFormat.Dd;
+        var cut = await f.RenderAsync();
+        OpenTab(cut, tab);
+
+        var shown = cut.FindAll("tbody td").Take(3).Select(d => d.TextContent.Trim());
+
+        await Assert.That(string.Join("|", shown)).IsEqualTo(cells);
+    }
+
+    [Test]
+    [Arguments(false, "3 (partial)")]
+    [Arguments(true, "0 (no outline)")]
+    public async Task ARegionThatCannotBeReadWhole_SaysSo(bool nothingRead, string vertices)
+    {
+        var regions = new FakeRegionApi();
+        regions.Regions.Add(new SignalkRegion
+        {
+            Id = "g1", Name = "Shoal", UnreadOutlines = ["[]"],
+            OuterRings = nothingRead ? [] : [[[47, 8], [47.1, 8], [47, 8]]],
+        });
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", regions: regions);
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Regions");
+
+        await Assert.That(cut.FindAll("tbody td")[1].TextContent).IsEqualTo(vertices);
+    }
+
+    [Test]
+    [Arguments("Notes", "Delete note 'Fuel'?", "No notes on the server.")]
+    [Arguments("Regions", "Delete region 'Shoal'?", "No regions on the server.")]
+    public async Task ADelete_IsAskedFor_AndTakesTheRowAway(string tab, string question, string empty)
+    {
+        using var f = OneOfEach();
+        var cut = await f.RenderAsync();
+        OpenTab(cut, tab);
+
+        Click(cut, "Delete");
+
+        await Assert.That(f.Confirmations.LastMessage).IsEqualTo(question);
+        f.Time.Advance(TimeSpan.FromSeconds(1));
+        cut.WaitForState(() => cut.Find(".resources-body").TextContent.Contains(empty));
+    }
+
+    internal static Fixture OneOfEach()
+    {
+        var routes = new FakeRouteApi();
+        routes.Routes.Add(new SignalkRoute
+        {
+            Id = "r1", Name = "Passage",
+            Feature = new()
+            {
+                Type = "Feature",
+                Geometry = new() { Type = "LineString", Coordinates = JsonElement.Parse("[[8,47],[8,47.1]]") },
+            },
+        });
+        var waypoints = new FakeWaypointApi();
+        waypoints.Waypoints.Add(new SignalkWaypoint { Id = "w1", Name = "Buoy 7", Latitude = 47.4, Longitude = 8.5 });
+        var notes = new FakeNoteApi();
+        notes.Notes.Add(new SignalkNote
+        {
+            Id = "n1", Title = "Fuel", Description = "Diesel", Position = new() { Latitude = 47.4, Longitude = 8.5 },
+        });
+        var regions = new FakeRegionApi();
+        regions.Regions.Add(new SignalkRegion
+        {
+            Id = "g1", Name = "Shoal", Description = "Rocks", OuterRings = [[[47, 8], [47.1, 8], [47, 8]]],
+        });
+        return new Fixture(waypoints, notes, "", routes, regions);
+    }
+
+    [Test]
     public async Task FailedLoad_IsNotAnEmptyServer_UntilARefreshReadsIt()
     {
         var routes = new FakeRouteApi { LoadHook = () => throw new HttpRequestException("down") };
@@ -441,15 +557,15 @@ public class ResourcesPageTests
     private static WaypointApi WaypointsOf(FakeResourceServer server) =>
         new(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
 
-    private static void OpenTab(IRenderedComponent<Resources> cut, string name) =>
+    internal static void OpenTab(IRenderedComponent<Resources> cut, string name) =>
         cut.FindAll(".resources-tabs button").Single(b => b.TextContent.Contains(name)).Click();
 
-    private static void Click(IRenderedComponent<Resources> cut, string button) =>
+    internal static void Click(IRenderedComponent<Resources> cut, string button) =>
         cut.FindAll("button").Single(b => b.TextContent == button).Click();
 
     /// <summary>The Resources page over the shared resource fakes, with the
     /// rename prompt answering <c>promptAnswer</c>.</summary>
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         private readonly BunitContext _ctx = new();
         private readonly ResourceStore _store;
@@ -463,6 +579,10 @@ public class ResourcesPageTests
         public ResourceStore Store => _store;
         public ServerNotificationStore Notifications { get; } = new();
         public FakeSettings Settings { get; } = new();
+        /// <summary>The page's calls into <c>fileTransfer.js</c>.</summary>
+        public BunitJSModuleInterop Files { get; }
+        /// <summary>Where the page is.</summary>
+        public string Uri => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
         /// <summary>The routes sent as new, unless a test brings its own
         /// server.</summary>
         public List<(string Id, string Name)> CreatedRoutes { get; } = [];
@@ -472,6 +592,8 @@ public class ResourcesPageTests
             FakeRegionApi? regions = null, ICourseApi? course = null)
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+            Files = _ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
+            Files.Mode = JSRuntimeMode.Loose;
             var client = Client;
             routes ??= new FakeRouteApi
             {

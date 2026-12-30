@@ -142,7 +142,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _camera = host.Camera;
         (_openedAt, _openedZoom) = (_camera.Center, _camera.Zoom);
         _page = new PageCalls<IMapPageCallbacks>(page, logger, "[map]");
-        _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame);
+        _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame, () => host.ReducedMotion);
         ArgumentNullException.ThrowIfNull(time);
         _anchor = new FollowAnchor(_camera, _animator, () => _host.Gestures.IsIdle, host.RequestFrame, time);
         _contextMenu = new ContextMenuLayer(host, _page, edits, overlay);

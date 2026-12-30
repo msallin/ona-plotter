@@ -392,13 +392,6 @@ internal sealed class SelfDeltaHandler
         return Outcome.Changed;
     }
 
-    // Collision Alerts status heartbeat:
-    //   { evaluating: true, preset: "coastal", quiet: null } -> stored
-    //   null                                                -> unknown
-    //   anything else (malformed)                           -> not evaluating
-    // Stamped with the update's timestamp on the client clock, so a value
-    // replayed on resubscribe isn't mistaken for a fresh heartbeat; one
-    // that tells no age has none until the next has come.
     /// <summary>The pause flag, published by the plugin on start and on
     /// every change. Seen from the plugin's own <c>$source</c> it is also
     /// the proof that the plugin is on this server
@@ -411,6 +404,13 @@ internal sealed class SelfDeltaHandler
         return seen || changed ? Outcome.Changed : Outcome.Handled;
     }
 
+    // Collision Alerts status heartbeat:
+    //   { evaluating: true, preset: "coastal", quiet: null } -> stored
+    //   null                                                -> unknown
+    //   anything else (malformed)                           -> not evaluating
+    // Stamped with the update's timestamp on the client clock, so a value
+    // replayed on resubscribe isn't mistaken for a fresh heartbeat; one
+    // that tells no age has none until the next has come.
     private Outcome OnCollisionAlertsStatus(DeltaValue value)
     {
         if (ClosestApproachPublishers.IsCollisionAlerts(_source)) _data.MarkCollisionAlertsSeen();

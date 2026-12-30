@@ -42,7 +42,7 @@ public class MvtGeometryTests
         string.Join(" ", f.Part(p).ToArray().Chunk(2).Select(c => $"{c[0]},{c[1]}"))));
 
     [Test]
-    public async Task A_Feature_Has_The_Id_And_Tags_It_Was_Written_With()
+    public async Task A_Feature_With_Or_Without_An_Id_Has_The_Tags_It_Was_Written_With()
     {
         byte[] tile = new MvtWriter().Layer("transportation", l => l
             .Line([[0, 0, 5, 5]], ("class", "motorway"), ("brunnel", "tunnel"))
@@ -53,13 +53,10 @@ public class MvtGeometryTests
         var feature = new MvtFeatureBuffer();
 
         MvtDecoding.Decode(tile, index, 0, 0, feature);
-        await Assert.That(feature.HasId).IsFalse();
         await Assert.That(string.Join(",", feature.Tags.ToArray())).IsEqualTo("0,0,1,1");
         await Assert.That(index.ValueEquals(tile, 0, feature.Tags[3], "tunnel")).IsTrue();
 
         MvtDecoding.Decode(tile, index, 0, 1, feature);
-        await Assert.That(feature.HasId).IsTrue();
-        await Assert.That(feature.Id).IsEqualTo(ulong.MaxValue);
         await Assert.That(string.Join(",", feature.Tags.ToArray())).IsEqualTo("0,2");
     }
 
@@ -248,7 +245,7 @@ public class MvtGeometryTests
         var buffer = new MvtFeatureBuffer();
         await Assert.That(Decode(tile, buffer)).IsEqualTo(DecodeFailure.None);
         await Assert.That(Decode(tile, buffer, feature: 1)).IsEqualTo(DecodeFailure.BadGeometry);
-        await Assert.That(buffer is { HasId: false, Type: MvtGeometryType.Unknown, PointCount: 0, PartCount: 0 }).IsTrue();
+        await Assert.That(buffer is { Type: MvtGeometryType.Unknown, PointCount: 0, PartCount: 0 }).IsTrue();
         await Assert.That(buffer.Tags.Length).IsEqualTo(0);
     }
 }

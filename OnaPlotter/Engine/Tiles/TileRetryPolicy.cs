@@ -4,10 +4,56 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Tiles;
 
 /// <summary>
-/// When <see cref="MapFrame"/> asks a failed tile again (the class remarks
-/// on failures there are the contract): the 404 marks, the transient retry
-/// ladder, the Freshness refresh ladder after a 404, and the wake grid
-/// every long wait sits on.
+/// What a failed tile means, and when <see cref="MapFrame"/> asks it again.
+///
+/// <para><b>Failures.</b> Only an HTTP 404 means "no such tile":
+/// <list type="bullet">
+///   <item>A visible tile's 404 marks it failed: it draws nothing, and
+///   nothing is borrowed for it unless its source has
+///   <see cref="MissingTile.Coarser"/>. Of that every visible tile needs the
+///   nearest coarser one (<see cref="TileSelection.Coarser"/>), which counts
+///   as visible in all of this.
+///   <list type="bullet">
+///     <item>Under <see cref="SwapPolicy.Coverage"/> it is not requested again
+///     while it stays retained, and counts towards the chart's downshift
+///     (<see cref="ChartTiles.Chart"/>).</item>
+///     <item>Under <see cref="SwapPolicy.Freshness"/> it never downshifts, and
+///     "no data" may be a glitch, so a refresh asks again: first at
+///     <see cref="RefreshBaseMs"/>, doubling per further 404 up to
+///     <see cref="RefreshMaxMs"/>, reset by a load. A transient failure of a
+///     refresh keeps its level: the next one is due at the same interval. The
+///     refresh is served while the tile is retained, in the view or in the
+///     ring.</item>
+///   </list></item>
+///   <item>A ring prefetch's 404 is not trusted for the draw list (the tile
+///   stays pending) and only stops re-requests while it remains a ring tile;
+///   once it becomes visible it is requested again.</item>
+///   <item>Anything else (0 for a network failure or a fetch timeout, 5xx,
+///   429, 403 ...) is transient: the tile stays pending (a coarser one is
+///   passed over after <see cref="SwapCoordinator.StallAfterFailures"/> in a
+///   row, for the next one up) and is retried after
+///   <see cref="RetryBaseMs"/> doubling per failure, measured from the
+///   failure's own time (the <c>performance.now()</c> JS reports it with),
+///   never by a wall clock. Once the doubling reaches <see cref="RetryMaxMs"/>
+///   it is due at the next <see cref="RetryMaxMs"/> point of the wake grid
+///   (below).</item>
+///   <item><see cref="TileReply.Unusable"/> (the server's tile is damaged or
+///   too large) marks the tile failed too, a ring tile as well, and it is not
+///   requested again while it stays retained. It says nothing about the
+///   pyramid, so it never downshifts.</item>
+/// </list>
+/// A failure is forgotten once its tile leaves the retained set, so the tile
+/// is requested afresh when it comes back; one reported for a tile already out
+/// of it is not recorded at all.</para>
+///
+/// <para><b>The wake grid.</b> Every long wait (a capped retry, a refresh, a
+/// link probe) is due at the next point after the failure of a grid of its
+/// interval, <c>phase + k · interval</c>, never at the failure's own time plus
+/// the interval. Every interval is <see cref="RetryMaxMs"/> · 2^n, so the grids
+/// nest and the waits of a view coalesce into one wake per interval, across
+/// sources and backoff levels. The phase is one random offset per frame
+/// (<see cref="GridPhaseMs"/>), so devices reloaded together do not hit a
+/// server in step.</para>
 ///
 /// <para>It holds one entry per retained tile that is waiting (a
 /// <see cref="TileRetry"/>) and one 404 mark per retained tile that
@@ -22,8 +68,8 @@ internal sealed class TileRetryPolicy
     /// <summary>First retry delay after a transient failure.</summary>
     public const double RetryBaseMs = 1000;
 
-    /// <summary>First refresh interval of a Freshness source's 404'd tile
-    /// (see the <see cref="MapFrame"/> class remarks on failures).</summary>
+    /// <summary>First refresh interval of a Freshness source's 404'd
+    /// tile.</summary>
     public const double RefreshBaseMs = 30_000;
 
     /// <summary>Longest refresh interval (<see cref="RefreshBaseMs"/> · 2^4,
@@ -50,14 +96,13 @@ internal sealed class TileRetryPolicy
     private readonly TileCache _cache;
     private readonly Dictionary<TileKey, Mark> _notFound = [];
     private readonly Dictionary<TileKey, TileRetry> _retries = [];
-    // Scratch keys (entries to forget, waits to pull in, waits due).
+    // Scratch keys (waits to pull in, waits due).
     private readonly List<TileKey> _keys = [];
     // No entry is due before this; +inf with none. A lower bound: an
     // entry dropped since may leave it early, which costs one scan.
     private double _nextDueMs = double.PositiveInfinity;
 
-    /// <param name="cache">The frame's cache: what is loaded, and what is
-    /// retained (entries outside it are forgotten).</param>
+    /// <param name="cache">The frame's cache: what is loaded.</param>
     /// <param name="gridPhaseMs">The wake grid's offset, 0 to
     /// <see cref="RefreshMaxMs"/>; null draws a random one, so devices
     /// reloaded together do not hit a server in step.</param>
@@ -196,8 +241,7 @@ internal sealed class TileRetryPolicy
     /// <paramref name="inFlight"/> (retried already, waiting for the reply),
     /// and moves the bound to the earliest one still waiting. The span
     /// aliases the scratch list: valid until the next
-    /// <see cref="TakeDue"/>, <see cref="PullTransientIn"/> or
-    /// <see cref="ForgetUnretained()"/>.</summary>
+    /// <see cref="TakeDue"/> or <see cref="PullTransientIn"/>.</summary>
     public ReadOnlySpan<TileKey> TakeDue(double nowMs, HashSet<TileKey> inFlight)
     {
         _keys.Clear();
@@ -212,16 +256,12 @@ internal sealed class TileRetryPolicy
         return CollectionsMarshal.AsSpan(_keys);
     }
 
-    /// <summary>Forgets the entries and marks of tiles that left the
-    /// retained set, so a tile coming back is asked afresh.</summary>
-    public void ForgetUnretained()
-    {
-        ForgetUnretained(_notFound);
-        ForgetUnretained(_retries);
-    }
-
     /// <summary>Forgets the entries and marks of the tiles
-    /// <paramref name="which"/> names (a context restore).</summary>
+    /// <paramref name="which"/> names, so one of them that is wanted again
+    /// is asked afresh: those that left the retained set, or what a context
+    /// restore asks anew.</summary>
+    /// <param name="which">Made once: a delegate per call would
+    /// allocate.</param>
     public void Forget(Predicate<TileKey> which)
     {
         foreach (var key in _notFound.Keys)
@@ -232,7 +272,8 @@ internal sealed class TileRetryPolicy
     }
 
     /// <summary>The refresh interval after <paramref name="refreshes"/>
-    /// 404s in a row (from 1): 30 s doubling to 8 min.</summary>
+    /// 404s in a row (from 1): <see cref="RefreshBaseMs"/> doubling to
+    /// <see cref="RefreshMaxMs"/>.</summary>
     public static double RefreshInterval(int refreshes) => Backoff.Delay(RefreshBaseMs, refreshes, RefreshMaxMs);
 
     /// <summary>The next point of the wake grid of
@@ -266,16 +307,6 @@ internal sealed class TileRetryPolicy
     {
         _retries[key] = retry;
         _nextDueMs = Math.Min(_nextDueMs, retry.DueMs);
-    }
-
-    // Drops the entries whose tile left the retained set.
-    private void ForgetUnretained<T>(Dictionary<TileKey, T> entries)
-    {
-        if (entries.Count == 0) return;
-        _keys.Clear();
-        foreach (var key in entries.Keys)
-            if (!_cache.IsRetained(key)) _keys.Add(key);
-        foreach (var key in _keys) entries.Remove(key);
     }
 }
 

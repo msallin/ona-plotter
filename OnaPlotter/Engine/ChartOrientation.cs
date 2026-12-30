@@ -67,7 +67,7 @@ public sealed class ChartOrientation
     /// <paramref name="angles"/>, degrees in [0, 360): 0 for north up and for
     /// a mode whose true angle is missing (or not finite).</summary>
     public static double UpBearingDeg(OrientationMode mode, in UpAngles angles) =>
-        UpRad(mode, angles) is { } r ? MapCamera.NormalizeBearing(r * GeoMath.RadToDeg) : 0;
+        UpRad(mode, angles) is { } r ? Angle.Wrap360(r * GeoMath.RadToDeg) : 0;
 
     /// <summary>Whether <paramref name="mode"/> turns the chart for
     /// <paramref name="angles"/>: course up or head up with its true
@@ -103,17 +103,9 @@ public sealed class ChartOrientation
     public bool Update(in UpAngles angles, out double bearingDeg)
     {
         bearingDeg = UpBearingDeg(Mode, angles);
-        if (_appliedDeg is { } last && Math.Abs(NormalizeDeltaDeg(bearingDeg - last)) < MinStepDeg) return false;
+        if (_appliedDeg is { } last && Math.Abs(Angle.Delta(last, bearingDeg)) < MinStepDeg) return false;
         _appliedDeg = bearingDeg;
         return true;
-    }
-
-    /// <summary>Wraps an angle delta into (-180, 180]. Example: 350 gives
-    /// -10, -180 gives 180.</summary>
-    public static double NormalizeDeltaDeg(double delta)
-    {
-        double d = ((delta % 360) + 360) % 360;
-        return d > 180 ? d - 360 : d;
     }
 
     /// <summary>The angle nearest <paramref name="currentDeg"/> that shows
@@ -121,5 +113,5 @@ public sealed class ChartOrientation
     /// so a turn between them never takes the long way round. Example:
     /// current -359 (shown as 1°), target 359 gives -361.</summary>
     public static double Unwrap(double currentDeg, double targetDeg) =>
-        currentDeg + NormalizeDeltaDeg(targetDeg - currentDeg);
+        currentDeg + Angle.Delta(currentDeg, targetDeg);
 }

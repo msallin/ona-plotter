@@ -180,17 +180,17 @@ public class TileRetryPolicyTests
     }
 
     [Test]
-    public async Task ForgetUnretained_DropsWaitsAndMarksOfTilesThatLeft()
+    public async Task Forget_DropsWaitsAndMarksOfTilesThatLeft()
     {
         var (policy, cache) = Make();
         policy.OnTransientFailure(A, Origin, 0);
         policy.OnNotFound(B, visible: true, freshness: false, Origin, 0);
         cache.Retain([B]);
-        policy.ForgetUnretained();
+        policy.Forget(key => !cache.IsRetained(key));
         await Assert.That(policy.Count).IsEqualTo(0);
         await Assert.That(policy.StateOf(B)).IsEqualTo(TileState.Failed);
         cache.Retain([]);
-        policy.ForgetUnretained();
+        policy.Forget(key => !cache.IsRetained(key));
         await Assert.That(policy.StateOf(B)).IsEqualTo(TileState.Pending);
     }
 

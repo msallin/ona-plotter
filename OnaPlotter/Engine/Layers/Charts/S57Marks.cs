@@ -195,7 +195,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
             _list.Choose(_host.Tiles, _host.VectorTiles);
         }
         double step = S57FigureList.StepOf(_host.Camera.Zoom), bearing = _host.Camera.BearingDeg;
-        if (chosen || step != _step || _unitChanged || Math.Abs(ChartOrientation.NormalizeDeltaDeg(bearing - _bearing)) > S57FigureList.TurnStepDeg)
+        if (chosen || step != _step || _unitChanged || Math.Abs(Angle.Delta(_bearing, bearing)) > S57FigureList.TurnStepDeg)
         {
             chosen = true;
             _step = step;

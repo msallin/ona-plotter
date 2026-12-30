@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Engine;
 
 /// <summary>
@@ -29,6 +31,11 @@ namespace OnaPlotter.Engine;
 /// <para><b>Follow.</b> A zoom pivots on the follow anchor while following
 /// and keeps follow; a move of the centre steps through
 /// <see cref="MapCamera.MoveTo"/>, so it breaks follow.</para>
+///
+/// <para><b>Reduced motion.</b> While the system asks for less motion, every
+/// move, turn and shift lands at once and settles, with the same effect on
+/// follow. One that runs when the setting changes runs out, and a coast stays:
+/// it goes on with the helm's own drag.</para>
 ///
 /// <para>Per frame nothing is allocated.</para>
 /// </summary>
@@ -90,6 +97,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private readonly MapCamera _camera;
     private readonly GestureRecognizer _gestures;
     private readonly Action _requestFrame;
+    private readonly Func<bool> _reducedMotion;
 
     private Move _move;
     private double _moveStartT = double.NaN;
@@ -129,11 +137,14 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// <param name="gestures">Its gestures: their presses and interactions
     /// stop a move, and a coast stops when a move starts.</param>
     /// <param name="requestFrame">Asks for an animation frame.</param>
-    public CameraAnimator(MapCamera camera, GestureRecognizer gestures, Action requestFrame)
+    /// <param name="reducedMotion">Whether the system asks for less motion now
+    /// (<see cref="GlEngineHost.ReducedMotion"/>).</param>
+    public CameraAnimator(MapCamera camera, GestureRecognizer gestures, Action requestFrame, Func<bool> reducedMotion)
     {
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _gestures = gestures ?? throw new ArgumentNullException(nameof(gestures));
         _requestFrame = requestFrame ?? throw new ArgumentNullException(nameof(requestFrame));
+        _reducedMotion = reducedMotion ?? throw new ArgumentNullException(nameof(reducedMotion));
         _gestures.Recognized += OnGesture;
         _camera.FollowEngaged += CancelMove;
         _camera.WorldRebased += OnWorldRebased;
@@ -220,7 +231,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
             if (TargetZoom != z) CancelMove();
             return;
         }
-        if (Math.Abs(z - _camera.Zoom) > ZoomAnimationThreshold)
+        if (_reducedMotion() || Math.Abs(z - _camera.Zoom) > ZoomAnimationThreshold)
         {
             StopMoveQuietly();
             _gestures.CancelMotion();
@@ -251,7 +262,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         if (u1 == 0) u1 = 1;
         double r0 = FlyR(w0, w1, u1, end: false);
         double length = (FlyR(w0, w1, u1, end: true) - r0) / FlyRho;
-        if (!double.IsFinite(length) || !(length > 0) || !(durationMs > 0))
+        if (_reducedMotion() || !double.IsFinite(length) || !(length > 0) || !(durationMs > 0))
         {
             Jump(target, z);
             return;
@@ -274,16 +285,21 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     public void TurnTo(double bearingDeg)
     {
         if (!double.IsFinite(bearingDeg)) return;
-        double step = _lastTurnTarget is { } last
-            ? Math.Abs(ChartOrientation.NormalizeDeltaDeg(bearingDeg - last))
-            : Math.Abs(ChartOrientation.NormalizeDeltaDeg(bearingDeg - _camera.BearingDeg));
+        double step = Math.Abs(Angle.Delta(_lastTurnTarget ?? _camera.BearingDeg, bearingDeg));
         _lastTurnTarget = bearingDeg;
+        if (step >= SmoothTurnMinDeg && _reducedMotion())
+        {
+            _turning = false;
+            _camera.SetBearing(bearingDeg);
+            Settled();
+            return;
+        }
         if (step >= SmoothTurnMinDeg)
         {
             _turning = true;
             _turnStartT = double.NaN;
             _fromBearing = _camera.BearingDeg;
-            _turnDelta = ChartOrientation.NormalizeDeltaDeg(bearingDeg - _fromBearing);
+            _turnDelta = Angle.Delta(_fromBearing, bearingDeg);
         }
         else if (_turning)
         {
@@ -309,6 +325,12 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     public void ShiftFollowTo(ScreenPoint offset)
     {
         if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y)) return;
+        if (_reducedMotion())
+        {
+            EndShift(offset);
+            Settled();
+            return;
+        }
         var at = _camera.FollowOffset;
         if (_shiftTo is not null && _shiftDone <= 0.5)
         {
@@ -396,7 +418,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private void MoveOrJump(WorldPoint target, double zoom, bool near, double panMs, double zoomMs,
         MovedBy by = MovedBy.Program)
     {
-        if (!near || Math.Abs(zoom - _camera.Zoom) > ZoomAnimationThreshold) Jump(target, zoom, by);
+        if (_reducedMotion() || !near || Math.Abs(zoom - _camera.Zoom) > ZoomAnimationThreshold) Jump(target, zoom, by);
         else if (IsCameraZoom(zoom)) StartMove(Move.Pan, target, zoom, panMs, by);
         else StartMove(Move.ZoomPan, target, zoom, zoomMs, by);
     }
@@ -530,14 +552,21 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         double p = _camera.IsFollowing ? (t - _shiftStartT) / ShiftDurationMs : 1;
         if (p >= 1)
         {
-            if (_camera.IsFollowing) _camera.SetFollowOffset(to);
-            _shiftTo = null;
+            EndShift(to);
             _settlePending = true;
             return;
         }
         if (p <= 0) return;
         double e = _shiftDone = Easing.EaseInOut(p);
         _camera.SetFollowOffset(new ScreenPoint(_shiftFrom.X + (to.X - _shiftFrom.X) * e, _shiftFrom.Y + (to.Y - _shiftFrom.Y) * e));
+    }
+
+    // The shift is over: the anchor is in its place, if the camera still
+    // follows.
+    private void EndShift(ScreenPoint to)
+    {
+        if (_camera.IsFollowing) _camera.SetFollowOffset(to);
+        _shiftTo = null;
     }
 
     private static WorldPoint Lerp(WorldPoint a, WorldPoint b, double k) =>

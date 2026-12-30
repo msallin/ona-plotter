@@ -138,7 +138,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         }
         var want = new Descriptor(tileUrl, source.MinZoom, source.MaxZoom,
             style is not null ? 0 : Math.Max(0, source.UpscaleLevels),
-            BoundsOf(source.Bounds), source.Attribution, overlay, style);
+            GeoBounds.FromChart(source.Bounds), source.Attribution, overlay, style);
         if (_byId.TryGetValue(id, out var held))
         {
             if (!held.Removing) return;
@@ -471,11 +471,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         chart.Opacity = opacity;
         _host.Tiles.SetOpacity(chart.Batch, opacity);
     }
-
-    /// <summary>A chart resource's <c>[west, south, east, north]</c>; null
-    /// (the whole world) for anything else. <see cref="ChartTileSource"/>
-    /// ignores bounds that are not on the globe.</summary>
-    internal static GeoBounds? BoundsOf(double[]? b) => b is [var w, var s, var e, var n] ? new GeoBounds(s, w, n, e) : null;
 
     public void Dispose()
     {

@@ -1,33 +1,21 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Shared limits + clamp logic for the chart-upscale (overzoom)
-/// feature. Single source of truth so the Settings slider and the
-/// setting bound the same way.
-///
-/// <para>The feature lets the helm zoom past a chart's native max
-/// by GPU-upscaling tiles at the native cap. <c>+2</c> levels (4x
-/// upscale) is the sweet spot per the design review: pixelated but
-/// still readable for "is that rock close?" close-quarters work.
-/// <c>+3</c> (8x) crosses into mush. <c>0</c> disables upscaling
-/// even when the master flag is on, which is the path tests rely
-/// on for the no-op case.</para>
+/// Overzoom: past a chart's native maximum the tiles of that zoom are
+/// stretched, twice as far with each level. The limits and the clamping, the
+/// same for the Settings slider and the stored setting.
 /// </summary>
 public static class ChartUpscale
 {
-    /// <summary>Lowest levels value. <c>0</c> means "no upscaling"
-    /// even when the master flag is on; useful for A/B comparison.</summary>
+    /// <summary>No upscaling, even with the feature enabled.</summary>
     public const int MinLevels = 0;
 
-    /// <summary>Highest levels value. <c>5</c> = 32x upscale. Visibly
-    /// pixelated above <c>3</c> (8x); past that you're really just
-    /// asking the GPU to interpolate further. <c>2</c> stays
-    /// the recommended default for general use; <c>3-5</c> is here
-    /// for helms doing harbour-detail / pilotage who want to drill
-    /// into a chart well past its native max.</summary>
+    /// <summary>A 32x stretch. Blocky past 3, but harbour pilotage drills
+    /// far into a chart.</summary>
     public const int MaxLevels = 5;
 
-    /// <summary>Default levels when the feature is enabled.</summary>
+    /// <summary>The levels of a helm who chose none: at 4x a chart is
+    /// pixelated but still readable.</summary>
     public const int DefaultLevels = 2;
 
     /// <summary>Native top of the OSM / OpenSeaMap tile pyramids.</summary>
@@ -43,12 +31,8 @@ public static class ChartUpscale
     public static int ClampLevels(int value) =>
         Math.Clamp(value, MinLevels, MaxLevels);
 
-    /// <summary>Resolve the effective overzoom levels given the
-    /// master flag + the configured levels. Returns 0 when the
-    /// master flag is off, otherwise the clamped level. Named so
-    /// the call site reads as one resolution step (the chart-level
-    /// AllowUpscale opt-out is a separate concern wrapped at the
-    /// caller).</summary>
+    /// <summary>The levels in force: 0 with the feature off. A chart's own
+    /// <c>AllowUpscale</c> is the caller's to heed.</summary>
     public static int Effective(bool enabled, int levels) =>
         enabled ? ClampLevels(levels) : 0;
 }

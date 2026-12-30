@@ -75,12 +75,12 @@ public sealed class RainRadarLayer : IRainRadarLayer, IFrameStage, IWakeSource, 
     /// <summary>The layer's batch, none while cleared (tests).</summary>
     internal BatchHandle Batch => _batch;
 
-    /// <summary>The opacity the next frame is drawn at.</summary>
-    public double Opacity => _opacity;
+    /// <summary>The opacity the next frame is drawn at (tests).</summary>
+    internal double Opacity => _opacity;
 
     /// <summary>The loaded share of the staged frame's visible tiles, or of
-    /// the drawn one when none is staged; null while cleared.</summary>
-    public double? Coverage => _batch.IsNone ? null : _host.Tiles.CoverageOf(_batch);
+    /// the drawn one when none is staged; null while cleared (tests).</summary>
+    internal double? Coverage => _batch.IsNone ? null : _host.Tiles.CoverageOf(_batch);
 
     public RainRadarFrame? Drawn { get; private set; }
 

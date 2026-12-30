@@ -445,7 +445,9 @@ public class MapPageStartTests
     public async Task A_Page_Left_During_Its_Start_Goes_No_Further(string during)
     {
         var storage = new RecordingKv { Values = { ["hints.welcome.v1.dismissed"] = "1" } };
-        await using var page = new MapPageFixture { Storage = storage };
+        // Held until the page is up: bUnit cannot open one that is left before.
+        var engine = new TaskCompletionSource();
+        await using var page = new MapPageFixture { Storage = storage, EngineGate = engine.Task };
         page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
         int requests = 0;
         page.Answer = _ => { requests++; return null; };
@@ -454,6 +456,7 @@ public class MapPageStartTests
         page.During(during, () => left.SetResult((page.LeaveAsync(), Asked())));
 
         await page.OpenAsync();
+        engine.SetResult();
         var (leaving, before) = await left.Task;
         await leaving;
         for (int i = 0; i < 5; i++) await page.Cut.InvokeAsync(async () => await Task.Yield());

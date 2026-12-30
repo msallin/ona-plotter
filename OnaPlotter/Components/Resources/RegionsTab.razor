@@ -1,0 +1,55 @@
+@* The regions of the Resources page. *@
+
+@using OnaPlotter.Components.Map.Popups
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Resources
+@inherits ResourceTab<SignalkRegion>
+@inject ResourceStore ResourceStore
+
+@{
+    var rows = Matching();
+}
+<ResourceTable Columns="s_columns" IsEmpty="rows.Count == 0" EmptyMessage="@EmptyMessage">
+    @foreach (var r in rows)
+    {
+        <tr>
+            <td>@PopupText.Title(r.Name)</td>
+            <td>@CountVertices(r)@(r.OuterRings.Count == 0 ? " (no outline)" : r.IsPartial ? " (partial)" : "")</td>
+            <td class="text-muted resource-text-cell" title="@(r.Description ?? "")">
+                @(r.Description ?? "")
+            </td>
+            <td class="text-end">
+                <div class="resource-actions" role="group" aria-label="Region actions">
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => OpenOnMap(r.Id, edit: false)">View</button>
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => OpenOnMap(r.Id, edit: true)">Edit</button>
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => Export(r)"
+                            title="Export as GeoJSON">Export</button>
+                    <button class="btn btn-sm btn-outline-danger"
+                            @onclick="() => Delete(r)">Delete</button>
+                </div>
+            </td>
+        </tr>
+    }
+</ResourceTable>
+
+@code {
+    private static readonly string[] s_columns = ["Name", "Vertices", "Description"];
+
+    protected override ResourceKind Kind => ResourceKind.Region;
+
+    protected override string? NameOf(SignalkRegion region) => region.Name;
+
+    private Task Export(SignalkRegion r)
+    {
+        if (r.IsPartial) Toasts.Warning($"Part of '{r.DisplayName}' is not in the export: its data is not valid");
+        // GPX 1.1 has no polygon.
+        return ExportAsync(r.DisplayName, gpx: null, () => ResourceExporter.RegionGeoJson(r));
+    }
+
+    private Task Delete(SignalkRegion r) => DeleteAsync(r.Id, r.DisplayName, ResourceStore.DeleteRegionAsync);
+
+    private static int CountVertices(SignalkRegion r) => r.OuterRings.Sum(ring => ring.Length);
+}

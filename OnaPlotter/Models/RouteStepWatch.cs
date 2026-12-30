@@ -138,7 +138,7 @@ internal sealed class RouteStepWatch
     public Reached? NotePoint(double latitude, double longitude, bool isTold, in Sighting boat, DateTime nowUtc)
     {
         if (_next is { } held
-            && NavigationData.IsSameWaypoint((held.Latitude, held.Longitude), (latitude, longitude))) return null;
+            && CourseState.IsSameWaypoint((held.Latitude, held.Longitude), (latitude, longitude))) return null;
         bool hasStep = IsStepAhead(nowUtc);
         _left = _next is { } left ? new(left.SeenFrom(boat, nowUtc), isTold, nowUtc, hasStep) : null;
         // A step that has its point, or is long past, is not this one's.
@@ -198,7 +198,7 @@ internal sealed class RouteStepWatch
         if (boat is { Latitude: { } lat, Longitude: { } lon })
         {
             double own = GeoMath.HaversineMeters(lat, lon, point.Latitude, point.Longitude);
-            if (!NavigationData.HasLeft(own, boat.Circle ?? 0)) return true;
+            if (!CourseState.HasLeft(own, boat.Circle ?? 0)) return true;
             if (boat.Distance is not { } told
                 || Math.Abs(told - own) > Math.Max(SameDistance, own * SameDistancePart)) return false;
         }
@@ -207,14 +207,14 @@ internal sealed class RouteStepWatch
 
     /// <summary>Whether the boat is at the waypoint or, however far beside the
     /// leg, abeam of it, within the margin of
-    /// <see cref="NavigationData.HasLeft"/>. The figures are up to a fix older
+    /// <see cref="CourseState.HasLeft"/>. The figures are up to a fix older
     /// than the arrival.</summary>
     internal static bool IsAtWaypoint(double? distance, double? crossTrack, double? circle)
     {
         if (distance is not { } d) return false;
         double beside = crossTrack ?? 0;
         double along = Math.Sqrt(Math.Max(0, d * d - beside * beside));
-        return !NavigationData.HasLeft(along, circle ?? 0);
+        return !CourseState.HasLeft(along, circle ?? 0);
     }
 
     /// <summary>False also after the clock was set back.</summary>

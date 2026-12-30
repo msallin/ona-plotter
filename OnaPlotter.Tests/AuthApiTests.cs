@@ -168,13 +168,13 @@ public class AuthApiTests
     [Test]
     public async Task ExternalCancellation_Returns_Null_NotThrows()
     {
-        // The 5-min auth poll passes a CT; if the page is torn down
+        // The login poll passes a CT; if the page is torn down
         // mid-probe (helm navigates away), the linked CT cancels and
         // the awaiter sees TaskCanceledException. AuthApi swallows
         // that and returns null rather than propagating - the page-
         // teardown path doesn't want to handle a phantom auth
-        // exception. Simulates the same cancellation that an 8-s
-        // ProbeTimeout would produce, without sleeping the test 8 s.
+        // exception. Simulates the same cancellation that the request's
+        // own timeout would produce, without sleeping the test.
         var http = new HttpClient(new CancelRespectingHandler());
         var sut = new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
         using var cts = new CancellationTokenSource();

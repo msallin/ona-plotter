@@ -3,21 +3,51 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Tiles;
 
 /// <summary>
-/// <see cref="MapFrame"/>'s link state per origin (the class remarks on
-/// failures there are the contract): status 0 failures counting towards
-/// offline, the one probe of an offline origin on the wake grid with its
-/// backoff, demands (a visible tile held for the first time in the spell
-/// that never failed: the next probe at the next 30 s point), lost
-/// probes (the next one at the next 30 s point), and the visible tiles
-/// held in the spell (<c>HeldInView</c>).
+/// <see cref="MapFrame"/>'s link state per origin: when a link counts as down,
+/// what an offline origin may still ask, and when it is back.
 ///
-/// <para>An origin is the <see cref="UrlOrigin"/> of a source's URL
-/// template, made an id once (<see cref="IdOf"/>) and kept for the
-/// session: a handful. The link state survives a context restore. The
-/// frame's clock is passed in, and the grid maths are
-/// <see cref="TileRetryPolicy"/>'s. What an origin coming back means for
-/// the charts (their held tiles go out, staged swaps re-check) is the
-/// frame's: the calls that end a spell return true.</para>
+/// <para><b>Origin.</b> The scheme, host and port of a source's URL template
+/// (<see cref="UrlOrigin"/>), made an id once when the source is added
+/// (<see cref="IdOf"/>) and kept for the session: a handful. So the boat's own
+/// Signal K server answering says nothing about an internet weather server.</para>
+///
+/// <para><b>Down.</b> After <see cref="OfflineAfterFailures"/> status 0
+/// failures in a row from one origin, with no load or HTTP answer from it in
+/// between, that origin is offline: nothing of it is requested, neither waits
+/// nor tiles coming into view, except one probe at a time. All but its
+/// <see cref="MapFrame.FetchesPerOrigin"/> oldest requests are cancelled: those
+/// still wait in JS's queue, where each batch would take a fetch timeout and
+/// the probe would come after them. They are held like the origin's other
+/// tiles, without a demand; the oldest, whose fetches run, may still
+/// answer.</para>
+///
+/// <para><b>Probes.</b> The probe is the origin's nearest pending tile across
+/// its charts, on the wake grid (<see cref="TileRetryPolicy"/>): first at
+/// <see cref="TileRetryPolicy.RetryMaxMs"/>, doubling per failed probe up to
+/// <see cref="OfflineProbeMaxMs"/> while the view is still. One that ends
+/// without an answer (cancelled by a pan, <see cref="MapFrame.RemoveChart"/>,
+/// <see cref="MapFrame.CancelReplacement"/> or a completed swap, or lost with
+/// the context) is followed by the next at the next
+/// <see cref="TileRetryPolicy.RetryMaxMs"/> point. Every probe is due at least
+/// <see cref="TileRetryPolicy.RetryMaxMs"/> after the previous one was sent, so
+/// an offline origin costs at most one request per that interval, also while
+/// the view changes.</para>
+///
+/// <para><b>Demands.</b> A visible tile held for the first time in the offline
+/// spell that never failed (no retry entry, no 404) is a demand: the next probe
+/// is due at the next <see cref="TileRetryPolicy.RetryMaxMs"/> point and is the
+/// nearest such tile, so a router that regains the internet without the browser
+/// noticing shows a new area within that time. Ring tiles, tiles held in view
+/// before in the spell (a zoom inside one tile zoom, fewer rings, a context
+/// restore) and tiles that already failed make none; a tile that left the
+/// retained set is forgotten and is new when it comes back.</para>
+///
+/// <para><b>Back.</b> A load or an HTTP answer (404, 5xx ...) from the origin
+/// ends its offline state, and <see cref="MapFrame.OnNetworkOnline"/> (the
+/// browser's <c>online</c> event, the page shown again) that of every origin.
+/// What it held goes out on the next <see cref="MapFrame.Tick"/>, and staged
+/// swaps are checked again: that is the frame's, so the calls that end a spell
+/// return true. The link state survives a context restore.</para>
 ///
 /// <para>A request pass goes <see cref="BeginPass"/>, then
 /// <see cref="Hold"/> for every pending tile of an offline origin, then
@@ -26,7 +56,7 @@ namespace OnaPlotter.Engine.Tiles;
 internal sealed class OriginLinks
 {
     /// <summary>Status 0 failures in a row from one origin after which its
-    /// link counts as down (see the <see cref="MapFrame"/> class remarks).</summary>
+    /// link counts as down.</summary>
     public const int OfflineAfterFailures = 5;
 
     /// <summary>Longest wait between link probes while offline
@@ -169,7 +199,8 @@ internal sealed class OriginLinks
     /// <summary>An offline origin holds a pending tile. A visible tile held
     /// for the first time in this spell that never failed
     /// (<paramref name="neverFailed"/>: no retry entry, no 404) is a demand:
-    /// the next probe comes at the next 30 s point and prefers such a tile.
+    /// the next probe comes at the next <see cref="TileRetryPolicy.RetryMaxMs"/>
+    /// point and prefers such a tile.
     /// Ring tiles and tiles held in view before never make one. While the
     /// origin is armed the tile is a probe candidate: with a demand the
     /// nearest fresh tile across the origin's charts, else the nearest.</summary>
@@ -219,7 +250,7 @@ internal sealed class OriginLinks
         // A demand is served only by a tile that made it (fresh, in view);
         // without one the nearest pending tile probes and the demand stays.
         // A demand whose tiles all left the view has nothing to serve it:
-        // it clears, so the backoff is not pinned at 30 s.
+        // it clears, so the backoff is not pinned at RetryMaxMs.
         if (link.BestFresh is null) link.Demand = false;
         bool served = link.Demand;
         probe = served ? link.BestFresh!.Value : nearest;
@@ -246,7 +277,8 @@ internal sealed class OriginLinks
 
     /// <summary>The request for <paramref name="key"/> ended without an
     /// answer (cancelled, a stale reply): if it was a probe, the next one
-    /// comes at the next 30 s point, not at once.</summary>
+    /// comes at the next <see cref="TileRetryPolicy.RetryMaxMs"/> point, not at
+    /// once.</summary>
     public void ForgetProbe(TileKey key, double nowMs)
     {
         foreach (var link in _links)
@@ -296,7 +328,8 @@ internal sealed class OriginLinks
         link.HeldInView.Clear();
     }
 
-    // A probe gone without an answer: the next one at the next 30 s point.
+    // A probe gone without an answer: the next one at the next RetryMaxMs
+    // point.
     private void ProbeLost(Link link, double nowMs)
     {
         if (link.Probe is null) return;
@@ -304,9 +337,9 @@ internal sealed class OriginLinks
         link.ProbeDueMs = ProbeDue(link, ProbeSpacingMs, nowMs);
     }
 
-    // The next probe: the first point of the `interval` grid at least 30 s
-    // after the previous probe was sent, and after now. So probes stay on
-    // the grid (they coalesce) and are at least 30 s apart.
+    // The next probe: the first point of the `interval` grid at least
+    // ProbeSpacingMs after the previous probe was sent, and after now. So
+    // probes stay on the grid (they coalesce) and keep that distance.
     private double ProbeDue(Link link, double interval, double nowMs) =>
         _grid.GridDueFrom(link.SentMs + ProbeSpacingMs, nowMs, interval);
 
@@ -331,11 +364,11 @@ internal sealed class OriginLinks
         // spell ends): a visible tile held for the first time is new.
         public readonly HashSet<TileKey> HeldInView = new(64);
         // A fresh visible tile held for the first time is waiting for a
-        // probe: the next probe is the nearest such tile, at the next 30 s
-        // point. Cleared when a probe of such a tile goes out, when a probe
-        // pass finds no such tile in view (they left), or when it finds
-        // nothing pending. DemandArrived: since the last
-        // pass end (its due time is set once per pass).
+        // probe: the next probe is the nearest such tile, at the next
+        // RetryMaxMs point. Cleared when a probe of such a tile goes out, when
+        // a probe pass finds no such tile in view (they left), or when it finds
+        // nothing pending. DemandArrived: since the last pass end (its due time
+        // is set once per pass).
         public bool Demand;
         public bool DemandArrived;
         // When the last probe of this spell was sent (-inf: none yet).

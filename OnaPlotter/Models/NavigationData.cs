@@ -4,25 +4,25 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Models;
 
 /// <summary>
-/// Thread-safe, strongly-typed navigation state populated from SignalK delta updates.
+/// Strongly-typed navigation state populated from SignalK delta updates.
 /// All values use SI units per the SignalK spec (radians, m/s, meters).
 /// Display conversion (knots, degrees, etc.) happens in the UI layer.
+/// <para>What has rules of its own is kept in a class of its own behind the
+/// properties here: <see cref="CourseState"/>, <see cref="AnchorWatchState"/>,
+/// <see cref="CollisionAlertsState"/>, <see cref="InstrumentReadings"/>.</para>
+/// <para>Writes take a lock; readers take none and rely on Blazor WASM
+/// running on a single thread.</para>
 /// </summary>
 public sealed class NavigationData
 {
     private readonly Lock _lock = new();
 
-    /// <summary>Bumped on every change to the course structure (active
-    /// route, next / previous point, clear); see <see cref="CourseRevision"/>.</summary>
-    private int _courseRevision;
+    private readonly CourseState _course;
+    private readonly AnchorWatchState _anchor;
+    private readonly CollisionAlertsState _collisionAlerts = new();
 
-    /// <summary>
-    /// Changes whenever the course structure changes. Lets the REST course
-    /// seed detect that a delta moved the course while its GET was in
-    /// flight, so it can drop the older snapshot instead of clearing or
-    /// resurrecting a route.
-    /// </summary>
-    public int CourseRevision => Volatile.Read(ref _courseRevision);
+    /// <inheritdoc cref="CourseState.Revision"/>
+    public int CourseRevision => _course.Revision;
 
     /// <summary>Speed over ground in m/s; null unless live
     /// (<see cref="InstrumentChannel.SpeedOverGround"/>).</summary>
@@ -37,8 +37,8 @@ public sealed class NavigationData
     /// <summary>Last fix, stale or not (<see cref="IsPositionStale"/>):
     /// the chart keeps the boat there, marked stale, and MOB or a radio
     /// call still have a position.</summary>
-    public double? Latitude { get; private set; }
-    public double? Longitude { get; private set; }
+    public double? Latitude => _fix.Position?.Lat;
+    public double? Longitude => _fix.Position?.Lon;
     /// <summary>Reading from <c>environment.depth.belowTransducer</c>
     /// (metres from the transducer to the seabed); null unless live.
     /// Kept alongside <see cref="DepthBelowKeel"/> so consumers that need
@@ -164,6 +164,8 @@ public sealed class NavigationData
     /// Mutated under <see cref="_lock"/>.</summary>
     private readonly InstrumentReadings _instruments;
 
+    private readonly OwnFix _fix;
+
     /// <summary>System clock. DI and clock-sensitive tests use
     /// <see cref="NavigationData(TimeProvider)"/>.</summary>
     public NavigationData() : this(TimeProvider.System) { }
@@ -172,6 +174,9 @@ public sealed class NavigationData
     {
         _time = time;
         _instruments = new InstrumentReadings(time);
+        _fix = new OwnFix(_instruments);
+        _course = new CourseState(_fix, time);
+        _anchor = new AnchorWatchState(_instruments, _fix, time);
     }
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
@@ -376,76 +381,27 @@ public sealed class NavigationData
         }
     }
 
-    /// <summary>
-    /// The anchor is armed and the boat is within its alarm radius
-    /// (<see cref="AnchorDistance"/>). Without a live distance, false.
-    /// </summary>
-    public bool IsLyingToAnchor =>
-        AnchorActive && AnchorMaxRadius is double max && AnchorDistance is double distance && distance <= max;
+    /// <inheritdoc cref="AnchorWatchState.IsLyingToAnchor"/>
+    public bool IsLyingToAnchor => _anchor.IsLyingToAnchor;
 
     /// <summary>The fix or the own motion is lost: CPA stops (the chip and
     /// the vessel list show no local band) and POSITION LOST shows.</summary>
     public bool IsFixOrMotionLost => IsPositionFixLost || IsMotionLost;
 
-    /// <summary>The anchor plugin's measured distance to the anchor
-    /// (<c>navigation.anchor.currentRadius</c>); null unless live.</summary>
-    public double? AnchorCurrentRadius => Live(InstrumentChannel.AnchorCurrentRadius);
+    /// <inheritdoc cref="AnchorWatchState.CurrentRadius"/>
+    public double? AnchorCurrentRadius => _anchor.CurrentRadius;
 
-    /// <summary>Last known <see cref="AnchorCurrentRadius"/> while younger
-    /// than <see cref="InstrumentFreshness.LostAfter"/>.</summary>
-    public double? AnchorCurrentRadiusLastKnown => _instruments.LastKnown(InstrumentChannel.AnchorCurrentRadius);
+    /// <inheritdoc cref="AnchorWatchState.CurrentRadiusLastKnown"/>
+    public double? AnchorCurrentRadiusLastKnown => _anchor.CurrentRadiusLastKnown;
 
-    /// <summary>How far the boat is from the anchor now: the plugin's
-    /// <see cref="AnchorCurrentRadius"/>, or while the plugin is silent the
-    /// distance of the own live fix from the pin. Null without either.</summary>
-    public double? AnchorDistance =>
-        AnchorCurrentRadius ?? (_instruments.IsLive(InstrumentChannel.Position) ? OwnAnchorDistance : null);
+    /// <inheritdoc cref="AnchorWatchState.Distance"/>
+    public double? AnchorDistance => _anchor.Distance;
 
-    /// <summary><see cref="AnchorDistance"/>, or the last known one while
-    /// younger than <see cref="InstrumentFreshness.LostAfter"/>: the drag
-    /// check rides through a short gap on it and stops on a frozen
-    /// one.</summary>
-    public double? AnchorDistanceLastKnown
-    {
-        get
-        {
-            if (AnchorDistance is double now) return now;
-            double? own = _instruments.LastKnown(InstrumentChannel.Position) is not null ? OwnAnchorDistance : null;
-            // The plugin measures by the same GPS, so its last word is no newer
-            // than a fix that was live. One that never was may be the server's
-            // cache of a dead source.
-            return _wasFixLive ? own ?? AnchorCurrentRadiusLastKnown : AnchorCurrentRadiusLastKnown ?? own;
-        }
-    }
+    /// <inheritdoc cref="AnchorWatchState.DistanceLastKnown"/>
+    public double? AnchorDistanceLastKnown => _anchor.DistanceLastKnown;
 
-    /// <summary>The anchor is armed and its plugin has said nothing for
-    /// <see cref="InstrumentFreshness.LostAfter"/> in which it could have: this
-    /// plotter measures by itself (<see cref="AnchorDistance"/>), but the
-    /// server's own anchor alarm may be dead. Without a live fix the plugin has
-    /// nothing to measure either, so only the time since the fix came back
-    /// counts.</summary>
-    public bool IsAnchorPluginSilent =>
-        AnchorActive && AnchorMaxRadius is not null && AnchorCurrentRadius is null && AnchorDistance is not null
-        && _time.GetElapsedTime(_anchorPluginDueSince) >= InstrumentFreshness.LostAfter;
-
-    // Since when a distance from the plugin is due: its last one, a new pin, its
-    // arming, or the return of the fix.
-    private long _anchorPluginDueSince;
-
-    private double? OwnAnchorDistance =>
-        _isFixOfPin && _anchorPin.Value is { } pin && Latitude is double lat && Longitude is double lon
-            ? GeoMath.HaversineMeters(lat, lon, pin.Lat, pin.Lon)
-            : null;
-
-    // Whether the held fix may be measured from the held pin. Not a fix of this
-    // connection from a pin of an earlier one: that anchor may have been raised
-    // in between, and the server says nothing of an anchor it doesn't have. Nor
-    // a new pin from the fix before the connection: that is where the boat was
-    // then, or another server's boat. The end of a connection changes nothing,
-    // nor does the same pin sent again before a fix.
-    private bool _isFixOfPin;
-    private bool _isFixOfThisConnection;
-    private bool _wasFixLive;
+    /// <inheritdoc cref="AnchorWatchState.IsPluginSilent"/>
+    public bool IsAnchorPluginSilent => _anchor.IsPluginSilent;
 
     // --- Heading / COG: true + magnetic variants ---
     // Servers vary in which heading/COG path they publish. Fluxgate
@@ -474,8 +430,8 @@ public sealed class NavigationData
 
     /// <summary>When true, <see cref="Heading"/> resolves to
     /// <see cref="HeadingMagnetic"/> first with <see cref="HeadingTrue"/>
-    /// as fallback. Toggled from Settings; the SignalkClient syncs it
-    /// on app start and on setting changes.</summary>
+    /// as fallback. <c>HeadingPreferenceSync</c> keeps it at the
+    /// helm's setting.</summary>
     public bool PreferMagneticHeading { get; set; }
 
     /// <summary>When true, <see cref="CourseOverGround"/> resolves to
@@ -627,17 +583,16 @@ public sealed class NavigationData
     public DateTime? LastReceivedUtc { get; private set; }
 
     // Anchor alarm data (from signalk-anchoralarm-plugin)
-    public double? AnchorLatitude => _anchorPin.Value?.Lat;
-    public double? AnchorLongitude => _anchorPin.Value?.Lon;
-    public double? AnchorMaxRadius => _anchorMaxRadius.Value;
-    /// <summary>The largest <see cref="AnchorDistance"/> observed
-    /// since the anchor was dropped this session. Helm reads it as
-    /// "we drifted to X m at peak; the alarm threshold is Y m" without
-    /// having to remember the highest value they saw scrolling. Reset
-    /// to null on <see cref="ClearAnchor"/> and on a re-drop.</summary>
-    public double? AnchorPeakRadius { get; private set; }
+    public double? AnchorLatitude => _anchor.Pin?.Lat;
+    public double? AnchorLongitude => _anchor.Pin?.Lon;
 
-    public bool AnchorActive => _anchorPin.Value is not null;
+    /// <inheritdoc cref="AnchorWatchState.MaxRadius"/>
+    public double? AnchorMaxRadius => _anchor.MaxRadius;
+
+    /// <inheritdoc cref="AnchorWatchState.PeakRadius"/>
+    public double? AnchorPeakRadius => _anchor.PeakRadius;
+
+    public bool AnchorActive => _anchor.IsActive;
 
     /// <summary>Anchor dropped but not armed: the plugin's v2 two-step
     /// flow has a pin (<c>navigation.anchor.position</c>) but no
@@ -647,183 +602,77 @@ public sealed class NavigationData
     /// implies both anchor coordinates are set.</summary>
     public bool AnchorIncomplete => AnchorActive && AnchorMaxRadius is null;
 
-    /// <summary>Signal K Collision Alerts plugin pause flag from
-    /// <c>navigation.collisionAlerts.paused</c>: 1 while its alarms are
-    /// paused, 0 otherwise. Null until it is known on this connection. The
-    /// plugin publishes it on start, so a value also means "the plugin is
-    /// installed".</summary>
-    public int? CollisionAlertsPaused { get; private set; }
+    /// <inheritdoc cref="CollisionAlertsState.Paused"/>
+    public int? CollisionAlertsPaused => _collisionAlerts.Paused;
 
-    /// <summary>True once the Collision Alerts plugin itself (Signal K
-    /// <c>$source</c> <c>collision-alerts</c>) published its pause flag or
-    /// status heartbeat on this connection, live or in the connect-time
-    /// REST seed. The proof that the plugin, not another publisher of
-    /// <c>navigation.closestApproach</c> such as SK Derived Data, is on this
-    /// server: no target is left to the plugin without it. Cleared on
-    /// disconnect.</summary>
-    public bool CollisionAlertsSeen
-    {
-        get { lock (_lock) return _collisionAlertsSeen; }
-    }
-    private bool _collisionAlertsSeen;
+    /// <inheritdoc cref="CollisionAlertsState.PausedRevision"/>
+    public int CollisionAlertsPausedRevision => _collisionAlerts.PausedRevision;
 
-    /// <summary>Records that the plugin itself published; returns true the
-    /// first time on this connection.</summary>
+    /// <inheritdoc cref="CollisionAlertsState.Seen"/>
+    public bool CollisionAlertsSeen => _collisionAlerts.Seen;
+
+    /// <inheritdoc cref="CollisionAlertsState.Status"/>
+    public CollisionAlertsStatus? CollisionAlertsStatus => _collisionAlerts.Status;
+
+    /// <inheritdoc cref="CollisionAlertsState.StatusGap"/>
+    public TimeSpan? CollisionAlertsStatusGap => _collisionAlerts.StatusGap;
+
+    /// <inheritdoc cref="CollisionAlertsState.MarkSeen"/>
     public bool MarkCollisionAlertsSeen()
     {
-        lock (_lock)
-        {
-            if (_collisionAlertsSeen) return false;
-            _collisionAlertsSeen = true;
-            return true;
-        }
+        lock (_lock) return _collisionAlerts.MarkSeen();
     }
 
-    /// <summary>Forgets <see cref="CollisionAlertsSeen"/>: the connection
-    /// dropped, and the next one has to show the plugin again.</summary>
+    /// <inheritdoc cref="CollisionAlertsState.ForgetSeen"/>
     public void ForgetCollisionAlertsSeen()
     {
-        lock (_lock) _collisionAlertsSeen = false;
+        lock (_lock) _collisionAlerts.ForgetSeen();
     }
-
-    /// <summary>Last status heartbeat of the Collision Alerts plugin
-    /// (<c>navigation.collisionAlerts.status</c>); null on plugin versions
-    /// that do not publish one.</summary>
-    public CollisionAlertsStatus? CollisionAlertsStatus { get; private set; }
-
-    /// <summary>Shortest of the last few gaps between status heartbeats,
-    /// null until two have arrived in a row; tells how often the plugin
-    /// sends them.</summary>
-    public TimeSpan? CollisionAlertsStatusGap
-    {
-        get { lock (_lock) return _statusGaps.Shortest; }
-    }
-    private readonly RefreshGapHistory _statusGaps = new();
-
-    /// <summary>Bumped by every live <c>navigation.collisionAlerts.paused</c>
-    /// value and by the end of a connection, so a REST seed can tell that its
-    /// answer is older than what is known.</summary>
-    public int CollisionAlertsPausedRevision => Volatile.Read(ref _collisionAlertsPausedRevision);
-    private int _collisionAlertsPausedRevision;
 
     // Active course / route info
-    public string? ActiveRouteHref { get; private set; }
-    public string? ActiveRouteName { get; private set; }
-    public double? CourseNextPointLatitude { get; private set; }
-    public double? CourseNextPointLongitude { get; private set; }
-    public double? CourseNextPointDistance { get; private set; }
-    public double? CourseNextPointBearing { get; private set; }
-    public double? CourseNextPointTimeToGo { get; private set; }
-    public double? CourseNextPointVmg { get; private set; }
-    public double? CrossTrackError { get; private set; }
+    public string? ActiveRouteHref => _course.ActiveRouteHref;
+    public string? ActiveRouteName => _course.ActiveRouteName;
+    public double? CourseNextPointLatitude => _course.NextPoint?.Lat;
+    public double? CourseNextPointLongitude => _course.NextPoint?.Lon;
+    public double? CourseNextPointDistance => _course.Distance;
+    public double? CourseNextPointBearing => _course.Bearing;
+    public double? CourseNextPointTimeToGo => _course.TimeToGo;
+    public double? CourseNextPointVmg => _course.Vmg;
+    public double? CrossTrackError => _course.CrossTrackError;
 
-    /// <summary>True when the boat has crossed the perpendicular line
-    /// through the active-leg's destination waypoint. Published by the
-    /// course-provider plugin at
-    /// <c>navigation.course.calcValues.perpendicularPassed</c>. Drives
-    /// the auto-advance logic: a true edge (false -> true) triggers an
-    /// automatic move to the next <c>activeRoute/pointIndex</c> when the
-    /// user has auto-advance enabled, matching commercial-chartplotter
-    /// behaviour.
-    /// Null when the plugin isn't installed or hasn't computed the
-    /// value for the current leg yet.</summary>
-    public bool? PerpendicularPassed { get; private set; }
+    /// <inheritdoc cref="CourseState.PerpendicularPassed"/>
+    public bool? PerpendicularPassed => _course.PerpendicularPassed;
 
-    /// <summary>True when the boat is inside the arrival circle of the
-    /// active-leg's destination. Published by the course-provider plugin
-    /// at <c>navigation.course.calcValues.arrivalCircleEntered</c>.
-    /// Same auto-advance trigger as <see cref="PerpendicularPassed"/>;
-    /// either event fires the jump to the next waypoint. Arrival-circle
-    /// radius is set per-waypoint by the route author.</summary>
-    public bool? ArrivalCircleEntered { get; private set; }
+    /// <inheritdoc cref="CourseState.ArrivalCircleEntered"/>
+    public bool? ArrivalCircleEntered => _course.ArrivalCircleEntered;
 
-    /// <summary>The last waypoint the boat reached, or null. Kept when the
-    /// course moves on: with auto-advance that can happen before anyone has
-    /// looked at the flags. A waypoint is reached again only after the course
-    /// went to another one or was ended for a while, or after the boat has
-    /// clearly left it (<see cref="HasLeft"/>): at the edge of the circle the
-    /// flags come and go, and after a connect the server repeats them.
-    /// Without a distance from the server only the course tells. Entering the
-    /// circle after the perpendicular was passed far outside it is an arrival
-    /// of its own.
-    /// <para>The flags don't name their leg. One that is still true from the
-    /// leg before counts once the boat is inside the next waypoint's circle.
-    /// If the server never resets them and publishes no circle, or the boat
-    /// passes outside it, that arrival is missed.</para>
-    /// <para>A server that moves the route on by itself sends the flags only at
-    /// the last waypoint. At the others its step to the next leg is the
-    /// arrival (<see cref="RouteStepWatch"/>).</para></summary>
-    public CourseArrival? LastArrival { get; private set; }
+    /// <inheritdoc cref="CourseState.IsInsideNextCircle"/>
+    internal bool IsInsideNextCircle => _course.IsInsideNextCircle;
 
-    /// <summary>The waypoint of <see cref="LastArrival"/> can be reached
-    /// again.</summary>
-    private bool _leftLastArrival;
+    /// <inheritdoc cref="CourseState.LastArrival"/>
+    public CourseArrival? LastArrival => _course.LastArrival;
 
-    /// <summary>An arrival at the next point was told since the course went
-    /// there. Unlike <see cref="_leftLastArrival"/> the boat sailing on does
-    /// not change it: whoever then moves the route on is late, not at the
-    /// waypoint.</summary>
-    private bool _toldAtNextPoint;
+    /// <inheritdoc cref="CourseState.ArrivalCircleMeters"/>
+    public double? CourseArrivalCircleMeters => _course.ArrivalCircleMeters;
 
-    /// <summary>The perpendicular was passed when the course was cleared, or
-    /// may have been since, the boat being at the waypoint. The server
-    /// repeats it after a connect.</summary>
-    private bool _perpendicularMayRepeat;
+    /// <inheritdoc cref="CourseState.ActiveRouteDistanceRemaining"/>
+    public double? ActiveRouteDistanceRemaining => _course.ActiveRouteDistanceRemaining;
 
-    /// <summary>Within how many metres of its waypoint the boat was at
-    /// <see cref="LastArrival"/>, 0 if not known: the circle's radius, or
-    /// more where the perpendicular was passed outside it.</summary>
-    private double _lastArrivalReach;
+    /// <inheritdoc cref="CourseState.ActiveRouteTimeToGo"/>
+    public double? ActiveRouteTimeToGo => _course.ActiveRouteTimeToGo;
 
-    /// <summary>When the course was ended, while there is none.</summary>
-    private DateTime? _courseClearedUtc;
+    /// <inheritdoc cref="CourseState.ActiveRoutePointIndex"/>
+    public int? ActiveRoutePointIndex => _course.ActiveRoutePointIndex;
 
-    /// <summary>A course that is gone for this long was ended. The replay
-    /// after a connect can clear it for a moment before the server sends the
-    /// same waypoint again; <see cref="Services.AutoAdvanceService.LiveSettle"/>
-    /// allows for the same moment.</summary>
-    private static readonly TimeSpan CourseEnded = TimeSpan.FromSeconds(3);
+    /// <inheritdoc cref="CourseState.ActiveRoutePointTotal"/>
+    public int? ActiveRoutePointTotal => _course.ActiveRoutePointTotal;
 
-    /// <summary>The server reported an arrival before its waypoint was
-    /// known.</summary>
-    private bool _arrivalLacksWaypoint;
+    /// <inheritdoc cref="CourseState.ActiveRouteReverse"/>
+    public bool? ActiveRouteReverse => _course.ActiveRouteReverse;
 
-    private readonly RouteStepWatch _routeSteps = new();
+    public double? CoursePreviousPointLatitude => _course.PreviousPoint?.Lat;
+    public double? CoursePreviousPointLongitude => _course.PreviousPoint?.Lon;
 
-    /// <summary>Server-published arrival-circle radius (metres) for the
-    /// CURRENT leg. Sourced from <c>navigation.course.arrivalCircle</c>
-    /// (SK v2 Course API). Used by the chart's arrival-ring overlay,
-    /// the route HUD, and the client-side APPROACH alarm so all three
-    /// agree with the radius the server uses to flip
-    /// <see cref="ArrivalCircleEntered"/>. Null when the server doesn't
-    /// publish the path; there is then no ring, and no APPROACH alarm that
-    /// goes by the distance.</summary>
-    public double? CourseArrivalCircleMeters { get; private set; }
-
-    /// <summary>Distance remaining on the ENTIRE active route (metres).
-    /// SignalK v2 path <c>navigation.course.calcValues.route.distance</c>.
-    /// Null when there's no active route or when the SK server's
-    /// course-provider plugin isn't installed.</summary>
-    public double? ActiveRouteDistanceRemaining { get; private set; }
-
-    /// <summary>Time-to-go on the ENTIRE active route (seconds). Analogue of
-    /// CourseNextPointTimeToGo but for the route as a whole.</summary>
-    public double? ActiveRouteTimeToGo { get; private set; }
-
-    /// <summary>Current leg index (0-based) within the active route. Used
-    /// by the HUD to render "WP 3 of 7" progress text.</summary>
-    public int? ActiveRoutePointIndex { get; private set; }
-
-    /// <summary>Total waypoints in the active route.</summary>
-    public int? ActiveRoutePointTotal { get; private set; }
-
-    /// <summary>True when the active route is followed in reverse
-    /// (<c>navigation.course.activeRoute.reverse</c>); null when no route
-    /// is active or the server did not say. <see cref="ActiveRoutePointIndex"/>
-    /// counts in that direction, so restoring a route needs both.</summary>
-    public bool? ActiveRouteReverse { get; private set; }
-    public double? CoursePreviousPointLatitude { get; private set; }
-    public double? CoursePreviousPointLongitude { get; private set; }
     /// <summary>True while a course is active, a route or a course to a
     /// point (Navigate Here): the server reports a next point. The one
     /// definition of "a course is active". An active route always
@@ -833,8 +682,14 @@ public sealed class NavigationData
     /// point also means no active route. A route href without a next
     /// point is a course still arriving (a replay on connect), not yet an
     /// active one.</summary>
-    public bool HasActiveCourse => CourseNextPointLatitude is not null && CourseNextPointLongitude is not null;
-    public bool HasPreviousPoint => CoursePreviousPointLatitude is not null && CoursePreviousPointLongitude is not null;
+    public bool HasActiveCourse => _course.NextPoint is not null;
+    public bool HasPreviousPoint => _course.PreviousPoint is not null;
+
+    /// <inheritdoc cref="CourseState.ServerAutoAdvance"/>
+    public ServerAutoAdvance? ServerAutoAdvance => _course.ServerAutoAdvance;
+
+    /// <inheritdoc cref="CourseState.ServerAutoAdvanceRevision"/>
+    public int ServerAutoAdvanceRevision => _course.ServerAutoAdvanceRevision;
 
     // Autopilot. Its state and targets go stale like every instrument, but
     // a healthy pilot may send them only when they change, so each has two
@@ -947,16 +802,11 @@ public sealed class NavigationData
     private readonly VesselValue<string?> _tideStationName = new();
     private readonly VesselValue<TideForecast?> _tideForecast = new();
     private readonly VesselValue<string?> _sunState = new();
-    private readonly VesselValue<ServerAutoAdvance?> _serverAutoAdvance = new();
-    private readonly VesselValue<(double Lat, double Lon)?> _anchorPin = new();
-    private readonly VesselValue<double?> _anchorMaxRadius = new();
 
-    // Without the anchor, which has a rule of its own (ForgetLastAnchor).
     private IVesselValue[] VesselValues =>
     [
         _magneticVariation, _draftCurrent, _draftMaximum, _tideHeightNow, _tideHeightHigh, _tideHeightLow,
         _tideTimeHigh, _tideTimeLow, _tideStationName, _tideForecast, _sunState,
-        _serverAutoAdvance,
     ];
 
     /// <summary>The connection ended: what is here may be another vessel's
@@ -966,12 +816,9 @@ public sealed class NavigationData
         lock (_lock)
         {
             foreach (var value in VesselValues) value.CarryOver();
-            _anchorPin.CarryOver();
-            _anchorMaxRadius.CarryOver();
-            _isFixOfThisConnection = false;
-            _serverAutoAdvanceRevision++;
-            CollisionAlertsPaused = null;
-            _collisionAlertsPausedRevision++;
+            _anchor.EndConnection();
+            _course.EndConnection();
+            _collisionAlerts.EndConnection();
         }
     }
 
@@ -987,6 +834,7 @@ public sealed class NavigationData
         lock (_lock)
         {
             foreach (var value in VesselValues) value.ForgetCarriedOver();
+            _course.ForgetVessel();
             _instruments.ChangeVessel();
         }
     }
@@ -997,16 +845,7 @@ public sealed class NavigationData
     public void ForgetLastAnchor()
     {
         bool isWatchOver;
-        lock (_lock)
-        {
-            // Over too when the next boat's pin came first: the last radius
-            // made it look armed.
-            isWatchOver = AnchorActive
-                && (_anchorPin.IsCarriedOver || (AnchorMaxRadius is not null && _anchorMaxRadius.IsCarriedOver));
-            if (AnchorActive && _anchorPin.IsCarriedOver) ForgetAnchorDistances();
-            _anchorPin.ForgetCarriedOver();
-            _anchorMaxRadius.ForgetCarriedOver();
-        }
+        lock (_lock) isWatchOver = _anchor.ForgetLastAnchor();
         if (isWatchOver) LastAnchorForgotten?.Invoke();
     }
 
@@ -1029,8 +868,7 @@ public sealed class NavigationData
     }
 
     /// <summary>The course provider has no longer a value: it sends null for a
-    /// time to go while the boat gets no nearer. Returns whether one was held.
-    /// A distance withdrawn tells of no arrival and no step of the route.</summary>
+    /// time to go while the boat gets no nearer. Returns whether one was held.</summary>
     private bool WithdrawCalculated(string path)
     {
         double? held;
@@ -1039,25 +877,26 @@ public sealed class NavigationData
             switch (path)
             {
                 case SkPaths.Navigation.Course.CalcValues.Distance:
-                    (held, CourseNextPointDistance) = (CourseNextPointDistance, null);
+                    held = _course.Distance;
+                    _course.ApplyDistance(null);
                     break;
                 case SkPaths.Navigation.Course.CalcValues.BearingTrue:
-                    (held, CourseNextPointBearing) = (CourseNextPointBearing, null);
+                    (held, _course.Bearing) = (_course.Bearing, null);
                     break;
                 case SkPaths.Navigation.Course.CalcValues.TimeToGo:
-                    (held, CourseNextPointTimeToGo) = (CourseNextPointTimeToGo, null);
+                    (held, _course.TimeToGo) = (_course.TimeToGo, null);
                     break;
                 case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
-                    (held, CourseNextPointVmg) = (CourseNextPointVmg, null);
+                    (held, _course.Vmg) = (_course.Vmg, null);
                     break;
                 case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
-                    (held, CrossTrackError) = (CrossTrackError, null);
+                    (held, _course.CrossTrackError) = (_course.CrossTrackError, null);
                     break;
                 case SkPaths.Navigation.Course.CalcValues.RouteDistance:
-                    (held, ActiveRouteDistanceRemaining) = (ActiveRouteDistanceRemaining, null);
+                    (held, _course.ActiveRouteDistanceRemaining) = (_course.ActiveRouteDistanceRemaining, null);
                     break;
                 case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
-                    (held, ActiveRouteTimeToGo) = (ActiveRouteTimeToGo, null);
+                    (held, _course.ActiveRouteTimeToGo) = (_course.ActiveRouteTimeToGo, null);
                     break;
                 default:
                     return false;
@@ -1065,15 +904,6 @@ public sealed class NavigationData
         }
         return held is not null;
     }
-
-    /// <summary>The longest time to go that means anything, in seconds: 365
-    /// days.</summary>
-    private const double MaxTimeToGo = 365 * 86_400.0;
-
-    /// <summary>A time to go, or null for one that means nothing. The course
-    /// provider divides by a speed that may be almost zero, and an arrival
-    /// after the year 9999 is no date.</summary>
-    private static double? TimeToGoOrNull(double seconds) => seconds is >= 0 and <= MaxTimeToGo ? seconds : null;
 
     /// <summary>
     /// Applies a single SignalK path/value pair to the navigation state.
@@ -1105,12 +935,7 @@ public sealed class NavigationData
             switch (path)
             {
                 case SkPaths.Navigation.CollisionAlerts.Paused:
-                    // 0 / 1 on the wire; anything non-zero counts as
-                    // paused so a stray 1.0 or 2 can't read as "on".
-                    if (!double.IsFinite(value.Value)) return false;
-                    CollisionAlertsPaused = value.Value == 0 ? 0 : 1;
-                    _collisionAlertsPausedRevision++;
-                    break;
+                    return _collisionAlerts.ApplyPaused(number);
                 case SkPaths.Navigation.MagneticVariation:
                     // Non-finite variation would poison every true-COG
                     // consumer; keep the previous value instead. Above pi
@@ -1139,33 +964,25 @@ public sealed class NavigationData
                     _draftMaximum.Value = value;
                     break;
                 case SkPaths.Navigation.Anchor.MaxRadius:
-                    if (AnchorMaxRadius is null) _anchorPluginDueSince = _time.GetTimestamp();
-                    _anchorMaxRadius.Value = value;
+                    _anchor.MaxRadius = value;
                     break;
                 case SkPaths.Navigation.Course.CalcValues.Distance:
-                    CourseNextPointDistance = value;
-                    NoteDistanceForRouteStep();
-                    NoteLeavingLastArrival();
-                    NoteArrivalInsideNextCircle();
+                    _course.ApplyDistance(number);
                     break;
                 case SkPaths.Navigation.Course.CalcValues.BearingTrue:
-                    CourseNextPointBearing = value;
+                    _course.Bearing = value;
                     break;
                 case SkPaths.Navigation.Course.CalcValues.TimeToGo:
-                    CourseNextPointTimeToGo = TimeToGoOrNull(number);
+                    _course.TimeToGo = value;
                     break;
                 case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
-                    CourseNextPointVmg = value;
+                    _course.Vmg = value;
                     break;
                 case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
-                    CrossTrackError = value;
+                    _course.CrossTrackError = value;
                     break;
                 case SkPaths.Navigation.Course.ArrivalCircle:
-                    // Server's per-leg arrival-circle radius in metres.
-                    // Drives the chart ring + APPROACH alarm threshold
-                    // so they agree with the server's own arrivalCircleEntered
-                    // boundary.
-                    CourseArrivalCircleMeters = value;
+                    _course.ArrivalCircleMeters = value;
                     break;
                 case SkPaths.Environment.Tide.HeightNow:
                     _tideHeightNow.Value = value;
@@ -1180,34 +997,17 @@ public sealed class NavigationData
                     if (!double.IsFinite(value.Value) || value.Value < 0) return false;
                     TideStationDistance = value;
                     break;
-                // "Metres left to cover for the rest of the active
-                // route". course-provider-plugin computes this on the
-                // SK server + publishes it here; we consume it straight.
                 case SkPaths.Navigation.Course.CalcValues.RouteDistance:
-                    ActiveRouteDistanceRemaining = value;
+                    _course.ActiveRouteDistanceRemaining = value;
                     break;
                 case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
-                    ActiveRouteTimeToGo = TimeToGoOrNull(number);
+                    _course.ActiveRouteTimeToGo = value;
                     break;
-                // pointIndex / pointTotal come as numbers too; route them
-                // through the number-apply path and cast back to int at
-                // the UI boundary. Math.Round so a server publishing
-                // 2.999999 (floating-point round-trip artefacts in some
-                // course-provider plugins) lands as 3 not 2; finite-
-                // guard so a NaN doesn't silently cast to 0 and reset
-                // route progress mid-leg. Bare cast `(int)NaN` returns
-                // 0 with no warning, which would dim the already-passed
-                // leg history every time the server misbehaves.
                 case SkPaths.Navigation.Course.ActiveRoutePointIndex:
-                    int? pointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
-                    if (ActiveRoutePointIndex is not null && ActiveRoutePointIndex != pointIndex) ClearRouteTotals();
-                    ActiveRoutePointIndex = pointIndex;
-                    NoteArrivalBehind(_routeSteps.NoteIndex(ActiveRouteHref, ActiveRouteReverse, pointIndex, UtcNow()));
-                    _courseRevision++;
+                    _course.ApplyActiveRoutePointIndex(number);
                     break;
                 case SkPaths.Navigation.Course.ActiveRoutePointTotal:
-                    ActiveRoutePointTotal = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
-                    _courseRevision++;
+                    _course.ApplyActiveRoutePointTotal(number);
                     break;
                 default:
                     return false;
@@ -1231,12 +1031,8 @@ public sealed class NavigationData
                 _instruments.Report(channel, value, sourceTicks, source);
                 return true;
             case InstrumentChannel.AnchorCurrentRadius:
-                // Live readings only: a cached replay is no measurement.
                 if (_instruments.Record(channel, value, sourceTicks, source) == ReadingKind.Live)
-                {
-                    _anchorPluginDueSince = _time.GetTimestamp();
-                    NoteAnchorDistance(value);
-                }
+                    _anchor.NotePluginDistance(value);
                 return true;
             default:
                 _instruments.Record(channel, value, sourceTicks, source);
@@ -1261,13 +1057,8 @@ public sealed class NavigationData
             // coordinate changes it.
             var kind = _instruments.Record(InstrumentChannel.Position, latitude * 360.0 + longitude, sourceTicks, source);
             if (kind == ReadingKind.Ignored) return;
-            Latitude = latitude;
-            Longitude = longitude;
-            if (!wasLive && kind == ReadingKind.Live) _anchorPluginDueSince = _time.GetTimestamp();
-            _isFixOfThisConnection = true;
-            _isFixOfPin = !_anchorPin.IsCarriedOver;
-            _wasFixLive = kind == ReadingKind.Live;
-            if (AnchorCurrentRadius is null && AnchorDistance is double distance) NoteAnchorDistance(distance);
+            _fix.Position = (latitude, longitude);
+            _anchor.NoteFix(isLive: kind == ReadingKind.Live, wasLive);
             // The display time follows the clock the fix ages on: a live
             // fix, or the arrival of the first (provisional) one.
             if (kind == ReadingKind.Live || !wasHeld) PositionUpdatedUtc = UtcNow();
@@ -1290,59 +1081,19 @@ public sealed class NavigationData
 
     public void ApplyAnchorPosition(double latitude, double longitude)
     {
-        lock (_lock)
-        {
-            // Re-drop without an explicit ClearAnchor in between (plugin
-            // upgrade, two clients racing the drop, "move anchor" workflow):
-            // the previous-spot peak would otherwise persist into the new
-            // location and the HUD would show "Peak 35 m" while the boat
-            // is currently swinging at 5 m.
-            bool isReDrop = AnchorLatitude is double prevLat
-                && AnchorLongitude is double prevLon
-                && !AnchorIdentity.IsSamePin(prevLat, prevLon, latitude, longitude);
-            if (!AnchorActive || isReDrop) _anchorPluginDueSince = _time.GetTimestamp();
-            if (_isFixOfThisConnection) _isFixOfPin = true;
-            else if (!AnchorActive || isReDrop) _isFixOfPin = false;
-            _anchorPin.Value = (latitude, longitude);
-            if (isReDrop) ForgetAnchorDistances();
-        }
+        lock (_lock) _anchor.ApplyPin(latitude, longitude);
     }
 
-    /// <summary>Stores the Collision Alerts status heartbeat; null makes
-    /// it unknown (withdrawn, or the connection dropped).</summary>
+    /// <inheritdoc cref="CollisionAlertsState.ApplyStatus"/>
     public void ApplyCollisionAlertsStatus(CollisionAlertsStatus? status)
     {
-        lock (_lock)
-        {
-            if (status is null)
-            {
-                _statusGaps.Clear();
-            }
-            else if (CollisionAlertsStatus is { } prior)
-            {
-                // A replayed older heartbeat must not move the clock back.
-                if (status.ReceivedUtc < prior.ReceivedUtc) return;
-                if (status.ReceivedUtc > prior.ReceivedUtc && prior.ReceivedUtc != default)
-                    _statusGaps.Add(status.ReceivedUtc - prior.ReceivedUtc);
-            }
-            CollisionAlertsStatus = status;
-        }
+        lock (_lock) _collisionAlerts.ApplyStatus(status);
     }
 
-    /// <summary>Seeds the pause flag from REST unless a live value arrived or
-    /// the connection ended since <paramref name="revisionBefore"/> was read.
-    /// Returns true when the flag changed.</summary>
+    /// <inheritdoc cref="CollisionAlertsState.SeedPaused"/>
     public bool SeedCollisionAlertsPaused(double paused, int revisionBefore)
     {
-        lock (_lock)
-        {
-            if (_collisionAlertsPausedRevision != revisionBefore) return false;
-            if (!double.IsFinite(paused)) return false;
-            int value = paused == 0 ? 0 : 1;
-            if (CollisionAlertsPaused == value) return false;
-            CollisionAlertsPaused = value;
-            return true;
-        }
+        lock (_lock) return _collisionAlerts.SeedPaused(paused, revisionBefore);
     }
 
     /// <summary>Withdraws the station distance: signalk-tides publishes
@@ -1375,365 +1126,65 @@ public sealed class NavigationData
     /// after the pin while the helm is between Drop and Set radius.</summary>
     public void ClearAnchorRadius()
     {
-        lock (_lock)
-        {
-            _anchorMaxRadius.Value = null;
-        }
+        lock (_lock) _anchor.MaxRadius = null;
     }
 
     public void ClearAnchor()
     {
-        lock (_lock)
-        {
-            _anchorPin.Value = null;
-            _anchorMaxRadius.Value = null;
-            ForgetAnchorDistances();
-        }
+        lock (_lock) _anchor.Clear();
     }
 
-    private void NoteAnchorDistance(double meters)
-    {
-        if (AnchorPeakRadius is not double peak || meters > peak) AnchorPeakRadius = meters;
-    }
-
-    // How far the boat got from one anchor says nothing about the next.
-    private void ForgetAnchorDistances()
-    {
-        AnchorPeakRadius = null;
-        _instruments.Forget(InstrumentChannel.AnchorCurrentRadius);
-    }
-
-    // JSON round-trip + per-plugin recomputation can drift a few µ-deg
-    // between deltas for the *same* waypoint. 1e-6 deg ≈ 11 cm - well under
-    // any realistic arrival radius and well above round-trip jitter.
-    private const double WaypointIdentityEpsilon = 1e-6;
-
+    /// <inheritdoc cref="CourseState.IsSameWaypoint"/>
     internal static bool IsSameWaypoint((double? Lat, double? Lon) a, (double? Lat, double? Lon) b) =>
-        a.Lat is double aLat && a.Lon is double aLon && b.Lat is double bLat && b.Lon is double bLon
-        && Math.Abs(aLat - bLat) < WaypointIdentityEpsilon
-        && Math.Abs(aLon - bLon) < WaypointIdentityEpsilon;
+        CourseState.IsSameWaypoint(a, b);
 
-    /// <summary>What the server calculated to one waypoint is wrong for
-    /// another; the values for that one follow with its next
-    /// calculation.</summary>
-    private void ClearCalculatedToNextPoint()
-    {
-        CourseNextPointDistance = null;
-        CourseNextPointBearing = null;
-        CourseNextPointTimeToGo = null;
-        CourseNextPointVmg = null;
-        CrossTrackError = null;
-    }
-
-    /// <summary>Looks at one arrival flag before it is stored: the first of
-    /// the two that becomes true is an arrival.</summary>
-    private void NoteArrivalFlag(bool isCircle, bool? before, bool value, bool? other)
-    {
-        if (!value)
-        {
-            if (other != true) _arrivalLacksWaypoint = false;
-            return;
-        }
-        if (before == true) return;
-        // The perpendicular can stay passed while the boat comes back into
-        // the circle. At another waypoint it may be of the leg before; there
-        // the distance decides.
-        if (other == true && !(isCircle && IsLastArrivalNextPoint())) return;
-        if (!IsLastArrivalAgain(isCircle, wasUnknown: before is null)) NoteArrival(isCircle);
-    }
-
-    private bool IsLastArrivalNextPoint() => LastArrival is { } last && IsNextPoint(last);
-
-    /// <summary>Whether a flag at the next point tells of
-    /// <see cref="LastArrival"/> once more. The circle counts anew once the
-    /// boat had left. The perpendicular stays passed however far the boat
-    /// goes on, so one from before a connect comes again.</summary>
-    private bool IsLastArrivalAgain(bool insideCircle, bool wasUnknown) =>
-        IsLastArrivalNextPoint()
-        && (insideCircle
-            ? !_leftLastArrival && !WasLastArrivalFarOutsideCircle()
-            : !_leftLastArrival || (wasUnknown && _perpendicularMayRepeat));
-
-    /// <summary>The perpendicular was passed far outside the
-    /// circle.</summary>
-    private bool WasLastArrivalFarOutsideCircle() =>
-        CourseArrivalCircleMeters is { } circle && HasLeft(_lastArrivalReach, circle);
-
-    /// <summary>Whether a boat <paramref name="distance"/> metres from a
-    /// waypoint has clearly left it, having reached it within
-    /// <paramref name="reach"/> metres. The margin is for GPS scatter and a
-    /// boat that swings or drifts at the edge of the circle.</summary>
-    internal static bool HasLeft(double distance, double reach) =>
-        distance > Math.Max(reach * 1.5, reach + 50);
-
-    private void NoteLeavingLastArrival()
-    {
-        // The distance can be of the leg before, or come before the circle.
-        if (IsInsideNextCircle || (CourseArrivalCircleMeters is null && _lastArrivalReach == 0)) return;
-        if (CourseNextPointDistance is { } distance && IsLastArrivalNextPoint()
-            && HasLeft(distance, Math.Max(CourseArrivalCircleMeters ?? 0, _lastArrivalReach)))
-            _leftLastArrival = true;
-    }
-
-    /// <summary>A flag that is true when the course moves on may be of the
-    /// leg before. The distance to the new waypoint tells whether the boat
-    /// is there as well.</summary>
-    private void NoteArrivalInsideNextCircle()
-    {
-        if ((PerpendicularPassed == true || ArrivalCircleEntered == true)
-            && CourseNextPointDistance <= CourseArrivalCircleMeters
-            && CourseArrivalCircleMeters > 0
-            && !IsLastArrivalAgain(insideCircle: true, wasUnknown: false))
-            NoteArrival(insideCircle: true);
-    }
-
-    /// <summary>The server has the boat inside the arrival circle, and that
-    /// can be the circle of the next waypoint.
-    /// <see cref="ArrivalCircleEntered"/> names no waypoint: a late one is of
-    /// the waypoint before.</summary>
-    internal bool IsInsideNextCircle => ArrivalCircleEntered == true && !IsFarOutsideCircle();
-
-    /// <summary>By the boat's own position. False as well while one of the
-    /// positions or the circle is not known.</summary>
-    private bool IsFarOutsideCircle() =>
-        CourseArrivalCircleMeters is { } circle
-        && Latitude is { } lat && Longitude is { } lon
-        && CourseNextPointLatitude is { } nextLat && CourseNextPointLongitude is { } nextLon
-        && HasLeft(GeoMath.HaversineMeters(lat, lon, nextLat, nextLon), circle);
-
-    /// <summary>The waypoint of an arrival reported before it. After a
-    /// connect the flags can come first; the waypoint then tells the replay
-    /// of a known arrival from a new one.</summary>
-    private void NoteArrivalOnceKnown()
-    {
-        bool insideCircle = ArrivalCircleEntered == true;
-        if (IsLastArrivalAgain(insideCircle, wasUnknown: true)) _arrivalLacksWaypoint = false;
-        else NoteArrival(insideCircle);
-    }
-
-    private bool IsNextPoint(CourseArrival arrival) =>
-        IsSameWaypoint((arrival.Latitude, arrival.Longitude), (CourseNextPointLatitude, CourseNextPointLongitude));
-
-    private void NoteArrival(bool insideCircle)
-    {
-        _arrivalLacksWaypoint = CourseNextPointLatitude is null || CourseNextPointLongitude is null;
-        if (CourseNextPointLatitude is not { } lat || CourseNextPointLongitude is not { } lon) return;
-        if (insideCircle && IsFarOutsideCircle()) return;
-        LastArrival = new(lat, lon, UtcNow(), _routeSteps.IndexOfPoint(UtcNow()));
-        _lastArrivalReach = insideCircle
-            ? CourseArrivalCircleMeters ?? CourseNextPointDistance ?? 0
-            : Math.Max(CourseArrivalCircleMeters ?? 0, CourseNextPointDistance ?? 0);
-        _leftLastArrival = false;
-        _toldAtNextPoint = true;
-        _perpendicularMayRepeat = false;
-    }
-
-    /// <summary>The boat's place for <see cref="_routeSteps"/>.</summary>
-    private RouteStepWatch.Sighting OwnPlace() => _instruments.IsLive(InstrumentChannel.Position)
-        ? new(Latitude, Longitude, CourseArrivalCircleMeters)
-        : new(null, null, CourseArrivalCircleMeters);
-
-    private void NoteDistanceForRouteStep()
-    {
-        if (ServerAutoAdvance is { AdvancesRoutes: true })
-            NoteArrivalBehind(_routeSteps.NoteDistance(
-                OwnPlace() with { Distance = CourseNextPointDistance, CrossTrack = CrossTrackError }, UtcNow()));
-    }
-
-    /// <summary>The server moved the route on from a waypoint the boat had
-    /// reached. On a server that does not do so it was the helm or a plotter,
-    /// after a flag that told the arrival.</summary>
-    private void NoteArrivalBehind(RouteStepWatch.Reached? behind)
-    {
-        if (behind is not { } reached || ServerAutoAdvance is not { AdvancesRoutes: true }) return;
-        LastArrival = new(reached.Latitude, reached.Longitude, UtcNow(), reached.Index);
-        _lastArrivalReach = CourseArrivalCircleMeters ?? 0;
-        // The course is at another waypoint already.
-        _leftLastArrival = true;
-        _toldAtNextPoint = false;
-        _perpendicularMayRepeat = false;
-    }
-
-    /// <summary>Forgets the route's totals: they are of the route, direction
-    /// or leg before.</summary>
-    private void ClearRouteTotals()
-    {
-        ActiveRouteDistanceRemaining = null;
-        ActiveRouteTimeToGo = null;
-    }
+    /// <inheritdoc cref="CourseState.HasLeft"/>
+    internal static bool HasLeft(double distance, double reach) => CourseState.HasLeft(distance, reach);
 
     public void ApplyCourseNextPointPosition(double latitude, double longitude)
     {
-        lock (_lock)
-        {
-            bool isArrivalKnown = _toldAtNextPoint;
-            if (HasActiveCourse
-                && !IsSameWaypoint((CourseNextPointLatitude, CourseNextPointLongitude), (latitude, longitude)))
-                ClearCalculatedToNextPoint();
-            CourseNextPointLatitude = latitude;
-            CourseNextPointLongitude = longitude;
-            if (LastArrival is { } last && !IsNextPoint(last)
-                || UtcNow() - _courseClearedUtc >= CourseEnded)
-            {
-                _leftLastArrival = true;
-                _toldAtNextPoint = false;
-                _perpendicularMayRepeat = false;
-            }
-            _courseClearedUtc = null;
-            NoteArrivalBehind(_routeSteps.NotePoint(latitude, longitude, isArrivalKnown, OwnPlace(), UtcNow()));
-            if (_arrivalLacksWaypoint) NoteArrivalOnceKnown();
-            _courseRevision++;
-        }
+        lock (_lock) _course.ApplyNextPoint(latitude, longitude);
     }
 
     public void ApplyCoursePreviousPointPosition(double latitude, double longitude)
     {
-        lock (_lock)
-        {
-            CoursePreviousPointLatitude = latitude;
-            CoursePreviousPointLongitude = longitude;
-            _courseRevision++;
-        }
+        lock (_lock) _course.ApplyPreviousPoint(latitude, longitude);
     }
 
-    /// <summary>
-    /// Resets all course/route fields when a route is deactivated.
-    /// </summary>
+    /// <inheritdoc cref="CourseState.Clear"/>
     public void ClearCourse()
     {
-        lock (_lock)
-        {
-            ActiveRouteHref = null;
-            ActiveRouteName = null;
-            CourseNextPointLatitude = null;
-            CourseNextPointLongitude = null;
-            ClearCalculatedToNextPoint();
-            CoursePreviousPointLatitude = null;
-            CoursePreviousPointLongitude = null;
-            ClearRouteTotals();
-            ActiveRoutePointIndex = null;
-            ActiveRoutePointTotal = null;
-            ActiveRouteReverse = null;
-            _routeSteps.Forget();
-            _perpendicularMayRepeat = (PerpendicularPassed ?? _perpendicularMayRepeat) || !_leftLastArrival;
-            PerpendicularPassed = null;
-            ArrivalCircleEntered = null;
-            _arrivalLacksWaypoint = false;
-            _courseClearedUtc ??= UtcNow();
-            CourseArrivalCircleMeters = null;
-            _courseRevision++;
-        }
+        lock (_lock) _course.Clear();
     }
 
-    /// <summary>Whether, and when, the server moves the route on by itself.
-    /// Null while this server has not told. Kept over a reconnect and when the
-    /// course is cleared.</summary>
-    public ServerAutoAdvance? ServerAutoAdvance => _serverAutoAdvance.Value;
-
-    /// <summary>Changes when the stream tells <see cref="ServerAutoAdvance"/>,
-    /// the server agrees to a change or a connection ends. An answer to a question asked before that is
-    /// older than what is held.</summary>
-    public int ServerAutoAdvanceRevision => Volatile.Read(ref _serverAutoAdvanceRevision);
-    private int _serverAutoAdvanceRevision;
-
-    /// <summary>Takes <see cref="ServerAutoAdvance"/> as this plotter just set
-    /// it on the server, unless the stream told another value meanwhile. A
-    /// question asked before is older from here on.</summary>
-    /// <param name="accepted">What the server agreed to.</param>
-    /// <param name="revisionBefore"><see cref="ServerAutoAdvanceRevision"/>
-    /// when it was sent.</param>
+    /// <inheritdoc cref="CourseState.AcceptServerAutoAdvance"/>
     public void AcceptServerAutoAdvance(ServerAutoAdvance accepted, int revisionBefore)
     {
-        lock (_lock)
-        {
-            if (_serverAutoAdvanceRevision != revisionBefore) return;
-            _serverAutoAdvance.Value = accepted;
-            _serverAutoAdvanceRevision++;
-        }
+        lock (_lock) _course.AcceptServerAutoAdvance(accepted, revisionBefore);
     }
 
-    /// <summary>Takes <see cref="ServerAutoAdvance"/> from a REST answer unless
-    /// something newer is known.</summary>
-    /// <param name="answer">Null when the server answered without it. What an earlier
-    /// connection told is then forgotten, as this may be another version of the
-    /// server; what this one told stays.</param>
-    /// <param name="revisionBefore"><see cref="ServerAutoAdvanceRevision"/>
-    /// when the server was asked.</param>
-    /// <returns>Whether it changed.</returns>
+    /// <inheritdoc cref="CourseState.SeedServerAutoAdvance"/>
     public bool SeedServerAutoAdvance(ServerAutoAdvance? answer, int revisionBefore)
     {
-        lock (_lock)
-        {
-            if (_serverAutoAdvanceRevision != revisionBefore) return false;
-            var before = ServerAutoAdvance;
-            // An equal one is taken too: it is this connection's now.
-            if (answer is null) _serverAutoAdvance.ForgetCarriedOver();
-            else _serverAutoAdvance.Value = answer;
-            return ServerAutoAdvance != before;
-        }
+        lock (_lock) return _course.SeedServerAutoAdvance(answer, revisionBefore);
     }
 
-    /// <summary>Takes the course's <c>activeRoute</c> object, of the stream
-    /// or the REST answer:
-    /// <code>{"href": "...", "name": "...", "reverse": false, "pointIndex": 0, "pointTotal": 5}</code>
-    /// A missing href or name leaves the one held. No reverse means forward,
-    /// and a leg or total it does not tell is unknown: neither is ever a value
-    /// left from an earlier route or leg. Returns whether anything
-    /// changed.</summary>
+    /// <inheritdoc cref="CourseState.ApplyActiveRoute"/>
     public bool ApplyActiveRoute(JsonElement route)
     {
-        var before = ActiveRouteState;
-        if (route.TextOf("href") is { } href)
-            ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href);
-        if (route.TextOf("name") is { } name)
-            ApplyString(SkPaths.Navigation.Course.ActiveRouteName, name);
-        // The direction comes before the index, which counts in it.
-        ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse,
-            route.TryGetProperty("reverse", out var reverse) && reverse.ValueKind == JsonValueKind.True);
-        Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, route.NumberOf("pointIndex") ?? double.NaN);
-        Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, route.NumberOf("pointTotal") ?? double.NaN);
-        return ActiveRouteState != before;
+        lock (_lock) return _course.ApplyActiveRoute(route);
     }
 
-    private (string?, string?, bool?, int?, int?) ActiveRouteState =>
-        (ActiveRouteHref, ActiveRouteName, ActiveRouteReverse, ActiveRoutePointIndex, ActiveRoutePointTotal);
-
-    /// <summary>
-    /// Clears the active-route identity and route totals while keeping
-    /// the next point: the server switched from a route to a single
-    /// go-to waypoint. Returns true when anything was set before.
-    /// </summary>
+    /// <inheritdoc cref="CourseState.ClearActiveRoute"/>
     public bool ClearActiveRoute()
     {
-        lock (_lock)
-        {
-            bool had = ActiveRouteHref is not null || ActiveRouteName is not null
-                || ActiveRoutePointIndex is not null || ActiveRoutePointTotal is not null || ActiveRouteReverse is not null
-                || ActiveRouteDistanceRemaining is not null || ActiveRouteTimeToGo is not null;
-            ActiveRouteHref = null;
-            ActiveRouteName = null;
-            ActiveRoutePointIndex = null;
-            ActiveRoutePointTotal = null;
-            ActiveRouteReverse = null;
-            _routeSteps.Forget();
-            ClearRouteTotals();
-            _courseRevision++;
-            return had;
-        }
+        lock (_lock) return _course.ClearActiveRoute();
     }
 
-    /// <summary>Clears the previous-point position. Returns true when it
-    /// was set before.</summary>
+    /// <inheritdoc cref="CourseState.ClearPreviousPoint"/>
     public bool ClearCoursePreviousPoint()
     {
-        lock (_lock)
-        {
-            bool had = HasPreviousPoint;
-            CoursePreviousPointLatitude = null;
-            CoursePreviousPointLongitude = null;
-            _courseRevision++;
-            return had;
-        }
+        lock (_lock) return _course.ClearPreviousPoint();
     }
 
     /// <summary>
@@ -1752,22 +1203,14 @@ public sealed class NavigationData
                 // as a calculated value.
                 case SkPaths.Notifications.PerpendicularPassed:
                 case SkPaths.Navigation.Course.CalcValues.PerpendicularPassed:
-                    NoteArrivalFlag(isCircle: false, PerpendicularPassed, value, other: ArrivalCircleEntered);
-                    PerpendicularPassed = value;
+                    _course.ApplyPerpendicularPassed(value);
                     break;
                 case SkPaths.Notifications.ArrivalCircleEntered:
                 case SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
-                    NoteArrivalFlag(isCircle: true, ArrivalCircleEntered, value, other: PerpendicularPassed);
-                    ArrivalCircleEntered = value;
+                    _course.ApplyArrivalCircleEntered(value);
                     break;
                 case SkPaths.Navigation.Course.ActiveRouteReverse:
-                    if (ActiveRouteReverse is not null && ActiveRouteReverse != value)
-                    {
-                        ClearRouteTotals();
-                        _routeSteps.ForgetStep();
-                    }
-                    ActiveRouteReverse = value;
-                    _courseRevision++;
+                    _course.ApplyActiveRouteReverse(value);
                     break;
                 default:
                     return false;
@@ -1789,28 +1232,14 @@ public sealed class NavigationData
             switch (path)
             {
                 case SkPaths.Navigation.Course.ActiveRouteHref:
-                    if (ActiveRouteHref is not null && ActiveRouteHref != value)
-                    {
-                        // All of the route before. The next one's follow, and
-                        // it may have none.
-                        ClearRouteTotals();
-                        _routeSteps.ForgetStep();
-                        ActiveRouteName = null;
-                        ActiveRoutePointIndex = null;
-                        ActiveRoutePointTotal = null;
-                        ActiveRouteReverse = null;
-                    }
-                    ActiveRouteHref = value;
-                    _courseRevision++;
+                    _course.ApplyActiveRouteHref(value);
                     break;
                 case SkPaths.Navigation.Course.ActiveRouteName:
-                    ActiveRouteName = value;
-                    _courseRevision++;
+                    _course.ApplyActiveRouteName(value);
                     break;
                 case SkPaths.Navigation.Course.AutoAdvance:
                     if (string.IsNullOrEmpty(value)) return false;
-                    _serverAutoAdvance.Value = ServerAutoAdvance.Parse(value);
-                    _serverAutoAdvanceRevision++;
+                    _course.ApplyServerAutoAdvance(ServerAutoAdvance.Parse(value));
                     break;
                 case SkPaths.Steering.Autopilot.State:
                     // An empty state names none, like a null.

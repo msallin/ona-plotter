@@ -3,52 +3,22 @@ using System.Net;
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Sanitises chart attribution strings before they reach the chart's
-/// credit line, which renders the value with
-/// <c>innerHTML</c>. A SignalK chart provider is an in-scope trust
-/// boundary (the helm picks the URL of the chart server; a hostile or
-/// compromised provider would otherwise have a script-execution sink
-/// in the WASM origin - read every other localStorage key, pivot to
-/// the boat's LAN via fetch).
-///
-/// <para>The shape of the contract: built-in attributions (OSM /
-/// OpenSeaMap, synthesised in <see cref="BuiltInCharts"/>) ship with
-/// clickable ODbL / CC-BY-SA links and need to pass through unchanged.
-/// SignalK-server attributions arrive over the network and are
-/// untrusted; we HTML-escape them so any literal text (including a
-/// would-be link) renders as plain text in the corner control. Helms
-/// who want clickable provider links rely on the built-in basemaps;
-/// SK-served charts get a literal-string credit, which is enough to
-/// satisfy attribution requirements without opening an XSS sink.</para>
-///
-/// <para>Removable contract: drop this file + the call site in
-/// <see cref="OnaPlotter.Services.Map.ChartLayerController"/> +
-/// the <c>IsTrustedAttribution</c> flag on
-/// <see cref="OnaPlotter.Models.SignalkChart"/>. Removing it puts the
-/// raw chart-provider string back into that innerHTML; do NOT
-/// drop without replacing.</para>
+/// A chart's attribution ends up as <c>innerHTML</c> in the chart's credit
+/// line, and a chart server is a trust boundary: a hostile one would else run
+/// script in the app's origin. So what comes over the network is escaped; only
+/// the app's own credits (<see cref="BuiltInCharts"/>), with their licence
+/// links, pass as HTML.
 /// </summary>
 public static class AttributionSanitizer
 {
-    /// <summary>
-    /// Returns a value safe to forward to the chart's credit line. Trusted
-    /// strings pass through unchanged (used for the built-in OSM + OpenSeaMap
-    /// entries shipped in the WASM bundle). Untrusted strings are
-    /// HTML-escaped so any tags / scripts / event handlers render as literal text
-    /// rather than executing in the helm origin. Null becomes the empty
-    /// string so the value is non-null at the boundary.
-    /// </summary>
+    /// <summary>The text to hand to the credit line, empty for
+    /// none.</summary>
     public static string Sanitize(string? raw, bool trusted)
     {
         if (string.IsNullOrEmpty(raw)) return "";
         if (trusted) return raw;
-        // WebUtility.HtmlEncode escapes <, >, &, ", ' so a payload
-        // like `<img src=x onerror=...>` renders as visible text
-        // rather than executing. Escape-only is the simplest robust
-        // mitigation; an allowlist parser that preserves `<a>` is
-        // defensible but pulls a parser into the bundle for a
-        // marginal UX gain. SK chart servers can ship plain-text
-        // attribution today (most ship empty), so the cost is low.
+        // All of it, links too: keeping some tags would take an HTML parser
+        // to ship and to trust.
         return WebUtility.HtmlEncode(raw);
     }
 }

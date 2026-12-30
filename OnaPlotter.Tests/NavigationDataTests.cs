@@ -837,6 +837,19 @@ public class NavigationDataTests
     }
 
     [Test]
+    public async Task CollisionAlertsPaused_NoNumber_KeepsTheFlag()
+    {
+        var nav = new NavigationData();
+        nav.Apply("navigation.collisionAlerts.paused", 1.0);
+        int revision = nav.CollisionAlertsPausedRevision;
+
+        await Assert.That(nav.Apply("navigation.collisionAlerts.paused", double.NaN)).IsFalse();
+        await Assert.That(nav.SeedCollisionAlertsPaused(double.NaN, revision)).IsFalse();
+        await Assert.That(nav.CollisionAlertsPaused).IsEqualTo(1);
+        await Assert.That(nav.CollisionAlertsPausedRevision).IsEqualTo(revision);
+    }
+
+    [Test]
     public async Task ActiveRoutePointIndex_NaN_LeavesUnknown()
     {
         // NaN must NOT cast to 0 (which would dim the route's
@@ -846,32 +859,5 @@ public class NavigationDataTests
         await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(5);
         nav.Apply("navigation.course.activeRoute.pointIndex", double.NaN);
         await Assert.That(nav.ActiveRoutePointIndex).IsNull();
-    }
-
-    [Test]
-    public async Task Apply_ThreadSafety_ConcurrentWrites_DoNotCorruptState()
-    {
-        // NavigationData.Apply takes an internal lock. Stress it from
-        // multiple threads to surface lock-order or forgotten-lock
-        // regressions. 1000 interleaved writes on two paths should
-        // end with consistent final values.
-        var nav = new NavigationData();
-        var tasks = new List<Task>();
-        for (int t = 0; t < 4; t++)
-        {
-            tasks.Add(Task.Run(() =>
-            {
-                for (int i = 0; i < 250; i++)
-                {
-                    nav.Apply("environment.depth.belowTransducer", i * 0.1);
-                    nav.Apply("navigation.speedOverGround", i * 0.05);
-                }
-            }));
-        }
-        await Task.WhenAll(tasks);
-        // No assertion on specific values - we only pin that the apply
-        // path didn't throw / deadlock. Completion is the signal.
-        await Assert.That(nav.Depth).IsNotNull();
-        await Assert.That(nav.SpeedOverGround).IsNotNull();
     }
 }

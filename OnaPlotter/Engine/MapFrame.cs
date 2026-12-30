@@ -102,11 +102,12 @@ public interface IMapFrameSink
 /// (<see cref="CameraExporter"/>).
 ///
 /// <para>It is the facade over three internal parts, each with its own
-/// tests: <see cref="TileRetryPolicy"/> (404 marks, the retry and refresh
-/// ladders, the wake grid), <see cref="OriginLinks"/> (offline, probes,
-/// demands) and <see cref="SwapCoordinator"/> (the replacement chain and
-/// when a swap goes through). The frame keeps the cache, the ids, the
-/// requests in flight and every sink call.</para>
+/// rules and tests: <see cref="TileRetryPolicy"/> (what a failed tile means,
+/// when it is asked again, the wake grid), <see cref="OriginLinks"/> (a dead
+/// link and its probes) and <see cref="SwapCoordinator"/> (changing a source's
+/// URLs). The frame keeps the cache, the ids, the requests in flight and every
+/// sink call. Its place among the steps of the engine's frame is in
+/// <see cref="FramePhase"/>.</para>
 ///
 /// <para><b>Caching rule.</b> Nothing is recomputed or sent unless one of
 /// its inputs changed:
@@ -124,22 +125,6 @@ public interface IMapFrameSink
 /// selection and no retain, and allocates nothing. Tile
 /// events only record state; the work they cause happens once, in the
 /// next <see cref="Tick"/>, however many arrive in between.</para>
-///
-/// <para><b>Order per animation frame</b> (host):
-/// <list type="number">
-///   <item>gestures <c>Process(batch)</c>, then gestures <c>Tick(t)</c>;
-///   when an interaction comes to rest the recognizer calls
-///   <see cref="MapCamera.Settle"/>, which raises
-///   <see cref="MapCamera.WorldRebased"/> (layers re-unwrap) and then
-///   <see cref="MapCamera.BoundsChanged"/> (bounds-filtered layers);</item>
-///   <item>layers <see cref="SceneBuffers.Set"/> their batches;</item>
-///   <item><see cref="Tick"/>(t): the host rebuilds a chart's batch on
-///   <see cref="IMapFrameSink.DrawChanged"/> and removes it on
-///   <see cref="IMapFrameSink.SourceRemoved"/>, both in this frame; then
-///   the host's <see cref="CameraExporter.TryExport"/>;</item>
-///   <item><see cref="SceneBuffers.TakeChanges"/> and the uploads;</item>
-///   <item>draw.</item>
-/// </list></para>
 ///
 /// <para><b>Request ids.</b> The frame assigns one id per request
 /// (<see cref="TileRequestIds"/>); it names the texture once loaded and is
@@ -165,8 +150,9 @@ public interface IMapFrameSink
 /// in flight per origin: JS serves an origin's requests in the order sent,
 /// so what a pan or another chart brings into view waits behind one
 /// portion, plus tiles that were in view themselves and are still loading.
-/// A chart owes its rings until all of them are sent: a later <see cref="Tick"/> sends more, after the reply
-/// that makes room or ends the hold, or at <see cref="NextWakeMs"/>.
+/// A chart owes its rings until all of them are sent: a later
+/// <see cref="Tick"/> sends more, after the reply that makes room or ends the
+/// hold, or at <see cref="NextWakeMs"/>.
 /// An offline origin's ring tiles are not sent anyway and only compete for
 /// its probe, so the rule leaves them alone.</para>
 ///
@@ -174,91 +160,6 @@ public interface IMapFrameSink
 /// (Visible, Ring, Draw and Coarser of every chart) before it loaded is
 /// cancelled in that frame's retain: panning on, or changing tile zoom,
 /// aborts what is no longer wanted.</para>
-///
-/// <para><b>Failures.</b> Only an HTTP 404 means "no such tile":
-/// <list type="bullet">
-///   <item>A visible tile's 404 marks it failed: it draws nothing, and
-///   nothing is borrowed for it unless its source has
-///   <see cref="MissingTile.Coarser"/>. Of that every visible tile needs the
-///   nearest coarser one (<see cref="TileSelection.Coarser"/>), which counts
-///   as visible in all of this. Under
-///   <see cref="SwapPolicy.Coverage"/> it is not requested again while it
-///   stays retained and counts towards the chart's downshift (applied by the
-///   chart, see <see cref="ChartTiles.Chart"/>);
-///   under <see cref="SwapPolicy.Freshness"/> it never downshifts and is
-///   asked again by a refresh in the retry backoff (so
-///   <see cref="NextWakeMs"/> covers it): first <see cref="TileRetryPolicy.RefreshBaseMs"/>,
-///   doubling per further 404 up to <see cref="TileRetryPolicy.RefreshMaxMs"/>, reset by a
-///   load, on the wake grid (below). A transient failure of a refresh
-///   keeps its level: the next one is due at the same interval. The
-///   refresh is served while the tile is retained, in the view or in the
-///   ring.</item>
-///   <item>A ring prefetch's 404 is not trusted for the draw list (the
-///   tile stays pending) and only stops re-requests while it remains a
-///   ring tile; once it becomes visible it is requested again.</item>
-///   <item>Anything else (0 for a network failure or a fetch timeout,
-///   5xx, 429, 403 ...) is transient: the tile stays pending (a coarser one
-///   is passed over after <see cref="SwapCoordinator.StallAfterFailures"/>
-///   in a row, for the next one up) and is
-///   retried after a backoff of <see cref="TileRetryPolicy.RetryBaseMs"/> doubling per
-///   failure, measured from the failure's own time (the
-///   <c>performance.now()</c> JS reports it with), never by a wall clock;
-///   once the doubling reaches <see cref="TileRetryPolicy.RetryMaxMs"/> the retry is due
-///   at the next <see cref="TileRetryPolicy.RetryMaxMs"/> point of the wake grid.</item>
-///   <item><see cref="TileReply.Unusable"/> (the server's tile is damaged or
-///   too large) marks the tile failed too, a ring tile as well, and it is not
-///   requested again while it stays retained. It says nothing about the
-///   pyramid, so it never downshifts.</item>
-/// </list>
-/// <b>The wake grid.</b> Every long wait (a capped retry, a refresh, a
-/// link probe) is due at the next point after the failure of a grid of
-/// its interval: <c>phase + k · interval</c>, never the failure's own
-/// time. Every interval is <see cref="TileRetryPolicy.RetryMaxMs"/> · 2^n, so the grids
-/// nest and the waits of a view coalesce into one wake per interval,
-/// across sources and backoff levels. The phase is one random offset per
-/// frame (<see cref="GridPhaseMs"/>), so devices reloaded together do not
-/// hit a server in step.
-/// <b>Link down</b> is per origin: the scheme, host and port of a
-/// source's URL template (<see cref="UrlOrigin"/>), resolved once when
-/// the source is added, so the boat's Signal K server answering says
-/// nothing about an internet weather server. After
-/// <see cref="OriginLinks.OfflineAfterFailures"/> status 0 failures in a row from one
-/// origin, with no load or HTTP answer from it in between, that origin is
-/// offline (<see cref="IsOffline"/>): nothing of it is requested, neither
-/// waits nor tiles coming into view, except one probe at a time, its
-/// nearest pending tile across its charts, on the grid: first
-/// <see cref="TileRetryPolicy.RetryMaxMs"/>, doubling per failed probe up to
-/// <see cref="OriginLinks.OfflineProbeMaxMs"/> while the view is still. A visible
-/// tile held for the first time in the offline spell that never failed
-/// (no retry entry, no 404) is a demand: the next probe is due at the
-/// next <see cref="TileRetryPolicy.RetryMaxMs"/> point and is the nearest such tile (a
-/// demand probe), so a router that regains the internet without the
-/// browser noticing shows a new area within 30 s. Ring tiles, tiles held
-/// in view before in the spell (a zoom inside one tile zoom, fewer rings,
-/// a context restore) and tiles that already failed make no demand; a
-/// tile that left the retained set is forgotten and is new when it comes
-/// back. A probe that ends without an answer (cancelled by a pan,
-/// <see cref="RemoveChart"/>, <see cref="CancelReplacement"/> or a
-/// completed swap, or lost with the context) is followed by the next one
-/// at the next <see cref="TileRetryPolicy.RetryMaxMs"/> point. Every probe is due on the
-/// grid at least <see cref="TileRetryPolicy.RetryMaxMs"/> after the previous one was
-/// sent, so an offline origin costs at most one request per grid
-/// interval, at least 30 s apart, while the view changes. When an origin
-/// goes offline, all but its <see cref="FetchesPerOrigin"/> oldest requests
-/// are cancelled: those still wait in JS's queue, where each batch would
-/// take a fetch timeout and the probe would come after them. They are held
-/// like the origin's other tiles, without a demand; the oldest, whose
-/// fetches run, may still answer. A load or HTTP
-/// answer (404, 5xx ...) from the origin ends its offline state: what it
-/// held goes out on the next <see cref="Tick"/>. The host calls <see cref="OnNetworkOnline"/> on the
-/// browser's <c>online</c> event and when the page is shown again: that
-/// ends it for every origin, pulls every transient wait in to now
-/// (refreshes after a 404 keep theirs) and asks anew for the tiles in
-/// flight, whose requests may hang in a dead link.
-/// A failure or backoff is forgotten once its tile leaves the retained
-/// set, so the tile is requested afresh when it comes back. A failure
-/// reported for a tile already out of the retained set is not recorded
-/// at all.</para>
 ///
 /// <para><b>Tiles of data</b> (<see cref="TileSourceKind.Bytes"/>). Their
 /// files reach the engine as they came (<see cref="OnTileArrived"/>) and are
@@ -281,75 +182,6 @@ public interface IMapFrameSink
 /// loss the host disarms the timer; after <see cref="Invalidate"/> the
 /// frame reports no wake until its next <see cref="Tick"/>, after which the
 /// host re-arms it.</para>
-///
-/// <para><b>Changing a source's URLs</b> (a weather forecast step, a
-/// chart republished) is a new source handle, through
-/// <see cref="ReplaceSource"/> only. The rule is that a swap never reduces
-/// what the helm sees:
-/// <list type="bullet">
-///   <item>The new source is staged: it selects, requests and retains its
-///   visible tiles (no rings, so a swap costs at most one viewport of
-///   textures) behind the drawn one, which keeps drawing.</item>
-///   <item>It takes over only when it covers what is drawn, by the
-///   source's <see cref="SwapPolicy"/> (set at <see cref="AddChart"/>,
-///   inherited by replacements):
-///   <list type="bullet">
-///     <item><see cref="SwapPolicy.Coverage"/> (charts): at least one
-///     visible tile loaded, or filled from a coarser one; at one tile zoom
-///     with the drawn chart, every tile loaded on the drawn chart is loaded
-///     or 404'd on the staged one, and the staged one has at least as many
-///     loaded; at different tile zooms at least the drawn one's loaded share.
-///     With <see cref="MissingTile.Coarser"/> it also has at least as many
-///     (or that share) that show all there is
-///     (<see cref="TileSelection.Shown"/>). A 404 alone never counts, and a
-///     hole that is filled only against a hole of the drawn chart, or at
-///     different tile zooms against a tile no finer than what fills it. So a
-///     republish that lost its tiles never replaces a chart that has
-///     them, nor one without any tile a blank one.</item>
-///     <item><see cref="SwapPolicy.Freshness"/> (the rain radar): its share of
-///     visible tiles that are in (loaded or 404'd: "no data here") is at
-///     least the drawn one's. A frame with holes, or with no data in
-///     view, replaces the previous frame.</item>
-///   </list></item>
-///   <item>It takes over as soon as it is complete (every visible tile
-///   loaded or 404'd) and covers; from <see cref="SwapCoordinator.SwapTimeoutMs"/> after
-///   staging also when it covers without being complete. A tile in
-///   flight or in a retry backoff is not in: offline, the drawn source
-///   stays for as long as the outage lasts. The check runs on replies
-///   for either source and once at the deadline, never per frame.</item>
-///   <item>A swap that cannot take over stays staged. It is stalled
-///   (<see cref="IsSwapStalled"/>) once it is past the deadline and nothing
-///   can change that any more: no visible tile in flight, and none
-///   waiting for a retry it has not yet failed
-///   <see cref="SwapCoordinator.StallAfterFailures"/> times in a row, and none held by
-///   its origin being offline (<see cref="IsOffline"/>); what is left is
-///   loaded, 404'd, failing for good or held by a dead link. A slow tile is therefore not a
-///   stall. The facade then keeps waiting or drops the replacement with
-///   <see cref="CancelReplacement"/>, which keeps the drawn source.</item>
-///   <item>At the swap <see cref="IMapFrameSink.SourceSwapped"/>, the old
-///   source's cancels and frees, and the new one's
-///   <see cref="IMapFrameSink.DrawChanged"/> go out in one frame, in that
-///   order (no <see cref="IMapFrameSink.SourceRemoved"/>: the chart
-///   stays); its rings are restored and the active chart follows.</item>
-///   <item>A replacement while one is staged is queued, not staged: the
-///   staged one keeps loading (none of its requests is cancelled), and a
-///   newer replacement takes the queued one's place. When the staged one
-///   takes over, the queued one is staged behind it. A weather animation
-///   stepping faster than its tiles load therefore shows only complete
-///   steps, skipping the ones it outran, one after another at the speed
-///   the tiles arrive. A facade should still apply back-pressure: step
-///   only while <see cref="IsSwapPending"/> is false.</item>
-///   <item><see cref="ReplaceSource"/> takes the drawn handle (the one
-///   last reported by <see cref="IMapFrameSink.SourceSwapped"/>).
-///   <see cref="RemoveChart"/> removes the whole chart and
-///   <see cref="CancelReplacement"/> only its pending replacements; both
-///   accept any handle of the chart (drawn, staged or queued). A queued
-///   handle replaced by a newer one was never announced to JS
-///   (<see cref="IMapFrameSink.SourceAdded"/> comes only at staging), so
-///   it disappears without an event: the facade simply forgets it.</item>
-/// </list>
-/// A staged source does not count as a chart for
-/// <see cref="TileBudget.RingsFor"/>: it has no rings.</para>
 ///
 /// <para><b>Context loss.</b> While the context is lost the host stops
 /// ticking and JS sends no replies (its textures are gone; URL templates
@@ -431,9 +263,10 @@ public sealed class MapFrame
     private bool _inSink;
 
     /// <param name="budget">The texture budget the frame's cache keeps to.</param>
-    /// <param name="gridPhaseMs">The wake grid's offset (see the class
-    /// remarks on failures), 0 to <see cref="TileRetryPolicy.RefreshMaxMs"/>; null (the
-    /// default) draws a random one. Tests pin it.</param>
+    /// <param name="gridPhaseMs">The wake grid's offset
+    /// (<see cref="TileRetryPolicy"/>), 0 to
+    /// <see cref="TileRetryPolicy.RefreshMaxMs"/>; null (the default) draws a
+    /// random one. Tests pin it.</param>
     public MapFrame(MapCamera camera, TileBudget budget, IMapFrameSink sink, double? gridPhaseMs = null)
     {
         ArgumentNullException.ThrowIfNull(camera);
@@ -468,12 +301,12 @@ public sealed class MapFrame
     }
 
     /// <summary>The wake grid's offset on the <c>performance.now()</c>
-    /// clock (see the class remarks on failures).</summary>
+    /// clock (<see cref="TileRetryPolicy"/>).</summary>
     internal double GridPhaseMs => _retries.GridPhaseMs;
 
     /// <summary>The link to the origin of <paramref name="source"/>'s URL
     /// template (a drawn or staged handle) is down: its tiles wait for a
-    /// probe (see the class remarks on failures). False for an unknown
+    /// probe (<see cref="OriginLinks"/>). False for an unknown
     /// handle. A facade may show it per layer.</summary>
     internal bool IsOffline(int source) => ChartOf(source) is { } chart && _links.IsOffline(chart.Origin);
 
@@ -570,8 +403,8 @@ public sealed class MapFrame
         ChartOf(source) is { } chart && chart.ComputedForVersion == _camera.Version && _swaps.CoversView(chart);
 
     /// <summary>Whether the chart behind <paramref name="source"/> (any of
-    /// its handles) has a staged replacement that is stalled (see the class
-    /// remarks). It can become true only at the deadline (a tick
+    /// its handles) has a staged replacement that is stalled
+    /// (<see cref="SwapCoordinator"/>). It can become true only at the deadline (a tick
     /// <see cref="NextWakeMs"/> guarantees) or on a reply or
     /// <see cref="OnNetworkOnline"/> (after which the host ticks), so
     /// polling it after each <see cref="Tick"/> is enough;
@@ -641,8 +474,9 @@ public sealed class MapFrame
     /// Changes a source's URLs: stages source <paramref name="next"/> with
     /// <paramref name="urlTemplate"/> and <paramref name="chart"/> behind
     /// <paramref name="current"/>, which keeps drawing until the swap (see
-    /// the class remarks). While one is staged, the new source is queued
-    /// behind it, replacing any older queued one. Returns the new chart.
+    /// <see cref="SwapCoordinator"/>). While one is staged, the new source is
+    /// queued behind it, replacing any older queued one. Returns the new
+    /// chart.
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="current"/> is not
     /// a drawn chart, or <paramref name="next"/> is in use.</exception>
@@ -823,8 +657,8 @@ public sealed class MapFrame
 
     /// <summary>Request <paramref name="id"/> failed with HTTP
     /// <paramref name="httpStatus"/> (0 for a network failure,
-    /// <see cref="TileReply.Unusable"/> for a tile that is no use); see the
-    /// class remarks for what each status does. Its id is retired. A tile
+    /// <see cref="TileReply.Unusable"/> for a tile that is no use); what each
+    /// status does is on <see cref="TileRetryPolicy"/>. Its id is retired. A tile
     /// the frame no longer retains is not marked: pruning would have
     /// forgotten the failure, and a mark that outlived the tile's return
     /// would blank it for good.</summary>
@@ -1122,7 +956,7 @@ public sealed class MapFrame
         RetainCount++;
         _retainStale = false;
         _retryWakeMs = null;
-        _retries.ForgetUnretained();
+        _retries.Forget(_notRetained);
         _links.ForgetUnretained(_notRetained);
         _cancels.Clear();
         if (_inFlight.Count > 0) _inFlight.RemoveWhere(_cancelIfNotRetained);
@@ -1244,7 +1078,7 @@ public sealed class MapFrame
         }
         if (offline)
         {
-            // Held for the probe (see the class remarks on link down).
+            // Held for the probe (OriginLinks).
             foreach (var c in _candidates) _links.Hold(chart.Origin, new TileKey(source, c.Tile), c.Distance2, dim, c.Fresh, visible);
             return true;
         }
@@ -1273,7 +1107,7 @@ public sealed class MapFrame
     }
 
     // Cancels an in-flight request (a lost probe among them: the next one
-    // at the next 30 s point).
+    // at the next RetryMaxMs point).
     private void Cancel(TileKey key)
     {
         _arrived.Remove(key);

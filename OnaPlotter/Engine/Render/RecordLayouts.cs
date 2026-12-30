@@ -18,6 +18,9 @@ public readonly record struct Rgba(byte R, byte G, byte B, byte A)
     /// Example: <c>Rgba(0x11, 0x22, 0x33, 0x44)</c> packs to <c>0x44332211</c>.</summary>
     public int Packed => R | (G << 8) | (B << 16) | (A << 24);
 
+    /// <summary>The opaque colour <c>0xRRGGBB</c>.</summary>
+    public static Rgba FromRgb(int rgb) => new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+
     public static Rgba FromPacked(int packed) =>
         new((byte)packed, (byte)(packed >> 8), (byte)(packed >> 16), (byte)(packed >>> 24));
 

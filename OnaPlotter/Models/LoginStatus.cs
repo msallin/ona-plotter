@@ -32,30 +32,14 @@ public sealed class LoginStatus
     [JsonPropertyName("authenticationRequired")]
     public bool AuthenticationRequired { get; set; }
 
-    /// <summary>Server-config flag, NOT a per-user authority.
-    /// signalk-server returns this true when the server's default
-    /// is "sessions are read-only unless explicitly granted" -
-    /// even for a logged-in admin. Treating it as the gate (the
-    /// original implementation did) made the chip light up for an
-    /// admin helm who was, in fact, fully logged in. Kept as a
-    /// model field for parser-shape parity, but excluded from
-    /// <see cref="ShouldShowLoginWarning"/>.</summary>
+    /// <summary>Server-config flag, not a per-user authority: signalk-server
+    /// reports it true by default, even for a logged-in admin, so it must not
+    /// gate the banner.</summary>
     [JsonPropertyName("readOnlyAccess")]
     public bool ReadOnlyAccess { get; set; }
 
-    /// <summary>"Show the not-logged-in banner" rule, centralised
-    /// here so call sites don't repeat the boolean math.
-    ///
-    /// <para>Banner shows when the server has security enabled AND
-    /// the current session is NOT logged in. Field-tested against
-    /// signalk-server: when the helm IS logged in (status =
-    /// "loggedIn", username present), the response can still carry
-    /// <c>readOnlyAccess: true</c> - that flag is a server-config
-    /// signal ("by default sessions are read-only"), not a
-    /// per-user authority. The corrected rule trusts
-    /// <c>status == "loggedIn"</c> as the single source of truth
-    /// for the per-session state.</para>
-    /// </summary>
+    /// <summary>The banner shows when security is on and the session is not
+    /// logged in; <c>status</c> is the per-session truth.</summary>
     [JsonIgnore]
     public bool ShouldShowLoginWarning =>
         AuthenticationRequired

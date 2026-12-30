@@ -22,9 +22,10 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// which hide the names of vessels and marks, leave them alone. Which ones
 /// (<see cref="MapNameList"/>) is read again in the first frame at rest after the
 /// tiles drawn, the zoom or the size of the view changed, or the view moved some
-/// way; never during a gesture or an animated move, when the names there are ride
-/// along. As long as tiles in view are being decoded the list waits for them, up
-/// to <see cref="LongestWaitMs"/>. Otherwise a frame costs it a few comparisons,
+/// way; never during a gesture or an animated move, in which the names already
+/// there move with the chart. As long as tiles in view are being decoded the
+/// list waits for them, up to <see cref="LongestWaitMs"/>. Otherwise a frame
+/// costs it a few comparisons,
 /// and with no vector map on the chart one.</para>
 ///
 /// <para><b>A failure</b> of any of this takes the names off, not the chart: it is

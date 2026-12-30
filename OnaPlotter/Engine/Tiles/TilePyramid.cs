@@ -60,6 +60,11 @@ public static class TilePyramid
     // copy arithmetic cannot overflow.
     private const double IndexLimit = int.MaxValue / 2.0;
 
+    /// <summary>The zoom level a camera zoom counts as, half rounding up: the
+    /// one whose tiles are drawn, so whatever speaks of the drawn zoom asks
+    /// here.</summary>
+    public static double WholeZoom(double cameraZoom) => Math.Floor(cameraZoom + 0.5);
+
     /// <summary>
     /// Tile zoom for a camera zoom, or null when the chart is hidden there.
     /// The rounded zoom, with the source's offset, must lie in
@@ -72,7 +77,7 @@ public static class TilePyramid
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!double.IsFinite(cameraZoom)) return null;
-        double rounded = Math.Floor(cameraZoom + 0.5) + source.ZoomOffset;
+        double rounded = WholeZoom(cameraZoom) + source.ZoomOffset;
         if (rounded < source.MinZoom || rounded > source.MaxZoom) return null;
         int z = (int)Math.Min(rounded, source.MaxNativeZoom);
         return Math.Clamp(z, 0, MaxTileZoom);

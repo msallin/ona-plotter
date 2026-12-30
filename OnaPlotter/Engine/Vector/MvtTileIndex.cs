@@ -44,14 +44,6 @@ public sealed class MvtTileIndex
 
     public MvtLayer Layer(int layer) => At(layer).Layer;
 
-    /// <summary>The first layer named <paramref name="name"/> (ASCII); -1
-    /// for none.</summary>
-    public int FindLayer(ReadOnlySpan<byte> tile, ReadOnlySpan<char> name)
-    {
-        for (int i = 0; i < LayerCount; i++) if (LayerNamed(tile, i, name)) return i;
-        return -1;
-    }
-
     /// <summary>The place of <paramref name="key"/> (ASCII) in the layer's
     /// key table; -1 for none.</summary>
     public int KeyIndex(ReadOnlySpan<byte> tile, int layer, ReadOnlySpan<char> key)

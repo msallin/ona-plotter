@@ -3,11 +3,73 @@ using System.Runtime.InteropServices;
 namespace OnaPlotter.Engine.Tiles;
 
 /// <summary>
-/// The rules of <see cref="MapFrame.ReplaceSource"/> (the class remarks on
-/// changing a source's URLs there are the contract): the drawn, staged and
-/// queued chain of a chart, when a staged source may take over by its
-/// <see cref="SwapPolicy"/> (Coverage or Freshness), the swap deadline,
-/// and when a staged source is stalled.
+/// The rules for changing a source's URLs (a weather forecast step, a chart
+/// republished): always a new source handle, through
+/// <see cref="MapFrame.ReplaceSource"/> only. A swap never reduces what the helm
+/// sees.
+///
+/// <para><b>Staged.</b> The new source selects, requests and retains its
+/// visible tiles behind the drawn one, which keeps drawing. It has no rings, so
+/// a swap costs at most one viewport of textures, and it does not count as a
+/// chart for <see cref="TileBudget.RingsFor"/>.</para>
+///
+/// <para><b>Taking over.</b> Only when it covers what is drawn, by the source's
+/// <see cref="SwapPolicy"/> (set at <see cref="MapFrame.AddChart"/>, inherited
+/// by replacements):
+/// <list type="bullet">
+///   <item><see cref="SwapPolicy.Coverage"/> (charts): at least one visible
+///   tile loaded, or filled from a coarser one; at one tile zoom with the drawn
+///   chart, every tile loaded on the drawn chart is loaded or 404'd on the
+///   staged one, and the staged one has at least as many loaded; at different
+///   tile zooms at least the drawn one's loaded share. With
+///   <see cref="MissingTile.Coarser"/> it also has at least as many (or that
+///   share) that show all there is (<see cref="TileSelection.Shown"/>). A 404
+///   alone never counts, and a hole that is filled only against a hole of the
+///   drawn chart, or at different tile zooms against a tile no finer than what
+///   fills it. So a republish that lost its tiles never replaces a chart that
+///   has them, nor one without any tile a blank one.</item>
+///   <item><see cref="SwapPolicy.Freshness"/> (the rain radar): its share of
+///   visible tiles that are in (loaded or 404'd: "no data here") is at least
+///   the drawn one's. A frame with holes, or with no data in view, replaces the
+///   previous frame.</item>
+/// </list>
+/// It goes as soon as it is complete (every visible tile loaded or 404'd) and
+/// covers; from <see cref="SwapTimeoutMs"/> after staging also when it covers
+/// without being complete. A tile in flight or in a retry backoff is not in:
+/// offline, the drawn source stays for as long as the outage lasts.</para>
+///
+/// <para><b>The swap.</b> <see cref="IMapFrameSink.SourceSwapped"/>, the old
+/// source's cancels and frees, and the new one's
+/// <see cref="IMapFrameSink.DrawChanged"/> go out in one frame, in that order
+/// (no <see cref="IMapFrameSink.SourceRemoved"/>: the chart stays); its rings
+/// are restored and the active chart follows.</para>
+///
+/// <para><b>Stalled</b> (<see cref="MapFrame.IsSwapStalled"/>). A swap that
+/// cannot take over stays staged. It is stalled once it is past the deadline
+/// and nothing can change that any more: no visible tile in flight, and none
+/// waiting for a retry it has not yet failed <see cref="StallAfterFailures"/>
+/// times in a row, but for those its origin being offline holds. What is left
+/// is loaded, 404'd, failing for good or held by a dead link; a slow tile is no
+/// stall. The facade then keeps waiting or drops the replacement with
+/// <see cref="MapFrame.CancelReplacement"/>, which keeps the drawn source.</para>
+///
+/// <para><b>Queued.</b> A replacement while one is staged waits behind it: the
+/// staged one keeps loading (none of its requests is cancelled), and a newer
+/// replacement takes the queued one's place. When the staged one takes over,
+/// the queued one is staged behind it. A weather animation stepping faster than
+/// its tiles load therefore shows only complete steps, skipping the ones it
+/// outran, at the speed the tiles arrive. A facade should still apply
+/// back-pressure: step only while <see cref="MapFrame.IsSwapPending"/> is
+/// false.</para>
+///
+/// <para><b>Handles.</b> <see cref="MapFrame.ReplaceSource"/> takes the drawn
+/// one (the one last reported by <see cref="IMapFrameSink.SourceSwapped"/>).
+/// <see cref="MapFrame.RemoveChart"/> removes the whole chart and
+/// <see cref="MapFrame.CancelReplacement"/> only its pending replacements; both
+/// accept any handle of the chart (drawn, staged or queued). A queued handle
+/// replaced by a newer one was never announced to JS
+/// (<see cref="IMapFrameSink.SourceAdded"/> comes only at staging), so it
+/// disappears without an event: the facade simply forgets it.</para>
 ///
 /// <para>It decides and keeps the chain; the frame acts. Staging, the
 /// swap and dropping a replacement each come with sink calls, frees and
@@ -27,8 +89,7 @@ namespace OnaPlotter.Engine.Tiles;
 internal sealed class SwapCoordinator
 {
     /// <summary>How long a staged source waits to be complete before it
-    /// may also take over with coverage at least the drawn chart's (see the
-    /// <see cref="MapFrame"/> class remarks).</summary>
+    /// may also take over with coverage at least the drawn chart's.</summary>
     public const double SwapTimeoutMs = 10_000;
 
     /// <summary>Consecutive transient failures after which a staged

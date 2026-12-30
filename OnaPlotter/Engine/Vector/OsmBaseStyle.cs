@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using static OnaPlotter.Engine.Render.Rgba;
 
 namespace OnaPlotter.Engine.Vector;
 
@@ -79,28 +80,28 @@ public static class OsmBaseStyle
 
     /// <summary>The colours on the page's light theme.</summary>
     public static StylePalette LightPalette { get; } = Palette(
-        Land: Rgb(0xF5EACB), Water: Rgb(0xC1D4DE), Coast: Rgb(0x3F667F), Ice: Rgb(0xF6F5EE), Sand: Rgb(0xFAF4E1),
-        Wetland: Rgb(0xBFCBA3), BuiltUp: Rgb(0xE8DAB0), RoadMajor: Rgb(0xC9B58A), RoadMinor: Rgb(0xDDD1AE), Ferry: Rgb(0x7E9BAE), Reserve: Rgb(0x5B8C4F));
+        Land: FromRgb(0xF5EACB), Water: FromRgb(0xC1D4DE), Coast: FromRgb(0x3F667F), Ice: FromRgb(0xF6F5EE), Sand: FromRgb(0xFAF4E1),
+        Wetland: FromRgb(0xBFCBA3), BuiltUp: FromRgb(0xE8DAB0), RoadMajor: FromRgb(0xC9B58A), RoadMinor: FromRgb(0xDDD1AE), Ferry: FromRgb(0x7E9BAE), Reserve: FromRgb(0x5B8C4F));
 
     /// <summary>The colours on its dark theme.</summary>
     public static StylePalette DarkPalette { get; } = Palette(
-        Land: Rgb(0x4A4636), Water: Rgb(0x1B2A35), Coast: Rgb(0x8AA9BA), Ice: Rgb(0x585A5A), Sand: Rgb(0x55503F),
-        Wetland: Rgb(0x3D5943), BuiltUp: Rgb(0x5A5440), RoadMajor: Rgb(0x7A7260), RoadMinor: Rgb(0x5F5A49), Ferry: Rgb(0x5C7B8D), Reserve: Rgb(0x6E9F62));
+        Land: FromRgb(0x4A4636), Water: FromRgb(0x1B2A35), Coast: FromRgb(0x8AA9BA), Ice: FromRgb(0x585A5A), Sand: FromRgb(0x55503F),
+        Wetland: FromRgb(0x3D5943), BuiltUp: FromRgb(0x5A5440), RoadMajor: FromRgb(0x7A7260), RoadMinor: FromRgb(0x5F5A49), Ferry: FromRgb(0x5C7B8D), Reserve: FromRgb(0x6E9F62));
 
     /// <summary>The colours on its high-contrast theme: saturated land, water
     /// well apart from it, and dark lines. The water is greyer than any depth
     /// shade of an electronic chart, as it claims no depth.</summary>
     public static StylePalette HighContrastPalette { get; } = Palette(
-        Land: Rgb(0xFFE08A), Water: Rgb(0xA6BAC6), Coast: Rgb(0x000000), Ice: Rgb(0xF4F4F0), Sand: Rgb(0xFFF3C4),
-        Wetland: Rgb(0x86AA5C), BuiltUp: Rgb(0xE9BE5E), RoadMajor: Rgb(0x8A6420), RoadMinor: Rgb(0xB08A40), Ferry: Rgb(0x3E6076), Reserve: Rgb(0x1F6B1A));
+        Land: FromRgb(0xFFE08A), Water: FromRgb(0xA6BAC6), Coast: FromRgb(0x000000), Ice: FromRgb(0xF4F4F0), Sand: FromRgb(0xFFF3C4),
+        Wetland: FromRgb(0x86AA5C), BuiltUp: FromRgb(0xE9BE5E), RoadMajor: FromRgb(0x8A6420), RoadMinor: FromRgb(0xB08A40), Ferry: FromRgb(0x3E6076), Reserve: FromRgb(0x1F6B1A));
 
     /// <summary>The colours in night mode, whose filter dims them as it does
     /// a chart of images. It leaves brightness only, white at 1.6 times black
     /// (WCAG contrast), so water, tidal flats, land and shore share that evenly,
     /// from black up, for each to be told from the next.</summary>
     public static StylePalette NightPalette { get; } = Palette(
-        Land: Rgb(0xDCC79A), Water: Rgb(0x0E1A20), Coast: Rgb(0xFFFFFF), Ice: Rgb(0xEAE4D0), Sand: Rgb(0xE6D4AC),
-        Wetland: Rgb(0x929276), BuiltUp: Rgb(0xC9B68B), RoadMajor: Rgb(0xAA966C), RoadMinor: Rgb(0xC0AC80), Ferry: Rgb(0x64808F), Reserve: Rgb(0x6A8260));
+        Land: FromRgb(0xDCC79A), Water: FromRgb(0x0E1A20), Coast: FromRgb(0xFFFFFF), Ice: FromRgb(0xEAE4D0), Sand: FromRgb(0xE6D4AC),
+        Wetland: FromRgb(0x929276), BuiltUp: FromRgb(0xC9B68B), RoadMajor: FromRgb(0xAA966C), RoadMinor: FromRgb(0xC0AC80), Ferry: FromRgb(0x64808F), Reserve: FromRgb(0x6A8260));
 
     /// <summary>The map as a chart. Its tiles are made to be shown 512 CSS px
     /// wide, and it covers the world: a missing one is no hole to fill.</summary>
@@ -137,7 +138,4 @@ public static class OsmBaseStyle
 
     private static StyleRule Road(byte minZoom, OsmColor color, WidthStops width, params string[] classes) =>
         Way("transportation", new("class", classes, Tunnel), minZoom, color, width);
-
-    // 0xRRGGBB, opaque.
-    private static Rgba Rgb(int rgb) => new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 }

@@ -32,7 +32,8 @@ public interface IMapEngineHealth
     event Action? ContextRestored;
 
     /// <summary>Tiles are pending but none has completed for the stall
-    /// window while the connection is up.</summary>
+    /// window, whatever the network does: the listener checks the
+    /// link.</summary>
     event Action? TilesStalled;
 
     /// <summary>The engine drew its first complete frame.</summary>

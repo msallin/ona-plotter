@@ -82,19 +82,6 @@ public class ChartOrientationTests
     }
 
     [Test]
-    [Arguments(0.0, 0.0)]
-    [Arguments(180.0, 180.0)]
-    [Arguments(-180.0, 180.0)]
-    [Arguments(181.0, -179.0)]
-    [Arguments(358.0, -2.0)]
-    [Arguments(-358.0, 2.0)]
-    [Arguments(730.0, 10.0)]
-    public async Task NormalizeDeltaDeg_Maps_Into_Minus_180_To_180(double delta, double expected)
-    {
-        await Assert.That(ChartOrientation.NormalizeDeltaDeg(delta)).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task Unwrap_Takes_The_Short_Way_And_Keeps_Accumulating()
     {
         await Assert.That(ChartOrientation.Unwrap(359, 1)).IsEqualTo(361.0);

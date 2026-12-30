@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Engine.Vector;
 
@@ -190,13 +191,14 @@ public sealed class TileGeometryBuilder
     /// <summary>Starts a tile, dropping one not finished.</summary>
     /// <param name="index">What <see cref="MvtReader.Index"/> found in
     /// it.</param>
-    /// <param name="dataZoom">Its zoom, 0 to 30.</param>
+    /// <param name="dataZoom">Its zoom, 0 to
+    /// <see cref="TilePyramid.MaxTileZoom"/>.</param>
     public void Start(MvtTileIndex index, int dataZoom, StylePalette palette)
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(palette);
         ArgumentOutOfRangeException.ThrowIfNegative(dataZoom);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(dataZoom, 30);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(dataZoom, TilePyramid.MaxTileZoom);
         Reset();
         _dataZoom = dataZoom;
         _tileSize = 1.0 / (1 << dataZoom);

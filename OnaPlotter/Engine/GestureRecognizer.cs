@@ -183,10 +183,9 @@ public sealed class GestureRecognizer
 
     /// <summary>
     /// Movement before a touch or pen press becomes a pan; the same
-    /// distance cancels the long-press. Decided product behaviour (user
-    /// decision 2026-12-20), so a cold or rocking finger that wobbles while
-    /// holding still neither pans the chart nor loses its long-press. A
-    /// mouse drags after <see cref="MouseDragThresholdPx"/>.
+    /// distance cancels the long-press, so a cold or rocking finger that
+    /// wobbles while holding still neither pans the chart nor loses its
+    /// long-press. A mouse drags after <see cref="MouseDragThresholdPx"/>.
     /// </summary>
     public const double TouchPanSlopPx = 8;
 
