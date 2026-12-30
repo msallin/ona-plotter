@@ -310,4 +310,95 @@ public class ResourceTypeCacheTests
 
         await Assert.That(cache.Get("a")!.Name).IsEqualTo(stands);
     }
+
+    // --- Changes while the list is read --------------------------------
+
+    private static ResourceField Field(string path) => new(path, default);
+
+    private static Func<string, Entry, IReadOnlyList<ResourceField>, Entry?> Appends =>
+        (_, e, fields) => e with { Name = $"{e.Name} {string.Join(",", fields.Select(f => f.Path))}" };
+
+    [Test]
+    [Arguments("a.b", "a.b", "a.b")]
+    [Arguments("a.b.c", "a.B", "a.B")] // the whole takes the place of its part
+    [Arguments("a.b", "a.b.c", "a.b,a.b.c")]
+    [Arguments("a.bc", "a.b", "a.bc,a.b")] // another field, not a part
+    public async Task FieldsThatChangeWhileTheListIsRead_GoOverWhatItBrings(string first, string then, string applied)
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "cached"));
+        cache.BeginRefresh();
+        cache.Change("a", Field(first), Appends);
+        cache.Change("a", Field(then), Appends);
+
+        var counts = cache.Replace([new Entry("a", "read")], e => e.Id);
+
+        await Assert.That((cache.Get("a")!.Name, counts.IsUncertain)).IsEqualTo(($"read {applied}", false));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AFieldThatDoesNotGoIntoWhatTheListHas_AsksForAnotherRead(bool makesItOfNoUse)
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "cached"));
+        cache.BeginRefresh();
+        cache.Change("a", Field("name"), (_, e, _) =>
+            e.Name != "read" ? e with { Name = "changed" } : makesItOfNoUse ? null : e);
+
+        var counts = cache.Replace([new Entry("a", "read")], e => e.Id);
+
+        await Assert.That(counts.IsUncertain).IsTrue();
+        await Assert.That(cache.Get("a")?.Name).IsEqualTo(makesItOfNoUse ? null : "read");
+    }
+
+    [Test]
+    [Arguments("delta")]
+    [Arguments("own")]
+    public async Task AnEntrySetWholeWhileTheListIsRead_StaysAlsoAfterAFieldOfItChanged(string from)
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "cached"));
+        cache.BeginRefresh();
+        if (from == "own") cache.ApplyLocal("a", new Entry("a", "whole"));
+        else cache.Apply("a", new Entry("a", "whole"));
+        cache.Change("a", Field("name"), Appends);
+
+        cache.Replace([new Entry("a", "read")], e => e.Id);
+
+        await Assert.That(cache.Get("a")!.Name).IsEqualTo("whole name");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AnEntryTheListHasAsOfNoUse_GivesWayUnlessADeltaSetItWholeMeanwhile(bool isSetWhole)
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "cached"));
+        cache.BeginRefresh();
+        if (isSetWhole) cache.Apply("a", new Entry("a", "whole"));
+        else cache.Change("a", Field("name"), Appends);
+
+        var counts = cache.Replace([], e => e.Id, new HashSet<string> { "a" });
+
+        // The field that changed may be what the entry lacked.
+        await Assert.That((cache.Get("a")?.Name, counts.IsUncertain))
+            .IsEqualTo((isSetWhole ? "whole" : null, !isSetWhole));
+    }
+
+    [Test]
+    public async Task ASubscriberOfTheUnusableThatThrows_DoesNotKeepTheNewsFromTheNext()
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "Alpha"));
+        int heard = 0;
+        cache.UnusableChanged += () => throw new InvalidOperationException("boom");
+        cache.UnusableChanged += () => heard++;
+
+        cache.Refuse("a");
+
+        await Assert.That(heard).IsEqualTo(1);
+    }
 }

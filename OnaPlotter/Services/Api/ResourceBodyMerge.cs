@@ -53,9 +53,9 @@ internal static class ResourceBodyMerge
     /// (<see cref="Json.SignalkJsonContext"/>).</param>
     public static JsonObject Merge<T>(T stored, JsonObject edit, JsonTypeInfo<T> type) where T : IStoredResource
     {
-        var body = stored.Stored is { ValueKind: JsonValueKind.Object } json
+        var body = stored.Stored is { } json
             ? ToObject(json)
-            : JsonSerializer.SerializeToNode(stored, type) as JsonObject ?? [];
+            : JsonSerializer.SerializeToNode(stored, type)!.AsObject();
         foreach (var key in s_serverStamps) body.Remove(key);
         Overlay(body, edit, EnvelopeLevel.Resource);
         return body;

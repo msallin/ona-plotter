@@ -38,7 +38,7 @@ public sealed class CoalescingIdQueue
     /// with its exception.</param>
     public CoalescingIdQueue(Func<string[], Task> drain, Action? onDrained = null, Task? startAfter = null)
     {
-        _drain = drain ?? throw new ArgumentNullException(nameof(drain));
+        _drain = drain;
         _onDrained = onDrained;
         _startAfter = startAfter ?? Task.CompletedTask;
     }

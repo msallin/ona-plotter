@@ -193,7 +193,7 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
     /// <inheritdoc/>
     public void ApplyLocal(SignalkWaypoint wp)
     {
-        if (wp is null || string.IsNullOrEmpty(wp.Id)) return;
+        if (string.IsNullOrEmpty(wp.Id)) return;
         // Goes through the same cache primitive the WS-delta path uses
         // so subscribers (chart, Resources list) see one Changed event
         // and redraw exactly as they would for a server-pushed update.
@@ -486,7 +486,6 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
     /// </summary>
     internal void HandleResourceDelta(string type, string id, JsonElement value)
     {
-        if (string.IsNullOrEmpty(id)) return;
         if (_sets.TryGetValue(type, out var set)) set.ApplyDelta(id, value);
         // Another type of the server's, such as resources.charts.*.
         else _logger.LogDebug("[resources] ignoring delta for unknown type '{Type}/{Id}'", type, id);
@@ -526,16 +525,7 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
 
         // Runs inline up to its first await, on the receive loop: that only
         // starts the requests.
-        LastReconcileTask = ReconcileOnConnectAsync();
-    }
-
-    private async Task ReconcileOnConnectAsync()
-    {
-        try { await (_inFlightRefresh = RefreshAllCoreAsync("connect", ListAge.OfThisLink)); }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[resources] reconcile-on-connect failed");
-        }
+        LastReconcileTask = _inFlightRefresh = RefreshAllCoreAsync("connect", ListAge.OfThisLink);
     }
 
     public async ValueTask DisposeAsync()

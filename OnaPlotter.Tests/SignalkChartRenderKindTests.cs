@@ -312,12 +312,13 @@ public class SignalkChartRenderKindTests
     }
 
     [Test]
-    public async Task A_List_Of_Layers_Is_Written_As_It_Was_Read()
+    public async Task Layers_And_Bounds_Are_Written_As_They_Were_Read()
     {
-        var chart = JsonSerializer.Deserialize<SignalkChart>("""{ "layers": ["DEPARE", 7, "SOUNDG"] }""")!;
+        var chart = JsonSerializer.Deserialize<SignalkChart>("""{ "layers": ["DEPARE", 7, "SOUNDG"], "bounds": [8, "47", 9, 48] }""")!;
         using var written = JsonDocument.Parse(JsonSerializer.Serialize(chart));
 
         await Assert.That(written.RootElement.GetProperty("layers").GetRawText()).IsEqualTo("[\"DEPARE\",\"SOUNDG\"]");
+        await Assert.That(written.RootElement.GetProperty("bounds").GetRawText()).IsEqualTo("[8,47,9,48]");
         await Assert.That(written.RootElement.GetProperty("chartLayers").ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 

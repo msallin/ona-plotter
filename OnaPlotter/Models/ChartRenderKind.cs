@@ -55,7 +55,6 @@ public static class ChartRenderKindText
         ChartRenderKind.VectorPbf => chart.IsS57 ? "S-57" : "Vector",
         ChartRenderKind.StyleJson => "Style",
         ChartRenderKind.Unsupported => UnsupportedLabel(chart),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     /// <summary>
@@ -74,11 +73,10 @@ public static class ChartRenderKindText
     /// </summary>
     public static string? Refusal(SignalkChart chart) => chart.RenderKind switch
     {
-        _ when chart.IsRenderable => null,
-        ChartRenderKind.VectorPbf => "only S-57 vector charts are supported",
+        ChartRenderKind.RasterXyz => null,
+        ChartRenderKind.VectorPbf => chart.IsRenderable ? null : "only S-57 vector charts are supported",
         ChartRenderKind.StyleJson => "style charts are not supported yet",
         ChartRenderKind.Unsupported => "this chart format is not supported",
-        var kind => throw new ArgumentOutOfRangeException(nameof(chart), kind, null),
     };
 
     /// <summary>

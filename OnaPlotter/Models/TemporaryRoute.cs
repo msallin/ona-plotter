@@ -46,7 +46,7 @@ public static class TemporaryRoute
     /// <param name="route">A route.</param>
     /// <param name="body">The copy (<see cref="Set"/>).</param>
     internal static bool IsSame(SignalkRoute route, JsonObject body) =>
-        route.IsTemporary && MarkText(route, Content) == (string?)body["feature"]?["properties"]?[Mark]?[Content];
+        route.IsTemporary && MarkText(route, Content) == (string)body["feature"]!["properties"]![Mark]![Content]!;
 
     /// <summary>Whether <paramref name="route"/> is the route that was followed
     /// before, but for its end: a copy of it, or both of the same one. Their
@@ -165,7 +165,8 @@ public static class TemporaryRoute
                 text.Append(']');
                 break;
             case JsonValueKind.Number:
-                text.Append(value.TryGetDouble(out double number) ? number.ToString("R", CultureInfo.InvariantCulture) : value.GetRawText());
+                // One too large for a double reads as infinity.
+                text.Append(value.GetDouble().ToString("R", CultureInfo.InvariantCulture));
                 break;
             case JsonValueKind.String:
                 // One that is no text stands for itself as it is written.

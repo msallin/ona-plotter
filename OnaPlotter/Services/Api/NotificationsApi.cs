@@ -129,7 +129,7 @@ public sealed class NotificationsApi : INotificationsApi
                 if (json.Deserialize(SignalkJsonContext.Default.ServerNotificationEnvelope) is { } entry)
                     active[id] = entry with { RawValue = json.Field("value") };
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            catch (Exception ex) when (ResourceHttp.IsMalformed(ex))
             {
                 _logger.LogWarning("Notification {Id} cannot be read: {Message}", id, ex.Message);
             }

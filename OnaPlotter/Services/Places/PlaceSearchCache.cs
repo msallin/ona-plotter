@@ -62,7 +62,6 @@ public sealed class PlaceSearchCache
     public async Task<IReadOnlyList<PlaceResult>?> TryGetAsync(
         string query, (double Lat, double Lon)? position, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(query)) return null;
         var entries = await EnsureLoadedAsync(ct);
         var key = NormaliseKey(query);
         foreach (var entry in entries)
@@ -86,7 +85,6 @@ public sealed class PlaceSearchCache
         string query, IReadOnlyList<PlaceResult> results, (double Lat, double Lon)? position,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(query)) return;
         if (results.Count == 0) return;
         var entries = await EnsureLoadedAsync(ct);
         var key = NormaliseKey(query);
@@ -160,14 +158,12 @@ public sealed class PlaceSearchCache
             var json = JsonSerializer.Serialize(entries.ToArray(), OnaJsonContext.Default.CachedQueryArray);
             await _kv.SetAsync(StorageKey, json, ct);
         }
-        // Same broadening as EnsureLoadedAsync: localStorage.setItem on
-        // iPad Safari throws JSException("QuotaExceededError") once the
-        // quota fills. Without this catch every cache-miss-and-write
-        // would throw into the search path. The cost of skipping a
-        // persist is only that the in-memory shadow is one entry ahead
-        // of disk until the next successful write.
-        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException
-                                     or System.Text.Json.JsonException)
+        // localStorage.setItem on iPad Safari throws
+        // JSException("QuotaExceededError") once the quota fills. Without this
+        // catch every cache-miss-and-write would throw into the search path.
+        // The cost of skipping a persist is only that the in-memory shadow is
+        // one entry ahead of disk until the next successful write.
+        catch (Microsoft.JSInterop.JSException ex)
         {
             _logger.LogWarning(ex, "[place-cache] persist skipped");
         }

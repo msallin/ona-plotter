@@ -26,7 +26,8 @@ public sealed class LenientStringArrayJsonConverter : JsonConverter<string[]?>
             return null;
         }
         var texts = new List<string>();
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        // The reader holds the whole value, so the end of the array comes.
+        for (reader.Read(); reader.TokenType != JsonTokenType.EndArray; reader.Read())
         {
             if (reader.TokenType == JsonTokenType.String && reader.TextOrNull() is { } text) texts.Add(text);
             else reader.Skip();
@@ -34,15 +35,11 @@ public sealed class LenientStringArrayJsonConverter : JsonConverter<string[]?>
         return [.. texts];
     }
 
+    // The serialiser writes a null itself.
     public override void Write(Utf8JsonWriter writer, string[]? value, JsonSerializerOptions options)
     {
-        if (value is null)
-        {
-            writer.WriteNullValue();
-            return;
-        }
         writer.WriteStartArray();
-        foreach (var text in value) writer.WriteStringValue(text);
+        foreach (var text in value!) writer.WriteStringValue(text);
         writer.WriteEndArray();
     }
 }

@@ -28,7 +28,8 @@ public sealed class LenientBoundsJsonConverter : JsonConverter<double[]?>
         var bounds = new double[4];
         int count = 0;
         bool readable = true;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        // The reader holds the whole value, so the end of the array comes.
+        for (reader.Read(); reader.TokenType != JsonTokenType.EndArray; reader.Read())
         {
             double value = NumberOf(ref reader);
             readable &= count < bounds.Length && double.IsFinite(value);
@@ -46,15 +47,11 @@ public sealed class LenientBoundsJsonConverter : JsonConverter<double[]?>
         return double.NaN;
     }
 
+    // The serialiser writes a null itself.
     public override void Write(Utf8JsonWriter writer, double[]? value, JsonSerializerOptions options)
     {
-        if (value is null)
-        {
-            writer.WriteNullValue();
-            return;
-        }
         writer.WriteStartArray();
-        foreach (double edge in value) writer.WriteNumberValue(edge);
+        foreach (double edge in value!) writer.WriteNumberValue(edge);
         writer.WriteEndArray();
     }
 }

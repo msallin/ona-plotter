@@ -58,7 +58,8 @@ public sealed class WaypointApi : IWaypointApi
         if (move is not null)
         {
             (double, double)? now = wp.Latitude is { } lat && wp.Longitude is { } lon ? (lat, lon) : null;
-            if (now != (move.Latitude, move.Longitude) && !move.From.Contains(now))
+            bool isThere = now is { } at && at == (move.Latitude, move.Longitude);
+            if (!isThere && !move.From.Contains(now))
                 return Task.FromResult(ResourceWriteResult<SignalkWaypoint>.Changed("another plotter moved it", wp));
         }
         return PutAsync(wp.Id, EditedBody(wp, name, description, move), ct);

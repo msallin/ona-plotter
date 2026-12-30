@@ -141,16 +141,16 @@ internal sealed class ResourceTypeCache<T> where T : class
         _touched?[id] = null;
     }
 
-    /// <summary>Changes one field of the entry that <paramref name="id"/> has.
-    /// The entry <paramref name="apply"/> is given stays as it is. It returns
-    /// the new one, null when that is of no use (<see cref="Refuse"/>), or
-    /// the same one when the field cannot be changed in it.
-    /// False when that is so, when there is no entry to change, or what the
-    /// server has of it is not known: only another read of its list
-    /// tells.</summary>
+    /// <summary>Changes one field of the entry that <paramref name="id"/> has,
+    /// which has to be in the cache. The entry <paramref name="apply"/> is
+    /// given stays as it is. It returns the new one, null when that is of no
+    /// use (<see cref="Refuse"/>), or the same one when the field cannot be
+    /// changed in it.
+    /// False when that is so, or what the server has of it is not known: only
+    /// another read of its list tells.</summary>
     public bool Change(string id, ResourceField field, Func<string, T, IReadOnlyList<ResourceField>, T?> apply)
     {
-        if (!_byId.TryGetValue(id, out var entry)) return false;
+        var entry = _byId[id];
         if (_touched is { } touched)
         {
             // The rest of the entry may have changed on the server since it

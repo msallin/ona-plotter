@@ -37,13 +37,10 @@ public sealed class CachingPlaceSearchService : IPlaceSearchService
 
         // Miss: ask the live provider, populate, return.
         var fresh = await _inner.SearchAsync(query, ct);
-        if (fresh.Count > 0)
-        {
-            // The result is in hand: a cancel now must not fail the call, so
-            // the cache write takes no token.
-            try { await _cache.PutAsync(query, fresh, position, CancellationToken.None); }
-            catch (OperationCanceledException) { /* persist gave up; result still returned */ }
-        }
+        // The result is in hand: a cancel now must not fail the call, so the
+        // cache write takes no token.
+        try { await _cache.PutAsync(query, fresh, position, CancellationToken.None); }
+        catch (OperationCanceledException) { /* persist gave up; result still returned */ }
         return fresh;
     }
 }

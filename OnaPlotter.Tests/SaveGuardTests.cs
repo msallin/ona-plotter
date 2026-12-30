@@ -120,4 +120,40 @@ public class SaveGuardTests
 
         await Assert.That((guard.InFlight, _ended, _givenUp)).IsEqualTo((false, 1, 0));
     }
+
+    [Test]
+    public async Task ASaveGivenUpBeforeItIsSlow_DoesNotTurnSlowWhileItStillRuns()
+    {
+        var guard = NewGuard();
+        var hangs = new TaskCompletionSource();
+        var first = guard.RunAsync(_ => hangs.Task);
+        guard.GiveUp();
+        await _firstEnded.Task;
+
+        _time.Advance(SaveGuard.SlowAfter);
+
+        await Assert.That((guard.IsSlow, _slow)).IsEqualTo((false, 0));
+        hangs.SetResult();
+        await first;
+    }
+
+    [Test]
+    public async Task TheNextSave_IsNotSlowByTheTimeOfTheOneGivenUp()
+    {
+        var guard = NewGuard();
+        var hangs = new TaskCompletionSource();
+        var answer = new TaskCompletionSource();
+        var first = guard.RunAsync(_ => hangs.Task);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        guard.GiveUp();
+        await _firstEnded.Task;
+        var second = guard.RunAsync(_ => answer.Task);
+
+        _time.Advance(SaveGuard.SlowAfter - TimeSpan.FromSeconds(1));
+
+        await Assert.That((guard.IsSlow, _slow)).IsEqualTo((false, 0));
+        hangs.SetResult();
+        answer.SetResult();
+        await Task.WhenAll(first, second);
+    }
 }

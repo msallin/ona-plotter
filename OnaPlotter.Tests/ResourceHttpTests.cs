@@ -514,4 +514,29 @@ public partial class ResourceHttpTests
         await Assert.That(slow.Error).IsEqualTo("request timed out");
         await Assert.That(slow.StatusCode).IsNull();
     }
+
+    [Test]
+    public async Task AnEntryThatIsNull_IsOfNoUse()
+    {
+        var api = new WaypointApi(ApiTestHelpers.JsonClient(_ => """{ "gone": null }"""),
+            ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+
+        var waypoints = await api.GetAllAsync();
+
+        await Assert.That(waypoints).IsEmpty();
+        await Assert.That(waypoints.Unusable).Contains("gone");
+    }
+
+    // A web page of a proxy, say: not to fill the screen with.
+    [Test]
+    [Arguments(200, 200)]
+    [Arguments(201, 200)]
+    public async Task AnErrorTextThatIsNoJson_IsCutShort(int length, int told)
+    {
+        var http = ApiTestHelpers.JsonClient(_ => new string('x', length), HttpStatusCode.BadGateway);
+
+        var result = await ResourceHttp.GetTextAsync(http, ApiTestHelpers.TestBase, NullLogger.Instance);
+
+        await Assert.That(result.Error!.Length).IsEqualTo(told);
+    }
 }

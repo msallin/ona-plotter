@@ -856,6 +856,38 @@ public class ResourceImporterTests
             new UnusableItem("region 'Shoals'", "2 of its outlines are not ones the chart can show"));
     }
 
+    [Test]
+    public async Task ParseGeoJson_WhatHasNoName_GetsOne()
+    {
+        var parsed = ResourceImporter.ParseGeoJson("""
+            [ { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8.5, 47.4], [8.6, 47.5]] } },
+              { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.6, 47.4], [8.6, 47.5]]] } } ]
+            """);
+
+        await Assert.That((parsed.Routes.Single().Name, parsed.Regions.Single().Name))
+            .IsEqualTo(("Imported route", "Imported region"));
+    }
+
+    [Test]
+    [Arguments("[[8.5, 47.4]]", "it has fewer than 2 points on the chart")]
+    [Arguments("\"here\"", "a waypoint of it is missing its position or not on the chart")]
+    public async Task ParseGeoJson_ALineThatIsNone_IsLeftOut_AndSaidSo(string coordinates, string reason)
+    {
+        var parsed = ResourceImporter.ParseGeoJson(
+            $$$"""{ "type": "Feature", "geometry": { "type": "LineString", "coordinates": {{{coordinates}}} } }""");
+
+        await Assert.That(parsed.Routes).IsEmpty();
+        await Assert.That(parsed.Unusable.Single()).IsEqualTo(new UnusableItem("route 'Imported route'", reason));
+    }
+
+    [Test]
+    [Arguments("42")]
+    [Arguments("\"a string\"")]
+    public async Task ParseGeoJson_ARootThatHoldsNoFeatures_Throws(string json)
+    {
+        await Assert.That(() => ResourceImporter.ParseGeoJson(json)).Throws<FormatException>();
+    }
+
     // ---------------- Auto-detect Parse ---------------------------
 
     [Test]
@@ -884,9 +916,12 @@ public class ResourceImporterTests
     }
 
     [Test]
-    public async Task Parse_UnknownFormat_Throws()
+    [Arguments("not a file")]
+    [Arguments("")]
+    [Arguments(" \r\n\t")]
+    public async Task Parse_UnknownFormat_Throws(string content)
     {
-        await Assert.That(() => ResourceImporter.Parse("not a file"))
+        await Assert.That(() => ResourceImporter.Parse(content))
             .Throws<FormatException>();
     }
 

@@ -16,6 +16,19 @@ public class RegionApiTests
         new() { Id = "rgn-1", OuterRings = [[[47.40, 8.50], [47.41, 8.51], [47.42, 8.50], [47.40, 8.50]]] };
 
     [Test]
+    public async Task ARegionWithoutAnId_IsNotWritten()
+    {
+        int requests = 0;
+        var api = Api(ApiTestHelpers.JsonClient(_ => { requests++; return "{}"; }));
+        var region = Triangle();
+        region.Id = "";
+
+        var saved = await api.UpdatePolygonAsync(region, new(null, [], Name: "New"));
+
+        await Assert.That((saved.Outcome, requests)).IsEqualTo((WriteOutcome.Refused, 0));
+    }
+
+    [Test]
     public async Task CreateCircle_EmitsPolygonGeometryWithProperties()
     {
         // Pins the wire shape so the region lands correctly in peer

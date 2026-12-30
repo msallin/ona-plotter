@@ -49,6 +49,17 @@ public class ResourceBodyMergeTests
         await Assert.That(merged["feature"]!["properties"]!["description"]!.GetValue<string>()).IsEqualTo("new");
     }
 
+    // No request could carry it.
+    [Test]
+    public async Task AFieldWhoseNameIsNoText_IsLeftOut()
+    {
+        var stored = Read<SignalkWaypoint>("""{ "name": "A", "x": { "a\ud800": 1 } }""");
+
+        var merged = Merge(stored, new { });
+
+        await Assert.That(merged.ToJsonString()).IsEqualTo("""{"name":"A","x":{}}""");
+    }
+
     [Test]
     public async Task StoredValues_GoBackVerbatim()
     {

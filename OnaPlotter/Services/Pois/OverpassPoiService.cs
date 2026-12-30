@@ -95,6 +95,8 @@ public sealed class OverpassPoiService : IMarinePoiService
         }
         catch (OperationCanceledException)
         {
+            // External cancel (helm panned) or our timeout: the next
+            // viewport report asks again.
             return null;
         }
         finally
@@ -118,12 +120,6 @@ public sealed class OverpassPoiService : IMarinePoiService
         {
             response = await _http.PostAsync(_endpoint, content, ct);
         }
-        catch (TaskCanceledException)
-        {
-            // External cancel (helm panned) or our timeout: the next
-            // viewport report asks again.
-            return null;
-        }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning("[marine-poi] overpass http failed: {Message}", ex.Message);
@@ -145,19 +141,14 @@ public sealed class OverpassPoiService : IMarinePoiService
             OverpassResponse? parsed;
             try
             {
-                var json = await response.Content.ReadAsStringAsync(ct);
-                if (string.IsNullOrWhiteSpace(json)) return null;
-                parsed = JsonSerializer.Deserialize(json, OnaJsonContext.Default.OverpassResponse);
+                // The bytes, not a string: a charset the header names and
+                // .NET does not know would throw.
+                await using var body = await response.Content.ReadAsStreamAsync(ct);
+                parsed = await JsonSerializer.DeserializeAsync(body, OnaJsonContext.Default.OverpassResponse, ct);
             }
-            catch (Exception ex) when (ex is JsonException
-                                          or HttpRequestException
-                                          or IOException)
+            catch (JsonException ex)
             {
-                _logger.LogWarning("[marine-poi] overpass read/parse failed: {Message}", ex.Message);
-                return null;
-            }
-            catch (TaskCanceledException)
-            {
+                _logger.LogWarning("[marine-poi] overpass parse failed: {Message}", ex.Message);
                 return null;
             }
 
@@ -172,7 +163,7 @@ public sealed class OverpassPoiService : IMarinePoiService
             // memory, with whatever it had found by then.
             bool gaveUp = parsed.Remark?.Contains("error", StringComparison.OrdinalIgnoreCase) == true;
             if (gaveUp) _logger.LogWarning("[marine-poi] overpass gave up: {Remark}", parsed.Remark);
-            return new(OverpassResponseParser.Parse(parsed, _time.GetUtcNow().UtcDateTime), Complete: !gaveUp);
+            return new(OverpassResponseParser.Parse(parsed.Elements, _time.GetUtcNow().UtcDateTime), Complete: !gaveUp);
         }
     }
 }

@@ -75,7 +75,6 @@ public sealed record ServerAutoAdvance
         RouteAdvanceMode.ArrivalCircle => "arrivalCircle",
         RouteAdvanceMode.Perpendicular => "perpendicular",
         RouteAdvanceMode.Either => "either",
-        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
     };
 
     /// <summary>

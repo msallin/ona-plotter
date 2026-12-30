@@ -28,7 +28,6 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<LoginStatusPoller> _logger;
     private ITimer? _timer;
-    private bool _disposed;
     // Coalesces overlapping probes: a network stall can leave one in
     // flight when the next tick fires, and queueing them only builds a
     // backlog of stale round-trips.
@@ -52,7 +51,6 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_disposed || _timer is not null) return Task.CompletedTask;
         _timer = _time.CreateTimer(
             _ => _ = RefreshAsync(),
             state: null, WarningHiddenInterval, WarningHiddenInterval);
@@ -69,7 +67,6 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
         _baseUrl.OnBaseUrlChanged -= HandleBaseUrlChanged;
         _timer?.Dispose();
         _timer = null;
@@ -97,8 +94,7 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
             var nowShowing = status is { ShouldShowLoginWarning: true };
             Current = status;
             var next = nowShowing ? WarningShownInterval : WarningHiddenInterval;
-            try { _timer?.Change(next, next); }
-            catch (ObjectDisposedException) { }
+            _timer?.Change(next, next);
             if (wasShowing != nowShowing) OnChanged?.Invoke();
         }
         catch (Exception ex)

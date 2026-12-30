@@ -51,20 +51,13 @@ public static class ResourceImporter
     /// (binary file, malformed, empty).</summary>
     public static ImportFormat? DetectFormat(string content)
     {
-        if (string.IsNullOrWhiteSpace(content)) return null;
-        // First non-whitespace char.
-        for (int i = 0; i < content.Length; i++)
+        var text = content.AsSpan().TrimStart();
+        return text.IsEmpty ? null : text[0] switch
         {
-            char c = content[i];
-            if (char.IsWhiteSpace(c)) continue;
-            return c switch
-            {
-                '<' => ImportFormat.Gpx,
-                '{' or '[' => ImportFormat.GeoJson,
-                _ => (ImportFormat?)null,
-            };
-        }
-        return null;
+            '<' => ImportFormat.Gpx,
+            '{' or '[' => ImportFormat.GeoJson,
+            _ => null,
+        };
     }
 
     /// <summary>Parse a GPX or GeoJSON payload, auto-detecting
@@ -79,7 +72,6 @@ public static class ResourceImporter
         {
             ImportFormat.Gpx => ParseGpx(content),
             ImportFormat.GeoJson => ParseGeoJson(content),
-            _ => throw new FormatException("Unsupported import format."),
         };
     }
 

@@ -309,8 +309,7 @@ public sealed class MarinePoiCache : IAsyncDisposable
             _dirty = false;
             foreach (var entry in entries.Values) entry.StoredLastSeenUtc = entry.Poi.LastSeenUtc;
         }
-        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException
-                                     or System.Text.Json.JsonException)
+        catch (Microsoft.JSInterop.JSException ex)
         {
             // QuotaExceededError / private-mode Safari / page-teardown
             // race: skip the persist. It stays dirty, so the next change or

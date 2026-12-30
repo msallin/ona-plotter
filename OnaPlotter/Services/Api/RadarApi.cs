@@ -49,9 +49,9 @@ public sealed class RadarApi : IRadarApi
         // failure is a read that may succeed next time; the caller keeps
         // what it had.
         if (!result.Success) return result.StatusCode == 404 ? new RadarList(null, []) : null;
-        if (result.Value is null) return null;
-        await FillLiveStateAsync(result.Value.Radars, ct);
-        return result.Value;
+        var list = result.Value!;   // ParseRadarList answers or throws
+        await FillLiveStateAsync(list.Radars, ct);
+        return list;
     }
 
     // A Radar API 3.4.0 list entry carries no status, so every entry
@@ -225,8 +225,7 @@ public sealed class RadarApi : IRadarApi
     /// carries the radar's own reason (<see cref="WriteErrorText"/>).</summary>
     public async Task<ApiResult> SetControlAsync(string radarId, string controlId, ControlValue value, CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(radarId) || string.IsNullOrEmpty(controlId))
-            return ApiResult.Fail("missing radar or control id");
+        if (string.IsNullOrEmpty(radarId)) return ApiResult.Fail("missing radar id");
         var url = _baseUrl.Combine(SignalKUrls.RadarControl(radarId, controlId));
         var result = await ResourceHttp.PutAsync(_http, url, value, SignalkJsonContext.Default.ControlValue, ct);
         return result.Success ? result : ApiResult.Fail(WriteErrorText(result.Error, result.StatusCode), result.StatusCode);

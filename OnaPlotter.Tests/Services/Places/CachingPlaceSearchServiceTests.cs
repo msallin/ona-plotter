@@ -83,6 +83,24 @@ public class CachingPlaceSearchServiceTests
         await Assert.That(await cache.TryGetAsync("zzzzz", null)).IsNull();
     }
 
+    private sealed class GivingUpKv : InMemoryKv
+    {
+        public override Task SetAsync(string key, string value, CancellationToken ct = default) =>
+            Task.FromCanceled(new CancellationToken(canceled: true));
+    }
+
+    [Test]
+    public async Task AWriteThatTheStorageGivesUp_StillBringsTheAnswer()
+    {
+        var inner = new CountingInner { NextResults = [Pl("Berlin")] };
+        var cache = new PlaceSearchCache(new GivingUpKv(), NullLogger<PlaceSearchCache>.Instance);
+        var svc = new CachingPlaceSearchService(inner, cache, () => null);
+
+        var found = await svc.SearchAsync("Berlin");
+
+        await Assert.That(found.Single().Name).IsEqualTo("Berlin");
+    }
+
     // A degree of latitude is 60 nautical miles.
     [Test]
     [Arguments(40.0, 40.8, 1)] // 48 nm

@@ -21,11 +21,10 @@ public static class OverpassResponseParser
     /// succeed. Caller passes <paramref name="now"/> so tests can pin
     /// the LastSeenUtc; production wires through <see cref="TimeProvider"/>.
     /// </summary>
-    public static IReadOnlyList<MarinePoi> Parse(OverpassResponse? response, DateTime now)
+    public static IReadOnlyList<MarinePoi> Parse(OverpassElement[] elements, DateTime now)
     {
-        if (response?.Elements is null || response.Elements.Length == 0) return [];
-        var pois = new List<MarinePoi>(response.Elements.Length);
-        foreach (var el in response.Elements)
+        var pois = new List<MarinePoi>(elements.Length);
+        foreach (var el in elements)
         {
             var poi = TryMapElement(el, now);
             if (poi is not null) pois.Add(poi);
@@ -49,7 +48,7 @@ public static class OverpassResponseParser
         if (lat is null || lon is null) return null;
         if (!ChartPosition.IsOnGlobe(lat.Value, lon.Value)) return null;
 
-        if (el.Tags is null || el.Tags.Count == 0) return null;
+        if (el.Tags is null) return null;
         var categories = MarinePoiTagRules.CategoriesOf(el.Tags);
         if (categories.Length == 0) return null;
 

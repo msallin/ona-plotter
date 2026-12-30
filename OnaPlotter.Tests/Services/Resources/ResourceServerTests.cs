@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Resources;
 
 namespace OnaPlotter.Tests.Services.Resources;
 
@@ -424,5 +425,76 @@ public class ResourceServerTests
         _server.Push("regions", "g1", Hazard);
 
         await Assert.That(told).IsEquivalentTo(["g1"]);
+    }
+
+    [Test]
+    public async Task ASubscriberThatThrows_IsLogged_AndTheNextStillHears()
+    {
+        _server.Down.Add("routes");
+        List<string> heard = [];
+        _server.Store.FailedLoadsUpdated += _ => throw new InvalidOperationException("types");
+        _server.Store.FailedLoadsUpdated += heard.Add;
+        _server.Store.OnReloaded += () => throw new InvalidOperationException("reload");
+        _server.Store.OnReloaded += () => heard.Add("reloaded");
+
+        await _server.Store.RefreshAllAsync();
+
+        await Assert.That(string.Join(" ", heard)).IsEqualTo("routes reloaded");
+        await Assert.That(_server.Log.Entries.Where(e => e.Level == LogLevel.Warning).Select(e => e.Exception?.Message))
+            .Contains("types").And.Contains("reload");
+    }
+
+    [Test]
+    public async Task ARefresh_WhileSomebodyWaitsForOneList_DoesNotReadItTwice()
+    {
+        var held = _server.Held["routes"] = new TaskCompletionSource();
+        var once = _server.Store.ReadOnceAsync("routes");
+
+        var refresh = _server.Store.RefreshAllAsync();
+        held.SetResult();
+        await Task.WhenAll(once, refresh);
+
+        await Assert.That(_server.Reads).IsEquivalentTo(s_eachOnce);
+    }
+
+    [Test]
+    public async Task AfterDispose_WaitingForAListReadsNothing()
+    {
+        await _server.Store.DisposeAsync();
+
+        await _server.Store.ReadOnceAsync("routes");
+
+        await Assert.That(_server.Reads).IsEmpty();
+    }
+
+    [Test]
+    public async Task AnAnswerThatComesAsTheStoreIsDisposed_IsToldToNobody()
+    {
+        var answer = new TaskCompletionSource();
+        var routes = new FakeRouteApi { LoadHook = () => throw new HttpRequestException("down") };
+        var store = new ResourceStore(routes, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
+            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
+        await store.RefreshAllAsync();
+        routes.LoadHook = () => answer.Task;
+        var again = store.RefreshAllAsync();
+        int heard = 0;
+        store.FailedLoadsUpdated += _ => heard++;
+        store.OnReloaded += () => heard++;
+
+        var disposal = store.DisposeAsync();
+        answer.SetResult();
+        await disposal;
+        await again;
+
+        await Assert.That(heard).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task APinWithoutAnId_IsNotPutOnTheChart()
+    {
+        _server.Store.ApplyLocal(new SignalkWaypoint { Name = "MOB", Latitude = 47, Longitude = 8 });
+
+        await Assert.That(_server.Store.Waypoints).IsEmpty();
+        await Assert.That(_server.Store.Version).IsEqualTo(0);
     }
 }

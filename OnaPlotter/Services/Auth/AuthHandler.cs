@@ -47,7 +47,8 @@ public sealed class AuthHandler : DelegatingHandler
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (!IsToServer(request.RequestUri) || request.RequestUri!.AbsolutePath == SignalKUrls.LoginPath)
+        // HttpClient hands a handler an absolute address only.
+        if (!IsToServer(request.RequestUri!) || request.RequestUri!.AbsolutePath == SignalKUrls.LoginPath)
             return await base.SendAsync(request, cancellationToken);
 
         if (request.Headers.Authorization is null && _tokens.IsValid)
@@ -108,8 +109,7 @@ public sealed class AuthHandler : DelegatingHandler
 
     // Same scheme, host and port. Asked per request: the server can change in
     // Settings.
-    private bool IsToServer(Uri? target) =>
-        target is { IsAbsoluteUri: true }
-        && Uri.TryCreate(_baseUrl.BaseUrl, UriKind.Absolute, out var server)
-        && Uri.Compare(target, server, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+    private bool IsToServer(Uri target) =>
+        Uri.Compare(target, new Uri(_baseUrl.BaseUrl), UriComponents.SchemeAndServer, UriFormat.Unescaped,
+            StringComparison.OrdinalIgnoreCase) == 0;
 }

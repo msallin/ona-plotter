@@ -352,4 +352,33 @@ public class WeatherApiTests
     {
         await Assert.That(WeatherApi.ClassifyFailure(status, error)).IsEqualTo(expected);
     }
+
+    [Test]
+    public async Task GetWarningsAsync_ReadsTheWarningsAtThePosition()
+    {
+        var (api, urls) = Build(HttpStatusCode.OK, """[{"type": "Gale"}]""");
+
+        var result = await api.GetWarningsAsync(47.5, 8.5);
+
+        await Assert.That(result.Value!.Single().StartUtc).IsNull();
+        await Assert.That(urls.Single()).Contains("/signalk/v2/api/weather/warnings?lat=47.50000&lon=8.50000");
+    }
+
+    [Test]
+    public async Task ABodyOfAnotherKind_IsMalformed_ForProvidersAndWarnings()
+    {
+        await Assert.That(() => ParseProviders("[]")).Throws<JsonException>();
+        await Assert.That(() => ParseWarnings("{}")).Throws<JsonException>();
+    }
+
+    [Test]
+    public async Task TheSameForecastAgain_IsNoChange_ALaterFetchIsOne()
+    {
+        var fetched = new DateTime(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
+        WeatherPointForecast Forecast(DateTime at) => new(47, 8, at, ParsePoints(OpenMeteoNoMarine));
+
+        await Assert.That(Forecast(fetched)).IsEqualTo(Forecast(fetched));
+        await Assert.That(Forecast(fetched).GetHashCode()).IsEqualTo(Forecast(fetched).GetHashCode());
+        await Assert.That(Forecast(fetched.AddMinutes(1))).IsNotEqualTo(Forecast(fetched));
+    }
 }

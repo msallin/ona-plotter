@@ -573,6 +573,75 @@ public class RouteEditTests
     }
 
     [Test]
+    public async Task ARestoredDraftWithoutANameOrTheOpenedPoints_CountsAsChanged_AndWritesBoth()
+    {
+        // As a draft of an earlier version has it.
+        var unnamed = new RouteEdit(new RouteDraft(Id, null, Moved, ""));
+        var named = new RouteEdit(new RouteDraft(Id, "Run", Moved, "", OpenedName: "Run"));
+
+        var changes = unnamed.Changes("Dash", Moved, null);
+
+        await Assert.That(changes.Name).IsEqualTo("Dash");
+        await Assert.That(changes.Coords).IsSameReferenceAs(Moved);
+        await Assert.That(named.IsChanged("Run", Moved)).IsTrue();
+    }
+
+    [Test]
+    public async Task ASaveOfTheNameOnly_AddsNoPointsToThoseTheServerMayHave()
+    {
+        var edit = NewEdit();
+        var renamed = edit.Changes("Dash", Opened, null);
+        edit.Sending(renamed);
+        edit.Answered(renamed, WriteOutcome.Unknown);
+
+        var next = edit.Changes("Dash", Moved, null);
+
+        await Assert.That(next.KnownCoords.Count).IsEqualTo(1);
+        await Assert.That(next.KnownCoords[0]).IsSameReferenceAs(Opened);
+    }
+
+    [Test]
+    public async Task ALateAnswerToAnEarlierNewRoute_WhoseSaveHasMovedOn_ChangesNothing()
+    {
+        var edit = new RouteEdit("Run");
+        var given = Draft(edit);
+        Draft(edit, MovedAgain);
+
+        await Assert.That(edit.StoredLate(given, "elsewhere", isCopy: false)).IsFalse();
+
+        await Assert.That(edit.RouteId).IsNull();
+    }
+
+    [Test]
+    public async Task ALateAnswerToAnEarlierSaveOfARoute_LetsTheNextOneWriteTheOpenedPointsBack()
+    {
+        var edit = NewEdit();
+        var given = Draft(edit);
+        Draft(edit, MovedAgain);
+
+        await Assert.That(edit.StoredLate(given, Id, isCopy: false)).IsFalse();
+
+        // The server has the moved points now.
+        await Assert.That(edit.Changes("Run", Opened, null).Coords).IsSameReferenceAs(Opened);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("HTTP 500")]
+    public async Task ACopyWhoseOriginalCannotBeRead_IsNotMade(string? error)
+    {
+        await using var boat = await Boat.LoadedAsync();
+        var edit = NewEdit();
+
+        var r = await edit.SaveNewAsync(boat.Store, edit.NewRoute("Dash", Moved, null),
+            () => Task.FromResult<ApiResult<SignalkRoute>?>(ApiResult<SignalkRoute>.Fail(error, 500)),
+            () => Task.CompletedTask);
+
+        await Assert.That((r.Outcome, boat.Server.Count)).IsEqualTo((WriteOutcome.Refused, 0));
+        await Assert.That(r.Error!.Contains("(HTTP 500)")).IsEqualTo(error is not null);
+    }
+
+    [Test]
     public async Task ASaveOfNothing_LeavesNothingToLose()
     {
         var edit = NewEdit();

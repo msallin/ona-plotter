@@ -117,4 +117,24 @@ public class NoteApiTests
         await Assert.That(capturedMethod).IsEqualTo(HttpMethod.Delete);
         await Assert.That(capturedUrl).EndsWith("/notes/id%20with%20space");
     }
+
+    [Test]
+    public async Task ANoteTheServerAnswersWithNull_IsUnreadable()
+    {
+        var api = Api(ApiTestHelpers.JsonClient(_ => "null"));
+
+        await Assert.That((await api.GetAsync("n1")).IsUnreadable).IsTrue();
+    }
+
+    // Its place would be what the list shows it by.
+    [Test]
+    public async Task ANoteWithoutAPosition_IsNotWritten()
+    {
+        int requests = 0;
+        var api = Api(ApiTestHelpers.JsonClient(_ => { requests++; return "{}"; }));
+
+        var saved = await api.UpdateAsync(new() { Id = "n1", Title = "Old" }, "New", null);
+
+        await Assert.That((saved.Outcome, requests)).IsEqualTo((WriteOutcome.Refused, 0));
+    }
 }

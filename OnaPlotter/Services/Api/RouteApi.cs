@@ -103,7 +103,7 @@ public sealed class RouteApi : IRouteApi
         var body = EditedBody(original, name, coords, pointMeta);
         body.Remove("id");
         body.Remove("createdAt");
-        (body["feature"] as JsonObject)?.Remove("id");
+        body["feature"]!.AsObject().Remove("id");
         return body;
     }
 
@@ -184,6 +184,5 @@ public sealed class RouteApi : IRouteApi
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Route(id)), ct);
 
     // Metres along the route, for the lists of this app and of other clients.
-    private static double? Distance(double[][] coordsLatLon) =>
-        coordsLatLon.Length >= 2 ? RouteProgress.TotalDistanceMeters(coordsLatLon) : null;
+    private static double Distance(double[][] coordsLatLon) => RouteProgress.TotalDistanceMeters(coordsLatLon);
 }

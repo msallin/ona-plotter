@@ -297,6 +297,52 @@ public class ResourceExporterTests
     }
 
     [Test]
+    public async Task GeoJson_OfWhatHasNoName_HasAnEmptyOne()
+    {
+        var route = MakeRoute("", null, [[8.5, 47.4], [8.6, 47.5]]);
+        route.Name = null;
+        var waypoint = new SignalkWaypoint { Latitude = 47.2, Longitude = 8.7 };
+        var region = new SignalkRegion { OuterRings = [[[47.0, 8.0], [47.1, 8.0], [47.1, 8.1]]] };
+
+        foreach (var json in new[]
+        {
+            ResourceExporter.RouteGeoJson(route)!,
+            ResourceExporter.WaypointGeoJson(waypoint, Nobody)!,
+            ResourceExporter.RegionGeoJson(region)!,
+        })
+        {
+            using var doc = JsonDocument.Parse(json);
+            await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("name").GetString()).IsEqualTo("");
+        }
+    }
+
+    [Test]
+    [Arguments(null, null)]
+    [Arguments(91.0, 8.0)]
+    public async Task ANoteThatIsNotOnTheChart_IsNotExported(double? lat, double? lon)
+    {
+        var note = new SignalkNote
+        {
+            Title = "Fuel",
+            Position = lat is { } a && lon is { } b ? new NotePosition { Latitude = a, Longitude = b } : null,
+        };
+
+        await Assert.That(ResourceExporter.NoteGpx(note)).IsNull();
+        await Assert.That(ResourceExporter.NoteGeoJson(note)).IsNull();
+    }
+
+    [Test]
+    public async Task RegionGeoJson_ClosesARingThatEndsOnTheSameLatitudeAsItStarts()
+    {
+        var region = new SignalkRegion { OuterRings = [[[47.0, 8.0], [47.1, 8.0], [47.0, 8.1]]] };
+
+        using var doc = JsonDocument.Parse(ResourceExporter.RegionGeoJson(region)!);
+        var ring = doc.RootElement.GetProperty("geometry").GetProperty("coordinates")[0];
+
+        await Assert.That((ring.GetArrayLength(), ring[3][0].GetDouble(), ring[3][1].GetDouble())).IsEqualTo((4, 8.0, 47.0));
+    }
+
+    [Test]
     public async Task WaypointGpx_NullWhenLatLonMissing()
     {
         var w = new SignalkWaypoint { Name = "No-pos" };

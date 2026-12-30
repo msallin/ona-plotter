@@ -199,17 +199,49 @@ public class OverpassResponseParserTests
     }
 
     [Test]
-    public async Task Parse_NullResponse_ReturnsEmpty()
+    [Arguments("null element")]
+    [Arguments("no id")]
+    [Arguments("no position")]
+    [Arguments("a latitude only")]
+    [Arguments("no tags")]
+    public async Task Parse_LeavesOutAnElementThatCannotBePlacedOrTold(string flaw)
     {
-        var pois = OverpassResponseParser.Parse(null, Now);
-        await Assert.That(pois.Count).IsEqualTo(0);
+        var tags = new Dictionary<string, string> { ["leisure"] = "marina" };
+        var element = flaw switch
+        {
+            "null element" => null!,
+            "no id" => new OverpassElement { Type = "node", Lat = 40, Lon = -74, Tags = tags },
+            "no position" => new OverpassElement { Type = "node", Id = 7, Tags = tags },
+            "a latitude only" => new OverpassElement { Type = "node", Id = 7, Lat = 40, Tags = tags },
+            _ => new OverpassElement { Type = "node", Id = 7, Lat = 40, Lon = -74 },
+        };
+
+        var pois = OverpassResponseParser.Parse([element, Node(8, 40, -74, ("leisure", "marina"))], Now);
+
+        await Assert.That(pois.Select(p => p.Id)).IsEquivalentTo(["n8"]);
     }
 
     [Test]
-    public async Task Parse_EmptyElements_ReturnsEmpty()
+    public async Task ARelation_IsPlacedAtItsCentre()
     {
-        var pois = OverpassResponseParser.Parse(new OverpassResponse { Elements = [] }, Now);
-        await Assert.That(pois.Count).IsEqualTo(0);
+        var poi = OverpassResponseParser.TryMapElement(
+            new OverpassElement
+            {
+                Type = "relation",
+                Id = 9,
+                Center = new OverpassCenter { Lat = 40, Lon = -74 },
+                Tags = new Dictionary<string, string> { ["leisure"] = "marina" },
+            }, Now);
+
+        await Assert.That((poi!.Id, poi.Lat, poi.Lon)).IsEqualTo(("r9", 40.0, -74.0));
+    }
+
+    [Test]
+    public async Task ProjectPopupTags_KeepsNoMoreThanEightSeamarkTags()
+    {
+        var src = Enumerable.Range(0, 20).ToDictionary(i => $"seamark:part{i}", i => "x");
+
+        await Assert.That(OverpassResponseParser.ProjectPopupTags(src).Count).IsEqualTo(8);
     }
 
     [Test]
@@ -217,17 +249,14 @@ public class OverpassResponseParserTests
     {
         // Realistic shape: a few good elements + a few junk ones.
         // Parser drops the junk silently and keeps the rest.
-        var resp = new OverpassResponse
-        {
-            Elements =
-            [
-                Node(1, 40.0, -74.0, ("leisure", "marina")),
-                Node(2, double.NaN, -74.0, ("leisure", "marina")),  // bad coord
-                Node(3, 40.0, -74.0),                                  // no tags
-                Way(4, 41.0, -73.0, ("amenity", "fuel"), ("boat", "yes")),
-            ]
-        };
-        var pois = OverpassResponseParser.Parse(resp, Now);
+        OverpassElement[] elements =
+        [
+            Node(1, 40.0, -74.0, ("leisure", "marina")),
+            Node(2, double.NaN, -74.0, ("leisure", "marina")),  // bad coord
+            Node(3, 40.0, -74.0),                                  // no tags
+            Way(4, 41.0, -73.0, ("amenity", "fuel"), ("boat", "yes")),
+        ];
+        var pois = OverpassResponseParser.Parse(elements, Now);
         await Assert.That(pois.Count).IsEqualTo(2);
         await Assert.That(pois[0].Categories).IsEquivalentTo([MarinePoiCategory.Marina]);
         await Assert.That(pois[1].Categories).IsEquivalentTo([MarinePoiCategory.Fuel]);

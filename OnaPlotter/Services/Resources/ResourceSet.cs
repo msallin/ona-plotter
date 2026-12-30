@@ -196,7 +196,8 @@ internal sealed class ResourceSet<T> : IResourceSet where T : class, IStoredReso
     {
         try
         {
-            return _type.Read(json) is { } read ? _type.Normalize(id, read) : null;
+            // Only the JSON null reads as none, and that is a removal.
+            return _type.Normalize(id, _type.Read(json)!);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException)
         {

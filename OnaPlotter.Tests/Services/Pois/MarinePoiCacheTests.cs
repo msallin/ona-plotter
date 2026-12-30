@@ -152,7 +152,10 @@ public class MarinePoiCacheTests
         await Add(cache, new[]
         {
             P("n1", 40.5, -73.5, MarinePoiCategory.Marina),
-            P("n2", 50.0, 10.0, MarinePoiCategory.Marina),  // outside the test bbox
+            // Outside the test bbox: to the east, the north and the south.
+            P("n2", 50.0, 10.0, MarinePoiCategory.Marina),
+            P("n3", 41.5, -73.5, MarinePoiCategory.Marina),
+            P("n4", 39.5, -73.5, MarinePoiCategory.Marina),
         });
 
         var hits = await cache.QueryAsync(40, -74, 41, -73, Cat(MarinePoiCategory.Marina));
@@ -422,6 +425,36 @@ public class MarinePoiCacheTests
         time.Advance(MarinePoiCache.PersistDelay);
         await cache.DisposeAsync();
         await Assert.That(kv.Writes.Count).IsEqualTo(1);
+    }
+
+    private sealed class FailingKv(Exception? onRead, Exception? onWrite) : InMemoryKv
+    {
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) =>
+            onRead is null ? base.GetAsync(key, ct) : throw onRead;
+
+        public override Task SetAsync(string key, string value, CancellationToken ct = default) =>
+            onWrite is null ? base.SetAsync(key, value, ct) : throw onWrite;
+    }
+
+    [Test]
+    public async Task AStorageThatCannotBeRead_StartsEmpty_AndTakesWhatComes()
+    {
+        var cache = NewCache(new FailingKv(new JSException("SecurityError"), null));
+
+        await Add(cache, [P("n1", 40.5, -73.5)]);
+
+        await Assert.That((await cache.SnapshotAsync()).Keys).IsEquivalentTo(["n1"]);
+    }
+
+    [Test]
+    public async Task DisposeAsync_DoesNotThrow_WhenThePageIsGone()
+    {
+        var cache = NewCache(new FailingKv(null, new JSDisconnectedException("gone")));
+        await Add(cache, [P("n1", 40.5, -73.5)]);
+
+        await cache.DisposeAsync();
+
+        await Assert.That((await cache.SnapshotAsync()).Keys).IsEquivalentTo(["n1"]);
     }
 
     [Test]
