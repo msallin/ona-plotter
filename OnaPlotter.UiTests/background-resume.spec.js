@@ -12,7 +12,7 @@
 //
 // The page's visibility is emulated (document.hidden and the event): its
 // timers and frames run on while "asleep", unlike on a frozen iPad, whose
-// order of events at the wake only a device shows. The stream is the server's,
+// order of events at the wake only a device shows. The stream is the scene's,
 // plus one target of this spec's own, clear of the scene. The built-in OSM
 // chart is served one flat colour, so what is drawn over it can be told apart;
 // OpenSeaMap is served empty.
@@ -26,6 +26,9 @@ import { emulateVisibility, fulfillJson, waitForMapReady, centreOn } from './hel
 import { installPixelReader, loseAndRestoreContext, MAP_ONLY, pageAt, solidPng, startAt } from './chartPixels.js';
 import { FETCH_TIMEOUT_MS } from '../OnaPlotter/wwwroot/js/gl/glTiles.js';
 import { expectActiveRoute, expectNoActiveRoute, mockRoute, openChart } from './routeScene.js';
+import { sceneOnly } from './serverModes.js';
+
+test.use({ server: 'live' });
 
 // Shorter than what is left of the usual 60 s of silence that end a link.
 const BACK = { timeout: 30_000, intervals: [100] };
@@ -121,7 +124,10 @@ test('after a resume the link and the AIS targets are live again, and a live lin
         open.add(mine);
         ws.onClose(() => { open.delete(mine); server.close(); });
         ws.onMessage((m) => { if (live()) server.send(m); });
-        server.onMessage((m) => { if (live()) ws.send(m); });
+        server.onMessage((m) => {
+            const scene = sceneOnly(m);
+            if (live() && scene !== null) ws.send(scene);
+        });
         const target = deadUpTo === 0 ? BEFORE : AFTER;
         timers.push(setInterval(() => {
             if (!live()) return;
@@ -189,6 +195,9 @@ test('a link whose server never answers the connect is closed when it is given u
                 }
             };
         }, port);
+        // A link that no route matches and that is closed at once, Playwright
+        // opens all the same.
+        await page.routeWebSocket(`ws://localhost:${port}/`, (ws) => { ws.connectToServer(); });
         await page.goto('map');
         await waitForMapReady(page);
         await expect.poll(() => links, { ...BACK, message: 'a link that connects' }).toBeGreaterThan(0);

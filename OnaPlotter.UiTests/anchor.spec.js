@@ -14,9 +14,7 @@
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { controllableStream, waitForMapReady, blockBaseTiles, centreOn, drawnCamera } from './helpers.js';
-import {
-    NO_ALARM_BANNERS, destination, drawnAround, pageAt, startAt, withoutChrome, withoutRadar, withoutServerWaypoints,
-} from './chartPixels.js';
+import { destination, drawnAround, pageAt, startAt, withoutChrome } from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
 // About 130 m north of the boat: clear of the own-boat marker.
@@ -42,10 +40,6 @@ test.describe('The anchor watch on the chart', () => {
         test.setTimeout(90_000);
         await page.setViewportSize({ width: 1280, height: 800 });
         await blockBaseTiles(page);
-        await withoutRadar(page);
-        // An active MOB another spec raised draws its red line over the
-        // anchor's circle.
-        await withoutServerWaypoints(page);
         const send = await controllableStream(page, [
             { path: 'navigation.position', value: BOAT },
         ]);
@@ -57,7 +51,7 @@ test.describe('The anchor watch on the chart', () => {
             send([{ path: 'navigation.anchor.position', value: PIN }, { path: 'navigation.anchor.maxRadius', value: null }]);
         });
         await page.route(/navigation\/anchor\/(position|maxRadius)/, async route => {
-            if (route.request().method() !== 'PUT') return route.continue();
+            if (route.request().method() !== 'PUT') return route.fallback();
             const value = JSON.parse(route.request().postData()).value;
             if (/maxRadius/.test(route.request().url())) radius = value;
             else movedTo = value;
@@ -70,8 +64,6 @@ test.describe('The anchor watch on the chart', () => {
         await waitForMapReady(page);
         const canvas = page.locator('[data-ona-map] canvas');
         await expect(canvas).toBeVisible({ timeout: 30_000 });
-        // A MOB another spec raised would put its banner over the controls.
-        await page.addStyleTag({ content: NO_ALARM_BANNERS });
         await centreOn(page, view, ZOOM);
         const c = await drawnCamera(page);
         const metresPerPx = 40075016.686 * Math.cos(c.latitude * Math.PI / 180) / (256 * 2 ** c.zoom);

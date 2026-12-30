@@ -16,20 +16,18 @@
 //
 // The built-in OSM chart is served one flat colour (the chart check is that
 // colour filling the canvas), OpenSeaMap is refused. The waypoints are this
-// spec's own (one active MOB) and the server's course is kept off the page;
-// the stream is the server's without its waypoints and course, with the MOB
-// alarm and an anchor watch round the scene centre added to it every
-// second.
+// spec's own (one active MOB); the stream is the live scene's, with the MOB
+// alarm and an anchor watch round the scene centre added to it every second.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test context-loss.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera, fulfillJson } from './helpers.js';
+import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera, fulfillJson, withoutRadar } from './helpers.js';
 import {
-    CANVAS_ONLY, STREAM, drawnAround, freshTargets, halfPng, loseAndRestoreContext, relayStream, serverAtons, serverVessels,
-    shareOf, solidPng, startAt, withoutRadar, withoutServerCourse,
+    CANVAS_ONLY, drawnAround, freshTargets, halfPng, loseAndRestoreContext, serverAtons, serverVessels, shareOf, solidPng, startAt,
 } from './chartPixels.js';
+import { STREAM, relayStream } from './serverModes.js';
 import { openLayersAt } from './editScene.js';
 import { serveRainRadarIndex } from './rainRadar.js';
 import { LEG_COLOR_NIGHT, ROUTE, expectActiveRoute, mockRoute, openChart } from './routeScene.js';
@@ -62,6 +60,8 @@ const AIS_OFFSET = { latitude: 0.012, longitude: -0.024 };
 const apart = (a, b) => Math.hypot(a.latitude - b.latitude, a.longitude - b.longitude);
 
 test.describe('context loss on the chart', () => {
+    test.use({ server: 'live' });
+
     test('the fallback stands in, and every layer is back after each of several losses', async ({ page, request, browserName }) => {
         chromiumOnly(browserName, 'WebKit takes seconds for each picture of the canvas here, and this takes over twenty');
         // The atons tier is subscribed at a 60 s period, and a look at every
@@ -87,10 +87,8 @@ test.describe('context loss on the chart', () => {
         const tile = solidPng(CHART_RGB);
         await page.route(/tile\.openstreetmap\.org\//, (route) =>
             route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: tile }));
-        // No radar returns among the features read (chartPixels.withoutRadar).
         await withoutRadar(page);
         await page.route(/tiles\.openseamap\.org\//, (route) => route.abort());
-        await withoutServerCourse(page);
         const waypoints = {
             [MOB_ID]: {
                 name: 'MOB',
@@ -109,7 +107,7 @@ test.describe('context loss on the chart', () => {
         // North up on the scene, not following: a following camera would
         // ride the boat's circle and take the spec's target out of view.
         await startAt(page, centre, ZOOM);
-        // The server's stream, plus the MOB alarm, an anchor watch round
+        // The scene's stream, plus the MOB alarm, an anchor watch round
         // the scene centre and the spec's AIS target every second.
         const extra = () => JSON.stringify({
             context: 'vessels.self',
@@ -277,8 +275,7 @@ test.describe('context loss on the chart', () => {
     });
 
     test.describe('without a server', () => {
-        // A worker would ask for the tiles itself, past page.route.
-        test.use({ serviceWorkers: 'block' });
+        test.use({ server: 'quiet' });
 
         test('the charts in their order and look, the rain radar and the route are back after a loss', async ({ page }) => {
             const [{ latitude, longitude }] = ROUTE.points;

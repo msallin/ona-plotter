@@ -8,7 +8,7 @@
 
 import { test, expect, chromiumOnly } from './fixtures.js';
 import { CORS_HEADERS, controllableStream, drawnCamera } from './helpers.js';
-import { STREAM, installPixelReader, solidPng } from './chartPixels.js';
+import { installPixelReader, solidPng } from './chartPixels.js';
 import { waterTile } from './vectorTile.js';
 
 // The water of the vector map's light look.
@@ -63,13 +63,11 @@ async function census(page, canvas, tile = TILE_RGB) {
     }, [png, tile]);
 }
 
-/** The trip, the tiles and a silent stream, from no server. The vector map's
- *  address is answered once `address` settles. */
+/** The trip and the tiles. The vector map's address is answered once `address` settles. */
 async function stubTrip(page, address) {
     const tile = waterTile();
     const raster = solidPng([...RASTER_RGB, 255]);
     const seamark = solidPng([0, 0, 0, 0]);
-    await page.routeWebSocket(STREAM, (ws) => { ws.onMessage(() => {}); });
     // The base map has the colours of the theme.
     await page.addInitScript(() => localStorage.setItem('ona.theme.v1', 'light'));
     await page.route(/\/signalk\/v2\/api\/history\/values.*/, (route) =>

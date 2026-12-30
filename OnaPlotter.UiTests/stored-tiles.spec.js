@@ -14,7 +14,7 @@ let edition;
 const shown = (page) => page.evaluate(async (url) => (await fetch(url)).text(), TILE);
 const stored = (page) => page.evaluate(async (url) => (await caches.match(url))?.text(), TILE);
 
-test.use({ storageState: undefined });
+test.use({ storageState: undefined, serviceWorkers: 'allow' });
 
 test.beforeEach(async ({ page }) => {
     edition = 'first';

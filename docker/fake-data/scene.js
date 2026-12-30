@@ -142,8 +142,7 @@ export function ownVesselDelta(cfg, tick, rng, timestamp) {
     // Design data on the first tick and then every STATIC_EVERY_SENDS ticks
     // (once a minute at the default 1 s tick), so
     // OnaPlotter's DraftFromSignalK auto-fills at once without hammering
-    // the bus. The static vessel.draft in
-    // docker/signalk-config/settings.json emits no deltas.
+    // the bus.
     if (isStaticSend(tick - 1)) values.push(...OWN_STATIC_VALUES);
     return { context: 'vessels.self', updates: [{ timestamp, values }] };
 }

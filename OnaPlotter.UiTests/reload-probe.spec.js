@@ -10,7 +10,7 @@ let host;
 let isDown;
 let hasWorker;
 
-test.use({ storageState: undefined });
+test.use({ storageState: undefined, serviceWorkers: 'allow' });
 
 // The browser logs a server that is gone, and a worker that is not there.
 test.beforeEach(({ pageErrors }) => pageErrors.allow(/./));

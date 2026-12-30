@@ -10,7 +10,7 @@
 //     npx playwright test region-edit.spec.js
 
 import { test, expect, popup, POPUP } from './fixtures.js';
-import { centreOn, controllableStream, fulfillJson, stubEmptyServer, tapUntilOpen, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, fulfillJson, tapUntilOpen, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import {
     answerDialog, clickAt, darkChart, dialog, editBar, editPoints, mouseDrag, openLayersAt, toast,
@@ -60,7 +60,6 @@ test.describe('Region editing', () => {
         stored = { g1: region('Reef', REEF, FAR) };
         let listed = false;
         await darkChart(page);
-        await stubEmptyServer(page);
         await page.route(/\/signalk\/v2\/api\/resources\/regions(\/[\w-]+)?$/, async route => {
             const method = route.request().method();
             if (method === 'OPTIONS') return fulfillJson(route, 200, {});

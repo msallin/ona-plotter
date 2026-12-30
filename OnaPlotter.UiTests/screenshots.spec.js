@@ -28,6 +28,11 @@ mkdirSync(OUT_DIR, { recursive: true });
 /** Tile loads and the AIS fan-in settle within this on the dev stack. */
 const SETTLE_MS = 6_000;
 
+test.use({ server: 'live' });
+
+// The store shows the real map.
+test.beforeEach(({ page }) => page.route(/^https:/, (route) => route.continue()));
+
 async function shoot(page, name) {
     await page.screenshot({ path: join(OUT_DIR, name), type: 'jpeg', quality: 82 });
 }

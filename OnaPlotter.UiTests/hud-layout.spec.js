@@ -17,11 +17,7 @@
 // before and after a CSS change.
 
 import { test, expect } from './fixtures.js';
-import { expectTouchTargets, atEachViewport, seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
-
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
+import { expectTouchTargets, atEachViewport, seedMapView, twoFrames } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
@@ -117,8 +113,6 @@ async function stubSignalk(page, delta) {
         localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
         localStorage.setItem('ona.serverTrackVisible.v1', 'false');
     });
-
-    await stubEmptyServer(page);
 
     // Mock the SignalK WebSocket: the app sends a subscribe payload,
     // we just stream the values back. Keep the connection open

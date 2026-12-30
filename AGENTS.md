@@ -309,6 +309,9 @@ BASE_URL=http://localhost:5282 FUZZ_CLICKS=200 npm run test:fuzz
 - Specs import `test` from `./fixtures.js`, which fails a test whose page raised
   errors, and find the chart through the `data-ona-*` hooks and the test handle,
   never CSS classes (`OnaPlotter.UiTests/README.md`).
+- A spec sees an empty Signal K server of its own (`server: 'quiet'`), and serves
+  what it needs itself; `live` and `write` reach the real one and are for the
+  specs a node test lists (README "The server of a test").
 - A crash the fuzzer finds becomes a named smoke test, once its root cause is
   fixed.
 

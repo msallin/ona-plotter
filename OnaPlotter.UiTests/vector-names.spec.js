@@ -12,7 +12,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test vector-names.spec.js
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, controllableStream, openChartWithoutServer, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, centreOn, controllableStream, openChartWith } from './helpers.js';
 import { drawnAround, loseAndRestoreContext, solidPng, startAt, withoutChrome } from './chartPixels.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { tileOf } from './gridChart.js';
@@ -80,20 +80,13 @@ async function openNamedMap(page, { charts = {}, boat = null } = {}) {
         for (const key of ['enabledChartIds', 'quickBarChartIds', 'chartOrder']) localStorage.setItem(`ona.${key}.v1`, ids);
     }, ['osm-vector', ...Object.keys(charts)].join('\n'));
     await startAt(page, MIDDLE, ZOOM);
-    if (boat) {
-        await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
-        await stubEmptyServer(page);
-        await page.goto('map');
-        await waitForMapReady(page);
-    } else await openChartWithoutServer(page, charts);
+    if (boat) await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
+    await openChartWith(page, charts);
     await centreOn(page, MIDDLE, ZOOM);
     return served;
 }
 
 test.describe('The names of the vector base map', () => {
-    // A worker would ask for the tiles itself, past page.route.
-    test.use({ serviceWorkers: 'block' });
-
     test('are at their places, from their zoom on', async ({ page }) => {
         await openNamedMap(page);
         await expectNames(page, ['town', 'bay']);

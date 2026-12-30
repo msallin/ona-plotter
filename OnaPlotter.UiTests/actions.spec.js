@@ -4,7 +4,7 @@
 // panels, navigation) that don't need live data to open/close.
 
 import { test, expect } from './fixtures.js';
-import { fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { fulfillJson, waitForMapReady } from './helpers.js';
 
 /** Right-clicks the middle of the chart and waits for the context menu.
  * A right-click before the chart attached its input handlers lands on a
@@ -88,7 +88,6 @@ test('Add Region dialog shows radius preset chips', async ({ page }) => {
 
 test('Enter on the focused Cancel of a delete question deletes nothing', async ({ page }) => {
     const deletes = [];
-    await stubEmptyServer(page);
     await page.route(/\/signalk\/v2\/api\/resources\/waypoints(\/[\w-]+)?$/, route => {
         if (route.request().method() === 'DELETE') deletes.push(route.request().url());
         return fulfillJson(route, 200, {

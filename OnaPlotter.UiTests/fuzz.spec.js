@@ -4,9 +4,8 @@
 // it back. No step may raise the Blazor error UI or write an error to the
 // console, and afterwards the page still draws the own boat.
 //
-// Reads come from the live server; every write to it is answered here with an
-// empty 200, so nothing reaches it. The public server of the harbours and
-// marinas is never asked: the spec answers for it.
+// The scene is the live server's, which gets none of the writes. The public
+// server of the harbours and marinas is never asked: the spec answers for it.
 //
 // Runs on demand only, after a larger change: without FUZZ_CLICKS it skips. In
 // CI a run started by hand has it (.github/workflows/ci.yml).
@@ -16,15 +15,16 @@
 
 import { test, expect } from './fixtures.js';
 import {
-    CORS_HEADERS, SK_URL, dismissInitialOverlays, fulfillJson, scene, screenPointOf, seededRandom,
-    waitForMapReady, setCamera,
+    dismissInitialOverlays, fulfillJson, scene, screenPointOf, seededRandom, waitForMapReady, setCamera,
 } from './helpers.js';
 import { darkChart } from './editScene.js';
 import { MAP_ONLY, loseAndRestoreContext } from './chartPixels.js';
+import { SK_URL } from './serverModes.js';
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);
 const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS || '0', 10);
 
+test.use({ server: 'live' });
 test.skip(!(FUZZ_CLICKS > 0), 'on demand only: FUZZ_CLICKS=200 npm run test:fuzz');
 
 // The test timeout bounds the worst case per step, so the count can be raised
@@ -180,16 +180,6 @@ function walker(page, rng) {
     };
 }
 
-/** Answers every write to the server here, but the sign-in's. */
-async function keepWritesHere(page) {
-    await page.route(/\/signalk\/v\d+\/(api|applicationData)\//, route => {
-        const method = route.request().method();
-        return method === 'GET' || method === 'HEAD' || method === 'OPTIONS'
-            ? route.fallback()
-            : route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}' });
-    });
-}
-
 /** Answers the chart's question for harbours and marinas with some spread over
  * the area asked for. */
 async function serveMarinePois(page) {
@@ -240,7 +230,6 @@ test('a random walk over the chart page', async ({ page, request, browserName, p
     test.setTimeout(SETUP_BUDGET_MS + FUZZ_CLICKS * PER_STEP_BUDGET_MS);
     console.log(`[${browserName}] FUZZ_SEED=${FUZZ_SEED} FUZZ_CLICKS=${FUZZ_CLICKS} SK_URL=${SK_URL}`);
     await darkChart(page);
-    await keepWritesHere(page);
     await serveMarinePois(page);
 
     await page.goto('map');

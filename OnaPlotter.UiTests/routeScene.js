@@ -4,7 +4,7 @@
 // points (window.__onaMap).
 
 import { expect, popup, POPUP } from './fixtures.js';
-import { centreOn, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady, blockBaseTiles } from './helpers.js';
+import { centreOn, fulfillJson, screenPointOf, waitForMapReady, blockBaseTiles } from './helpers.js';
 import { drawnAround, withoutChrome } from './chartPixels.js';
 
 /** The route, its waypoints about 5.6 km apart, running north. */
@@ -52,8 +52,8 @@ const RESOURCE = {
  * `values` (path/value pairs) are the first delta the stream sends. A
  * pointIndex PUT ("Make WP N next") moves the course as on a server, and a PUT
  * of a route or of the active route is taken; it tells of each over the stream.
- * The rest of the server is empty (`stubEmptyServer`), and chart tiles are
- * refused. A more specific `page.route` registered after this wins.
+ * Chart tiles are refused. A more specific `page.route` registered after this
+ * wins.
  * With `autoAdvance` the server has that setting; it moves on when told
  * (`moveOn`).
  * Returns the bodies of the pointIndex PUTs, in order, `courseChanges`, what
@@ -99,7 +99,6 @@ export async function mockRoute(page, { active = true, next = 1, values = [], au
         sendCourse();
     };
     await blockBaseTiles(page);
-    await stubEmptyServer(page);
     await page.route(/\/signalk\/v2\/api\/resources\/routes$/, route => fulfillJson(route, 200, routes));
     await page.route(/\/signalk\/v[12]\/api\/resources\/routes\/[^/]+$/, route => {
         const id = new URL(route.request().url()).pathname.split('/').at(-1);

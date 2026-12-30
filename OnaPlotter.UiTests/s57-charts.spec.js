@@ -21,7 +21,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { test, expect, popup, POPUP } from './fixtures.js';
-import { CORS_HEADERS, centreOn, fulfillJson, openChartWithoutServer, screenPointOf, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, centreOn, fulfillJson, openChartWith, screenPointOf, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -107,14 +107,11 @@ async function open(page, answer, { on = ['osm', 'enc'], zoom = ZOOM, charts = {
         for (const key of ['enabledChartIds', 'quickBarChartIds', 'chartOrder']) localStorage.setItem(`ona.${key}.v1`, ids);
     }, on.join('\n'));
     await startAt(page, middle, zoom);
-    await openChartWithoutServer(page, { enc: CHART, ...charts }, regions);
+    await openChartWith(page, { enc: CHART, ...charts }, regions);
     await centreOn(page, middle, zoom);
 }
 
 test.describe('An S-57 chart', () => {
-    // A worker would ask for the tiles itself, past page.route.
-    test.use({ serviceWorkers: 'block' });
-
     test('is switched on in Layers, says what it does not show and has a shade for each depth', async ({ page }) => {
         await open(page, () => SHADES, { on: ['osm'] });
         await expectColors(page, places.map(() => OSM));

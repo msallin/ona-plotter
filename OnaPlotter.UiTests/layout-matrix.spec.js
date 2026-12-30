@@ -19,10 +19,6 @@ import {
     atEachViewport, expectTouchTargets, expectWeather, layoutWired, mockCurrents, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork, weatherForecast,
 } from './helpers.js';
 
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
-
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
 

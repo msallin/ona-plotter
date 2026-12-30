@@ -29,6 +29,7 @@ const STALE_MS = 5_000;
 // little before the page was hidden.
 const FRESH_MS = STALE_MS - 500;
 
+test.use({ server: 'live' });
 test.skip(process.env.RADAR !== '1', 'needs the fake radar (FAKE_RADAR=1) and RADAR=1');
 
 /** The canvas pixels in the strong echoes' colour. */

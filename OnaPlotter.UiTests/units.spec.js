@@ -4,9 +4,6 @@
 import { expect, test } from './fixtures.js';
 import { fulfillJson, mockActiveRoute, waitForMapReady } from './helpers.js';
 
-// WebKit loads past the stubs once the worker controls the page.
-test.use({ serviceWorkers: 'block' });
-
 /** A preset as signalk-server 2.38 answers it, shortened. */
 const IN_FEET = {
     name: 'Nautical Imperial (US)',

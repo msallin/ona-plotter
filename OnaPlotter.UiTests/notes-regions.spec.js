@@ -11,10 +11,9 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test notes-regions.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
-import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn, mockWeatherAbsent } from './helpers.js';
+import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn, mockWeatherAbsent, serveResources } from './helpers.js';
 import {
-    colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt, withoutChrome,
-    withoutRadar, withoutServerCourse, withoutVesselList,
+    colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, startAt, withoutChrome,
 } from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
@@ -65,11 +64,8 @@ test.describe('Notes and regions on the chart', () => {
         await page.setViewportSize({ width: 1280, height: 800 });
         await blockBaseTiles(page);
         await serveResources(page, {
-            regions: { harbour: HARBOUR, cables: CABLES, line: LINE }, notes: { rock: NOTE }, waypoints: {}, routes: {}, charts: {},
+            regions: { harbour: HARBOUR, cables: CABLES, line: LINE }, notes: { rock: NOTE },
         });
-        await withoutServerCourse(page);
-        await withoutVesselList(page);
-        await withoutRadar(page);
         // No weather card: it takes room from what a camera fit (Focus, Fit)
         // has, and so moves the view.
         await mockWeatherAbsent(page);
@@ -206,10 +202,7 @@ test.describe('Layers panel on a phone', () => {
             feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [BOAT.longitude, BOAT.latitude] } },
         }]));
         await blockBaseTiles(page);
-        await serveResources(page, { regions: {}, notes: {}, waypoints, routes: {}, charts: {} });
-        await withoutServerCourse(page);
-        await withoutVesselList(page);
-        await withoutRadar(page);
+        await serveResources(page, { waypoints });
         await mockWeatherAbsent(page);
         await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
         await startAt(page, BOAT, ZOOM);

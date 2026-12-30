@@ -8,7 +8,7 @@
 //     npx playwright test route-save.spec.js
 
 import { test, expect } from './fixtures.js';
-import { controllableStream, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { controllableStream, fulfillJson, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import { watchPageErrors } from './pageErrors.js';
 import { answerDialog, darkChart, dialog, editBar, openLayersAt, toast } from './editScene.js';
@@ -19,10 +19,6 @@ const HARBOUR = route('Harbour run', [7.841, 47.997], [7.858, 48.0]);
 const NORTH = route('North leg', [7.845, 48.001], [7.85, 48.004]);
 /** Stands for the id the app chose for a new route. */
 const NEW_ID = 'new';
-
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
 
 test.describe('Saving a route', () => {
     /** Every write of a route as { method, id, name }, in order. */
@@ -41,7 +37,6 @@ test.describe('Saving a route', () => {
     /** Stubs the server for `page`, which shares it with every other tab. */
     async function stub(page) {
         await darkChart(page);
-        await stubEmptyServer(page);
         await page.route(/\/navigation\/course\/activeRoute$/, r => {
             if (r.request().method() === 'PUT') courses.push(r.request().postDataJSON().href);
             return fulfillJson(r, 200, {});

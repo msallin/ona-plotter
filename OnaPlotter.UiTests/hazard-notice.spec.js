@@ -1,17 +1,15 @@
 // A hazard area whose outline the server has wrong: it is not on the chart,
 // and a notice names it, as the hazard alarm does not cover it. A hazard
-// whose outline is valid is drawn all the same. The stream, the course and
-// the saved resources are stubbed; the chart is one dark colour, so the
+// whose outline is valid is drawn all the same. The stream and the regions
+// are stubbed; the chart is one dark colour, so the
 // hazard's fill and edge can be told from it.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test hazard-notice.spec.js
 
 import { test, expect } from './fixtures.js';
-import { controllableStream, waitForMapReady } from './helpers.js';
+import { controllableStream, serveResources, waitForMapReady } from './helpers.js';
 import { darkChart } from './editScene.js';
-import {
-    colorsAt, MAP_ONLY, mix, near, serveResources, startAt, withoutRadar, withoutServerCourse, withoutVesselList,
-} from './chartPixels.js';
+import { colorsAt, MAP_ONLY, mix, near, startAt } from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
 const ZOOM = 15;
@@ -39,10 +37,7 @@ const OPEN = { latitude: 43.1970, longitude: -7.5990 };
 test('a hazard area with an invalid outline is named in a notice, a valid one is drawn', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await darkChart(page);
-    await serveResources(page, { regions: { shoal: SHOAL, cables: CABLES }, notes: {}, waypoints: {}, routes: {}, charts: {} });
-    await withoutServerCourse(page);
-    await withoutRadar(page);
-    await withoutVesselList(page);
+    await serveResources(page, { regions: { shoal: SHOAL, cables: CABLES } });
     await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
     await startAt(page, BOAT, ZOOM);
     await page.goto('map');

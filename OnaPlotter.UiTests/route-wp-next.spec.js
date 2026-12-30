@@ -14,10 +14,6 @@
 import { test, expect } from './fixtures.js';
 import { expectActiveRoute, mockRoute, openChart, waypointAt } from './routeScene.js';
 
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
-
 test('a tap on a waypoint asks before it is made next, the menu does it at once and offers Undo', async ({ page }) => {
     const { pointIndexPuts } = await mockRoute(page);
     await openChart(page);

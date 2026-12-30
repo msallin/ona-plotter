@@ -12,8 +12,8 @@
 // they are: it centres the camera on each target in turn, with follow off
 // so the camera stays there, and it picks the empty point away from
 // everything any target can draw now (emptiestPoint). The CPA alarms and
-// the targets' names are off, and the server's waypoints, course, AtoNs
-// and own vessel are kept off the page: the chart draws nothing else, and
+// the targets' names are off, and the server's AtoNs and own vessel are kept
+// off the page: the chart draws nothing else, and
 // nothing over a target (the moored one lies by an AtoN, inside the boat's
 // circle).
 //
@@ -21,11 +21,9 @@
 //     npx playwright test ais.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
-import {
-    CANVAS_ONLY, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt, STREAM, relayStream,
-    withoutAtonsAndSelf, withoutCpa, withoutRadar, withoutServerWaypoints, withoutWaypointValues,
-} from './chartPixels.js';
+import { waitForMapReady, blockBaseTiles, centreOn, withoutRadar } from './helpers.js';
+import { CANVAS_ONLY, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt } from './chartPixels.js';
+import { STREAM, relayStream, sceneOnly } from './serverModes.js';
 
 const ZOOM = 12;
 // Targets this close to the canvas edge may be drawn half off it.
@@ -70,9 +68,20 @@ function withShipTypeNames(frame) {
     return JSON.stringify(delta);
 }
 
+/**
+ * A stream frame, or null when it is about an AtoN or the own vessel
+ * `selfId`: neither they nor the own vessel's vector then lie over a target.
+ */
+function withoutAtonsAndSelf(frame, selfId) {
+    const { context } = JSON.parse(String(frame));
+    return context?.startsWith('atons.') || context === 'vessels.self' || context === `vessels.${selfId}` ? null : frame;
+}
+
 const seenAt = (page, canvas, point) => drawnAround(page, canvas, null, [point], ZOOM, BOX, EDGE).then(([seen]) => seen);
 
 test.describe('AIS on the chart', () => {
+    test.use({ server: 'live' });
+
     test('draws a marker in its type colour at every AIS target the server reports', async ({ page, request, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(180_000);
@@ -80,7 +89,6 @@ test.describe('AIS on the chart', () => {
         // tiles are refused, so the most common colour is the empty chart.
         await blockBaseTiles(page);
         await withoutRadar(page);
-        await withoutServerWaypoints(page);
         // A transponder's static report, the ship type in it, comes apart
         // from its positions, the next one up to a minute later.
         let start;
@@ -90,9 +98,13 @@ test.describe('AIS on the chart', () => {
         }, { timeout: 75_000, message: 'every target has reported its ship type' }).toEqual([]);
         expect(start.self).not.toBeNull();
         await page.routeWebSocket(STREAM, (ws) => relayStream(ws,
-            (frame) => withShipTypeNames(withoutWaypointValues(withoutAtonsAndSelf(frame, start.self.id)))));
-        await withoutCpa(page);
-        await page.addInitScript(() => localStorage.setItem('ona.aisLabelsVisible.v1', 'false'));
+            (frame) => withShipTypeNames(sceneOnly(withoutAtonsAndSelf(frame, start.self.id)))));
+        await page.addInitScript(() => {
+            localStorage.setItem('ona.aisLabelsVisible.v1', 'false');
+            // No CPA line, and no Danger name moved away from its target
+            // (DangerLabels). AlarmRuleId titles, one per line.
+            localStorage.setItem('ona.disabledAlarmRules.v1', 'CPA\nCPA SERVER');
+        });
         const fresh = freshTargets(start.targets);
         expect(fresh.length).toBeGreaterThanOrEqual(5);
         await startAt(page, start.self, ZOOM);

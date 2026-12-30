@@ -13,7 +13,7 @@ let host;
 let hanging;
 let linkUp;
 
-test.use({ storageState: undefined });
+test.use({ storageState: undefined, serviceWorkers: 'allow' });
 test.skip(({ browserName }) => browserName !== 'chromium', 'counts on the connection limit of Chromium');
 
 test.beforeEach(async ({ page }) => {

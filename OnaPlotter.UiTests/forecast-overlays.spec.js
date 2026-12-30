@@ -6,7 +6,7 @@
 
 import { test, expect } from './fixtures.js';
 import {
-    controllableStream, fulfillJson, mockCurrents, mockWeather, mockWeatherAbsent, resizeTo, stubEmptyServer, stubSelfDelta, waitForMapReady,
+    controllableStream, fulfillJson, mockCurrents, mockWeather, mockWeatherAbsent, resizeTo, stubSelfDelta, waitForMapReady,
     weatherForecast,
 } from './helpers.js';
 import { darkChart, editBar, openLayersAt, toggleLayers } from './editScene.js';
@@ -20,10 +20,6 @@ const CURRENT_INK = [109, 40, 217];
 /** 15 kn from the north at every hour: a barb that is turned has no pixel of the plain ink. */
 const NORTHERLY = weatherForecast(50).map(record => ({ ...record, wind: { speedTrue: 7.7, directionTrue: 0 } }));
 const FORECAST_REQUEST = '/weather/forecasts/point';
-
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
 
 const bar = page => page.locator('.forecast-bar');
 const time = page => bar(page).locator('.forecast-bar-time');
@@ -41,7 +37,6 @@ const ROUTE = { name: 'Harbour run', feature: { type: 'Feature', properties: {},
 /** Opens the chart; `weather` puts the stub of the Weather API on the page, `stream` the Signal K one. */
 async function openChart(page, weather, stream = () => stubSelfDelta(page, [{ path: 'navigation.position', value: HERE }])) {
     await darkChart(page);
-    await stubEmptyServer(page);
     const stub = await weather();
     await stream();
     // Not following the boat: that chart moves when a panel closes, and a view
