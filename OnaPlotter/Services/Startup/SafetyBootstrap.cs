@@ -22,7 +22,8 @@ namespace OnaPlotter.Services.Startup;
 /// subscribers are activated so no alarm is evaluated against an empty
 /// snooze list; the read is local, like the settings load. A failure is
 /// logged and the manager starts with no snoozes.</item>
-/// <item><c>AlarmPublisher</c> (publishes local alarms to the server),
+/// <item><c>AlarmSounder</c> (the alarm sound), <c>AlarmPublisher</c>
+/// (publishes local alarms to the server),
 /// <c>AlarmEvaluationDriver</c> (data-driven and 1 Hz alarm evaluation),
 /// <c>AutoAdvanceService</c>, <c>INavigationAverages</c>,
 /// <c>RegionFlawNotices</c> (hazard areas that cannot be read),
@@ -49,6 +50,8 @@ public sealed class SafetyBootstrap : IHostedService
             () => services.GetRequiredService<IAlarmManager>().InitializeAsync(),
             () =>
             {
+                // Before the first evaluation, or it misses that one's alarm.
+                services.GetRequiredService<AlarmSounder>();
                 services.GetRequiredService<AlarmPublisher>();
                 services.GetRequiredService<AlarmEvaluationDriver>();
                 services.GetRequiredService<AutoAdvanceService>();

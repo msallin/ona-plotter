@@ -80,6 +80,7 @@ public class StartupWiringTests
         services.AddSingleton(((AlarmsProxy)(object)DispatchProxy.Create<IAlarmManager, AlarmsProxy>()).Init(e));
         services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
         services.AddSingleton<OnaPlotter.Services.Api.IAuthApi>(new LoginStatusPollerTests.FakeAuthApi());
+        services.AddSingleton(sp => Uninit<AlarmSounder>(e, "sounder"));
         services.AddSingleton(sp => Uninit<AlarmPublisher>(e, "publisher"));
         services.AddSingleton(sp => Uninit<AlarmEvaluationDriver>(e, "driver"));
         services.AddSingleton(sp => Uninit<AutoAdvanceService>(e, "autoadvance"));
@@ -129,7 +130,7 @@ public class StartupWiringTests
         // Construction of hosted services: connection deps are injected;
         // the alarm subscribers and MOB are not built yet.
         await Assert.That(e.Log.Contains("ctor:connection-deps")).IsTrue();
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor", "ctor:buddies" })
+        foreach (var late in new[] { "ctor:sounder", "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor", "ctor:buddies" })
         {
             await Assert.That(e.Log.Contains(late)).IsFalse();
         }
@@ -145,8 +146,10 @@ public class StartupWiringTests
         await Assert.That(string.Join(",", started.Skip(1).Take(5)))
             .IsEqualTo("login,socket,refresh:startup,mob,alarms");
         // Snoozes are rehydrated before any alarm subscriber is built.
-        await Assert.That(started.IndexOf("alarms")).IsLessThan(started.IndexOf("ctor:publisher"));
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor", "ctor:buddies" })
+        await Assert.That(started.IndexOf("alarms")).IsLessThan(started.IndexOf("ctor:sounder"));
+        // And the first alarm finds the sound listening.
+        await Assert.That(started.IndexOf("ctor:sounder")).IsLessThan(started.IndexOf("ctor:driver"));
+        foreach (var late in new[] { "ctor:sounder", "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor", "ctor:buddies" })
         {
             await Assert.That(started.Contains(late)).IsTrue();
         }

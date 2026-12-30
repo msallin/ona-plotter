@@ -35,8 +35,8 @@ export async function waitForMapReady(page) {
     await dismissInitialOverlays(page);
 }
 
-/** Waits until MainLayout has imported and wired its modules: the banner's
- * height is the last of them to show on the page. */
+/** Waits until the layout has rendered and imports its modules: the alarm
+ * banner's height shows on the page. */
 export async function layoutWired(page) {
     await page.waitForFunction(() =>
         document.documentElement.style.getPropertyValue('--alarm-banner-h') !== '');

@@ -5,7 +5,7 @@
 @inject IAppSettings Settings
 @inject IToastService Toasts
 @inject IAlarmManager Alarms
-@inject NextWaypointOffers Offers
+@inject OnaPlotter.Services.Alarms.AlarmSounder Sounder
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject OnaPlotter.Services.UpdateChecker Updates
@@ -267,289 +267,16 @@
             var activeAlarms = Alarms.ActiveAlarms;
             var snoozed = Alarms.SnoozedTargets;
         }
-        @{ var hiddenAlarms = Alarms.HiddenAlarmsCount; }
-        @* role=alert + aria-live=assertive so screen readers
-           announce every CPA / Shallow / Anchor alarm the moment
-           it lands. Without this SR users get zero audio cue from
-           the banner stack; the audible alarm speaker is the only
-           signal and it's trivially silenced. aria-atomic means
-           the whole banner is re-read on change, not just the diff
-           (a changed TCPA on the same target reads as a fresh
-           announcement). The stack stays in the DOM, empty and zero
-           height without alarms, so alarmBannerLayout.js can publish
-           its height (--alarm-banner-h) for the toasts on a phone. *@
-        <div class="alarm-banner-stack" @ref="_alarmStackRef" role="alert" aria-live="assertive" aria-atomic="true">
-            @if (activeAlarms.Count > 0)
-            {
-                @foreach (var a in activeAlarms)
-                {
-                    @* oncontextmenu:preventDefault silences the iOS /
-                       right-click browser menu on the banner. Without it
-                       long-press on an acknowledge triggers "Copy / Share"
-                       instead of the hold-to-dismiss gesture, per field
-                       report. *@
-                    <div class="alarm-banner @(a.Severity == AlarmSeverity.Danger ? "alarm-banner-danger" : "alarm-banner-warn")"
-                         @key="a.Key"
-                         @oncontextmenu:preventDefault @oncontextmenu:stopPropagation
-                         @oncontextmenu="NoOpContextMenu">
-                        @if (a.Severity == AlarmSeverity.Danger)
-                        {
-                            @* Hold-to-dismiss on Danger alarms. A drag-
-                               anchor alarm or a grounding warning shouldn't
-                               clear from a pocket brush or an accidental
-                               double-tap; the captain has to mean it.
-                               Keyboard parity: Space-held on a focused
-                               banner runs the same hold. Mirrors the
-                               autopilot engage pattern. No aria-label:
-                               it would stand in for the alarm's text, for
-                               a screen reader and the live region. *@
-                            <div class="alarm-body alarm-body-hold @(HoldingAlarmKey == a.Key ? "alarm-holding" : "")"
-                                 style="@OnaPlotter.Utilities.HoldToConfirm.Style"
-                                 role="button" tabindex="0"
-                                 @onpointerdown="() => StartAlarmHold(a)"
-                                 @onpointerup="EndAlarmHold"
-                                 @onpointerleave="EndAlarmHold"
-                                 @onpointercancel="EndAlarmHold"
-                                 @onkeydown="(e) => OnAlarmKeyDown(e, a)"
-                                 @onkeyup="OnAlarmKeyUp"
-                                 title="Hold (or hold Space) to dismiss">
-                                <strong>@a.Title</strong> <AlarmText Alarm="a" />
-                                @if (!a.Audible) { <span class="alarm-muted">muted</span> }
-                                <span class="alarm-hold-hint">hold to dismiss</span>
-                            </div>
-                        }
-                        else
-                        {
-                            @* Warnings dismiss through an explicit button,
-                               never a tap anywhere on the banner: it drops
-                               in under the topbar exactly where the helm
-                               is tapping the chart. *@
-                            <div class="alarm-body">
-                                <strong>@a.Title</strong> <AlarmText Alarm="a" />
-                                @if (!a.Audible) { <span class="alarm-muted">muted</span> }
-                            </div>
-                        }
-                        @if (Offers.CanMoveOn(a))
-                        {
-                            @* One-tap "arrived, on to the next leg" for
-                               multi-WP routes. *@
-                            <button class="alarm-action" @onclick="() => Offers.NextWaypointAsync(a)" @onclick:stopPropagation
-                                    title="Advance the active route to the next waypoint">
-                                Next WP
-                            </button>
-                        }
-                        @if (a.CanMute)
-                        {
-                            @* Stops the klaxon, keeps the banner. Synced to
-                               the other plotters when the server allows. *@
-                            <button class="alarm-snooze alarm-mute" @onclick="() => MuteOne(a)" @onclick:stopPropagation
-                                    title="Stop the alarm sound; the alarm stays on screen">
-                                Mute
-                            </button>
-                        }
-                        @if (a.TargetKey is not null && a.Snoozeable)
-                        {
-                            <button class="alarm-snooze" @onclick="() => SnoozeOne(a)" @onclick:stopPropagation
-                                    title="Silence this target for @Alarms.SnoozeDurationMinutes minutes">
-                                Snooze @Alarms.SnoozeDurationMinutes m
-                            </button>
-                        }
-                        @if (a.Severity != AlarmSeverity.Danger)
-                        {
-                            <button class="alarm-action alarm-dismiss" @onclick="() => DismissOne(a)" @onclick:stopPropagation
-                                    title="Dismiss this warning">
-                                Dismiss
-                            </button>
-                        }
-                    </div>
-                }
-                @if (hiddenAlarms > 0)
-                {
-                    @* Overflow hint: tells the helm that dismissing the top
-                       alarm will reveal another one beneath. Clicking opens
-                       the alarm log where the full list lives. Matches the
-                       banner styling so it doesn't draw more attention than
-                       the actual alarms above it. *@
-                    <button class="alarm-overflow alarm-overflow-wide"
-                            @onclick="ToggleAlarmLog"
-                            title="Open notifications to see all @(activeAlarms.Count + hiddenAlarms) active">
-                        +@hiddenAlarms more (tap to open)
-                    </button>
-                }
-                @if (activeAlarms.Count + hiddenAlarms > 1)
-                {
-                    @* Compact tier shows only the top banner, so the count
-                       of everything behind it lives here instead. *@
-                    <button class="alarm-overflow alarm-overflow-compact"
-                            @onclick="ToggleAlarmLog"
-                            title="Open notifications to see all @(activeAlarms.Count + hiddenAlarms) active">
-                        +@(activeAlarms.Count + hiddenAlarms - 1) more (tap to open)
-                    </button>
-                }
-            }
-        </div>
+        <AlarmBanner Active="activeAlarms" HiddenCount="Alarms.HiddenAlarmsCount" OnShowAll="ToggleAlarmLog" />
 
-        @* Snooze chips: a choice the helm made ("shut up about this
-           target"), undone with a tap. A dismissed alarm's cooldown
-           gets no chip: it is no choice, and the chip would be
-           noise. *@
         @if (snoozed.Count > 0)
         {
-            <div class="snooze-chips @(activeAlarms.Count > 0 ? "snooze-chips-below-banner" : "")">
-                @foreach (var s in snoozed)
-                {
-                    <button class="snooze-chip" @onclick="() => UnsnoozeOne(s.TargetKey)" @key="s.TargetKey"
-                            title="Un-snooze @s.Label">
-                        <span class="snooze-chip-label">Snoozed: @s.Label</span>
-                        <span class="snooze-chip-time">@FormatRemaining(s.ExpiresAt)</span>
-                        <span class="snooze-chip-close">x</span>
-                    </button>
-                }
-            </div>
+            <SnoozeChips Snoozed="snoozed" BelowBanner="activeAlarms.Count > 0" />
         }
 
         @if (alarmLogOpen)
         {
-            <HoldsChart />
-            @* Backdrop: tap anywhere outside the panel to dismiss. Invisible
-               on desktop (just serves as an outside-click target), dimmed
-               on phone under the bottom-sheet so the sheet reads as modal. *@
-            <div class="alarm-log-backdrop" @onclick="ToggleAlarmLog"></div>
-            <div class="alarm-log-panel"
-                 role="dialog" aria-modal="true" aria-labelledby="alarm-log-title"
-                 tabindex="-1"
-                 @ref="_alarmLogPanelRef"
-                 @onclick:stopPropagation
-                 @onkeydown="OnAlarmLogKeyDown">
-                <div class="alarm-log-header">
-                    <strong id="alarm-log-title">Notifications</strong>
-                    <button class="alarm-log-close" @onclick="ToggleAlarmLog" aria-label="Close notifications">x</button>
-                </div>
-                @* Active alarms section. Shown above the dismissed history
-                   on every layout - the helm asked for this both as the
-                   single source of truth on mobile (where the banner stack
-                   is suppressed) and as a one-place "what's currently
-                   firing + what fired recently" view on desktop / tablet.
-                   Each row uses the same severity-tinted styling family as
-                   the banner; tap-target affordances are the SAME actions
-                   the banner offered (Next WP for APPROACH, Snooze for
-                   targeted alarms, Dismiss for everything). Danger alarms
-                   keep the hold-to-dismiss safety so a stray tap on a
-                   rolling cockpit can't silence a depth alarm. *@
-                @{
-                    var activeForOverlay = Alarms.ActiveAlarms;
-                }
-                @if (activeForOverlay.Count > 0)
-                {
-                    <div class="alarm-log-section alarm-log-active">
-                        <div class="alarm-log-section-title">Active</div>
-                        <ul class="alarm-log-list">
-                            @foreach (var a in activeForOverlay)
-                            {
-                                <li class="alarm-log-item alarm-log-active-item @(a.Severity == AlarmSeverity.Danger ? "alarm-log-active-danger" : "alarm-log-active-warn")"
-                                    @key="a.Key">
-                                    <span class="alarm-log-title">@a.Title</span>
-                                    <span class="alarm-log-msg"><AlarmText Alarm="a" /></span>
-                                    @if (!a.Audible) { <span class="alarm-muted">muted</span> }
-                                    <div class="alarm-log-active-actions">
-                                        @if (Offers.CanMoveOn(a))
-                                        {
-                                            <button class="alarm-action" @onclick="() => Offers.NextWaypointAsync(a)" @onclick:stopPropagation
-                                                    title="Advance the active route to the next waypoint">
-                                                Next WP
-                                            </button>
-                                        }
-                                        @if (a.CanMute)
-                                        {
-                                            <button class="alarm-snooze alarm-mute" @onclick="() => MuteOne(a)" @onclick:stopPropagation
-                                                    title="Stop the alarm sound; the alarm stays on screen">
-                                                Mute
-                                            </button>
-                                        }
-                                        @if (a.TargetKey is not null && a.Snoozeable)
-                                        {
-                                            <button class="alarm-snooze" @onclick="() => SnoozeOne(a)" @onclick:stopPropagation
-                                                    title="Silence this target for @Alarms.SnoozeDurationMinutes minutes">
-                                                Snooze @Alarms.SnoozeDurationMinutes m
-                                            </button>
-                                        }
-                                        @if (a.Severity == AlarmSeverity.Danger)
-                                        {
-                                            @* Same hold-to-dismiss the banner enforces -
-                                               a stray tap here on a rolling cockpit
-                                               shouldn't silence a depth alarm. The
-                                               existing StartAlarmHold / EndAlarmHold
-                                               / OnAlarmKeyDown / OnAlarmKeyUp pipeline
-                                               drives the visual fill on the banner side
-                                               via the .alarm-holding class; we reuse it
-                                               here so the gesture is identical. *@
-                                            <button class="alarm-action alarm-action-danger @(HoldingAlarmKey == a.Key ? "alarm-holding" : "")"
-                                                    style="@OnaPlotter.Utilities.HoldToConfirm.Style"
-                                                    @onpointerdown="() => StartAlarmHold(a)"
-                                                    @onpointerup="EndAlarmHold"
-                                                    @onpointerleave="EndAlarmHold"
-                                                    @onpointercancel="EndAlarmHold"
-                                                    @onkeydown="(e) => OnAlarmKeyDown(e, a)"
-                                                    @onkeyup="OnAlarmKeyUp"
-                                                    title="Hold to dismiss">
-                                                Hold to dismiss
-                                            </button>
-                                        }
-                                        else
-                                        {
-                                            <button class="alarm-action" @onclick="() => DismissOne(a)" @onclick:stopPropagation
-                                                    title="Dismiss this alarm">
-                                                Dismiss
-                                            </button>
-                                        }
-                                    </div>
-                                </li>
-                            }
-                        </ul>
-                    </div>
-                }
-                @if (Alarms.DismissedHistory.Count == 0 && activeForOverlay.Count == 0)
-                {
-                    <div class="alarm-log-empty">No active or recent notifications.</div>
-                }
-                else if (Alarms.DismissedHistory.Count == 0)
-                {
-                    <div class="alarm-log-empty alarm-log-empty-recent">No recent notifications.</div>
-                }
-                else if (Alarms.DismissedHistory.Count > 0)
-                {
-                    @* Coalesce consecutive entries that share the same
-                       (RuleId, Reason, TargetKey, Place) so a noisy sensor
-                       (e.g. depth flapping on every tide tick) doesn't
-                       drown the rest of the log. One row per run with
-                       a count chip and the latest timestamp; expand-
-                       on-tap is a
-                       future affordance, the count alone is enough to
-                       not lose information. *@
-                    <div class="alarm-log-section alarm-log-recent">
-                        @if (activeForOverlay.Count > 0)
-                        {
-                            <div class="alarm-log-section-title">Recent</div>
-                        }
-                        <ul class="alarm-log-list">
-                            @foreach (var g in CoalesceDismissedHistory(Alarms.DismissedHistory))
-                            {
-                                <li class="alarm-log-item alarm-log-@g.Latest.Reason.ToString().ToLowerInvariant()"
-                                    @key="(g.Latest.Alarm.Key, g.Latest.Reason, g.Latest.At)">
-                                    <span class="alarm-log-time">@g.Latest.At.ToLocalTime().ToString("HH:mm:ss")</span>
-                                    <span class="alarm-log-title">@g.Latest.Alarm.Title</span>
-                                    @if (g.Count > 1)
-                                    {
-                                        <span class="alarm-log-count" title="@($"{g.Count} consecutive occurrences")">x@(g.Count)</span>
-                                    }
-                                    <span class="alarm-log-reason">@FormatReason(g.Latest.Reason)</span>
-                                    <span class="alarm-log-msg"><AlarmText Alarm="g.Latest.Alarm" /></span>
-                                </li>
-                            }
-                        </ul>
-                    </div>
-                }
-            </div>
+            <AlarmLog Active="activeAlarms" History="Alarms.DismissedHistory" OnClose="() => alarmLogOpen = false" />
         }
 
         <article class="content px-4">
@@ -592,7 +319,6 @@
 
 @code {
     // The page's script modules, set up in OnInitialized.
-    private JsModule audioModule = null!;
     private JsModule fsModule = null!;
     // The tab coming back from the background (OnTabVisible).
     private IDisposable? _tabReturn;
@@ -633,16 +359,7 @@
     // button. Defaults to false until JS answers; hiding is the safer
     // default (a missing button beats a broken one).
     private bool fullscreenSupported;
-    private ITimer? snoozeCountdownTimer;
     private ITimer? firstRunOfflineTimer;
-    // Speaker state. Both inputs are kept so the lost-connection warning
-    // and the alarm stack never undo each other (AlarmAudioPolicy).
-    // _soundingAlarm is the OnAlarmChanged snapshot; wasDisconnected
-    // flips only on connection edges, so the boot-time "not connected
-    // yet" doesn't beep; _playingCadenceMs is what the JS player runs.
-    private AlarmInfo? _soundingAlarm;
-    private bool wasDisconnected;
-    private int? _playingCadenceMs;
     private bool alarmLogOpen;
     private bool firstRunOfflineToastShown;
     /// <summary>Latest login-status probe, owned by
@@ -687,14 +404,12 @@
 
     protected override void OnInitialized()
     {
-        audioModule = new JsModule(JS, "./js/platform/audioAlert.js");
         fsModule = new JsModule(JS, "./js/platform/fullscreen.js");
         deadmanModule = new JsModule(JS, "./js/deadman.js");
         themeModule = new JsModule(JS, "./js/platform/themeApply.js");
         viewportModule = new JsModule(JS, "./js/platform/viewport.js");
         wakeLockModule = new JsModule(JS, "./js/platform/wakeLock.js");
-        alarmBannerModule = new JsModule(JS, "./js/alarmBannerLayout.js");
-        SignalkClient.OnConnectionChanged += HandleConnectionChanged;
+        SignalkClient.OnConnectionChanged += Rerender;
         // Alarm evaluation and waypoint auto-advance run in
         // AlarmEvaluationDriver / AutoAdvanceService; the layout only
         // renders. StaleDataMonitor and LoginStatusPoller own their
@@ -703,12 +418,7 @@
         LoginPoller.OnChanged += Rerender;
         Toasts.OnChanged += Rerender;
         Settings.OnSettingsChanged += HandleSettingsChanged;
-        Alarms.OnAlarmChanged += HandleAlarmChanged;
-        // Any alarm-state change (stack, snooze list, history) redraws the
-        // UI. Audio is handled by HandleAlarmChanged, which only fires when
-        // the TOP alarm transitions.
         Alarms.OnAlarmsChanged += Rerender;
-        Offers.OnOffersChanged += Rerender;
         // UpdateChecker fires when the server's bundle hash diverges
         // from ours. The chip in the topbar above gates on
         // Updates.IsUpdateAvailable - this re-render unhides it.
@@ -724,12 +434,6 @@
         // Seed the cached IsMapRoute from the initial URL; the
         // LocationChanged event only fires on subsequent changes.
         RefreshIsMapRoute();
-
-        // Snoozed-chip countdown refresh: updates the "7m" label each
-        // minute. Display only; expiry itself is swept by AlarmManager
-        // on each evaluation tick.
-        snoozeCountdownTimer = Time.CreateTimer(
-            _ => RefreshSnoozeCountdown(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
     /// <summary>Re-render from any thread. The store events that call
@@ -770,26 +474,6 @@
         }
         catch (ObjectDisposedException) { }
         catch (Exception ex) { Logger.LogHandledError("[layout] settings change failed", ex); }
-    }
-
-    private async void HandleAlarmChanged(AlarmInfo? sounding)
-    {
-        // `sounding` is a snapshot captured when the event fired, so the
-        // decision follows the transition that actually happened rather
-        // than whatever the stack holds after the await resolves.
-        try
-        {
-            await InvokeAsync(async () =>
-            {
-                _soundingAlarm = sounding;
-                // Re-arm on every transition (a new alarm, an escalation)
-                // so the change is audible even at an unchanged cadence.
-                await ApplyAudioAsync(rearm: sounding is not null);
-                StateHasChanged();
-            });
-        }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex) { Logger.LogHandledError("[layout] alarm change failed", ex); }
     }
 
     private Task ToggleNightMode() => NightToggle.ToggleAsync(Settings, SignalkClient.Data.SunState);
@@ -933,38 +617,12 @@
     private void WarnWiringFailed(string feature, JSException ex) =>
         Logger.LogWarning(ex, "[layout] {Feature} unavailable: JS wiring failed", feature);
 
-    /// <summary>Same, for wiring an alarm path depends on: logged as an
-    /// error, and the helm gets a pinned card with Retry, since the app
-    /// keeps running without the feature for the rest of the session.
-    /// Tapping Retry dismisses the card and re-runs the step, which
-    /// shows a fresh card if it fails again.</summary>
-    private void ReportSafetyWiringFailed(string feature, JSException ex, Func<Task> retry)
-    {
-        Logger.LogError(ex, "[layout] {Feature} unavailable: JS wiring failed", feature);
-        Toasts.PinnedAction($"{feature} unavailable", "Retry", retry, ToastLevel.Error);
-    }
-
-    /// <summary>Imports the alarm-sound module (kept once loaded) and
-    /// applies the current alarm state. Runs at first render and from
-    /// the Retry card. JSDisconnectedException propagates: at first
-    /// render it ends the wiring sequence; from Retry, RunToastAction
+    /// <summary>Attaches the input listener of deadman.js (attachDeadman is
+    /// idempotent, so a retry after a partial failure is safe). The deadman
+    /// alarm depends on it: a failure is logged as an error, and pins a card
+    /// that offers another try. JSDisconnectedException propagates: at first
+    /// render it ends the wiring sequence; from the card, RunToastAction
     /// absorbs it.</summary>
-    private async Task WireAlarmSoundAsync()
-    {
-        try
-        {
-            await audioModule.GetAsync();
-            // An alarm or a dropped link from before the module loaded
-            // starts sounding now.
-            await ApplyAudioAsync(rearm: false);
-        }
-        catch (JSException ex) { ReportSafetyWiringFailed("Alarm sound", ex, WireAlarmSoundAsync); }
-    }
-
-    /// <summary>Imports deadman.js and attaches its input listener
-    /// (attachDeadman is idempotent, so a retry after a partial
-    /// failure is safe). Same callers and exception contract as
-    /// <see cref="WireAlarmSoundAsync"/>.</summary>
     private async Task WireDeadmanAsync()
     {
         try
@@ -972,7 +630,11 @@
             var deadman = await deadmanModule.GetAsync();
             await deadman.InvokeVoidAsync("attachDeadman", fsSelfRef, nameof(OnDeadmanTouch));
         }
-        catch (JSException ex) { ReportSafetyWiringFailed("Deadman tracking", ex, WireDeadmanAsync); }
+        catch (JSException ex)
+        {
+            Logger.LogHandledError("[layout] no deadman tracking", ex);
+            Toasts.PinnedAction("Deadman tracking unavailable", "Retry", WireDeadmanAsync, ToastLevel.Error);
+        }
     }
 
     private void ZoomIn() =>
@@ -1058,67 +720,22 @@
     private void ReconnectNow()
     {
         // Signals the receive loop to bypass its current backoff delay.
-        // The connection chip rerenders via HandleConnectionChanged once
-        // the new ConnectAsync resolves (success) or fails (another loop
-        // with a reset backoff).
+        // The connection chip changes once the new ConnectAsync resolves
+        // (success) or fails (another loop with a reset backoff).
         SignalkClient.ReconnectNow();
         Toasts.Show("Reconnecting...", ToastLevel.Info, durationSec: 3);
     }
 
-    /// <summary>Reference to the alarm-log dialog root so we can
-    /// focus it on open (entering the focus trap) and so the keydown
-    /// handler can resolve focusable descendants for the Tab cycle.
-    /// </summary>
-    private ElementReference _alarmLogPanelRef;
-
-    /// <summary>True when ToggleAlarmLog just opened the dialog;
-    /// OnAfterRenderAsync uses this latch to push initial focus into
-    /// the panel exactly once per open. Without the latch, every
-    /// re-render while the panel is open would re-focus the dialog
-    /// root and steal focus from whatever the helm tabbed onto.</summary>
-    private bool _alarmLogJustOpened;
-
-    private void ToggleAlarmLog()
-    {
-        alarmLogOpen = !alarmLogOpen;
-        _alarmLogJustOpened = alarmLogOpen;
-    }
-
-    /// <summary>Keyboard handler for the alarm-log modal dialog: Escape
-    /// closes. Tab / Shift-Tab wrapping is a native listener installed by
-    /// viewport.js attachFocusTrap when the dialog opens, because only a
-    /// synchronous handler can stop the browser's own Tab move (the
-    /// aria-modal attribute alone doesn't trap focus).</summary>
-    private void OnAlarmLogKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
-    {
-        if (alarmLogOpen && e.Key == "Escape") alarmLogOpen = false;
-    }
+    private void ToggleAlarmLog() => alarmLogOpen = !alarmLogOpen;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Push initial focus into the alarm-log panel when it opens so
-        // an external keyboard's first Tab cycles within the dialog,
-        // not into the chart underneath. The latch resets on close so
-        // re-renders while the panel is open don't steal focus.
         if (_navDrawerFocusPending is { } drawerOpened)
         {
             _navDrawerFocusPending = null;
             try
             {
                 await (drawerOpened ? _sidebarRef : _menuBtnRef).FocusAsync(preventScroll: true);
-            }
-            catch (Microsoft.JSInterop.JSDisconnectedException) { }
-            catch (Microsoft.JSInterop.JSException) { }
-        }
-
-        if (_alarmLogJustOpened)
-        {
-            _alarmLogJustOpened = false;
-            try
-            {
-                await _alarmLogPanelRef.FocusAsync(preventScroll: true);
-                if (viewportModule.Loaded is { } viewport)
-                    await viewport.InvokeVoidAsync("attachFocusTrap", _alarmLogPanelRef);
             }
             catch (Microsoft.JSInterop.JSDisconnectedException) { }
             catch (Microsoft.JSInterop.JSException) { }
@@ -1144,8 +761,6 @@
                 // the helm has toggled the chevron at least once.
                 try
                 {
-                    // Kept for the app's lifetime: the alarm-log dialog uses
-                    // its focus trap every time it opens.
                     var viewport = await viewportModule.GetAsync();
                     bool collapseRail = await viewport.InvokeAsync<bool>("prefersCollapsedRail");
                     await Settings.ApplyMobileFirstRunDefaultsAsync(collapseRail);
@@ -1161,7 +776,7 @@
                 catch (JSException ex) { WarnWiringFailed("Screen layout defaults", ex); }
                 StateHasChanged();
 
-                await WireAlarmSoundAsync();
+                await Sounder.LoadAsync();
                 // Theme module applies theme + night-mode classes to <html>
                 // so body background + anything outside .page honours the
                 // palette. Both writes go through the helper's whitelist so
@@ -1237,22 +852,6 @@
                 catch (JSException ex) { WarnWiringFailed("Keep screen awake", ex); }
                 await ApplyWakeLockAsync();
 
-                // Publishes the banner stack's height (--alarm-banner-h)
-                // so phone toasts clear a banner under the topbar. Layout
-                // only, so it comes after the deadman and wake-lock wiring
-                // and a failure (offline boot without the module, no
-                // ResizeObserver) just leaves the toasts at the topbar.
-                try
-                {
-                    var alarmBanner = await alarmBannerModule.GetAsync();
-                    await alarmBanner.InvokeVoidAsync("observeAlarmBanner", _alarmStackRef);
-                }
-                catch (JSDisconnectedException) { }
-                catch (JSException ex) { WarnWiringFailed("Alarm banner layout", ex); }
-                catch (Exception ex) when (ex is not ObjectDisposedException)
-                {
-                    Logger.LogHandledError("[layout] alarm banner height hook failed", ex);
-                }
                 // Update chip: watch for the next build's worker. Last,
                 // because nothing on the helm's screen depends on it.
                 await AppUpdates.StartAsync();
@@ -1295,11 +894,8 @@
         }
     }
 
-    // Viewport-shape check at first render + the alarm-log focus trap.
+    // Viewport-shape check at first render.
     private JsModule viewportModule = null!;
-    // Banner height for the phone toast offset (wwwroot/js/alarmBannerLayout.js).
-    private JsModule alarmBannerModule = null!;
-    private ElementReference _alarmStackRef;
 
     private void MaybeShowFirstRunOfflineToast()
     {
@@ -1307,97 +903,6 @@
         if (SignalkClient.IsConnected) return;
         firstRunOfflineToastShown = true;
         Toasts.Warning("SignalK server unreachable. Check the server URL in wwwroot/appsettings.json, or run OnaPlotter as a SignalK webapp.");
-    }
-
-    private async void HandleConnectionChanged()
-    {
-        try
-        {
-            await InvokeAsync(async () =>
-            {
-                StateHasChanged();
-                await UpdateConnectionAlarmAsync();
-            });
-        }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex) { Logger.LogHandledError("[layout] connection change failed", ex); }
-    }
-
-    private async Task DismissOne(AlarmInfo alarm) => await Alarms.DismissAsync(alarm);
-    private async Task SnoozeOne(AlarmInfo alarm) => await Alarms.SnoozeAsync(alarm);
-    private async Task MuteOne(AlarmInfo alarm) => await Alarms.MuteAsync(alarm);
-    private async Task UnsnoozeOne(string targetKey) => await Alarms.UnsnoozeAsync(targetKey);
-
-    // --- Hold-to-dismiss for Danger alarms ---
-    // The .alarm-holding class draws the bar during the wait.
-    private AlarmKey? HoldingAlarmKey;
-    private CancellationTokenSource? _alarmHoldCts;
-
-    // Empty handler just so the @oncontextmenu:preventDefault directive
-    // has something to attach to. Blazor registers the preventDefault
-    // only if the event has a listener, so without this the long-press
-    // menu still pops. No business logic - the alarm banner should
-    // react to tap / hold, not right-click.
-    private void NoOpContextMenu(Microsoft.AspNetCore.Components.Web.MouseEventArgs _) { }
-
-    private void StartAlarmHold(AlarmInfo a)
-    {
-        if (_alarmHoldCts is { } prev)
-        {
-            prev.Cancel();
-            prev.Dispose();
-        }
-        _alarmHoldCts = new CancellationTokenSource();
-        HoldingAlarmKey = a.Key;
-        // Explicit render so the .alarm-holding class is applied on THIS
-        // frame. Blazor auto-renders after event handlers, but on some
-        // touch devices the subsequent pointerup fires before the render
-        // tick and the user sees no sweep animation.
-        Rerender();
-        _ = RunAlarmHoldAsync(a, _alarmHoldCts.Token);
-    }
-
-    private async Task RunAlarmHoldAsync(AlarmInfo a, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(OnaPlotter.Utilities.HoldToConfirm.Ms), Time, ct);
-            if (ct.IsCancellationRequested) return;
-            HoldingAlarmKey = null;
-            await Alarms.DismissAsync(a);
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (OperationCanceledException) { /* released before the threshold */ }
-    }
-
-    private void EndAlarmHold()
-    {
-        if (_alarmHoldCts is { } cts)
-        {
-            cts.Cancel();
-            cts.Dispose();
-            _alarmHoldCts = null;
-        }
-        if (HoldingAlarmKey is not null)
-        {
-            HoldingAlarmKey = null;
-            Rerender();
-        }
-    }
-
-    // Keyboard parity for Danger-alarm dismissal. Space or Enter held
-    // for the same duration as a mouse press-and-hold dismisses the
-    // alarm; key-repeat is suppressed so the hold starts on the first
-    // fire only. Keyup ends the hold, cancelling one that is too short.
-    private void OnAlarmKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, AlarmInfo a)
-    {
-        if (e.Repeat) return;
-        if (e.Key == " " || e.Key == "Enter") StartAlarmHold(a);
-    }
-
-    private void OnAlarmKeyUp(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
-    {
-        if (e.Key == " " || e.Key == "Enter") EndAlarmHold();
     }
 
     private async Task RunToastAction(Toast t)
@@ -1409,119 +914,20 @@
         catch (Exception ex) { Toasts.LogException(ex, t.ActionLabel ?? "Toast action"); }
     }
 
-    private void RefreshSnoozeCountdown()
-    {
-        if (Alarms.SnoozedTargets.Count == 0) return;
-        Rerender();
-    }
-
-    private string FormatRemaining(DateTime expiresAt)
-    {
-        var remaining = expiresAt - Time.GetUtcNow().UtcDateTime;
-        if (remaining.TotalSeconds <= 0) return "0m";
-        int minutes = (int)Math.Ceiling(remaining.TotalMinutes);
-        return $"{minutes}m";
-    }
-
-    private static string FormatReason(DismissReason reason) => reason switch
-    {
-        DismissReason.UserDismissed => "dismissed",
-        DismissReason.UserSnoozed => "snoozed",
-        DismissReason.AutoCleared => "cleared",
-        _ => reason.ToString(),
-    };
-
-    /// <summary>One coalesced row in the rendered alarm history. Holds
-    /// the latest sample of a run of consecutive entries that share
-    /// (RuleId, Reason, TargetKey, Place) plus the run length so the UI can
-    /// surface "x3" without losing the most-recent timestamp.</summary>
-    private sealed record DismissedAlarmGroup(
-        OnaPlotter.Models.DismissedAlarm Latest, int Count);
-
-    /// <summary>Collapse runs of consecutive same-key dismissed
-    /// alarms into a single row with a count chip. A noisy sensor
-    /// (e.g. depth flapping on every tide tick) would otherwise push
-    /// many identical entries to the top of the log and drown out
-    /// other alarms; grouping keeps one row per run while preserving
-    /// the run length. Only consecutive same-key entries collapse -
-    /// a CPA alarm between two depth clears keeps both depth runs
-    /// as distinct rows so the chronological context survives.</summary>
-    private static IEnumerable<DismissedAlarmGroup> CoalesceDismissedHistory(
-        IReadOnlyList<OnaPlotter.Models.DismissedAlarm> history)
-    {
-        if (history is null || history.Count == 0) yield break;
-        var current = history[0];
-        int count = 1;
-        for (int i = 1; i < history.Count; i++)
-        {
-            var next = history[i];
-            bool sameKey =
-                next.Alarm.Key == current.Alarm.Key
-                && next.Reason == current.Reason
-                && string.Equals(next.Alarm.Place, current.Alarm.Place, StringComparison.Ordinal);
-            if (sameKey)
-            {
-                count++;
-                continue;
-            }
-            yield return new DismissedAlarmGroup(current, count);
-            current = next;
-            count = 1;
-        }
-        yield return new DismissedAlarmGroup(current, count);
-    }
-
-    private async Task UpdateConnectionAlarmAsync()
-    {
-        bool disconnected = !SignalkClient.IsConnected;
-        if (disconnected == wasDisconnected) return;
-        wasDisconnected = disconnected;
-        // A drop starts the warning only when no alarm is sounding; a
-        // reconnect stops only the warning, never a sounding alarm.
-        await ApplyAudioAsync(rearm: false);
-    }
-
-    /// <summary>Brings the JS player in line with
-    /// <see cref="OnaPlotter.Services.Alarms.AlarmAudioPolicy.CadenceMs"/>. Restarting the player
-    /// replays the first beep, so it only restarts when the cadence
-    /// changes or the caller asks for a re-arm.</summary>
-    private async Task ApplyAudioAsync(bool rearm)
-    {
-        if (audioModule.Loaded is null) return;
-        var cadence = OnaPlotter.Services.Alarms.AlarmAudioPolicy.CadenceMs(_soundingAlarm, wasDisconnected);
-        if (cadence is null)
-        {
-            if (_playingCadenceMs is null) return;
-            _playingCadenceMs = null;
-            await StopAlarmAsync();
-            return;
-        }
-        if (!rearm && cadence == _playingCadenceMs) return;
-        _playingCadenceMs = cadence;
-        await audioModule.Loaded.InvokeVoidQuietAsync("startAlarm", cadence.Value);
-    }
-
-    private Task StopAlarmAsync() => audioModule.Loaded.InvokeVoidQuietAsync("stopAlarm").AsTask();
-
     public async ValueTask DisposeAsync()
     {
-        SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
+        SignalkClient.OnConnectionChanged -= Rerender;
         StaleMonitor.OnChanged -= Rerender;
         LoginPoller.OnChanged -= Rerender;
         Toasts.OnChanged -= Rerender;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
-        Alarms.OnAlarmChanged -= HandleAlarmChanged;
         Alarms.OnAlarmsChanged -= Rerender;
-        Offers.OnOffersChanged -= Rerender;
         Updates.OnChanged -= Rerender;
         Updates.OnChecked -= PollAppUpdate;
         AppUpdates.OnChanged -= Rerender;
         MapChrome.Changed -= Rerender;
         Nav.LocationChanged -= HandleLocationChanged;
-        if (snoozeCountdownTimer is not null) await snoozeCountdownTimer.DisposeAsync();
         if (firstRunOfflineTimer is not null) await firstRunOfflineTimer.DisposeAsync();
-        await audioModule.Loaded.InvokeVoidQuietAsync("stopAlarm");
-        await audioModule.DisposeAsync();
         await fsModule.Loaded.InvokeVoidQuietAsync("unsubscribe");
         await fsModule.DisposeAsync();
         _tabReturn?.Dispose();
@@ -1532,8 +938,6 @@
         await themeModule.Loaded.InvokeVoidQuietAsync("unobserveSystemScheme");
         await themeModule.DisposeAsync();
         await viewportModule.DisposeAsync();
-        await alarmBannerModule.Loaded.InvokeVoidQuietAsync("detachAlarmBanner");
-        await alarmBannerModule.DisposeAsync();
         // Release the wake lock before dropping the module reference: some
         // browsers keep a held WakeLockSentinel alive after the module goes
         // away, pinning the screen awake until the tab closes.

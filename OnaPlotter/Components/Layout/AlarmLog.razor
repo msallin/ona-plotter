@@ -1,0 +1,120 @@
+@* The dialog behind the topbar's Notifications button: every banner's alarm with
+   the same actions, and the alarms that are over. A phone's banner shows the top
+   alarm only, so there it is the one list of them. *@
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Alarms
+@inject IJSRuntime JS
+@inject ILogger<AlarmLog> Logger
+@implements IAsyncDisposable
+
+<HoldsChart />
+@* A tap beside the panel closes it. Seen only on a phone, under the sheet. *@
+<div class="alarm-log-backdrop" @onclick="OnClose"></div>
+<div class="alarm-log-panel"
+     role="dialog" aria-modal="true" aria-labelledby="alarm-log-title"
+     tabindex="-1"
+     @ref="_panel"
+     @onclick:stopPropagation
+     @onkeydown="OnKeyDown">
+    <div class="alarm-log-header">
+        <strong id="alarm-log-title">Notifications</strong>
+        <button class="alarm-log-close" @onclick="OnClose" aria-label="Close notifications">x</button>
+    </div>
+    @if (Active.Count > 0)
+    {
+        <div class="alarm-log-section alarm-log-active">
+            <div class="alarm-log-section-title">Active</div>
+            <ul class="alarm-log-list">
+                @foreach (var a in Active)
+                {
+                    <li class="alarm-log-item alarm-log-active-item @(a.Severity == AlarmSeverity.Danger ? "alarm-log-active-danger" : "alarm-log-active-warn")"
+                        @key="a.Key">
+                        <span class="alarm-log-title">@a.Title</span>
+                        <span class="alarm-log-msg"><AlarmText Alarm="a" /></span>
+                        @if (!a.Audible) { <span class="alarm-muted">muted</span> }
+                        <div class="alarm-log-active-actions">
+                            <AlarmActions Alarm="a" />
+                        </div>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+    @if (History.Count > 0)
+    {
+        <div class="alarm-log-section alarm-log-recent">
+            @if (Active.Count > 0)
+            {
+                <div class="alarm-log-section-title">Recent</div>
+            }
+            <ul class="alarm-log-list">
+                @foreach (var (latest, count) in AlarmLogGroups.Of(History))
+                {
+                    <li class="alarm-log-item alarm-log-@latest.Reason.ToString().ToLowerInvariant()"
+                        @key="(latest.Alarm.Key, latest.Reason, latest.At)">
+                        <span class="alarm-log-time">@latest.At.ToLocalTime().ToString("HH:mm:ss")</span>
+                        <span class="alarm-log-title">@latest.Alarm.Title</span>
+                        @if (count > 1)
+                        {
+                            <span class="alarm-log-count" title="@count consecutive occurrences">x@(count)</span>
+                        }
+                        <span class="alarm-log-reason">@ReasonText(latest.Reason)</span>
+                        <span class="alarm-log-msg"><AlarmText Alarm="latest.Alarm" /></span>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+    else if (Active.Count > 0)
+    {
+        <div class="alarm-log-empty alarm-log-empty-recent">No recent notifications.</div>
+    }
+    else
+    {
+        <div class="alarm-log-empty">No active or recent notifications.</div>
+    }
+</div>
+
+@code {
+    /// <summary>The alarms with a banner, the highest first
+    /// (<see cref="IAlarmManager.ActiveAlarms"/>).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<AlarmInfo> Active { get; set; } = [];
+
+    /// <summary>The alarms that are over, the newest first
+    /// (<see cref="IAlarmManager.DismissedHistory"/>).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<DismissedAlarm> History { get; set; } = [];
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference _panel;
+    private JsModule _viewport = null!;
+
+    protected override void OnInitialized() => _viewport = new JsModule(JS, "./js/platform/viewport.js");
+
+    // The focus goes into the dialog as it opens, so that a keyboard's first Tab
+    // is not in the chart below, and stays there.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await _panel.FocusAsync(preventScroll: true);
+            var viewport = await _viewport.GetAsync();
+            await viewport.InvokeVoidAsync("attachFocusTrap", _panel);
+        }
+        catch (JSDisconnectedException) { }
+        catch (ObjectDisposedException) { }   // closed while the module loaded
+        catch (JSException ex) { Logger.LogWarning(ex, "[alarm] the focus may leave the open log"); }
+    }
+
+    private Task OnKeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    private static string ReasonText(DismissReason reason) => reason switch
+    {
+        DismissReason.UserDismissed => "dismissed",
+        DismissReason.UserSnoozed => "snoozed",
+        _ => "cleared",
+    };
+
+    public ValueTask DisposeAsync() => _viewport.DisposeAsync();
+}

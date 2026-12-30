@@ -6,8 +6,8 @@
 // height varies (one alarm or more, a wrapped message, the "+N more" row,
 // Big screen mode), so this module publishes the stack's live height as
 // --alarm-banner-h on the document root, writing only when the whole-px
-// height changes. MainLayout keeps the (possibly empty) stack in the DOM and
-// attaches once. Every layout decision stays in app.css.
+// height changes. AlarmBanner.razor keeps the (possibly empty) stack in the DOM
+// and attaches once. Every layout decision stays in app.css.
 
 const PROP = '--alarm-banner-h';
 
