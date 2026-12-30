@@ -188,9 +188,7 @@
         ResourceStore.OnRegionChanged += HandleStoreItem;
         ResourceStore.OnRegionRemoved += HandleStoreItem;
 
-        if (!ResourceStore.IsLoaded) await ResourceStore.RefreshAllAsync(cause: "page-mount");
-        CopyFromStore();
-        loading = false;
+        await LoadAsync(() => ResourceStore.IsLoaded ? Task.CompletedTask : ResourceStore.RefreshAllAsync(cause: "page-mount"));
     }
 
     /// <summary>Manual refresh button handler: reads every resource type
@@ -200,16 +198,31 @@
     /// intervention.</summary>
     private async Task HandleManualRefresh()
     {
-        loading = true;
-        // A list that cannot be read is told, not thrown.
-        await ResourceStore.RefreshAllAsync(cause: "manual");
-        // The store's events reach the rows throttled; the rows must be
-        // current when the button is free again.
-        CopyFromStore();
+        if (!await LoadAsync(() => ResourceStore.RefreshAllAsync(cause: "manual"))) return;
+        // A list that cannot be read is not thrown: the store names it.
         var failed = ResourceStore.FailedLoads;
         if (failed.Count == 0) Toasts.Info("Resources refreshed.");
         else Toasts.Error($"Couldn't load {string.Join(", ", failed)} from the server.");
-        loading = false;
+    }
+
+    // Reads, then shows the store's lists at once: its events reach the rows
+    // throttled, and the rows must be current when the button is free again.
+    // False, and the helm is told, when that failed.
+    private async Task<bool> LoadAsync(Func<Task> read)
+    {
+        loading = true;
+        try
+        {
+            await read();
+            CopyFromStore();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Toasts.LogException(ex, "Load resources");
+            return false;
+        }
+        finally { loading = false; }
     }
 
     private void CopyFromStore()

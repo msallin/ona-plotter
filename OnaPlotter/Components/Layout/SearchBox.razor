@@ -156,9 +156,10 @@
     /// <summary>Of the search for the text now typed; see
     /// <see cref="Supersede"/>.</summary>
     private CancellationTokenSource _search = new();
-    /// <summary>Whether <see cref="_results"/> answer the text now typed.
-    /// Those of the text before stay on screen while the next search runs, and
-    /// Enter must not pick one of them.</summary>
+    /// <summary>Whether <see cref="_results"/> are the rows to choose from:
+    /// they answer the text now typed, or one of them was picked. Those of the
+    /// text before stay on screen while the next search runs, and Enter must
+    /// not pick one of them.</summary>
     private bool _resultsCurrent;
     /// <summary>Phone-width only: the helm tapped the magnifier and
     /// the input is showing. Collapses again when focus leaves an
@@ -275,6 +276,7 @@
         _loading = false;
         _hasInput = true;
         Supersede();
+        _resultsCurrent = true;
         // Push the picked name into the (uncontrolled) input via JS
         // so the helm sees the resolved place name. The dropdown is
         // closed and the map is about to fly; updating the input is

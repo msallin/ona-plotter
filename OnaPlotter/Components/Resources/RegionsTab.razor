@@ -3,6 +3,7 @@
 @using OnaPlotter.Components.Map.Popups
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Resources
+@using OnaPlotter.Utilities
 @inherits ResourceTab<SignalkRegion>
 @inject ResourceStore ResourceStore
 
@@ -51,5 +52,5 @@
 
     private Task Delete(SignalkRegion r) => DeleteAsync(r.Id, r.DisplayName, ResourceStore.DeleteRegionAsync);
 
-    private static int CountVertices(SignalkRegion r) => r.OuterRings.Sum(ring => ring.Length);
+    private static int CountVertices(SignalkRegion r) => r.OuterRings.Sum(PolygonGeometry.OpenLength);
 }

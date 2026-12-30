@@ -152,6 +152,89 @@ public class RadarsSectionTests
         await Assert.That(ranges).IsEquivalentTo([(radar, 2000)]);
     }
 
+    // Each send stays out until its gate is opened; the radar never changes,
+    // as after a refusal.
+    private static IRenderedComponent<RadarsSection> RenderHeld(Bunit.BunitContext ctx, Queue<TaskCompletionSource> sends)
+    {
+        Task SendAsync()
+        {
+            var send = new TaskCompletionSource();
+            sends.Enqueue(send);
+            return send.Task;
+        }
+        var cut = ctx.Render<RadarsSection>(p => p
+            .Add(x => x.Radars, [Radar("r1", 1000)])
+            .Add(x => x.Enabled, new HashSet<string>())
+            .Add(x => x.Capabilities, new Dictionary<string, RadarCapabilities?>
+            {
+                ["r1"] = new RadarCapabilities
+                {
+                    Controls = new() { ["range"] = new ControlDefinition { ValidValues = [1000, 2000, 4000] } },
+                },
+            })
+            .Add(x => x.OnToggle, (Func<(RadarInfo, bool), Task>)(_ => SendAsync()))
+            .Add(x => x.OnSetRange, (Func<(RadarInfo, int), Task>)(_ => SendAsync())));
+        cut.Find(".section-toggle").Click();
+        return cut;
+    }
+
+    private static bool Ticked(IRenderedComponent<RadarsSection> cut) =>
+        cut.Find("input[type=checkbox]").HasAttribute("checked");
+
+    private static string SelectedRange(IRenderedComponent<RadarsSection> cut) =>
+        cut.FindAll(".radar-range-select option").Single(o => o.HasAttribute("selected")).GetAttribute("value")!;
+
+    private static Task ChooseAsync(IRenderedComponent<RadarsSection> cut, string control, object value) =>
+        cut.Find(control).ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = value });
+
+    [Test]
+    public async Task A_Tick_Stands_While_It_Is_Sent()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var sends = new Queue<TaskCompletionSource>();
+        var cut = RenderHeld(ctx, sends);
+
+        var ticking = ChooseAsync(cut, "input[type=checkbox]", true);
+        await Assert.That(Ticked(cut)).IsTrue();
+
+        sends.Dequeue().SetResult();
+        await ticking;
+        await Assert.That(Ticked(cut)).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Range_Stands_While_It_Is_Sent()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var sends = new Queue<TaskCompletionSource>();
+        var cut = RenderHeld(ctx, sends);
+
+        var ranging = ChooseAsync(cut, ".radar-range-select", "2000");
+        await Assert.That(SelectedRange(cut)).IsEqualTo("2000");
+
+        sends.Dequeue().SetResult();
+        await ranging;
+        await Assert.That(SelectedRange(cut)).IsEqualTo("1000");
+    }
+
+    [Test]
+    public async Task A_Later_Choice_Outlasts_The_End_Of_An_Earlier_One()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var sends = new Queue<TaskCompletionSource>();
+        var cut = RenderHeld(ctx, sends);
+
+        var first = ChooseAsync(cut, ".radar-range-select", "2000");
+        var second = ChooseAsync(cut, ".radar-range-select", "4000");
+        sends.Dequeue().SetResult();
+        await first;
+        await Assert.That(SelectedRange(cut)).IsEqualTo("4000");
+
+        sends.Dequeue().SetResult();
+        await second;
+        await Assert.That(SelectedRange(cut)).IsEqualTo("1000");
+    }
+
     [Test]
     [Arguments("transmit", "Standby", RadarPower.Standby)]
     [Arguments("standby", "Transmit", RadarPower.Transmit)]

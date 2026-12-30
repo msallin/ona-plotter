@@ -11,8 +11,9 @@ namespace OnaPlotter.Services.Places;
 /// across a season; caching avoids redundant Photon round-trips
 /// when the helm reopens the search box on a familiar query.
 ///
-/// <para>The provider ranks by where the boat is, so an answer holds
-/// only near where it was searched for.</para>
+/// <para>The provider ranks by where the boat is, so an answer is to be
+/// searched for again far from there, and stands in only when that brings
+/// nothing.</para>
 ///
 /// <para>Why FIFO over true LRU: simpler, and at <c>MaxEntries=20</c>
 /// the difference is irrelevant. The "most recent 20" is good enough;
@@ -55,20 +56,28 @@ public sealed class PlaceSearchCache
 
     /// <summary>Lookup a query (case-insensitive on the cache key).
     /// Returns null on miss; the caller falls through to the live
-    /// provider and writes back via <see cref="PutAsync"/>. An answer
-    /// searched for more than 100 nm from <paramref name="position"/> is
-    /// a miss; without either position it is a hit, so that the search
-    /// works offline and without a fix.</summary>
-    public async Task<IReadOnlyList<PlaceResult>?> TryGetAsync(
+    /// provider and writes back via <see cref="PutAsync"/>.
+    /// <c>IsFromFarAway</c> says that the answer was searched for more than
+    /// 100 nm from <paramref name="position"/>; without either position it
+    /// is not, so that the search works offline and without a fix.</summary>
+    public async Task<(IReadOnlyList<PlaceResult> Results, bool IsFromFarAway)?> TryGetAsync(
         string query, (double Lat, double Lon)? position, CancellationToken ct = default)
     {
         var entries = await EnsureLoadedAsync(ct);
         var key = NormaliseKey(query);
         foreach (var entry in entries)
         {
-            if (entry.Query == key) return IsFarFrom(entry, position) ? null : entry.Results;
+            if (entry.Query == key) return (entry.Results, IsFarFrom(entry, position));
         }
         return null;
+    }
+
+    /// <summary>The stored answer in place of a search that faulted; the
+    /// fault is logged, as no caller gets to see it.</summary>
+    public IReadOnlyList<PlaceResult> StandIn(IReadOnlyList<PlaceResult> stored, Exception fault)
+    {
+        _logger.LogHandledError("[search] the place search failed, showing the stored answer", fault);
+        return stored;
     }
 
     private static bool IsFarFrom(CachedQuery entry, (double Lat, double Lon)? position) =>

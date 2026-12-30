@@ -107,12 +107,14 @@
     // The card stays on its radar: one that changed by itself would put
     // another under the finger that is on its power button. Null while the
     // choice may still change: before the first /state answer, and while
-    // every radar is off and no card is drawn.
+    // every radar is off, when no card is drawn, there is no finger to
+    // protect and the one that starts is what the helm wants to see.
     private string? _heldId;
     private RadarInfo? _shown;
 
     protected override void OnParametersSet()
     {
+        if (Radars.Count > 0 && Radars.All(r => RadarStatus.IsOff(r.Status))) _heldId = null;
         _shown = Radars.FirstOrDefault(r => r.Id == _heldId);
         if (_shown is not null || Radars.Count == 0) return;
         _shown = Radars.FirstOrDefault(r => RadarStatus.IsTransmitting(r.Status))
