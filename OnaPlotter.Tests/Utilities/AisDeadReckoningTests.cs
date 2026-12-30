@@ -81,9 +81,12 @@ public class AisDeadReckoningTests
     }
 
     [Test]
-    public async Task NoPosition_ReturnsNull()
+    [Arguments(null, 8.0)]
+    [Arguments(47.0, null)]
+    public async Task NoPosition_ReturnsNull(double? latitude, double? longitude)
     {
-        var v = TestAis.Vessel("vessels.x").With(v => v.PositionUpdatedUtc = Now);
+        var v = Target(age: TimeSpan.Zero);
+        (v.Latitude, v.Longitude) = (latitude, longitude);
         await Assert.That(AisDeadReckoning.PositionAt(v, Now)).IsNull();
     }
 

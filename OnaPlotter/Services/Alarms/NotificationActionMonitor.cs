@@ -108,8 +108,6 @@ public sealed class NotificationActionMonitor : IDisposable
                     $"[notifications] {Verb(action)} {notificationId} failed " +
                     $"({result.StatusCode?.ToString() ?? "no response"}): {result.Error ?? "(no body)"}");
                 return;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(result), "unhandled outcome");
         }
     }
 
@@ -158,7 +156,6 @@ public sealed class NotificationActionMonitor : IDisposable
             NotificationAction.Silence =>
                 Has(message, "already silenced") || Has(message, "cannot be silenced")
                 || Has(message, "cannot silence"),
-            _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
         };
 
         static bool Has(string s, string part) => s.Contains(part, StringComparison.OrdinalIgnoreCase);
@@ -168,7 +165,6 @@ public sealed class NotificationActionMonitor : IDisposable
     {
         NotificationAction.Acknowledge => "acknowledge",
         NotificationAction.Silence => "silence",
-        _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
 
     private void HandleConnectionChanged()

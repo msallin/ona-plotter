@@ -122,16 +122,19 @@ public class NotificationActionMonitorTests
     }
 
     [Test]
-    public async Task Report_Failed_LogsAHandledError()
+    [Arguments(500, "boom", "id-1 failed (500): boom")]
+    [Arguments(500, null, "id-1 failed (500): (no body)")]
+    [Arguments(null, "timed out", "id-1 failed (no response): timed out")]
+    public async Task Report_Failed_LogsAHandledError(int? status, string? error, string logged)
     {
         // At Error level (console.error, relayed to the SK server log),
         // never Critical, which would raise Blazor's error bar.
         var logger = new RecordingLogger<NotificationActionMonitor>();
         var (monitor, _, _, _) = Create(logger);
-        monitor.Report(NotificationAction.Silence, "id-1", ApiResult.Fail("boom", 500));
+        monitor.Report(NotificationAction.Silence, "id-1", ApiResult.Fail(error, status));
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
         await Assert.That(logger.Entries[0].Level).IsEqualTo(LogLevel.Error);
-        await Assert.That(logger.Entries[0].Message).Contains("id-1 failed (500): boom");
+        await Assert.That(logger.Entries[0].Message).Contains(logged);
     }
 
     [Test]

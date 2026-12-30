@@ -81,9 +81,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             // The plugin stamps the time to CPA when it raises or refreshes
             // (every 10 s); count it down in between so the banner and the
             // stack order keep pace with the chart.
-            double ageSeconds = _store.DataChangedAtUtc(n.Path) is { } changed
-                ? Math.Max(0, (ctx.Now - changed).TotalSeconds)
-                : 0;
+            double ageSeconds = Math.Max(0, (ctx.Now - _store.DataChangedAtUtc(n.Path)!.Value).TotalSeconds);
             double tcpaSeconds = Math.Max(0, c.TcpaSeconds - ageSeconds);
             tcpaMin = tcpaSeconds / 60.0;
             string suffix = vessel is not null && AisDeadReckoning.PositionAt(vessel, ctx.Now) is { } tgt

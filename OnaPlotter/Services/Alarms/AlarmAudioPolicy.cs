@@ -31,6 +31,5 @@ public static class AlarmAudioPolicy
         AlarmSeverity.Danger => DangerCadenceMs,
         AlarmSeverity.Warn => WarnCadenceMs,
         null => disconnected ? DisconnectedCadenceMs : null,
-        _ => throw new ArgumentOutOfRangeException(nameof(sounding), "unhandled severity"),
     };
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Services.Startup;
 using OnaPlotter.Utilities;
 
@@ -52,31 +53,26 @@ public sealed class AnchorIncompleteTracker
     private readonly TimeProvider _time;
     private readonly ILogger<AnchorIncompleteTracker> _logger;
 
-    private (double Lat, double Lon)? _pin;
-    private DateTime? _since;
-    // Loaded record waiting to be matched against the first pin seen.
+    // The pin without a radius that is there now, since when.
+    private AnchorIncompleteRecord? _gap;
+    // The record as read, or as last written here, and its exact text: the
+    // only one this tracker may remove. Same-origin tabs share the key, so
+    // another tab's newer drop must survive this tab ending an older gap.
     private AnchorIncompleteRecord? _stored;
-    // The stored record's text as read, for the compare-and-remove.
     private string? _storedJson;
     // Until the stored record has been read, nothing is written: a write
     // before the read would replace the earlier stamp with "now".
     private bool _loaded;
-    // A stamp was taken while the read was pending and not written yet.
-    private bool _unsaved;
-    // The record this tracker last wrote (or adopted): the only one it may
-    // remove. Same-origin tabs share the key, so another tab's newer drop
-    // must survive this tab ending an older gap.
-    private AnchorIncompleteRecord? _persisted;
     // When the socket last connected; null while disconnected.
     private DateTime? _connectedSinceUtc;
 
     public AnchorIncompleteTracker(ISignalkClient client, IKeyValueStore kv, TimeProvider time,
         ILogger<AnchorIncompleteTracker> logger)
     {
-        _client = client ?? throw new ArgumentNullException(nameof(client));
-        _kv = kv ?? throw new ArgumentNullException(nameof(kv));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _client = client;
+        _kv = kv;
+        _time = time;
+        _logger = logger;
         _client.OnDataChanged += Observe;
         _client.OnConnectionChanged += OnConnectionChanged;
         OnConnectionChanged();
@@ -89,7 +85,7 @@ public sealed class AnchorIncompleteTracker
 
     /// <summary>When this plotter first saw the current pin without a
     /// radius; null while the anchor is armed or not dropped.</summary>
-    public DateTime? IncompleteSinceUtc => _since;
+    public DateTime? IncompleteSinceUtc => _gap?.SinceUtc;
 
     private void OnConnectionChanged() =>
         _connectedSinceUtc = _client.IsConnected ? _time.GetUtcNow().UtcDateTime : null;
@@ -101,89 +97,45 @@ public sealed class AnchorIncompleteTracker
     public void Observe()
     {
         var data = _client.Data;
-        bool ownFix = data.Latitude is not null && data.Longitude is not null;
-        bool incomplete = data.AnchorIncomplete;
-        double? lat = data.AnchorLatitude;
-        double? lon = data.AnchorLongitude;
-        bool armed = data.AnchorActive && !incomplete;
-        AnchorIncompleteRecord? write = null;
-        string? remove = null;
-
-        if (!incomplete || lat is not double pinLat || lon is not double pinLon)
-        {
-            // The gap ended (radius set or anchor raised) if we were
-            // tracking it. An armed anchor also ends any stored gap.
-            // "No anchor data yet" right after start must NOT drop
-            // the stored stamp: the pin may still be on its way. Once
-            // the data has settled with no anchor at all, the stored
-            // gap is over.
-            bool settledWithoutAnchor = !data.AnchorActive && ownFix
-                && _connectedSinceUtc is DateTime connected
-                && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
-            if (_pin is not null || (_stored is not null && (armed || settledWithoutAnchor)))
-            {
-                remove = _pin is not null
-                    ? (_persisted is { } mine ? Serialize(mine) : null)
-                    : _storedJson;
-                _pin = null;
-                _since = null;
-                _stored = null;
-                _storedJson = null;
-                _persisted = null;
-                _unsaved = false;
-            }
-        }
-        else
-        {
-            var now = _time.GetUtcNow().UtcDateTime;
-            if (_pin is not { } pin || !AnchorIdentity.IsSamePin(pin.Lat, pin.Lon, pinLat, pinLon))
-            {
-                _pin = (pinLat, pinLon);
-                _since = now;
-                write = new AnchorIncompleteRecord(pinLat, pinLon, now);
-            }
-            if (_loaded && _stored is { } rec)
-            {
-                _stored = null;
-                _storedJson = null;
-                if (AnchorIdentity.IsSamePin(rec.Latitude, rec.Longitude, pinLat, pinLon)
-                    && rec.SinceUtc < _since && rec.SinceUtc <= now
-                    && now - rec.SinceUtc <= MaxAdoptedAge)
-                {
-                    _since = rec.SinceUtc;
-                }
-                write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
-            }
-            if (!_loaded)
-            {
-                // Hold the write until the stored record has been read;
-                // remember that the live stamp still needs saving.
-                if (write is not null) _unsaved = true;
-                write = null;
-            }
-            else if (write is null && _unsaved)
-            {
-                write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
-            }
-            if (write is not null)
-            {
-                _unsaved = false;
-                _persisted = write;
-            }
-        }
-
-        if (remove is { } r) BackgroundKick.Run(() => RemoveIfStillAsync(r), _logger, "Clear anchor-not-armed stamp");
-        else if (write is { } w) Persist(w);
+        // An armed anchor ends any gap, a stored one too. "No anchor data
+        // yet" right after start must NOT: the pin may still be on its way.
+        if (data.AnchorIncomplete) Track(data.AnchorLatitude!.Value, data.AnchorLongitude!.Value);
+        else if (_gap is not null || data.AnchorActive || IsSettledWithoutAnchor) End();
     }
 
-    /// <summary>Removes the stored record only while it is still
-    /// <paramref name="expectedJson"/>, in one store call: another tab may
-    /// have written a newer drop under the same key.</summary>
-    private Task RemoveIfStillAsync(string expectedJson) =>
-        _kv.ReplaceIfEqualsAsync(StorageKey, expectedJson, null);
+    /// <summary>While there is no anchor: whether that is known, not only not
+    /// told yet.</summary>
+    private bool IsSettledWithoutAnchor => _client.Data.Position is not null
+        && _connectedSinceUtc is { } connected
+        && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
 
-    private static string Serialize(AnchorIncompleteRecord record) =>
-        JsonSerializer.Serialize(record, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
+    private void Track(double lat, double lon)
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        if (_gap is not { } gap || !AnchorIdentity.IsSamePin(gap.Latitude, gap.Longitude, lat, lon))
+            _gap = gap = new AnchorIncompleteRecord(lat, lon, now);
+        if (!_loaded) return;
+        // The same drop, seen before a reload.
+        if (_stored is { } seen && AnchorIdentity.IsSamePin(seen.Latitude, seen.Longitude, lat, lon)
+            && seen.SinceUtc < gap.SinceUtc && now - seen.SinceUtc <= MaxAdoptedAge)
+            _gap = gap = gap with { SinceUtc = seen.SinceUtc };
+        if (gap == _stored) return;
+        _stored = gap;
+        string json = _storedJson = JsonSerializer.Serialize(gap, OnaJsonContext.Default.AnchorIncompleteRecord);
+        BackgroundKick.Run(() => _kv.SetAsync(StorageKey, json), _logger, "Store anchor-not-armed stamp");
+    }
+
+    /// <summary>Forgets the gap here and in the store, there only while the
+    /// record is still the one this tracker knows, in one store call: another
+    /// tab may have written a newer drop under the same key.</summary>
+    private void End()
+    {
+        string? known = _storedJson;
+        _gap = _stored = null;
+        _storedJson = null;
+        if (known is not null)
+            BackgroundKick.Run(() => _kv.ReplaceIfEqualsAsync(StorageKey, known, null), _logger, "Clear anchor-not-armed stamp");
+    }
 
     private async Task LoadAsync()
     {
@@ -193,7 +145,7 @@ public sealed class AnchorIncompleteTracker
         {
             json = await _kv.GetAsync(StorageKey).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(json))
-                rec = JsonSerializer.Deserialize(json, OnaPlotter.Services.Json.OnaJsonContext.Default.AnchorIncompleteRecord);
+                rec = JsonSerializer.Deserialize(json, OnaJsonContext.Default.AnchorIncompleteRecord);
         }
         catch (JsonException ex)
         {
@@ -210,12 +162,6 @@ public sealed class AnchorIncompleteTracker
         // Reconcile against whatever data arrived while the read ran
         // (adopts the stored stamp, or persists the live one).
         Observe();
-    }
-
-    private void Persist(AnchorIncompleteRecord record)
-    {
-        var json = Serialize(record);
-        BackgroundKick.Run(() => _kv.SetAsync(StorageKey, json), _logger, "Store anchor-not-armed stamp");
     }
 }
 

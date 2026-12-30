@@ -165,8 +165,7 @@ public static class Cpa
             if (Math.Abs(across) >= MinAcrossMs)
             {
                 double tb = -(rx * uy - ry * ux) / across;
-                double db = (rx + vx * tb) * ux + (ry + vy * tb) * uy;
-                if (double.IsFinite(tb) && double.IsFinite(db)) bow = new BowCrossing(db, tb);
+                bow = new BowCrossing((rx + vx * tb) * ux + (ry + vy * tb) * uy, tb);
             }
         }
 

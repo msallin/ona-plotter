@@ -75,6 +75,12 @@ public class AlarmRuleIdTests
     }
 
     [Test]
+    public async Task MasterSwitchOffKeys_NamesARuleRegisteredTwiceOnce()
+    {
+        await Assert.That(AlarmRuleIds.MasterSwitchOffKeys([AlarmRuleId.Sart, AlarmRuleId.Sart])).IsEquivalentTo(["SART"]);
+    }
+
+    [Test]
     public async Task CooldownFamily_JoinsTheThreeCpaSources()
     {
         var cpa = new[] { AlarmRuleId.Cpa, AlarmRuleId.CollisionAlerts, AlarmRuleId.OtherServerCpa };

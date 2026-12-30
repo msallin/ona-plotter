@@ -26,9 +26,11 @@ internal sealed class NmeaAlertRepeats(TimeProvider time)
     /// once, and only the timestamps tell; they do not count against an alert
     /// repeated here since, as they may come from a gateway's clock.
     /// </summary>
+    /// <param name="key">An alert that was stated and not forgotten.</param>
+    /// <param name="endedUtc">The timestamp of that end.</param>
     public bool WasSilentAt(string key, DateTime? endedUtc)
     {
-        if (!_last.TryGetValue(key, out var last)) return false;
+        var last = _last[key];
         return time.GetElapsedTime(last.At) >= Silence
             || (!last.IsRepeat && endedUtc - last.StampedUtc >= Silence);
     }

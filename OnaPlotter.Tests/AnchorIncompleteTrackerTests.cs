@@ -184,6 +184,23 @@ public class AnchorIncompleteTrackerTests
         await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
     }
 
+    /// <summary>The browser refuses every read.</summary>
+    private sealed class UnreadableKv : InMemoryKv
+    {
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) =>
+            Task.FromException<string?>(new InvalidOperationException("storage is blocked"));
+    }
+
+    [Test]
+    public async Task A_Failing_Read_Treated_As_Empty()
+    {
+        var kv = new UnreadableKv();
+        var r = await NewRig(kv);
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(kv.Values.Keys).Contains(AnchorIncompleteTracker.StorageKey);
+    }
+
     [Test]
     public async Task ReDrop_At_A_New_Position_Restamps()
     {
@@ -210,6 +227,28 @@ public class AnchorIncompleteTrackerTests
 
         kv.Release();
         await tracker.Loaded;
+        await Assert.That(tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+    }
+
+    [Test]
+    public async Task A_Pin_Gone_Before_The_Read_Ends_Leaves_The_Stored_Stamp_To_The_Next_One()
+    {
+        // Nothing is known of the stored gap yet, so nothing is removed.
+        var kv = new GatedKv(await KvWith(Lat, Lon, T0.AddMinutes(-4)));
+        var client = new FakeSignalkClient();
+        var tracker = new AnchorIncompleteTracker(client, kv, new FakeTimeProvider(T0),
+            NullLogger<AnchorIncompleteTracker>.Instance);
+        client.Data.ApplyAnchorPosition(Lat, Lon);
+        client.RaiseDataChanged();
+        client.Data.ClearAnchor();
+        client.RaiseDataChanged();
+        await Assert.That(tracker.IncompleteSinceUtc).IsNull();
+        await Assert.That(kv.Writes).IsEqualTo(0);
+
+        kv.Release();
+        await tracker.Loaded;
+        client.Data.ApplyAnchorPosition(Lat, Lon);
+        client.RaiseDataChanged();
         await Assert.That(tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
     }
 

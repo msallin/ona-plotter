@@ -336,6 +336,14 @@ public class CollisionAlertSourceTests
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
     }
 
+    [Test]
+    public async Task ATargetWithoutAPluginPath_IsCoveredByAReport()
+    {
+        var r = new Rig();
+        var v = r.Target("radar.192.168.1.42.17", reportedAt: r.Now);
+        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
+    }
+
     // --- never covered ------------------------------------------------
 
     [Test]

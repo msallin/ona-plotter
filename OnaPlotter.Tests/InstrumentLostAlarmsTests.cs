@@ -104,6 +104,25 @@ public class InstrumentLostAlarmsTests
     }
 
     [Test]
+    public async Task DepthLost_TheBanner_GoesWithTheNextReading()
+    {
+        var (rule, _) = DepthRule();
+        var clock = TestClock.New();
+        var alarms = AlarmManagerFactory.Create([rule], clock);
+        var nav = new NavigationData(clock);
+        nav.Apply("environment.depth.belowKeel", 4.0);
+        clock.Advance(InstrumentFreshness.LostAfter);
+        alarms.Evaluate(nav, []);
+        await Assert.That(alarms.ActiveAlarms).HasSingleItem();
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        nav.Apply("environment.depth.belowKeel", 3.9);
+        alarms.Evaluate(nav, []);
+
+        await Assert.That(alarms.ActiveAlarms).IsEmpty();
+    }
+
+    [Test]
     public async Task DepthLost_SilentWithoutShallow_OrWithoutASounder_OrDisconnected()
     {
         var (rule, client) = DepthRule();

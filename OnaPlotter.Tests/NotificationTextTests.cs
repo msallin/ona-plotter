@@ -9,6 +9,10 @@ public class NotificationTextTests
     [Arguments("collision urn_mrn_imo_mmsi_338546948", "collision MMSI 338546948")]
     [Arguments("Collision risk for urn:mrn:imo:mmsi:211234567 within 0.3 nm", "Collision risk for MMSI 211234567 within 0.3 nm")]
     [Arguments("collision urn_mrn_imo_mmsi_111 and urn_mrn_imo_mmsi_222", "collision MMSI 111 and MMSI 222")]
+    [Arguments("urn:mrn:signalk:uuid:c0d79334 near URN:MRN:IMO:MMSI:211234567", "urn:mrn:signalk:uuid:c0d79334 near MMSI 211234567")]
+    // No number to name it by.
+    [Arguments("lost urn:mrn:imo:mmsi: at 12:00", "lost urn:mrn:imo:mmsi: at 12:00")]
+    [Arguments("MMSI 211234567 is_close", "MMSI 211234567 is_close")]
     [Arguments("below transducer 1.8 m", "below transducer 1.8 m")]
     public async Task SanitiseUrnMmsi_NamesTheVesselByItsMmsi(string message, string shown)
     {
@@ -23,6 +27,9 @@ public class NotificationTextTests
     [Arguments("notifications.mob.beacon", "MOB", "Man overboard")]
     [Arguments("notifications.mob|70a8be31-0be7-4879-acbf-ad0c3e293b6d", "MOB", "Man overboard")]
     [Arguments("notifications.security.collision.proximity", "COLLISION", "collision proximity")]
+    [Arguments("notifications.environment.fire.engineRoom", "FIRE", "engine room")]
+    [Arguments("notifications.environment.weather.gale", "WEATHER", "gale")]
+    [Arguments("notifications.buddy.nearby", "BUDDY", "nearby")]
     // The course provider names the arrival either way.
     [Arguments("notifications.navigation.course.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
     [Arguments("notifications.navigation.arrivalCircleEntered", "APPROACH", "arrival circle entered")]

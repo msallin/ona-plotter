@@ -590,4 +590,32 @@ public class CollisionAlertsPauseServiceTests
         await Assert.That(r.ChangedCount).IsEqualTo(2);
         await Assert.That(r.Service.Paused).IsFalse();
     }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AChangeThatIsNoLongerSo_SendsNothing(bool on)
+    {
+        // Switched back before the change got its turn: the setting counts.
+        var r = new Rig();
+        await r.HarborAsync(!on);
+        var sent = r.Api.Calls.ToList();
+
+        await r.Service.HarborModeChangedAsync(on);
+
+        await Assert.That(r.Api.Calls).IsEquivalentTo(sent);
+    }
+
+    [Test]
+    public async Task WithNobodyWatching_TheHelmIsStillTold()
+    {
+        var r = new Rig();
+        var service = new CollisionAlertsPauseService(r.Source, r.Api, r.Client, r.Settings, r.Toasts,
+            NullLogger<CollisionAlertsPauseService>.Instance);
+        r.Settings.HarborMode = true;
+        await service.HarborModeChangedAsync(true);
+        r.Paused(1);
+        r.Paused(0);
+        await Assert.That(r.Toasts.Shown.Count(t => t.Level == ToastLevel.Info)).IsEqualTo(1);
+    }
 }
