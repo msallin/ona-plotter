@@ -92,7 +92,7 @@ public sealed class RenderThrottle : IDisposable
         }
         catch (Exception ex)
         {
-            // Thrown out of a timer callback it would end the runtime.
+            // Posted to the renderer, there is no caller to catch it.
             _logger.LogHandledError("[render] a delayed render failed", ex);
         }
     }

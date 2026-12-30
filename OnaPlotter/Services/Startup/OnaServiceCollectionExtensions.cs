@@ -33,7 +33,7 @@ public static class OnaServiceCollectionExtensions
         // alarm snooze, AIS pruning, toast expiry, resource createdAt, ...) so
         // tests can advance time deterministically (FakeTimeProvider from
         // Microsoft.Extensions.TimeProvider.Testing) instead of sleeping.
-        .AddSingleton(TimeProvider.System)
+        .AddSingleton<TimeProvider, GuardedTimeProvider>()
         .AddSettings()
         .AddServerConnection()
         .AddServerApis()

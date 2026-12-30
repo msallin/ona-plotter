@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -1671,6 +1672,8 @@ public class MapHudTests
         public List<string> States { get; } = [];
         public List<double> Nudges { get; } = [];
         public ApiResult Answer { get; set; } = ApiResult.Ok;
+        /// <summary>Thrown instead of an <see cref="Answer"/>.</summary>
+        public Exception? Fault { get; set; }
         public bool NoProvider { get; set; }
         public int ProviderQuestions { get; private set; }
         public Task<bool> HasNoProviderAsync(CancellationToken ct = default)
@@ -1681,13 +1684,15 @@ public class MapHudTests
         public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default)
         {
             lock (States) States.Add(state);
-            return Task.FromResult(Answer);
+            return AnswerAsync();
         }
         public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default)
         {
             Nudges.Add(deltaDeg);
-            return Task.FromResult(Answer);
+            return AnswerAsync();
         }
+        private Task<ApiResult> AnswerAsync() =>
+            Fault is { } fault ? Task.FromException<ApiResult>(fault) : Task.FromResult(Answer);
     }
 
     private static (IRenderedComponent<MapHud> cut, RecordingAutopilot ap, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
@@ -1761,20 +1766,47 @@ public class MapHudTests
         if (command != "Auto") cut.Instance.Data.ApplyString("steering.autopilot.state", "auto");
         cut.Render(p => p.Add(x => x.Editing, command.EndsWith("editing")));
 
-        if (command == "Auto")
-        {
-            await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
-            time.Advance(TimeSpan.FromMilliseconds(700));
-            await SettleAsync(ctx);
-        }
-        else
-        {
-            string label = command.Split(' ')[0];
-            await cut.InvokeAsync(() => cut.FindAll(".ap-btn, .ap-mode-btn").Single(b => b.TextContent == label).Click());
-        }
+        await CommandAsync(ctx, cut, time, command.Split(' ')[0]);
 
         var toast = ctx.Services.GetRequiredService<IToastService>().Active.Single();
         await Assert.That((toast.Level, toast.Message)).IsEqualTo((ToastLevel.Error, told));
+    }
+
+    /// <summary>Holds "Auto" until it engages, or taps the button of that
+    /// name.</summary>
+    private static async Task CommandAsync(Bunit.BunitContext ctx, IRenderedComponent<MapHud> cut,
+        Microsoft.Extensions.Time.Testing.FakeTimeProvider time, string label)
+    {
+        if (label != "Auto")
+        {
+            await cut.InvokeAsync(() => cut.FindAll(".ap-btn, .ap-mode-btn").Single(b => b.TextContent == label).Click());
+            return;
+        }
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(700));
+        await SettleAsync(ctx);
+    }
+
+    [Test]
+    [Arguments("Auto", "auto")]
+    [Arguments("Stby", "standby")]
+    [Arguments("-1", "-1\u00B0")]
+    public async Task A_Command_That_Fails_Unexpectedly_Is_Told_Like_One_Without_An_Answer(string label, string command)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var logs = new RecordingLoggerFactory();
+        ctx.Services.AddSingleton<ILoggerFactory>(logs);
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+        if (label != "Auto") cut.Instance.Data.ApplyString("steering.autopilot.state", "auto");
+        cut.Render(p => p.Add(x => x.Editing, false));
+        ap.Fault = new InvalidOperationException("broken");
+
+        await CommandAsync(ctx, cut, time, label);
+
+        var toast = ctx.Services.GetRequiredService<IToastService>().Active.Single();
+        await Assert.That((toast.Level, toast.Message))
+            .IsEqualTo((ToastLevel.Error, $"Autopilot: no answer to {command}. Check the pilot"));
+        await Assert.That(logs.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Exception)).IsEquivalentTo([(Exception?)ap.Fault]);
     }
 
     [Test]

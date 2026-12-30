@@ -48,6 +48,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     private readonly BunitContext _ctx = new();
     private readonly ChartCallRecorder _recorder = new();
     private readonly Dictionary<string, FakeResourceServer> _kept = [];
+    private readonly RecordingLoggerFactory _logs = new();
     private MapLayers? _layers;
     private Exception? _escaped;
     private IRenderedComponent<MapPage>? _cut;
@@ -108,6 +109,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
     private void AddServices(IServiceCollection s)
     {
+        s.AddSingleton<ILoggerFactory>(_logs);
         s.AddLogging();
         s.AddSingleton<TimeProvider>(Time);
         s.AddSingleton<IPageVisibility>(Visibility);
@@ -247,6 +249,10 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
     /// <summary>The resources of this type on the server.</summary>
     public FakeResourceServer Kept(string type) => _kept[type];
+
+    /// <summary>The errors logged so far, oldest first.</summary>
+    public IEnumerable<string> LoggedErrors =>
+        _logs.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message);
 
     /// <summary>What the toasts on the screen say.</summary>
     public IEnumerable<string> Told => Toasts.Active.Select(t => t.Message);

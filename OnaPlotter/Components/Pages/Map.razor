@@ -673,7 +673,7 @@
     {
         OrientationMode.Course => "C\u2191",
         OrientationMode.Head => "H\u2191",
-        _ => "N\u2191",
+        OrientationMode.North => "N\u2191",
     };
 
     // Context menu state.
@@ -1419,8 +1419,8 @@
     private async Task PushAisTargets()
     {
         if (_live is not { } live) return;
-        live.Ais.Push(Data);
-        live.Atons.Push();
+        _dataTick.Run("vessels", (Page: this, Live: live), static s => s.Live.Ais.Push(s.Page.Data));
+        _dataTick.Run("AtoNs", live, static live => live.Atons.Push());
         // The HUD's time-derived state (depth stale / dead badge, tide
         // countdown) changes with no delta arriving; this tick is what
         // shows a silent depth sensor as dead.
@@ -1471,7 +1471,7 @@
         {
             OrientationMode.North => OrientationMode.Course,
             OrientationMode.Course => OrientationMode.Head,
-            _ => OrientationMode.North,
+            OrientationMode.Head => OrientationMode.North,
         };
         await Settings.SetMapOrientationAsync(ChartOrientation.Persisted(mapOrientation));
         Layers.View.SetMapOrientation(mapOrientation);
@@ -1530,7 +1530,7 @@
     // fallback's picture: no data tick runs while the link is down.
     private void HandleAisTick()
     {
-        _anchor.FollowMessage();
+        HandleOnRenderer(() => _dataTick.Run("anchor message", _anchor, static anchor => anchor.FollowMessage()));
         HandleOnRenderer(PushAisTargets);
         HandleOnRenderer(TickEngineHealth);
     }
@@ -1538,7 +1538,7 @@
     // The AIS push at once: at the next 3 s tick the moored vessels would
     // follow the tap too late.
     private Task ToggleHarborMode() =>
-        HarborMode.SetAsync(!Settings.HarborMode, _live?.Map, () => _ = PushAisTargets());
+        HarborMode.SetAsync(!Settings.HarborMode, _live?.Map, () => HandleOnRenderer(PushAisTargets));
 
     /// <summary>Quiet chip: the helm confirmed resuming the paused
     /// plugin. Never throws; a failure is toasted by the service.</summary>

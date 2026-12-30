@@ -314,7 +314,7 @@
             AnchorTideInput.LowWater => "No low water ahead from the tide plugin",
             AnchorTideInput.Depth => "No depth on SignalK",
             AnchorTideInput.Draft => "No boat draft on SignalK (set design.draft.current in vessel.json)",
-            _ => null,
+            AnchorTideInput.None => null,
         };
 
     // Build child-card snapshots. Composing records here keeps the child

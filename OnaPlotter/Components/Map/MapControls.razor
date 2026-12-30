@@ -364,7 +364,7 @@
             "Anchor dropped, alarm radius NOT set - no drag alarm. Set the radius from the amber HUD card; tap twice here to raise."),
         AnchorButtonState.Anchored => ("Anchored", "Raise Anchor", "Raise anchor"),
         AnchorButtonState.Dropping => ("Dropping...", "Dropping Anchor...", "Anchor dropping, waiting for the server"),
-        _ => ("Anchor", "Drop Anchor", "Drop anchor"),
+        AnchorButtonState.Idle => ("Anchor", "Drop Anchor", "Drop anchor"),
     };
 
     private string StopTitle => _stopGate.IsArmed

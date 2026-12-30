@@ -2,6 +2,7 @@
 @using OnaPlotter.Services.Api
 @inject IToastService Toasts
 @inject TimeProvider Time
+@inject ILogger<HudAutopilotCard> Logger
 @implements IDisposable
 
 @* What the pilot does, with the buttons that command it. Once a pilot
@@ -108,27 +109,38 @@
     {
         if (!Steering) return;   // it may have stopped since the last repaint
         string change = $"{(deltaDeg >= 0 ? "+" : "")}{deltaDeg}°";
-        if (await TellFailureAsync(await Autopilot.AdjustHeadingAsync(deltaDeg), change)) return;
+        if (!await CommandAsync(change, () => Autopilot.AdjustHeadingAsync(deltaDeg))) return;
         Toasts.Show($"Autopilot {change}", ToastLevel.Info, durationSec: 2);
     }
 
     private Task StandbyAsync() => SetStateAsync(AutopilotStates.Standby);
 
-    private async Task SetStateAsync(string state) => await TellFailureAsync(await Autopilot.SetStateAsync(state), state);
+    private Task SetStateAsync(string state) => CommandAsync(state, () => Autopilot.SetStateAsync(state));
 
-    /// <summary>Tells the helm that the pilot did not take a command, or may
-    /// not have: the card goes on showing what the pilot reports, which looks
-    /// like a slow answer. True when it told.
+    /// <summary>Sends a command to the pilot; true when it took it. If it did
+    /// not, or may not have, the helm is told: the card goes on showing what the
+    /// pilot reports, which looks like a slow answer. That holds for an
+    /// unexpected exception too, which never leaves this.
     /// <para>A server without an autopilot plugin refuses with words that
     /// sound like a fault of the pilot, so it is asked about one. Not after an
     /// unknown outcome, whose warning must not wait.</para></summary>
-    private async Task<bool> TellFailureAsync(ApiResult result, string command)
+    private async Task<bool> CommandAsync(string command, Func<Task<ApiResult>> send)
     {
-        if (result.Success) return false;
-        Toasts.Error(result.IsOutcomeUnknown ? $"Autopilot: no answer to {command}. Check the pilot"
-            : await Autopilot.HasNoProviderAsync() ? "The server has no autopilot plugin"
-            : $"Autopilot refused {command}: {result.Error}");
-        return true;
+        string unknown = $"Autopilot: no answer to {command}. Check the pilot";
+        try
+        {
+            var result = await send();
+            if (result.Success) return true;
+            Toasts.Error(result.IsOutcomeUnknown ? unknown
+                : await Autopilot.HasNoProviderAsync() ? "The server has no autopilot plugin"
+                : $"Autopilot refused {command}: {result.Error}");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogHandledError($"[autopilot] {command} failed", ex);
+            Toasts.Error(unknown);
+        }
+        return false;
     }
 
     private void StartHold(string mode)

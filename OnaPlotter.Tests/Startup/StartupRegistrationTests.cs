@@ -26,21 +26,22 @@ public class StartupRegistrationTests
     {
         var descriptors = HostedDescriptors();
 
-        await Assert.That(descriptors.Count).IsEqualTo(10);
-        await Assert.That(descriptors[0].ImplementationType).IsEqualTo(typeof(SettingsBootstrap));
-        await Assert.That(descriptors[1].ImplementationType).IsEqualTo(typeof(ConnectionBootstrap));
-        await Assert.That(descriptors[2].ImplementationType).IsEqualTo(typeof(SafetyBootstrap));
+        await Assert.That(descriptors.Count).IsEqualTo(11);
+        await Assert.That(descriptors[0].ImplementationType).IsEqualTo(typeof(UnobservedFaultLog));
+        await Assert.That(descriptors[1].ImplementationType).IsEqualTo(typeof(SettingsBootstrap));
+        await Assert.That(descriptors[2].ImplementationType).IsEqualTo(typeof(ConnectionBootstrap));
+        await Assert.That(descriptors[3].ImplementationType).IsEqualTo(typeof(SafetyBootstrap));
         // UpdateChecker is a forwarder to the singleton, so it has a factory.
-        await Assert.That(descriptors[3].ImplementationFactory).IsNotNull();
-        // The login poller runs after SettingsBootstrap.
         await Assert.That(descriptors[4].ImplementationFactory).IsNotNull();
+        // The login poller runs after SettingsBootstrap.
         await Assert.That(descriptors[5].ImplementationFactory).IsNotNull();
         await Assert.That(descriptors[6].ImplementationFactory).IsNotNull();
-        // The vector base map reads its setting as it starts.
         await Assert.That(descriptors[7].ImplementationFactory).IsNotNull();
-        await Assert.That(descriptors[8].ImplementationType).IsEqualTo(typeof(OnaPlotter.Services.Routes.TemporaryRouteSweeper));
+        // The vector base map reads its setting as it starts.
+        await Assert.That(descriptors[8].ImplementationFactory).IsNotNull();
+        await Assert.That(descriptors[9].ImplementationType).IsEqualTo(typeof(OnaPlotter.Services.Routes.TemporaryRouteSweeper));
         // The units, a forwarder too.
-        await Assert.That(descriptors[9].ImplementationFactory).IsNotNull();
+        await Assert.That(descriptors[10].ImplementationFactory).IsNotNull();
     }
 
     [Test]
@@ -56,9 +57,9 @@ public class StartupRegistrationTests
         using var provider = services.BuildServiceProvider();
         var descriptors = HostedDescriptors();
 
-        await Assert.That(descriptors[4].ImplementationFactory!(provider))
-            .IsSameReferenceAs(provider.GetRequiredService<StaleDataMonitor>());
         await Assert.That(descriptors[5].ImplementationFactory!(provider))
+            .IsSameReferenceAs(provider.GetRequiredService<StaleDataMonitor>());
+        await Assert.That(descriptors[6].ImplementationFactory!(provider))
             .IsSameReferenceAs(provider.GetRequiredService<OnaPlotter.Services.Auth.LoginStatusPoller>());
     }
 
@@ -84,7 +85,7 @@ public class StartupRegistrationTests
         services.AddOnaStartup();
         using var provider = services.BuildServiceProvider();
 
-        await Assert.That(HostedDescriptors()[6].ImplementationFactory!(provider))
+        await Assert.That(HostedDescriptors()[7].ImplementationFactory!(provider))
             .IsSameReferenceAs(provider.GetRequiredService<OnaPlotter.Services.Weather.WeatherPoller>());
     }
 
@@ -99,7 +100,7 @@ public class StartupRegistrationTests
         services.AddOnaStartup();
         using var provider = services.BuildServiceProvider();
 
-        var hosted = HostedDescriptors()[3].ImplementationFactory!(provider);
+        var hosted = HostedDescriptors()[4].ImplementationFactory!(provider);
 
         await Assert.That(hosted).IsSameReferenceAs(provider.GetRequiredService<UpdateChecker>());
     }
@@ -112,7 +113,7 @@ public class StartupRegistrationTests
         services.AddOnaStartup();
         using var provider = services.BuildServiceProvider();
 
-        await Assert.That(HostedDescriptors()[7].ImplementationFactory!(provider))
+        await Assert.That(HostedDescriptors()[8].ImplementationFactory!(provider))
             .IsSameReferenceAs(provider.GetRequiredService<OnaPlotter.Services.Map.VectorBaseMap>());
     }
 

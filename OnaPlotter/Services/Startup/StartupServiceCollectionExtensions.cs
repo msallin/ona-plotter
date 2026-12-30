@@ -16,6 +16,8 @@ public static class StartupServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddOnaStartup(this IServiceCollection services)
     {
+        // Before anything starts work that nobody awaits.
+        services.AddHostedService<UnobservedFaultLog>();
         // Order is load-bearing: settings first (auto-login and the
         // WebSocket read them), then the connection, then the services
         // that rely on the connection being under way.
