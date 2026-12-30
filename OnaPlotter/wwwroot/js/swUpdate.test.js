@@ -279,6 +279,25 @@ describe('applyUpdate', () => {
         assert.equal(reloads, 1);
     });
 
+    it('takes the page\'s own worker and reload when given none', async (t) => {
+        const waiting = new FakeWorker('installed');
+        const container = new FakeContainer(new FakeRegistration({ waiting }));
+        await watch(dotNet(), container);
+        let reloads = 0;
+        for (const [name, value] of [['navigator', { serviceWorker: container }],
+            ['location', { reload: () => { reloads++; } }]]) {
+            const before = Object.getOwnPropertyDescriptor(globalThis, name);
+            Object.defineProperty(globalThis, name, { configurable: true, value });
+            t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]));
+        }
+
+        assert.equal(applyUpdate(), true);
+        container.dispatchEvent(new Event('controllerchange'));
+
+        assert.deepEqual(waiting.messages, [{ type: 'SKIP_WAITING' }]);
+        assert.equal(reloads, 1);
+    });
+
     it('does nothing when no build is waiting', async () => {
         const container = new FakeContainer(new FakeRegistration());
         await watch(dotNet(), container);

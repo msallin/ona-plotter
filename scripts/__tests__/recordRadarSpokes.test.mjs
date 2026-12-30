@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import {
-    CaptureRecorder, DEFAULT_OUT, parseArgs, pickRadar, radarIds, spokeSocketUrl, writeCaptureAtomically,
+    CaptureRecorder, DEFAULT_OUT, parseArgs, pickRadar, radarIds, record, spokeSocketUrl, writeCaptureAtomically,
 } from '../record-radar-spokes.mjs';
 import { ReplayCursor, parseCapture } from '../../docker/fake-radar/captureFile.mjs';
 import { encodeRadarMessage } from '../../docker/fake-radar/spokeEncoder.mjs';
@@ -121,4 +123,142 @@ test('a frame Ona cannot decode stops the recording', () => {
     const rec = new CaptureRecorder(() => {}, () => 0);
     assert.throws(() => rec.frame(Uint8Array.of(0x12, 0x05, 0x08)), /ran off end/);
     assert.equal(rec.frames, 0);
+});
+
+// --- the whole command, against a server and a socket of the test's -------
+
+const RADARS = 'http://boat/signalk/v2/api/vessels/self/radars';
+const frameOf = angle => encodeRadarMessage({ spokes: [{ angle, range: 1852, data: [1] }] });
+
+/** A Signal K server's answers by URL; a URL it lacks is a 404. */
+function server(t, answers) {
+    const asked = [];
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        asked.push({ url, init });
+        return url in answers ? Response.json(answers[url]) : new Response('', { status: 404 });
+    });
+    return asked;
+}
+
+const BOAT = {
+    'http://boat/signalk/v1/auth/login': { token: 'jwt' },
+    [RADARS]: { radars: { r1: {} } },
+    [`${RADARS}/r1/capabilities`]: { spokesPerRevolution: 2048, maxSpokeLength: 512 },
+};
+
+/** A socket class; `play` is handed the socket once it is being read. */
+function socketOf(play) {
+    return class extends EventTarget {
+        constructor(url) {
+            super();
+            this.url = url;
+            setImmediate(() => play(this));
+        }
+        send(type, fields) {
+            this.dispatchEvent(Object.assign(new Event(type), fields));
+        }
+        frame(bytes) {
+            this.send('message', { data: Uint8Array.from(bytes).buffer });
+        }
+        close() {}
+    };
+}
+
+/** Records into a temp file with a fake clock for --seconds. */
+function run(t, play, { argv = [], env = {} } = {}) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'warn', () => {});
+    const out = path.join(tempDir(t), 'c.spokes');
+    let socket;
+    const Socket = socketOf(ws => { socket = ws; play(ws, t); });
+    const done = record(['--server', 'http://boat', '--out', out, ...argv], env, Socket);
+    return { out, done, socket: () => socket };
+}
+
+test('record: logs in, puts what the server says into the header and keeps the binary frames until the time is up', async (t) => {
+    const asked = server(t, {
+        ...BOAT,
+        [`${RADARS}/r1`]: { name: 'HALO' },
+        [`${RADARS}/r1/state`]: { status: 'standby' },
+        'http://boat/signalk/v1/api/vessels/self/navigation/position/value': { latitude: 52, longitude: 4 },
+    });
+    const { out, done, socket } = run(t, (ws) => {
+        ws.send('message', { data: 'text is no spoke frame' });
+        ws.frame(frameOf(1));
+        ws.frame(frameOf(2));
+        t.mock.timers.tick(5000);
+    }, { argv: ['--user', 'admin', '--seconds', '5'], env: { SIGNALK_PASSWORD: 'pw' } });
+    await done;
+
+    const { header, records } = parseCapture(Uint8Array.from(fs.readFileSync(out)));
+    assert.deepEqual([header.radarId, header.source, header.info.name, header.state.status, header.position.latitude],
+        ['r1', 'http://boat', 'HALO', 'standby', 52]);
+    assert.equal(records.length, 2);
+    assert.equal(asked[0].init.body, '{"username":"admin","password":"pw"}');
+    assert.equal(asked[1].init.headers.Authorization, 'Bearer jwt');
+    assert.equal(socket().url, 'ws://boat/signalk/v2/api/vessels/self/radars/r1/spokes?token=jwt');
+    assert.match(console.warn.mock.calls[0].arguments[0], /r1 is standby/);
+    assert.match(console.log.mock.calls[0].arguments[0], /: 2 frames, 2 spokes, \d+ bytes from radar r1$/);
+});
+
+test('record: what the server does not have is left out of the header, and Ctrl+C keeps what came', async (t) => {
+    const asked = server(t, BOAT);
+    const listeners = process.listenerCount('SIGINT');
+    const { out, done } = run(t, (ws) => {
+        ws.frame(frameOf(1));
+        process.emit('SIGINT');
+    });
+    await done;
+
+    const { header } = parseCapture(Uint8Array.from(fs.readFileSync(out)));
+    assert.deepEqual(Object.keys(header).sort(), ['capabilities', 'format', 'radarId', 'recordedAt', 'source']);
+    assert.deepEqual(asked[0].init.headers, {});
+    assert.equal(process.listenerCount('SIGINT'), listeners);
+});
+
+test('record: a server that closes the socket normally ends the recording', async (t) => {
+    server(t, BOAT);
+    const { out, done } = run(t, (ws) => {
+        ws.frame(frameOf(1));
+        ws.send('close', { code: 1000 });
+    });
+    await done;
+    assert.ok(fs.existsSync(out));
+});
+
+for (const [what, play, reason] of [
+    ['a frame that does not decode', ws => { ws.frame(frameOf(1)); ws.frame([0x12, 0x05, 0x08]); }, /^frame 2 does not decode: /],
+    ['a socket that drops', ws => ws.send('close', { code: 1006, reason: 'gone' }), /^spoke socket closed: 1006 gone$/],
+    ['a socket that fails', ws => { ws.send('error'); ws.send('close', { code: 1006, reason: '' }); }, /^spoke socket error$/],
+    ['a socket with no frames', ws => ws.send('close', { code: 1005 }), /^no frames received/],
+]) {
+    test(`record: ${what} fails and leaves no capture`, async (t) => {
+        server(t, BOAT);
+        const { out, done } = run(t, play);
+        await assert.rejects(done, { message: reason });
+        assert.deepEqual(fs.readdirSync(path.dirname(out)), []);
+    });
+}
+
+for (const [what, answers, reason] of [
+    ['a refused login', { 'http://boat/signalk/v1/auth/login': undefined }, /^login as admin: HTTP 404$/],
+    ['a login without a token', { 'http://boat/signalk/v1/auth/login': {} }, /^login as admin: no token/],
+    ['no capabilities', { [`${RADARS}/r1/capabilities`]: undefined }, /\/r1\/capabilities: HTTP 404$/],
+]) {
+    test(`record: ${what} ends it before a file is written`, async (t) => {
+        const all = { ...BOAT, ...answers };
+        server(t, Object.fromEntries(Object.entries(all).filter(([, body]) => body !== undefined)));
+        const { out, done } = run(t, () => assert.fail('no socket is opened'),
+            { argv: ['--user', 'admin'], env: { SIGNALK_PASSWORD: 'pw' } });
+        await assert.rejects(done, { message: reason });
+        assert.deepEqual(fs.readdirSync(path.dirname(out)), []);
+    });
+}
+
+test('CLI: a wrong command line exits 1 with the reason', () => {
+    const script = fileURLToPath(new URL('../record-radar-spokes.mjs', import.meta.url));
+    const { status, stderr } = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    assert.equal(status, 1);
+    assert.match(stderr, /^--server is required\n/);
 });

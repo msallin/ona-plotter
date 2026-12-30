@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     cssRgba, rasterizeSprites, addSprites, addLabels, measureLabel, measureLabels, drawLabel, rasterizeLabels, lineFont, labelLines, baselineY,
-    lineHeight, PADDING, SPRITE_STRIDE, SHAPE_CIRCLE, SHAPE_CHEVRON, VARIANT_OWN, CATEGORY_SAIL,
-    CATEGORY_COMMERCIAL, LOOK_STRIDE, PLACEMENT_STRIDE, SHAPE_RADAR_TARGET, SHAPE_BEACON, SHAPE_SART_BEACON,
+    lineHeight, PADDING, SPRITE_STRIDE, SHAPE_CIRCLE, SHAPE_CHEVRON, VARIANT_OWN, CATEGORY_SAIL, CATEGORY_FISH,
+    CATEGORY_COMMERCIAL, CATEGORY_SERVICE, LOOK_STRIDE, PLACEMENT_STRIDE, SHAPE_RADAR_TARGET, SHAPE_BEACON, SHAPE_SART_BEACON,
     SHAPE_MOB_BEACON, SHAPE_EPIRB_BEACON, SHAPE_CROSS, SHAPE_OWN_RING,
 } from '../gl/glAtlas.js';
 
@@ -125,6 +125,19 @@ test('a chevron is the vessel polygon, outlined by variant, with its ship glyph'
     // Sail: a diamond (moveTo 0,-3); commercial: a dot (arc r 1.8).
     assert.ok(ops.some((o) => o[0] === 'moveTo' && o[1] === 0 && o[2] === -3));
     assert.ok(ops.some((o) => o[0] === 'arc' && o[3] === 1.8));
+});
+
+test('each ship type has its own glyph, and an unknown one none', () => {
+    const strokes = (category) => {
+        const f = fakeCanvasFactory();
+        raster(f, 1, Float64Array.of(SHAPE_CHEVRON, 28, 0, -1, -1, 0, category, 0, 0, 0), 30);
+        return f.canvases[0].ctx.ops.filter((o) => o[0] === 'moveTo' || o[0] === 'lineTo').map((o) => o.slice(1));
+    };
+
+    // Crossed nets, and a plus.
+    assert.deepEqual(strokes(CATEGORY_FISH), [[-2.5, -2], [2.5, 2], [-2.5, 2], [2.5, -2]]);
+    assert.deepEqual(strokes(CATEGORY_SERVICE), [[-2.5, 0], [2.5, 0], [0, -2.5], [0, 2.5]]);
+    assert.deepEqual(strokes(0), []);
 });
 
 test('a radar target is an open triangle over a halo, with a centre dot, in the tone', () => {
@@ -262,12 +275,12 @@ test('added labels are each drawn into the slot canvas, padding included, and up
     const uploads = [];
     const placements = Float64Array.of(WATER, 1, 1, 60, 33, DANGER, 70, 1, 60, 33, NAME, 140, 1, 48, 21, NAME, 0, 0, 0, 0);
 
-    addLabels(slot, 2, 'x', LOOKS, ['Elbe', 'Freya'], placements, 3, (c, x, y) => uploads.push([x, y, c.width, c.height]));
+    addLabels(slot, 2, 'x', LOOKS, ['Elbe', 'Freya', ''], placements, 3, (c, x, y) => uploads.push([x, y, c.width, c.height]));
 
     assert.deepEqual(uploads, [[0, 0, 62, 35], [69, 0, 62, 35], [139, 0, 50, 23]]);
     const ops = slot.ctx.ops;
     assert.deepEqual(ops.filter((o) => o[0] === 'clearRect'), [['clearRect', 0, 0, 62, 35]]);
-    // A text missing from the list is empty, and each label's state is its own.
+    // An empty text draws none, and each label's state is its own.
     assert.deepEqual(ops.filter((o) => o[0] === 'fillText').map((o) => o[1]), ['Elbe', 'Freya']);
     const states = ops.map((o) => o[0]).filter((name) => name === 'save' || name === 'restore');
     assert.deepEqual(states, ['save', 'restore', 'save', 'restore', 'save', 'restore']);

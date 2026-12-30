@@ -40,7 +40,7 @@ export const DEFAULT_OUT = fileURLToPath(new URL('../docker/fake-radar/capture.s
  * Example: (['--server', 'http://boat:3000', '--user', 'admin'], { SIGNALK_PASSWORD: 's' })
  *       -> { server: 'http://boat:3000', seconds: 60, out: DEFAULT_OUT, user: 'admin', password: 's', ... }
  */
-export function parseArgs(argv, env = process.env) {
+export function parseArgs(argv, env) {
     const opts = { server: null, radar: null, seconds: 60, out: DEFAULT_OUT, token: null, user: null, password: null };
     for (let i = 0; i < argv.length; i++) {
         const flag = argv[i];
@@ -190,8 +190,10 @@ async function login(server, user, password) {
     return body.token;
 }
 
-async function main() {
-    const opts = parseArgs(process.argv.slice(2));
+/** The command line: records what `argv` asks for, the spokes from a
+ *  socket of the `Socket` class. */
+export async function record(argv, env, Socket) {
+    const opts = parseArgs(argv, env);
     const token = opts.user !== null ? await login(opts.server, opts.user, opts.password) : opts.token;
     const radarId = pickRadar(radarIds(await getJson(`${opts.server}${RADARS_PATH}`, token)), opts.radar);
     const base = `${opts.server}${RADARS_PATH}/${encodeURIComponent(radarId)}`;
@@ -207,19 +209,21 @@ async function main() {
     await writeCaptureAtomically(opts.out, async (write) => {
         recorder = new CaptureRecorder(write, () => performance.now());
         recorder.writeHeader({ radarId, recordedAt: new Date().toISOString(), source: opts.server, info, capabilities, state, position });
-        await recordSocket(opts, radarId, token, recorder);
+        await recordSocket(new Socket(spokeSocketUrl(opts.server, radarId, token)), opts.seconds, recorder);
     });
     console.log(`${opts.out}: ${recorder.frames} frames, ${recorder.spokes} spokes, ${recorder.bytes} bytes from radar ${radarId}`);
 }
 
-async function recordSocket(opts, radarId, token, recorder) {
-    const ws = new WebSocket(spokeSocketUrl(opts.server, radarId, token));
+// Until the time is up, Ctrl+C or the server closes the socket.
+async function recordSocket(ws, seconds, recorder) {
     ws.binaryType = 'arraybuffer';
     let failure = null;
+    let interrupted;
     const done = new Promise((resolve) => {
         const stop = () => { ws.close(); resolve(); };
-        const timer = setTimeout(stop, opts.seconds * 1000);
-        process.once('SIGINT', () => { clearTimeout(timer); stop(); });
+        const timer = setTimeout(stop, seconds * 1000);
+        interrupted = () => { clearTimeout(timer); stop(); };
+        process.once('SIGINT', interrupted);
         ws.addEventListener('message', (ev) => {
             if (typeof ev.data === 'string') return;
             try {
@@ -238,12 +242,13 @@ async function recordSocket(opts, radarId, token, recorder) {
         ws.addEventListener('error', () => { failure ??= new Error('spoke socket error'); });
     });
     await done;
+    process.off('SIGINT', interrupted);
     if (failure) throw failure;
     if (recorder.frames === 0) throw new Error('no frames received; the replayer needs at least one');
 }
 
 if (isEntryPoint(import.meta.url)) {
-    main().catch((e) => {
+    record(process.argv.slice(2), process.env, WebSocket).catch((e) => {
         console.error(e.message);
         process.exit(1);
     });

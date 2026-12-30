@@ -211,8 +211,12 @@ async function tour(page, seconds) {
     return measured;
 }
 
-async function main() {
+const playwright = () => createRequire(new URL('../OnaPlotter.UiTests/package.json', import.meta.url))('@playwright/test').chromium;
+
+/** The command line: the tour `argv` asks for, in the browser `chromium()` gives. */
+export async function measureMap(argv, chromium) {
     const { values } = parseArgs({
+        args: argv,
         options: {
             url: { type: 'string' },
             cdp: { type: 'string' },
@@ -225,8 +229,7 @@ async function main() {
     if (!values.url && !values.cdp) throw new Error('usage: measure-map.mjs --url URL | --cdp URL [--throttle N] [--view LAT,LON,ZOOM] [--chart ID] [--seconds N]');
 
     const seconds = panSeconds(values.seconds);
-    const { chromium } = createRequire(new URL('../OnaPlotter.UiTests/package.json', import.meta.url))('@playwright/test');
-    const browser = values.cdp ? await chromium.connectOverCDP(values.cdp) : await chromium.launch();
+    const browser = values.cdp ? await chromium().connectOverCDP(values.cdp) : await chromium().launch();
     try {
         const page = values.cdp ? browser.contexts()[0].pages()[0] : await browser.newPage({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
         if (!values.cdp) {
@@ -290,4 +293,4 @@ async function main() {
     }
 }
 
-if (isEntryPoint(import.meta.url)) await main();
+if (isEntryPoint(import.meta.url)) await measureMap(process.argv.slice(2), playwright);

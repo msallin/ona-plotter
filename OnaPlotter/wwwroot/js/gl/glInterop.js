@@ -25,14 +25,10 @@ let makeRenderer = () => createGlRenderer(browserEnv(), net);
 
 /**
  * node:test's way in, not part of the C# surface (GlInteropParityTests
- * pins the exported functions only): a renderer factory without a
- * browser, and the exports object in place of the .NET runtime's.
+ * pins the exported functions only): a renderer factory without a browser.
  */
 export const testSeam = Object.freeze({
-    use(factory, exports) {
-        makeRenderer = factory;
-        net = exports;
-    },
+    use(factory) { makeRenderer = factory; },
 });
 
 function browserEnv() {

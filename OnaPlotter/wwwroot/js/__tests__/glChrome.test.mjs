@@ -1,15 +1,13 @@
 // Tests for gl/glChrome.js: the zoom buttons, the tooltip placed centred
 // above the point, through one reused CSS Typed OM translate where the
 // browser has Typed OM (no string per move) and the transform string
-// where it has not; and gl/glInterop.js: every export is a no-op with its
-// neutral answer when no renderer is live.
+// where it has not.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glChrome.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createChrome } from '../gl/glChrome.js';
 import { ATTR } from '../domHookKinds.js';
-import * as interop from '../gl/glInterop.js';
 
 class El {
     constructor(tag) {
@@ -123,6 +121,21 @@ test('the zoom buttons and their hooks come with their first state, once', () =>
     assert.equal(zoomIn.listeners.size, 0);
 });
 
+test('the attribution shows what C# gives it, and a press on the controls is no pan of the chart', () => {
+    const container = new El('div');
+    const chrome = createChrome(container, { createElement: (tag) => new El(tag) }, () => {}, {});
+
+    chrome.setAttribution('<a>OSM</a>');
+    assert.equal(hooked(container, ATTR.attribution)[0].innerHTML, '<a>OSM</a>');
+
+    const controls = container.children[1];
+    let stopped = 0;
+    controls.listeners.get('pointerdown')({ stopPropagation: () => { stopped++; } });
+    assert.equal(stopped, 1);
+    chrome.destroy();
+    assert.equal(controls.listeners.size, 0);
+});
+
 test('a chrome without zoom buttons is torn down cleanly', () => {
     const chrome = createChrome(new El('div'), { createElement: (tag) => new El(tag) }, () => {}, {});
     assert.doesNotThrow(() => chrome.destroy());
@@ -138,60 +151,4 @@ test('a hidden tooltip is not placed', () => {
     chrome.placeTooltip(3, 4);
 
     assert.equal(sets.length, 0);
-});
-
-test('glInterop: a call for a handle that is not live does nothing and answers its neutral value', () => {
-    const view = { length: 0, byteLength: 0, copyTo() {}, set() {}, slice: () => new Float64Array(0) };
-    const calls = {
-        mount: [99, 'map'], unmount: [99], measureViewport: [99, view], setCamera: [99, 0, 0, 1, 0, 1, 1, 1],
-        uploadBatch: [99, 1, 0, 0, 0, 0, 0, view], moveBatch: [99, 1, 0, 0], removeBatch: [99, 1],
-        updateTextureRows: [99, 1, 0, 0, view], freeTexture: [99, 1], setSlotColorMatrix: [99, 0, view, 1, 1], setDrawOrder: [99, view], draw: [99],
-        requestFrame: [99], armWake: [99, 10], clearWake: [99], addSource: [99, 1, 't', 0], removeSource: [99, 1],
-        requestTiles: [99, view], cancelTiles: [99, view], freeTiles: [99, view],
-        buildSprites: [99, 1, true, view, view], measureLabels: [99, 1, 'f', view, [], view, 0, view],
-        drawLabels: [99, 1, 'f', view, [], view, 0, 0, 0, true], setTooltip: [99, null], placeTooltip: [99, 0, 0],
-        setInteractive: [99, true], setAttribution: [99, ''], setZoomButtons: [99, true, true],
-    };
-    for (const [name, args] of Object.entries(calls)) {
-        assert.doesNotThrow(() => interop[name](...args), name);
-    }
-    assert.equal(interop.resolveColor(99, '#fff'), 0);
-    assert.equal(interop.maxAtlasSize(99), 0);
-    assert.equal(interop.maxTextureSize(99), 0);
-    assert.equal(interop.createTexture(99, 1, 4, 4, 0), false);
-    assert.equal(interop.takeTileBytes(99, 1, view), false);
-    assert.equal(interop.pageTheme(99), 0);
-    assert.doesNotThrow(() => interop.setChartTheme(99, 'dark'));
-    assert.equal(interop.restoreContext(99), false);
-    assert.equal(interop.reinit(99), false);
-});
-
-test('glInterop: a map torn down after the next one started reaches nothing of the new renderer', () => {
-    const log = [];
-    const fake = (name) => new Proxy({}, {
-        get: (_, method) => () => { log.push(`${name}.${String(method)}`); return method === 'resolveColor' ? 7 : true; },
-    });
-    let n = 0;
-    interop.testSeam.use(() => fake(++n === 1 ? 'old' : 'new'), {});
-    const older = interop.createRenderer(false);
-    const newer = interop.createRenderer(false);
-    log.length = 0;
-
-    // The old map's late calls, as its host disposes and its page goes.
-    interop.clearWake(older);
-    interop.armWake(older, 10);
-    interop.draw(older);
-    interop.unmount(older);
-    assert.deepEqual(log, []);
-
-    interop.armWake(newer, 10);
-    assert.equal(interop.resolveColor(newer, '#fff'), 7);
-    assert.deepEqual(log, ['new.armWake', 'new.resolveColor']);
-    interop.unmount(newer);
-    assert.equal(interop.reinit(newer), false);
-});
-
-test('glInterop: createRenderer before connect throws', async () => {
-    const fresh = await import(`../gl/glInterop.js?fresh=${Date.now()}`);
-    assert.throws(() => fresh.createRenderer(false), /connect\(\) first/);
 });

@@ -5,10 +5,10 @@
 // Used by serviceWorkerRouting.test.js.
 
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
-export const SW_SOURCE = readFileSync(fileURLToPath(new URL('../../service-worker.js', import.meta.url)), 'utf8');
+const SW_URL = new URL('../../service-worker.js', import.meta.url);
+export const SW_SOURCE = readFileSync(SW_URL, 'utf8');
 
 const keyOf = (request) => (typeof request === 'string' ? request : request.url);
 
@@ -110,9 +110,19 @@ export function loadWorker(scope, {
     publishedAssets = null, source = SW_SOURCE, build = null,
     fetch = () => Promise.reject(new TypeError('offline')), windows = [], browser = null,
 } = {}) {
-    let src = publishedAssets === null ? source : source.replace(
-        'const PUBLISHED_ASSETS = [];', `const PUBLISHED_ASSETS = ${JSON.stringify(publishedAssets)};`);
-    if (build !== null) src = src.replace(/const CACHE_NAME = '[^']*';/, `const CACHE_NAME = 'ona-plotter-${build}';`);
+    // Coverage counts the run as service-worker.js, by offsets into the
+    // file: a stand-in keeps the length of what it replaces and reads the
+    // test's value from a global.
+    const globals = {};
+    let src = source;
+    const standIn = (name, original, value) => {
+        const declaration = `const ${name} = ${original};`;
+        if (!src.includes(declaration)) throw new Error(`the worker has no "${declaration}"`);
+        src = src.replace(declaration, `const ${name} = ${`$${name[0]}`.padEnd(original.length)};`);
+        globals[`$${name[0]}`] = value;
+    };
+    if (publishedAssets !== null) standIn('PUBLISHED_ASSETS', '[]', publishedAssets);
+    if (build !== null) standIn('CACHE_NAME', "'ona-plotter-dev'", `ona-plotter-${build}`);
     const shared = browser ?? newBrowser();
     if (browser === null) shared.windows = windows;
     const listeners = {};
@@ -134,6 +144,7 @@ export function loadWorker(scope, {
     // Date.now() reads the shared clock; everything else is the real Date.
     const Clock = class extends Date { static now() { return shared.clock.now; } };
     const context = {
+        ...globals,
         URL, Request, Response, Headers, AbortController, DOMException, console, Date: Clock,
         fetch: fetchSpy,
         caches,
@@ -156,7 +167,7 @@ export function loadWorker(scope, {
         },
     };
     vm.createContext(context);
-    vm.runInContext(src, context);
+    vm.runInContext(src, context, source === SW_SOURCE ? { filename: SW_URL.href } : {});
     return Object.assign(worker, {
         context, caches, listeners, routeFor: context.routeFor, scopePath: new URL(scope).pathname,
         // Top-level consts live in the script scope, not on the global.
@@ -184,10 +195,11 @@ export async function dispatch(worker, type, fields = {}) {
  *  absolute). `answer` is what the worker handed to respondWith, null when it
  *  left the request to the browser; `done` settles with its waitUntil
  *  promises. */
-export function startFetchEvent(worker, url, { mode = 'cors', clientId = '', resultingClientId = '', signal } = {}) {
+export function startFetchEvent(worker, url,
+    { method = 'GET', mode = 'cors', clientId = '', resultingClientId = '', signal } = {}) {
     let answer = null;
     const waits = [];
-    const request = { url: new URL(url, worker.context.self.registration.scope).toString(), method: 'GET', mode, signal };
+    const request = { url: new URL(url, worker.context.self.registration.scope).toString(), method, mode, signal };
     worker.listeners.fetch({
         request, clientId, resultingClientId,
         respondWith: (p) => { answer = p; },

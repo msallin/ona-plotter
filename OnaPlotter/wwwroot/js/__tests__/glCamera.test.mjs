@@ -71,6 +71,10 @@ test('the test handle reads latitude, wrapped longitude, 256-px zoom and bearing
     assert.ok(Math.abs(out[0] - 66.51326044311186) < 1e-9);
     assert.equal(out[1], -90);
     assert.equal(out[3], 0);
+
+    // A hair west of north rounds to a full turn, which is north.
+    cameraToHandle(Float64Array.of(0.5, 0.5, 256, -1e-17, 1, 100, 100), out);
+    assert.equal(out[3], 0);
 });
 
 test('worldToClip writes every element (a reused array keeps no stale values)', () => {

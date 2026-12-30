@@ -114,7 +114,6 @@ export function createTilePool(gl, maxLayers) {
             if (slot === undefined) return;
             slots.delete(id);
             const page = pages.get(Math.floor(slot / SLOT_PAGE));
-            if (!page) return;
             page.free[page.freeCount++] = slot % SLOT_PAGE;
             if (page.freeCount === page.cls.layers) removePage(page);
         },

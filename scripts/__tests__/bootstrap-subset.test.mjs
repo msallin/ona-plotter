@@ -63,4 +63,5 @@ test('words in comments keep no rule; words in code and strings do', () => {
 
     for (const word of ['card', 'badge', 'small', 'https', 'boat', 'text-end']) assert.ok(words.has(word), word);
     for (const word of ['row', 'table', 'modal', 'active', 'spinner', 'fade']) assert.ok(!words.has(word), word);
+    assert.deepEqual(codeWords('/* row */\n'), []);
 });

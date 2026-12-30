@@ -81,7 +81,6 @@ export function encodeRadarMessage(message) {
         w.varint(bodyLengths[i]);
         writeSpokeBody(w, spokes[i]);
     }
-    if (w.offset !== total) throw new Error(`radar encoder: wrote ${w.offset} of ${total} bytes`);
     return out;
 }
 
@@ -121,9 +120,7 @@ function checkDouble(name, v) {
 // Validates while it sizes, so writeSpokeBody never sees a bad value.
 function spokeBodyLength(s) {
     let len = 0;
-    const angle = s.angle ?? 0;
-    const range = s.range ?? 0;
-    const data = s.data ?? [];
+    const { angle, range, data } = s;
     checkUint32('angle', angle);
     checkUint32('range', range);
     if (angle !== 0) len += 1 + varintLength(angle);
@@ -150,9 +147,7 @@ function spokeBodyLength(s) {
 }
 
 function writeSpokeBody(w, s) {
-    const angle = s.angle ?? 0;
-    const range = s.range ?? 0;
-    const data = s.data ?? [];
+    const { angle, range, data } = s;
     if (angle !== 0) { w.byte(TAG_ANGLE); w.varint(angle); }
     if (isSet(s.bearing)) { w.byte(TAG_BEARING); w.varint(s.bearing); }
     if (range !== 0) { w.byte(TAG_RANGE); w.varint(range); }

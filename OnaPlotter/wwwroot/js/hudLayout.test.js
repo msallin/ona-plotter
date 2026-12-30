@@ -672,6 +672,14 @@ describe('observeOverlays', () => {
         return { container, stack, told, doc, generation, sizes: observers[sizes], changes: observers.mutation[changes] };
     }
 
+    it('a second start ends the first, as C# makes after one that failed', () => {
+        const { doc, sizes, changes } = attached([]);
+        observeOverlays('mapDiv', { invokeMethodAsync: () => Promise.resolve() }, doc);
+
+        assert.equal(sizes.disconnected, true);
+        assert.equal(changes.disconnected, true);
+    });
+
     it('tells the boxes at once, in whole px, and then only a change', () => {
         const cards = [card(8.2, 8.4, 208.3, 107.8)];
         const { told, sizes } = attached(cards);
@@ -743,6 +751,22 @@ describe('observeOverlays', () => {
             sizes.cb();
             observers.frames.flush();
             assert.equal(told.length, 3);
+        } finally { mock.timers.reset(); }
+    });
+
+    it('waits at most half a minute between two repeats', async () => {
+        mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            const { told } = attached([card(0, 0, 10, 10)], [], () => Promise.reject(new Error('busy')));
+            const after = async (ms) => { mock.timers.tick(ms); observers.frames.flush(); await answered(); };
+            await answered();
+            for (const wait of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+                const before = told.length;
+                await after(wait - 1);
+                assert.equal(told.length, before, `not before ${wait} ms`);
+                await after(1);
+                assert.equal(told.length, before + 1, `after ${wait} ms`);
+            }
         } finally { mock.timers.reset(); }
     });
 

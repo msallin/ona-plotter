@@ -27,8 +27,6 @@ class El {
             set transform(v) { this._t = v; self.transformWrites++; },
             setProperty: (k, v) => self.styleProps.set(k, v),
         };
-        this.offsetWidth = 0;
-        this.offsetHeight = 0;
     }
     getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
     setAttribute(k, v) { this.attrs.set(k, v); }
@@ -127,6 +125,36 @@ test('the watch reports each box once per size', () => {
     sizeObserver.cb([{ target: b, borderBoxSize: [{ inlineSize: 240, blockSize: 120 }] }]);
     assert.deepEqual(sizes, [[7, 240, 120]]);
     unwatch(id);
+});
+
+test('a second box comes beside the first, which is not measured anew', () => {
+    const e = env();
+    const { host, doc } = page();
+    host.children.push(box(1));
+    const id = watch('mapDiv', () => {}, () => {}, doc, e);
+    const [sizeObserver] = e.resize;
+    const observed = [];
+    sizeObserver.observe = (el) => observed.push(el);
+
+    const tooltip = box(2);
+    host.children.push(tooltip);
+    e.mutate(host);
+
+    assert.deepEqual(observed, [tooltip]);
+    unwatch(id);
+});
+
+test('a watch stopped while it tells a size tells no other', () => {
+    const e = env();
+    const { host, doc } = page();
+    const boxes = [box(1), box(2)];
+    host.children.push(...boxes);
+    const sizes = [];
+    const id = watch('mapDiv', (...a) => { sizes.push(a); unwatch(id); }, () => {}, doc, e);
+
+    e.resize[0].cb(boxes.map((target) => ({ target, borderBoxSize: [{ inlineSize: 10, blockSize: 20 }] })));
+
+    assert.deepEqual(sizes, [[1, 10, 20]]);
 });
 
 test('the HUD bands are per element, and only a change is told', () => {

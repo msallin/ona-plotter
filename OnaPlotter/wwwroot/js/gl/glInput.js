@@ -43,11 +43,8 @@ export function pointerKind(pointerType) {
  * Example: ('MacIntel', Safari UA, 2) -> 6; ('Linux x86_64', Chrome UA, 2) -> 2.
  */
 export function wheelPxFactor(platform, userAgent, dpr) {
-    const p = String(platform ?? '');
-    const chrome = String(userAgent ?? '').toLowerCase().includes('chrome');
-    if (p.startsWith('Linux') && chrome) return dpr;
-    if (p.startsWith('Mac')) return 3 * dpr;
-    return dpr > 0 ? 2 * dpr : 1;
+    if (platform.startsWith('Linux') && userAgent.toLowerCase().includes('chrome')) return dpr;
+    return platform.startsWith('Mac') ? 3 * dpr : 2 * dpr;
 }
 
 /**
@@ -90,7 +87,7 @@ export function attachInput(canvas, sink, env) {
     // the press goes as the secondary button, as the browser's own
     // contextmenu does. Its moves and lift then belong to no tracked
     // pointer.
-    const macCtrlClick = String(env.platform ?? '').startsWith('Mac');
+    const macCtrlClick = env.platform.startsWith('Mac');
     const onDown = (e) => {
         try {
             canvas.setPointerCapture(e.pointerId);

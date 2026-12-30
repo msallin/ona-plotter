@@ -21,7 +21,7 @@ const STORED_HEADER = 'X-Ona-Stored';
 const MAX_REFRESHES = 2;
 // Use relative URLs so the worker works both at root and under a subpath
 // (SignalK webapp serves at /signalk-onaplotter/).
-const SCOPE = self.registration ? self.registration.scope : self.location.href;
+const SCOPE = self.registration.scope;
 // Path the app is served under: "/" standalone, "/signalk-onaplotter/"
 // as a SignalK webapp. Route checks below are relative to it.
 const SCOPE_PATH = new URL(SCOPE).pathname;
@@ -116,7 +116,7 @@ self.addEventListener('message', (event) => {
 async function reportInstallFailure(err) {
     try {
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-        for (const w of windows) w.postMessage({ type: 'INSTALL_FAILED', reason: err?.name ?? 'Error' });
+        for (const w of windows) w.postMessage({ type: 'INSTALL_FAILED', reason: err.name });
     } catch (_) { /* nobody to tell */ }
     throw err;
 }
@@ -191,7 +191,7 @@ async function precacheBuild() {
         await caches.delete(PARTIAL_CACHE_NAME);
     } catch (err) {
         if (!existed) await caches.delete(CACHE_NAME);
-        if (err?.name === 'QuotaExceededError') await caches.delete(PARTIAL_CACHE_NAME);
+        if (err.name === 'QuotaExceededError') await caches.delete(PARTIAL_CACHE_NAME);
         throw err;
     }
 }
@@ -213,7 +213,7 @@ async function fetchGood(url, isGood) {
 // fail on this build's fingerprinted files or, worse, mix two builds.
 let repairTried = false;
 async function repairBuildCache() {
-    if (repairTried || self.registration?.installing || self.registration?.waiting) return;
+    if (repairTried || self.registration.installing || self.registration.waiting) return;
     repairTried = true;
     try {
         const hostWorker = await fetchFromHost(new URL('service-worker.js', SCOPE).toString(), MISS_TIMEOUT_MS);
@@ -313,7 +313,7 @@ async function pruneBuildCaches({ dropUnrecorded = false } = {}) {
     });
     if (windows.some((c) => !meta.windows.has(c.id))) return;
     const inUse = new Set([...meta.windows.values()].map((rec) => rec.build));
-    const newerPending = self.registration?.installing || self.registration?.waiting;
+    const newerPending = self.registration.installing || self.registration.waiting;
     const keys = await caches.keys();
     // Only Ona's own caches: other webapps on the same origin keep theirs.
     const doomed = keys.filter((k) => k.startsWith('ona-plotter-') && k !== CACHE_NAME

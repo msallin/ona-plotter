@@ -292,6 +292,16 @@ test('a hidden or empty HUD stack takes no room', () => {
     assert.deepEqual([...s.insets], [0, 0, 0, 0]);
 });
 
+test('a fallback that is not shown measures nothing, also no banner band', () => {
+    const layout = layoutDocument(0, 0, { banner: [0, 0, 0, 0] });
+    const s = createPlotState();
+    s.insets.fill(9);
+    s.bannerInsets.fill(9);
+    measureInsets(layout.root, layout.doc, s.insets, s.bannerInsets);
+
+    assert.deepEqual([...s.insets, ...s.bannerInsets], [0, 0, 0, 0, 0, 0, 0, 0]);
+});
+
 // --- geometry -------------------------------------------------------------------
 
 test('rings are concentric on the centre at ring step x scale', () => {

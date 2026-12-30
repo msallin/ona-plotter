@@ -216,8 +216,9 @@ describe('install', () => {
 
     it('deletes the partial cache and fails when storage is full', async () => {
         const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: host('N') });
+        // Full only once the build's own cache holds a part of it.
         w.caches.failPut = (cache, url) => {
-            if (url.endsWith('.wasm')) throw new DOMException('quota', 'QuotaExceededError');
+            if (cache === cacheNameOf(w) && url.endsWith('.wasm')) throw new DOMException('quota', 'QuotaExceededError');
         };
         await assert.rejects(dispatch(w, 'install'), { name: 'QuotaExceededError' });
         assert.equal(await w.caches.has(cacheNameOf(w)), false);
@@ -479,6 +480,40 @@ describe('serving a published build', () => {
         w.fetchImpl = () => Promise.reject(new TypeError('offline'));
         assert.equal(await (await fetchEvent(w, url)).text(), `N:${url}`);
         assert.equal(await w.caches.text('ona-plotter-tiles-v1', `http://boat.local:3000${url}`), `N:${url}`);
+    });
+
+    it('leaves what is no GET of its own origin to the browser', async () => {
+        const w = await installed('N');
+        assert.equal(await fetchEvent(w, 'appsettings.json', { method: 'POST' }), null);
+        assert.equal(await fetchEvent(w, 'https://tile.openstreetmap.org/12/1/2.png'), null);
+    });
+
+    it('passes on an answer of the host that has no body', async () => {
+        const w = await installed('N');
+        w.fetchImpl = async () => new Response(null, { status: 204 });
+        assert.equal((await fetchEvent(w, 'js/version.g.js?_=1')).status, 204);
+    });
+
+    it('asks the host when the cache layer fails', async () => {
+        const w = await installed('N');
+        w.fetchImpl = host('N+1');
+        w.caches.match = () => Promise.reject(new DOMException('corrupt', 'UnknownError'));
+        const doc = await fetchEvent(w, 'map', { mode: 'navigate' });
+        assert.equal(await doc.text(), 'N+1:/signalk-onaplotter/map');
+        const file = await fetchEvent(w, 'js/gl/glInterop.js');
+        assert.equal(await file.text(), 'N+1:/signalk-onaplotter/js/gl/glInterop.js');
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N+1"}');
+
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal((await fetchEvent(w, 'appsettings.json')).status, 504);
+    });
+
+    it('answers with the host\'s configuration when the copy cannot be stored', async () => {
+        const w = await installed('N');
+        w.fetchImpl = host('N+1');
+        w.caches.failPut = () => { throw new DOMException('quota', 'QuotaExceededError'); };
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N+1"}');
+        assert.equal(await w.caches.text('ona-plotter-config-v2', `${SUB}appsettings.json`), '{"host":"N"}');
     });
 
     it('leaves the Signal K server\'s paths and other webapps to the browser', async () => {
@@ -787,6 +822,63 @@ describe('updates', () => {
         assert.equal(await browser.caches.has('workbox-precache-v2-other'), true);
     });
 
+    /** The stored record of the builds, as `text`. */
+    const storeMeta = (w, text) => w.caches.seed('ona-plotter-meta-v1', { [META]: text });
+
+    it('deletes no old cache on a page load while the record cannot be read', async () => {
+        for (const record of ['not json', '{}']) {
+            const w = await installed('N');
+            await w.caches.seed('ona-plotter-older', { [SUB]: 'old' });
+            await storeMeta(w, record);
+            await openWindow(w, 'tab1');
+            assert.equal(await w.caches.has('ona-plotter-older'), true, record);
+            assert.deepEqual((await meta(w)).windows.map(([id]) => id), ['tab1'], record);
+        }
+    });
+
+    it('records windows though an earlier change of the record failed', async () => {
+        const browser = newBrowser();
+        const w = worker(browser, 'n');
+        await storeMeta(w, '{"activated":5}');
+        await assert.rejects(dispatch(w, 'install'), { name: 'TypeError' });
+        await fetchEvent(w, 'map', { mode: 'navigate', resultingClientId: 'tab1' });
+        assert.deepEqual((await meta(w)).windows.map(([id]) => id), ['tab1']);
+    });
+
+    it('keeps every old cache while a window cannot be recorded', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        const n1 = await waiting(browser, 'n1');
+        browser.registration.waiting = null;
+        browser.caches.failPut = (cache) => {
+            if (cache === 'ona-plotter-meta-v1') throw new DOMException('quota', 'QuotaExceededError');
+        };
+        browser.windows.push('tab1');
+        const doc = await fetchEvent(n1, 'map', { mode: 'navigate', resultingClientId: 'tab1' });
+        assert.equal(await doc.text(), bodyOf('n1', PAGE));
+        assert.equal(await has(n, 'n'), true);
+    });
+
+    it('serves a window it has no record of from its own build', async () => {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        const res = await fetchEvent(n, 'js/gl/glInterop.js', { clientId: 'unrecorded' });
+        assert.equal(await res.text(), 'n:/signalk-onaplotter/js/gl/glInterop.js');
+    });
+
+    it('forgets a closed window whose record has no time', async () => {
+        const w = await installed('N');
+        await storeMeta(w, JSON.stringify({ activated: [], windows: [['gone', { build: 'ona-plotter-older' }]] }));
+        await openWindow(w, 'tab1');
+        assert.deepEqual((await meta(w)).windows.map(([id]) => id), ['tab1']);
+    });
+
+    it('fails the install with its own error when no window can be told', async () => {
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED });
+        w.context.self.clients.matchAll = () => Promise.reject(new Error('no clients'));
+        await assert.rejects(dispatch(w, 'install'), { name: 'TypeError', message: 'offline' });
+    });
+
     it('tells open windows why an install failed', async () => {
         // The Settings note shows it (storage full, or a dropped link).
         const browser = newBrowser();
@@ -1012,6 +1104,19 @@ describe('which answers become stored tiles', () => {
         assert.equal(stored, undefined);
     });
 
+    it('hands the page its tile when the cache cannot be opened or written', async () => {
+        for (const breakCache of [
+            (w) => { w.caches.open = () => Promise.reject(new DOMException('corrupt', 'UnknownError')); },
+            (w) => { w.caches.failPut = () => { throw new DOMException('quota', 'QuotaExceededError'); }; },
+        ]) {
+            const w = loadWorker(SUB, { fetch: async () => new Response('tile') });
+            breakCache(w);
+            assert.equal(await (await fetchEvent(w, TILE)).text(), 'tile');
+            await settle();
+            assert.equal(w.caches.writes.length, 0);
+        }
+    });
+
     it('stores a tile the provider redirected', async () => {
         const tile = new Response('tile', { headers: { 'content-type': 'image/png' } });
         const { answer, stored } = await answered(Object.defineProperty(tile, 'redirected', { value: true }));
@@ -1188,6 +1293,17 @@ describe('tile cache trim', () => {
             await w.context.maybeTrimTileCache(cache);
         }
         assert.equal(cache.enumerations, 1, 'no walk while under the cap');
+    });
+
+    it('walks the cache again after a trim that failed', async () => {
+        const w = loadWorker(ROOT);
+        const cache = fakeCache(10);
+        const keys = cache.keys;
+        cache.keys = () => Promise.reject(new DOMException('corrupt', 'UnknownError'));
+        await w.context.maybeTrimTileCache(cache);
+        cache.keys = keys;
+        await w.context.maybeTrimTileCache(cache);
+        assert.equal(cache.enumerations, 1);
     });
 
     it('evicts the oldest down to the low-water mark when over the cap', async () => {

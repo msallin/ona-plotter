@@ -111,7 +111,7 @@ function drawRig() {
     pool.add(11, { width: 256, height: 256 });
     const store = createBatchStore(gl, programs, pool);
     const matrices = createSlotMatrices();
-    const drawer = createDrawer(gl, 24, pool, matrices, createTextureStore(gl, 4096), new Float32Array(3));
+    const drawer = createDrawer(gl, 24, pool, matrices, createTextureStore(gl, 4096), new Float32Array(3), new Float32Array(4));
     const tile = new Float32Array(QUAD_FLOATS);
     new Int32Array(tile.buffer)[0] = 11;
     store.upload(1, BATCH_QUADS, BASE_CHARTS, 1, 0, 0, byteView(tile));
@@ -121,7 +121,7 @@ function drawRig() {
     new Int32Array(sprite.buffer)[0] = -1;
     store.upload(4, BATCH_QUADS, ICONS, -1, 0, 0, byteView(sprite));
     store.setOrder(memoryView(Int32Array.of(1, 3, 2, 4)));
-    return { gl, programs, store, matrices, draw: () => drawer.draw(store, programs, CAM, null) };
+    return { gl, programs, store, matrices, draw: () => drawer.draw(store, programs, CAM, null, null, null) };
 }
 
 test('a batch draws with its own slot\'s matrix; batches of slots without one skip it', () => {

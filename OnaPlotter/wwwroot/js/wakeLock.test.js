@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { freshModule } from './__tests__/freshModule.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -17,22 +18,16 @@ function sentinel() {
     });
 }
 
-let imports = 0;
+const MODULE = new URL('./platform/wakeLock.js', import.meta.url);
 
 /** A fresh module on a page whose lock requests the test answers. */
-async function page(t, { supported = true } = {}) {
+function page({ supported = true } = {}) {
     const requests = [];
     const wakeLock = {
         request: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
     };
     const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
-    for (const [name, value] of [['navigator', supported ? { wakeLock } : {}], ['document', document]]) {
-        const before = Object.getOwnPropertyDescriptor(globalThis, name);
-        Object.defineProperty(globalThis, name, { configurable: true, value });
-        t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]));
-    }
-    // The query makes each import a module of its own, with its own state.
-    const { setWakeLock } = await import(`./platform/wakeLock.js?page=${++imports}`);
+    const { setWakeLock } = freshModule(MODULE, { navigator: supported ? { wakeLock } : {}, document });
     const show = async () => {
         document.dispatchEvent(new Event('visibilitychange'));
         await settle();
@@ -47,8 +42,8 @@ async function page(t, { supported = true } = {}) {
     return { setWakeLock, requests, document, show, grant };
 }
 
-test('a lock granted after the switch went off is released at once', async (t) => {
-    const p = await page(t);
+test('a lock granted after the switch went off is released at once', async () => {
+    const p = page();
     const on = p.setWakeLock(true);
     await p.setWakeLock(false);
     const lock = await p.grant();
@@ -57,8 +52,8 @@ test('a lock granted after the switch went off is released at once', async (t) =
     assert.equal(lock.released, true);
 });
 
-test('the setting and a shown page asking at once make one request', async (t) => {
-    const p = await page(t);
+test('the setting and a shown page asking at once make one request', async () => {
+    const p = page();
     p.setWakeLock(true);
     await p.show();
     p.setWakeLock(true);
@@ -72,8 +67,8 @@ test('the setting and a shown page asking at once make one request', async (t) =
     assert.equal(lock.released, true);
 });
 
-test('off and on again while the browser answers keeps the lock', async (t) => {
-    const p = await page(t);
+test('off and on again while the browser answers keeps the lock', async () => {
+    const p = page();
     p.setWakeLock(true);
     p.setWakeLock(false);
     p.setWakeLock(true);
@@ -83,8 +78,8 @@ test('off and on again while the browser answers keeps the lock', async (t) => {
     assert.equal(lock.released, false);
 });
 
-test('a late release event of an old lock leaves the new one held', async (t) => {
-    const p = await page(t);
+test('a late release event of an old lock leaves the new one held', async () => {
+    const p = page();
     p.setWakeLock(true);
     const old = await p.grant();
     await p.setWakeLock(false);
@@ -98,8 +93,8 @@ test('a late release event of an old lock leaves the new one held', async (t) =>
     assert.equal(lock.released, true);
 });
 
-test('a lock the browser dropped is taken again when the page is shown', async (t) => {
-    const p = await page(t);
+test('a lock the browser dropped is taken again when the page is shown', async () => {
+    const p = page();
     p.setWakeLock(true);
     const lock = await p.grant();
     lock.dispatchEvent(new Event('release'));
@@ -117,8 +112,8 @@ test('a lock the browser dropped is taken again when the page is shown', async (
     assert.equal(p.requests.length, 2, 'not once switched off');
 });
 
-test('a refused request is tried again when the page is shown', async (t) => {
-    const p = await page(t);
+test('a refused request is tried again when the page is shown', async () => {
+    const p = page();
     const on = p.setWakeLock(true);
     p.requests[0].reject(new Error('NotAllowedError'));
     await on;
@@ -127,11 +122,20 @@ test('a refused request is tried again when the page is shown', async (t) => {
     assert.equal(p.requests.length, 2);
 });
 
-test('a browser without wake lock does nothing', async (t) => {
-    const p = await page(t, { supported: false });
+test('a browser without wake lock does nothing', async () => {
+    const p = page({ supported: false });
     await p.setWakeLock(true);
     await p.show();
     await p.setWakeLock(false);
 
     assert.equal(p.requests.length, 0);
+});
+
+test('switching off a lock the browser has already let go of is no error', async () => {
+    const p = page();
+    p.setWakeLock(true);
+    const lock = await p.grant();
+    lock.release = () => Promise.reject(new TypeError('already released'));
+    await p.setWakeLock(false);
+    await settle();   // an unhandled rejection would fail the test
 });

@@ -126,15 +126,14 @@ export async function bundleInterop(srcJsDir, outJsDir, entries = ENTRIES,
         legalComments: 'none',
         logLevel: 'warning',
     });
+    // Without code splitting every output is the bundle of an entry.
     const bundles = {};
-    for (const [file, output] of Object.entries(result.metafile.outputs)) {
-        if (!output.entryPoint) continue;
-        const entry = entries.find((e) => output.entryPoint.endsWith(e));
-        if (entry) bundles[entry] = { file: basename(file), exports: output.exports };
+    for (const [file, { entryPoint, exports }] of Object.entries(result.metafile.outputs)) {
+        bundles[entries.find((e) => entryPoint.endsWith(e))] = { file: basename(file), exports };
     }
     for (const entry of entries) {
-        const { file: bundle, exports } = bundles[entry] ?? {};
-        if (!bundle || !HASHED_BUNDLE.test(bundle)) throw new Error(`bundle-interop: esbuild produced no hashed bundle for ${entry}`);
+        const { file: bundle, exports } = bundles[entry];
+        if (!HASHED_BUNDLE.test(bundle)) throw new Error(`bundle-interop: the bundle of ${entry} is not named <name>.<hash>.js: ${bundle}`);
         const up = posix.relative(posix.dirname(entry), '.') || '.';
         writeFileSync(join(outJsDir, entry),
             `const bundle = await import('${up}/${bundle}' + new URL(import.meta.url).hash);\n`

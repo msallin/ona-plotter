@@ -72,9 +72,10 @@ export function groupDepthHi(n, perClear) {
  * (glTilePool.js); `matrices` are the slot colour chains
  * (glColorMatrix.js); `textures` the created textures (glTextures.js),
  * which a radar batch names by id;
- * `background` the clear colour (r, g, b in 0..1), read at every draw.
+ * `background` the clear colour (r, g, b in 0..1) and `casing` the lines'
+ * rim (r, g, b, a; none while a is 0), both read at every draw.
  */
-export function createDrawer(gl, depthBits, pool, matrices, textures, background, casing = new Float32Array(4)) {
+export function createDrawer(gl, depthBits, pool, matrices, textures, background, casing) {
     const perClear = groupsPerClear(depthBits);
     const slice = 1 / perClear;
     const matrix = new Float32Array(16);
@@ -166,7 +167,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
      * snapped to device pixels, glCamera.js), the sprite atlas texture and
      * those of the labels and of the map's names.
      */
-    function draw(store, programs, exported, atlas, glyphs = null, names = null) {
+    function draw(store, programs, exported, atlas, glyphs, names) {
         frameId++;
         current = null;
         const width = gl.drawingBufferWidth;

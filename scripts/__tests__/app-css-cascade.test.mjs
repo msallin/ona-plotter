@@ -364,3 +364,46 @@ test('compareSpecificity and propertiesOverlap', () => {
     assert.ok(!propertiesOverlap('padding', 'margin-left'));
     assert.ok(!propertiesOverlap('font-size', 'line-height'));
 });
+
+test('detector: a rescuer in a state of its own (a pseudo-class more) rescues nothing', () => {
+    const css = `
+@container map (max-width: 719px) {
+    .map-container .route-edit-list { right: 12px; }
+    .map-container .route-edit-list.collapsed:hover { right: 12px; }
+}
+.route-edit-list.collapsed { right: 10px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css)).map(f => f.property), ['right']);
+});
+
+test('detector: an !important rescuer outranks a more specific later rule', () => {
+    const css = `
+@container map (max-width: 719px) {
+    .map-container .route-edit-list { right: 12px; }
+    .map-container .route-edit-list.collapsed { right: 12px !important; }
+}
+#app .route-edit-list.collapsed { right: 10px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css)), []);
+    assert.deepEqual(findCascadeLosses(parseRules(css.replace(' !important', ''))).map(f => f.beatenBy.value), ['10px', '10px']);
+});
+
+test('parser: a comment inside a value or a skipped at-rule, and a stray semicolon', () => {
+    const rules = parseRules('@keyframes spin { /* } */ from { opacity: 0; } }\n.a { margin: 1px /* ; } */ 2px;; color: red }');
+    assert.deepEqual(rules.map(r => [r.selector, r.line]), [['.a', 2]]);
+    assert.deepEqual(rules[0].decls.map(d => d.value), ['1px  2px', 'red']);
+});
+
+test('parser: a truncated sheet keeps the rules it has', () => {
+    assert.deepEqual(parseRules('.a { color: red }\n.b { color: blue').map(r => [r.selector, r.decls[0].value]),
+        [['.a', 'red'], ['.b', 'blue']]);
+    assert.deepEqual(parseRules('.a { color: red }\n/* .b { color: blue }').map(r => r.selector), ['.a']);
+});
+
+test('parser: a string continued on the next line counts its line', () => {
+    const rules = parseRules('.a { content: "x\\\ny"; }\n.b { color: red }');
+    assert.deepEqual(rules.map(r => r.line), [1, 3]);
+});
+
+test('a space or ~ inside an attribute selector does not end the compound', () => {
+    assert.equal(lastCompound('.x .a[data-side="port side"]'), '.a[data-side="port side"]');
+    assert.equal(lastCompound('.x > .a[class~="b"]'), '.a[class~="b"]');
+});

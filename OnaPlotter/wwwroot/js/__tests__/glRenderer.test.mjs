@@ -13,94 +13,20 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { FakeElement, fake2d, fakeNet, fakePage } from './fakeBrowser.mjs';
 import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
 import {
-    createGlRenderer, packCssColor, CONTEXT_ATTRIBUTES, atlasMaxSize, ATLAS_MAX_SIZE,
+    createGlRenderer, packCssColor, CONTEXT_ATTRIBUTES, ATLAS_MAX_SIZE,
 } from '../gl/glRenderer.js';
 import { BATCH_LINES, GLYPH_TEXTURE, LINE_FLOATS, MAP_NAME_TEXTURE, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES } from '../gl/glPrograms.js';
 import { SHAPE_CIRCLE } from '../gl/glAtlas.js';
 import { UNIFORM_LENGTH } from '../gl/glColorMatrix.js';
 import { SOURCE_BYTES } from '../gl/glTiles.js';
 
-class FakeElement {
-    constructor(tag) {
-        this.tagName = tag;
-        this.children = [];
-        this.listeners = new Map();
-        this.style = {};
-        this.attributes = {};
-        this.className = '';
-        this.innerHTML = '';
-        this.textContent = '';
-        this.offsetWidth = 120;
-        this.offsetHeight = 40;
-        this.rect = { left: 0, top: 0, width: 800, height: 600 };
-        this.parent = null;
-        const classes = new Set();
-        this.classes = classes;
-        this.classList = {
-            add: (...c) => c.forEach((x) => classes.add(x)),
-            remove: (...c) => c.forEach((x) => classes.delete(x)),
-            toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
-            contains: (c) => classes.has(c),
-        };
-    }
-    get parentElement() { return this.parent; }
-    getBoundingClientRect() { return { ...this.rect }; }
-    append(...els) { for (const e of els) { e.parent = this; this.children.push(e); } }
-    prepend(e) { e.parent = this; this.children.unshift(e); }
-    remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
-    setAttribute(k, v) { this.attributes[k] = v; }
-    removeAttribute(k) { delete this.attributes[k]; }
-    addEventListener(type, fn) { this.listeners.set(type, fn); }
-    removeEventListener(type, fn) { if (this.listeners.get(type) === fn) this.listeners.delete(type); }
-    fire(type, e = {}) {
-        let prevented = false;
-        this.listeners.get(type)?.({ preventDefault() { prevented = true; }, ...e });
-        return prevented;
-    }
-}
-
-function fake2d() {
-    return { fillStyle: '#000000', measureText: (t) => ({ width: t.length * 6 }), save() {}, restore() {}, translate() {}, beginPath() {}, arc() {}, arcTo() {}, fill() {}, stroke() {}, fillText() {}, strokeText() {}, moveTo() {}, lineTo() {}, closePath() {}, setTransform() {}, clearRect() {}, lost: false, isContextLost() { return this.lost; } };
-}
-
-const NET_EXPORTS = [
-    'Frame', 'Wake', 'NetworkOnline', 'RendererFailed', 'CameraStep', 'CameraEnd', 'CameraPanBy', 'CameraJump',
-    'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ReducedMotion', 'ZoomButton', 'TileLoaded', 'TileFailed', 'TileBytesReady', 'ContextLost', 'ContextRestored',
-];
-
 function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
     const gl = createFakeGl({ width: 1600, height: 1200, ...glOptions });
     if (!loseExtension) gl.getExtension = () => null;
-    const page = new FakeElement('main');
-    const parent = new FakeElement('div');
-    page.append(parent);
-    const doc = new FakeElement('document');
-    doc.visibilityState = 'visible';
-    doc.documentElement = new FakeElement('html');
-    doc.documentElement.append(page);
-    let canvasEl = null;
-    let attributes = null;
-    const created = [];
-    doc.createElement = (tag) => {
-        const el = new FakeElement(tag);
-        created.push(el);
-        if (tag === 'canvas') {
-            canvasEl ??= el;
-            el.getContext = (kind, attrs) => {
-                if (kind !== 'webgl2') return fake2d();
-                attributes = attrs;
-                return webgl ? gl : null;
-            };
-        }
-        return el;
-    };
-    doc.getElementById = (id) => (id === 'map' ? parent : null);
-    const win = new FakeElement('window');
-    const reducedMotion = Object.assign(new FakeElement('mql'), { matches: false });
-    win.matchMedia = (query) => (query === '(prefers-reduced-motion: reduce)'
-        ? reducedMotion : { addEventListener() {}, removeEventListener() {} });
+    const { doc, win, page, parent, created, reducedMotion, ratioQueries, context } = fakePage(webgl ? gl : null);
     const theme = { background: 'rgb(221, 221, 221)' };
     const classObservers = new Set();
     win.getComputedStyle = () => ({ backgroundColor: theme.background, getPropertyValue: (name) => (name === '--map-own' ? ' #112233 ' : '') });
@@ -110,10 +36,7 @@ function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
     let now = 1000;
     let observer = null;
     const atlasCanvases = [];
-    const net = { calls: [] };
-    for (const name of NET_EXPORTS) {
-        net[name] = (...args) => { net.calls.push([name, ...args]); if (name === 'Frame') now += 3; };
-    }
+    const net = fakeNet((name) => { if (name === 'Frame') now += 3; });
     const env = {
         document: doc,
         window: win,
@@ -144,11 +67,11 @@ function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
         platform: 'Linux x86_64',
     };
     const renderer = createGlRenderer(env, net);
-    gl.dispatch = (type) => canvasEl.fire(type);
+    gl.dispatch = (type) => context.canvas.fire(type);
     return {
-        gl, env, net, renderer, parent, rafs, timers, win, reducedMotion, atlasCanvases, created,
-        get attributes() { return attributes; },
-        get canvas() { return canvasEl; },
+        gl, env, net, renderer, parent, rafs, timers, win, reducedMotion, ratioQueries, atlasCanvases, created,
+        get attributes() { return context.attributes; },
+        get canvas() { return context.canvas; },
         get host() { return renderer.element; },
         get observer() { return observer; },
         page,
@@ -193,9 +116,7 @@ test('a depth buffer under 16 bits is refused (and its context let go)', () => {
 });
 
 test('the atlas is at most 4096 px, less where the GPU\'s textures are smaller', () => {
-    assert.equal(atlasMaxSize(16384), ATLAS_MAX_SIZE);
-    assert.equal(atlasMaxSize(2048), 2048);
-    assert.equal(atlasMaxSize(0), ATLAS_MAX_SIZE);
+    assert.equal(rig().renderer.maxAtlasSize(), ATLAS_MAX_SIZE);
     assert.equal(rig({ gl: { maxTextureSize: 2048 } }).renderer.maxAtlasSize(), 2048);
 });
 
@@ -252,6 +173,13 @@ test('the test handle\'s panBy / setView are C#\'s settled moves; screenPointOf 
     assert.ok(Math.abs(p.x - (10 + 128)) < 1e-9 && Math.abs(p.y - (20 + 64)) < 1e-9, JSON.stringify(p));
 });
 
+test('before the first draw the test handle answers from the camera C# has set', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.setCamera(0.5, 0.5, 256, 0, 1, 256, 256);
+    assert.deepEqual(globalThis.__onaMap.screenPointOf(0, 90), { x: 192, y: 128 });
+});
+
 test('the loop runs one frame per request', () => {
     const r = rig();
     r.renderer.mount('map');
@@ -274,6 +202,18 @@ test('a pointerdown starts the loop by itself', () => {
 
     assert.equal(r.pendingFrames(), 1);
     assert.equal(r.net.calls.at(-1)[0], 'Pointer');
+});
+
+test('a mouse that leaves ends the hover, a page left cancels the pointers, and a zoom button zooms', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.setZoomButtons(true, true);
+
+    r.canvas.fire('pointerleave', { pointerType: 'mouse', timeStamp: 7 });
+    r.win.fire('blur');
+    r.created.find((e) => 'data-ona-zoom-out' in e.attributes).fire('click', { stopPropagation() {} });
+
+    assert.deepEqual(r.net.calls, [['PointerLeave', 7], ['CancelInput', 1000], ['ZoomButton', -1]]);
 });
 
 test('one wake timer: re-arming replaces it; firing calls C#\'s Wake with the time', () => {
@@ -372,12 +312,24 @@ test('reinit loses the context and restores it from the lost handler on a later 
     assert.equal(r.timers.size, 0);
 });
 
+test('a map left between a reinit\'s loss and its restore restores nothing', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.reinit();
+    r.gl.flushEvents();
+
+    r.renderer.unmount();
+
+    assert.equal(r.timers.size, 0);
+    assert.ok(!r.gl.calls.some((c) => c[0] === 'restoreContext'));
+});
+
 test('without the extension, reinit and the handle\'s loss say false and leave nothing pending', () => {
     const r = rig({ loseExtension: false });
     r.renderer.mount('map');
 
     assert.equal(r.renderer.reinit(), false);
-    assert.equal(r.renderer.loseContext(), false);
+    assert.equal(globalThis.__onaMap.loseContext(), false);
     assert.equal(r.renderer.restoreContext(), false);
     r.canvas.fire('webglcontextlost');
     assert.equal(r.timers.size, 0);
@@ -498,6 +450,38 @@ test('a resize reports the CSS box and ratio to C#', () => {
     assert.deepEqual(Array.from(out), [400.5, 600, 2]);
 });
 
+test('a new pixel ratio (another screen, a zoomed page) goes to C#, and the next one is heard too', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const sizes = () => r.named('Resize').map((c) => c[3]);
+    for (const ratio of [3, 1.5]) {
+        r.env.devicePixelRatio = () => ratio;
+        r.ratioQueries.at(-1).fire('change');
+    }
+
+    assert.deepEqual(sizes(), [3, 1.5]);
+    assert.deepEqual(r.ratioQueries.map((q) => q.media), [2, 3, 1.5].map((v) => `(resolution: ${v}dppx)`));
+    // The wheel is read at the ratio of now: twice it here.
+    r.canvas.fire('wheel', { deltaY: 30, deltaMode: 0, clientX: 0, clientY: 0, timeStamp: 1 });
+    assert.equal(r.named('Pointer')[0][5], 10);
+
+    r.renderer.unmount();
+    assert.ok(r.ratioQueries.every((q) => q.listeners.size === 0));
+});
+
+test('a batch moves and goes as C# says', () => {
+    const r = drawnRig();
+    for (const handle of [1, 2]) r.renderer.uploadBatch(handle, BATCH_LINES, 0, handle, 0.5, 0.5, byteView(new Float32Array(LINE_FLOATS)));
+    r.renderer.setDrawOrder(memoryView(Int32Array.of(1, 2)));
+
+    r.renderer.moveBatch(1, 0.75, 0.5);
+    r.renderer.removeBatch(2);
+    r.renderer.draw();
+
+    // A quarter world of 256 px, in an 800 px view.
+    assert.deepEqual(r.gl.draws.map((d) => d.uniforms.get('u_matrix')[12]), [Math.fround(64 / 400)]);
+});
+
 // A renderer whose fetches succeed, with source 1.
 function tileRig() {
     const r = rig();
@@ -526,7 +510,7 @@ test('a loaded tile goes into the pool under its request id, by the next frame a
 
 test('a tile of data goes to C# at once and into no pool; a lost context drops one not yet taken', async () => {
     const r = tileRig();
-    r.env.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => Uint8Array.of(7, 8).buffer });
+    r.env.fetch = async () => ({ ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => Uint8Array.of(7, 8).buffer });
     const renderer = createGlRenderer(r.env, r.net);
     renderer.addSource(2, 'https://v/{z}/{x}/{y}.pbf', SOURCE_BYTES);
     const request = async (id) => {
@@ -556,6 +540,22 @@ test('a still chart gets frames until every decoded tile is uploaded, and none a
 
     assert.equal(r.named('TileLoaded').length, 20);
     assert.ok(frames > 1 && frames < 50, `${frames} frames`);
+});
+
+test('a tile that fails is told of, one cancelled is not, and one of a chart taken away fails', async () => {
+    const r = tileRig();
+    r.env.fetch = async () => ({ ok: false, status: 404, headers: new Headers(), body: null });
+    const renderer = createGlRenderer(r.env, r.net);
+    renderer.addSource(1, 'https://t/{z}/{x}/{y}.png', 0);
+    renderer.requestTiles(memoryView(Int32Array.of(41, 1, 9, 0, 0, 42, 1, 9, 1, 0)));
+    renderer.cancelTiles(memoryView(Int32Array.of(42)));
+    renderer.removeSource(1);
+    renderer.requestTiles(memoryView(Int32Array.of(43, 1, 9, 2, 0)));
+
+    await new Promise((done) => setImmediate(done));
+    r.runTimers();
+
+    assert.deepEqual(r.named('TileFailed'), [['TileFailed', 41, 404, 1000], ['TileFailed', 43, 0, 1000]]);
 });
 
 test('a hidden page, which runs no frames, uploads its tiles as they come', async () => {
@@ -791,11 +791,6 @@ test('a change of prefers-reduced-motion is reported to C# while mounted', () =>
     assert.deepEqual(reported(), [true, false]);
 });
 
-test('the label atlas keeps within the GPU\'s largest texture', () => {
-    assert.equal(rig({ gl: { maxTextureSize: 2048 } }).renderer.maxAtlasSize(), 2048);
-    assert.equal(rig().renderer.maxAtlasSize(), ATLAS_MAX_SIZE);
-});
-
 test('a draw binds the sprite atlas and both label atlases on their units', () => {
     const r = rig();
     r.renderer.mount('map');
@@ -856,6 +851,20 @@ test('the sprite atlas is a texture of the sheet\'s size, its drawn part uploade
     assert.equal(r.atlasCanvases.at(-1).height, 0);
 });
 
+test('a new sprite sheet takes the place of the old one, whose texture goes', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const build = () => {
+        r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(LAYOUT));
+        return r.gl.state.units[UNIT_ATLAS].get(r.gl.TEXTURE_2D);
+    };
+    const old = build();
+    const next = build();
+
+    assert.notEqual(next, old);
+    assert.deepEqual(r.gl.calls.filter((c) => c[0] === 'deleteTexture'), [['deleteTexture', old.id]]);
+});
+
 test('a sprite added later uploads alone into the same texture; without a texture there is nothing to add to', () => {
     const r = rig();
     r.renderer.mount('map');
@@ -883,6 +892,19 @@ test('colours resolve theme tokens and pack as little-endian RGBA', () => {
     assert.equal(packCssColor('rgb(4, 5, 6)'), (4 | (5 << 8) | (6 << 16) | (255 << 24)) | 0);
     assert.equal(packCssColor('garbage'), (255 << 24) | 0);
     assert.equal(r.renderer.resolveColor('var(--map-own, #ec4899)'), packCssColor('#112233'));
+});
+
+test('the host shows what C# says: a pointer over what can be tapped, and the attribution', () => {
+    const r = rig();
+    r.renderer.mount('map');
+
+    r.renderer.setInteractive(true);
+    assert.ok(r.host.classes.has('ona-gl-interactive'));
+    r.renderer.setInteractive(false);
+    assert.ok(!r.host.classes.has('ona-gl-interactive'));
+
+    r.renderer.setAttribution('<a>OSM</a>');
+    assert.equal(r.created.find((e) => e.className === 'ona-map-attribution').innerHTML, '<a>OSM</a>');
 });
 
 test('the tooltip is placed where C# says', () => {
@@ -945,15 +967,28 @@ test('a lost context forgets the created textures (their owners make them again)
     assert.equal(r.renderer.createTexture(5, 16, 16, R8), true);
 });
 
-test('unmount deletes the created textures it holds', () => {
+test('unmount deletes all it holds on the GPU: textures, atlases, tiles and batches', () => {
     const r = rig();
+    const made = { createTexture: [], createBuffer: [], createVertexArray: [] };
     r.renderer.mount('map');
+    // Not the programs' corners, which go with the context.
+    for (const [name, objects] of Object.entries(made)) {
+        const create = r.gl[name];
+        r.gl[name] = () => { objects.push(create()); return objects.at(-1); };
+    }
     r.renderer.createTexture(5, 16, 16, R8);
-    const texture = r.renderer.textures.get(5).texture;
+    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(LAYOUT));
+    r.renderer.drawLabels(GLYPH_TEXTURE, 1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
+    r.renderer.pool.add(9, { width: 256, height: 256 });
+    r.renderer.uploadBatch(1, BATCH_LINES, 0, 1, 0, 0, byteView(new Float32Array(LINE_FLOATS)));
 
     r.renderer.unmount();
 
-    assert.ok(r.gl.calls.some((c) => c[0] === 'deleteTexture' && c[1] === texture.id));
+    assert.deepEqual(Object.values(made).map((objects) => objects.length), [4, 1, 1]);
+    for (const [name, objects] of Object.entries(made)) {
+        const deleted = r.gl.calls.filter((c) => c[0] === name.replace('create', 'delete')).map((c) => c[1]);
+        assert.deepEqual(deleted.sort(), objects.map((o) => o.id).sort(), name);
+    }
 });
 
 test('a slot colour matrix outlives a context loss: the restored programs draw with it', () => {

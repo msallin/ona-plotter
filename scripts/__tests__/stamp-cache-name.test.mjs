@@ -317,11 +317,25 @@ test('verify rejects a list naming files the publish lacks', (t) => {
         ['PUBLISHED_ASSETS names files that are not published: _framework/dotnet.js']);
 });
 
+test('verify rejects a worker without a cache name', (t) => {
+    const swPath = wwwroot(t);
+    stampServiceWorker(swPath);
+    writeFileSync(swPath, readFileSync(swPath, 'utf8').replace(/^const CACHE_NAME = .*$/m, ''));
+    assert.deepEqual(verifyServiceWorker(swPath), ['no CACHE_NAME assignment']);
+});
+
 test('verify rejects a worker without the list declaration', (t) => {
     const swPath = wwwroot(t);
     stampServiceWorker(swPath);
     writeFileSync(swPath, readFileSync(swPath, 'utf8').replace(/^const PUBLISHED_ASSETS = .*$/m, ''));
     assert.deepEqual(verifyServiceWorker(swPath), ['no PUBLISHED_ASSETS declaration']);
+});
+
+test('verify rejects a list it cannot read', (t) => {
+    const swPath = wwwroot(t);
+    stampServiceWorker(swPath);
+    writeFileSync(swPath, readFileSync(swPath, 'utf8').replace(/^const PUBLISHED_ASSETS = .*$/m, "const PUBLISHED_ASSETS = ['js/a.js'];"));
+    assert.deepEqual(verifyServiceWorker(swPath), ['PUBLISHED_ASSETS is not a JSON list']);
 });
 
 // --- the command line ---------------------------------------------------

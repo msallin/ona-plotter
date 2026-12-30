@@ -1,11 +1,10 @@
 // Theme colour specs as C# sends them: a plain CSS colour ("#a78bfa") or a
-// theme token with a fallback ("var(--map-own, #ec4899)"), resolved
+// theme token with its fallback ("var(--map-own, #ec4899)"), resolved
 // against custom properties the caller reads, so a theme flip recolours on
 // the next render.
 
 // Matches "var(--map-own, #ec4899)" -> name "--map-own", fallback "#ec4899".
-// Matches "var(--map-own)"          -> name "--map-own", fallback undefined.
-const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?))?\s*\)$/;
+const CSS_VAR_PATTERN = /^var\((--[\w-]+),\s*(.+)\)$/;
 
 /**
  * Resolve a colour spec to a concrete colour string. Pure: the custom
@@ -15,9 +14,6 @@ const CSS_VAR_PATTERN = /^var\(\s*(--[\w-]+)\s*(?:,\s*(.+?))?\s*\)$/;
  * @returns {string}
  */
 export function resolveColor(spec, readVar) {
-    if (typeof spec !== 'string') return '';
-    const m = CSS_VAR_PATTERN.exec(spec.trim());
-    if (!m) return spec;
-    const value = (readVar(m[1]) || '').trim();
-    return value || (m[2] ?? '').trim();
+    const m = CSS_VAR_PATTERN.exec(spec);
+    return m ? readVar(m[1]).trim() || m[2] : spec;
 }

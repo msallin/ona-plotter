@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { bundleInterop, ENTRIES, HASHED_BUNDLE, htmlModuleRefs, importGraph, separateModules } from '../bundle-interop.mjs';
+import { spawnSync } from 'node:child_process';
 import { loadWorker } from '../../OnaPlotter/wwwroot/js/__tests__/serviceWorkerHarness.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -181,6 +182,46 @@ test('the real publish keeps only the modules loaded on their own', async (t) =>
     const needed = await importGraph(SRC, separate);
     for (const module of inlined) assert.equal(existsSync(join(out, module)), needed.has(module), module);
     for (const module of separate) assert.ok(existsSync(join(out, module)), `C# or index.html loads ${module}`);
+});
+
+test('an entry at the top of js/ imports its bundle by a relative path', async (t) => {
+    const src = tree(t, { 'top.js': 'export const a = 1;\n' });
+    const out = tree(t, {});
+    cpSync(src, out, { recursive: true });
+    const bundles = await bundleInterop(src, out, ['top.js'], []);
+    assert.ok(readFileSync(join(out, 'top.js'), 'utf8').includes(`'./${bundles['top.js']}'`));
+});
+
+test('an entry whose bundle the service worker would not serve as immutable fails the publish', async (t) => {
+    const src = tree(t, { 'gl/gl.interop.js': 'export const a = 1;\n' });
+    const out = tree(t, {});
+    cpSync(src, out, { recursive: true });
+    await assert.rejects(bundleInterop(src, out, ['gl/gl.interop.js'], []), /gl\/gl\.interop\.js is not named/);
+});
+
+/** Runs the script as the publish target does. */
+const cli = (...args) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'bundle-interop.mjs'), ...args], { encoding: 'utf8' });
+
+test('CLI: bundles the app\'s entry and names the bundle', (t) => {
+    const app = tree(t, {
+        'wwwroot/js/gl/glInterop.js': 'export const draw = () => 1;\n',
+        'wwwroot/index.html': '',
+    });
+    const out = tree(t, { 'gl/glInterop.js': '' });
+    const { status, stdout, stderr } = cli(join(app, 'wwwroot', 'js'), out);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /^bundle-interop: gl\/glInterop\.js -> glInterop\.[A-Z0-9]{8}\.js\n$/);
+});
+
+test('CLI: a missing argument exits 2 with the usage; a missing source fails naming it', (t) => {
+    const usage = cli(SRC);
+    assert.equal(usage.status, 2);
+    assert.match(usage.stderr, /^usage: bundle-interop\.mjs /);
+
+    const app = tree(t, { 'wwwroot/index.html': '' });
+    const missing = cli(join(app, 'wwwroot', 'js'), tree(t, {}));
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /wwwroot[\\/]js/);
 });
 
 // --- state in two copies --------------------------------------------------

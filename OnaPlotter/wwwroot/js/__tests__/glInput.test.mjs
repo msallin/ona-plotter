@@ -109,6 +109,15 @@ test('a scroll or a resize marks the box stale; the next event re-reads it', () 
     assert.deepEqual(r.sent.at(-1).slice(2, 4), [5, 20]);
 });
 
+test('a pointer that enters finds the box where the page has moved it', () => {
+    const r = rig();
+    r.canvas.fire('pointermove', ev({ pointerType: 'mouse' }));
+    r.canvas.rect = { left: 4, top: 8 };
+    r.canvas.fire('pointerenter');
+    r.canvas.fire('pointermove', ev({ pointerType: 'mouse' }));
+    assert.deepEqual(r.sent.at(-1).slice(2, 4), [6, 12]);
+});
+
 test('down, move, up and cancel carry position, time and buttons, and no wheel delta', () => {
     const r = rig();
     r.canvas.fire('pointerdown', ev());
@@ -196,7 +205,6 @@ test('wheelPxFactor: Linux Chrome dpr, Mac 3 dpr, everything else 2 dpr', () => 
     assert.equal(wheelPxFactor('Win32', CHROME, 1.25), 2.5);
     assert.equal(wheelPxFactor('Linux x86_64', FIREFOX, 1), 2);
     assert.equal(wheelPxFactor('iPad', SAFARI, 2), 4);
-    assert.equal(wheelPxFactor(undefined, undefined, 0), 1);
 });
 
 test('the wheel factor follows a ratio change', () => {

@@ -124,7 +124,7 @@ const pictures = (page, size) => page.evaluate(async (side) => {
     const back = new Promise((done) => { restored = done; });
     await new Promise((lost) => {
         renderer.canvas.addEventListener('webglcontextlost', () => setTimeout(lost, 0), { once: true });
-        renderer.loseContext();
+        window.__onaMap.loseContext();
     });
     renderer.restoreContext();
     await back;

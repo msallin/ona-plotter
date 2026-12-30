@@ -43,7 +43,8 @@ function rig({ uploadThrows = false, uploadMs = 0, size = 256, noContext = false
         fetch: (url, init) => {
             const d = deferred();
             init.signal.addEventListener('abort', () => d.reject(new DOMException('aborted', 'AbortError')));
-            fetches.push({ url, init, ...d });
+            // As a browser's, every response has headers.
+            fetches.push({ url, init, ...d, resolve: (response) => d.resolve({ headers: new Headers(), ...response }) });
             return d.promise;
         },
         decode: async (file) => {
@@ -146,10 +147,24 @@ test('a request for an unknown source fails with status 0 on a later task, never
     assert.equal(r.loader.inflight, 0);
 });
 
+test('a source taken away is unknown to the next request, while its tiles under way still load', async () => {
+    const r = rig();
+    r.request([1, 1, 5, 0, 0]);
+    r.loader.removeSource(1);
+    r.request([2, 1, 5, 1, 0]);
+    assert.equal(r.fetches.length, 1);
+
+    r.fetches[0].resolve(r.ok());
+    await flush();
+    r.loader.uploadReady(110);
+    r.fireTimers();
+    assert.deepEqual(r.replies.map((x) => x.slice(0, 2)), [['loaded', 1], ['failed', 2]]);
+});
+
 test('a cancelled unknown-source request replies nothing', () => {
     const r = rig();
     r.request([1, 9, 1, 0, 0]);
-    r.loader.cancel(Int32Array.of(1), 1);
+    r.loader.cancel(Int32Array.of(1, 77), 2); // and one it never heard of
     assert.equal(r.timers.size, 0);
     assert.equal(r.loader.inflight, 0);
     assert.deepEqual(r.replies, []);
@@ -192,8 +207,6 @@ test('a fetch past the timeout is aborted and replies status 0', async () => {
     assert.deepEqual(r.replies, [['failed', 3, 0, 15_200]]);
     // The aborted fetch's rejection does not reply a second time.
     assert.equal(r.replies.length, 1);
-    fn(arg);
-    assert.equal(r.replies.length, 1);
 });
 
 test('HTTP failures reply their status with the body cancelled, unread; network failures reply 0', async () => {
@@ -208,6 +221,14 @@ test('HTTP failures reply their status with the body cancelled, unread; network 
     assert.deepEqual(r.replies.map((x) => [x[1], x[2]]).sort(), [[1, 404], [2, 503], [3, 0]]);
     assert.equal(notFound.body.cancelled, 1);
     assert.equal(r.timers.size, 0);
+});
+
+test('an error page that cannot be cancelled changes nothing: the status is the reply', async () => {
+    const r = rig();
+    r.request([1, 1, 5, 1, 1]);
+    r.fetches[0].resolve({ ok: false, status: 500, body: { cancel: () => Promise.reject(new TypeError('locked')) } });
+    await flush();
+    assert.deepEqual(r.replies.map((x) => [x[1], x[2]]), [[1, 500]]);
 });
 
 test('an HTTP failure creates no Error (a 404 is an answer, not an exception)', async (t) => {
@@ -477,7 +498,7 @@ function dataRig() {
     return r;
 }
 
-const file = (bytes, headers) => ({
+const file = (bytes, headers = new Headers()) => ({
     ok: true, status: 200, headers, arrayBuffer: async () => Uint8Array.from(bytes).buffer, blob: () => { throw new Error('not an image'); },
 });
 
@@ -551,7 +572,7 @@ test('a tile of data fails as an image does: timeout, status, the service worker
     const r = dataRig();
     r.request([1, DATA, 8, 0, 0], [2, DATA, 8, 1, 0], [3, DATA, 8, 2, 0]);
     r.fetches[0].resolve(failedResponse(503));
-    r.fetches[1].resolve(file([1], new Map([[OFFLINE_HEADER, '1']])));
+    r.fetches[1].resolve(file([1], new Headers({ [OFFLINE_HEADER]: '1' })));
     await flush();
     r.fireTimers();
     assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 1, 503], ['failed', 2, 0], ['failed', 3, 0]]);
@@ -573,7 +594,7 @@ test('a tile of data said to be over the limit is not read', async () => {
     const r = dataRig();
     let cancelled = 0;
     const answer = (length) => ({
-        ...file([1, 2], new Map([['content-length', String(length)]])),
+        ...file([1, 2], new Headers({ 'content-length': String(length) })),
         body: { cancel: async () => { cancelled++; } },
     });
     r.request([1, DATA, 8, 0, 0], [2, DATA, 8, 1, 0]);

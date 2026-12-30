@@ -100,6 +100,9 @@ export function parseConfig(env) {
         trackLoops: readNumber(env, 'FAKE_TRACK_LOOPS', 0, parseIntStrict,
             v => Number.isInteger(v) && v >= 0, 'a non-negative integer (0 = forever)'),
         atons: readNumber(env, 'FAKE_ATONS', 1, parseIntStrict, v => v === 0 || v === 1, '0 or 1') === 1,
+        // 0 takes a free port.
+        listenPort: readNumber(env, 'FAKE_LISTEN_PORT', 10111, parseIntStrict,
+            v => Number.isInteger(v) && v >= 0 && v <= 65535, 'a port'),
     };
 }
 

@@ -135,7 +135,6 @@ export function createBatchStore(gl, programs, pool) {
         const base = firstRecord * program.stride;
         const instanced = program === programs.tri ? 0 : 1;
         for (const a of program.instance) {
-            if (a.location < 0) continue;
             if (enable) {
                 gl.enableVertexAttribArray(a.location);
                 gl.vertexAttribDivisor(a.location, instanced);

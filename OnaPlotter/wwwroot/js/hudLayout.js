@@ -256,7 +256,7 @@ export function observeBottomStack(mapElementId, doc = globalThis.document) {
     function measure() {
         const sizes = [];
         // HUD gap, read off a stack (the edit bar has none of its own).
-        const gap = parseFloat(getComputedStyle(stacks[0][0]).rowGap) || 0;
+        const gap = parseFloat(getComputedStyle(stacks[0][0]).rowGap);
         for (const [el, prop] of stacks) {
             sizes.push([prop, bottomStackOffset(el.getBoundingClientRect().height, gap)]);
         }
@@ -331,7 +331,7 @@ export function detachBottomStack(generation) {
 export const RETRY_MS = 1000;
 
 /** The longest wait between two repeats. */
-export const RETRY_MAX_MS = 30_000;
+const RETRY_MAX_MS = 30_000;
 
 /**
  * Tells `listener` where the HUD and the Layers panel lie over the chart of the
