@@ -20,7 +20,6 @@ public static class WindReferences
     {
         WindReference.Apparent => "apparent",
         WindReference.True => "true",
-        _ => throw new ArgumentOutOfRangeException(nameof(reference), reference, null),
     };
 
     /// <summary>The reference of a stored text; apparent for any other.</summary>

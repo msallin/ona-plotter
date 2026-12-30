@@ -65,9 +65,12 @@ public sealed record UnitSystem(Unit Speed, Unit Depth, Unit Length, Unit Distan
     /// <see cref="Distance"/>, or in <see cref="Length"/> below a tenth of a
     /// nautical mile, as harbour limits are.
     /// <code>463 -> "0.25 nm"    50 -> "50 m"</code></summary>
-    public string CpaLimit(double meters) => meters < 0.1 * Unit.MetersPerNm
+    public string CpaLimit(double meters) => IsShortCpaLimit(meters)
         ? $"{Length.Text(meters, 0)} {Length.Symbol}"
         : $"{Distance.Brief(meters)} {Distance.Symbol}";
+
+    /// <summary>Whether a CPA limit is read as a length.</summary>
+    public static bool IsShortCpaLimit(double meters) => meters < 0.1 * Unit.MetersPerNm;
 
     /// <summary>An anchor's alarm radius in <see cref="Length"/> units: whole
     /// ones, with a decimal below ten.

@@ -72,8 +72,11 @@
 
     private bool Refresh()
     {
-        var status = StatusText(AppSettings.UseServerCollisionAlerts, Source.Presence, Source.Quiet,
-            AppSettings.DisabledAlarmRules, Client.Data.CollisionAlertsStatus?.Preset);
+        // Without a link nothing is known of the plugin, not even that it is missing.
+        var status = Client.IsConnected
+            ? StatusText(AppSettings.UseServerCollisionAlerts, Source.Presence, Source.Quiet,
+                AppSettings.DisabledAlarmRules, Client.Data.CollisionAlertsStatus?.Preset)
+            : "Not connected: this plotter raises every CPA alarm itself.";
         var note = CpaSwitchNote(AppSettings.DisabledAlarmRules);
         var other = OtherPublisherNote(Source.OtherCpaPublisher);
         bool changed = status != _status || note != _cpaSwitchNote || other != _otherPublisherNote;

@@ -34,7 +34,11 @@
          cref (0419), and comments on record parameters (1587). -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591;CS1573;CS0419;CS1587</NoWarn>
+    <!-- CS8524 (a switch over an enum misses a value that is no named
+         member) is off: a switch over our own enums has no default arm, and
+         a value of ours that no name covers can only come in from a cast.
+         CS8509 (a named member is missing) stays an error. -->
+    <NoWarn>$(NoWarn);CS1591;CS1573;CS0419;CS1587;CS8524</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">

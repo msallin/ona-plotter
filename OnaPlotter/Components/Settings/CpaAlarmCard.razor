@@ -65,8 +65,8 @@
             @* A preset reads as words; Custom (which starts from these numbers)
                makes them editable. *@
             <div class="mt-2 cpa-summary">
-                <div class="cpa-tier-alarm">Alarm within <strong>@Distance(AppSettings.CpaAlarmNm)</strong> ahead in <strong>@Min(AppSettings.TcpaAlarmMin) min</strong></div>
-                <div class="cpa-tier-warn">Warning within <strong>@Distance(AppSettings.CpaWarnNm)</strong> ahead in <strong>@Min(AppSettings.TcpaWarnMin) min</strong></div>
+                <div class="cpa-tier-alarm">Alarm within <strong>@Units.CpaLimit(Unit.NauticalMiles.ToSi(AppSettings.CpaAlarmNm))</strong> ahead in <strong>@Min(AppSettings.TcpaAlarmMin) min</strong></div>
+                <div class="cpa-tier-warn">Warning within <strong>@Units.CpaLimit(Unit.NauticalMiles.ToSi(AppSettings.CpaWarnNm))</strong> ahead in <strong>@Min(AppSettings.TcpaWarnMin) min</strong></div>
             </div>
         }
     </ChildContent>
@@ -113,17 +113,18 @@
     /// distance.</summary>
     private string PassingText => Length(AppSettings.CpaZoneSet.PassingM);
 
-    /// <summary>A short distance reads in the unit of lengths: "50 m" below 0.1
-    /// nm, else "0.25 nm".</summary>
-    private string Distance(double nm) =>
-        nm < 0.1 ? Length(Unit.NauticalMiles.ToSi(nm)) : $"{Units.Distance.Brief(Unit.NauticalMiles.ToSi(nm))} {Units.Distance.Symbol}";
-
     private string Length(double meters) => $"{Units.Length.Text(meters, 0)} {Units.Length.Symbol}";
 
     private string Speed(double ms) => $"{Units.Speed.Brief(ms)} {Units.Speed.Symbol}";
 
-    /// <summary>" (50 m)" after a custom value below 0.1 nm.</summary>
-    private string LengthHint(double nm) => nm < 0.1 ? $" ({Length(Unit.NauticalMiles.ToSi(nm))})" : "";
+    /// <summary>" (50 m)" after a custom value short enough to be read as a
+    /// length.</summary>
+    private string LengthHint(double nm)
+    {
+        double meters = Unit.NauticalMiles.ToSi(nm);
+        return UnitSystem.IsShortCpaLimit(meters) ? $" ({Length(meters)})" : "";
+    }
+
     private static string Min(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
 
     protected override void OnInitialized() => AppSettings.OnSettingsChanged += Changed;

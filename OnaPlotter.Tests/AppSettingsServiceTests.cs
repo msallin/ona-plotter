@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
@@ -51,6 +52,41 @@ public class AppSettingsServiceTests
         await Assert.That(svc.CpaZoneSet).IsEqualTo(OnaPlotter.Utilities.CpaZones.Coastal);
         await Assert.That(svc.CpaWarnAudible).IsFalse();
         await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
+    }
+
+    [Test]
+    public async Task EachListedTrackChoice_SurvivesAStoreAndALoad()
+    {
+        var kv = new InMemoryKv();
+        var writer = SettingsServiceFactory.Create(kv);
+        foreach (var (duration, _) in TrackChoices.Durations)
+        {
+            await writer.SetServerTrackDurationAsync(duration);
+            var reader = SettingsServiceFactory.Create(kv);
+            await reader.InitializeAsync();
+            await Assert.That(reader.ServerTrackDuration).IsEqualTo(duration);
+        }
+        foreach (var (resolution, _) in TrackChoices.Resolutions)
+        {
+            await writer.SetServerTrackResolutionAsync(resolution);
+            var reader = SettingsServiceFactory.Create(kv);
+            await reader.InitializeAsync();
+            await Assert.That(reader.ServerTrackResolution).IsEqualTo(resolution);
+        }
+    }
+
+    [Test]
+    public async Task AnUnknownTrackChoice_BecomesTheDefault()
+    {
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.ServerTrackDuration, "2d");
+        await kv.SetAsync(SettingKeys.ServerTrackResolution, "2m");
+
+        var svc = SettingsServiceFactory.Create(kv);
+        await svc.InitializeAsync();
+
+        await Assert.That((svc.ServerTrackDuration, svc.ServerTrackResolution))
+            .IsEqualTo((SettingDefaults.ServerTrackDuration, SettingDefaults.ServerTrackResolution));
     }
 
     [Test]

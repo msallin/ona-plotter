@@ -278,7 +278,7 @@ Settings → Alarms, the **CPA alarm** card:
 | Alarm within … nm ahead in … min | 0.25 nm / 6 min | A boat crossing ahead inside these limits sounds the alarm. Custom only; values below 0.1 nm show their metres beside the input. |
 | Warning within … nm ahead in … min | 0.5 nm / 12 min | The same, for the warning; never narrower than the alarm on either axis. |
 | Sound the warning (soft pulse) | Off | Off: the warning shows on the banner and the chart without sound. On: it beeps every 3 s. The alarm always sounds. |
-| Use the server's Collision Alerts plugin | On | Leave the boats the plugin reports to its alarms (with its own distances and times). Off: this plotter judges every boat itself; the plugin's alarms still show. The line under the switch says whether the plugin is active, found but idle, or not found, and a further line names SK Derived Data (or another plugin) while it also raises CPA alarms. |
+| Use the server's Collision Alerts plugin | On | Leave the boats the plugin reports to its alarms (with its own distances and times). Off: this plotter judges every boat itself; the plugin's alarms still show. The line under the switch says whether the plugin is active, found but idle, or not found (without a connection, only that this plotter raises every CPA alarm itself), and a further line names SK Derived Data (or another plugin) while it also raises CPA alarms. |
 
 | Sailing area | Warning | Alarm | Passing distance |
 |--------------|---------|-------|------------------|
