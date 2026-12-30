@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Signalk;
@@ -28,7 +29,7 @@ public class SignalkTideForecastSeederTests
     }
 
     private static Rig Build(Func<HttpResponseMessage> respond, NavigationData? data = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null, ILogger<SignalkTideForecastSeeder>? log = null)
     {
         var urls = new List<string>();
         var http = ApiTestHelpers.MockClient(req =>
@@ -39,7 +40,7 @@ public class SignalkTideForecastSeederTests
         data ??= new NavigationData(TestClock.New());
         Rig? rig = null;
         var seeder = new SignalkTideForecastSeeder(http, ApiTestHelpers.FixedBaseUrl(), data,
-            NullLogger<SignalkTideForecastSeeder>.Instance, () => rig!.Changed++,
+            log ?? NullLogger<SignalkTideForecastSeeder>.Instance, () => rig!.Changed++,
             time ?? TestClock.New());
         rig = new Rig(seeder, data, urls);
         return rig;
@@ -261,7 +262,8 @@ public class SignalkTideForecastSeederTests
     /// <summary>Runs the loop for <paramref name="minutes"/> on a server with a
     /// tide plugin and returns the minutes at which it asked.</summary>
     private static async Task<List<int>> AskedAt(int minutes, Func<int, HttpStatusCode> answer,
-        TimerAwareFakeTimeProvider? clock = null, Action<int>? before = null)
+        TimerAwareFakeTimeProvider? clock = null, Action<int>? before = null,
+        ILogger<SignalkTideForecastSeeder>? log = null)
     {
         clock ??= new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var data = new NavigationData(TestClock.New());
@@ -272,7 +274,7 @@ public class SignalkTideForecastSeederTests
         {
             asked.Add(minute);
             return new HttpResponseMessage(answer(minute)) { Content = new StringContent("{}") };
-        }, data, clock);
+        }, data, clock, log);
         using var cts = new CancellationTokenSource();
 
         var loop = r.Seeder.RunAsync(cts.Token);
@@ -295,6 +297,17 @@ public class SignalkTideForecastSeederTests
         var asked = await AskedAt(3, m => m == 0 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK);
 
         await Assert.That(asked).IsEquivalentTo(new[] { 0, 1 });
+    }
+
+    [Test]
+    public async Task Run_AFaultOfOurOwn_IsLogged_AndItAsksAgainAMinuteLater()
+    {
+        var log = new RecordingLogger<SignalkTideForecastSeeder>();
+
+        var asked = await AskedAt(3, m => m == 0 ? throw new InvalidOperationException("ours") : HttpStatusCode.OK, log: log);
+
+        await Assert.That(asked).IsEquivalentTo(new[] { 0, 1 });
+        await Assert.That(log.Entries.Count(e => e.Level >= LogLevel.Warning)).IsEqualTo(1);
     }
 
     [Test]

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;
 
@@ -177,6 +178,45 @@ public class MobServiceFaultTests
     }
 
     [Test]
+    public async Task Listed_Mob_That_Cannot_Be_Applied_Hides_No_Other_And_Is_Asked_For_Again()
+    {
+        using var boat = new MobBoat();
+        string[] raised = ["A", "B", "C"];
+        foreach (var message in raised) boat.RaiseElsewhere(message);
+        boat.FailingOnce.UnionWith(["A", "B"]);
+        int asked = boat.SentCount("LIST");
+
+        boat.Connect();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["C"]);
+        await Assert.That(boat.Log.Entries.Count(e => e.Level == LogLevel.Warning && e.Exception is not null)).IsEqualTo(1);
+
+        boat.Clock.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(boat.ShownMobs.Order()).IsEquivalentTo(raised);
+        boat.Clock.Advance(3 * Minute);
+        await Assert.That(boat.SentCount("LIST")).IsEqualTo(asked + 2);
+    }
+
+    [Test]
+    public async Task Saved_Raise_That_Cannot_Be_Taken_Up_Holds_Back_No_Other()
+    {
+        using var boat = new MobBoat();
+        boat.Service.Raise("A", null, null);
+        boat.Service.Raise("B", null, null);
+        boat.FailingOnce.Add("A");
+
+        boat.Reload();
+        await Assert.That(boat.FailingOnce).IsEmpty();
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["B"]);
+        boat.Settle();
+        await Up(boat, "B");
+
+        // Still saved: the next session sends it.
+        boat.Reload();
+        boat.Settle();
+        await Up(boat, "A", "B");
+    }
+
+    [Test]
     public async Task Own_Mob_Cleared_Elsewhere_Before_Its_Echo_Arrived_Ends_On_Reconnect()
     {
         using var boat = Online();
@@ -243,6 +283,50 @@ public class MobServiceFaultTests
         await Up(boat);
         await Assert.That(boat.SentCount("POST")).IsEqualTo(sent);
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Raise_That_Landed_Is_Looked_For_Not_Sent_Again_After_A_Fault()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        boat.Service.Raise("A", null, null);
+        boat.FailingOnce.Add("A");
+        boat.HoldRequests = false;
+        boat.InFlight.Single().Complete(MobBoat.Outcome.Ok);
+        await Assert.That(boat.FailingOnce).IsEmpty();
+        // The stream does not tell of it.
+        boat.LoseStream();
+
+        boat.Clock.Advance(Minute);
+        await Up(boat, "A");
+        await Assert.That((boat.SentCount("POST"), boat.ServerAlarmCount)).IsEqualTo((1, 1));
+    }
+
+    [Test]
+    public async Task Raise_That_Landed_Is_Not_Sent_Again_While_Its_Listed_Entry_Cannot_Be_Applied()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        boat.Service.Raise("A", null, null);
+        boat.FailingOnce.Add("A");
+        boat.HoldRequests = false;
+        boat.InFlight.Single().Complete(MobBoat.Outcome.Ok);
+        boat.LoseStream();
+
+        for (int i = 0; i < 5; i++)
+        {
+            boat.FailingOnce.Add("A");
+            boat.Clock.Advance(Minute);
+        }
+        await Assert.That((boat.SentCount("POST"), boat.ServerAlarmCount)).IsEqualTo((1, 1));
+
+        boat.FailingOnce.Clear();
+        boat.Clock.Advance(Minute);
+        await Up(boat, "A");
+        boat.Service.ClearAll();
+        boat.Clock.Advance(Minute);
+        await Assert.That((boat.ShownMobs.Count(), boat.ServerAlarmCount)).IsEqualTo((0, 0));
     }
 
     [Test]
@@ -428,8 +512,8 @@ public class MobServiceFaultTests
         using var boat = Online();
         boat.HoldRequests = true;
         var id = boat.Service.Raise("A", null, null);
-        // Neither the answer nor the list gets through, so it is sent twice.
-        boat.FailingVerbs.Add("LIST");
+        // No answer gets through, so it is sent twice.
+        boat.FailingVerbs.UnionWith(["LIST", "STATE"]);
         boat.InFlight.Single(r => r.Verb == "POST").Complete(MobBoat.Outcome.AnswerLost);
         boat.HoldRequests = false;
         boat.Clock.Advance(Minute);

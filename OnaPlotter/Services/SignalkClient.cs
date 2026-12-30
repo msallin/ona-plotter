@@ -163,7 +163,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             onDataChanged: RaiseDataChanged,
             new SignalkNotificationsSeeder(
                 new NotificationsApi(http, baseUrl, loggerFactory.CreateLogger<NotificationsApi>()),
-                serverNotifs, _dispatcher.Notifications, _dispatcher.IsOwnVessel, RaiseDataChanged),
+                serverNotifs, _dispatcher.Notifications, _dispatcher.IsOwnVessel, RaiseDataChanged,
+                loggerFactory.CreateLogger<SignalkNotificationsSeeder>()),
             loggerFactory, time);
         _headingPreference = new HeadingPreferenceSync(settings, data, RaiseDataChanged);
         _freshness = new InstrumentFreshnessWatch(data, time, Resume, RaiseDataChanged);

@@ -490,6 +490,26 @@ public class ResourceStoreTests
     }
 
     [Test]
+    public async Task ARefreshOnConnect_ThatThrows_IsLogged_AndTheNextOneReads()
+    {
+        var signalk = new FakeSignalkClient { IsLinkAttemptFaulty = true };
+        var log = new RecordingLogger<ResourceStore>();
+        await using var store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
+            signalk, log, TestClock.New());
+
+        signalk.Connect();
+        await store.LastReconcileTask!;
+        await Assert.That(log.Entries.Count(e => e.Exception?.Message == "link attempt")).IsEqualTo(1);
+        await Assert.That(store.IsLoaded).IsFalse();
+
+        signalk.IsLinkAttemptFaulty = false;
+        signalk.Disconnect();
+        signalk.Connect();
+        await store.LastReconcileTask!;
+        await Assert.That(store.IsLoaded).IsTrue();
+    }
+
+    [Test]
     public async Task ReadOnceAsync_OfATypeThereIsNot_Throws()
     {
         await using var store = new ResourceServer().Store;

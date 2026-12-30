@@ -26,8 +26,7 @@ internal enum ListAge
 /// <paramref name="failedLoads"/>. Must not throw.</param>
 /// <param name="linkAttempt"><see cref="ISignalkClient.LinkAttempt"/> now.</param>
 /// <param name="onReRead">Called after each read that
-/// <see cref="RequestReRead"/> asked for, also one that failed. Must not
-/// throw.</param>
+/// <see cref="RequestReRead"/> asked for, also one that failed.</param>
 internal sealed class ResourceListReader<T>(
     string label,
     ResourceTypeCache<T> cache,
@@ -101,7 +100,8 @@ internal sealed class ResourceListReader<T>(
 
     private async Task<ResourceTypeCache<T>.ReplaceCounts> ReadAfterAsync(Task running)
     {
-        await running;
+        // What it threw is its caller's.
+        await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         _queued = null;
         // One that somebody else has started since is new enough.
         return await ReadAsync();
@@ -160,9 +160,9 @@ internal sealed class ResourceListReader<T>(
     private async Task ReReadAsync()
     {
         _isReReading = true;
-        try
+        while (_isReReadDue && !_disposed.IsCancellationRequested)
         {
-            while (_isReReadDue && !_disposed.IsCancellationRequested)
+            try
             {
                 if (_reReadAt is { } last && s_reReadPause - time.GetElapsedTime(last) is { Ticks: > 0 } wait)
                 {
@@ -174,9 +174,15 @@ internal sealed class ResourceListReader<T>(
                 await ReadAnewAsync();
                 if (!_disposed.IsCancellationRequested) onReRead();
             }
+            catch (Exception ex)
+            {
+                // The end of the wait on dispose is no fault.
+                if (_disposed.IsCancellationRequested) break;
+                logger.LogWarning(ex, "[resources] {Label} could not be read again, trying again in a minute", label);
+                _isReReadDue = true;
+            }
         }
-        catch (OperationCanceledException) when (_disposed.IsCancellationRequested) { }
-        finally { _isReReading = false; }
+        _isReReading = false;
     }
 
     /// <summary>Ends what runs and starts nothing more.</summary>

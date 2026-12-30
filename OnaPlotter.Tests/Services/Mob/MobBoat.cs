@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -118,6 +117,10 @@ internal sealed class MobBoat : IDisposable
     /// <summary>A part of the page fails at every change of an
     /// alarm.</summary>
     public bool SubscriberThrows { get; init; }
+    /// <summary>The MOBs, by their message, that fail to be applied the next
+    /// time: a fault of our own.</summary>
+    public HashSet<string> FailingOnce { get; } = [];
+    public RecordingLogger<MobService> Log { get; } = new();
     /// <summary>A part of the page fails at every change of a pin.</summary>
     public bool ChartThrows { get; init; }
     /// <summary>The server refuses a raise at a path of the caller's
@@ -365,7 +368,11 @@ internal sealed class MobBoat : IDisposable
         _signalk = new FakeSignalkClient { SelfContext = LateHello ? null : FakeSignalkClient.OwnContext };
         Positions = new ResolvedPositionStore(Disk);
         Service = new MobService(new Notifications(this), Store, Disk, Positions, Clock,
-            NullLogger<MobService>.Instance, new Waypoints(this), Chart, Toasts, _signalk);
+            Log, new Waypoints(this), Chart, Toasts, _signalk);
+        var refuse = Store.RefuseMob!;
+        Store.RefuseMob = (path, alarm) => FailingOnce.Remove(alarm.Message ?? "")
+            ? throw new InvalidOperationException("a fault of our own")
+            : refuse(path, alarm);
         Startup = Service.InitializeAsync();
         if (LinkUp) JoinServer();
     }

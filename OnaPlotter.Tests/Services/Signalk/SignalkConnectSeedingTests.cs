@@ -23,7 +23,7 @@ public class SignalkConnectSeedingTests
         store ??= new(TestClock.New());
         return new(http is null ? NoopNotificationsApi.Instance
                 : new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance),
-            store, new ServerNotificationDeltaHandler(store, TestClock.New()), _ => true, () => { });
+            store, new ServerNotificationDeltaHandler(store, TestClock.New()), _ => true, () => { }, NullLogger<SignalkNotificationsSeeder>.Instance);
     }
 
     [Test]
@@ -124,6 +124,35 @@ public class SignalkConnectSeedingTests
 
         await shown.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(asked).IsEqualTo(3);
+        await cts.CancelAsync();
+    }
+
+    [Test]
+    public async Task ASeedThatThrows_IsLogged_AndKeepsNoOtherFromItsAnswer()
+    {
+        using var cts = new CancellationTokenSource();
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var log = new RecordingLoggerFactory();
+        var data = new NavigationData(clock);
+        int alarmsAsked = 0;
+        var alarms = ApiTestHelpers.MockClient(_ => ++alarmsAsked == 1
+            ? throw new InvalidOperationException("a fault of our own") : new(HttpStatusCode.NotFound));
+        var http = ApiTestHelpers.MockClient(request => request.RequestUri!.AbsolutePath == SignalKUrls.CoursePath
+            ? new(HttpStatusCode.OK) { Content = new StringContent("{}") }
+            : throw new InvalidOperationException("a fault of our own"));
+        var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), data, TestAis.Store(clock),
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(alarms), log, clock);
+
+        seeding.StartOnConnect(cts.Token);
+        await Eventually.Is(() => data.ServerAutoAdvance == ServerAutoAdvance.Absent, "the course");
+        string[] failed = ["AIS static data", "own vessel", "standing alarms", "draft", "own identity", "collision alerts"];
+        await Eventually.Is(() => failed.All(what => log.Entries.Count(e =>
+            e.Exception is InvalidOperationException && e.Message.Contains($"'{what}'")) == 1), "one line for each that failed");
+
+        // What has to have an answer is asked for again.
+        await clock.WaitForTimerAsync(SignalkConnectSeeding.RetryWait, 1);
+        clock.Advance(SignalkConnectSeeding.RetryWait);
+        await Eventually.Is(() => alarmsAsked == 2, "the alarms asked for again");
         await cts.CancelAsync();
     }
 
@@ -236,6 +265,28 @@ public class SignalkConnectSeedingTests
     }
 
     [Test]
+    public async Task VesselNames_AreReadOn_AfterAFaultOfOurOwn()
+    {
+        using var cts = new CancellationTokenSource();
+        var names = new NamesRead();
+        names.Track(Unnamed);
+        names.Seeding.StartOnConnect(cts.Token);
+        await names.Clock.WaitForTimerAsync(TimeSpan.FromMinutes(2), 1);
+
+        names.IsFaulty = true;
+        names.Clock.Advance(TimeSpan.FromMinutes(2));
+        await names.Clock.WaitForTimerAsync(TimeSpan.FromMinutes(2), 2);
+        await Assert.That(names.Log.Entries.Count(e => e.Exception is InvalidOperationException)).IsEqualTo(1);
+
+        names.IsFaulty = false;
+        names.Answer = """{"urn:mrn:imo:mmsi:111111111":{"name":"Salty Breeze"}}""";
+        names.Clock.Advance(TimeSpan.FromMinutes(2));
+        await names.Clock.WaitForTimerAsync(TimeSpan.FromMinutes(2), 3);
+        await Assert.That(names.Ais.HasUnnamedAisVessels()).IsFalse();
+        await cts.CancelAsync();
+    }
+
+    [Test]
     public async Task VesselNames_AreReadSoonAgain_AfterAReconnect()
     {
         using var first = new CancellationTokenSource();
@@ -261,7 +312,10 @@ public class SignalkConnectSeedingTests
         public AisStore Ais { get; }
         public SignalkConnectSeeding Seeding { get; }
         public string Answer { get; set; } = "{}";
+        /// <summary>Reading the tree throws.</summary>
+        public bool IsFaulty { get; set; }
         public int Reads { get; private set; }
+        public RecordingLoggerFactory Log { get; } = new();
 
         public NamesRead()
         {
@@ -270,10 +324,10 @@ public class SignalkConnectSeedingTests
             {
                 if (request.RequestUri!.AbsolutePath != "/signalk/v1/api/vessels") return "{}";
                 Reads++;
-                return Answer;
+                return IsFaulty ? throw new InvalidOperationException("ours") : Answer;
             });
             Seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), new NavigationData(TestClock.New()), Ais,
-                setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), NullLoggerFactory.Instance, Clock);
+                setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), Log, Clock);
         }
 
         public void Track(string context) =>

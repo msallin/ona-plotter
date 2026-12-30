@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -77,7 +78,7 @@ public class MultiInstancePlotterTests
             // test) without inferring it from caller stack.
             var api = new ServerBackedApi(server, this);
             Seeder = new SignalkNotificationsSeeder(api, Store, new ServerNotificationDeltaHandler(Store, Time),
-                Client.IsOwnVessel, () => { });
+                Client.IsOwnVessel, () => { }, NullLogger<SignalkNotificationsSeeder>.Instance);
             // Bridge rule wires the API (so each emitted AlarmInfo carries
             // an IAlarmAcknowledger that points back at the FakeServer)
             // and the tracker (so it can suppress echoes of our own

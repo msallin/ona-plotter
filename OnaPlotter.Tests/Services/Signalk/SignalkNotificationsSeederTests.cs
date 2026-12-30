@@ -16,6 +16,7 @@ public class SignalkNotificationsSeederTests
 {
     private const string Dragging = "notifications.navigation.anchor.dragging";
     private const string OwnContext = "vessels.urn:mrn:imo:mmsi:261006533";
+    private const string OddContext = "vessels.odd";
     private const string PluginCpa = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567";
 
     [Test]
@@ -109,6 +110,23 @@ public class SignalkNotificationsSeederTests
         await boat.SeedAsync();
 
         await Assert.That(boat.Store.Active.Select(n => n.Path)).IsEquivalentTo([Dragging]);
+    }
+
+    [Test]
+    public async Task EntriesThatCannotBeApplied_HideNoAlarmBehindThem_AndAreLoggedOnce()
+    {
+        var boat = new Boat();
+        boat.Lists("a1", "notifications.a", """{"state":"alarm","message":"m","id":"a1"}""", OddContext);
+        boat.Lists("a2", "notifications.b", """{"state":"alarm","message":"m","id":"a2"}""", OddContext);
+        boat.Lists("b1", Dragging, """{"state":"alarm","message":"m","id":"b1"}""");
+
+        boat.Answers();
+
+        // The list would be the same the next time.
+        await Assert.That(await boat.SeedAsync()).IsTrue();
+        await Assert.That(boat.Store.Active.Select(n => n.Path)).IsEquivalentTo([Dragging]);
+        await Assert.That(boat.ChangesTold).IsEqualTo(1);
+        await Assert.That(boat.Log.Entries.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -210,15 +228,17 @@ public class SignalkNotificationsSeederTests
             _seeder = new SignalkNotificationsSeeder(
                 new NotificationsApi(new HttpClient(new HeldAnswer(_answer.Task)), ApiTestHelpers.FixedBaseUrl(),
                     Microsoft.Extensions.Logging.Abstractions.NullLogger<NotificationsApi>.Instance),
-                Store, _handler, IsOwnVessel, () => ChangesTold++);
+                Store, _handler, IsOwnVessel, () => ChangesTold++, Log);
         }
 
         public ServerNotificationStore Store { get; }
         public bool IsVesselKnown { get; init; } = true;
         public int ChangesTold { get; private set; }
+        public RecordingLogger<SignalkNotificationsSeeder> Log { get; } = new();
 
         private bool? IsOwnVessel(string? context) =>
-            string.IsNullOrEmpty(context) ? true : IsVesselKnown ? context == OwnContext : null;
+            context == OddContext ? throw new InvalidOperationException("a fault of our own")
+            : string.IsNullOrEmpty(context) ? true : IsVesselKnown ? context == OwnContext : null;
 
         public void Lists(string id, string? path, string? value, string context = OwnContext) =>
             _list[id] = new { context, path, value = value is null ? (JsonElement?)null : JsonElement.Parse(value) };

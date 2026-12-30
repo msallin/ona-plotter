@@ -1,9 +1,9 @@
 namespace OnaPlotter.Services.Startup;
 
 /// <summary>
-/// Starts work that must not delay first render (network calls, retry
-/// loops) and makes sure a failure is observed instead of vanishing
-/// into an unobserved task exception.
+/// Starts work that must not delay its caller, the first render or the
+/// receive loop (network calls, retry loops), and makes sure a failure is
+/// observed instead of vanishing into an unobserved task exception.
 /// </summary>
 internal static class BackgroundKick
 {
@@ -26,13 +26,13 @@ internal static class BackgroundKick
         }
         catch (OperationCanceledException ex)
         {
-            // No token is passed to kicks, so this is the shared
-            // HttpClient timeout (or a disposed dependency).
-            logger.LogWarning(ex, "Startup task '{Task}' timed out or was cancelled", description);
+            // Work with a token of its own ends quietly by it, so this is the
+            // shared HttpClient timeout (or a disposed dependency).
+            logger.LogWarning(ex, "Background task '{Task}' timed out or was cancelled", description);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Startup task '{Task}' failed", description);
+            logger.LogWarning(ex, "Background task '{Task}' failed", description);
         }
     }
 }
