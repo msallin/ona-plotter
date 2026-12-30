@@ -40,7 +40,7 @@ public sealed class AisSartAlarmRule : IAlarmRule
 
         return new AlarmInfo(
             RuleId: Id,
-            Title: AisSart.Name(AisSart.CategoryFromAny(beacon.Mmsi, beacon.Context)),
+            Title: AisSart.BeaconText(AisSart.CategoryFromAny(beacon.Mmsi, beacon.Context)),
             Message: $"{name}{distance}",
             Severity: AlarmSeverity.Danger,
             TargetKey: beacon.Context,
@@ -51,9 +51,10 @@ public sealed class AisSartAlarmRule : IAlarmRule
 
     /// <summary>Great-circle distance, short way round the dateline: a
     /// beacon on a Pacific passage must not read as half the globe away. Null
-    /// when either side lacks a position.</summary>
+    /// when either side lacks a position, or the own one is not live: it would be
+    /// the distance from where the boat was.</summary>
     private static double? DistanceMeters(NavigationData own, AisVessel v)
-        => own.Latitude is double ownLat && own.Longitude is double ownLon
+        => !own.IsPositionStale && own.Latitude is double ownLat && own.Longitude is double ownLon
             && v.Latitude is double vLat && v.Longitude is double vLon
             ? GeoMath.HaversineMeters(ownLat, ownLon, vLat, vLon)
             : null;

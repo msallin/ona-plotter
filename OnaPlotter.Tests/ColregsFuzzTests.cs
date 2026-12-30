@@ -197,6 +197,32 @@ public class ColregsFuzzTests
             .Because("the random walk should hit Rule 13 sometimes");
     }
 
+    [Test]
+    public async Task Classify_AClosingVessel_AlwaysHasACategory()
+    {
+        // One without a category would alarm without a duty.
+        var rng = new Random(Seed ^ 17);
+        int closing = 0;
+        for (int i = 0; i < Iterations; i++)
+        {
+            double ownCog = rng.NextDouble() * Math.PI * 2.0, tgtCog = rng.NextDouble() * Math.PI * 2.0;
+            double ownSog = 1.0 + rng.NextDouble() * 10.0, tgtSog = 1.0 + rng.NextDouble() * 10.0;
+            double north = rng.NextDouble() * 4000 - 2000, east = rng.NextDouble() * 4000 - 2000;
+            // The range a second later, on a plane at the equator.
+            double northNext = north + tgtSog * Math.Cos(tgtCog) - ownSog * Math.Cos(ownCog);
+            double eastNext = east + tgtSog * Math.Sin(tgtCog) - ownSog * Math.Sin(ownCog);
+            if (Math.Sqrt(northNext * northNext + eastNext * eastNext) > Math.Sqrt(north * north + east * east) - 0.05)
+                continue;
+
+            closing++;
+            var r = Colregs.Classify(0, 0, ownCog, ownSog,
+                north / GeoMath.MetersPerDegree, east / GeoMath.MetersPerDegree, tgtCog, tgtSog);
+            if (r.Category == Colregs.Category.Indeterminate)
+                Assert.Fail($"seed {Seed ^ 17}, iteration {i}: north {north}, east {east}, courses {ownCog} / {tgtCog}, speeds {ownSog} / {tgtSog}");
+        }
+        await Assert.That(closing).IsGreaterThan(Iterations / 4);
+    }
+
     private static double Norm360Deg(double d)
     {
         d %= 360;
@@ -230,22 +256,16 @@ public class ColregsFuzzTests
             var r1 = Colregs.Classify(latA, lonA, cogA, sogA, latB, lonB, cogB, sogB);
             var r2 = Colregs.Classify(latB, lonB, cogB, sogB, latA, lonA, cogA, sogA);
 
-            if (r1.Category == Colregs.Category.CrossingFromStarboard)
-            {
-                matched++;
-                // From B's perspective, A approaches from B's port side
-                // (assuming non-degenerate geometry). Allow either
-                // CrossingFromPort or HeadOn (when the perpendicular
-                // assumption decays into a near-reciprocal).
-                await Assert.That(r2.Category != Colregs.Category.CrossingFromStarboard)
-                    .IsTrue()
-                    .Because("a single encounter cannot be 'starboard crossing' for both vessels");
-            }
-            else if (r1.Category == Colregs.Category.CrossingFromPort)
-            {
-                matched++;
-                await Assert.That(r2.Category != Colregs.Category.CrossingFromPort).IsTrue();
-            }
+            if (r1.Category is not (Colregs.Category.CrossingFromStarboard or Colregs.Category.CrossingFromPort))
+                continue;
+            matched++;
+            // Both have the other on the same side only once A is past B's
+            // bow: close to it, and on the side it goes to.
+            double aFromB = Norm360Deg((bearingFromA + Math.PI - cogB) * 180 / Math.PI);
+            bool toStarboard = Math.Sin(cogA - cogB) > 0;
+            bool pastTheBow = toStarboard ? aFromB < 22.5 : aFromB > 337.5;
+            if (r2.Category == r1.Category && !pastTheBow)
+                Assert.Fail($"seed {Seed ^ 6}, iteration {i}: {r1.Category} for both");
         }
         await Assert.That(matched).IsGreaterThan(20);
     }

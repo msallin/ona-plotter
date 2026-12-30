@@ -14,9 +14,9 @@ internal static class EncounterColregs
     /// ship or the target lacks a position, course or speed, own fix or motion is
     /// lost, own ship counts as stopped or lies at anchor, the target is
     /// stopped, moored, at anchor or aground, or no rule fits.</summary>
-    /// <param name="evaluator">Knows an overtaking under way. Where nothing
-    /// judges the target (Harbor mode, the CPA alarm switched off), the
-    /// geometry of the moment stands.</param>
+    /// <param name="evaluator">Knows the encounter under way. Where nothing
+    /// judges the target (Harbor mode, the CPA alarm switched off), or it sees
+    /// no risk in it, the geometry of the moment stands.</param>
     /// <param name="own">Own ship.</param>
     /// <param name="settings">The helm's settings, for the own vessel type.</param>
     /// <param name="target">The target.</param>
@@ -49,11 +49,18 @@ internal static class EncounterColregs
             ownLat, ownLon, ownCog, ownSog,
             at.Latitude, at.Longitude, targetCog, targetSog,
             settings.OwnVesselType,
-            Colregs.FromAisShipType(target.ShipType),
+            TypeOf(target, state),
             StatusOf(state),
-            evaluator.OvertakingOf(target.Context, now));
+            evaluator.EncounterOf(target.Context, now));
         return result.Category == Colregs.Category.Indeterminate ? null : result;
     }
+
+    // The state "motoring" doesn't undo the type "sailing": many never change
+    // the state they once set.
+    private static Colregs.VesselType TypeOf(AisVessel target, NavigationStateClass state) =>
+        state == NavigationStateClass.Sailing
+            ? Colregs.VesselType.Sail
+            : Colregs.FromAisShipType(target.ShipType);
 
     // By the reported state only: a boat of the type "fishing" that isn't
     // fishing has no priority.

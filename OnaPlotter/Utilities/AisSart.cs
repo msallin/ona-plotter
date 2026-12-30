@@ -74,23 +74,18 @@ public static class AisSart
         };
     }
 
-    /// <summary>The kind's short name: "SART", "MOB" or "EPIRB".</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is
-    /// <see cref="BeaconKind.None"/>.</exception>
-    public static string Name(BeaconKind kind) => kind switch
-    {
-        BeaconKind.Sart => "SART",
-        BeaconKind.Mob => "MOB",
-        BeaconKind.Epirb => "EPIRB",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a beacon"),
-    };
-
     /// <summary>What a beacon reads as where no name stands for it: "SART",
     /// "AIS-MOB" or "EPIRB". A MOB beacon keeps the prefix, which sets it
     /// apart from a MOB raised on board.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is
     /// <see cref="BeaconKind.None"/>.</exception>
-    public static string BeaconText(BeaconKind kind) => kind == BeaconKind.Mob ? "AIS-MOB" : Name(kind);
+    public static string BeaconText(BeaconKind kind) => kind switch
+    {
+        BeaconKind.Sart => "SART",
+        BeaconKind.Mob => "AIS-MOB",
+        BeaconKind.Epirb => "EPIRB",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a beacon"),
+    };
 
     /// <summary>True for a distress beacon (SART, AIS-MOB, EPIRB): the one
     /// check behind every beacon rule on the chart (the label shown

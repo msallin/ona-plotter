@@ -8,10 +8,10 @@ namespace OnaPlotter.Utilities;
 /// other's beam, a relative bearing in (112.5°, 247.5°) from the overtaken
 /// vessel's heading, whatever the heading difference. Rule 14: head-on is the
 /// target within 22.5° of our bow on a reciprocal course. Rule 15: crossing is
-/// the target in the sectors between, starboard [22.5°, 112.5°] or port
-/// [247.5°, 337.5°]. Rule 18: see <see cref="Classify"/>. Not covered: Rule 12
-/// (two sailing vessels), 9 and 10 (channels, separation schemes), 19
-/// (restricted visibility).
+/// every other target that closes, and one abeam in any case, by the side it
+/// bears on: starboard up to 112.5°, port from 247.5°. Rule 18: see
+/// <see cref="Classify"/>. Not covered: Rule 12 (two sailing vessels), 9 and 10
+/// (channels, separation schemes), 19 (restricted visibility).
 /// </para>
 /// </summary>
 public static class Colregs
@@ -28,9 +28,11 @@ public static class Colregs
         /// <summary>The target is closing on us from more than 22.5° abaft
         /// our beam (Rule 13): we stand on.</summary>
         BeingOvertaken,
-        /// <summary>Target approaches from our port side on a crossing course.</summary>
+        /// <summary>The target is, or was when the encounter began, on our port
+        /// side on a crossing course.</summary>
         CrossingFromPort,
-        /// <summary>Target approaches from our starboard side on a crossing course.</summary>
+        /// <summary>The target is, or was when the encounter began, on our
+        /// starboard side on a crossing course.</summary>
         CrossingFromStarboard,
     }
 
@@ -47,10 +49,10 @@ public static class Colregs
     /// <summary>Propulsion category used for Rule 18 priority. The
     /// classifier reads this off both vessels (from
     /// <c>IAppSettings.OwnVesselType</c> for own, from the target's
-    /// <c>design.aisShipType</c> via <see cref="FromAisShipType"/>
-    /// for AIS targets). Unknown collapses to Power so the existing
-    /// Rule 13-15 geometry classification still applies - never
-    /// silently downgrade a give-way to stand-on just because a type
+    /// <c>design.aisShipType</c> via <see cref="FromAisShipType"/> or its
+    /// <c>navigation.state</c> for AIS targets). Unknown collapses to Power
+    /// so the existing Rule 13-15 geometry classification still applies -
+    /// never silently downgrade a give-way to stand-on just because a type
     /// field was empty.</summary>
     public enum VesselType
     {
@@ -95,17 +97,6 @@ public static class Colregs
         ConstrainedByDraft,
     }
 
-    /// <summary>Which vessel is overtaking the other. Rule 13(d): a later
-    /// change of bearing makes neither a crossing vessel, until the overtaking
-    /// one is past and clear. One position can't tell, so the caller
-    /// remembers.</summary>
-    public enum Overtaking
-    {
-        None,
-        WeOvertake,
-        TheyOvertake,
-    }
-
     public readonly record struct Result(Category Category, Role Role);
 
     private const double HeadOnCone = 22.5;       // half-angle
@@ -113,6 +104,9 @@ public static class Colregs
     // the overtaken vessel's heading.
     private const double AbaftBeamFrom = 90 + 22.5;    // 112.5
     private const double AbaftBeamTo = 270 - 22.5;     // 247.5
+    // A bearing this near to the bow is within the error of two GPS fixes: it
+    // has no side.
+    private const double DeadAhead = 1;
 
     /// <summary>Who gives way. The geometry gives the category, so the helm
     /// sees why they meet. In a head-on or crossing encounter Rule 18 decides
@@ -121,18 +115,43 @@ public static class Colregs
     /// whatever either vessel is. Two of the same kind go by Rules 13-15, two
     /// sailing vessels as well: Rule 12 needs a wind that isn't reliable
     /// enough.</summary>
-    /// <param name="overtaking">An overtaking under way; it stands above the
-    /// bearing of the moment.</param>
+    /// <param name="held">The encounter under way, as in
+    /// <see cref="CategoryOf"/>.</param>
     public static Result Classify(
         double ownLat, double ownLon, double ownCogRad, double ownSogMs,
         double tgtLat, double tgtLon, double tgtCogRad, double tgtSogMs,
         VesselType ownType, VesselType tgtType, TargetStatus tgtStatus,
-        Overtaking overtaking)
+        Category held)
+    {
+        var category = CategoryOf(ownLat, ownLon, ownCogRad, ownSogMs,
+            tgtLat, tgtLon, tgtCogRad, tgtSogMs, held);
+        var role = category switch
+        {
+            Category.Overtaking => Role.GiveWay,
+            Category.BeingOvertaken => Role.StandOn,
+            Category.HeadOn or Category.CrossingFromStarboard => ByPriority(Role.GiveWay, ownType, tgtType, tgtStatus),
+            Category.CrossingFromPort => ByPriority(Role.StandOn, ownType, tgtType, tgtStatus),
+            _ => Role.None,
+        };
+        return new Result(category, role);
+    }
+
+    /// <summary>The category by the geometry (Rules 13 to 15).</summary>
+    /// <param name="held">The encounter under way, which one position can't
+    /// tell, so the caller remembers it; <see cref="Category.Indeterminate"/>
+    /// for none. An overtaking stands above the bearing of the moment: Rule
+    /// 13(d), a later change of it makes neither a crossing vessel. A crossing
+    /// keeps its side, however the bearing wanders over the bow, unless they
+    /// come to meet head-on or the target now comes from the other side.</param>
+    public static Category CategoryOf(
+        double ownLat, double ownLon, double ownCogRad, double ownSogMs,
+        double tgtLat, double tgtLon, double tgtCogRad, double tgtSogMs,
+        Category held)
     {
         // The rules assume two vessels under way. The course of a stopped one
         // is GPS noise, and with it any duty read from it.
         if (ownSogMs < Cpa.StationaryMs || tgtSogMs < Cpa.StationaryMs)
-            return new Result(Category.Indeterminate, Role.None);
+            return Category.Indeterminate;
 
         // Guard NaN/Infinity so a corrupt delta can't produce a crisp-looking
         // but meaningless classification.
@@ -140,12 +159,9 @@ public static class Colregs
             || !double.IsFinite(tgtLat) || !double.IsFinite(tgtLon)
             || !double.IsFinite(ownCogRad) || !double.IsFinite(tgtCogRad)
             || !double.IsFinite(ownSogMs) || !double.IsFinite(tgtSogMs))
-            return new Result(Category.Indeterminate, Role.None);
+            return Category.Indeterminate;
 
-        var weOvertake = new Result(Category.Overtaking, Role.GiveWay);
-        var theyOvertake = new Result(Category.BeingOvertaken, Role.StandOn);
-        if (overtaking == Overtaking.WeOvertake) return weOvertake;
-        if (overtaking == Overtaking.TheyOvertake) return theyOvertake;
+        if (held is Category.Overtaking or Category.BeingOvertaken) return held;
 
         // Absolute bearing from own to target (0..360 degrees, 0 = north).
         double bearing = GeoMath.BearingDeg(ownLat, ownLon, tgtLat, tgtLon);
@@ -164,28 +180,30 @@ public static class Colregs
         // relative to the target's heading)?
         bool targetAbaftOurBeam = InAbaftBeamSector(relBearing);
         bool weAbaftTargetBeam = InAbaftBeamSector(Norm360(bearing + 180 - tgtCogDeg));
-        bool targetOnStbd = relBearing >= HeadOnCone && relBearing <= AbaftBeamFrom;
-        bool targetOnPort = relBearing >= AbaftBeamTo && relBearing <= 360 - HeadOnCone;
         bool closing = IsClosing(bearing, ownCogDeg, ownSogMs, tgtCogDeg, tgtSogMs);
 
         // Head-on: target ahead AND heading roughly reciprocal.
         if (targetAhead && headingDiff > 180 - HeadOnCone)
-            return new Result(Category.HeadOn, ByPriority(Role.GiveWay, ownType, tgtType, tgtStatus));
+            return Category.HeadOn;
+
+        // The side the target bears on, and the one its course comes from.
+        var side = relBearing < 180 ? Category.CrossingFromStarboard : Category.CrossingFromPort;
+        var origin = Norm360(tgtCogDeg - ownCogDeg) < 180 ? Category.CrossingFromPort : Category.CrossingFromStarboard;
+        if (held is Category.CrossingFromPort or Category.CrossingFromStarboard && (side == held || origin == held))
+            return held;
 
         // Overtaking / being overtaken (Rule 13): the overtaker comes up
         // from the other vessel's abaft-the-beam sector and closes.
         // Both conditions cannot hold at once while closing: each vessel
         // behind the other means opening range.
-        if (closing && weAbaftTargetBeam) return weOvertake;
-        if (closing && targetAbaftOurBeam) return theyOvertake;
+        if (closing && weAbaftTargetBeam) return Category.Overtaking;
+        if (closing && targetAbaftOurBeam) return Category.BeingOvertaken;
 
-        // Crossing: target in a side sector and neither vessel overtaking.
-        if (targetOnStbd)
-            return new Result(Category.CrossingFromStarboard, ByPriority(Role.GiveWay, ownType, tgtType, tgtStatus));
-        if (targetOnPort)
-            return new Result(Category.CrossingFromPort, ByPriority(Role.StandOn, ownType, tgtType, tgtStatus));
+        // Astern, or ahead and drawing away: no risk of collision.
+        if (targetAbaftOurBeam || targetAhead && !closing) return Category.Indeterminate;
 
-        return new Result(Category.Indeterminate, Role.None);
+        bool deadAhead = relBearing < DeadAhead || relBearing > 360 - DeadAhead;
+        return deadAhead ? origin : side;
     }
 
     /// <summary>The role in a head-on or crossing encounter: Rule 18 where it

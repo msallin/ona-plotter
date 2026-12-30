@@ -11,12 +11,12 @@ public class AisSartAlarmRuleTests
 
     [Test]
     [Arguments("970123456", BeaconKind.Sart, "SART")]
-    [Arguments("972987654", BeaconKind.Mob, "MOB")]
+    [Arguments("972987654", BeaconKind.Mob, "AIS-MOB")]
     [Arguments("974111222", BeaconKind.Epirb, "EPIRB")]
     public async Task Category_DistressRanges(string mmsi, BeaconKind expected, string name)
     {
         await Assert.That(AisSart.Category(mmsi)).IsEqualTo(expected);
-        await Assert.That(AisSart.Name(expected)).IsEqualTo(name);
+        await Assert.That(AisSart.BeaconText(expected)).IsEqualTo(name);
     }
 
     [Test]
@@ -35,8 +35,8 @@ public class AisSartAlarmRuleTests
         => await Assert.That(AisSart.Category(null)).IsEqualTo(BeaconKind.None);
 
     [Test]
-    public async Task Name_OfNoBeacon_Throws()
-        => await Assert.That(() => AisSart.Name(BeaconKind.None)).Throws<ArgumentOutOfRangeException>();
+    public async Task BeaconText_OfNoBeacon_Throws()
+        => await Assert.That(() => AisSart.BeaconText(BeaconKind.None)).Throws<ArgumentOutOfRangeException>();
 
     [Test]
     public async Task CategoryFromAny_UsesContextWhenMmsiMissing()
@@ -133,7 +133,7 @@ public class AisSartAlarmRuleTests
     }
 
     [Test]
-    [Arguments("vessels.urn:mrn:imo:mmsi:972555555", "972555555", "MOB")]
+    [Arguments("vessels.urn:mrn:imo:mmsi:972555555", "972555555", "AIS-MOB")]
     [Arguments("vessels.urn:mrn:imo:mmsi:974777777", "974777777", "EPIRB")]
     public async Task DistressMmsi_FiresWithItsOwnTitle(string context, string mmsi, string title)
     {
@@ -161,8 +161,23 @@ public class AisSartAlarmRuleTests
         await Assert.That(alarms.Select(a => $"{a.Title} {a.TargetKey}: {a.Message}")).IsEquivalentTo(
         [
             "SART vessels.urn:mrn:imo:mmsi:970000001: MMSI 970000001 0.60nm",
-            "MOB vessels.urn:mrn:imo:mmsi:972000002: MMSI 972000002 6.00nm",
+            "AIS-MOB vessels.urn:mrn:imo:mmsi:972000002: MMSI 972000002 6.00nm",
         ]);
+    }
+
+    [Test]
+    public async Task WithTheOwnFixLost_TheDistanceIsLeftOut()
+    {
+        // The last fix is where the boat was. The beacon itself has a position.
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(47.4, 8.5);
+        clock.Advance(InstrumentFreshness.PositionStaleAfter);
+        nav.RefreshFreshness();
+        var beacon = MakeVessel("vessels.urn:mrn:imo:mmsi:970333444", "970333444", 47.41, 8.5);
+        var ctx = new AlarmEvaluationContext(nav, [beacon], new FakeSettings(), TestClock.FixedUtcNow, _ => false);
+
+        await Assert.That(new AisSartAlarmRule().Only(ctx)!.Message).IsEqualTo("MMSI 970333444");
     }
 
     [Test]

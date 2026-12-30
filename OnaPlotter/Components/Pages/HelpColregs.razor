@@ -55,10 +55,14 @@
             the other on her starboard side gives way and shall avoid crossing ahead.
         </p>
         <ul class="text-muted">
-            <li>OnaPlotter shows: <strong>"Crossing (P)"</strong> - target is on YOUR port side. Between two
+            <li>OnaPlotter shows: <strong>"Crossing (P)"</strong> - target comes from YOUR port side. Between two
                 power-driven vessels you stand on.</li>
-            <li>OnaPlotter shows: <strong>"Crossing (S)"</strong> - target is on YOUR starboard side. Between
+            <li>OnaPlotter shows: <strong>"Crossing (S)"</strong> - target comes from YOUR starboard side. Between
                 two power-driven vessels you give way.</li>
+            <li>A target close to the bow that you neither meet head-on nor overtake is a crossing too, by the
+                side she is on; dead ahead, by the side she comes from. The side stays the one she was on when
+                she became a risk, also after she has crossed your bow, unless she turns back. In Harbor mode,
+                or with its own CPA alarm switched off, OnaPlotter goes by the bearing of the moment.</li>
         </ul>
     </section>
 
@@ -75,7 +79,7 @@
             <li><strong>Constrained by her draught:</strong> you are never told to stand on. Where that would
                 be your duty, only the encounter shows: do not impede her.</li>
             <li><strong>Sail and power:</strong> power gives way to sail. A target counts as sailing by her AIS
-                ship type.</li>
+                ship type or by her reported status.</li>
         </ul>
     </section>
 
@@ -103,7 +107,7 @@
                 doesn't fit the situation, deviate from it.</li>
             <li>No label shows when either vessel is stopped (slower than
                 @Units.Speed.Brief(Cpa.StationaryMs) @Units.Speed.Symbol), when you lie at anchor or the target
-                is moored, at anchor or aground, or when no rule fits (parallel courses, for example).</li>
+                is moored, at anchor or aground, or when no rule fits (a vessel ahead that draws away, for example).</li>
         </ul>
     </section>
 

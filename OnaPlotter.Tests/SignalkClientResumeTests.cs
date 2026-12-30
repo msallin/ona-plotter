@@ -133,7 +133,7 @@ public class SignalkClientResumeTests
         rig.Clock.Advance(FirstBackoff);
         await rig.HearsAsync(server, connection: 2, Position("sar.urn:mrn:imo:mmsi:972611234"));
 
-        await Assert.That(before!.Title).IsEqualTo("MOB");
+        await Assert.That(before!.Title).IsEqualTo("AIS-MOB");
         await Assert.That(rig.SartAlarm()).IsEqualTo(before);
         await Assert.That(rig.Ais.GetVessels().Length).IsEqualTo(1);
         foreach (int connection in new[] { 1, 2 })

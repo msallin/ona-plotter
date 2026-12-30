@@ -110,7 +110,7 @@ public class ColregsTests
         var r = Colregs.Classify(0, 0, 0, 7 * Knots,
             lat * NmInLat, lon * NmInLat, 0, 3 * Knots,
             Colregs.VesselType.Sail, Colregs.VesselType.Power, Colregs.TargetStatus.Ordinary,
-            Colregs.Overtaking.None);
+            Colregs.Category.Indeterminate);
         await Assert.That(r.Category).IsEqualTo(Colregs.Category.Overtaking);
         await Assert.That(r.Role).IsEqualTo(Colregs.Role.GiveWay);
     }
@@ -131,6 +131,41 @@ public class ColregsTests
         var r = Run(tgtLatNm: 0, tgtLonNm: -1, tgtCogDeg: 90);
         await Assert.That(r.Category).IsEqualTo(Colregs.Category.CrossingFromPort);
         await Assert.That(r.Role).IsEqualTo(Colregs.Role.StandOn);
+    }
+
+    [Test]
+    [Arguments(5, 270, Colregs.Category.CrossingFromStarboard)]
+    [Arguments(-5, 90, Colregs.Category.CrossingFromPort)]
+    [Arguments(22, 270, Colregs.Category.CrossingFromStarboard)]
+    [Arguments(-22, 90, Colregs.Category.CrossingFromPort)]
+    [Arguments(5, 90, Colregs.Category.CrossingFromStarboard)] // by the side it is on, though it leaves
+    [Arguments(5, 160, Colregs.Category.HeadOn)]
+    [Arguments(5, 156, Colregs.Category.CrossingFromStarboard)]
+    [Arguments(5, 200, Colregs.Category.HeadOn)]
+    // Dead ahead the bearing has no side: it comes from the one it leaves.
+    [Arguments(0, 270, Colregs.Category.CrossingFromStarboard)]
+    [Arguments(0, 90, Colregs.Category.CrossingFromPort)]
+    [Arguments(-0.5, 270, Colregs.Category.CrossingFromStarboard)]
+    [Arguments(0.5, 90, Colregs.Category.CrossingFromPort)]
+    public async Task WithinTheHeadOnCone_ACrossingHasASide(double relDeg, double tgtCogDeg, Colregs.Category expected)
+    {
+        // The course of own ship matters no more than elsewhere.
+        foreach (double ownCog in new[] { 0.0, 200.0 })
+        {
+            var (lat, lon) = AtRelative(ownCog + relDeg, 0.5);
+            var r = Run(lat, lon, ownCog + tgtCogDeg, ownCogDeg: ownCog);
+            await Assert.That(r.Category).IsEqualTo(expected);
+        }
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(80)]
+    public async Task AFasterVesselAhead_DrawingAway_IsNoCrossing(double tgtCogDeg)
+    {
+        var (lat, lon) = AtRelative(5, 0.5);
+        var r = Run(lat, lon, tgtCogDeg, ownSogKn: 3, tgtSogKn: 20);
+        await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
     }
 
     [Test]

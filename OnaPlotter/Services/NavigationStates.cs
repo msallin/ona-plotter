@@ -20,6 +20,8 @@ public enum NavigationStateClass
     Fishing,
     /// <summary>Constrained by her draught.</summary>
     ConstrainedByDraft,
+    /// <summary>Under way under sail.</summary>
+    Sailing,
     /// <summary>Any other state of a vessel under way.</summary>
     UnderWay,
 }
@@ -49,7 +51,7 @@ public static class NavigationStates
             ["engaged in fishing"] = NavigationStateClass.Fishing,
             ["constrained by draft"] = NavigationStateClass.ConstrainedByDraft,
             ["motoring"] = NavigationStateClass.UnderWay,
-            ["sailing"] = NavigationStateClass.UnderWay,
+            ["sailing"] = NavigationStateClass.Sailing,
             ["pushing"] = NavigationStateClass.UnderWay,
             ["pilotage"] = NavigationStateClass.UnderWay,
             ["towing < 200m"] = NavigationStateClass.UnderWay,
@@ -59,7 +61,7 @@ public static class NavigationStates
             ["drifting"] = NavigationStateClass.UnderWay,
             ["under way"] = NavigationStateClass.UnderWay,
             ["under way using engine"] = NavigationStateClass.UnderWay,
-            ["under way sailing"] = NavigationStateClass.UnderWay,
+            ["under way sailing"] = NavigationStateClass.Sailing,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>The class of a state in lower case, as

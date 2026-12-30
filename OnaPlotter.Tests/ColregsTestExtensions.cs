@@ -13,6 +13,6 @@ internal static class ColregsTestExtensions
             double tgtLat, double tgtLon, double tgtCogRad, double tgtSogMs) =>
             Colregs.Classify(ownLat, ownLon, ownCogRad, ownSogMs, tgtLat, tgtLon, tgtCogRad, tgtSogMs,
                 Colregs.VesselType.Power, Colregs.VesselType.Power, Colregs.TargetStatus.Ordinary,
-                Colregs.Overtaking.None);
+                Colregs.Category.Indeterminate);
     }
 }

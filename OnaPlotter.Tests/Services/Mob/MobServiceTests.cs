@@ -1634,6 +1634,36 @@ public class MobServiceTests
     }
 
     [Test]
+    [Arguments(90.0, -180.0, true)]
+    [Arguments(90.1, 9.5, false)]
+    [Arguments(48.5, 180.1, false)]
+    [Arguments(48.5, null, false)]
+    [Arguments(null, 9.5, false)]
+    [Arguments(null, null, false)]
+    public async Task InitializeAsync_AMobKeepsOnlyAPositionOnTheGlobe(double? lat, double? lon, bool kept)
+    {
+        // Without one the alarm still stands; it only has no marker.
+        using var f = NewFixture();
+        f.Api.ListReturn = new Dictionary<string, ServerNotificationEnvelope>
+        {
+            ["uuid-1"] = new(
+                Context: "vessels.self",
+                Path: "notifications.mob.uuid-1",
+                Value: new ServerNotificationDto(
+                    Id: "uuid-1", State: "emergency", Message: "MOB",
+                    Status: new NotificationStatusDto(false, false, false, true),
+                    Position: new NotificationPositionDto(lat, lon),
+                    CreatedAt: f.Clock.GetUtcNow().UtcDateTime)),
+        };
+
+        await f.Service.InitializeAsync();
+
+        var entry = f.Store.Active.Single(n => n.Path == MobPathPrefix + "uuid-1");
+        await Assert.That(entry.Latitude).IsEqualTo(kept ? lat : null);
+        await Assert.That(entry.Longitude).IsEqualTo(kept ? lon : null);
+    }
+
+    [Test]
     public async Task InitializeAsync_Recovers_Position_From_Resolved_Cache()
     {
         // Helm regression: signalk-server discards the position

@@ -589,7 +589,7 @@ public sealed class MobService : IMobService, IDisposable
             if (dto.Data is { } data && data.TryGetLatLon(out var mobLat, out var mobLon)) (lat, lon) = (mobLat, mobLon);
             // Coordinates outside WGS-84 would break the chart. Without them
             // the alarm still sounds; it only has no marker.
-            if (!IsValidLatLon(lat, lon))
+            if (!IsNoneOrOnGlobe(lat, lon))
             {
                 _logger.LogWarning(
                     "[mob] reconcile recovered out-of-range coords for {Path}: lat={Lat} lon={Lon}; dropping",
@@ -701,7 +701,7 @@ public sealed class MobService : IMobService, IDisposable
         }
         // It is read back from storage, so it is checked like any other
         // input.
-        if (_resolvedPositions.TryGet(serverId, out double lat, out double lon) && IsValidLatLon(lat, lon)
+        if (_resolvedPositions.TryGet(serverId, out double lat, out double lon) && ChartPosition.IsOnGlobe(lat, lon)
             && _store.MoveTo(path, lat, lon)) return;
         // The server has it: a POST that still waits for its answer or its
         // next attempt would only raise it once more.
@@ -911,16 +911,14 @@ public sealed class MobService : IMobService, IDisposable
         _lifetime.Cancel();
     }
 
-    /// <summary>WGS-84 envelope check. Both null is fine (no fix yet
-    /// is a real state for a MOB raised without GPS); a non-null pair
-    /// must be in range. NaN / Infinity are rejected by the comparison
-    /// (any comparison against NaN is false).</summary>
-    private static bool IsValidLatLon(double? lat, double? lon)
+    /// <summary>Whether a MOB may have this position. None is fine: it was
+    /// raised without GPS. Half a one is not.</summary>
+    private static bool IsNoneOrOnGlobe(double? lat, double? lon) => (lat, lon) switch
     {
-        if (lat is null && lon is null) return true;
-        if (lat is not double la || lon is not double lo) return false;
-        return la >= -90d && la <= 90d && lo >= -180d && lo <= 180d;
-    }
+        (null, null) => true,
+        ({ } la, { } lo) => ChartPosition.IsOnGlobe(la, lo),
+        _ => false,
+    };
 
     /// <summary>A raise and its loop. One entry holds the record and the
     /// cancellation, so neither can outlive the other.</summary>
