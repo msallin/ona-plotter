@@ -30,10 +30,11 @@ BASE_URL=http://localhost:5282 npm test
 
 ## What's tested
 
-Every spec's header says what it covers and what it needs: the dev SignalK
-stack (`scripts/dev-sk.sh`), the fake radar as well (`RADAR=1`), or no server
-at all. The `e2e` job in `.github/workflows/ci.yml` lists the specs CI runs,
-the slowest in Chromium only; a node test fails for a spec it does not list.
+Every spec's header says what it covers. Most need the app alone; those that
+look at the dev SignalK stack (`scripts/dev-sk.sh`) say so with `server`
+(below); the radar's need `RADAR=1` as well. The `e2e` job in
+`.github/workflows/ci.yml` lists the specs CI runs, the slowest in Chromium
+only; a node test fails for a spec it does not list.
 `fuzz.spec.js` runs on demand, with `FUZZ_CLICKS` set. `screenshots.spec.js` is
 no test: `npm run screenshots` renders the SignalK App Store images with it.
 
@@ -42,13 +43,43 @@ Specs import `test` and `expect` from `./fixtures.js`, not from
 whose page showed Blazor's error bar, threw, or logged or relayed an error
 (`pageErrors.js` lists the noise it passes over). A test that provokes errors
 allows those, `pageErrors.allow(/status of 500/)`; the error bar fails it all
-the same. After each test the alarms and MOB waypoints its page raised come off
-the server. Alarms from elsewhere (raised by hand, by another plotter) stay, so
-a spec that reads only its own stubbed data keeps the server out with
-`stubEmptyServer`.
+the same.
+
+`global-setup.js` signs in at `SK_URL` when `SK_USER` and `SK_PASSWORD` are
+set, for the specs in `live` and `write`. Service workers are off: a spec about
+the worker says `test.use({ serviceWorkers: 'allow' })`.
 
 Traces, screenshots, and video (in CI only screenshots) are kept for failed
 runs under `test-results/`.
+
+## The server of a test
+
+The option `server` of `fixtures.js` says what a test sees of the SignalK
+server, on every tab of its browser context (`serverModes.js`). So no test sees
+what another one did.
+
+| `server` | The page gets | For |
+|---|---|---|
+| `quiet` (default) | an empty server that takes every write and keeps none, a silent stream, a signed-in session. No server is needed | all but the two below |
+| `live` | the vessels, AtoNs, radars and stream of the real server. Its resources, notifications and course are empty, and every write but the radar's is answered in the test | what must look at the fake scene |
+| `write` | the real server. What the test changed of the alarms, resources and course is put back after it, also when it failed. It runs against the dev stack only (the server calls its boat "OnaPlotter Dev") and skips on any other | what only a real server proves |
+
+In every mode OpenStreetMap and OpenSeaMap are one flat tile and every other
+address on the internet is refused.
+
+Data in `quiet` comes from the spec, which registers its stubs before
+`page.goto`; a `page.route` or `page.routeWebSocket` wins over the mode, and
+`route.fallback()` in it hands the request back to the mode (`route.continue()`
+sends it to the real server). `helpers.js` has the usual ones: `stubSelfDelta`
+and `controllableStream` for the own boat, `serveResources`, `openChartWith` for
+charts and regions, `mockWeather`, `mockCurrents`, `mockActiveRoute`;
+`routeScene.js` serves a route.
+
+In `write` the fixture `serverApi` reads and writes the server's REST API. A
+browser context the test opens itself is closed by the test.
+
+A node test (`scripts/__tests__/uiTests.test.mjs`) holds the specs that may say
+`live` or `write`.
 
 ## DOM hooks
 

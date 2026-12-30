@@ -33,13 +33,9 @@
 
 import { test, expect } from './fixtures.js';
 import {
-    atEachViewport, blockBaseTiles, controllableStream, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather, stubEmptyServer,
+    atEachViewport, blockBaseTiles, controllableStream, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather,
     waitForMapReady, weatherForecast,
 } from './helpers.js';
-
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
 
 const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
 
@@ -558,7 +554,6 @@ test.describe('where aboard an alarm comes from', () => {
 
     test('is whole after a long message, in the banner and in the log', async ({ page }) => {
         await blockBaseTiles(page);
-        await stubEmptyServer(page);
         await controllableStream(page, [{
             path: 'notifications.electrical.bilge',
             value: { state: 'alarm', method: ['visual', 'sound'], message: LONG, location: PLACE },

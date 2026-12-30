@@ -6,7 +6,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test night-overlays.spec.js --project webkit
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, openChartWithoutServer, stubEmptyServer } from './helpers.js';
+import { CORS_HEADERS, openChartWith } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { MAP_ONLY, halfPng, shareOf, solidPng } from './chartPixels.js';
 import { serveRainRadarIndex } from './rainRadar.js';
@@ -20,9 +20,6 @@ const NIGHT_SEAMARK = [141, 74, 50];
 const NIGHT_RAIN = [101, 53, 36];
 
 test.describe('Night mode over the base chart', () => {
-    // A worker would ask for the tiles itself, past page.route.
-    test.use({ serviceWorkers: 'block' });
-
     test('dims the overlay chart and the rain radar', async ({ page }) => {
         // The clear half of a seamark tile shows the rain radar over the base chart.
         const served = { seamarks: 0, rain: 0 };
@@ -34,7 +31,7 @@ test.describe('Night mode over the base chart', () => {
         await serve(/tiles\.openseamap\.org\//, halfPng(DAY), 'seamarks');
         await serveRainRadarIndex(page);
         await serve(/tilecache\.rainviewer\.com\//, solidPng(DAY), 'rain');
-        await openChartWithoutServer(page);
+        await openChartWith(page);
         await (await openLayersAt(page, 'Weather', 'Rain radar')).locator('input').check();
         // Only the map shows; the Night button is pressed from the page.
         await page.addStyleTag({ content: MAP_ONLY });
@@ -57,7 +54,6 @@ test('a rain radar tick before the chart is there does not stay', async ({ page 
         await held;
         await route.continue();
     });
-    await stubEmptyServer(page);
     await page.goto('map');
     const tick = (await openLayersAt(page, 'Weather', 'Rain radar')).locator('input');
     await expect.poll(() => asked).toBeGreaterThan(0);

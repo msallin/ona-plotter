@@ -87,18 +87,6 @@ function warning(type, hoursFromNow = 6) {
     };
 }
 
-// A server that does run lends the page neither its AIS targets nor its
-// notifications: the CPA and MOB alarms they raise stay on top by design and
-// would cover the menu on a phone.
-test.beforeEach(async ({ page }) => {
-    await page.route(/\/signalk\/v1\/api\/vessels\/?(\?.*)?$/, route => route.fulfill({
-        status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}',
-    }));
-    await page.route(/\/signalk\/v2\/api\/notifications\/?(\?.*)?$/, route => (route.request().method() === 'GET'
-        ? route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}' })
-        : route.fallback()));
-});
-
 test('no provider plugin: no card, no Dashboard section, nothing but the probe', async ({ page }) => {
     const unexpected = await mockWeatherAbsent(page);
     await stubSelfDelta(page, POSITION);

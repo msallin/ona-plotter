@@ -7,7 +7,7 @@
 //     npx playwright test pin-edit.spec.js
 
 import { test, expect } from './fixtures.js';
-import { centreOn, controllableStream, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, fulfillJson, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import { clickAt, darkChart, openLayersAt, toggleLayers } from './editScene.js';
 
@@ -24,7 +24,6 @@ test.describe('Waypoints, notes and circles', () => {
     test.beforeEach(async ({ page }) => {
         stored = { waypoints: {}, regions: {}, notes: {} };
         await darkChart(page);
-        await stubEmptyServer(page);
         await page.route(/\/signalk\/v2\/api\/resources\/(waypoints|regions|notes)(\/[\w-]+)?$/, async route => {
             const method = route.request().method();
             if (method === 'OPTIONS') return fulfillJson(route, 200, {});

@@ -8,7 +8,7 @@
 //     npx playwright test measure-tool.spec.js
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { centreOn, controllableStream, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, screenPointOf, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import {
     between, clickAt, cursorAt, darkChart, expectNoRuler, expectRuler, measureButton, mouseDrag, touchDrag,
@@ -30,7 +30,6 @@ test.describe('Measure tool', () => {
 
     test.beforeEach(async ({ page }) => {
         await darkChart(page);
-        await stubEmptyServer(page);
         send = await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
         await startAt(page, BOAT, ZOOM);
         await page.goto('map');

@@ -19,7 +19,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, openChartWithoutServer } from './helpers.js';
+import { CORS_HEADERS, centreOn, openChartWith } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { MAP_ONLY, colorsAt, loseAndRestoreContext, mix, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -92,19 +92,16 @@ async function openVectorMap(page, charts = {}) {
     const served = await serveMaps(page);
     await choose(page, ['osm-vector', ...Object.keys(charts)]);
     await startAt(page, middle, ZOOM);
-    await openChartWithoutServer(page, charts);
+    await openChartWith(page, charts);
     await centreOn(page, middle, ZOOM);
     return served;
 }
 
 test.describe('The vector base map', () => {
-    // A worker would ask for the tiles itself, past page.route.
-    test.use({ serviceWorkers: 'block' });
-
     test('is switched on in Layers and takes the raster map\'s place', async ({ page }) => {
         const served = await serveMaps(page);
         await startAt(page, middle, ZOOM);
-        await openChartWithoutServer(page);
+        await openChartWith(page);
         await centreOn(page, middle, ZOOM);
         await expectColors(page, [OSM, OSM, OSM]);
         expect(served.requests).toBe(0);
@@ -209,7 +206,7 @@ test.describe('The vector base map', () => {
         served.offline = true;
         await choose(page, ['osm'], null);
         await startAt(page, middle, ZOOM);
-        await openChartWithoutServer(page);
+        await openChartWith(page);
         await centreOn(page, middle, ZOOM);
 
         const row = await openLayersAt(page, 'Charts', 'OpenStreetMap vector');
@@ -231,7 +228,7 @@ test.describe('The vector base map', () => {
             const served = await serveMaps(page);
             await choose(page, chosen ? ['osm-vector', 'osm'] : ['osm'], oldSwitch);
             await startAt(page, middle, ZOOM);
-            await openChartWithoutServer(page);
+            await openChartWith(page);
             await centreOn(page, middle, ZOOM);
             await expectColors(page, [OSM, OSM, OSM]);
             await expect(page.locator('.chart-quick-chip', { hasText: 'vector' })).toHaveCount(0);

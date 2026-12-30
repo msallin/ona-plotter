@@ -31,7 +31,9 @@ services:
       # fails with EBUSY on a bind-mounted file. security.json has
       # allow_readonly so anonymous GETs on /signalk/v1/api/* return data
       # without a token. Writes still require auth, but we inject deltas
-      # via TCP (fake-data), not HTTP. The repo copy wins on every start.
+      # via TCP (fake-data), not HTTP. baseDeltas.json names the boat: the
+      # browser tests write to a server of that name only. The repo copy
+      # wins on every start.
       - ./signalk-config:/seed:ro
       # Fake radar plugin (docker/fake-radar), idle unless FAKE_RADAR=1.
       # Mounted into the server's own node_modules (its plugin scan
@@ -45,7 +47,7 @@ services:
       - --
       - sh
       - -c
-      - cp /seed/settings.json /seed/security.json /home/node/.signalk/ && exec /home/node/signalk/startup.sh
+      - cp /seed/settings.json /seed/security.json /seed/baseDeltas.json /home/node/.signalk/ && exec /home/node/signalk/startup.sh
     environment:
       # Run as the node user; default uid/gid on the image is 1000.
       # Avoid root so volume-mounted files on Linux hosts stay owned

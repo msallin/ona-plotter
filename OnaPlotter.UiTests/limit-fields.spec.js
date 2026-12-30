@@ -3,7 +3,7 @@
 // upright tablet. So can the anchor's radius on the chart.
 
 import { expect, test } from './fixtures.js';
-import { stubEmptyServer, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const VIEWPORTS = [
     { width: 320, height: 568 },
@@ -75,8 +75,6 @@ for (const bigType of [false, true]) {
             localStorage.setItem('ona.bigType.v1', String(big));
         }, bigType);
         const anchor = { latitude: 43.2001, longitude: -7.6 };
-        // An alarm the server holds would put its banner over the panel.
-        await stubEmptyServer(page);
         await stubSelfDelta(page, [
             { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } },
             { path: 'navigation.anchor.position', value: anchor },

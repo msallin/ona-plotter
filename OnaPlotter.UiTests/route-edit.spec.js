@@ -11,7 +11,7 @@
 //     npx playwright test route-edit.spec.js
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { centreOn, controllableStream, emulateVisibility, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, emulateVisibility, fulfillJson, waitForMapReady } from './helpers.js';
 import { loseAndRestoreContext, startAt } from './chartPixels.js';
 import {
     between, clickAt, darkChart, editBar, editPoints, mouseDrag, openLayersAt, pixelsAt, touchDrag,
@@ -63,10 +63,6 @@ const LEG_TOLERANCE = 60;
 const LEG_PIXELS = 5;
 const LEG_HALF = 6;
 
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
-
 test.describe('Editing on the chart', () => {
     /** Body of every PUT of a route or region, in order. */
     let puts;
@@ -77,7 +73,6 @@ test.describe('Editing on the chart', () => {
         puts = [];
         stored = { routes: { r1: ROUTE }, regions: { g1: REGION } };
         await darkChart(page);
-        await stubEmptyServer(page);
         await page.route(/\/signalk\/v2\/api\/resources\/(routes|regions)(\/[\w-]+)?$/, route => {
             const [, kind, id] = /resources\/(routes|regions)(?:\/([\w-]+))?$/.exec(route.request().url());
             if (route.request().method() === 'PUT') {

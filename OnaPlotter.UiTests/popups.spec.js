@@ -13,9 +13,9 @@
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
 import {
     waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing, centreOn, controllableStream,
-    expectTouchTargets, mockWeatherAbsent,
+    expectTouchTargets, mockWeatherAbsent, serveResources,
 } from './helpers.js';
-import { serveResources, startAt, withoutRadar, withoutServerCourse, withoutVesselList } from './chartPixels.js';
+import { startAt } from './chartPixels.js';
 
 const ZOOM = 15;
 // PopupPlacement.TipPx plus the marker gap: the tip's point over the anchor.
@@ -29,6 +29,8 @@ const boxOf = (page, kind) => page.locator(popup(kind)).evaluate((el) => {
 });
 
 test.describe('Popups on the chart', () => {
+    test.use({ server: 'live' });
+
     test.beforeEach(async ({ browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
     });
@@ -158,11 +160,8 @@ test.describe('Popup controls on a touch screen', () => {
         await blockBaseTiles(page);
         await serveResources(page, {
             notes: { rock: { title: 'Rock', description: 'Dries at low water; keep well to the south of it. '.repeat(3), position: noteAt } },
-            waypoints: { mob }, regions: {}, routes: {}, charts: {},
+            waypoints: { mob },
         });
-        await withoutServerCourse(page);
-        await withoutVesselList(page);
-        await withoutRadar(page);
         await mockWeatherAbsent(page);
         await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
         await startAt(page, boat, ZOOM);
@@ -185,7 +184,7 @@ test.describe('Popup controls on a touch screen', () => {
 });
 
 test.describe('AIS popup on a touch screen', () => {
-    test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+    test.use({ server: 'live', viewport: { width: 1180, height: 820 }, hasTouch: true });
 
     test('every link takes a finger', async ({ page, request, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);

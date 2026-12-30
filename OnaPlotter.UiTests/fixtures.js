@@ -1,11 +1,12 @@
 // The `test` every spec imports: Playwright's, with preserved WebGL buffers
-// on WebKit. A test fails on an error of its page, and after each test the
-// alarms and MOB waypoints its page raised come off the server.
+// on WebKit. Its page sees an empty Signal K server, unless the test asks for
+// the real one (`server`), and a test fails on an error of its page.
 
 import { test as base, expect } from '@playwright/test';
 import { POPUP } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { watchRaisedAlarms } from './helpers.js';
 import { watchPageErrors } from './pageErrors.js';
+import { SK_URL, clearMobs, isDevServer, login, putBack, readState, serveMode, serverApi } from './serverModes.js';
+import { DISMISSED_HINTS, sessionEntry, storageStateOf } from './storage-state.js';
 
 /**
  * Playwright's WebKit on Linux shows a WebGL canvas one frame late, on any
@@ -20,11 +21,39 @@ const preserveDrawingBuffers = (page) => page.addInitScript(() => {
 });
 
 export const test = base.extend({
+    /** What the test sees of the Signal K server (README "The server of a
+     * test"): 'quiet', 'live' or 'write'. */
+    server: ['quiet', { option: true }],
+
+    // Signed in at a server that need not be there. A spec with a state of its
+    // own does not come here.
+    storageState: ({ storageState, server, baseURL }, use) => use(server === 'quiet'
+        ? storageStateOf(baseURL, [...DISMISSED_HINTS, sessionEntry(SK_URL, 'quiet')])
+        : storageState),
+
+    /** In `write` the real server's API (serverModes.js, serverApi), else null.
+     * What the test leaves on the server is taken off again. */
+    serverApi: [async ({ server, request }, use, testInfo) => {
+        if (server !== 'write') return use(null);
+        const token = await login();
+        testInfo.skip(!token, 'writes to the server, which needs SK_USER and SK_PASSWORD');
+        const api = serverApi(request, token);
+        testInfo.skip(!await isDevServer(api), `writes to the server, and ${SK_URL} is not the dev one (docker/)`);
+        await clearMobs(api);
+        const before = await readState(api);
+        await use(api);
+        await putBack(api, before);
+    }, { timeout: 60_000 }],
+
+    // After serverApi, so its pages are closed before the server is put back.
+    context: async ({ serverApi: _putBackLast, context, server, baseURL }, use) => {
+        await serveMode(context, server, baseURL);
+        await use(context);
+    },
+
     page: async ({ page, browserName }, use) => {
         if (browserName === 'webkit') await preserveDrawingBuffers(page);
-        const clearRaisedAlarms = watchRaisedAlarms(page);
         await use(page);
-        await clearRaisedAlarms();
     },
 
     /** Checks every test's page at its end. A test that provokes errors

@@ -27,7 +27,7 @@ import { test, expect } from './fixtures.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { solidPng } from './chartPixels.js';
 import { gridMetadata } from './gridChart.js';
-import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
+import { CORS_HEADERS, openChartWith } from './helpers.js';
 
 // The added chart's own credit says when it is on the map.
 const CHART = { ...gridMetadata(0, 0), name: 'Credited chart', bounds: [-180, -85, 180, 85], attribution: 'Test chart credit' };
@@ -39,14 +39,14 @@ test.describe('OSM attribution', () => {
     }
 
     test('OSM + OpenSeaMap shown by default', async ({ page }) => {
-        await openChartWithoutServer(page);
+        await openChartWith(page);
         await expectDefaultCredits(page.locator('[data-ona-attribution]'));
     });
 
     test('OSM + OpenSeaMap stay when a SignalK chart layer is added, and after it is removed', async ({ page }) => {
         await page.route(/\/signalk\/chart-tiles\//, (route) =>
             route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng([200, 215, 230, 255]) }));
-        await openChartWithoutServer(page, { [CHART.identifier]: CHART });
+        await openChartWith(page, { [CHART.identifier]: CHART });
         const attribution = page.locator('[data-ona-attribution]');
         await expectDefaultCredits(attribution);
         await expect(attribution).not.toContainText(CHART.attribution);

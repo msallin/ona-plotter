@@ -1,25 +1,18 @@
 // Reading the chart's canvas in a spec: the chart has no DOM per feature,
 // so a spec takes a screenshot of the canvas and looks at the pixels where
 // the server says a feature is. Shared by the specs that do: the pixel
-// reader, the camera, what the fake scene can cover, and the server state a
-// spec keeps off its page.
+// reader, the camera and what the fake scene can cover.
 
 import { expect } from './fixtures.js';
-import { CORS_HEADERS, SK_URL, drawnCamera, seedMapView, serverGet } from './helpers.js';
+import { drawnCamera, seedMapView, serverGet } from './helpers.js';
 import { encodePng, TILE_SIZE } from './gridChart.js';
+import { SK_URL } from './serverModes.js';
 
 /** Style: only the chart's canvas shows, for the chrome over it would read as drawn. */
 export const CANVAS_ONLY = 'body * { visibility: hidden !important; } [data-ona-map] canvas { visibility: visible !important; }';
 
 /** Style: only the chart page's map shows. */
 export const MAP_ONLY = 'body * { visibility: hidden !important; } #mapDiv, #mapDiv * { visibility: visible !important; }';
-
-/**
- * Style: no alarm banners. They stay on top of everything by design, so a
- * MOB another spec raised or a close AIS target covers the controls a spec
- * presses.
- */
-export const NO_ALARM_BANNERS = '.alarm-banner-stack { display: none !important; }';
 
 /** What `read` returns, run with only the chart's canvas showing (CANVAS_ONLY). */
 export async function withoutChrome(page, read) {
@@ -285,7 +278,7 @@ function disc(p, radius) {
  * the own vessel's track), at least `margin` px inside the canvas:
  * { latitude, longitude, clear (its distance to the nearest, CSS px) }. On
  * a 20 px grid, north up. The page must draw no waypoint, course or CPA
- * figure (withoutServerWaypoints, withoutCpa).
+ * figure.
  */
 export async function emptiestPoint(page, request, canvas, zoom, margin) {
     const { self, targets } = await serverVessels(request);
@@ -381,148 +374,6 @@ export async function loseAndRestoreContext(page) {
     await expect(fallback).toHaveAttribute('data-ona-relative-plot', 'shown');
     expect(await page.evaluate(() => window.__onaMap.restoreContext())).toBe(true);
     await expect(fallback).toHaveAttribute('data-ona-relative-plot', 'hidden');
-}
-
-/**
- * Lists no radar to the page (the Radar API's 404, "no radars"): the dev
- * stack's fake radar (FAKE_RADAR=1) paints returns round the boat, which
- * a pixel spec that does not look at the radar would read as its own
- * features. Call before page.goto.
- */
-export async function withoutRadar(page) {
-    await page.route(/\/signalk\/v2\/api\/vessels\/self\/radars\/?(\?.*)?$/, (route) => route.fulfill({
-        status: 404, contentType: 'application/json', headers: CORS_HEADERS, body: '{}',
-    }));
-}
-
-/**
- * The CPA alarms off, the app's own and the server's collision alerts, so no
- * target is in a CPA band: no CPA line or chip, and no Danger name moved
- * away from its target (DangerLabels). Another publisher's collision
- * notification still raises one; the dev stack has none. Call before
- * page.goto.
- */
-export async function withoutCpa(page) {
-    // AlarmRuleId titles, one per line.
-    await page.addInitScript(() => localStorage.setItem('ona.disabledAlarmRules.v1', 'CPA\nCPA SERVER'));
-}
-
-/**
- * Tells the page the server steers no course: the MOBs earlier specs raised
- * leave one to them. The page's own course requests other than GET still
- * reach the server. Call before page.goto.
- */
-export async function withoutServerCourse(page) {
-    await page.route(/\/signalk\/v2\/api\/vessels\/self\/navigation\/course\/?(\?.*)?$/, (route) => {
-        if (route.request().method() !== 'GET') return route.fallback();
-        return route.fulfill({ status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: JSON.stringify({
-            startTime: null, targetArrivalTime: null, arrivalCircle: 0, activeRoute: null, nextPoint: null, previousPoint: null,
-        }) });
-    });
-}
-
-/** The delta stream's socket. */
-export const STREAM = /\/signalk\/v1\/stream/;
-
-// The stream's waypoint and course values (not navigation.courseOverGround*).
-const WAYPOINT_OR_COURSE = /^(resources\.waypoints\.|navigation\.course(GreatCircle|Rhumbline)?\.)/;
-
-/**
- * A stream frame without its waypoint and course values, or null when
- * nothing else is in it: what a spec raises while another one reads pixels
- * arrives this way.
- */
-export function withoutWaypointValues(frame) {
-    const text = String(frame);
-    if (!text.includes('resources.waypoints.') && !text.includes('navigation.course')) return frame;
-    const delta = JSON.parse(text);
-    if (!Array.isArray(delta.updates)) return frame;
-    const updates = delta.updates
-        .map((u) => (u.values ? { ...u, values: u.values.filter((v) => !WAYPOINT_OR_COURSE.test(v.path)) } : u))
-        .filter((u) => !u.values || u.values.length > 0 || u.meta);
-    return updates.length > 0 ? JSON.stringify({ ...delta, updates }) : null;
-}
-
-/**
- * Answers the page's reads of `resources` ({ kind: { id: resource } }), over
- * the v1 and the v2 API, as a list and by id; `write` handles its writes.
- */
-async function stubResources(page, resources, write) {
-    await page.route(new RegExp(`/signalk/v[12]/api/resources/(${Object.keys(resources).join('|')})(/[^?]*)?(\\?.*)?$`), (route) => {
-        if (route.request().method() !== 'GET') return write(route);
-        const [, kind, id] = /\/resources\/([^/]+)\/?(.*)$/.exec(new URL(route.request().url()).pathname);
-        const body = id ? resources[kind][decodeURIComponent(id)] : resources[kind];
-        return route.fulfill({ status: body ? 200 : 404, contentType: 'application/json', headers: CORS_HEADERS, body: JSON.stringify(body ?? {}) });
-    });
-}
-
-/** Serves the page `resources` as stubResources does, and lets no write to them through. Call before page.goto. */
-export const serveResources = (page, resources) => stubResources(page, resources, (route) => route.abort());
-
-/** Tells the page the server holds none of the resources `kinds`; its writes go on. */
-const withoutResources = (page, kinds) =>
-    stubResources(page, Object.fromEntries(kinds.map((kind) => [kind, {}])), (route) => route.fallback());
-
-/**
- * Keeps from the page the waypoints and course the server holds, over REST
- * and on the stream: the MOBs other specs raise are waypoints there, an
- * active one with a course to it, and their pins and lines would lie over
- * what a pixel spec reads. For a spec that draws no waypoint or course of
- * its own; one with a stream route of its own registers it after this and
- * relays the server's frames with relayStream. Call before page.goto.
- */
-export async function withoutServerWaypoints(page) {
-    await withoutResources(page, ['waypoints']);
-    await withoutServerCourse(page);
-    await page.routeWebSocket(STREAM, (ws) => relayStream(ws));
-}
-
-/**
- * Tells the page the server knows no vessel: the list the app seeds the
- * vessels' names and positions from, so with a stubbed stream too the fake
- * scene's targets stay off the chart. Call before page.goto.
- */
-export async function withoutVesselList(page) {
-    await page.route(/\/signalk\/v1\/api\/vessels\/?(\?.*)?$/, (route) => route.fulfill({
-        status: 200, contentType: 'application/json', headers: CORS_HEADERS, body: '{}',
-    }));
-}
-
-/**
- * Lets only the AtoNs through of what the server has to draw: no vessel, the
- * own one included, no waypoint, route, note, region, chart or course, and
- * no notification. Call before page.goto.
- */
-export async function onlyServerAtons(page) {
-    await withoutResources(page, ['waypoints', 'routes', 'notes', 'regions', 'charts']);
-    await withoutServerCourse(page);
-    await withoutVesselList(page);
-    await page.routeWebSocket(STREAM, (ws) => relayStream(ws, (frame) => {
-        const { updates, context } = JSON.parse(String(frame));
-        // The hello has no updates.
-        return !updates || context?.startsWith('atons.') ? frame : null;
-    }));
-}
-
-/**
- * A stream frame, or null when it is about an AtoN or the own vessel
- * `selfId`: neither they nor the own vessel's vector then lie over a target.
- */
-export function withoutAtonsAndSelf(frame, selfId) {
-    const { context } = JSON.parse(String(frame));
-    return context?.startsWith('atons.') || context === 'vessels.self' || context === `vessels.${selfId}` ? null : frame;
-}
-
-/**
- * Connects a routed stream to the server; `keep` returns what of a frame
- * the page gets, null for nothing.
- */
-export function relayStream(ws, keep = withoutWaypointValues) {
-    const server = ws.connectToServer();
-    server.onMessage((frame) => {
-        const kept = keep(frame);
-        if (kept !== null) ws.send(kept);
-    });
 }
 
 /** A 256 px PNG of one RGBA colour, to serve as a chart tile. */

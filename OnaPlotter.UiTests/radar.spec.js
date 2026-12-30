@@ -23,18 +23,19 @@
 // talking to it. Without RADAR=1 it skips.
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { serverGet, SK_URL, drawnCamera, fulfillJson, expectTouchTargets } from './helpers.js';
+import { serverGet, drawnCamera, fulfillJson, expectTouchTargets } from './helpers.js';
 import { openLayersAt } from './editScene.js';
-import {
-    STREAM, destination, drawnAround, freshTargets, relayStream, serverVessels, withoutWaypointValues,
-} from './chartPixels.js';
+import { destination, drawnAround, freshTargets, serverVessels } from './chartPixels.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, OVERLAY_OPACITY, SCENE, SPOKES, STRONG_ECHO,
     canvasShot, openChart, prepareChart, radarPixels, recordChip, relaySpokes, revolution,
 } from './radarScene.js';
 import { CIRCLE_PERIOD_SEC } from '../docker/fake-data/scene.js';
 import { SPOKES_PER_REVOLUTION, TARGETS } from '../docker/fake-radar/syntheticScene.mjs';
-import { DISMISSED_HINTS } from './storage-state.js';
+import { SK_URL, STREAM, relayStream, sceneOnly } from './serverModes.js';
+import { DISMISSED_HINTS, storageStateOf } from './storage-state.js';
+
+test.use({ server: 'live' });
 
 // How far a vessel has to stay from a spot looked at (degrees of latitude):
 // 150 m, over 20 px at the zoom the spec opens at.
@@ -247,7 +248,7 @@ test.describe('radar on the chart', () => {
         const { self: { id: selfId } } = await serverVessels(page.request);
         // How far the page's boat is ahead of the server's.
         const ahead = { latitude: 0, longitude: 0 };
-        await page.routeWebSocket(STREAM, (ws) => relayStream(ws, (frame) => boatAhead(withoutWaypointValues(frame), selfId, ahead)));
+        await page.routeWebSocket(STREAM, (ws) => relayStream(ws, (frame) => boatAhead(sceneOnly(frame), selfId, ahead)));
         await openChart(page);
         const { target } = await clearTarget(page);
         await revolution(relay);
@@ -331,13 +332,7 @@ test.describe('radar on the chart', () => {
 
     test.describe('without a session token', () => {
         test.use({
-            storageState: {
-                cookies: [],
-                origins: [{
-                    origin: new URL(process.env.BASE_URL ?? 'http://localhost:5282/').origin,
-                    localStorage: DISMISSED_HINTS,
-                }],
-            },
+            storageState: storageStateOf(process.env.BASE_URL ?? 'http://localhost:5282/', DISMISSED_HINTS),
         });
 
         test('a 401 on the upgrade shows NO DATA and retries in 3 s, with no error toast', async ({ page, pageErrors }) => {

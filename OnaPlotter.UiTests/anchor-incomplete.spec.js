@@ -43,7 +43,7 @@ test('data before the dropped position leaves the Set-radius panel open, and the
     await page.route(/plugins\/anchoralarm\/dropAnchor/, route => route.fulfill(OK));
     let radius = null;
     await page.route(/navigation\/anchor\/maxRadius/, route => {
-        if (route.request().method() !== 'PUT') return route.continue();
+        if (route.request().method() !== 'PUT') return route.fallback();
         radius = JSON.parse(route.request().postData()).value;
         return route.fulfill(OK);
     });

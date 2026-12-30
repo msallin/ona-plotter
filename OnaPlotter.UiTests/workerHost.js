@@ -46,6 +46,9 @@ export async function startWorkerHost(answer = () => false) {
 /** Opens url and reloads it once the worker is installed, so the page is
  *  under the worker's control. */
 export async function openUnderWorker(page, url) {
+    // Playwright turns the HTTP cache off while it routes, and Chromium then
+    // shows the worker 'reload' as the cache mode of every request.
+    await page.context().unrouteAll();
     await page.goto(url);
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();

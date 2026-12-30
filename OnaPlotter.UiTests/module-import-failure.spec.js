@@ -15,16 +15,11 @@
 // Each must leave Blazor's error UI hidden and the rest of the wiring
 // running.
 //
-// Service workers are blocked so the abort reaches the page instead of
-// being answered from a cache.
-//
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test module-import-failure.spec.js
 
 import { test, expect } from './fixtures.js';
 import { answerDialog, dialog, editPoints } from './editScene.js';
 import { waitForMapReady } from './helpers.js';
-
-test.use({ serviceWorkers: 'block' });
 
 // What the app logs.
 const VISIBILITY_FAILED = 'the page visibility listener failed to start';

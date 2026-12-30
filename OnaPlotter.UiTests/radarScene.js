@@ -5,7 +5,7 @@
 
 import { expect } from './fixtures.js';
 import { blockBaseTiles } from './helpers.js';
-import { CANVAS_ONLY, installPixelReader, startAt, withoutServerWaypoints } from './chartPixels.js';
+import { CANVAS_ONLY, installPixelReader, startAt } from './chartPixels.js';
 import { encodeRadarMessage } from '../docker/fake-radar/spokeEncoder.mjs';
 import { FRAME_INTERVAL_MS } from '../docker/fake-radar/radarProvider.mjs';
 import { LEGEND, ROTATIONS_PER_MINUTE } from '../docker/fake-radar/syntheticScene.mjs';
@@ -53,7 +53,6 @@ const blankSpoke = (angle) => Buffer.from(encodeRadarMessage({ spokes: [{ angle,
  */
 export async function prepareChart(page) {
     await blockBaseTiles(page);
-    await withoutServerWaypoints(page);
     await startAt(page, SCENE, 14);
     await page.addInitScript(() => {
         localStorage.setItem('ona.showRadarHud.v1', 'true');

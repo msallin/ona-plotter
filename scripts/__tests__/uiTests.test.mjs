@@ -1,6 +1,6 @@
 // Guards for OnaPlotter.UiTests that need no browser: where the specs
-// take `test` from, that CI runs each of them, and the README's DOM hook
-// contract against domHookKinds.js. Run via:
+// take `test` from, which of them reach the server, that CI runs each of them,
+// and the README's DOM hook contract against domHookKinds.js. Run via:
 //   node --test scripts/__tests__/uiTests.test.mjs
 
 import { describe, it } from 'node:test';
@@ -15,8 +15,8 @@ const read = (name) => readFileSync(join(UI_TESTS, name), 'utf8');
 const specs = readdirSync(UI_TESTS).filter(n => n.endsWith('.spec.js'));
 
 describe('UiTests sources', () => {
-    // fixtures.js clears the alarms a spec raised and makes WebKit's
-    // screenshots of the chart current.
+    // fixtures.js keeps the server from a spec and makes WebKit's screenshots
+    // of the chart current.
     it('every spec takes test from fixtures.js', () => {
         for (const name of specs) {
             const src = read(name);
@@ -24,6 +24,20 @@ describe('UiTests sources', () => {
             assert.ok(src.includes("from './fixtures.js'"), `${name} does not import ./fixtures.js`);
         }
     });
+
+    // A spec that reaches the server sees what others left there, and in
+    // `write` leaves something itself (README "The server of a test").
+    const MAY_REACH_THE_SERVER = {
+        live: ['ais', 'aton', 'background-resume', 'context-loss', 'fuzz', 'popups', 'radar', 'radar-resume', 'screenshots'],
+        write: ['isolation', 'live-server'],
+    };
+    for (const [mode, allowed] of Object.entries(MAY_REACH_THE_SERVER)) {
+        it(`only the specs listed here say server: '${mode}'`, () => {
+            const said = new RegExp(`\\bserver: *['"\`]${mode}['"\`]`);
+            const others = specs.filter(name => !allowed.includes(name.replace(/\.spec\.js$/, '')));
+            assert.deepEqual(others.filter(name => said.test(read(name))), []);
+        });
+    }
 });
 
 describe('CI spec lists', () => {

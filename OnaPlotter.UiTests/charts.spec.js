@@ -14,8 +14,8 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test charts.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { CORS_HEADERS, setCamera } from './helpers.js';
-import { CANVAS_ONLY, STREAM, installPixelReader, serveResources } from './chartPixels.js';
+import { CORS_HEADERS, serveResources, setCamera } from './helpers.js';
+import { CANVAS_ONLY, installPixelReader } from './chartPixels.js';
 import { encodePng, GRID, gridMetadata, renderTile, TILE_SIZE, tileOf } from './gridChart.js';
 
 const CENTRE = { lat: 43.2, lon: -7.6 };
@@ -66,16 +66,7 @@ async function openOnCorner(page, saved = {}) {
         localStorage.setItem('ona.quickBarChartIds.v1', chartId);
         for (const [k, v] of Object.entries(more)) localStorage.setItem(k, v);
     }, [GRID.id, saved]);
-    // No server: nothing (AIS targets, the own boat and its follow, another
-    // run's MOB) draws over the chart or moves the camera.
-    await page.route(/\/signalk\//, (route) => route.abort());
-    await page.routeWebSocket(STREAM, (ws) => { ws.onMessage(() => {}); });
-    await serveResources(page, {
-        waypoints: {}, routes: {}, notes: {}, regions: {},
-        charts: {
-            [GRID.id]: gridMetadata(CENTRE.lat, CENTRE.lon),
-        },
-    });
+    await serveResources(page, { charts: { [GRID.id]: gridMetadata(CENTRE.lat, CENTRE.lon) } });
     await page.route(new RegExp(`/signalk/chart-tiles/${GRID.id}/\\d+/\\d+/\\d+$`), (route) => {
         const [tz, tx, ty] = route.request().url().split('/').slice(-3).map(Number);
         return route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: tilePng(tz, tx, ty) });
@@ -158,9 +149,6 @@ async function expectTiles(page, view, look, tolerance, message) {
 }
 
 test.describe('charts on the canvas', () => {
-    // A worker would ask for the tiles itself, past page.route.
-    test.use({ serviceWorkers: 'block' });
-
     test('grid chart tiles land on their exact pixels; night mode is the night wash and the night filter', async ({ page, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         const view = await openOnCorner(page);

@@ -16,10 +16,6 @@ import {
     LEG_START, ROUTE, ROUTE_POPUP, expectActiveRoute, mockRoute, openActiveRoutePopup, openChart, openSavedRoutePopup, viewRoute, waypointAt,
 } from './routeScene.js';
 
-// The app's service worker controls the page from its second load on, and
-// WebKit does not show a worker's requests to page.route.
-test.use({ serviceWorkers: 'block' });
-
 const href = id => `/resources/routes/${id}`;
 
 test('a press on a saved waypoint starts the route there, straight from the boat', async ({ page }) => {

@@ -1,12 +1,12 @@
-// The DOM hook contract (README "DOM hooks") on a live map: what the chart
-// marks, so the other specs need no class of it. Needs the dev SignalK stack
-// (scripts/dev-sk.sh): an own position and the fake AIS targets.
+// The DOM hook contract (README "DOM hooks"): what the chart marks, so the
+// other specs need no class of it. The stream is stubbed: the own boat and one
+// AIS target.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test dom-hooks.spec.js
 
 import { test, expect, popup, POPUP } from './fixtures.js';
 import { drawnCamera, screenPointOf, stopFollowing, tapUntilOpen, waitForMapReady } from './helpers.js';
-import { freshTargets, serverAtons, serverVessels } from './chartPixels.js';
+import { STREAM } from './serverModes.js';
 
 /** Centre of the page's own map element, in client px. */
 async function mapCentre(page, selector) {
@@ -21,24 +21,31 @@ async function openMap(page, route) {
     await expect(page.locator('[data-ona-map]')).toHaveCount(1, { timeout: 30_000 });
 }
 
-// Close enough to tell the scene's vessels apart.
-const TARGET_ZOOM = 13;
+const BOAT = { latitude: 43.2, longitude: -7.6 };
+const TARGET = { latitude: 43.206, longitude: -7.592, name: 'SALTY BREEZE' };
 
-/** Of the AIS targets the chart shows, the one farthest from every other
- * mark: nothing is drawn over it, and in the middle of the view no alarm
- * banner or HUD card covers it either. */
-async function clearestTarget(request) {
-    const { self, targets } = await serverVessels(request);
-    const shown = freshTargets(targets);
-    expect(shown.length, 'AIS targets in the scene').toBeGreaterThan(0);
-    const marks = [self, ...shown, ...await serverAtons(request)].filter(m => m !== null);
-    const room = t => Math.min(...marks.filter(m => m !== t).map(m => Math.hypot(
-        m.latitude - t.latitude, (m.longitude - t.longitude) * Math.cos(t.latitude * Math.PI / 180))));
-    return [...shown].sort((a, b) => room(b) - room(a))[0];
+/** Streams the own boat and one AIS target, both at rest, every second. */
+async function streamScene(page) {
+    const at = ({ latitude, longitude }) => [
+        { path: 'navigation.position', value: { latitude, longitude } },
+        { path: 'navigation.speedOverGround', value: 0 },
+        { path: 'navigation.courseOverGroundTrue', value: 0 },
+    ];
+    await page.routeWebSocket(STREAM, (ws) => {
+        const send = (context, values) => ws.send(JSON.stringify({
+            context, updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values }],
+        }));
+        const timer = setInterval(() => {
+            send('vessels.self', at(BOAT));
+            send('vessels.urn:mrn:imo:mmsi:211999990', [{ path: '', value: { name: TARGET.name, mmsi: '211999990' } }, ...at(TARGET)]);
+        }, 1_000);
+        ws.onClose(() => clearInterval(timer));
+    });
 }
 
 test.describe('DOM hooks on the chart page', () => {
     test.beforeEach(async ({ page }) => {
+        await streamScene(page);
         await openMap(page, 'map');
     });
 
@@ -106,17 +113,15 @@ test.describe('DOM hooks on the chart page', () => {
 
     // A feature has no element of its own: a tap where the chart draws it
     // (screenPointOf) opens its popup (popups.spec.js covers more).
-    test('a tap on the own boat opens the own-boat popup', async ({ page, request }) => {
-        await tapUntilOpen(page, POPUP.ownBoat, async () => (await serverVessels(request)).self);
+    test('a tap on the own boat opens the own-boat popup', async ({ page }) => {
+        await tapUntilOpen(page, POPUP.ownBoat, () => BOAT);
         await expect(page.locator(popup(POPUP.ownBoat))).toContainText('Own boat');
     });
 
-    test('a tap on an AIS target opens its popup', async ({ page, request }) => {
+    test('a tap on an AIS target opens its popup', async ({ page }) => {
         await stopFollowing(page);
-        const { id, name } = await clearestTarget(request);
-        await tapUntilOpen(page, POPUP.ais,
-            async () => (await serverVessels(request)).targets.find(t => t.id === id), { zoom: TARGET_ZOOM });
-        await expect(page.locator(`${popup(POPUP.ais)} .ais-popup-title`)).toHaveText(name);
+        await tapUntilOpen(page, POPUP.ais, () => TARGET);
+        await expect(page.locator(`${popup(POPUP.ais)} .ais-popup-title`)).toHaveText(TARGET.name);
     });
 });
 

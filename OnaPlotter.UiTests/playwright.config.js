@@ -47,6 +47,9 @@ export default defineConfig({
     globalSetup: './global-setup.js',
     use: {
         baseURL: BASE_URL,
+        // A page's service worker asks past `page.route` on WebKit, and answers
+        // from its cache. The specs about it allow it.
+        serviceWorkers: 'block',
         storageState: STORAGE_STATE_PATH,
         trace: RECORD,
         screenshot: 'only-on-failure',

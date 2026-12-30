@@ -231,7 +231,7 @@ jobs:
           # The stack's fake radar is on.
           RADAR: ${{ matrix.browser == 'chromium' && '1' || '' }}
           SPECS: >-
-            smoke dom-hooks actions phone-hud module-import-failure
+            isolation smoke dom-hooks actions phone-hud module-import-failure
             active-route-nav course-arrival osm-attribution
             reload-probe stored-tiles
             anchor-incomplete route-popup route-wp-next route-following

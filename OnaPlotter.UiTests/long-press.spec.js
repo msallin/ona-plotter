@@ -3,11 +3,11 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test long-press.spec.js
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { blockBaseTiles, controllableStream, onCanvas, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { blockBaseTiles, controllableStream, onCanvas, waitForMapReady } from './helpers.js';
 
 const STACK = '.alarm-banner-stack';
 
-test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true, serviceWorkers: 'block' });
+test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true });
 
 /** A place on the alarm that is up, once it no longer moves. Below its edge is only the chart. */
 async function placeOnAlarm(page) {
@@ -21,7 +21,6 @@ async function placeOnAlarm(page) {
 test('a long press opens the chart menu, but not under an alarm that came up below the finger', async ({ page, browserName }) => {
     chromiumOnly(browserName, 'only its devtools hold a finger down');
     await blockBaseTiles(page);
-    await stubEmptyServer(page);
     await controllableStream(page, [{
         path: 'notifications.electrical.bilge',
         value: { state: 'alarm', method: ['visual'], message: 'High water in the bilge' },

@@ -13,8 +13,9 @@
 //     npx playwright test aton.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { blockBaseTiles, centreOn } from './helpers.js';
-import { drawnAround, onlyServerAtons, serverAtons, startAt, withoutChrome, withoutRadar } from './chartPixels.js';
+import { blockBaseTiles, centreOn, fulfillJson, withoutRadar } from './helpers.js';
+import { drawnAround, serverAtons, startAt, withoutChrome } from './chartPixels.js';
+import { STREAM, relayStream } from './serverModes.js';
 
 const ZOOM = 13;
 const EDGE = 16;
@@ -43,7 +44,19 @@ const SYMBOL = {
 // symbol may lie a pixel off on either axis.
 const OFFSETS = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => [x, y]));
 
+/** Keeps the vessels, the own one included, off the page. Call before page.goto. */
+async function onlyAtons(page) {
+    await page.route(/\/signalk\/v1\/api\/vessels\/?(\?.*)?$/, (route) => fulfillJson(route, 200, {}));
+    await page.routeWebSocket(STREAM, (ws) => relayStream(ws, (frame) => {
+        const { updates, context } = JSON.parse(String(frame));
+        // The hello has no updates.
+        return !updates || context?.startsWith('atons.') ? frame : null;
+    }));
+}
+
 test.describe('AtoNs on the chart', () => {
+    test.use({ server: 'live' });
+
     test('draws every AtoN the server reports at its position; the toggle hides them and brings them back', async ({ page, request, browserName }) => {
         chromiumOnly(browserName, 'a picture scaled down from WebKit\'s two device pixels per CSS pixel blends a symbol\'s small fills');
         // The atons tier is subscribed at a 60 s period.
@@ -52,7 +65,7 @@ test.describe('AtoNs on the chart', () => {
         // tiles are refused, so the most common colour is the empty chart.
         await blockBaseTiles(page);
         await withoutRadar(page);
-        await onlyServerAtons(page);
+        await onlyAtons(page);
         // The setting of the vessels' names is the AtoNs' too.
         await page.addInitScript(() => localStorage.setItem('ona.aisLabelsVisible.v1', 'false'));
         const marks = await serverAtons(request);

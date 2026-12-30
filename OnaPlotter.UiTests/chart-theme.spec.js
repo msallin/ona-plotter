@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test chart-theme.spec.js
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, drawnCamera, openChartWithoutServer, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, centreOn, drawnCamera, openChartWith, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -102,7 +102,7 @@ async function open(page, { app = 'light', chart, on = ['osm', 'enc'], charts = 
         for (const key of ['enabledChartIds', 'quickBarChartIds', 'chartOrder']) localStorage.setItem(`ona.${key}.v1`, ids);
     }, [on.join('\n'), app, chart]);
     await startAt(page, middle, ZOOM);
-    await openChartWithoutServer(page, { enc: CHART, ...charts }, regions);
+    await openChartWith(page, { enc: CHART, ...charts }, regions);
     await centreOn(page, middle, ZOOM);
 }
 
@@ -114,9 +114,6 @@ async function choose(page, name) {
 }
 
 test.describe('The chart theme', () => {
-    // A worker would ask for the tiles itself, past page.route.
-    test.use({ serviceWorkers: 'block' });
-
     test('is dark on a light page, the legend with it', async ({ page }) => {
         await open(page);
         await expectColors(page, PALETTES.light);
@@ -200,7 +197,6 @@ test.describe('The chart theme', () => {
     });
 
     test('is what the History page draws in', async ({ page }) => {
-        await stubEmptyServer(page);
         await page.route(/tile\.openstreetmap\.org\//, route => route.abort());
         await page.route(/tiles\.openseamap\.org\//, route => route.abort());
         await page.addInitScript(() => {
