@@ -257,13 +257,10 @@ public sealed class RadarApi : IRadarApi
         try
         {
             using var doc = JsonDocument.Parse(body.ToString());
-            return doc.RootElement.ValueKind == JsonValueKind.Object
-                   && doc.RootElement.TryGetProperty("message", out var message)
-                   && message.ValueKind == JsonValueKind.String
-                   && !string.IsNullOrWhiteSpace(message.GetString())
-                ? message.GetString()
+            return doc.RootElement.TextOf("message") is { } message && !string.IsNullOrWhiteSpace(message)
+                ? message
                 : error;
         }
-        catch (JsonException) { return error; }
+        catch (Exception ex) when (ResourceHttp.IsMalformed(ex)) { return error; }
     }
 }

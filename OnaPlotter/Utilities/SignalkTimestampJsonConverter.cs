@@ -27,7 +27,7 @@ public sealed class SignalkTimestampJsonConverter : JsonConverter<DateTime?>
     public override DateTime? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.String)
-            return SignalkTimestamp.TryParseUtc(reader.GetString(), out var utc) ? utc : null;
+            return SignalkTimestamp.TryParseUtc(reader.TextOrNull(), out var utc) ? utc : null;
         // Skip a whole object / array so the parent reader stays on the
         // next property; a no-op for a number or a boolean.
         reader.Skip();

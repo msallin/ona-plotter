@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Components.WebAssembly.Http;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
@@ -371,21 +372,8 @@ internal static class ResourceHttp
         try
         {
             using var doc = JsonDocument.Parse(body);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object)
-            {
-                if (doc.RootElement.TryGetProperty("error", out var e) &&
-                    e.ValueKind == JsonValueKind.String)
-                {
-                    return e.GetString();
-                }
-                // SK v2 standard error envelope: try `message`
-                // when `error` isn't present.
-                if (doc.RootElement.TryGetProperty("message", out var m) &&
-                    m.ValueKind == JsonValueKind.String)
-                {
-                    return m.GetString();
-                }
-            }
+            // `message` is where the SK v2 standard error envelope has it.
+            return doc.RootElement.TextOf("error") ?? doc.RootElement.TextOf("message");
         }
         catch (Exception ex) when (IsMalformed(ex))
         {
@@ -393,7 +381,6 @@ internal static class ResourceHttp
             // HTML error page from blowing a toast popover.
             return body.Length > 200 ? body[..200] : body;
         }
-        return null;
     }
 
     // Servers answer a create with the id as a JSON string, as the "id" of a
@@ -405,19 +392,13 @@ internal static class ResourceHttp
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            return root.ValueKind switch
-            {
-                JsonValueKind.String => root.GetString(),
-                JsonValueKind.Object when root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
-                    => id.GetString(),
-                _ => null,
-            };
+            return root.ValueKind == JsonValueKind.Object ? root.TextOf("id") : root.TextOrNull();
         }
         catch (JsonException)
         {
             return body.Trim();
         }
-        // An id that is no valid Unicode.
+        // A name in the answer that is no valid Unicode.
         catch (InvalidOperationException)
         {
             return null;

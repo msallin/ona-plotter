@@ -126,6 +126,10 @@ them.
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [Signal K plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+, and a true heading for the overlay), radar ARPA targets alongside AIS |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flags in AIS popups |
 
+OnaPlotter names no history provider in its requests, so the server's default one
+answers. With more than one installed, make the one that holds your trips the
+default: otherwise History and Stats show no track data.
+
 ## S-57 charts
 
 Charts converted from official S-57 cells to vector tiles

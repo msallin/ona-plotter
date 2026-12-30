@@ -259,10 +259,10 @@ public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
             case JsonTokenType.False:
                 return DeltaValue.FromBool(false);
             case JsonTokenType.String:
-                // Half a surrogate pair is no text; thrown on, it would take
-                // every other value of the delta with it.
-                try { return DeltaValue.FromString(reader.GetString()); }
-                catch (InvalidOperationException) { return DeltaValue.FromElement(JsonElement.ParseValue(ref reader)); }
+                // One that is no text is kept as an element.
+                return reader.TextOrNull() is { } text
+                    ? DeltaValue.FromString(text)
+                    : DeltaValue.FromElement(JsonElement.ParseValue(ref reader));
             case JsonTokenType.StartObject:
                 {
                     var probe = reader;

@@ -186,6 +186,8 @@ public class CourseApiTests
     [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":0}}""", true, 0, false, null)]
     [Arguments("""{"activeRoute":null,"autoAdvance":"either"}""", false, null, false, "either")]
     [Arguments("""{"activeRoute":{"href":"/resources/routes/a"}}""", true, null, false, null)]
+    // A route without a readable name is none; the rest of the course reads.
+    [Arguments("""{"activeRoute":{"href":"\ud800"},"autoAdvance":"off"}""", false, null, false, "off")]
     public async Task CourseApi_GetCourse_ReadsTheServersLegAndItsRouteAdvance(string body, bool active, int? index, bool reverse,
         string? autoAdvance)
     {

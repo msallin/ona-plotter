@@ -223,15 +223,15 @@ public partial class ResourceHttpTests
     }
 
     [Test]
-    public async Task GetText_ErrorTextThatIsNoValidUnicode_IsGivenAsItCame()
+    [Arguments("""{"message":"\ud800"}""", "HTTP 400")]
+    [Arguments("""{"error":"\ud800","message":"Not allowed"}""", "Not allowed")]
+    public async Task GetText_ABrokenErrorText_IsAsIfNotTold(string body, string error)
     {
-        const string body = """{"message":"\ud800"}""";
         var http = ApiTestHelpers.JsonClient(_ => body, HttpStatusCode.BadRequest);
 
         var r = await ResourceHttp.GetTextAsync(http, Url, NullLogger.Instance);
 
-        await Assert.That(r.Error).IsEqualTo(body);
-        await Assert.That(r.StatusCode).IsEqualTo(400);
+        await Assert.That((r.Error, r.StatusCode)).IsEqualTo((error, 400));
     }
 
     [Test]
@@ -479,6 +479,7 @@ public partial class ResourceHttpTests
     [Arguments("{\"id\":1}")]
     [Arguments("{\"id\":\"\"}")]
     [Arguments("{\"id\":\"\\ud800\"}")]
+    [Arguments("{\"id\":\"a\",\"\\ud800\":1}")]
     [Arguments("{\"state\":\"COMPLETED\"}")]
     public async Task PostCreate_JsonWithoutAnId_Fails(string answer)
     {

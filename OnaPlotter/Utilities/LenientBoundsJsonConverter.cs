@@ -41,7 +41,7 @@ public sealed class LenientBoundsJsonConverter : JsonConverter<double[]?>
     {
         if (reader.TokenType == JsonTokenType.Number) return reader.GetDouble();
         if (reader.TokenType == JsonTokenType.String
-            && double.TryParse(reader.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return value;
+            && double.TryParse(reader.TextOrNull(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return value;
         reader.Skip();
         return double.NaN;
     }

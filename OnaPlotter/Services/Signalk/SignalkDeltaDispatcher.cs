@@ -138,17 +138,15 @@ internal sealed class SignalkDeltaDispatcher
                 using var doc = JsonDocument.Parse(utf8Bytes.ToArray());
                 var root = doc.RootElement;
                 if (root.ValueKind != JsonValueKind.Object) return false;
-                if (wantSelf && root.TryGetProperty("self", out var selfProp)
-                    && selfProp.ValueKind == JsonValueKind.String)
+                // Without a readable one the boat stays: null would forget it.
+                if (wantSelf && root.TextOf("self") is { } self)
                 {
-                    SetSelfContext(selfProp.GetString());
+                    SetSelfContext(self);
                 }
                 // "version" tells a hello from a PUT reply or other
                 // update-less frame that might carry its own timestamp.
                 if (hasTimestamp && root.TryGetProperty("version", out _)
-                    && root.TryGetProperty("timestamp", out var tsProp)
-                    && tsProp.ValueKind == JsonValueKind.String
-                    && SignalkTimestamp.TryParseUtc(tsProp.GetString(), out var serverNow))
+                    && SignalkTimestamp.TryParseUtc(root.TextOf("timestamp"), out var serverNow))
                 {
                     // One that waited through a sleep tells the time
                     // before it.

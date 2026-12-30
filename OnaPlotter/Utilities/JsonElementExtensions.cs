@@ -17,6 +17,22 @@ public static class JsonElementExtensions
         catch (InvalidOperationException) { return null; }
     }
 
+    /// <summary><see cref="TextOrNull(JsonElement)"/> of the string or the
+    /// property name a reader is at.</summary>
+    public static string? TextOrNull(this ref Utf8JsonReader reader)
+    {
+        try { return reader.GetString(); }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    /// <summary>Whether it is this string, told without making one of it.</summary>
+    public static bool IsText(this JsonElement element, string text)
+    {
+        if (element.ValueKind != JsonValueKind.String) return false;
+        try { return element.ValueEquals(text); }
+        catch (InvalidOperationException) { return false; }
+    }
+
     /// <summary>A field by its name in any case, as the models are read;
     /// undefined when there is none, or for what is no object.</summary>
     public static JsonElement Field(this JsonElement parent, string name)

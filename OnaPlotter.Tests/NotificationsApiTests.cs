@@ -204,9 +204,23 @@ public class NotificationsApiTests
     }
 
     [Test]
+    public async Task ListActive_KeepsAnEntryWhoseLocationIsNoText()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => """
+            { "mob": { "path": "notifications.mob.a", "value": { "state": "emergency", "location": "\ud800" } } }
+            """);
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        var value = (await api.ListActiveAsync()).Value!["mob"].Value!;
+
+        await Assert.That((value.State, value.Location)).IsEqualTo(("emergency", (string?)null));
+    }
+
+    [Test]
     [Arguments(HttpStatusCode.OK, """{"value":{"state":"normal","message":"MOB","id":"x"},"$source":"notificationsApi"}""", "normal")]
     [Arguments(HttpStatusCode.OK, """{"value":null}""", null)]
     [Arguments(HttpStatusCode.NotFound, "<html>Cannot GET</html>", null)]
+    [Arguments(HttpStatusCode.OK, """{"value":{"state":"\ud800"}}""", null)]
     public async Task ReadState_ReadsThePathOfThisVessel(HttpStatusCode status, string answer, string? state)
     {
         string? capturedUrl = null;

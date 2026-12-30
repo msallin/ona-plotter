@@ -166,27 +166,15 @@ public sealed class SignalkTideForecastSeeder
         foreach (var e in extremesEl.EnumerateArray())
         {
             if (e.ValueKind != JsonValueKind.Object) continue;
-            if (!e.TryGetProperty("time", out var timeEl) || timeEl.ValueKind != JsonValueKind.String
-                || !SignalkTimestamp.TryParseUtc(timeEl.GetString(), out var time))
-                continue;
-            if (!e.TryGetProperty("level", out var levelEl) || levelEl.ValueKind != JsonValueKind.Number
-                || !levelEl.TryGetDouble(out var level) || !double.IsFinite(level))
-                continue;
+            if (!SignalkTimestamp.TryParseUtc(e.TextOf("time"), out var time)) continue;
+            if (e.NumberOf("level") is not { } level) continue;
             extremes.Add(new TideExtreme(time, level, IsLow(e)));
         }
         if (extremes.Count == 0) return null;
         extremes.Sort(static (a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
 
-        string? datum = root.TryGetProperty("datum", out var datumEl) && datumEl.ValueKind == JsonValueKind.String
-            ? datumEl.GetString()
-            : null;
-        string? station = root.TryGetProperty("station", out var stationEl)
-                          && stationEl.ValueKind == JsonValueKind.Object
-                          && stationEl.TryGetProperty("name", out var nameEl)
-                          && nameEl.ValueKind == JsonValueKind.String
-            ? nameEl.GetString()
-            : null;
-        return new TideForecast(datum, station, extremes);
+        string? station = root.TryGetProperty("station", out var stationEl) ? stationEl.TextOf("name") : null;
+        return new TideForecast(root.TextOf("datum"), station, extremes);
     }
 
     // "low": true is the documented flag; "label": "Low" covers a
@@ -196,8 +184,6 @@ public sealed class SignalkTideForecastSeeder
         if (e.TryGetProperty("low", out var lowEl)
             && lowEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
             return lowEl.GetBoolean();
-        return e.TryGetProperty("label", out var labelEl)
-               && labelEl.ValueKind == JsonValueKind.String
-               && string.Equals(labelEl.GetString(), "Low", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(e.TextOf("label"), "Low", StringComparison.OrdinalIgnoreCase);
     }
 }

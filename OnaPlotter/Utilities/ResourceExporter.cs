@@ -77,7 +77,7 @@ public static class ResourceExporter
         using var gpx = new GpxWriter(GpxCreator);
         gpx.Start("rte");
         gpx.Text("name", route.Name);
-        gpx.Text("desc", route.Description);
+        gpx.Text("desc", route.EffectiveDescription);
 
         var meta = route.Feature!.Properties?.PointMeta;
         var names = RoutePointNames.Resolve(meta, line.Length);
@@ -119,7 +119,7 @@ public static class ResourceExporter
 
         var feature = new GeoJsonRouteFeature(
             "Feature",
-            new GeoJsonRouteProperties(route.Name ?? "", route.Description ?? "", route.Distance)
+            new GeoJsonRouteProperties(route.Name ?? "", route.EffectiveDescription ?? "", route.Distance)
             {
                 CoordinatesMeta = informative ? pointMeta : null,
             },

@@ -165,4 +165,51 @@ public class AtonTests
 
         await Assert.That(a.LastSeen).IsEqualTo(TestClock.FixedUtcNow);
     }
+
+    // Half a surrogate pair is no text: it costs the name, not the mark's place.
+    [Test]
+    public async Task A_Bundle_With_A_Broken_Name_Keeps_Its_Position()
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+
+        Apply(a, "", Parse("""
+            {"name":"\ud800","mmsi":"\ud800","atonType":{"id":14,"name":"\ud800"},
+             "navigation":{"position":{"latitude":47.5,"longitude":8.5}}}
+            """));
+
+        await Assert.That((a.Name, a.Mmsi, a.TypeId, a.TypeName, a.Latitude, a.Longitude))
+            .IsEqualTo(((string?)null, "992111234", 14, (string?)null, 47.5, 8.5));
+    }
+
+    [Test]
+    public async Task A_Broken_Name_Of_Its_Own_Leaves_The_One_Held()
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+        Apply(a, "name", Parse("\"BUOY 17\""));
+
+        bool changed = Apply(a, "name", Parse("\"\\ud800\""));
+
+        await Assert.That((changed, a.Name)).IsEqualTo((false, "BUOY 17"));
+    }
+
+    [Test]
+    public async Task A_Null_Name_Clears_The_One_Held()
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+        Apply(a, "name", Parse("\"BUOY 17\""));
+
+        bool changed = Apply(a, "name", DeltaValue.Null);
+
+        await Assert.That((changed, a.Name)).IsEqualTo((true, (string?)null));
+    }
+
+    [Test]
+    public async Task A_Bundle_That_Tells_Nothing_New_Is_No_Change()
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+
+        bool changed = Apply(a, "", Parse("""{"mmsi":"992111234"}"""));
+
+        await Assert.That(changed).IsFalse();
+    }
 }

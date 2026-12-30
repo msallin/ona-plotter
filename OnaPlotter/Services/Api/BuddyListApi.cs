@@ -1,5 +1,5 @@
-using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
@@ -36,14 +36,7 @@ public sealed class BuddyListApi : IBuddyListApi
         var list = new List<SignalkBuddy>(result.Value.Count);
         foreach (var (urn, body) in result.Value)
         {
-            string? name = null;
-            if (body.ValueKind == JsonValueKind.Object
-                && body.TryGetProperty("name", out var n)
-                && n.ValueKind == JsonValueKind.String)
-            {
-                name = n.GetString();
-            }
-            list.Add(new SignalkBuddy(urn, name ?? urn));
+            list.Add(new SignalkBuddy(urn, body.TextOf("name") ?? urn));
         }
         return list;
     }

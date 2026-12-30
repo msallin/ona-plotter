@@ -143,4 +143,15 @@ public class BuddyListApiTests
 
         await Assert.That(hitPath).IsEqualTo("/signalk/v2/api/resources/buddies");
     }
+
+    [Test]
+    public async Task GetAllAsync_BrokenName_FallsBackToUrn_AndKeepsTheOthers()
+    {
+        var api = NewApi(ApiTestHelpers.JsonClient(_ =>
+            """{"urn:mrn:imo:mmsi:1":{"name":"\ud800"},"urn:mrn:imo:mmsi:2":{"name":"Sea Swallow"}}"""));
+
+        var result = await api.GetAllAsync();
+
+        await Assert.That(result!.Select(b => b.Name)).IsEquivalentTo(["urn:mrn:imo:mmsi:1", "Sea Swallow"]);
+    }
 }

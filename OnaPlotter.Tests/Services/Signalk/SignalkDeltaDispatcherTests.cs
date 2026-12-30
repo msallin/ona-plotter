@@ -620,4 +620,41 @@ public class SignalkDeltaDispatcherTests
         Mob("devA", end);
         await Assert.That(r.Notifications.Active.Single().Source).IsEqualTo("devB");
     }
+
+    [Test]
+    public async Task A_Hello_With_A_Broken_Name_Of_The_Boat_Keeps_The_One_Known_And_Tells_The_Time()
+    {
+        var r = NewRig();
+        DispatchHello(r, "vessels.urn:mrn:imo:mmsi:111111111");
+
+        Dispatch(r, """{"name":"s","version":"2.13.0","self":"\ud800","timestamp":"2025-01-01T11:45:00.000Z"}""");
+
+        await Assert.That(r.Dispatcher.OwnMmsi).IsEqualTo("111111111");
+        await Assert.That(r.Ais.ServerTime.Place(new DateTime(2025, 1, 1, 11, 44, 0, DateTimeKind.Utc)).Utc)
+            .IsEqualTo(TestClock.FixedUtcNow.AddMinutes(-1));
+    }
+
+    [Test]
+    public async Task A_Hello_With_A_Broken_Time_Still_Names_The_Boat()
+    {
+        var r = NewRig();
+
+        Dispatch(r, """{"version":"2.13.0","self":"vessels.urn:mrn:imo:mmsi:111111111","timestamp":"\ud800"}""");
+
+        await Assert.That(r.Dispatcher.OwnMmsi).IsEqualTo("111111111");
+    }
+
+    [Test]
+    public async Task A_Radar_Target_With_A_Broken_Status_Does_Not_Cost_The_Values_After_It()
+    {
+        var r = NewRig();
+
+        Dispatch(r, """
+            {"context":"vessels.self","updates":[{"values":[
+              {"path":"radars.r1.targets.1","value":{"status":"\ud800","position":{"latitude":51.5,"longitude":1.0}}},
+              {"path":"navigation.speedOverGround","value":3}]}]}
+            """);
+
+        await Assert.That((r.Ais.Count, r.Data.SpeedOverGround)).IsEqualTo((1, 3.0));
+    }
 }

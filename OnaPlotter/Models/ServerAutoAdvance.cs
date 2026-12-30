@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -89,6 +90,6 @@ public sealed record ServerAutoAdvance
     {
         if (course.ValueKind != JsonValueKind.Object) return null;
         if (!course.TryGetProperty("autoAdvance", out var value) || value.ValueKind == JsonValueKind.Null) return Absent;
-        return Parse(value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText());
+        return Parse(value.TextOrNull() ?? value.GetRawText());
     }
 }

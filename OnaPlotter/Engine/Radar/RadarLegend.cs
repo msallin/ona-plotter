@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Radar;
 
@@ -65,7 +66,7 @@ internal sealed class LegendColorConverter : JsonConverter<RadarColor>
     public override RadarColor Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType == JsonTokenType.String)
-            return ParseHex(reader.GetString());
+            return ParseHex(reader.TextOrNull());
 
         // Defensive: if the value is something we don't recognise (a
         // packed-int colour, an [r,g,b] tuple, null, etc.), skip the
@@ -84,7 +85,7 @@ internal sealed class LegendColorConverter : JsonConverter<RadarColor>
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             if (reader.TokenType != JsonTokenType.PropertyName) continue;
-            var name = reader.GetString();
+            var name = reader.TextOrNull();
             reader.Read();
             // If the value isn't a primitive number, advance the
             // reader PAST the whole value (object / array / etc.)

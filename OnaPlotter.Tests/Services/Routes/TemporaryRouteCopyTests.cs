@@ -154,4 +154,25 @@ public class TemporaryRouteCopyTests
 
         await Assert.That(Route(json.ToJsonString()).IsTemporary).IsFalse();
     }
+
+    [Test]
+    public async Task A_Waypoint_With_A_Broken_Name_Gets_One_Of_Its_Place()
+    {
+        var route = Route(DaySail.Replace("\"name\": \"WP1\"", "\"name\": \"\\ud800\""));
+
+        var copy = Copy(route, end: 2, next: 1);
+
+        await Assert.That(Names(copy).First()).IsEqualTo("WP1");
+    }
+
+    [Test]
+    [Arguments("""{"copyOf":"\ud800","copyOfId":"\ud800","content":"0123456789ABCDEF"}, "plannedBy": "\ud800" """)]
+    [Arguments("""{"content":"\ud800"}""")]
+    public async Task A_Broken_Text_In_The_Mark_Is_As_If_Not_Told(string mark)
+    {
+        var route = Route(DaySail.Replace("\"coordinatesMeta\"", $"\"onaPlotter\": {mark}, \"coordinatesMeta\""));
+
+        await Assert.That((route.IsTemporary, TemporaryRoute.SourceNameOf(route), TemporaryRoute.SourceIdOf(route)))
+            .IsEqualTo((false, (string?)null, (string?)null));
+    }
 }

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -39,13 +40,13 @@ public static class TemporaryRoute
 
     /// <summary>Whether it is a copy of this app's, as it was made.</summary>
     internal static bool Is(SignalkRoute route) =>
-        route.Stored is { } stored && TextOf(route, Content) is { } content && content == ContentOf(stored);
+        route.Stored is { } stored && MarkText(route, Content) is { } content && content == ContentOf(stored);
 
     /// <summary>Whether it is this copy, as it was sent.</summary>
     /// <param name="route">A route.</param>
     /// <param name="body">The copy (<see cref="Set"/>).</param>
     internal static bool IsSame(SignalkRoute route, JsonObject body) =>
-        route.IsTemporary && TextOf(route, Content) == (string?)body["feature"]?["properties"]?[Mark]?[Content];
+        route.IsTemporary && MarkText(route, Content) == (string?)body["feature"]?["properties"]?[Mark]?[Content];
 
     /// <summary>Whether <paramref name="route"/> is the route that was followed
     /// before, but for its end: a copy of it, or both of the same one. Their
@@ -59,14 +60,13 @@ public static class TemporaryRoute
 
     /// <summary>The name of the route it was copied from; null for a route
     /// without the mark.</summary>
-    internal static string? SourceNameOf(SignalkRoute route) => TextOf(route, CopyOf);
+    internal static string? SourceNameOf(SignalkRoute route) => MarkText(route, CopyOf);
 
     /// <summary>The id of that route.</summary>
-    internal static string? SourceIdOf(SignalkRoute route) => TextOf(route, CopyOfId);
+    internal static string? SourceIdOf(SignalkRoute route) => MarkText(route, CopyOfId);
 
-    private static string? TextOf(SignalkRoute route, string key) =>
-        route.Feature?.Properties?.OnaPlotter is { ValueKind: JsonValueKind.Object } mark
-            && mark.TryGetProperty(key, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
+    private static string? MarkText(SignalkRoute route, string key) =>
+        route.Feature?.Properties?.OnaPlotter?.TextOf(key);
 
     /// <summary>Marks a route, which is complete but for that.</summary>
     /// <param name="body">The resource as it is to be written.</param>
@@ -135,7 +135,7 @@ public static class TemporaryRoute
     {
         var text = new StringBuilder();
         try { Write(route, "", text); }
-        catch (InvalidOperationException) { return null; }   // text that is no valid Unicode
+        catch (InvalidOperationException) { return null; }   // a field name that is no valid Unicode
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())), 0, 8);
     }
 
@@ -168,7 +168,9 @@ public static class TemporaryRoute
                 text.Append(value.TryGetDouble(out double number) ? number.ToString("R", CultureInfo.InvariantCulture) : value.GetRawText());
                 break;
             case JsonValueKind.String:
-                text.Append('"').Append(JsonEncodedText.Encode(value.GetString()!)).Append('"');
+                // One that is no text stands for itself as it is written.
+                if (value.TextOrNull() is { } s) text.Append('"').Append(JsonEncodedText.Encode(s)).Append('"');
+                else text.Append(value.GetRawText());
                 break;
             default:
                 text.Append(value.ValueKind);

@@ -80,14 +80,14 @@ internal sealed class RawDelta
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return [Whole("", nowUtc)];
-            string context = TextOf(root, "context");
+            string context = root.TextOf("context") ?? "";
             if (!root.TryGetProperty("updates", out var updates) || updates.ValueKind != JsonValueKind.Array)
                 return [Whole(context, nowUtc)];
 
             var rows = new List<RawDelta>();
             foreach (var update in updates.EnumerateArray())
             {
-                var utc = SignalkTimestamp.TryParseUtc(TextOf(update, "timestamp"), out var told) ? told : nowUtc;
+                var utc = SignalkTimestamp.TryParseUtc(update.TextOf("timestamp"), out var told) ? told : nowUtc;
                 string source = SourceOf(update);
                 if (!update.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Array)
                 {
@@ -97,7 +97,7 @@ internal sealed class RawDelta
                 foreach (var value in values.EnumerateArray())
                 {
                     rows.Add(new RawDelta(json, utc, context, source,
-                        TextOf(value, "path") is { Length: > 0 } path ? path : NoPath,
+                        value.TextOf("path") is { Length: > 0 } path ? path : NoPath,
                         value.TryGetProperty("value", out var v) ? Summarise(v) : "",
                         value.GetRawText()));
                 }
@@ -105,7 +105,7 @@ internal sealed class RawDelta
             return rows;
         }
         // Broken JSON; or a member of another kind than Signal K has there, or
-        // a text cut within an emoji, neither of which can be read.
+        // a name cut within an emoji, neither of which can be read.
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             return [Whole("", nowUtc)];
@@ -133,18 +133,15 @@ internal sealed class RawDelta
         return true;
     }
 
-    private static string TextOf(JsonElement parent, string member) =>
-        parent.TryGetProperty(member, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
-
     // Two sensors on one path come as two updates: their sources tell them
     // apart. Older servers have an object with a label, or a text, instead of
     // $source.
     private static string SourceOf(JsonElement update)
     {
-        if (TextOf(update, "$source") is { Length: > 0 } reference) return reference;
-        return update.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object
-            ? TextOf(source, "label")
-            : TextOf(update, "source");
+        if (update.TextOf("$source") is { Length: > 0 } reference) return reference;
+        return (update.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object
+            ? source.TextOf("label")
+            : update.TextOf("source")) ?? "";
     }
 
     // "a.b.c" -> "c"; a name without a last part stays whole.
@@ -157,7 +154,8 @@ internal sealed class RawDelta
     private static string Summarise(JsonElement v) => v.ValueKind switch
     {
         JsonValueKind.Number => v.TryGetDouble(out double d) ? d.ToString("G6", CultureInfo.InvariantCulture) : v.GetRawText(),
-        JsonValueKind.String => $"\"{Shortened(v.GetString()!)}\"",
+        // One that is no text is shown as it is written, quotes and all.
+        JsonValueKind.String => v.TextOrNull() is { } text ? $"\"{Shortened(text)}\"" : Shortened(v.GetRawText()),
         JsonValueKind.Array => $"[{v.GetArrayLength()} items]",
         JsonValueKind.Object => $"{{{string.Join(", ", v.EnumerateObject().Take(MaxKeys).Select(p => p.Name))}{(v.GetPropertyCount() > MaxKeys ? ", …" : "")}}}",
         _ => v.GetRawText(),

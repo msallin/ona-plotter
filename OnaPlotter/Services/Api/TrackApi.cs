@@ -198,7 +198,7 @@ public sealed class TrackApi : ITrackApi
             throw new JsonException("no history values");
         if (data.GetArrayLength() == 0) return [];
 
-        Field[] columns = [.. values.EnumerateArray().Select(v => FieldOf(Text(v, "path"), Text(v, "method")))];
+        Field[] columns = [.. values.EnumerateArray().Select(v => FieldOf(v.TextOf("path"), v.TextOf("method")))];
         if (!columns.Contains(Field.Position)) throw new JsonException("history values without positions");
         bool hasExtremes = columns.Any(IsExtreme);
 
@@ -213,10 +213,6 @@ public sealed class TrackApi : ITrackApi
         if (count < points.Length) Array.Resize(ref points, count);
         return points;
     }
-
-    private static string? Text(JsonElement column, string name) =>
-        column.ValueKind == JsonValueKind.Object && column.TryGetProperty(name, out var text)
-            && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
 
     /// <summary>One row, the time and then a cell for each column; null
     /// without a time or a fix.</summary>
@@ -272,13 +268,18 @@ public sealed class TrackApi : ITrackApi
     {
         utc = default;
         if (cell.ValueKind != JsonValueKind.String) return false;
-        // Without a string per row. It reads strict ISO 8601 only.
-        if (cell.TryGetDateTime(out var time))
+        // Without a string per row. It reads strict ISO 8601 only, and throws
+        // for half a surrogate pair.
+        try
         {
-            utc = time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime();
-            return true;
+            if (cell.TryGetDateTime(out var time))
+            {
+                utc = time.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(time, DateTimeKind.Utc) : time.ToUniversalTime();
+                return true;
+            }
         }
-        return DateTime.TryParse(cell.GetString(), CultureInfo.InvariantCulture,
+        catch (InvalidOperationException) { return false; }
+        return DateTime.TryParse(cell.TextOrNull(), CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out utc);
     }
 

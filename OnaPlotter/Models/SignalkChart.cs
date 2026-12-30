@@ -39,9 +39,11 @@ public sealed class SignalkChart
     public string Identifier { get => _identifier; set { _identifier = value; _classified = false; } }
 
     [JsonPropertyName("name")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string Name { get; set; } = "";
 
     [JsonPropertyName("description")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Description { get; set; }
 
     [JsonPropertyName("type")]

@@ -55,11 +55,10 @@
                     Cancel
                 </button>
             }
-            @* Refresh reads every type again from the server. *@
             <button type="button" class="btn btn-outline-secondary"
                     @onclick="HandleManualRefresh"
                     disabled="@loading"
-                    title="Drop the local cache and re-fetch every resource type from the server."
+                    title="Read every resource type again from the server."
                     style="white-space:nowrap;">
                 @if (loading)
                 {
@@ -191,12 +190,11 @@
         await LoadAllAsync();
     }
 
-    /// <summary>Manual refresh button handler. Force the store to
-    /// re-fetch every resource type via REST, replacing the cached
-    /// snapshot. Per-type events fire as the new state lands so the
-    /// page re-renders. Helm uses this for "is this REALLY what's on
-    /// the server" sanity checks; live deltas normally keep the page
-    /// current without manual intervention.</summary>
+    /// <summary>Manual refresh button handler: reads every resource type
+    /// again over REST; a list that fails to load keeps what it had. Helm
+    /// uses this for "is this REALLY what's on the server" sanity checks;
+    /// live deltas normally keep the page current without manual
+    /// intervention.</summary>
     private async Task HandleManualRefresh()
     {
         if (loading) return;

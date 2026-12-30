@@ -95,9 +95,7 @@ internal static class TemporaryRouteCopy
     private static JsonObject Entry(JsonElement? stored, int index)
     {
         var entry = stored is { ValueKind: JsonValueKind.Object } kept ? JsonObject.Create(kept)! : [];
-        if (stored is not { ValueKind: JsonValueKind.Object } from
-            || !from.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(name.GetString()))
+        if (stored is not { } from || string.IsNullOrWhiteSpace(from.TextOf("name")))
             entry["name"] = RoutePointNames.Generic(index);
         return entry;
     }
