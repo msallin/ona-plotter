@@ -52,6 +52,26 @@ public class WaypointsSectionTests
             .IsEqualTo("Alpha,Bravo");
     }
 
+    // The rows are virtualized over a collection; the page may hand in any list.
+    [Test]
+    public async Task AListThatIsNoCollection_IsListedToo()
+    {
+        var (ctx, _) = Context();
+        using var _ctx = ctx;
+        var cut = ctx.Render<WaypointsSection>(p => p.Add(x => x.Waypoints, new ReadOnlyList<SignalkWaypoint>([Wp("w1", "Alpha")])));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(cut.Find(".chart-name").TextContent).IsEqualTo("Alpha");
+    }
+
+    private sealed class ReadOnlyList<T>(T[] items) : IReadOnlyList<T>
+    {
+        public T this[int index] => items[index];
+        public int Count => items.Length;
+        public IEnumerator<T> GetEnumerator() => items.AsEnumerable().GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     [Test]
     [Arguments(null)]
     [Arguments("")]

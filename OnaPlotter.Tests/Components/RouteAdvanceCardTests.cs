@@ -99,6 +99,9 @@ public class RouteAdvanceCardTests
         await Assert.That(rig.Hint).DoesNotContain(hint);
 
         rig.Client.Data.ApplyCourseNextPointPosition(47.0, 8.0);
+        rig.Client.RaiseDataChanged();
+        await Assert.That(rig.Hint.Contains(hint)).IsEqualTo(told);
+
         rig.Client.Data.Apply("navigation.course.arrivalCircle", 0);
         rig.Client.RaiseDataChanged();
         await Assert.That(rig.Hint.Contains(hint)).IsEqualTo(told);
@@ -155,6 +158,23 @@ public class RouteAdvanceCardTests
         await Assert.That(rig.Toasts.Shown).IsEquivalentTo(
             [(ToastLevel.Error, "Route advance failed: it needs a login with write access on the server")]);
         await Assert.That(rig.Client.Data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
+    }
+
+    // The list of a server's own unknown mode, and a second pick before the
+    // control is drawn disabled.
+    [Test]
+    public async Task OnlyAModeThisAppKnows_IsSent_AndOneAtATime()
+    {
+        using var rig = new Rig("a mode of a later server");
+        await rig.Select.ChangeAsync(new() { Value = "a mode of a later server" });
+        await Assert.That(rig.Api.Calls).IsEmpty();
+
+        var change = rig.Select.ChangeAsync(new() { Value = "off" });
+        await rig.Select.ChangeAsync(new() { Value = "either" });
+
+        await Assert.That(rig.Api.Calls).IsEquivalentTo(["autoAdvance=Off"]);
+        rig.Answer.SetResult(ApiResult.Ok);
+        await change;
     }
 
     [Test]

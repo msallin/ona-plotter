@@ -1,5 +1,5 @@
 using Bunit;
-using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
@@ -130,19 +130,25 @@ public class VesselsSectionTests
         await Assert.That(cut.FindAll(".vessel-row").Count).IsEqualTo(0);
     }
 
+    // null is a tap; a row is a role="button", so Enter and Space tap it too.
     [Test]
-    public async Task OnFocus_Fires_WithVesselContext_OnRowClick()
+    [Arguments(null, true)]
+    [Arguments("Enter", true)]
+    [Arguments(" ", true)]
+    [Arguments("a", false)]
+    public async Task ARow_FocusesTheVessel_ByTapOrKey(string? key, bool focuses)
     {
         using var ctx = new Bunit.BunitContext();
-        string? focused = null;
+        var focused = new List<string>();
         var cut = ctx.Render<VesselsSection>(p => p
             .Vessels(V("vessels.ctx1", "Foo"))
-            .Add(x => x.OnFocus, EventCallback.Factory.Create<string>(this, s => focused = s)));
+            .Add(x => x.OnFocus, focused.Add));
         Expand(cut);
 
-        cut.Find(".vessel-row").Click();
+        if (key is null) cut.Find(".vessel-row").Click();
+        else cut.Find(".vessel-row").KeyDown(new KeyboardEventArgs { Key = key });
 
-        await Assert.That(focused).IsEqualTo("vessels.ctx1");
+        await Assert.That(focused).IsEquivalentTo(focuses ? ["vessels.ctx1"] : Array.Empty<string>());
     }
 
     [Test]

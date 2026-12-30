@@ -208,7 +208,7 @@
     [Parameter] public bool BigHud { get; set; }
 
     // What the card last drew, see ShouldRender.
-    private (RouteHudSnapshot, UnitSystem, bool, long)? _drawn;
+    private (RouteHudSnapshot, UnitSystem, bool, long) _drawn;
 
     // The minute, for the ETAs and the next-day room, which read the clock.
     private (RouteHudSnapshot, UnitSystem, bool, long) Drawing =>

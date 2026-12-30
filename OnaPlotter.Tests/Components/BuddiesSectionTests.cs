@@ -1,5 +1,6 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
@@ -96,6 +97,45 @@ public class BuddiesSectionTests
         cut.Render(p => p.Add(x => x.Buddies, [.. tenders.Reverse()]));
 
         await Assert.That(cut.FindAll(".vessel-buddy").Count).IsEqualTo(2);
+    }
+
+    // null is a tap; a row is a role="button", so Enter and Space tap it too.
+    [Test]
+    [Arguments(null, true)]
+    [Arguments("Enter", true)]
+    [Arguments(" ", true)]
+    [Arguments("a", false)]
+    public async Task ARow_FocusesTheBuddyInRange_ByTapOrKey(string? key, bool focuses)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var focused = new List<string>();
+        var cut = ctx.Render<BuddiesSection>(p => p
+            .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1234", "Friend") })
+            .Add(x => x.Vessels, () => [Vessel("vessels.urn:mrn:imo:mmsi:1234", "Friend", "1234")])
+            .Add(x => x.OnFocus, focused.Add));
+        Expand(cut);
+
+        if (key is null) cut.Find(".vessel-buddy").Click();
+        else cut.Find(".vessel-buddy").KeyDown(new KeyboardEventArgs { Key = key });
+
+        await Assert.That(focused).IsEquivalentTo(focuses ? ["vessels.urn:mrn:imo:mmsi:1234"] : Array.Empty<string>());
+    }
+
+    [Test]
+    public async Task ARow_OfABuddyOutOfRange_HasNothingToFocus()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var focused = new List<string>();
+        var cut = ctx.Render<BuddiesSection>(p => p
+            .Add(x => x.Buddies, new[] { new SignalkBuddy("urn:mrn:signalk:uuid:1", "Tender") })
+            .Add(x => x.Vessels, () => [])
+            .Add(x => x.OnFocus, focused.Add));
+        Expand(cut);
+
+        cut.Find(".vessel-buddy").Click();
+        cut.Find(".vessel-buddy").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+
+        await Assert.That(focused).IsEmpty();
     }
 
     [Test]

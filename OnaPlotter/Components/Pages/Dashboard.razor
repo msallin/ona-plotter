@@ -332,7 +332,7 @@
                 StateHasChanged();
             }
         }
-        catch { /* JS unavailable / pre-render */ }
+        catch { /* without an answer every section is open */ }
     }
 
     /// <summary>What a polar target still waits for, as in "TWA and boat
@@ -455,10 +455,10 @@
     }
 
     private static readonly TimeSpan RenderInterval = TimeSpan.FromMilliseconds(250);
-    private RenderThrottle? _throttle;
+    private RenderThrottle _throttle = null!;
 
     private static readonly TimeSpan WeatherRefreshInterval = TimeSpan.FromMinutes(1);
-    private ITimer? _weatherRefresh;
+    private ITimer _weatherRefresh = null!;
 
     private void HandleWeatherClockTick()
     {
@@ -475,14 +475,11 @@
 
     public void Dispose()
     {
-        if (_throttle is not null)
-        {
-            SignalkClient.OnDataChanged -= _throttle.Request;
-            _throttle.Dispose();
-        }
+        SignalkClient.OnDataChanged -= _throttle.Request;
+        _throttle.Dispose();
         SignalkClient.OnConnectionChanged -= RenderNow;
         Weather.Changed -= RenderNow;
         RouteForecasts.Changed -= RenderNow;
-        _weatherRefresh?.Dispose();
+        _weatherRefresh.Dispose();
     }
 }

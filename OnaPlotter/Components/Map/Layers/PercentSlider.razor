@@ -47,7 +47,7 @@
 
     private bool Take(ChangeEventArgs e)
     {
-        if (!int.TryParse(e.Value?.ToString(), out int percent)) return false;
+        if (!int.TryParse(e.Value as string, out int percent)) return false;
         _shown = Math.Clamp(percent, Min, Max);
         return true;
     }

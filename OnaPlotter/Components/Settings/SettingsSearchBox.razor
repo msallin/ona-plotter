@@ -11,16 +11,14 @@
 <div class="mb-3" style="max-width: 600px;">
     <input type="search" class="form-control" placeholder="Find a setting (e.g. depth, snooze, polar)..."
            aria-label="Find a setting"
-           value="@_query"
-           @oninput="OnInput" />
+           @bind="_query" @bind:event="oninput" @bind:after="FilterAsync" />
 </div>
 
 @code {
     private string _query = "";
 
-    private async Task OnInput(ChangeEventArgs e)
+    private async Task FilterAsync()
     {
-        _query = e.Value?.ToString() ?? "";
         try { await JS.InvokeVoidAsync("onaSettingsFilter", _query); }
         catch (JSDisconnectedException) { }
         catch (JSException) { }

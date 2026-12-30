@@ -1603,35 +1603,106 @@ public class AppSettingsServiceTests
 
     // --- Storage error handling (LoadString swallow + Save swallow) ---
 
-    [Test]
-    public async Task Initialize_StorageThrows_FallsBackToDefaults()
+    // Storage switched off (private browsing) and a tab that is closing.
+    public static IEnumerable<Func<Func<Exception>>> StorageFailures()
     {
-        // The store throws JSException when localStorage is disabled
-        // (private browsing). Reads must swallow that and use defaults
-        // so the app doesn't crash on first paint - "missing key"
-        // and "storage disabled" are the same outcome from the
-        // service's perspective.
-        var kv = new ThrowingKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();   // must not throw
-        await Assert.That(svc.NightMode).IsFalse();
-        await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(2.0);
+        yield return () => () => new Microsoft.JSInterop.JSException("storage disabled");
+        yield return () => () => new Microsoft.JSInterop.JSDisconnectedException("tab closing");
     }
 
     [Test]
-    public async Task Save_StorageThrows_DoesNotCrash()
+    [MethodDataSource(nameof(StorageFailures))]
+    public async Task StorageThatFails_LeavesDefaults_AndKeepsWhatTheHelmSetsForTheSession(Func<Exception> failure)
     {
-        // Symmetric: writes must swallow JSException too (see Save()
-        // catch block). The user sees nothing persisted, but the app
-        // keeps running. Pin so the catch isn't accidentally narrowed.
-        var kv = new ThrowingKv();
+        var svc = SettingsServiceFactory.Create(new FailingKv(failure));
+        await svc.InitializeAsync();
+        await Assert.That(svc.NightMode).IsFalse();
+        await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(2.0);
+
+        await svc.SetNightModeAsync(true);
+
+        await Assert.That(svc.NightMode).IsTrue();
+    }
+
+    [Test]
+    [MethodDataSource(nameof(StorageFailures))]
+    public async Task AnOldPasswordThatCannotBeRemoved_DoesNotStopTheStart(Func<Exception> failure)
+    {
+        var kv = new FailingKv(failure);
+        kv.Values[SettingKeys.LegacyStandalonePassword] = "pwd";
+        kv.Values[SettingKeys.NightMode] = "true";
+        var svc = SettingsServiceFactory.Create(kv);
+
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.NightMode).IsTrue();
+    }
+
+    [Test]
+    public async Task TwoStartsAtOnce_ReadTheStorageOnce()
+    {
+        var kv = new HeldKv();
+        var svc = SettingsServiceFactory.Create(kv);
+        int started = 0;
+        svc.OnSettingsChanged += () => started++;
+
+        var first = svc.InitializeAsync();
+        var second = svc.InitializeAsync();
+        kv.Release.SetResult();
+        await Task.WhenAll(first, second);
+
+        await Assert.That(kv.Reads).IsEqualTo(1);
+        await Assert.That(started).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task SwitchedOffAlarms_StayOffAfterAReload()
+    {
+        var kv = new InMemoryKv();
+        await SettingsServiceFactory.Create(kv).SetAlarmRulesDisabledAsync(["SHALLOW", "CPA"], disabled: true);
+
         var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
 
-        // Should not throw - the in-memory state still updates even
-        // though the persisted value is lost.
-        await svc.SetNightModeAsync(true);
-        await Assert.That(svc.NightMode).IsTrue();
+        await Assert.That(svc.DisabledAlarmRules).IsEquivalentTo(new HashSet<string> { "SHALLOW", "CPA" });
+    }
+
+    [Test]
+    [Arguments("north|8|5")]
+    [Arguments("47|east|5")]
+    [Arguments("47|8|near")]
+    [Arguments("-91|8|5")]
+    [Arguments("47|-541|5")]
+    [Arguments("47|541|5")]
+    [Arguments("47|8|-1")]
+    [Arguments("47|8|26")]
+    [Arguments("47|NaN|5")]
+    public async Task AStoredViewThatIsNone_IsNotOpened(string stored)
+    {
+        var kv = new InMemoryKv();
+        kv.Values[SettingKeys.MapView] = stored;
+        var svc = SettingsServiceFactory.Create(kv);
+
+        await svc.InitializeAsync();
+
+        await Assert.That((svc.MapViewLat, svc.MapViewLon, svc.MapViewZoom))
+            .IsEqualTo(((double?)null, (double?)null, (int?)null));
+    }
+
+    [Test]
+    [Arguments("https://Boat.local/admin", "https://boat.local:443")]
+    [Arguments("http://boat.local", "http://boat.local:80")]
+    [Arguments(" http://boat.local:3000/ ", "http://boat.local:3000")]
+    [Arguments("ftp://boat.local", "")]
+    [Arguments("boat local", "")]
+    [Arguments("", "")]
+    public async Task AServerAddress_IsStoredAsSchemeHostAndPort(string typed, string stored)
+    {
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
+
+        await svc.SetStandaloneServerUrlAsync(typed);
+
+        await Assert.That(svc.StandaloneServerUrl).IsEqualTo(stored);
     }
 
     [Test]
@@ -1732,7 +1803,7 @@ public class AppSettingsServiceTests
         // the session) but swallow the persistence failure. Without
         // this, a fresh user toggling the master flag in private mode
         // would freeze the Settings page on a JSException bubble-up.
-        var svc = SettingsServiceFactory.Create(new ThrowingKv());
+        var svc = SettingsServiceFactory.Create(new FailingKv(() => new Microsoft.JSInterop.JSException("storage disabled")));
         await svc.InitializeAsync();
 
         await svc.SetChartUpscaleEnabledAsync(false);
@@ -1743,7 +1814,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task SetChartUpscaleLevelsAsync_StorageThrows_KeepsInMemoryStateAndDoesNotCrash()
     {
-        var svc = SettingsServiceFactory.Create(new ThrowingKv());
+        var svc = SettingsServiceFactory.Create(new FailingKv(() => new Microsoft.JSInterop.JSException("storage disabled")));
         await svc.InitializeAsync();
 
         await svc.SetChartUpscaleLevelsAsync(3);
@@ -1960,12 +2031,32 @@ public class AppSettingsServiceTests
         await Assert.That(svc.DistanceRingsCount).IsEqualTo(4);
     }
 
-    private sealed class ThrowingKv : IKeyValueStore
+    /// <summary>Gives what was put in it, and fails at everything else.</summary>
+    private sealed class FailingKv(Func<Exception> failure) : InMemoryKv
     {
-        public Task<string?> GetAsync(string key, CancellationToken ct = default)
-            => throw new Microsoft.JSInterop.JSException("storage disabled (test)");
-        public Task SetAsync(string key, string value, CancellationToken ct = default)
-            => throw new Microsoft.JSInterop.JSException("storage disabled (test)");
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) =>
+            Values.TryGetValue(key, out var value) ? Task.FromResult<string?>(value) : throw failure();
+
+        public override Task SetAsync(string key, string value, CancellationToken ct = default) => throw failure();
+
+        public override Task RemoveAsync(string key, CancellationToken ct = default) => throw failure();
+    }
+
+    /// <summary>Answers the read of all settings when the test says.</summary>
+    private sealed class HeldKv : IKeyValueStore
+    {
+        public TaskCompletionSource Release { get; } = new();
+        public int Reads { get; private set; }
+
+        public async Task<string?[]> GetManyAsync(IReadOnlyList<string> keys, CancellationToken ct = default)
+        {
+            Reads++;
+            await Release.Task;
+            return new string?[keys.Count];
+        }
+
+        public Task<string?> GetAsync(string key, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task SetAsync(string key, string value, CancellationToken ct = default) => Task.CompletedTask;
         public Task RemoveAsync(string key, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

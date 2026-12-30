@@ -5,8 +5,8 @@ namespace OnaPlotter.Components.Map;
 /// <see cref="MapKeyboardShortcuts.All"/> (key + help-card label), an arm
 /// in <see cref="MapKeyboardShortcuts.DispatchAsync"/>, and the handler
 /// method on <see cref="IMapShortcutHandler"/>. The JS key gate and the
-/// help card read the table, and MapKeyboardShortcutsTests fails for a
-/// value without a dispatch arm.</remarks>
+/// help card read the table, and the compiler refuses a value without a
+/// dispatch arm.</remarks>
 public enum MapShortcut
 {
     Follow,
@@ -108,6 +108,5 @@ public static class MapKeyboardShortcuts
         MapShortcut.Undo => h.UndoAsync(),
         MapShortcut.ZoomIn => h.ZoomInAsync(),
         MapShortcut.ZoomOut => h.ZoomOutAsync(),
-        _ => throw new ArgumentOutOfRangeException(nameof(action), action, "No handler for this shortcut."),
     };
 }

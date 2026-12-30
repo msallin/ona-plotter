@@ -29,15 +29,14 @@ internal static class ForecastBarText
     {
         ForecastKind.Wind => "Wind forecast",
         ForecastKind.Current => "Tidal current",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "unknown forecast"),
     };
 
     /// <summary>What is wrong with a forecast on the chart; null when nothing
     /// is.</summary>
     public static string? Problem(ForecastKind kind, ForecastStatus status, DateTime nowUtc, TimeZoneInfo zone) => status.State switch
     {
-        ForecastState.Stale when status.FetchedUtc is { } fetched =>
-            $"{Name(kind)} from {WeatherFormat.Clock(fetched, nowUtc, zone)}{(Age(nowUtc - fetched) is { } age ? $" ({age} old)" : "")}",
+        ForecastState.Stale =>
+            $"{Name(kind)} from {WeatherFormat.Clock(status.FetchedUtc!.Value, nowUtc, zone)}{(Age(nowUtc - status.FetchedUtc.Value) is { } age ? $" ({age} old)" : "")}",
         ForecastState.Incomplete => $"{Name(kind)} incomplete",
         ForecastState.NotLoaded => $"{Name(kind)} not loaded",
         ForecastState.NoForecast => kind == ForecastKind.Current ? "No tidal current data for this place and time" : "No wind forecast for this hour",
@@ -57,8 +56,7 @@ internal static class ForecastBarText
     {
         string? state = status.State switch
         {
-            ForecastState.Stale when status.FetchedUtc is { } fetched =>
-                Age(nowUtc - fetched) is { } age ? $"{age} old" : "no update",
+            ForecastState.Stale => Age(nowUtc - status.FetchedUtc!.Value) is { } age ? $"{age} old" : "no update",
             ForecastState.Incomplete => "partial",
             ForecastState.NotLoaded => "not loaded",
             ForecastState.NoForecast => "no data",

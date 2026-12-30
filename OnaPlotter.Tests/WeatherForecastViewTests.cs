@@ -147,6 +147,16 @@ public class WeatherForecastViewTests
     }
 
     [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    public async Task FailureWithoutAMessage_IsAPlainSentence(string? message)
+    {
+        var view = Build(failure: WeatherFailure.Transient, message: message);
+
+        await Assert.That(view.Message).IsEqualTo("Forecast unavailable.");
+    }
+
+    [Test]
     public async Task FailureWithHeldForecast_ShowsRowsAndAnOfflineNote()
     {
         var view = Build(forecast: Forecast(), failure: WeatherFailure.Transient);

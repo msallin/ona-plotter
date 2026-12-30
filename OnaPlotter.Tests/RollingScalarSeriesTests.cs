@@ -127,6 +127,17 @@ public class RollingScalarSeriesTests
     }
 
     [Test]
+    public async Task Mean_OfAWindowTheSamplesAreAllOlderThan_Null()
+    {
+        var clock = TestClock.New();
+        var s = new RollingScalarSeries(TimeSpan.FromHours(1), clock);
+        s.Add(5);
+        clock.Advance(TimeSpan.FromMinutes(10));
+
+        await Assert.That(s.Mean(TimeSpan.FromMinutes(1))).IsNull();
+    }
+
+    [Test]
     public async Task Constructor_NonPositiveRetention_Throws()
     {
         await Assert.That(() => new RollingScalarSeries(TimeSpan.Zero, TestClock.New()))

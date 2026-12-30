@@ -9,10 +9,11 @@ internal sealed class RaceTimer(TimeProvider time, Action tick) : IAsyncDisposab
 {
     internal static readonly TimeSpan Countdown = TimeSpan.FromMinutes(5);
 
-    private ClockMoment? _started;
+    private ClockMoment _started;
+    // There while a countdown runs.
     private ITimer? _timer;
 
-    public bool Active => _started is not null;
+    public bool Active => _timer is not null;
 
     /// <summary>The time left as minutes and seconds, rounded up so that no
     /// time shows as gone before it is; "GO!" from the gun on; empty while
@@ -21,8 +22,8 @@ internal sealed class RaceTimer(TimeProvider time, Action tick) : IAsyncDisposab
     {
         get
         {
-            if (_started is not { } started) return "";
-            var left = Left(started);
+            if (!Active) return "";
+            var left = Left();
             if (left <= TimeSpan.Zero) return "GO!";
             long seconds = (left.Ticks + TimeSpan.TicksPerSecond - 1) / TimeSpan.TicksPerSecond;
             return $"{seconds / 60}:{seconds % 60:D2}";
@@ -32,10 +33,10 @@ internal sealed class RaceTimer(TimeProvider time, Action tick) : IAsyncDisposab
     /// <summary>Starts a new countdown, or ends the one that runs.</summary>
     public void Toggle()
     {
-        if (Active)
+        if (_timer is { } running)
         {
-            _started = null;
-            _timer?.Dispose();
+            running.Dispose();
+            _timer = null;
         }
         else
         {
@@ -47,13 +48,14 @@ internal sealed class RaceTimer(TimeProvider time, Action tick) : IAsyncDisposab
 
     public ValueTask DisposeAsync() => _timer?.DisposeAsync() ?? ValueTask.CompletedTask;
 
-    private TimeSpan Left(ClockMoment started) => Countdown - ClockMoment.Now(time).Since(started, time);
+    private TimeSpan Left() => Countdown - ClockMoment.Now(time).Since(_started, time);
 
     // One shot to the next whole second left: a periodic timer drifts from
     // the gun by every late tick. None after the gun, where nothing changes.
     private void Tick()
     {
-        if (_started is { } started && Left(started) is var left && left > TimeSpan.Zero)
+        var left = Left();
+        if (left > TimeSpan.Zero)
         {
             // Whole milliseconds, rounded up: a timer drops the rest and
             // would fire just short of the second.

@@ -30,7 +30,6 @@ public static class CoordinateFormats
         CoordinateFormat.Dd => "DD",
         CoordinateFormat.Ddm => "DDM",
         CoordinateFormat.Dms => "DMS",
-        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
     /// <summary>The format after this one, the first after the last.</summary>
@@ -39,7 +38,6 @@ public static class CoordinateFormats
         CoordinateFormat.Dd => CoordinateFormat.Ddm,
         CoordinateFormat.Ddm => CoordinateFormat.Dms,
         CoordinateFormat.Dms => CoordinateFormat.Dd,
-        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
     /// <summary>The stored text: "dd", "ddm", "dms".</summary>
@@ -48,7 +46,6 @@ public static class CoordinateFormats
         CoordinateFormat.Dd => "dd",
         CoordinateFormat.Ddm => "ddm",
         CoordinateFormat.Dms => "dms",
-        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
     /// <summary>The format of a stored text; the default for any other.</summary>

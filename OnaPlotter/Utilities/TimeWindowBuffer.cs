@@ -111,7 +111,6 @@ internal sealed class TimeWindowBuffer<T> where T : struct, ITimedSample
     /// </summary>
     public void Seed(IEnumerable<T> recorded, TimeSpan minGap)
     {
-        ArgumentNullException.ThrowIfNull(recorded);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(minGap, TimeSpan.Zero);
         var now = Now;
         var cutoff = now - MaxRetention;
@@ -193,13 +192,9 @@ internal sealed class TimeWindowBuffer<T> where T : struct, ITimedSample
         // Compact when the dead prefix reaches half the list size,
         // amortising the O(N) shift to O(1) per eviction.
         if (Head > 0 && Head >= _samples.Count / 2)
-            Compact();
-    }
-
-    private void Compact()
-    {
-        if (Head == 0) return;
-        _samples.RemoveRange(0, Head);
-        Head = 0;
+        {
+            _samples.RemoveRange(0, Head);
+            Head = 0;
+        }
     }
 }

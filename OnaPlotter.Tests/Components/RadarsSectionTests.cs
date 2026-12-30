@@ -18,8 +18,8 @@ namespace OnaPlotter.Tests.Components;
 /// </summary>
 public class RadarsSectionTests
 {
-    private static RadarInfo Radar(string id, int? range = 1852) =>
-        new() { Id = id, Name = "R200", Brand = "AcmeRadar", Status = "transmit", Range = range };
+    private static RadarInfo Radar(string id, int? range = 1852, string status = "transmit") =>
+        new() { Id = id, Name = "R200", Brand = "AcmeRadar", Status = status, Range = range };
 
     private static IRenderedComponent<RadarsSection> RenderExpanded(
         Bunit.BunitContext ctx,
@@ -150,6 +150,35 @@ public class RadarsSectionTests
 
         await Assert.That(ticks).IsEquivalentTo([(radar, true)]);
         await Assert.That(ranges).IsEquivalentTo([(radar, 2000)]);
+    }
+
+    [Test]
+    [Arguments("transmit", "Standby", RadarPower.Standby)]
+    [Arguments("standby", "Transmit", RadarPower.Transmit)]
+    public async Task The_Power_Button_Asks_For_The_Other_State(string status, string label, RadarPower asked)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var radar = Radar("r1", status: status);
+        var requests = new List<(RadarInfo, RadarPower)>();
+        var cut = ctx.Render<RadarsSection>(p => p
+            .Add(x => x.Radars, [radar])
+            .Add(x => x.Enabled, new HashSet<string>())
+            .Add(x => x.OnSetPower, requests.Add));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(cut.Find(".radar-power-btn").TextContent.Trim()).IsEqualTo(label);
+        cut.Find(".radar-power-btn").Click();
+
+        await Assert.That(requests).IsEquivalentTo([(radar, asked)]);
+    }
+
+    [Test]
+    public async Task A_Radar_Without_A_Range_Offers_None()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [Radar("r1", range: null)]);
+
+        await Assert.That(cut.FindAll(".radar-range-select").Count).IsEqualTo(0);
     }
 
     // --- spoke-stream chip ----------------------------------------------

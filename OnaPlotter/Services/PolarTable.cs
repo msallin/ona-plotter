@@ -139,11 +139,10 @@ public sealed class PolarTable
         return new PolarTable(tws, twa, speeds);
     }
 
-    /// <summary>Target speed in knots; either tack's angle.</summary>
+    /// <summary>Target speed in knots; either tack's angle, -180 to 180.</summary>
     public double Speed(double twaDeg, double twsKn)
     {
         double absTwa = Math.Abs(twaDeg);
-        if (absTwa > 180) absTwa = 360 - absTwa;
 
         var (twaLo, twaHi, twaFrac) = Bracket(TwaValues, absTwa);
         var (twsLo, twsHi, twsFrac) = Bracket(TwsValues, twsKn);

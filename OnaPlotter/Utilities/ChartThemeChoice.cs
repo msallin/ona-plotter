@@ -25,7 +25,6 @@ public static class ChartThemeChoices
         ChartThemeChoice.Dark => "dark",
         ChartThemeChoice.Light => "light",
         ChartThemeChoice.HighContrast => "high-contrast",
-        _ => throw new ArgumentOutOfRangeException(nameof(choice), choice, null),
     };
 
     /// <summary>The choice of a stored text; the default for any other.</summary>

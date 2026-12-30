@@ -114,7 +114,7 @@
         // The helm tapped it, or left, just as its time was up.
         if (!_tipOpen) return;
         _tipOpen = false;
-        _tipTimer?.Dispose();
+        _tipTimer!.Dispose();
         await StoreSeenAsync(TipKey);
     }
 

@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Bunit;
 using OnaPlotter.Components.Map;
+using OnaPlotter.Engine;
 using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 
@@ -187,6 +189,28 @@ public class MapPageEngineHealthTests
         page.Cut.Render();
         await Assert.That(page.Bridge.Reinits).IsEqualTo(1);
         await Assert.That(Messages(page).Count(m => m == Restarting)).IsEqualTo(1);
+    }
+
+    // The anchor's handle takes only its own drag; the others take every press.
+    [Test]
+    [Arguments("anchor", true)]
+    [Arguments("route", false)]
+    [Arguments("region", false)]
+    [Arguments("measure", false)]
+    public async Task The_Charts_Menu_Opens_During_An_Anchor_Move_But_No_Other_Edit(string edit, bool opens)
+    {
+        await using var page = await GlPageAsync();
+        await OpenEditAsync(page, edit);
+
+        await page.Cut.InvokeAsync(() =>
+        {
+            page.Bridge.Pointer(PointerEventType.Down, 1, 150, 150, PointerKind.Mouse, buttons: 2);
+            page.Bridge.Pointer(PointerEventType.Up, 1, 150, 150, PointerKind.Mouse, buttons: 0, atMs: 50);
+        });
+        page.Bridge.Settle(200);
+        await ((ViewLayer)page.Layers.View).CallbacksRun;
+
+        await Assert.That(page.Cut.FindAll(".ctx-menu-item").Count > 0).IsEqualTo(opens);
     }
 
     private static string? Notice(MapPageFixture page) =>

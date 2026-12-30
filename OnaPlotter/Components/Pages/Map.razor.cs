@@ -21,122 +21,70 @@ namespace OnaPlotter.Components.Pages;
 /// </summary>
 public partial class Map
 {
-    // ---- Waypoint (delete, focus, go, edit, share) -------------------
-    /// <summary>Invoked from the waypoint popup's Delete button.</summary>
-    public Task DeleteWaypoint(string id)
-        => DeleteWaypointCore(id, _waypoints.Find(id));
+    // ---- What the popups ask for --------------------------------------
 
-    /// <param name="wp">The waypoint when the caller has it; null when the
-    /// id is not in the loaded list.</param>
-    private async Task DeleteWaypointCore(string id, SignalkWaypoint? wp)
+    /// <summary>Does <paramref name="act"/> to what a popup is about, as the
+    /// store has it now; tells the helm when it is gone meanwhile.</summary>
+    private Task WithAsync<T>(ResourceKind kind, T? item, Func<T, Task> act) where T : class
     {
-        // Resolve a helm-readable label up front so the failure toasts
-        // can name the waypoint that didn't delete; helm bulk-deleting
-        // shouldn't have to guess which one threw.
-        string label = ShortId.NameOr(wp?.Name, id);
-
-        // MOB waypoints are persistent history per the safety contract
-        // (cleared MOBs flip isActive=false but stay on the chart so
-        // the helm can revisit "where the casualty was"). Delete is
-        // refused with a helm-facing toast; the popup also hides the
-        // Delete button when isMob, but this method is the trust
-        // boundary - a stale UI shouldn't bypass the contract.
-        // The store copy is checked too: a delta can turn the waypoint
-        // into a MOB before this page's copy has been refreshed.
-        switch (WaypointDeleteGuard.Check(wp, ResourceStore.GetWaypoint(id)))
-        {
-            case WaypointDeleteVerdict.IsMob:
-                Toasts.Warning($"MOB waypoint '{label}' cannot be deleted (persistent history)");
-                return;
-            case WaypointDeleteVerdict.Unknown:
-                Toasts.Warning("Waypoint not found");
-                return;
-        }
-
-        await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
-    }
-
-    /// <summary>Popup-side Go: PUT the waypoint as the SignalK
-    /// course destination. Mirror of <see cref="NavigateToWaypoint"/>
-    /// so the affordance is identical from the layers panel and the
-    /// popup.</summary>
-    public async Task WaypointGoTo(string id)
-    {
-        var wp = _waypoints.Find(id);
-        if (wp is null) { Toasts.Warning("Waypoint not found"); return; }
-        await NavigateToWaypoint(wp);
-    }
-
-    /// <summary>Popup-side Edit: open the same dialog used for
-    /// Create, pre-filled with the waypoint's current name +
-    /// description. A single-field prompt would hide the description
-    /// and force two trips (one to rename, a separate flow to edit
-    /// description); the reused dialog gives a single edit surface.</summary>
-    public Task WaypointEdit(string id)
-    {
-        var wp = _waypoints.Find(id);
-        if (wp is null) { Toasts.Warning("Waypoint not found"); return Task.CompletedTask; }
-        OpenWaypointEditDialog(wp);
-        StateHasChanged();
+        if (item is not null) return act(item);
+        Toasts.Warning($"{kind} not found");
         return Task.CompletedTask;
     }
 
-    /// <summary>Popup-side Share: the waypoint as the text another plotter
-    /// can paste (<see cref="SharedPin"/>).</summary>
-    public async Task WaypointShare(string id)
+    // ---- Waypoint (delete, go, edit, share) --------------------------
+    public Task DeleteWaypoint(string id) => WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), wp =>
     {
-        var wp = _waypoints.Find(id);
-        if (wp?.Latitude is not { } lat || wp.Longitude is not { } lon)
-        {
-            Toasts.Warning("Waypoint not found"); return;
-        }
-        await ShareService.ShareTextAsync(wp.DisplayName, SharedPin.Text(wp, lat, lon, ShareStamp.Now(SignalkClient, Time)));
-    }
+        string label = ShortId.NameOr(wp.Name, id);
+        // A MOB's waypoint is persistent history: the helm can revisit where
+        // the casualty was. The popup hides its Delete button for one, but it
+        // may show the waypoint from before it was a MOB's.
+        if (WaypointDeleteGuard.Check(_waypoints.Find(id), wp) is not WaypointDeleteVerdict.IsMob)
+            return Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
+        Toasts.Warning($"MOB waypoint '{label}' cannot be deleted (persistent history)");
+        return Task.CompletedTask;
+    });
+
+    public Task WaypointGoTo(string id) =>
+        WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), NavigateToWaypoint);
+
+    public Task WaypointEdit(string id) => WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), wp =>
+    {
+        OpenWaypointEditDialog(wp);
+        return InvokeAsync(StateHasChanged);
+    });
+
+    /// <summary>Shares the waypoint as the text another plotter can paste
+    /// (<see cref="SharedPin"/>).</summary>
+    public Task WaypointShare(string id) => WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), wp =>
+    {
+        if (wp.Latitude is { } lat && wp.Longitude is { } lon)
+            return ShareService.ShareTextAsync(wp.DisplayName, SharedPin.Text(wp, lat, lon, ShareStamp.Now(SignalkClient, Time)));
+        TellNoPosition(wp.DisplayName);
+        return Task.CompletedTask;
+    });
 
     // ---- Note (delete, go, edit, share, focus) -----------------------
-    /// <summary>Invoked from the note popup's Delete button.</summary>
-    public Task DeleteNote(string id)
-    {
-        string label = ShortId.NameOr(_notes.Find(id)?.Title, id);
-        return Toasts.DeleteAsync("note", label, () => ResourceStore.DeleteNoteAsync(id));
-    }
+    public Task DeleteNote(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), note =>
+        Toasts.DeleteAsync("note", ShortId.NameOr(note.Title, id), () => ResourceStore.DeleteNoteAsync(id)));
 
-    /// <summary>Run by the popup's Go button: PUT the note's
-    /// position as the SignalK course destination. Mirrors the
-    /// layers-panel NavigateToNote on Map.razor.</summary>
-    public async Task NoteGoTo(string id)
-    {
-        var note = _notes.Find(id);
-        if (note?.Position is null)
-        {
-            Toasts.Warning("Note not found"); return;
-        }
-        await NavigateToNote(note);
-    }
+    public Task NoteGoTo(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), NavigateToNote);
 
-    /// <summary>Run by the popup's Edit button: open the same dialog used for
-    /// Add Note, pre-filled with the current title + description. A
-    /// single-field prompt would hide the description and force two trips
-    /// (one to rename, a separate flow to edit description); the reused
-    /// dialog gives a single edit surface.
-    /// </summary>
-    public Task NoteEdit(string id)
+    public Task NoteEdit(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), note =>
     {
-        var note = _notes.Find(id);
-        if (note is null) { Toasts.Warning("Note not found"); return Task.CompletedTask; }
         OpenNoteEditDialog(note);
-        StateHasChanged();
-        return Task.CompletedTask;
-    }
+        return InvokeAsync(StateHasChanged);
+    });
 
-    /// <summary>Run by the popup's Share button, as
-    /// <see cref="WaypointShare"/>.</summary>
-    public async Task NoteShare(string id)
+    /// <summary>As <see cref="WaypointShare"/>.</summary>
+    public Task NoteShare(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), note =>
     {
-        var note = _notes.Find(id);
-        if (note?.Position is not { } at) { Toasts.Warning("Note not found"); return; }
-        await ShareService.ShareTextAsync(ShortId.NameOr(note.Title, note.Id), SharedPin.Text(note, at.Latitude, at.Longitude, ShareStamp.Now(SignalkClient, Time)));
-    }
+        string name = ShortId.NameOr(note.Title, id);
+        if (note.Position is { } at)
+            return ShareService.ShareTextAsync(name, SharedPin.Text(note, at.Latitude, at.Longitude, ShareStamp.Now(SignalkClient, Time)));
+        TellNoPosition(name);
+        return Task.CompletedTask;
+    });
 
     private async Task FocusNote(SignalkNote note)
     {
@@ -165,14 +113,13 @@ public partial class Map
     {
         contextMenuVisible = false;
         _regionDraft = new RegionDraft(lat, lon, _regionShape);
-        DrawRegionDraft();
+        DrawRegionDraft(_regionDraft);
     }
 
     // The chart shows the circle the dialog would save, so its size is seen
     // before it is; a polygon has none.
-    private void DrawRegionDraft()
+    private void DrawRegionDraft(RegionDraft draft)
     {
-        if (_regionDraft is not { } draft) return;
         _regionShape = draft.Shape;
         if (draft.Shape == RegionShape.Circle)
             Layers.NotesRegions.SetCirclePreview(draft.Lat, draft.Lon, draft.RadiusMeters);
@@ -189,9 +136,8 @@ public partial class Map
 
     // The name and the hazard flag show in the edit's bar, the description
     // goes along for the save.
-    private async Task StartPolygonFromDialog()
+    private async Task StartPolygonFromDialog(RegionDraft draft)
     {
-        if (_regionDraft is not { } draft) return;
         // While the helm keeps an edit that is open, the dialog stays too.
         if (!await EnterEditAsync() || _regionDraft != draft) return;
         _regionDraft = null;
@@ -199,13 +145,12 @@ public partial class Map
         ClearCirclePreview();
     }
 
-    private Task SaveRegion() => RegionSaves.RunAsync(SaveRegionInner);
+    private Task SaveRegion(RegionDraft draft) => RegionSaves.RunAsync(ct => SaveRegionInner(draft, ct));
 
     // As for a drawn one, only a save that succeeded ends it: after any other
     // the dialog is still there with what the helm entered.
-    private async Task SaveRegionInner(CancellationToken ct)
+    private async Task SaveRegionInner(RegionDraft draft, CancellationToken ct)
     {
-        if (_regionDraft is not { } draft) return;
         var entered = draft.Entered;
         string title = string.IsNullOrWhiteSpace(entered.Title)
             ? $"Region {Time.GetLocalNow():HH:mm}"
@@ -231,7 +176,7 @@ public partial class Map
         // The helm may have closed the dialog meanwhile, and opened it anew.
         // Once the save was given up the dialog is the helm's again.
         if (ct.IsCancellationRequested || _regionDraft != draft) return;
-        if (draft.Entered == entered) CancelRegionDialog();
+        if (draft.Entered.Equals(entered)) CancelRegionDialog();
         else
         {
             // The next save writes it over this one, at the same id.
@@ -244,29 +189,15 @@ public partial class Map
     /// hidden: it is not on the chart, its hazard alarm is on.</summary>
     private string RegionsHiddenNote => RegionsVisible ? "" : "; regions are hidden on the chart";
 
-    public Task DeleteRegion(string id)
-    {
-        string label = ShortId.NameOr(_regions.Find(id)?.Name, id);
-        return Toasts.DeleteAsync("region", label, () => ResourceStore.DeleteRegionAsync(id));
-    }
+    public Task DeleteRegion(string id) => WithAsync(ResourceKind.Region, ResourceStore.GetRegion(id), region =>
+        Toasts.DeleteAsync("region", ShortId.NameOr(region.Name, id), () => ResourceStore.DeleteRegionAsync(id)));
 
-    /// <summary>Popup-side Edit gesture. The region popup's Edit button
-    /// fires this with the region's id; we look up the cached
-    /// <c>SignalkRegion</c> and hand it to the existing
-    /// <c>EditRegion(SignalkRegion)</c> path used by the Layers-panel
-    /// Edit button. Same code, two entry points; the popup just
-    /// short-circuits the "open Layers panel, find the row" flow for
-    /// the helm who tapped the region directly on the chart.</summary>
-    public async Task EditRegion(string id)
+    public Task EditRegion(string id) => WithAsync(ResourceKind.Region, ResourceStore.GetRegion(id), async region =>
     {
-        var region = _regions.Find(id);
-        if (region is null)
-        {
-            Toasts.Warning($"Region '{id}' not found - it may have been deleted from another plotter");
-            return;
-        }
         await EditRegion(region);
-    }
+        // The popup is not the page's: its press renders nothing here.
+        StateHasChanged();
+    });
 
     // --- Route popup actions -------------------------------------------
     //
@@ -274,17 +205,15 @@ public partial class Map
 
     /// <summary>
     /// Jumps the active route to a specific 0-based leg index. Wired to a
-    /// tap on a non-active waypoint of the route polyline (the
-    /// next-WP marker is skipped since it's already the target): the
+    /// tap on a non-active waypoint of the route polyline (the chart
+    /// skips the next-WP marker, which is already the target): the
     /// "tap a WP to make it the next leg" gesture for re-routing on the
     /// fly without entering edit mode. Asks before re-routing.
     /// </summary>
     public Task JumpToRouteWaypoint(string routeId, int pointIndex)
-        => !string.IsNullOrEmpty(routeId) && pointIndex >= 0
-            // Drawn anew this moment, there is no telling what the tap was for.
-            ? SetNextWaypointAsync(pointIndex, _live!.ActiveRoute.DrawnPoints(Data) is { } points && points.RouteId == routeId
-                && pointIndex < points.Coords.Length ? points : null, confirm: true)
-            : Task.CompletedTask;
+        // Drawn anew this moment, there is no telling what the tap was for.
+        => SetNextWaypointAsync(pointIndex, _live!.ActiveRoute.DrawnPoints(Data) is { } points && points.RouteId == routeId
+            && pointIndex < points.Coords.Length ? points : null, confirm: true);
 
     /// <summary>
     /// Makes a waypoint of the active route the
@@ -326,7 +255,7 @@ public partial class Map
 
         if (confirm)
         {
-            string routeLabel = Data.ActiveRouteName is { Length: > 0 } n ? $"'{n}'" : "the active route";
+            string routeLabel = string.IsNullOrWhiteSpace(Data.ActiveRouteName) ? "the active route" : $"'{Data.ActiveRouteName}'";
             bool ok = await Confirmations.ConfirmAsync(
                 $"Skip to waypoint {wpNumber} of {routeLabel}?");
             if (!ok) return;
@@ -364,16 +293,15 @@ public partial class Map
         Toasts.CommandAsync("Undo", () => RouteRequests.MakeNextAsync(seen, undoIndex, onlyFrom: madeNext),
             success: NextWaypointToast(madeNext, undoIndex));
 
-    public async Task DeleteRouteById(string id, bool isTemporary)
+    public Task DeleteRouteById(string id, bool isTemporary) => WithAsync(ResourceKind.Route, ResourceStore.GetRoute(id), async route =>
     {
-        string label = ShortId.NameOr(ResourceStore.GetRoute(id)?.Name, id);
         // Off the server it leaves the chart by itself, but it is not known
         // there whether for good, so only here the switch is forgotten.
-        bool isGone = await Toasts.DeleteAsync("route", label, 
+        bool isGone = await Toasts.DeleteAsync("route", ShortId.NameOr(route.Name, id),
             () => isTemporary ? RouteRequests.DeleteTemporaryAsync(id) : RouteRequests.DeleteAsync(id));
         if (!isGone || !EnabledRoutes.Contains(id)) return;
         await (_live is { } live ? live.SavedRoutes.ForgetAsync(id) : KeepRouteChoiceAsync(id, enabled: false));
-    }
+    });
 
     /// <summary>
     /// Stops the currently-active SignalK course. Called from the
@@ -419,9 +347,6 @@ public partial class Map
         await Settings.SetFollowBoatAsync(false);
     }
 
-    private void ToggleRegionsVisible(bool visible)
-    {
-        _live?.Resources.SetRegionsVisible(visible, _regions.Items);
-    }
-
+    // The panel lists regions, and their switch, only once the chart has them.
+    private void ToggleRegionsVisible(bool visible) => _live!.Resources.SetRegionsVisible(visible, _regions.Items);
 }

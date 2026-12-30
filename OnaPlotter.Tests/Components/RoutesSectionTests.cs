@@ -1,9 +1,12 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -56,6 +59,25 @@ public class RoutesSectionTests
 
         await Assert.That(string.Join(",", cut.FindAll(".chart-name").Select(n => n.TextContent)))
             .IsEqualTo("My Passage,aabbccdd,11223344");
+    }
+
+    [Test]
+    public async Task ATemporaryRoute_IsCalledSo()
+    {
+        var body = JsonNode.Parse("""
+            {"name":"Day sail","feature":{"type":"Feature","properties":{},
+             "geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]}}}
+            """)!.AsObject();
+        TemporaryRoute.Set(body, "Day sail", "r1");
+        var copy = body.Deserialize(SignalkJsonContext.Default.SignalkRoute)!;
+        copy.Id = "copy";
+        copy.Stored = JsonSerializer.SerializeToElement(body, SignalkJsonContext.Default.JsonObject);
+        var (ctx, _) = Context();
+        using var _ctx = ctx;
+        var cut = ctx.Render<RoutesSection>(p => p.Add(x => x.Routes, new[] { copy }));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(cut.Find(".chart-name").TextContent).IsEqualTo("Day sail (temporary)");
     }
 
     [Test]

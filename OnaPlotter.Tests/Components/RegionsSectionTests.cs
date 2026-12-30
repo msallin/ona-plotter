@@ -66,7 +66,8 @@ public class RegionsSectionTests
         var (ctx, _) = Context();
         using var _ctx = ctx;
         var cut = ctx.Render<RegionsSection>(p => p
-            .Add(x => x.Regions, new[] { Region("r1", "Anchorage", "Sand"), Region("r2", "Reef") })
+            // A server's region may have neither name nor description.
+            .Add(x => x.Regions, new[] { Region("r1", "Anchorage", "Sand"), Region("r2", "Reef"), new SignalkRegion { Id = "r3" } })
             .Add(x => x.LayerFilter, filter));
         // Without a row the whole section is gone, header and all.
         foreach (var header in cut.FindAll(".section-toggle")) header.Click();

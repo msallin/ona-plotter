@@ -30,7 +30,7 @@
     <label class="section-header-toggle"
            title="Show every chart, including those outside the current view">
         <input type="checkbox" checked="@ShowAll"
-               @onchange="e => OnToggleShowAll.InvokeAsync((bool)(e.Value ?? false))" />
+               @onchange="e => OnToggleShowAll.InvokeAsync((bool)e.Value!)" />
         <span>Show all</span>
     </label>
     <div class="chart-theme-group" @onclick:stopPropagation>
@@ -99,7 +99,7 @@
                title="@(refusal is null ? null : $"{chart.Name}: {refusal}")">
             <input type="checkbox" checked="@inQuickBar"
                    disabled="@(!renderable)"
-                   @onchange="(e) => OnToggleQuickBar.InvokeAsync((chart, (bool)(e.Value ?? false)))" />
+                   @onchange="(e) => OnToggleQuickBar.InvokeAsync((chart, (bool)e.Value!))" />
             <div class="chart-item-body">
                 <div class="chart-name">
                     @chart.Name

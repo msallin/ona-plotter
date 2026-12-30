@@ -377,8 +377,8 @@
     {
         <HoldsChart />
         <RegionDialog @key="region" Draft="region" Saving="RegionSaves.InFlight"
-                      OnShapeChanged="DrawRegionDraft" OnSave="SaveRegion"
-                      OnStartDrawing="StartPolygonFromDialog" OnCancel="CancelRegionDialog" />
+                      OnShapeChanged="() => DrawRegionDraft(region)" OnSave="() => SaveRegion(region)"
+                      OnStartDrawing="() => StartPolygonFromDialog(region)" OnCancel="CancelRegionDialog" />
     }
 
     @* === Quick Chart Switcher ===
@@ -521,7 +521,7 @@
                      OnDeleteRoute="(r) => DeleteRouteById(r.Id, r.IsTemporary)"
                      OnNavigateToWaypoint="NavigateToWaypoint"
                      OnEditWaypoint="OpenWaypointEditDialog"
-                     OnDeleteWaypoint="DeleteWaypointFromLayers"
+                     OnDeleteWaypoint="(w) => DeleteWaypoint(w.Id)"
                      OnFocusVessel="FocusVessel"
                      OnToggleServerTrack="OnToggleServerTrack"
                      OnServerTrackDurationChanged="OnServerTrackDurationChanged"
@@ -758,8 +758,6 @@
             _ = RefreshRadarsAsync();
         }
     }
-
-    private Task DeleteWaypointFromLayers(SignalkWaypoint wp) => DeleteWaypointCore(wp.Id, wp);
 
     /// <summary>Center the map on a waypoint and dismiss the layers panel so
     /// the helm can see what they just picked. Mirrors

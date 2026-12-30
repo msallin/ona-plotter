@@ -481,8 +481,8 @@
         <SettingField Name="Position format" For="position-format">
             <ChildContent>
                 <select class="form-select form-select-sm" id="position-format"
-                        value="@CoordinateFormats.ToSetting(AppSettings.PositionFormat)"
-                        @onchange="e => SetTextAsync(e, v => AppSettings.SetPositionFormatAsync(CoordinateFormats.Parse(v)))">
+                        @bind:get="CoordinateFormats.ToSetting(AppSettings.PositionFormat)"
+                        @bind:set="v => AppSettings.SetPositionFormatAsync(CoordinateFormats.Parse(v))">
                     @foreach (var format in CoordinateFormats.All)
                     {
                         <option value="@CoordinateFormats.ToSetting(format)">@format.Label() - @CoordinateText.Position(47.6375, -3.5, format)</option>
@@ -651,16 +651,7 @@
                                  Value="AppSettings.ChartUpscaleLevels"
                                  OnChange="v => AppSettings.SetChartUpscaleLevelsAsync((int)v)" />
                     <small class="text-muted">
-                        @(AppSettings.ChartUpscaleLevels switch
-                        {
-                            0 => "0 = off",
-                            1 => "1 = 2x",
-                            2 => "2 = 4x (recommended)",
-                            3 => "3 = 8x",
-                            4 => "4 = 16x",
-                            5 => "5 = 32x",
-                            _ => ""
-                        })
+                        @UpscaleText(AppSettings.ChartUpscaleLevels)
                     </small>
                 </div>
             </ChildContent>
@@ -722,8 +713,8 @@
         <SettingField Name="Course over ground (COG) source" For="cog-readout-source">
             <ChildContent>
                 <select class="form-select form-select-sm" id="cog-readout-source"
-                        value="@AppSettings.CogReadoutSource"
-                        @onchange="e => SetTextAsync(e, AppSettings.SetCogReadoutSourceAsync)">
+                        @bind:get="AppSettings.CogReadoutSource"
+                        @bind:set="AppSettings.SetCogReadoutSourceAsync">
                     <option value="trueSmoothed">COG (True) - smoothed</option>
                     <option value="trueRealtime">COG (True) - realtime</option>
                     <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
@@ -745,8 +736,8 @@
         <SettingField Name="Own COG vector source" For="own-cog-vector-source">
             <ChildContent>
                 <select class="form-select form-select-sm" id="own-cog-vector-source"
-                        value="@AppSettings.OwnCogVectorSource"
-                        @onchange="e => SetTextAsync(e, AppSettings.SetOwnCogVectorSourceAsync)">
+                        @bind:get="AppSettings.OwnCogVectorSource"
+                        @bind:set="AppSettings.SetOwnCogVectorSourceAsync">
                     <option value="trueSmoothed">COG (True) - smoothed</option>
                     <option value="trueRealtime">COG (True) - realtime</option>
                     <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
@@ -766,8 +757,8 @@
         <SettingField Name="Ship orientation source" For="ship-orientation">
             <ChildContent>
                 <select class="form-select form-select-sm" id="ship-orientation"
-                        value="@AppSettings.ShipOrientationSource"
-                        @onchange="e => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync)">
+                        @bind:get="AppSettings.ShipOrientationSource"
+                        @bind:set="AppSettings.SetShipOrientationSourceAsync">
                     <option value="headingTrue">Heading (True)</option>
                     <option value="headingMagnetic">Heading (Magnetic)</option>
                     <option value="cogTrue">COG (True)</option>
@@ -791,8 +782,8 @@
         <SettingField Name="Look ahead" For="follow-look-ahead">
             <ChildContent>
                 <select class="form-select form-select-sm" id="follow-look-ahead"
-                        value="@AppSettings.FollowLookAheadPercent"
-                        @onchange="e => SetIntAsync(e, AppSettings.SetFollowLookAheadPercentAsync)">
+                        @bind:get="AppSettings.FollowLookAheadPercent"
+                        @bind:set="AppSettings.SetFollowLookAheadPercentAsync">
                     @foreach (int percent in FollowChoices.LookAheadPercents)
                     {
                         <option value="@percent">@(percent == 0 ? "Off, boat in the middle" : $"{percent} %")</option>
@@ -809,8 +800,8 @@
         <SettingField Name="Follow again after a pan" For="follow-resume">
             <ChildContent>
                 <select class="form-select form-select-sm" id="follow-resume"
-                        value="@AppSettings.FollowResumeSeconds"
-                        @onchange="e => SetIntAsync(e, AppSettings.SetFollowResumeSecondsAsync)">
+                        @bind:get="AppSettings.FollowResumeSeconds"
+                        @bind:set="AppSettings.SetFollowResumeSecondsAsync">
                     @foreach (int seconds in FollowChoices.ResumeSeconds)
                     {
                         <option value="@seconds">@(seconds == 0 ? "Never" : seconds < 60 ? $"{seconds} s" : $"{seconds / 60} min")</option>
@@ -1052,15 +1043,10 @@
             Toasts.Error("The stored chart tiles could not be cleared. Reload the app and try again.");
     }
 
-    // The service maps an unknown value to a known one, so a dropdown
-    // passes its value through unchecked. InvariantGlobalization is on, so
-    // the culture is fixed.
-    private static Task SetIntAsync(ChangeEventArgs e, Func<int, Task> set)
-        => int.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out int value) ? set(value) : Task.CompletedTask;
-
-    private static Task SetTextAsync(ChangeEventArgs e, Func<string, Task> set)
-        => set(e.Value?.ToString() ?? "");
+    // "2 = 4x (recommended)": each level doubles the chart's closest view.
+    private static string UpscaleText(int levels) =>
+        levels == 0 ? "0 = off"
+        : $"{levels} = {1 << levels}x{(levels == OnaPlotter.Utilities.ChartUpscale.DefaultLevels ? " (recommended)" : "")}";
 
     // Read at each render, so a rule's own switch moves the master switch too.
     private bool AllAlarmsEnabled => AppSettings.DisabledAlarmRules.Count == 0;
@@ -1111,11 +1097,7 @@
         await AppSettings.InitializeAsync();
     }
 
-    private async void Rerender()
-    {
-        try { await InvokeAsync(StateHasChanged); }
-        catch (ObjectDisposedException) { }
-    }
+    private void Rerender() => _ = InvokeAsync(StateHasChanged);
 
     private TideCoverage TideCoverageNow()
     {

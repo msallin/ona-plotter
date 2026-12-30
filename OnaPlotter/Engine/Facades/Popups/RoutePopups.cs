@@ -59,8 +59,6 @@ public sealed class RoutePopups(RouteLayer routes) : IPopupSource
         public bool AnchorIsPlaced => true;
         public double GapPx => PopupGaps.Marker;
         public bool AutoPan => true;
-        // A tap opens the popup where it landed, it never toggles.
-        public bool TapCloses => false;
 
         public bool TryAnchor(out WorldPoint world, out bool changed)
         {
@@ -88,8 +86,6 @@ public sealed class RoutePopups(RouteLayer routes) : IPopupSource
         public int Index => index;
         public bool AnchorIsPlaced => true;
         public double GapPx => PopupGaps.TooltipRight;
-        public bool AutoPan => false;
-        public bool TapCloses => false;
 
         public bool TryAnchor(out WorldPoint world, out bool changed)
         {
@@ -120,8 +116,6 @@ public sealed class RoutePopups(RouteLayer routes) : IPopupSource
         public int Index => index;
         public bool AnchorIsPlaced => true;
         public double GapPx => WaypointTooltipGapPx;
-        public bool AutoPan => false;
-        public bool TapCloses => false;
 
         public bool TryAnchor(out WorldPoint world, out bool changed)
         {
@@ -136,7 +130,7 @@ public sealed class RoutePopups(RouteLayer routes) : IPopupSource
         {
             routes.TryGetWaypoint(routeId, index, out _, out _label, out _isNext);
             return _isNext
-                ? new RouteWaypointTooltip(routeId, index, RouteTexts.NextTitle(_label), null, TellsForecast: _label?.Full is { Length: > 0 })
+                ? new RouteWaypointTooltip(routeId, index, RouteTexts.NextTitle(_label), null, TellsForecast: _label!.Full is { Length: > 0 })
                 : new RouteWaypointTooltip(routeId, index, RouteTexts.Waypoint(index, _label), _label?.Full);
         }
 

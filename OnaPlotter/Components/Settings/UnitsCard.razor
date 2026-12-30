@@ -9,8 +9,8 @@
 <SettingField Name="Units" For="units">
     <ChildContent>
         <select class="form-select form-select-sm" id="units"
-                value="@UnitChoices.ToSetting(AppSettings.Units)"
-                @onchange="e => AppSettings.SetUnitsAsync(UnitChoices.Parse(e.Value?.ToString()))">
+                @bind:get="UnitChoices.ToSetting(AppSettings.Units)"
+                @bind:set="v => AppSettings.SetUnitsAsync(UnitChoices.Parse(v))">
             @foreach (var (choice, label) in UnitChoices.All)
             {
                 <option value="@UnitChoices.ToSetting(choice)">@label@(choice.Units() is { } units ? $" - {Symbols(units)}" : "")</option>

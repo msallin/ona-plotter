@@ -11,18 +11,10 @@ namespace OnaPlotter.Components.Map.Popups;
 /// </summary>
 public static class PopupText
 {
-    /// <summary>The dash of a missing number.</summary>
-    public const string Missing = "--";
-
     /// <summary>The dash of a missing date.</summary>
     public const string MissingDate = "—";
 
     private static readonly string[] Days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-    /// <summary>The number with so many decimals, or <see cref="Missing"/> for none.
-    /// Example: (12.345, 1) gives "12.3"; (null, 2) gives "--".</summary>
-    public static string Fixed(double? n, int digits) =>
-        n is double v ? v.ToString("F" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : Missing;
 
     /// <summary>The signalk-flags image of an MMSI on the server at
     /// <paramref name="baseUrl"/> (trailing slashes dropped;
@@ -55,10 +47,10 @@ public static class PopupText
             : null;
 
     /// <summary>An age: "12 s ago", "3 min ago", "2 h 5 min ago",
-    /// or null for a missing or negative age (clock skew).</summary>
-    public static string? Ago(double? ageSeconds)
+    /// or null for a negative age (clock skew).</summary>
+    public static string? Ago(double s)
     {
-        if (ageSeconds is not double s || !double.IsFinite(s) || s < 0) return null;
+        if (s < 0) return null;
         if (s < 60) return string.Create(CultureInfo.InvariantCulture, $"{Math.Round(s, MidpointRounding.AwayFromZero)} s ago");
         long m = (long)Math.Floor(s / 60);
         if (m < 60) return string.Create(CultureInfo.InvariantCulture, $"{m} min ago");
@@ -96,7 +88,7 @@ public static class PopupText
                 + $", r {length.Text(r, 0)} {length.Symbol}";
         if (centroidLat is double cla && centroidLon is double clo)
             return CoordinateText.Position(cla, clo, format)
-                + (vertexCount != 0 ? string.Create(CultureInfo.InvariantCulture, $", {vertexCount} vertices") : "");
+                + string.Create(CultureInfo.InvariantCulture, $", {vertexCount} vertices");
         return null;
     }
 
@@ -131,9 +123,8 @@ public static class PopupText
 
     /// <summary>A POI's labelled tag rows, in <see cref="PoiTagLabels"/>
     /// order, the empty ones left out.</summary>
-    public static IEnumerable<(string Label, string Value)> PoiRows(IReadOnlyDictionary<string, string>? tags)
+    public static IEnumerable<(string Label, string Value)> PoiRows(IReadOnlyDictionary<string, string> tags)
     {
-        if (tags is null) yield break;
         foreach (var (key, label) in PoiTagLabels)
             if (tags.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value)) yield return (label, value);
     }
@@ -141,9 +132,8 @@ public static class PopupText
     /// <summary>A POI's website (<c>website</c>, else <c>contact:website</c>)
     /// when it is an http(s) URL, trimmed; else null, so a "javascript:"
     /// value never becomes a link.</summary>
-    public static string? PoiWebsite(IReadOnlyDictionary<string, string>? tags)
+    public static string? PoiWebsite(IReadOnlyDictionary<string, string> tags)
     {
-        if (tags is null) return null;
         string raw = tags.TryGetValue("website", out var w) && !string.IsNullOrEmpty(w) ? w
             : tags.TryGetValue("contact:website", out var cw) && !string.IsNullOrEmpty(cw) ? cw : "";
         string url = raw.Trim();
@@ -153,9 +143,9 @@ public static class PopupText
 
     /// <summary>The OSM page of a POI id ("n123" a node, "w456" a way, "r789"
     /// a relation), or null for another id.</summary>
-    public static string? OsmUrl(string? id)
+    public static string? OsmUrl(string id)
     {
-        if (id is null || id.Length < 2) return null;
+        if (id.Length < 2) return null;
         string? type = id[0] switch { 'n' => "node", 'w' => "way", 'r' => "relation", _ => null };
         return type is null ? null : $"https://www.openstreetmap.org/{type}/{id[1..]}";
     }

@@ -13,7 +13,7 @@
     <RowTemplate Context="route">
         <label style="display:flex; align-items:center; gap:8px; flex:1 1 10rem; min-width:0; cursor:pointer;">
             <input type="checkbox" checked="@Enabled.Contains(route.Id)"
-                   @onchange="(e) => OnToggle.InvokeAsync((route, (bool)(e.Value ?? false)))" />
+                   @onchange="(e) => OnToggle.InvokeAsync((route, (bool)e.Value!))" />
             <div class="chart-item-body">
                 <div class="chart-name">@ShortId.NameOr(route.Name, route.Id)@(route.IsTemporary ? " (temporary)" : "")</div>
                 @if (route.Distance is not null)

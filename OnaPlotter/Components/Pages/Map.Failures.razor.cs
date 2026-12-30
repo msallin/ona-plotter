@@ -38,9 +38,9 @@ public partial class Map
     private async void HandleOnRenderer(Func<Task> work)
     {
         try { await InvokeAsync(work); }
-        catch (ObjectDisposedException) { /* the page has left */ }
         catch (Exception ex)
         {
+            // Not of what came back to a page that has left.
             if (!_disposing) Logger.LogHandledError("[map] handling an event failed", ex);
         }
     }

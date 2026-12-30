@@ -216,6 +216,38 @@ public class ChartMarkTextTests
     }
 
     [Test]
+    public async Task A_Further_Mark_Is_Told_With_Its_Name_And_A_Hazards_Category()
+    {
+        var content = Text(
+            Buoy,
+            Buoy with { Name = "Channel 4" },
+            Wreck with { Category = "2", DepthM = 3, HeightM = 1.2 });
+
+        await Assert.That(Rows(content)).IsEquivalentTo(
+        [
+            "Also: Channel 4, lateral buoy", "Also: Wreck", "Kind: Dangerous wreck", "Depth: 3.0 m", "Height: 1.2 m",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Daymark_Is_Called_One_And_Half_A_Sector_Is_Not_Told()
+    {
+        var content = Text(
+            new ChartMarkFacts(S57Shape.TopCan, S57Class.DayMar) { Shape = "19" },
+            new ChartMarkFacts(S57Shape.FlareRed, S57Class.Lights) { Colours = "3", SectorFromDeg = 45 });
+
+        await Assert.That(Rows(content)).IsEquivalentTo(["Daymark: Square", "Light: Red"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task The_Title_Is_The_Name_Else_The_Kind()
+    {
+        await Assert.That(ChartMarkText.TitleOf([Buoy with { Name = "Channel 3" }])).IsEqualTo("Channel 3");
+        await Assert.That(ChartMarkText.TitleOf([Buoy])).IsEqualTo("Lateral buoy");
+    }
+
+    [Test]
     public async Task No_Text_Says_That_Anything_Is_Safe()
     {
         var texts = new List<string>();

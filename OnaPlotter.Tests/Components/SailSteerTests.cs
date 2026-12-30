@@ -56,10 +56,10 @@ public class SailSteerTests
         return client;
     }
 
-    private static IRenderedComponent<SailSteer> Render(BunitContext ctx, SignalkClient client)
+    private static IRenderedComponent<SailSteer> Render(BunitContext ctx, SignalkClient client, IPolarService? polar = null)
     {
         ctx.Services.AddSingleton(client);
-        ctx.Services.AddSingleton<IPolarService>(new NoPolar());
+        ctx.Services.AddSingleton<IPolarService>(polar ?? new NoPolar());
         ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
         return ctx.Render<SailSteer>();
     }
@@ -221,6 +221,65 @@ public class SailSteerTests
         data.Apply("navigation.courseOverGroundMagnetic", 0.0);
         var cut = Render(ctx, data);
         await Assert.That(cut.FindAll("line").Count(l => l.GetAttribute("stroke-dasharray") == "6,4")).IsEqualTo(0);
+    }
+
+    private const string WaypointTitle = "Bearing to the active waypoint";
+
+    [Test]
+    public async Task TheWaypoint_IsMarkedAtItsBearing_WhileACourseHasOne()
+    {
+        var data = new NavigationData();
+        data.ApplyCourseNextPointPosition(54, 11);
+        using var without = new BunitContext();
+        await Assert.That(Render(without, data).Markup).DoesNotContain(WaypointTitle);
+
+        data.Apply("navigation.course.calcValues.bearingTrue", 90 * Deg);
+        using var with = new BunitContext();
+        var cut = Render(with, data);
+
+        var line = cut.FindAll("g.sailsteer-compass g").Single(g => g.QuerySelector("title")!.TextContent == WaypointTitle)
+            .QuerySelector("line")!;
+        // Due east of the middle: as high as the middle.
+        await Assert.That(line.GetAttribute("y2")).IsEqualTo("250.0");
+        await Assert.That(cut.Markup).Contains("rotate(90.0, 250, 250)");
+    }
+
+    [Test]
+    public async Task TheLegend_OpensAndShuts_OnTheDialsButton()
+    {
+        using var ctx = new BunitContext();
+        var cut = Render(ctx, new NavigationData());
+        await Assert.That(cut.FindAll(".sailsteer-legend")).IsEmpty();
+
+        cut.Find(".sailsteer-help-toggle").Click();
+
+        await Assert.That(cut.Find(".sailsteer-legend").TextContent).Contains("Lubber line").And.Contains("35° fallback");
+
+        cut.Find(".sailsteer-help-toggle").Click();
+
+        await Assert.That(cut.FindAll(".sailsteer-legend")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("navigation.speedThroughWater", "No live STW")]
+    [Arguments("navigation.speedOverGround", "No live SOG")]
+    public async Task TheVmgBar_NamesTheSpeedThatFellSilent(string path, string words)
+    {
+        var clock = TestClock.New();
+        var data = new NavigationData(clock);
+        data.Apply(path, 3.0);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        data.RefreshFreshness();
+        // Fresh wind for a beat: the bar is there for the polar's target.
+        data.Apply("environment.wind.angleTrueWater", 45 * Deg);
+        data.Apply("environment.wind.speedTrue", 5.0);
+        var polar = new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance);
+        await polar.ImportAsync("TWA,10\n40,5\n90,6\n150,5");
+        using var ctx = new BunitContext();
+
+        var cut = Render(ctx, Client(data), polar);
+
+        await Assert.That(cut.Find(".sailsteer-vmg-bar-label").TextContent).Contains(words).And.Contains("--");
     }
 
     [Test]

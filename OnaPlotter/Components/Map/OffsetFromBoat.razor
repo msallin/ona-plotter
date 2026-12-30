@@ -18,7 +18,7 @@
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
     private string? _text;
-    private RenderThrottle? _throttle;
+    private RenderThrottle _throttle = null!;
 
     protected override void OnInitialized()
     {
@@ -31,7 +31,6 @@
 
     public void Dispose()
     {
-        if (_throttle is null) return;
         Client.OnDataChanged -= _throttle.Request;
         _throttle.Dispose();
     }

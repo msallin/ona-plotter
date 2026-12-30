@@ -44,6 +44,20 @@ public class PercentSliderTests
     }
 
     [Test]
+    public async Task A_Drag_Without_A_Preview_Handler_Moves_The_Knob()
+    {
+        using var ctx = new BunitContext();
+        var cut = ctx.Render<PercentSlider>(p => p
+            .Add(x => x.Min, 0)
+            .Add(x => x.Max, 100)
+            .Add(x => x.Value, 50));
+
+        cut.Find("input").Input("65");
+
+        await Assert.That(Shown(cut)).IsEqualTo(("65", "65%"));
+    }
+
+    [Test]
     public async Task The_Release_Commits()
     {
         using var ctx = new BunitContext();

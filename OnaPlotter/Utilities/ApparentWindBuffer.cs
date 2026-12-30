@@ -41,7 +41,6 @@ public sealed class ApparentWindBuffer(TimeSpan maxRetention, TimeProvider time)
     /// dropped.</summary>
     public void Seed(IEnumerable<ApparentWindSample> samples, TimeSpan minGap)
     {
-        ArgumentNullException.ThrowIfNull(samples);
         _buffer.Seed(samples.Where(s => double.IsFinite(s.AngleRad) && double.IsFinite(s.SpeedMs)), minGap);
     }
 
@@ -60,7 +59,7 @@ public sealed class ApparentWindBuffer(TimeSpan maxRetention, TimeProvider time)
         int stride = (count + maxDots - 1) / maxDots;
         long first = RoundUp(NumberOfIndexZero + from, stride);
         long end = RoundUp(NumberOfIndexZero + _buffer.End, stride);
-        return first < end ? new WindDotRange(first, end, stride, _buffer.Edition) : WindDotRange.Empty;
+        return new WindDotRange(first, end, stride, _buffer.Edition);
     }
 
     private static long RoundUp(long number, int stride) => (number + stride - 1) / stride * stride;

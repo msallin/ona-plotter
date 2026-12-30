@@ -3,9 +3,14 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Engine;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -71,7 +76,8 @@ public class RelativePlotFallbackTests
 
         public async ValueTask<TValue> Import<TValue>(string identifier, object?[]? args)
         {
-            if (identifier != "import" || (string?)args?[0] != RelativePlotFallback.ModulePath)
+            // A load after a failed one asks under a URL of its own.
+            if (identifier != "import" || args?[0] is not string url || url.Split('#')[0] != RelativePlotFallback.ModulePath)
                 throw new InvalidOperationException(identifier);
             script.Calls.Add(("import", args));
             await ImportGate();
@@ -234,6 +240,34 @@ public class RelativePlotFallbackTests
         await Assert.That(attempts).IsEqualTo(3);
         await Assert.That(Warnings(rig, "Relative plot")).IsEqualTo(1);
         await Assert.That(cut.Find(".relative-plot-title").TextContent).Contains("relative plot");
+    }
+
+    [Test]
+    public async Task A_Module_That_Fails_To_Load_Is_Logged_And_Loaded_Again()
+    {
+        int loads = 0;
+        using var rig = MakeRig();
+        rig.Runtime.ImportGate = () => ++loads == 1 ? Task.FromException(new JSException("offline")) : Task.CompletedTask;
+        rig.Render(Plot(), visible: true);
+        await Assert.That(Warnings(rig, "failed to load or attach")).IsEqualTo(1);
+
+        await rig.Time.AdvanceWhenArmedAsync(1, RelativePlotFallback.FirstAttachRetry);
+        await Eventually.Is(() => rig.Script.Count("update") == 1);
+
+        await Assert.That(rig.Script.Count("import")).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(typeof(JSDisconnectedException))]
+    [Arguments(typeof(ObjectDisposedException))]
+    public async Task A_Page_That_Is_Going_Ends_The_Attach_Quietly(Type thrown)
+    {
+        Exception gone = thrown == typeof(JSDisconnectedException) ? new JSDisconnectedException("gone") : new ObjectDisposedException("module");
+        using var rig = MakeRig((id, _) => id == "attach" ? Task.FromException<object?>(gone) : Task.FromResult<object?>(null));
+        rig.Render(Plot(), visible: true);
+
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(0);
+        await Assert.That(Warnings(rig, "Relative plot")).IsEqualTo(0);
     }
 
     [Test]
@@ -409,15 +443,17 @@ public class RelativePlotFallbackTests
     }
 
     [Test]
-    public async Task A_Crowd_Of_Mobs_Keeps_Every_Mob_Line_And_Folds_The_Rest()
+    [Arguments(8, "relative-plot-dense")]
+    [Arguments(13, "relative-plot-denser")]
+    public async Task A_Crowd_Of_Mobs_Keeps_Every_Mob_Line_And_Folds_The_Rest(int mobs, string density)
     {
-        // Eight people in the water and a stale fix: every MOB line shows,
+        // Many people in the water and a stale fix: every MOB line shows,
         // the scale and the warning fold into "+2 more", the font tightens.
         using var rig = MakeRig();
         var model = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
         Fill(model, fixLost: true, more: m =>
         {
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < mobs; i++)
             {
                 var (lat, lon) = GeoMath.DestPoint(54.3, 10.9, i * 0.7, 100 + i * 50);
                 m.AddMob(lat, lon, Now.AddMinutes(-i));
@@ -425,14 +461,14 @@ public class RelativePlotFallbackTests
         });
         var cut = rig.Render(model, visible: true);
 
-        await Assert.That(cut.FindAll(".relative-plot-mob").Count).IsEqualTo(8);
+        await Assert.That(cut.FindAll(".relative-plot-mob").Count).IsEqualTo(mobs);
         await Assert.That(cut.FindAll(".relative-plot-scale").Count).IsEqualTo(0);
         await Assert.That(cut.Find(".relative-plot-more").TextContent).IsEqualTo("+2 more");
-        await Assert.That(cut.Find(".relative-plot-legend").ClassList.Contains("relative-plot-dense")).IsTrue();
+        await Assert.That(cut.Find(".relative-plot-legend").ClassList.Contains(density)).IsTrue();
         // MOB lines come straight after the title.
         var lines = cut.Find(".relative-plot-legend").Children.Select(c => c.ClassName).ToArray();
         await Assert.That(lines[0]).IsEqualTo("relative-plot-title");
-        await Assert.That(lines[1..9].All(c => c == "relative-plot-mob")).IsTrue();
+        await Assert.That(lines[1..(mobs + 1)].All(c => c == "relative-plot-mob")).IsTrue();
     }
 
     [Test]
@@ -486,6 +522,25 @@ public class RelativePlotFallbackTests
         var cut = rig.Render(Plot(fixLost: true), visible: true);
 
         await Assert.That(cut.Find(".relative-plot-warn").TextContent).Contains("Position stale");
+    }
+
+    [Test]
+    public async Task Targets_That_Stopped_Updating_Are_Given_Their_Age()
+    {
+        var tracker = new MooredVesselTracker();
+        var ais = new AisLayerController(new FakeAisLayer().Chart, TestAis.Store(), tracker,
+            TestTargetThreats.Create(new CpaThreatEvaluator(tracker)), new FakeSettings(), new FakeUnitPreferences(),
+            new FakeTimeProvider(new DateTimeOffset(Now)), NullLogger<AisLayerController>.Instance);
+        ais.Push(new NavigationData());
+        var model = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
+        model.Begin(new RelativePlotOwnShip(54.3, 10.9, new FrameRotation(0.2, 0.25), default), OrientationMode.North, Now.AddMinutes(3));
+        model.AddTargets(ais.LatestTargets);
+        model.End();
+        using var rig = MakeRig();
+
+        var cut = rig.Render(model, visible: true);
+
+        await Assert.That(cut.Find(".relative-plot-warn").TextContent).IsEqualTo("AIS 3 min old");
     }
 
     [Test]

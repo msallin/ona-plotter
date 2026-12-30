@@ -71,7 +71,7 @@ public static class CogSourceResolver
         CogSource.TrueRealtime => "trueRealtime",
         CogSource.MagneticSmoothed => "magneticSmoothed",
         CogSource.MagneticRealtime => "magneticRealtime",
-        _ => "trueSmoothed",
+        CogSource.TrueSmoothed => "trueSmoothed",
     };
 
     /// <summary>True when this source picks a magnetic field: what
@@ -150,15 +150,13 @@ public static class CogSourceResolver
         CogSource.TrueRealtime => data.CourseOverGroundTrue,
         CogSource.MagneticSmoothed => smoothedMagnetic ?? data.CourseOverGroundMagnetic,
         CogSource.MagneticRealtime => data.CourseOverGroundMagnetic,
-        _ => throw new ArgumentOutOfRangeException(nameof(s), s, null),
     };
 
     /// <summary>Pick order: helm choice -&gt; same axis other variant
     /// (smoothed flips to realtime / true flips to magnetic) -&gt;
     /// remaining slots. Encodes "stay close to the helm's intent"
     /// for boats that only publish one SK path.</summary>
-    private static CogSource[] FallbackChain(CogSource pick) =>
-        (int)pick is >= 0 and < 4 ? Chains[(int)pick] : Chains[0];
+    private static CogSource[] FallbackChain(CogSource pick) => Chains[(int)pick];
 
     // Indexed by CogSource; built once, so resolving a COG every frame and
     // every render allocates nothing. A new enum value needs a row here.

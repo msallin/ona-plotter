@@ -171,6 +171,38 @@ public class MapPopupHostTests
     }
 
     [Test]
+    public async Task A_Closest_Approach_Without_Its_Time_Is_No_Row()
+    {
+        using var rig = new Rig();
+        var box = rig.Show(new AisPopup(Vessel(v => v with { Cpa = new(0.42, Unit.NauticalMiles, 2) }), Identity(), null));
+
+        await Assert.That(box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent)).DoesNotContain(t => t.StartsWith("CPA"));
+    }
+
+    [Test]
+    public async Task A_Vessel_Without_A_Name_Is_Made_A_Buddy_Without_One()
+    {
+        using var rig = new Rig();
+        rig.Show(new AisPopup(Vessel(), Identity(name: ""), null));
+
+        rig.Cut.Find(".ais-popup-buddy").Click();
+
+        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "buddy vessels.urn:mrn:imo:mmsi:211000001 211000001  False" });
+    }
+
+    [Test]
+    public async Task A_Flag_Goes_With_The_Mmsi_Of_Its_Box()
+    {
+        using var rig = new Rig();
+        rig.Show(new AisPopup(Vessel(), Identity(), null));
+        await Assert.That(rig.Cut.FindAll(".ais-popup-flag").Count).IsEqualTo(1);
+
+        rig.Host.Show(7, new AisPopup(Vessel(), Identity(mmsi: null), null));
+
+        await Assert.That(rig.Cut.FindAll(".ais-popup-flag")).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Snoozed_Target_Offers_Unsnooze_With_The_Snoozes_End()
     {
         using var rig = new Rig();
@@ -368,6 +400,10 @@ public class MapPopupHostTests
 
         await Assert.That(rig.Cut.FindAll(".route-activate-btn").Select(b => b.HasAttribute("disabled")))
             .IsEquivalentTo(new[] { false, true }, CollectionOrdering.Matching);
+
+        // A tap the browser lets through starts nothing.
+        rig.Cut.FindAll(".route-activate-btn")[1].Click();
+        await Assert.That(rig.Page.Calls).DoesNotContain(c => c.StartsWith("Start"));
     }
 
     [Test]
@@ -438,6 +474,9 @@ public class MapPopupHostTests
         rig.Cut.Find(".note-edit-btn").Click();
         rig.Cut.Find(".note-share-btn").Click();
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "NoteGoTo n1", "NoteEdit n1", "NoteShare n1" }, CollectionOrdering.Matching);
+        rig.Cut.Find(".resource-delete-btn").Click();
+        rig.Cut.Find(".resource-delete-btn").Click();
+        await Assert.That(rig.Page.Calls).Contains("DeleteNote n1");
     }
 
     [Test]
@@ -684,6 +723,46 @@ public class MapPopupHostTests
     }
 
     [Test]
+    public async Task Without_A_Popup_There_Is_Nothing_To_Close_Or_Hide()
+    {
+        using var rig = new Rig();
+        await Assert.That(rig.Host.PopupId).IsNull();
+        rig.Show(new NoteTooltip("A"), 2);
+
+        await rig.Cut.InvokeAsync(() => rig.Host.ClosePopup(null));
+        rig.Host.Hide(9);
+
+        await Assert.That(rig.Control.Closes).IsEmpty();
+        await Assert.That(rig.Cut.FindAll(".ona-tooltip").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(typeof(ObjectDisposedException))]
+    [Arguments(typeof(OperationCanceledException))]
+    public async Task An_Action_Cut_Short_By_Leaving_Is_No_Error(Type left)
+    {
+        using var rig = new Rig();
+        Exception thrown = left == typeof(ObjectDisposedException) ? new ObjectDisposedException("page") : new OperationCanceledException();
+
+        await rig.Host.Call(_ => Task.FromException(thrown), "buddy");
+
+        await Assert.That(rig.Log.Entries).IsEmpty();
+    }
+
+    private sealed record NoBox : MapAnchored;
+
+    [Test]
+    public async Task A_Change_That_Cannot_Be_Shown_Is_Logged()
+    {
+        using var rig = new Rig();
+
+        rig.Host.Show(1, new NoBox());
+
+        await Eventually.Is(() => rig.Log.Entries.Count == 1);
+        await Assert.That(rig.Log.Entries.Single().Message).Contains("failed to show a change");
+    }
+
+    [Test]
     public async Task After_The_Engine_Detached_Or_The_Page_Left_Nothing_Shows()
     {
         using var rig = new Rig();
@@ -758,9 +837,47 @@ public class MapPopupHostTests
         await Assert.That(UnitSystem.NauticalMetric.Area(2_000_000)).IsEqualTo("2.00 km²");
         await Assert.That(PopupText.CreatedLocal("", utc)).IsEqualTo("—");
         await Assert.That(PopupText.FlagUrl(null, "2 3")).IsEqualTo("/signalk/v2/api/resources/flags/mmsi/2%203");
-        await Assert.That(PopupText.OsmUrl("q1")).IsNull();
         await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0, CoordinateFormat.Ddm, Unit.Meters)).IsNull();
     }
+
+    [Test]
+    [Arguments("n123", "https://www.openstreetmap.org/node/123")]
+    [Arguments("w45", "https://www.openstreetmap.org/way/45")]
+    [Arguments("r7", "https://www.openstreetmap.org/relation/7")]
+    [Arguments("q1", null)]
+    [Arguments("n", null)]
+    [Arguments("", null)]
+    public async Task Only_An_Osm_Id_Has_An_Osm_Page(string id, string? url) =>
+        await Assert.That(PopupText.OsmUrl(id)).IsEqualTo(url);
+
+    [Test]
+    [Arguments("http://a.de", "https://b.de", "http://a.de")]
+    [Arguments("HTTPS://a.de", null, "HTTPS://a.de")]
+    [Arguments("", "https://b.de", "https://b.de")]
+    [Arguments(null, "", null)]
+    [Arguments(null, null, null)]
+    [Arguments("www.a.de", "https://b.de", null)]
+    [Arguments("ftp://a.de", null, null)]
+    public async Task A_Pois_Website_Is_A_Web_Address_Or_None(string? website, string? contact, string? link)
+    {
+        var tags = new Dictionary<string, string>();
+        if (website is not null) tags["website"] = website;
+        if (contact is not null) tags["contact:website"] = contact;
+
+        await Assert.That(PopupText.PoiWebsite(tags)).IsEqualTo(link);
+    }
+
+    // A circle or a polygon's middle, never a half of one.
+    [Test]
+    [Arguments(47.0, 8.0, null, "47.50000°N 008.50000°E, 4 vertices")]
+    [Arguments(47.0, null, 250.0, "47.50000°N 008.50000°E, 4 vertices")]
+    [Arguments(null, 8.0, 250.0, "47.50000°N 008.50000°E, 4 vertices")]
+    public async Task A_Circle_Half_Given_Is_Placed_By_Its_Middle(double? lat, double? lon, double? radius, string text) =>
+        await Assert.That(PopupText.RegionCoords(lat, lon, radius, 47.5, 8.5, 4, CoordinateFormat.Dd, Unit.Meters)).IsEqualTo(text);
+
+    [Test]
+    public async Task A_Middle_Without_A_Longitude_Is_No_Place() =>
+        await Assert.That(PopupText.RegionCoords(null, null, null, 47.5, null, 4, CoordinateFormat.Dd, Unit.Meters)).IsNull();
 
     // --- The helm's units ------------------------------------------------------------------------
 

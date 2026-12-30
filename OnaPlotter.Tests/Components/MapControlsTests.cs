@@ -192,33 +192,68 @@ public class MapControlsTests
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
     }
 
+    // Every row but Anchor and Stop, whose two taps have their own tests.
     [Test]
-    public async Task More_Menu_Item_Click_Fires_Callback_And_Closes_Menu()
+    [Arguments("Free", "follow")]
+    [Arguments("Centre", "centre")]
+    [Arguments("Add Waypoint", "waypoint")]
+    [Arguments("Add Note", "note")]
+    [Arguments("Add Region", "region")]
+    [Arguments("Add Route", "route")]
+    [Arguments("Fit Track", "fit")]
+    [Arguments("Measure", "measure")]
+    [Arguments("Race", "race")]
+    [Arguments("Legend", "legend")]
+    [Arguments("Night", "night")]
+    [Arguments("Harbor", "harbor")]
+    [Arguments("Orient (N\u2191)", "orient")]
+    [Arguments("Tips / Shortcuts", "shortcuts")]
+    public async Task A_More_Menu_Row_Does_Its_Action_And_Closes_The_Menu(string row, string action)
     {
-        // Picking a menu item should invoke the callback AND close the
-        // menu. Otherwise the user sees two navigation clicks worth of
-        // state change for one tap.
         using var ctx = new Bunit.BunitContext();
-        int fired = 0;
+        var done = new List<string>();
+        EventCallback Note(string what) => EventCallback.Factory.Create(this, () => done.Add(what));
         var cut = RenderWithMoreController(ctx, out _, p => p
-            .Add(x => x.OnToggleNight, EventCallback.Factory.Create(this, () => fired++)));
-
+            .Add(x => x.SailingMode, "race")
+            .Add(x => x.OnToggleFollow, Note("follow"))
+            .Add(x => x.OnCentreOnBoat, Note("centre"))
+            .Add(x => x.OnFabCreateWaypoint, Note("waypoint"))
+            .Add(x => x.OnFabCreateNote, Note("note"))
+            .Add(x => x.OnFabCreateRegion, Note("region"))
+            .Add(x => x.OnStartRouteEdit, Note("route"))
+            .Add(x => x.OnZoomToTrack, Note("fit"))
+            .Add(x => x.OnToggleMeasure, Note("measure"))
+            .Add(x => x.OnToggleRaceTimer, Note("race"))
+            .Add(x => x.OnToggleLegend, Note("legend"))
+            .Add(x => x.OnToggleNight, Note("night"))
+            .Add(x => x.OnToggleHarborMode, Note("harbor"))
+            .Add(x => x.OnCycleOrientation, Note("orient"))
+            .Add(x => x.OnShowShortcuts, Note("shortcuts")));
         cut.Find(".ctrl-more-wrap > button").Click();
-        // Menu open, pick Night (any menu item works for the
-        // closes-after-click contract; Night is the most
-        // recognisable label and stays put across reorderings).
-        var items = cut.FindAll(".ctrl-more-item");
-        AngleSharp.Dom.IElement? nightItem = null;
-        foreach (var el in items)
-        {
-            if (el.TextContent.Contains("Night")) { nightItem = el; break; }
-        }
-        await Assert.That(nightItem).IsNotNull();
-        nightItem!.Click();
 
-        await Assert.That(fired).IsEqualTo(1);
-        // Menu closed after the selection.
+        cut.FindAll(".ctrl-more-item").Single(i => i.QuerySelector("span:last-child")!.TextContent == row).Click();
+
+        await Assert.That(done).IsEquivalentTo([action]);
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
+    }
+
+    // The running clock stands for "Race", and the key hint gives way to it.
+    [Test]
+    [Arguments(false, false, "Race", "Race")]
+    [Arguments(false, true, "Race (R)", "Race")]
+    [Arguments(true, true, "5:00", "5:00")]
+    public async Task The_Race_Button_And_Row_Say_Race_Or_The_Running_Clock(bool running, bool hints, string bar, string row)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p
+            .Add(x => x.SailingMode, "race")
+            .Add(x => x.RaceTimerActive, running)
+            .Add(x => x.RaceTimerLabel, "5:00")
+            .Add(x => x.ShowKeyboardHints, hints)
+            .Add(x => x.MoreMenuOpen, true));
+
+        await Assert.That(cut.Find(".ctrl-btn[title='Race timer (R)'] .ctrl-lbl").TextContent).IsEqualTo(bar);
+        await Assert.That(cut.Find(".ctrl-more-item[title='Race timer (R)'] span:last-child").TextContent).IsEqualTo(row);
     }
 
     [Test]

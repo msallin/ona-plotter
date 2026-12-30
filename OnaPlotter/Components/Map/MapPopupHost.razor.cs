@@ -50,7 +50,6 @@ public partial class MapPopupHost
 
     public void Attach(IMapPopupControl control)
     {
-        ArgumentNullException.ThrowIfNull(control);
         _ = Dispatch(() => _control = control);
     }
 
@@ -66,12 +65,10 @@ public partial class MapPopupHost
 
     public void Show(int id, MapAnchored content)
     {
-        ArgumentNullException.ThrowIfNull(content);
         _ = Dispatch(() =>
         {
             if (content is MapPopup popup) _popup = new Shown<MapPopup>(id, popup);
-            else if (content is MapTooltip tooltip) _tooltip = new Shown<MapTooltip>(id, tooltip);
-            else return;
+            else _tooltip = new Shown<MapTooltip>(id, (MapTooltip)content);
             Render();
         });
     }
@@ -93,7 +90,8 @@ public partial class MapPopupHost
         if (_popup is not { } shown) return;
         _popup = null;
         Render();
-        _control?.Closed(shown.Id);
+        // Only an attached engine shows a popup.
+        _control!.Closed(shown.Id);
     }
 
     /// <summary>Closes popup <paramref name="id"/>, not one that replaced it

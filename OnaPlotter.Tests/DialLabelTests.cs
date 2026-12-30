@@ -23,6 +23,10 @@ public class DialLabelTests
     [Arguments("AWD", true, 2.79)]
     [Arguments("tgt", true, 1.70)]
     [Arguments("", false, 0.0)]
+    [Arguments("5°", false, 1.14)]
+    [Arguments("·+", false, 1.56)]
+    [Arguments("·", true, 0.84)]
+    [Arguments(":_{", false, 2.34)]
     public async Task WidthEm_SumsGlyphClasses(string text, bool bold, double expected)
     {
         await Assert.That(DialLabel.WidthEm(text, bold)).IsEqualTo(expected).Within(1e-9);
@@ -174,6 +178,18 @@ public class DialLabelTests
         // At most one step past clear.
         var (bx, by) = (Cx + (x - Cx) * (r + (inside ? 1 : -1)) / r, Cy + (y - Cy) * (r + (inside ? 1 : -1)) / r);
         await Assert.That(DialLabel.BoxAt(bx, by, "tgt", 8, bold: true).Intersects(occupied, DialLabel.ClearanceGap)).IsTrue();
+    }
+
+    [Test]
+    public async Task Place_WithNoRoomAtAll_GivesUp_AFewStepsOut()
+    {
+        var everywhere = new DialLabel.Box(-1000, -1000, 1000, 1000);
+        var plain = DialLabel.Place(Cx, Cy, 0, 100, "330", 10, bold: false, inside: false);
+
+        var (x, y) = DialLabel.Place(Cx, Cy, 0, 100, "330", 10, bold: false, inside: false, [everywhere]);
+
+        await Assert.That(x).IsEqualTo(plain.X).Within(Tolerance);
+        await Assert.That(plain.Y - y).IsEqualTo(64).Within(Tolerance);
     }
 
     [Test]

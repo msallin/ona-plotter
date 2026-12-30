@@ -123,6 +123,68 @@ public class HudWeatherCardTests
     }
 
     [Test]
+    [Arguments("Enter")]
+    [Arguments(" ")]
+    public async Task EnterAndSpace_OpenAndCloseTheCard(string key)
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx);
+        store.ApplyForecast(Forecast());
+        cut.Render();
+
+        cut.Find(".hud-wx-card").KeyDown(key);
+        await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(HudWeatherCard.Rows);
+
+        cut.Find(".hud-wx-card").KeyDown(key);
+        await Assert.That(cut.FindAll(".wx-row")).IsEmpty();
+    }
+
+    [Test]
+    public async Task Escape_OnlyCloses_AndOtherKeysDoNothing()
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx);
+        store.ApplyForecast(Forecast());
+        cut.Render();
+
+        cut.Find(".hud-wx-card").KeyDown("a");
+        cut.Find(".hud-wx-card").KeyDown("Escape");
+        await Assert.That(cut.FindAll(".wx-row")).IsEmpty();
+
+        cut.Find(".hud-wx-card").Click();
+        cut.Find(".hud-wx-card").KeyDown("a");
+        await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(HudWeatherCard.Rows);
+        cut.Find(".hud-wx-card").KeyDown("Escape");
+        await Assert.That(cut.FindAll(".wx-row")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(WeatherFailure.Auth, "log in to SignalK")]
+    [Arguments(WeatherFailure.ProviderError, "unavailable")]
+    public async Task WithoutAForecast_TheRowSaysWhy(WeatherFailure failure, string summary)
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx);
+
+        store.ApplyFailure(failure, "refused");
+        cut.Render();
+
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).IsEqualTo(summary);
+    }
+
+    [Test]
+    public async Task AForecastThatHasAllPassed_IsNoForecast()
+    {
+        using var ctx = new BunitContext();
+        var (cut, store) = Render(ctx, clock: new FakeTimeProvider(Now.AddDays(2)));
+
+        store.ApplyForecast(Forecast());
+        cut.Render();
+
+        await Assert.That(cut.Find(".hud-wx-summary").TextContent).IsEqualTo("no forecast");
+    }
+
+    [Test]
     public async Task StoreChange_ReRenders()
     {
         using var ctx = new BunitContext();

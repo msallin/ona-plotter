@@ -172,6 +172,21 @@ public class MapPageAnchorTests
 
     private static string Eyebrow(MapPageFixture page) => page.Cut.Find($"{Panel} .anchor-edit-sub").TextContent;
 
+    // The HUD is up before the chart engine, which can take seconds to load.
+    [Test]
+    public async Task The_Radius_Panel_Opens_From_The_Hud_Before_The_Chart_Is_There()
+    {
+        await using var page = new MapPageFixture { EngineGate = new TaskCompletionSource().Task };
+        await page.OpenAsync();
+        await page.SendAsync(Self, Boat, Pin, Radius("50"));
+        page.Cut.Render();
+
+        await OpenAdjustAsync(page);
+
+        await Assert.That(HasPanel(page)).IsTrue();
+        await Assert.That(page.Cut.FindAll($"{Panel} .anchor-edit-move")).IsEmpty();
+    }
+
     [Test]
     public async Task Wind_Renders_The_Hud_But_Not_The_Page_With_The_Panel_Open()
     {
@@ -578,11 +593,12 @@ public class MapPageAnchorTests
         await using var _ = page;
         await PickAutoAsync(page);
         await PressAsync(page, ".anchor-edit-move");
+        var set = page.Cut.FindComponent<AnchorEditPanel>().Instance.OnSetRadius;
         // No fix since a while: the last one is stale.
         page.Time.Advance(InstrumentFreshness.PositionStaleAfter + TimeSpan.FromSeconds(1));
         await DragOnChartAsync(page, 60);
 
-        await PressAsync(page, ".anchor-edit-set");
+        await page.Cut.InvokeAsync(() => set.InvokeAsync(new(75, FromAuto: true)));
 
         await Assert.That(writes).IsEmpty();
         await Assert.That(page.Cut.Find($"{Panel} .anchor-edit-set").HasAttribute("disabled")).IsTrue();

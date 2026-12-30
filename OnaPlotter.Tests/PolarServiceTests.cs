@@ -266,4 +266,43 @@ public class PolarServiceTests
 
         public override Task<string?> GetAsync(string key, CancellationToken ct = default) => Answer.Task;
     }
+
+    [Test]
+    public async Task WithoutAPolar_ThereIsNoAxis_NoCurveAndNoTarget()
+    {
+        var svc = NewService();
+
+        await Assert.That(svc.TwsValues).IsEmpty();
+        await Assert.That(svc.TwaValues).IsEmpty();
+        await Assert.That(svc.GetPolarCurve(10)).IsEmpty();
+        await Assert.That(svc.GetTargetSpeed(60, 10)).IsNull();
+        await Assert.That(svc.GetOptimalUpwind(10)).IsNull();
+        await Assert.That(svc.GetOptimalDownwind(10)).IsNull();
+    }
+
+    private sealed class NoStorage : IKeyValueStore
+    {
+        public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default) => Task.FromException<string?>(new JSException("storage disabled"));
+        public Task SetAsync(string key, string value, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RemoveAsync(string key, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task ABrowserThatKeepsNothing_StartsWithoutAPolar()
+    {
+        var svc = NewService(new NoStorage());
+
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.HasPolar).IsFalse();
+    }
+
+    [Test]
+    public async Task ALineOfBlanksThatIsNoneToTrim_IsRefusedByItsNumber()
+    {
+        var svc = NewService();
+
+        await Assert.That(async () => await svc.ImportAsync("TWA,6\n\u00a0\n45,4"))
+            .Throws<FormatException>().WithMessageContaining("Line 2: 0 cells");
+    }
 }

@@ -41,7 +41,7 @@
                 </div>
                 @if (!string.IsNullOrEmpty(r.Brand) || !string.IsNullOrEmpty(r.Model))
                 {
-                    <div class="chart-desc">@(r.Brand ?? "") @(r.Model ?? "")</div>
+                    <div class="chart-desc">@r.Brand @r.Model</div>
                 }
                 <div class="radar-controls" @onclick:stopPropagation @onclick:preventDefault>
                     <button type="button"

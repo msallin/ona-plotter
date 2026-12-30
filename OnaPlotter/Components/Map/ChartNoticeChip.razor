@@ -2,11 +2,11 @@
    enlarged, incomplete, without its marks, or off at this zoom (ChartLimits). *@
 @using OnaPlotter.Engine.Charts
 
-@if (Notice != ChartNotice.None)
+@if (Words(Notice) is var (label, detail, tooltip))
 {
-    <div class="harbor-chip chart-notice-chip" role="status" title="@Tooltip(Notice)">
-        <span class="harbor-chip-label">@Label(Notice)</span>
-        <span class="harbor-chip-detail">@Detail(Notice)</span>
+    <div class="harbor-chip chart-notice-chip" role="status" title="@tooltip">
+        <span class="harbor-chip-label">@label</span>
+        <span class="harbor-chip-detail">@detail</span>
     </div>
 }
 
@@ -14,46 +14,24 @@
     /// <summary>Nothing renders for <see cref="ChartNotice.None"/>.</summary>
     [Parameter] public ChartNotice Notice { get; set; } = ChartNotice.None;
 
-    internal static string Label(ChartNotice notice) => notice.Kind switch
+    /// <summary>The chip's two word groups, and what the notice means and what
+    /// would help; null where there is nothing to say.</summary>
+    private static (string Label, string Detail, string Tooltip)? Words(ChartNotice notice) => notice.Kind switch
     {
-        ChartNoticeKind.Enlarged => $"Chart enlarged ×{notice.Factor}",
-        ChartNoticeKind.PartsMissing => "Parts missing",
-        ChartNoticeKind.MarksMissing => "Marks missing",
-        ChartNoticeKind.Unchecked => "Not checked",
-        ChartNoticeKind.BelowFirstZoom => "Zoom in",
-        ChartNoticeKind.None => "",
-        _ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
-    };
-
-    internal static string Detail(ChartNotice notice) => notice.Kind switch
-    {
-        ChartNoticeKind.Enlarged => "where lined",
-        ChartNoticeKind.PartsMissing => "of the S-57 chart",
-        ChartNoticeKind.MarksMissing => "of the S-57 chart",
-        ChartNoticeKind.Unchecked => "whether the S-57 chart is complete",
-        ChartNoticeKind.BelowFirstZoom => "for the S-57 chart",
-        ChartNoticeKind.None => "",
-        _ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
-    };
-
-    /// <summary>What it means and what would help.</summary>
-    internal static string Tooltip(ChartNotice notice) => notice.Kind switch
-    {
-        ChartNoticeKind.Enlarged =>
+        ChartNoticeKind.Enlarged => ($"Chart enlarged ×{notice.Factor}", "where lined",
             $"Under the thin vertical lines the S-57 chart is drawn up to about {notice.Factor} times larger than its data are made for. "
-            + "It has no finer data there, so it shows less detail than its size suggests.",
-        ChartNoticeKind.PartsMissing =>
+            + "It has no finer data there, so it shows less detail than its size suggests."),
+        ChartNoticeKind.PartsMissing => ("Parts missing", "of the S-57 chart",
             "Tiles of the S-57 chart in this view could not be fetched or read, so dangers may be missing. "
-            + "Ona keeps asking for those it could not fetch.",
-        ChartNoticeKind.MarksMissing =>
+            + "Ona keeps asking for those it could not fetch."),
+        ChartNoticeKind.MarksMissing => ("Marks missing", "of the S-57 chart",
             "Ona could not draw all of the buoys, beacons, lights, wrecks, rocks, obstructions and islets of the S-57 chart. "
-            + "Switch the S-57 charts off and on again to have it try again.",
-        ChartNoticeKind.Unchecked =>
+            + "Switch the S-57 charts off and on again to have it try again."),
+        ChartNoticeKind.Unchecked => ("Not checked", "whether the S-57 chart is complete",
             "Ona could not find out where the S-57 chart is enlarged or lacks parts. "
-            + "Switch the S-57 charts off and on again to have it try again.",
-        ChartNoticeKind.BelowFirstZoom =>
-            "The S-57 chart is not drawn at this zoom. What you see is of other maps, which may show no depths. Zoom in to see the chart.",
-        ChartNoticeKind.None => "",
-        _ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
+            + "Switch the S-57 charts off and on again to have it try again."),
+        ChartNoticeKind.BelowFirstZoom => ("Zoom in", "for the S-57 chart",
+            "The S-57 chart is not drawn at this zoom. What you see is of other maps, which may show no depths. Zoom in to see the chart."),
+        ChartNoticeKind.None => null,
     };
 }

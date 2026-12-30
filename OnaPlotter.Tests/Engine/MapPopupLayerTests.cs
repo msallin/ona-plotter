@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Layers.Regions;
+using OnaPlotter.Engine.Layers.Routes;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers;
@@ -79,6 +80,7 @@ public class MapPopupLayerTests
         public WaypointLayer Waypoints => (WaypointLayer)Session.Layers.Waypoints;
         public NotesRegionsLayer Notes => (NotesRegionsLayer)Session.Layers.NotesRegions;
         public OwnShipLayer OwnShip => (OwnShipLayer)Session.Layers.OwnShip;
+        public RouteLayer Routes => (RouteLayer)Session.Layers.Routes;
 
         public ScreenPoint ScreenOf(double lat, double lon) =>
             Camera.WorldToScreen(WorldWrap.NearView(Projection.ToWorld(lat, lon), Camera));
@@ -1221,6 +1223,262 @@ public class MapPopupLayerTests
             rig.Camera.ViewportHeight, new HudBands());
         await Assert.That(frame.Places[^1].Box).IsEqualTo(expected);
         layer.Dispose();
+    }
+
+    public enum Kind
+    {
+        OwnBoat, Waypoint, Note, Region, Route,
+        WaypointTip, NoteTip, VertexTip, RouteWaypointTip,
+    }
+
+    private static (MapPopupLayer, FakePopupHost, FakePopupFrame) PlacingAll(Rig rig) =>
+        rig.Placing(new OwnBoatPopups(rig.OwnShip, rig.Ais), new WaypointPopups(rig.Waypoints, rig.OwnShip),
+            new NotePopups(rig.Notes), new RoutePopups(rig.Routes), new RegionPopups(rig.Notes));
+
+    // Puts a feature of the kind on the chart; how far over its position it is
+    // hit, px.
+    private static double Put(Rig rig, Kind kind, double lat, double lon)
+    {
+        switch (kind)
+        {
+            case Kind.OwnBoat:
+                rig.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(lat, lon));
+                break;
+            case Kind.Waypoint or Kind.WaypointTip:
+                rig.Waypoints.AddWaypointMarker("wp1", lat, lon, "Buoy", null, false, false);
+                break;
+            case Kind.Note or Kind.NoteTip:
+                rig.Notes.AddNoteMarker("n1", lat, lon, "Rock", null, null);
+                return 14;
+            case Kind.Region:
+                rig.Notes.AddRegion(new RegionSpec("r1", [[[lat - 0.001, lon - 0.002], [lat - 0.001, lon + 0.002],
+                    [lat + 0.001, lon + 0.002], [lat + 0.001, lon - 0.002]]], 1));
+                break;
+            case Kind.Route or Kind.VertexTip:
+                rig.Routes.UpdateRoute("s1", "Run", [[lat, lon], [lat, lon + 0.004]], 200, null);
+                break;
+            case Kind.RouteWaypointTip:
+                rig.Routes.SetActiveRoute([[lat, lon - 0.004], [lat, lon], [lat, lon + 0.004]], 2, "r1", "Passage", 200, false);
+                break;
+        }
+        return 0;
+    }
+
+    // A feature of every kind, its popup by a tap (the mouse's, so no tooltip
+    // comes along) or its tooltip by a hover.
+    [Test]
+    [Arguments(Kind.OwnBoat, 1)]
+    [Arguments(Kind.Waypoint, 1)]
+    [Arguments(Kind.Note, 27)]
+    [Arguments(Kind.Region, 1)]
+    [Arguments(Kind.Route, 1)]
+    [Arguments(Kind.WaypointTip, 16)]
+    [Arguments(Kind.NoteTip, 16)]
+    [Arguments(Kind.VertexTip, 16)]
+    [Arguments(Kind.RouteWaypointTip, 14)]
+    public async Task Each_Box_Sits_Its_Gap_Off_What_It_Is_Of(Kind kind, double gap)
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = PlacingAll(rig);
+        double lat = Lat + 0.001, lon = Lon + 0.002, below = Put(rig, kind, lat, lon);
+        rig.Bridge.Settle();
+        var anchor = rig.ScreenOf(lat, lon);
+        var at = new ScreenPoint(anchor.X, anchor.Y - below);
+        bool tooltip = kind >= Kind.WaypointTip;
+        if (tooltip) rig.Hover(at);
+        else rig.Tap(at, PointerKind.Mouse);
+        await layer.CallsRun;
+        var center = rig.Camera.Center;
+
+        frame.Sink!.OnBoxSize(page.Last.Id, 120, 40);
+        rig.Run();
+
+        var expected = tooltip
+            ? PopupPlacement.Tooltip(anchor, gap, 120, 40, rig.Camera.ViewportWidth, rig.Camera.ViewportHeight, new HudBands())
+            : PopupPlacement.Popup(anchor, gap, 120, 40, rig.Camera.ViewportWidth, rig.Camera.ViewportHeight, new HudBands());
+        await Assert.That(frame.Places[^1]).IsEqualTo((page.Last.Id, expected));
+        await Assert.That(rig.Camera.Center).IsEqualTo(center);
+    }
+
+    // A box taller than what the HUD leaves over and under the feature.
+    [Test]
+    [Arguments(Kind.OwnBoat)]
+    [Arguments(Kind.Waypoint)]
+    [Arguments(Kind.Note)]
+    [Arguments(Kind.Region)]
+    [Arguments(Kind.Route)]
+    public async Task A_Popup_Without_Room_Moves_The_Chart(Kind kind)
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = PlacingAll(rig);
+        double lat = Lat + 0.001, lon = Lon + 0.002, below = Put(rig, kind, lat, lon);
+        rig.Bridge.Settle();
+        var at = rig.ScreenOf(lat, lon);
+        frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, at.Y - 100, rig.Camera.ViewportHeight - at.Y - 100));
+        rig.Tap(new ScreenPoint(at.X, at.Y - below), PointerKind.Mouse);
+        await layer.CallsRun;
+        var center = rig.Camera.Center;
+
+        frame.Sink.OnBoxSize(page.Last.Id, 200, 150);
+        rig.Run(200);
+
+        await Assert.That(rig.Camera.Center).IsNotEqualTo(center);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Saved_Routes_Vertex_Tooltip_Follows_The_Route_And_Goes_With_Its_Vertex(bool routeRemoved)
+    {
+        var rig = new Rig();
+        var (layer, page, _) = rig.Placing(new RoutePopups(rig.Routes));
+        double[][] three = [[Lat, Lon - 0.004], [Lat, Lon], [Lat + 0.002, Lon + 0.002]];
+        rig.Routes.UpdateRoute("s1", "Run", three, 200, ["Start", "Mid", "Buoy"]);
+        rig.Bridge.Settle();
+        rig.Hover(rig.ScreenOf(Lat + 0.002, Lon + 0.002));
+        await layer.CallsRun;
+        string first = ((RouteVertexTooltip)page.Last.Content).Text;
+        int id = page.Last.Id;
+
+        async Task Told(string name, string label)
+        {
+            rig.Routes.UpdateRoute("s1", name, three, 200, ["Start", "Mid", label]);
+            rig.Run();
+            await layer.CallsRun;
+        }
+
+        await Told("Run", "Pier");
+        await Assert.That(((RouteVertexTooltip)page.Last.Content).Text).IsEqualTo(first.Replace("Buoy", "Pier"));
+        await Told("Race", "Pier");
+        await Assert.That(((RouteVertexTooltip)page.Last.Content).Text).IsEqualTo(first.Replace("Buoy", "Pier").Replace("Run", "Race"));
+
+        // The vertex under it goes: with the whole route, or as it is shortened.
+        if (routeRemoved) rig.Routes.RemoveRoute("s1");
+        else rig.Routes.UpdateRoute("s1", "Race", three[..2], 100, null);
+        rig.Run();
+        await layer.CallsRun;
+        await Assert.That(page.Hidden).IsEquivalentTo([id]);
+    }
+
+    [Test]
+    public async Task An_Active_Waypoints_Tooltip_Tells_Its_Label_And_Goes_With_The_Route()
+    {
+        var rig = new Rig();
+        var (layer, page, _) = rig.Placing(new RoutePopups(rig.Routes));
+        double[][] three = [[Lat, Lon], [Lat + 0.002, Lon + 0.002], [Lat + 0.004, Lon]];
+        void Follow(int next) => rig.Routes.SetActiveRoute(three, next, "r1", "Passage", 200, false);
+        async Task<RouteWaypointTooltip> Told()
+        {
+            rig.Run();
+            await layer.CallsRun;
+            return (RouteWaypointTooltip)page.Last.Content;
+        }
+        Follow(2);
+        rig.Bridge.Settle();
+        rig.Hover(rig.ScreenOf(Lat + 0.002, Lon + 0.002));
+        await Assert.That((await Told()).Forecast).IsNull();
+
+        rig.Routes.SetActiveRouteWaypointLabels([null, new("15:00 · 9 kn", "15:00", "Pier")]);
+        await Assert.That((await Told()).Forecast).IsEqualTo("15:00 · 9 kn");
+
+        // Now the next one, its forecast is part of the text.
+        Follow(1);
+        var next = await Told();
+        await Assert.That((next.Forecast, next.TellsForecast)).IsEqualTo(((string?)null, true));
+        rig.Routes.SetActiveRouteWaypointLabels([null, new(null, null, "Pier")]);
+        await Assert.That((await Told()).TellsForecast).IsFalse();
+
+        int id = page.Last.Id;
+        rig.Routes.ClearActiveRoute();
+        rig.Run();
+        await layer.CallsRun;
+        await Assert.That(page.Hidden).IsEquivalentTo([id]);
+    }
+
+    [Test]
+    public async Task A_Next_Waypoint_Whose_Label_Says_All_Has_No_Tooltip_Left()
+    {
+        var rig = new Rig();
+        var (layer, page, _) = rig.Placing(new RoutePopups(rig.Routes));
+        rig.Routes.SetActiveRoute([[Lat, Lon], [Lat + 0.002, Lon + 0.002]], 0, "r1", "Passage", 200, false);
+        rig.Routes.SetActiveRouteWaypointLabels([new("", "", "Pier")]);
+        rig.Bridge.Settle();
+        rig.Hover(rig.ScreenOf(Lat, Lon));
+        await layer.CallsRun;
+        int id = page.Last.Id;
+
+        rig.Routes.SetActiveRouteWaypointLabels([new("", "", "")]);
+        rig.Run();
+        await layer.CallsRun;
+
+        await Assert.That(page.Hidden).IsEquivalentTo([id]);
+    }
+
+    [Test]
+    public async Task A_Box_Without_A_Page_To_Place_It_Stays_Open()
+    {
+        var rig = new Rig();
+        rig.Atons.SetAtons([Aton()]);
+        rig.Bridge.Settle();
+        rig.Tap(rig.ScreenOf(Lat - 0.002, Lon + 0.002));
+        int id = rig.Popups.PopupId;
+
+        rig.Popups.OnBoxSize(id, 200, 80);
+        rig.Run();
+
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(id);
+        await Assert.That(rig.Log.Entries).IsEmpty();
+    }
+
+    // The page's numbers, and a MOB's position, may be nothing.
+    [Test]
+    [Arguments(double.NaN, 80.0)]
+    [Arguments(200.0, double.PositiveInfinity)]
+    public async Task A_Size_That_Is_No_Number_Places_Nothing(double width, double height)
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+
+        frame.Sink!.OnBoxSize(page.Last.Id, width, height);
+        rig.Run();
+
+        await Assert.That(frame.Places).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(double.NaN, 24.0)]
+    [Arguments(60.0, double.NegativeInfinity)]
+    public async Task A_Position_That_Is_No_Number_Moves_No_Chart(double lat, double lon)
+    {
+        var rig = new Rig();
+        var center = rig.Camera.Center;
+
+        rig.Popups.ShowPosition(lat, lon, 17);
+        rig.Run();
+
+        await Assert.That((rig.Camera.Center, rig.Camera.Zoom)).IsEqualTo((center, 15d));
+    }
+
+    [Test]
+    public async Task What_The_Page_Reports_After_The_Teardown_Changes_Nothing()
+    {
+        var rig = new Rig();
+        var (layer, _, frame) = rig.Placing();
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+        layer.Dispose();
+        var center = rig.Camera.Center;
+
+        frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, 40, 40));
+        frame.Sink.OnBoxSize(1, 200, 80);
+        layer.ShowPosition(Lat + 1, Lon, 17);
+        layer.Dispose();
+        rig.Run();
+
+        await Assert.That(frame.Places).IsEmpty();
+        await Assert.That(rig.Camera.Center).IsEqualTo(center);
     }
 
     private sealed class FakeFeature : IPopupFeature

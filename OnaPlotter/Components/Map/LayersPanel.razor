@@ -269,7 +269,7 @@
 
     private async Task OnFilterInput(ChangeEventArgs e)
     {
-        LayerFilter = e.Value?.ToString() ?? "";
+        LayerFilter = (string)e.Value!;
         await LayerFilterChanged.InvokeAsync(LayerFilter);
     }
 }

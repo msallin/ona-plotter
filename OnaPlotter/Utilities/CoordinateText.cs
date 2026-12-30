@@ -68,7 +68,6 @@ public static class CoordinateText
         CoordinateFormat.Dd => 100_000,
         CoordinateFormat.Ddm => 60 * 1000,
         CoordinateFormat.Dms => 3600 * 10,
-        _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
     private static bool TryWriteLat(Span<char> text, ref int at, double? degrees, CoordinateFormat format)
@@ -105,7 +104,7 @@ public static class CoordinateText
                 Digits(text, ref at, rest % 1000, 3);
                 text[at++] = '\'';
                 break;
-            case CoordinateFormat.Dms:
+            default: // Dms
                 text[at++] = '°';
                 Digits(text, ref at, rest / 600, 2);
                 text[at++] = '\'';

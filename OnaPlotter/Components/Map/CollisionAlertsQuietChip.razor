@@ -9,21 +9,21 @@
 @using OnaPlotter.Models
 @inject IConfirmationService Confirmations
 
-@if (Quiet != CollisionAlertsQuiet.None)
+@if (Headline(Quiet, Stale) is { } headline)
 {
     @if (Quiet == CollisionAlertsQuiet.Paused)
     {
         <button class="harbor-chip collision-quiet-chip @CpaOffClass" @onclick="OnTap"
-                title="@(Headline(Quiet, Stale)); @LocalLine(HarborMode, LocalCpaOff). Tap to resume the server's alarms.">
-            <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
+                title="@headline; @LocalLine(HarborMode, LocalCpaOff). Tap to resume the server's alarms.">
+            <span class="collision-quiet-headline">@headline</span>
             <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
         </button>
     }
     else
     {
         <div class="harbor-chip collision-quiet-chip @CpaOffClass" role="status"
-             title="@(Headline(Quiet, Stale)); @LocalLine(HarborMode, LocalCpaOff).">
-            <span class="collision-quiet-headline">@Headline(Quiet, Stale)</span>
+             title="@headline; @LocalLine(HarborMode, LocalCpaOff).">
+            <span class="collision-quiet-headline">@headline</span>
             <span class="harbor-chip-detail">@LocalLine(HarborMode, LocalCpaOff)</span>
         </div>
     }
@@ -55,23 +55,21 @@
     /// second line instead of leaving it to the title.</summary>
     private string CpaOffClass => LocalCpaOff ? "collision-quiet-cpa-off" : "";
 
-    /// <summary>First line: the plugin's state and its reason.</summary>
-    internal static string Headline(CollisionAlertsQuiet quiet, bool stale = false)
+    /// <summary>First line: the plugin's state and its reason; null while it
+    /// is not quiet.</summary>
+    internal static string? Headline(CollisionAlertsQuiet quiet, bool stale = false)
     {
-        string text = HeadlineText(quiet);
-        return stale && text.Length > 0 ? text + " (last reported)" : text;
+        string? text = quiet switch
+        {
+            CollisionAlertsQuiet.Paused => "Server collision alarms off: paused",
+            CollisionAlertsQuiet.Region => "Server collision alarms off: inside a silent region",
+            CollisionAlertsQuiet.Moored => "Server collision alarms off: moored",
+            CollisionAlertsQuiet.Anchored => "Server collision alarms off: at anchor",
+            CollisionAlertsQuiet.Other => "Server collision alarms off",
+            CollisionAlertsQuiet.None => null,
+        };
+        return stale && text is not null ? text + " (last reported)" : text;
     }
-
-    private static string HeadlineText(CollisionAlertsQuiet quiet) => quiet switch
-    {
-        CollisionAlertsQuiet.Paused => "Server collision alarms off: paused",
-        CollisionAlertsQuiet.Region => "Server collision alarms off: inside a silent region",
-        CollisionAlertsQuiet.Moored => "Server collision alarms off: moored",
-        CollisionAlertsQuiet.Anchored => "Server collision alarms off: at anchor",
-        CollisionAlertsQuiet.Other => "Server collision alarms off",
-        CollisionAlertsQuiet.None => "",
-        _ => throw new ArgumentOutOfRangeException(nameof(quiet), quiet, null),
-    };
 
     /// <summary>Second line: what this plotter's CPA alarm does while the
     /// plugin is quiet. It judges every boat then, unless switched off or

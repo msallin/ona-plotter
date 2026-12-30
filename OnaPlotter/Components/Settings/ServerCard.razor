@@ -34,8 +34,7 @@
                    class="form-control form-control-sm @(UrlInvalid ? "is-invalid" : "")"
                    type="url" inputmode="url" autocomplete="off"
                    placeholder="http://openplotter.local:3000"
-                   value="@_url"
-                   @oninput="e => _url = Text(e)"
+                   @bind="_url" @bind:event="oninput"
                    @onblur="CommitUrl"
                    @onkeydown="OnUrlKey" />
             @if (UrlInvalid)
@@ -69,7 +68,7 @@
                     <code>@ExpiryText(expiresAt)</code>.
                 </small>
                 <button class="btn btn-sm btn-outline-secondary" disabled="@_authInFlight" @onclick="SignOut">
-                    @(_authInFlight ? "Signing out..." : "Sign out")
+                    Sign out
                 </button>
             }
             else
@@ -82,9 +81,8 @@
                         <input id="standaloneUsernameInput"
                                class="form-control form-control-sm"
                                type="text" autocomplete="username"
-                               value="@_username"
                                disabled="@_authInFlight"
-                               @oninput="e => _username = Text(e)"
+                               @bind="_username" @bind:event="oninput"
                                @onkeydown="OnLoginKey" />
                     </div>
                     <div class="col-sm-6">
@@ -94,9 +92,8 @@
                         <input id="standalonePasswordInput"
                                class="form-control form-control-sm"
                                type="password" autocomplete="current-password"
-                               value="@_password"
                                disabled="@_authInFlight"
-                               @oninput="e => _password = Text(e)"
+                               @bind="_password" @bind:event="oninput"
                                @onkeydown="OnLoginKey" />
                     </div>
                 </div>
@@ -108,19 +105,18 @@
                 }
                 <div class="mt-2 d-flex flex-wrap align-items-center" style="gap:8px 16px;">
                     <button class="btn btn-sm btn-primary" disabled="@(_authInFlight || !CanSignIn)" @onclick="SignIn">
-                        @(_authInFlight ? "Signing in..." : "Sign in")
+                        @(_signingIn ? "Signing in..." : "Sign in")
                     </button>
                     <label class="form-check m-0">
                         <input class="form-check-input" type="checkbox"
-                               checked="@AppSettings.RememberSession"
-                               @onchange="e => AppSettings.SetRememberSessionAsync(e.Value is true)" />
+                               @bind:get="AppSettings.RememberSession"
+                               @bind:set="AppSettings.SetRememberSessionAsync" />
                         <span class="form-check-label small">Remember session</span>
                     </label>
                     <label class="form-check m-0"
                            title="Stores the password in plain text in browser localStorage. Anyone with access to this device can read it.">
                         <input class="form-check-input" type="checkbox"
-                               checked="@_rememberPassword"
-                               @onchange="e => _rememberPassword = e.Value is true" />
+                               @bind="_rememberPassword" />
                         <span class="form-check-label small">
                             Remember password
                             <span class="text-warning" aria-hidden="true">⚠</span>
@@ -148,6 +144,8 @@
     private string _password = "";
     private bool _rememberPassword;
     private bool _authInFlight;
+    // A sign-out shows the sign-in form before it has ended.
+    private bool _signingIn;
     private string? _loginError;
 
     private bool UrlInvalid =>
@@ -191,8 +189,6 @@
         StateHasChanged();
     });
 
-    private static string Text(ChangeEventArgs e) => e.Value as string ?? "";
-
     // An address that is none stays in the field, with its message; an empty
     // field clears the setting.
     private async Task CommitUrl()
@@ -219,7 +215,7 @@
     {
         if (_authInFlight) return;
         _loginError = null;
-        _authInFlight = true;
+        _authInFlight = _signingIn = true;
         var server = SignalKBaseUrl.BaseUrl;
         try
         {
@@ -240,7 +236,7 @@
         }
         finally
         {
-            _authInFlight = false;
+            _authInFlight = _signingIn = false;
         }
     }
 

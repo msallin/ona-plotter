@@ -9,8 +9,8 @@ namespace OnaPlotter.Utilities;
 /// 1. add the value here;
 /// 2. decide it in <see cref="ChartRotation.FallbackFor"/> (or in the
 ///    caller that knows it, e.g. a freshness check);
-/// 3. word it in <c>RotationFallbackChip.Detail</c> and <c>Tooltip</c>
-///    (both throw on an unworded value).</para>
+/// 3. word it in <c>RotationFallbackChip</c>; the compiler refuses
+///    a value without words.</para>
 /// </summary>
 public enum ChartRotationFallback
 {

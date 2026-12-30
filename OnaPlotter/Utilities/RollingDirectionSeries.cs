@@ -31,8 +31,6 @@ public sealed class RollingDirectionSeries
 
     private readonly record struct Sample(DateTime Ts, double AngleRad, double Weight) : ITimedSample;
 
-    public TimeSpan MaxRetention => _buffer.MaxRetention;
-
     /// <summary>Increments whenever the retained sample set changes
     /// (append, seed, eviction). Lets renderers cache a projection of
     /// the buffer and skip rebuilding it while nothing changed.</summary>
@@ -59,7 +57,6 @@ public sealed class RollingDirectionSeries
     /// non-finite angles are dropped.</summary>
     public void Seed(IEnumerable<(DateTime Ts, double AngleRad)> samples, TimeSpan minGap)
     {
-        ArgumentNullException.ThrowIfNull(samples);
         _buffer.Seed(samples
             .Where(s => double.IsFinite(s.AngleRad))
             .Select(s => new Sample(s.Ts, s.AngleRad, 1.0)), minGap);
@@ -76,8 +73,8 @@ public sealed class RollingDirectionSeries
     /// 0 to 360: each sample is the one before plus the short way round to it,
     /// which keeps a wind about north one line and its mean in the north.
     /// Example: 355, 5, 355 give -5, 5, -5.</para>
-    /// Empty when nothing is in the window or the window exceeds
-    /// <see cref="MaxRetention"/>.
+    /// Empty when nothing is in the window or the window exceeds the
+    /// retention.
     /// </summary>
     public ChartSeries ChartIn(TimeSpan window, int maxVertices)
     {
@@ -101,7 +98,7 @@ public sealed class RollingDirectionSeries
 
     /// <summary>Circular mean over the trailing <paramref name="window"/>,
     /// in radians (range [-π, +π]). Null on insufficient data /
-    /// warmup not satisfied / window past <see cref="MaxRetention"/>.</summary>
+    /// warmup not satisfied / window past the retention.</summary>
     public double? Mean(TimeSpan window, double warmupRatio = RollingScalarSeries.DefaultWarmupRatio)
     {
         if (!_buffer.TryPrepareQuery(window, warmupRatio, out var cutoff)) return null;
