@@ -38,10 +38,8 @@ public class AlarmEvaluationDriverTests
 
     private static Fixture NewFixture()
     {
-        // DeadmanTracker stamps interactions with the system clock, so
-        // the fake clock starts at that stamp.
-        var deadman = new DeadmanTracker(TestClock.New());
-        var time = new FakeTimeProvider(new DateTimeOffset(deadman.LastInteractionUtc));
+        var time = TestClock.New();
+        var deadman = new DeadmanTracker(time);
         var settings = new FakeSettings();
         var notifications = new ServerNotificationStore(TestClock.New());
         var ais = TestAis.Store(time);

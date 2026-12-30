@@ -124,19 +124,5 @@ article {
     display: block;
 }
 
-/* A muted alarm: in the banner's ink. */
-.alarm-muted {
-    display: inline-block;
-    margin-left: 0.4em;
-    padding: 0 0.35em;
-    border: 1px solid currentColor;
-    border-radius: 3px;
-    font-size: 0.75em;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    opacity: 0.8;
-    vertical-align: middle;
-}
-
 /* The drawer takes focus on opening; only its links need a ring. */
 .sidebar:focus { outline: none; }

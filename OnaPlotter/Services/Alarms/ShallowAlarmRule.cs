@@ -8,21 +8,23 @@ namespace OnaPlotter.Services.Alarms;
 ///
 /// Auto-clears when the depth rises back above the threshold. Once the
 /// helm has dismissed the alarm it takes a sustained
-/// <see cref="RearmClearDuration"/> of clear depth before it can fire
-/// again. Without that, a boat sitting on a shoal with swell bobbing it
-/// above and below the threshold would retrigger it every few seconds. 5
+/// <see cref="RearmClearDuration"/> of clear depth before the threshold
+/// counts again. Without that, a boat sitting on a shoal with swell bobbing
+/// it above and below the threshold would retrigger it every few seconds. 5
 /// min is long enough to mean "we've genuinely moved" but short enough to
 /// still catch the next real grounding risk.
 ///
-/// The dismiss covers the depth the helm saw, not a worse one: at less than
-/// half of it the alarm fires again. Each further dismiss halves the bar, so
-/// swell can't make it ring for long; dismissed with no water left it has
-/// nothing worse to tell.
+/// The dismiss covers the depth the alarm had, not a worse one: at less than
+/// half of it the alarm fires at once. That depth is the least since the last
+/// such stretch of clear water, not the one of the moment: a helm who
+/// dismisses on the crest of a swell has heard the trough. So each further
+/// dismiss at least halves the bar, and swell can't make it ring for long;
+/// dismissed with no water left it has nothing worse to tell.
 /// </summary>
 public sealed class ShallowAlarmRule : SingleAlarmRule
 {
-    /// <summary>Duration the depth must remain above threshold after a
-    /// user dismissal before the rule is allowed to re-fire (class
+    /// <summary>How long the depth must stay clear before the rule forgets
+    /// how shallow it was and what was dismissed (class
     /// summary).</summary>
     public static readonly TimeSpan RearmClearDuration = TimeSpan.FromMinutes(5);
 
@@ -39,15 +41,24 @@ public sealed class ShallowAlarmRule : SingleAlarmRule
     public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.environment.depth.belowSurface";
 
-    private double _alarmDepth;
-    /// <summary>The depth of the alarm the helm dismissed; null while the
-    /// alarm is armed.</summary>
+    /// <summary>The least depth below the threshold since the last long
+    /// stretch of clear water.</summary>
+    private double _leastDepth = double.PositiveInfinity;
+    /// <summary>What <see cref="_leastDepth"/> was at the last dismiss; null
+    /// when there was none since that clear water.</summary>
     private double? _dismissedDepth;
-    /// <summary>Since when the depth is clear after a dismiss.</summary>
+    /// <summary>Whether the alarm stood at the last look.</summary>
+    private bool _isStanding;
+    /// <summary>Since when the depth is clear.</summary>
     private DateTime? _clearSince;
+
+    /// <inheritdoc/>
+    public override bool HoldsBackDismissed => true;
 
     public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
+        bool wasStanding = _isStanding;
+        _isStanding = false;
         var threshold = ctx.Settings.DepthAlarmThreshold;
         // Off. Below the keel a depth can be negative, and so below 0.
         if (threshold <= 0) return null;
@@ -56,21 +67,20 @@ public sealed class ShallowAlarmRule : SingleAlarmRule
         // sources are skipped: a frozen sounder neither raises nor holds
         // a SHALLOW banner, the same policy AnchorDragAlarmRule applies
         // to a frozen radius. DEPTH LOST tells the helm (DepthLostAlarmRule).
-        var d = ctx.Data.FreshGroundingDepth;
-
-        if (_dismissedDepth is { } dismissed)
+        // No depth is neither clear nor shallow: a sounder that drops out now
+        // and then must not keep the alarm from arming again.
+        if (ctx.Data.FreshGroundingDepth is not { } d) return null;
+        if (d >= threshold)
         {
-            // No depth is neither clear nor shallow: a sounder that drops
-            // out now and then must not keep the alarm from arming again.
-            if (d is null) return null;
-            bool isMuchShallower = dismissed > 0 && d < dismissed / 2;
-            if (!isMuchShallower && !HasStayedClear(d >= threshold, ctx.Now)) return null;
-            _dismissedDepth = null;
-            _clearSince = null;
+            ForgetAfterClearWater(ctx.Now);
+            return null;
         }
 
-        if (d is null || d >= threshold) return null;
-        _alarmDepth = d.Value;
+        _clearSince = null;
+        _leastDepth = Math.Min(_leastDepth, d);
+        // One that nobody has dismissed yet stands until the depth is clear.
+        if (!wasStanding && IsCoveredByDismiss(d)) return null;
+        _isStanding = true;
         // It is happening now: a time of 0 ranks it before a CPA that is
         // still minutes away.
         var unit = ctx.Units.Depth;
@@ -82,24 +92,24 @@ public sealed class ShallowAlarmRule : SingleAlarmRule
             TimeToEventMinutes: 0);
     }
 
-    private bool HasStayedClear(bool isClear, DateTime now)
+    private bool IsCoveredByDismiss(double depth) =>
+        _dismissedDepth is { } dismissed && (dismissed <= 0 || depth >= dismissed / 2);
+
+    private void ForgetAfterClearWater(DateTime now)
     {
-        if (!isClear)
-        {
-            _clearSince = null;
-            return false;
-        }
         // A clock that was set back would prolong the wait by the step.
         if (_clearSince is not { } since || since > now) _clearSince = since = now;
-        return now - since >= RearmClearDuration;
+        if (now - since < RearmClearDuration) return;
+        _leastDepth = double.PositiveInfinity;
+        _dismissedDepth = null;
     }
 
     public override void OnDismissed(AlarmInfo dismissed, DateTime at)
     {
-        _dismissedDepth = _alarmDepth;
-        _clearSince = null;
+        _dismissedDepth = _leastDepth;
+        _isStanding = false;
     }
 
     /// <inheritdoc/>
-    public override bool IsWaitingToRearm => _dismissedDepth is not null;
+    public override bool IsWaitingToRearm => _dismissedDepth is not null && !_isStanding;
 }

@@ -74,7 +74,7 @@
 
             @{
                 var historyCount = Alarms.DismissedHistory.Count;
-                var activeCount = Alarms.ActiveAlarms.Count;
+                var activeCount = Alarms.AllActiveAlarms.Count;
             }
             @* Always rendered: with no alarm the log is where the helm looks back. *@
             @{
@@ -238,7 +238,7 @@
 
         @if (alarmLogOpen)
         {
-            <AlarmLog Active="activeAlarms" History="Alarms.DismissedHistory" OnClose="() => alarmLogOpen = false" />
+            <AlarmLog Active="Alarms.AllActiveAlarms" History="Alarms.DismissedHistory" OnClose="() => alarmLogOpen = false" />
         }
 
         <article class="content px-4">

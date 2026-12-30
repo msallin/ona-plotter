@@ -61,8 +61,8 @@ public class DeadmanAlarmRuleTests
     [Test]
     public async Task Touch_Clears_On_Next_Evaluate()
     {
-        // Simulates the user tapping the map: tracker.Touch() resets
-        // LastInteractionUtc, rule goes silent again.
+        // Simulates the user tapping the map: tracker.Touch() starts
+        // the count anew, rule goes silent again.
         var (rule, tracker, now) = Idle(10);
 
         await Assert.That(rule.Check(Ctx(now, 5))).IsNotNull();
@@ -96,6 +96,22 @@ public class DeadmanAlarmRuleTests
         // Exactly twice is Danger: the branch that would off-by-one with `>`.
         await Assert.That(After(1)).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(After(1)).IsEqualTo(AlarmSeverity.Danger);
+    }
+
+    [Test]
+    [Arguments(-3600, 299)]  // the clock was an hour ahead and is set right
+    [Arguments(298, 1)]      // the tablet slept, and its running clock with it
+    public async Task Counts_The_Time_That_Passed_Whatever_The_Clocks_Do(int wallStepSeconds, int runningSeconds)
+    {
+        var clock = new SleepingTimeProvider();
+        var rule = new DeadmanAlarmRule(new DeadmanTracker(clock));
+        clock.Sleeps(TimeSpan.FromSeconds(wallStepSeconds));
+        clock.Advance(TimeSpan.FromSeconds(runningSeconds));
+        await Assert.That(rule.Check(Ctx(clock.GetUtcNow().UtcDateTime, 5))).IsNull();
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+
+        await Assert.That(rule.Check(Ctx(clock.GetUtcNow().UtcDateTime, 5))).IsNotNull();
     }
 
     [Test]

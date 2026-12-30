@@ -112,6 +112,19 @@ public class AppCssTokenTests
             await Assert.That(s).Contains(".theme-effective-light");
     }
 
+    [Test]
+    public async Task TheBootSpinner_IsLightOnItsDarkScreen_InEveryLookButNight()
+    {
+        // The boot screen has the dark theme's background in every theme; the
+        // class of the night is on the document already as it shows.
+        var dark = AppCss.Declarations(":root");
+        var boot = AppCss.Declarations(":root:not(.night-mode-global) .boot-shell");
+
+        await Assert.That(boot["--sk-accent"]).IsEqualTo(dark["--sk-accent"]);
+        await Assert.That(boot["--sk-accent-rgb"]).IsEqualTo(dark["--sk-accent-rgb"]);
+        await Assert.That(AppCss.RuleBody(".boot-shell")).DoesNotContain("--sk-accent");
+    }
+
     private static HashSet<string> ChartBlock(string theme) => TokensOf($"[data-chart-theme=\"{theme}\"]");
 
     [Test]

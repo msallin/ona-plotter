@@ -22,8 +22,10 @@ public sealed class AlarmManager : IAlarmManager
     public const int SnoozeMinutes = 10;
 
     /// <summary>How long a dismissed alarm stays away
-    /// (<see cref="DismissCooldowns"/>): long enough to act or call on VHF,
-    /// short enough that a threat that stays asserts itself again.</summary>
+    /// (<see cref="DismissCooldowns"/>), unless its rule sees to that
+    /// (<see cref="IAlarmRule.HoldsBackDismissed"/>): long enough to act or
+    /// call on VHF, short enough that a threat that stays asserts itself
+    /// again.</summary>
     public const int DismissCooldownSeconds = 30;
 
     /// <summary>The same for CPA. The helm has judged the meeting, and the
@@ -32,7 +34,10 @@ public sealed class AlarmManager : IAlarmManager
 
     /// <summary>How many alarms <see cref="ActiveAlarms"/> shows, so that the
     /// banner can't bury the chart. The others stand all the same
-    /// (<see cref="AllActiveAlarms"/>).</summary>
+    /// (<see cref="AllActiveAlarms"/>). Life-safety alarms never take all of
+    /// them while another Danger stands: the highest of those has the last
+    /// place. The beacons of one raft can't be muted or snoozed, and would
+    /// hide a SHALLOW for as long as they send.</summary>
     public const int MaxActiveAlarms = 3;
 
     /// <summary>Silent CPA warning rows (<see cref="IsSilentCpaWarning"/>)
@@ -92,19 +97,34 @@ public sealed class AlarmManager : IAlarmManager
             var sorted = SortedEntries();
             var result = new List<AlarmInfo>(Math.Min(sorted.Length, MaxActiveAlarms + MaxSilentCpaWarnings));
             int counted = 0, silent = 0;
-            foreach (var e in sorted)
+            for (int i = 0; i < sorted.Length; i++)
             {
-                if (IsSilentCpaWarning(e.Info))
+                var info = sorted[i].Info;
+                if (IsSilentCpaWarning(info))
                 {
-                    if (silent++ < MaxSilentCpaWarnings) result.Add(e.Info);
+                    if (silent++ < MaxSilentCpaWarnings) result.Add(info);
                 }
-                else if (counted++ < MaxActiveAlarms)
-                {
-                    result.Add(e.Info);
-                }
+                else if (++counted < MaxActiveAlarms) result.Add(info);
+                else if (counted == MaxActiveAlarms) result.Add(ForTheLastSlot(sorted, i));
             }
             return _activeAlarmsCache = result.ToArray();
         }
+    }
+
+    /// <summary>The alarm at <paramref name="index"/>, or, where that is one
+    /// of life safety, the highest other Danger below it. The order of the
+    /// stack has such a Danger only while life safety fills the slots
+    /// before.</summary>
+    private static AlarmInfo ForTheLastSlot(ActiveEntry[] sorted, int index)
+    {
+        var next = sorted[index].Info;
+        if (!next.IsLifeSafety) return next;
+        for (int i = index + 1; i < sorted.Length; i++)
+        {
+            var below = sorted[i].Info;
+            if (below.Severity == AlarmSeverity.Danger && !below.IsLifeSafety) return below;
+        }
+        return next;
     }
 
     /// <inheritdoc/>
@@ -352,7 +372,7 @@ public sealed class AlarmManager : IAlarmManager
         InvalidateActiveCache();
         var now = UtcNow();
         LogHistory(removed.Info, now, DismissReason.UserDismissed);
-        _cooldowns.Record(removed.Info, now);
+        if (!removed.Rule.HoldsBackDismissed) _cooldowns.Record(removed.Info, now);
         removed.Rule.OnDismissed(removed.Info, now);
         FireAlarmsChanged();
         // Cross-plotter ack via the per-alarm acknowledger handle, which

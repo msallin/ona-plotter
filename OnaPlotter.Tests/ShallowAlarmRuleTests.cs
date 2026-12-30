@@ -181,8 +181,8 @@ public class ShallowAlarmRuleTests
         // silent because depth is still above threshold.
         await Assert.That(rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddMinutes(6)))).IsNull();
 
-        // Now we dip back into shallow again - this must re-alarm.
-        var reArmed = rule.Check(Ctx(NavAtDepth(1.0), 3.0, t0.AddMinutes(7)));
+        // Now we dip just below the threshold again - this must re-alarm.
+        var reArmed = rule.Check(Ctx(NavAtDepth(2.9), 3.0, t0.AddMinutes(7)));
         await Assert.That(reArmed).IsNotNull();
         await Assert.That(reArmed!.Title).IsEqualTo("SHALLOW");
     }
@@ -252,6 +252,55 @@ public class ShallowAlarmRuleTests
 
         await Assert.That(rule.Check(Ctx(NavAtDepth(0.8), 3.0, t0.AddMinutes(2)))).IsNull();
         await Assert.That(rule.Check(Ctx(NavAtDepth(0.6), 3.0, t0.AddMinutes(3)))).IsNotNull();
+    }
+
+    [Test]
+    public async Task In_Swell_Each_Dismiss_Holds_For_The_Shallowest_Trough_So_Far()
+    {
+        var rule = new ShallowAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        AlarmInfo? At(double depth) => rule.Check(Ctx(NavAtDepth(depth), 3.0, now = now.AddSeconds(3)));
+        rule.OnDismissed(At(1.0)!, now);
+
+        await Assert.That(At(0.45)).IsNotNull();
+        // The helm dismisses on the crest.
+        rule.OnDismissed(At(1.0)!, now);
+
+        await Assert.That(At(0.45)).IsNull();
+        await Assert.That(At(0.2)).IsNotNull();
+    }
+
+    [Test]
+    public async Task A_Crest_Above_The_Threshold_Leaves_The_Dismissed_Depth_Dismissed()
+    {
+        var rule = new ShallowAlarmRule();
+        var now = TestClock.FixedUtcNow;
+        AlarmInfo? At(double depth) => rule.Check(Ctx(NavAtDepth(depth), 3.0, now = now.AddSeconds(3)));
+        rule.OnDismissed(At(1.0)!, now);
+        await Assert.That(At(0.45)).IsNotNull();
+
+        await Assert.That(At(3.5)).IsNull();
+        await Assert.That(At(1.0)).IsNull();
+        await Assert.That(rule.IsWaitingToRearm).IsTrue();
+        // Nobody has dismissed that one.
+        await Assert.That(At(0.45)).IsNotNull();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]  // the alarm cleared by itself
+    public async Task After_Clear_Water_Only_The_New_Alarms_Depth_Counts(bool isDismissed)
+    {
+        var rule = new ShallowAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        var first = rule.Check(Ctx(NavAtDepth(0.5), 3.0, t0));
+        if (isDismissed) rule.OnDismissed(first!, t0);
+        rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddMinutes(1)));
+        rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddMinutes(6)));
+
+        rule.OnDismissed(rule.Check(Ctx(NavAtDepth(2.9), 3.0, t0.AddMinutes(7)))!, t0.AddMinutes(7));
+
+        await Assert.That(rule.Check(Ctx(NavAtDepth(1.4), 3.0, t0.AddMinutes(8)))).IsNotNull();
     }
 
     [Test]

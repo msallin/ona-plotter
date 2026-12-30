@@ -54,14 +54,18 @@ public interface IAlarmRule
     void OnDismissed(AlarmInfo dismissed, DateTime at) { }
 
     /// <summary>
+    /// True for a rule that itself holds back what the helm dismissed and
+    /// raises an alarm again only when it has something worse to tell
+    /// (SHALLOW). The manager then keeps no cooldown
+    /// (<see cref="AlarmManager.DismissCooldownSeconds"/>): it knows severities
+    /// only, and would hide what got worse within one.
+    /// </summary>
+    bool HoldsBackDismissed => false;
+
+    /// <summary>
     /// True while the rule stays quiet after a dismiss until its danger has
     /// cleared for a while or grown (today only SHALLOW), so the settings can
     /// say why it is silent.
-    /// <para>
-    /// The manager's <see cref="AlarmManager.DismissCooldownSeconds"/> runs
-    /// IN ADDITION, as a lower bound: a rule can stay quiet longer but not
-    /// shorter.
-    /// </para>
     /// </summary>
     bool IsWaitingToRearm => false;
 

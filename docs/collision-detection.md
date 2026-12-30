@@ -258,8 +258,10 @@ after an acknowledge, the local rule judges the boat again.
   like an alarm. A dismissed warning that turns into an alarm breaks
   through the 15-minute cooldown. The banner shows at most three rows,
   most severe first (among alarms, emergencies before the rest), then most
-  imminent; silent CPA warnings don't take one of those three (an alarm or
-  another rule's warning keeps its row), and show beside them, at most three. A warning that beeps (its sound on)
+  imminent. Emergencies never take all three while another danger stands: the
+  highest of those has the last row. Silent CPA warnings don't take one of
+  those three (an alarm or another rule's warning keeps its row), and show
+  beside them, at most three. A warning that beeps (its sound on)
   counts like any alarm.
 - **Banner text** — `BOAT: CPA 0.34nm T -8′`; once the closest approach
   is behind (the alarm holds up to 30 s past it) it reads

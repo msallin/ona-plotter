@@ -1021,6 +1021,24 @@ public class AlarmManagerTests
     }
 
     [Test]
+    [Arguments(AlarmSeverity.Danger, "epirb,sart,shallow")]
+    [Arguments(AlarmSeverity.Warn, "epirb,sart,ais-mob")]
+    public async Task StackCap_LifeSafetyLeavesTheLastSlotToAnotherDanger(AlarmSeverity ownSeverity, string shown)
+    {
+        AlarmInfo Own(string target, double tti) =>
+            new(AlarmRuleId.ServerNotification, "DEPTH", "msg", ownSeverity, target, TimeToEventMinutes: tti);
+        var (mgr, _, _) = NewMgrWithMulti(new MultiAlarmRule(() =>
+            [Own("later", 5), Own("shallow", 0), Mob("epirb"), Mob("sart"), Mob("ais-mob")]));
+
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(string.Join(',', mgr.ActiveAlarms.Select(a => a.TargetKey))).IsEqualTo(shown);
+        await Assert.That(mgr.HiddenAlarmsCount).IsEqualTo(2);
+        await Assert.That(string.Join(',', mgr.AllActiveAlarms.Select(a => a.TargetKey)))
+            .IsEqualTo("epirb,sart,ais-mob,shallow,later");
+    }
+
+    [Test]
     public async Task Snooze_OfABannerFromBeforeTheEmergency_IsRefused()
     {
         var alarm = Mob() with { Snoozeable = true, Muteable = true };
@@ -1328,6 +1346,23 @@ public class AlarmManagerTests
 
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
         await Assert.That(mgr.ActiveAlarms[0].Title).IsEqualTo("DEPTH");
+    }
+
+    // --- a dismissed SHALLOW ---
+
+    [Test]
+    [Arguments(5, 0.45, true)]   // it shoals at once: no quiet time hides that
+    [Arguments(31, 1.0, false)]  // the depth the helm dismissed
+    public async Task Dismiss_OfShallow_HoldsUntilItGetsMuchWorse(int seconds, double depth, bool sounds)
+    {
+        var (mgr, clock, _, _) = NewMgr();
+        mgr.Evaluate(Nav(depth: 1.0), []);
+        await mgr.DismissAsync(mgr.ActiveAlarm!);
+
+        clock.Now = clock.Now.AddSeconds(seconds);
+        mgr.Evaluate(Nav(depth: depth), []);
+
+        await Assert.That(mgr.ActiveAlarm is not null).IsEqualTo(sounds);
     }
 
     // --- IsWaitingToRearm ---

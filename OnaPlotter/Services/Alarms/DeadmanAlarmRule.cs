@@ -6,7 +6,7 @@ namespace OnaPlotter.Services.Alarms;
 /// DEADMAN: fires if the user hasn't interacted with the app for the
 /// configured timeout (settings.DeadmanTimeoutMinutes). Safety net for
 /// solo watchkeepers who might fall asleep or be incapacitated.
-/// AutoClear=true so a tap that refreshes DeadmanTracker.LastInteractionUtc
+/// AutoClear=true so a tap that resets DeadmanTracker.SinceLastInteraction
 /// clears the banner on the next Evaluate tick.
 /// </summary>
 /// <remarks>
@@ -47,7 +47,7 @@ public sealed class DeadmanAlarmRule : SingleAlarmRule
         double minutes = ActiveTimeoutMinutes(ctx.Settings);
         if (minutes <= 0) return null;   // feature disabled
 
-        var elapsed = ctx.Now - _tracker.LastInteractionUtc;
+        var elapsed = _tracker.SinceLastInteraction;
         if (elapsed.TotalMinutes < minutes) return null;
 
         // Escalate to Danger if the user has slept past 2x the configured
