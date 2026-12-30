@@ -586,7 +586,7 @@ public class AisStoreTests
     {
         var (_, store) = ClockedStore();
         var stamp = TestClock.FixedUtcNow.AddSeconds(-30);
-        await Assert.That(store.Place(stamp).Utc).IsEqualTo(stamp);
+        await Assert.That(store.ServerTime.Place(stamp).Utc).IsEqualTo(stamp);
     }
 
     [Test]
@@ -600,7 +600,7 @@ public class AisStoreTests
         var serverNow = TestClock.FixedUtcNow.AddMinutes(serverMinusClientMinutes);
         store.ObserveServerTime(serverNow);
 
-        await Assert.That(store.Place(serverNow.AddSeconds(-30)).Utc)
+        await Assert.That(store.ServerTime.Place(serverNow.AddSeconds(-30)).Utc)
             .IsEqualTo(TestClock.FixedUtcNow.AddSeconds(-30));
     }
 
@@ -608,7 +608,7 @@ public class AisStoreTests
     public async Task Place_FutureStamp_ClampedToNow()
     {
         var (_, store) = ClockedStore();
-        await Assert.That(store.Place(TestClock.FixedUtcNow.AddMinutes(3)).Utc)
+        await Assert.That(store.ServerTime.Place(TestClock.FixedUtcNow.AddMinutes(3)).Utc)
             .IsEqualTo(TestClock.FixedUtcNow);
     }
 
@@ -619,7 +619,7 @@ public class AisStoreTests
         // client gives a negative offset that would underflow.
         var (_, store) = ClockedStore();
         store.ObserveServerTime(TestClock.FixedUtcNow.AddHours(1));
-        await Assert.That(store.Place(DateTime.MinValue).Utc).IsEqualTo(DateTime.MinValue);
+        await Assert.That(store.ServerTime.Place(DateTime.MinValue).Utc).IsEqualTo(DateTime.MinValue);
     }
 
     [Test]

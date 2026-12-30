@@ -19,7 +19,7 @@ internal sealed class SignalkConnectSeeding
 {
     /// <summary>
     /// First wait before the server's AIS targets
-    /// (<see cref="SignalkVesselNamesSeeder"/>) are read again for
+    /// (<see cref="SignalkVesselsSeeder"/>) are read again for
     /// the names of unnamed ones. The answer holds every vessel the
     /// server knows, and many small craft never send a name, so each read
     /// that names nobody doubles the wait, up to
@@ -40,7 +40,7 @@ internal sealed class SignalkConnectSeeding
     private readonly SignalkDraftSeeder _draft;
     private readonly SignalkIdentitySeeder _identity;
     private readonly SignalkSelfContextSeeder _selfContext;
-    private readonly SignalkVesselNamesSeeder _vesselNames;
+    private readonly SignalkVesselsSeeder _vessels;
     private readonly SignalkCourseSeeder _course;
     private readonly SignalkCollisionAlertsSeeder _collisionAlerts;
     private readonly SignalkTideForecastSeeder _tideForecast;
@@ -61,14 +61,14 @@ internal sealed class SignalkConnectSeeding
             loggerFactory.CreateLogger<SignalkIdentitySeeder>(), seedIdentity);
         _selfContext = new SignalkSelfContextSeeder(http, baseUrl,
             loggerFactory.CreateLogger<SignalkSelfContextSeeder>(), setSelfContext);
-        _vesselNames = new SignalkVesselNamesSeeder(http, baseUrl, ais,
-            loggerFactory.CreateLogger<SignalkVesselNamesSeeder>());
+        _vessels = new SignalkVesselsSeeder(http, baseUrl, ais,
+            loggerFactory.CreateLogger<SignalkVesselsSeeder>());
         _course = new SignalkCourseSeeder(http, baseUrl, data,
             loggerFactory.CreateLogger<SignalkCourseSeeder>(), onDataChanged);
         _collisionAlerts = new SignalkCollisionAlertsSeeder(http, baseUrl, data,
             loggerFactory.CreateLogger<SignalkCollisionAlertsSeeder>(), onDataChanged);
         _tideForecast = new SignalkTideForecastSeeder(http, baseUrl, data,
-            loggerFactory.CreateLogger<SignalkTideForecastSeeder>(), onDataChanged);
+            loggerFactory.CreateLogger<SignalkTideForecastSeeder>(), onDataChanged, time);
     }
 
     /// <summary>Starts every seed for a freshly opened socket. The tasks
@@ -82,7 +82,7 @@ internal sealed class SignalkConnectSeeding
         // Not every server replays the static AIS identity it holds from
         // before we connected; without this vessels show a bare MMSI
         // there on first paint.
-        _ = _vesselNames.SeedAsync(ct);
+        _ = _vessels.SeedAsync(ct);
 
         // Some servers update a vessel's name in their tree without
         // re-emitting a name delta; keep re-seeding while any vessel is
@@ -136,7 +136,7 @@ internal sealed class SignalkConnectSeeding
             try
             {
                 await Task.Delay(wait, _time, ct);
-                bool? isWorthReadingSoon = !_ais.HasUnnamedAisVessels() ? true : await _vesselNames.SeedAsync(ct);
+                bool? isWorthReadingSoon = !_ais.HasUnnamedAisVessels() ? true : await _vessels.SeedAsync(ct);
                 // A failed read (null) says nothing about the names the
                 // server has: the wait stays.
                 if (isWorthReadingSoon is { } soon) wait = soon ? VesselNamesFirstWait : Longer(wait);

@@ -46,14 +46,11 @@ internal sealed class SelfDeltaHandler
 
     private delegate Outcome PathHandler(SelfDeltaHandler self, string path, DeltaValue value);
 
-    private const string PerpendicularPassedNotification = "notifications.navigation.course.perpendicularPassed";
-    private const string ArrivalCircleEnteredNotification = "notifications.navigation.course.arrivalCircleEntered";
-
     private static readonly Dictionary<string, PathHandler> ExactPaths = new(StringComparer.Ordinal)
     {
-        ["communication.callsignVhf"] = static (h, _, v) => h.OnCallsign(v),
-        ["name"] = static (h, _, v) => h.OnName(v),
-        ["mmsi"] = static (h, _, v) => h.OnMmsi(v),
+        [SkPaths.Communication.CallsignVhf] = static (h, _, v) => h.OnCallsign(v),
+        [SkPaths.Name] = static (h, _, v) => h.OnName(v),
+        [SkPaths.Mmsi] = static (h, _, v) => h.OnMmsi(v),
         // The root: { "name": "Ona", "mmsi": "269123456" }.
         [""] = static (h, _, v) => h.OnIdentity(v),
         [SkPaths.Navigation.Position] = static (h, _, v) => h.OnPosition(v),
@@ -65,8 +62,8 @@ internal sealed class SelfDeltaHandler
         [SkPaths.Navigation.Course.NextPointPosition] = static (h, _, v) => h.OnNextPointPosition(v),
         [SkPaths.Navigation.Course.PreviousPoint] = static (h, _, v) => h.OnPreviousPoint(v),
         [SkPaths.Navigation.Course.PreviousPointPosition] = static (h, _, v) => h.OnPreviousPointPosition(v),
-        [PerpendicularPassedNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
-        [ArrivalCircleEnteredNotification] = static (h, p, v) => h.OnCourseNotification(p, v),
+        [SkPaths.Notifications.PerpendicularPassed] = static (h, p, v) => h.OnCourseNotification(p, v),
+        [SkPaths.Notifications.ArrivalCircleEntered] = static (h, p, v) => h.OnCourseNotification(p, v),
         [SkPaths.Navigation.CollisionAlerts.Status] = static (h, _, v) => h.OnCollisionAlertsStatus(v),
         [SkPaths.Navigation.CollisionAlerts.Paused] = static (h, p, v) => h.OnCollisionAlertsPaused(p, v),
         [SkPaths.Environment.Tide.StationDistance] = static (h, _, v) => h.OnTideStationDistance(v),
@@ -79,17 +76,20 @@ internal sealed class SelfDeltaHandler
     private readonly AisDeltaHandler _radar;
     private readonly RadarControlDeltaHandler _radarControls;
     private readonly ServerNotificationDeltaHandler _notifications;
+    private readonly ServerTime _serverTime;
     private readonly ServerClockWatch _serverClock;
     private readonly ILogger _logger;
 
     public SelfDeltaHandler(NavigationData data, AisDeltaHandler radar,
         RadarControlDeltaHandler radarControls,
-        ServerNotificationDeltaHandler notifications, ServerClockWatch serverClock, ILogger logger)
+        ServerNotificationDeltaHandler notifications, ServerTime serverTime, ServerClockWatch serverClock,
+        ILogger logger)
     {
         _data = data;
         _radar = radar;
         _radarControls = radarControls;
         _notifications = notifications;
+        _serverTime = serverTime;
         _serverClock = serverClock;
         _logger = logger;
     }
@@ -179,10 +179,10 @@ internal sealed class SelfDeltaHandler
             // clock; null falls back to arrival time.
             bool hasTimestamp = SignalkTimestamp.TryParseUtc(update.Timestamp, out var ts);
             _serverUtc = hasTimestamp ? ts : null;
-            _seen = _radar.Place(_serverUtc);
+            _seen = _serverTime.Place(_serverUtc);
             _sourceTicks = hasTimestamp ? ts.Ticks : 0;
             _source = update.Source;
-            if (hasTimestamp) _serverClock.Saw(_source, _radar.AgeOf(ts));
+            if (hasTimestamp) _serverClock.Saw(_source, _serverTime.AgeOf(ts));
 
             foreach (var val in update.Values)
             {
@@ -314,26 +314,12 @@ internal sealed class SelfDeltaHandler
     // Route activation: signalk-server v2's course API publishes the
     // activation as ONE delta on navigation.course.activeRoute with
     // value { href, name, reverse, pointIndex, pointTotal } and does
-    // not emit the leaf paths separately. Fan the object out to the
-    // leaves so a route activated externally (freeboard, a second
-    // plotter, a REST call) reaches ActiveRouteHref.
+    // not emit the leaf paths separately, also for a route activated
+    // elsewhere (freeboard, a second plotter, a REST call).
     private Outcome OnActiveRoute(DeltaValue value)
     {
-        if (value.TryGetElement(out var ar) && ar.ValueKind == JsonValueKind.Object)
-        {
-            if (ar.TextOf("href") is { } href)
-                _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href);
-            if (ar.TextOf("name") is { } name)
-                _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteName, name);
-            // What the server does not send is unknown (no reverse: forward),
-            // never a value left from an earlier route or leg. The direction
-            // comes before the index, which counts in it.
-            _data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse,
-                ar.TryGetProperty("reverse", out var rev) && rev.ValueKind == JsonValueKind.True);
-            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, ar.NumberOf("pointIndex") ?? double.NaN);
-            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, ar.NumberOf("pointTotal") ?? double.NaN);
-            return Outcome.Changed;
-        }
+        if (value.TryGetElement(out var route) && route.ValueKind == JsonValueKind.Object)
+            return _data.ApplyActiveRoute(route) ? Outcome.Changed : Outcome.Handled;
         if (!value.IsNull) return Outcome.NotHandled;
         // Only the route is gone: the server sends this for a go-to as
         // well, again and again, and nulls the next point on its own when

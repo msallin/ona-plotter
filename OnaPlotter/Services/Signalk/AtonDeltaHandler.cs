@@ -16,14 +16,15 @@ internal sealed class AtonDeltaHandler
     private const string BaseStationPrefix = "shore.basestations.";
 
     private readonly AtonStore _atons;
-    private readonly AisDeltaHandler _ais;
+    private readonly ServerTime _serverTime;
 
     /// <param name="atons">Where the stations go.</param>
-    /// <param name="ais">Knows the server's time.</param>
-    public AtonDeltaHandler(AtonStore atons, AisDeltaHandler ais)
+    /// <param name="serverTime">Places a station's timestamp on the client
+    /// clock.</param>
+    public AtonDeltaHandler(AtonStore atons, ServerTime serverTime)
     {
         _atons = atons;
-        _ais = ais;
+        _serverTime = serverTime;
     }
 
     /// <summary>True when the delta context is an AtoN's or a base
@@ -62,7 +63,7 @@ internal sealed class AtonDeltaHandler
     // Null, thus now, when no timestamp tells the age.
     private DateTime? HeardAt(SignalkUpdate update) =>
         SignalkTimestamp.TryParseUtc(update.Timestamp, out var serverUtc)
-        && _ais.Place(serverUtc) is { IsUndated: false } heard
+        && _serverTime.Place(serverUtc) is { IsUndated: false } heard
             ? heard.Utc
             : null;
 

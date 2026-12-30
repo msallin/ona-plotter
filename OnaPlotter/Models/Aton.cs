@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -113,25 +114,25 @@ public sealed class Aton
 
         switch (path)
         {
-            case "name":
+            case SkPaths.Name:
                 {
                     var v = AsString(rawValue);
                     if (Name == v) return false;
                     Name = v;
                     return true;
                 }
-            case "mmsi":
+            case SkPaths.Mmsi:
                 {
                     var v = AsString(rawValue);
                     if (Mmsi == v) return false;
                     Mmsi = v;
                     return true;
                 }
-            case OnaPlotter.Utilities.SkPaths.Navigation.Position:
+            case SkPaths.Navigation.Position:
                 return ApplyPosition(rawValue);
             case "atonType":
                 return ApplyAtonType(rawValue);
-            case OnaPlotter.Utilities.SkPaths.Sensors.AisClass:
+            case SkPaths.Sensors.AisClass:
                 {
                     var v = AsString(rawValue);
                     if (AisClass == v) return false;

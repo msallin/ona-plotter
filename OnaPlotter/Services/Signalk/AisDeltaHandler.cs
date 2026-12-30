@@ -21,14 +21,6 @@ internal sealed class AisDeltaHandler
         _ais = ais;
     }
 
-    /// <summary>Places a server-clock instant on the client clock
-    /// (<see cref="AisStore.Place"/>), for self values that are aged the
-    /// same way as AIS fixes.</summary>
-    public Observation Place(DateTime? serverUtc) => _ais.Place(serverUtc);
-
-    /// <inheritdoc cref="AisStore.AgeOf"/>
-    public TimeSpan AgeOf(DateTime serverUtc) => _ais.AgeOf(serverUtc);
-
     /// <summary>Applies a delta whose context is another vessel or, under
     /// <c>sar.*</c>, a distress beacon (<see cref="AisSart.TrackedContext"/>).</summary>
     public void Apply(SignalkDelta delta)

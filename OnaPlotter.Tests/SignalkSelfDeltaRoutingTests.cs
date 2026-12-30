@@ -418,6 +418,45 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task ActiveRoute_ParentObject_SentAgain_IsNoNews()
+    {
+        var r = NewRig();
+        const string route = """{"href":"/resources/routes/abc","pointIndex":2,"pointTotal":7}""";
+
+        r.Self("navigation.course.activeRoute", route);
+        r.Self("navigation.course.activeRoute", route);
+
+        await Assert.That(r.DataChanged).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ActiveRoute_Direction_IsKept_AndForgottenWithTheRoute()
+    {
+        // Undo of a stopped route needs its direction.
+        var r = NewRig();
+        r.Self("navigation.course.activeRoute", """{"href":"/resources/routes/abc","reverse":true,"pointIndex":2}""");
+        await Assert.That(r.Data.ActiveRouteReverse).IsTrue();
+
+        r.Self("navigation.course.activeRoute", """{"href":"/resources/routes/abc","reverse":false,"pointIndex":2}""");
+        await Assert.That(r.Data.ActiveRouteReverse).IsFalse();
+
+        r.Self("navigation.course.activeRoute", "null");
+        await Assert.That(r.Data.ActiveRouteReverse).IsNull();
+    }
+
+    [Test]
+    public async Task ActiveRoute_ParentObject_WithoutReverse_IsForward()
+    {
+        var r = NewRig();
+        r.Self("navigation.course.activeRoute.reverse", "true");
+        await Assert.That(r.Data.ActiveRouteReverse).IsTrue();
+
+        r.Self("navigation.course.activeRoute", """{"href":"/resources/routes/abc","pointIndex":0}""");
+
+        await Assert.That(r.Data.ActiveRouteReverse).IsFalse();
+    }
+
+    [Test]
     public async Task NextPoint_ParentObject_And_PositionLeaf()
     {
         var r = NewRig();
@@ -484,6 +523,7 @@ public class SignalkSelfDeltaRoutingTests
         var r = NewRig();
         r.Self("navigation.course.activeRoute", """{"href":"/resources/routes/abc","pointIndex":0}""");
         r.Self("navigation.course.nextPoint.position", """{"latitude":1,"longitude":2}""");
+        await Assert.That(r.Data.HasActiveCourse).IsTrue();
 
         r.Self("navigation.course.activeRoute", "null");
 
@@ -533,6 +573,41 @@ public class SignalkSelfDeltaRoutingTests
             // Course flags never reach the generic notification store.
             await Assert.That(r.Notifications.Count).IsEqualTo(0);
         }
+    }
+
+    [Test]
+    public async Task CourseNotification_ArmedThenCleared_Disarms()
+    {
+        // As the boat passes: the placeholder, the alert, the null.
+        var r = NewRig();
+        const string path = "notifications.navigation.course.perpendicularPassed";
+
+        r.Self(path, """{"state":"normal"}""");
+        r.Self(path, """{"state":"alert"}""");
+        await Assert.That(r.Data.PerpendicularPassed).IsTrue();
+
+        r.Self(path, "null");
+        await Assert.That(r.Data.PerpendicularPassed).IsFalse();
+    }
+
+    // Servers without the course provider's notifications send plain booleans.
+    [Test]
+    [Arguments("navigation.course.calcValues.perpendicularPassed")]
+    [Arguments("navigation.course.calcValues.arrivalCircleEntered")]
+    public async Task CourseFlag_AsCalculatedValue_ArmsAndClears(string path)
+    {
+        var r = NewRig();
+        bool? Flag() => path.EndsWith("arrivalCircleEntered", StringComparison.Ordinal)
+            ? r.Data.ArrivalCircleEntered
+            : r.Data.PerpendicularPassed;
+
+        r.Self(path, "true");
+        await Assert.That(Flag()).IsTrue();
+        await Assert.That(r.DataChanged).IsEqualTo(1);
+
+        r.Self(path, "false");
+        await Assert.That(Flag()).IsFalse();
+        await Assert.That(r.DataChanged).IsEqualTo(2);
     }
 
     // --- generic notifications ----------------------------------------

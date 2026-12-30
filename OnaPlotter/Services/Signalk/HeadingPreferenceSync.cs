@@ -15,59 +15,26 @@ internal sealed class HeadingPreferenceSync : IDisposable
     private readonly NavigationData _data;
     private readonly Action _onChanged;
 
-    // OnSettingsChanged fires for ANY setting (font size, harbor mode,
-    // night mode...). Comparing against a snapshot of the two flags
-    // used here keeps unrelated tweaks from cascading through every
-    // HUD + alarm rule.
-    private bool _cachedPreferMagneticHeading;
-    private bool _cachedPreferMagneticCourse;
-
-    /// <summary>Re-entrancy guard for OnSettingsChanged -> onChanged ->
-    /// (listener) -> settings write -> OnSettingsChanged. The snapshot
-    /// converges in one re-entrant hop, so without the guard a single
-    /// flip would notify twice.</summary>
-    private bool _inOnSettingsChanged;
-
     public HeadingPreferenceSync(IAppSettings settings, NavigationData data, Action onChanged)
     {
         _settings = settings;
         _data = data;
         _onChanged = onChanged;
         Apply();
-        _cachedPreferMagneticHeading = settings.PreferMagneticHeading;
-        _cachedPreferMagneticCourse = settings.PreferMagneticCourse;
         settings.OnSettingsChanged += OnSettingsChanged;
     }
 
+    // Raised for any setting; only a flip of these two may cascade through
+    // every HUD and alarm rule.
     private void OnSettingsChanged()
     {
-        if (_inOnSettingsChanged)
+        if (_settings.PreferMagneticHeading == _data.PreferMagneticHeading
+            && _settings.PreferMagneticCourse == _data.PreferMagneticCourse)
         {
-            // Re-entered: refresh the snapshot so the outer pass sees the
-            // current settings, then bail.
-            _cachedPreferMagneticHeading = _settings.PreferMagneticHeading;
-            _cachedPreferMagneticCourse = _settings.PreferMagneticCourse;
             return;
         }
-        _inOnSettingsChanged = true;
-        try
-        {
-            bool magHeading = _settings.PreferMagneticHeading;
-            bool magCourse = _settings.PreferMagneticCourse;
-            if (magHeading == _cachedPreferMagneticHeading
-                && magCourse == _cachedPreferMagneticCourse)
-            {
-                return;
-            }
-            _cachedPreferMagneticHeading = magHeading;
-            _cachedPreferMagneticCourse = magCourse;
-            Apply();
-            _onChanged();
-        }
-        finally
-        {
-            _inOnSettingsChanged = false;
-        }
+        Apply();
+        _onChanged();
     }
 
     private void Apply()

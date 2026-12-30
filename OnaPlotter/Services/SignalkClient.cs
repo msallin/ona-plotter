@@ -57,24 +57,24 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// own boat too, and a path in both would come twice.</summary>
     private static readonly string[] SelfTierPaths =
     [
-        "environment.depth.belowTransducer",
+        SkPaths.Environment.Depth.BelowTransducer,
         // belowKeel is the helm-relevant reading ("metres under the
         // keel") and the clean input for the ANCHOR-TIDE prediction
         // (clearance_at_LW = belowKeel - drop, no draft / transducer
         // offset arithmetic). When the bus publishes it the HUD +
         // tide alarm prefer it; we keep belowTransducer subscribed too
         // so installs that only publish that path keep working.
-        "environment.depth.belowKeel",
+        SkPaths.Environment.Depth.BelowKeel,
         // Depth from the waterline. Some installs publish only this
         // (transducer offset configured as surface offset); the HUD
         // falls back to it when neither keel nor transducer depth is
         // fresh.
-        "environment.depth.belowSurface",
-        Utilities.SkPaths.Environment.Wind.AngleApparent,
-        Utilities.SkPaths.Environment.Wind.SpeedApparent,
-        Utilities.SkPaths.Environment.Wind.AngleTrueWater,
-        Utilities.SkPaths.Environment.Wind.SpeedTrue,
-        Utilities.SkPaths.Environment.Wind.DirectionTrue,
+        SkPaths.Environment.Depth.BelowSurface,
+        SkPaths.Environment.Wind.AngleApparent,
+        SkPaths.Environment.Wind.SpeedApparent,
+        SkPaths.Environment.Wind.AngleTrueWater,
+        SkPaths.Environment.Wind.SpeedTrue,
+        SkPaths.Environment.Wind.DirectionTrue,
         // Mayara radar ARPA targets. Paths arrive as
         // radars.<radarId>.targets.<targetId>.(position|course|speed|...)
         // under context vessels.self; SelfDeltaHandler detects and
@@ -87,119 +87,119 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // XTE, route totals). v2 is the only surface read; the v1
         // subtrees (navigation.courseGreatCircle.*,
         // navigation.courseRhumbline.*) are neither requested nor read.
-        Utilities.SkPaths.Navigation.Course.ActiveRoute,
-        Utilities.SkPaths.Navigation.Course.ActiveRouteHref,
-        Utilities.SkPaths.Navigation.Course.ActiveRouteName,
-        Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex,
-        Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal,
-        Utilities.SkPaths.Navigation.Course.ActiveRouteReverse,
-        Utilities.SkPaths.Navigation.Course.NextPoint,
-        Utilities.SkPaths.Navigation.Course.NextPointPosition,
+        SkPaths.Navigation.Course.ActiveRoute,
+        SkPaths.Navigation.Course.ActiveRouteHref,
+        SkPaths.Navigation.Course.ActiveRouteName,
+        SkPaths.Navigation.Course.ActiveRoutePointIndex,
+        SkPaths.Navigation.Course.ActiveRoutePointTotal,
+        SkPaths.Navigation.Course.ActiveRouteReverse,
+        SkPaths.Navigation.Course.NextPoint,
+        SkPaths.Navigation.Course.NextPointPosition,
         // signalk-server sends the parent only, some plugins the position.
-        Utilities.SkPaths.Navigation.Course.PreviousPoint,
-        Utilities.SkPaths.Navigation.Course.PreviousPointPosition,
+        SkPaths.Navigation.Course.PreviousPoint,
+        SkPaths.Navigation.Course.PreviousPointPosition,
         // Server's per-leg arrival-circle radius (metres). Drives the
         // chart ring + APPROACH alarm threshold so they agree with the
         // server's arrivalCircleEntered boundary instead of drifting
         // from the helm-configured fallback.
-        Utilities.SkPaths.Navigation.Course.ArrivalCircle,
-        Utilities.SkPaths.Navigation.Course.AutoAdvance,
+        SkPaths.Navigation.Course.ArrivalCircle,
+        SkPaths.Navigation.Course.AutoAdvance,
         // The replay on subscribe comes in this order. The cross-track error
         // before the distance, as in the live stream (RouteStepWatch).
-        Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError,
-        Utilities.SkPaths.Navigation.Course.CalcValues.Distance,
-        Utilities.SkPaths.Navigation.Course.CalcValues.BearingTrue,
-        Utilities.SkPaths.Navigation.Course.CalcValues.TimeToGo,
-        Utilities.SkPaths.Navigation.Course.CalcValues.VelocityMadeGood,
-        Utilities.SkPaths.Navigation.Course.CalcValues.RouteDistance,
-        Utilities.SkPaths.Navigation.Course.CalcValues.RouteTimeToGo,
+        SkPaths.Navigation.Course.CalcValues.CrossTrackError,
+        SkPaths.Navigation.Course.CalcValues.Distance,
+        SkPaths.Navigation.Course.CalcValues.BearingTrue,
+        SkPaths.Navigation.Course.CalcValues.TimeToGo,
+        SkPaths.Navigation.Course.CalcValues.VelocityMadeGood,
+        SkPaths.Navigation.Course.CalcValues.RouteDistance,
+        SkPaths.Navigation.Course.CalcValues.RouteTimeToGo,
         // Bare-boolean leg-advance fallbacks of the notifications below.
-        Utilities.SkPaths.Navigation.Course.CalcValues.PerpendicularPassed,
-        Utilities.SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered,
+        SkPaths.Navigation.Course.CalcValues.PerpendicularPassed,
+        SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered,
         // Speed through water (paddlewheel / sonic log). Self-only -
         // AIS targets don't publish their own STW. Surfaced in the SOG
         // HUD so the helm sees SOG vs STW side by side and can read
         // current effect (delta along track ≈ current contribution).
-        Utilities.SkPaths.Navigation.SpeedThroughWater,
+        SkPaths.Navigation.SpeedThroughWater,
         // Autopilot state + target heading (true + magnetic) + target
         // AWA (wind mode). We subscribe both heading variants because
         // some AP plugins publish the target on the magnetic path
         // (helm steering by magnetic compass), others on true. The
         // extended HDG HUD surfaces whichever the bus actually carries.
-        Utilities.SkPaths.Steering.Autopilot.State,
-        Utilities.SkPaths.Steering.Autopilot.TargetHeadingTrue,
-        Utilities.SkPaths.Steering.Autopilot.TargetHeadingMagnetic,
-        Utilities.SkPaths.Steering.Autopilot.TargetWindAngleApparent,
+        SkPaths.Steering.Autopilot.State,
+        SkPaths.Steering.Autopilot.TargetHeadingTrue,
+        SkPaths.Steering.Autopilot.TargetHeadingMagnetic,
+        SkPaths.Steering.Autopilot.TargetWindAngleApparent,
         // Rudder angle. Spec path is steering.rudderAngle; some AP
         // plugins publish steering.autopilot.rudderAngle instead, so
         // we subscribe both and let NavigationData prefer the canonical
         // one.
-        Utilities.SkPaths.Steering.RudderAngle,
-        Utilities.SkPaths.Steering.Autopilot.RudderAngle,
+        SkPaths.Steering.RudderAngle,
+        SkPaths.Steering.Autopilot.RudderAngle,
         // Tidal current: drift + set, used for the map arrow overlay.
-        Utilities.SkPaths.Environment.Current.SetTrue,
-        Utilities.SkPaths.Environment.Current.Drift,
+        SkPaths.Environment.Current.SetTrue,
+        SkPaths.Environment.Current.Drift,
         // The course provider tells a waypoint passed or reached as a
         // notification: {state, method, message} while it holds, null once
         // cleared. NavigationData makes a flag of each, which moves the
         // route on (AutoAdvanceService). notifications.* brings them again,
         // which changes nothing; here their replay comes with the course's.
-        "notifications.navigation.course.perpendicularPassed",
-        "notifications.navigation.course.arrivalCircleEntered",
+        SkPaths.Notifications.PerpendicularPassed,
+        SkPaths.Notifications.ArrivalCircleEntered,
         // Anchor alarm plugin (sbender9/signalk-anchoralarm-plugin).
-        Utilities.SkPaths.Navigation.Anchor.Position,
-        Utilities.SkPaths.Navigation.Anchor.MaxRadius,
-        Utilities.SkPaths.Navigation.Anchor.CurrentRadius,
+        SkPaths.Navigation.Anchor.Position,
+        SkPaths.Navigation.Anchor.MaxRadius,
+        SkPaths.Navigation.Anchor.CurrentRadius,
         // Tide height + next extremes (openwatersio/signalk-tides &
         // similar plugins). No-ops when the plugin isn't installed.
-        "environment.tide.heightNow",
-        "environment.tide.heightHigh",
-        "environment.tide.heightLow",
-        "environment.tide.timeHigh",
-        "environment.tide.timeLow",
-        "environment.tide.stationName",
+        SkPaths.Environment.Tide.HeightNow,
+        SkPaths.Environment.Tide.HeightHigh,
+        SkPaths.Environment.Tide.HeightLow,
+        SkPaths.Environment.Tide.TimeHigh,
+        SkPaths.Environment.Tide.TimeLow,
+        SkPaths.Environment.Tide.StationName,
         // signalk-tides only: metres to the station it picked by
         // position. Flags a far-off prediction; absent with other plugins.
-        Utilities.SkPaths.Environment.Tide.StationDistance,
+        SkPaths.Environment.Tide.StationDistance,
         // Solar state string for auto night-mode. Published by
         // signalk-solar / signalk-sun-position: "day" / "dawn" /
         // "dusk" / "night". Servers without such a plugin get a
         // dormant auto toggle.
-        "environment.sun",
+        SkPaths.Environment.Sun,
         // Vessel design draft. Usually static (in vessel.json) but
         // signalk-load-data updates it per voyage. Feeds the anchor-tide
         // alarm and the Settings draft auto-fill.
-        "design.draft.current",
-        "design.draft.maximum",
+        SkPaths.Design.DraftCurrent,
+        SkPaths.Design.DraftMaximum,
         // Local magnetic variation. Converts a magnetic-only COG to true
         // for CPA / COLREGS geometry
         // (NavigationData.CourseOverGroundTrueResolved); without it a
         // boat whose GPS publishes only magnetic COG runs collision
         // math off by the local variation.
-        "navigation.magneticVariation",
+        SkPaths.Navigation.MagneticVariation,
         // Signal K Collision Alerts plugin: pause flag (0/1) and status
         // heartbeat. Their presence also tells Settings the plugin is
         // installed.
-        Utilities.SkPaths.Navigation.CollisionAlerts.Paused,
-        Utilities.SkPaths.Navigation.CollisionAlerts.Status,
+        SkPaths.Navigation.CollisionAlerts.Paused,
+        SkPaths.Navigation.CollisionAlerts.Status,
     ];
 
     /// <summary>vessels.* (which matches self too) and sar.* (distress
-    /// beacons, <see cref="Utilities.AisSart.TrackedContext"/>): the nav
+    /// beacons, <see cref="AisSart.TrackedContext"/>): the nav
     /// fields own boat has too, and AIS-only data (name, MMSI, callsign, ship
     /// type, ...).</summary>
     private static readonly string[] AisTierPaths =
     [
-        Utilities.SkPaths.Navigation.Position,
-        Utilities.SkPaths.Navigation.SpeedOverGround,
-        Utilities.SkPaths.Navigation.CourseOverGroundTrue,
-        Utilities.SkPaths.Navigation.CourseOverGroundMagnetic,
-        Utilities.SkPaths.Navigation.HeadingTrue,
-        Utilities.SkPaths.Navigation.HeadingMagnetic,
-        "name",
-        "mmsi",
-        "communication.callsignVhf",
-        "design.aisShipType",
+        SkPaths.Navigation.Position,
+        SkPaths.Navigation.SpeedOverGround,
+        SkPaths.Navigation.CourseOverGroundTrue,
+        SkPaths.Navigation.CourseOverGroundMagnetic,
+        SkPaths.Navigation.HeadingTrue,
+        SkPaths.Navigation.HeadingMagnetic,
+        SkPaths.Name,
+        SkPaths.Mmsi,
+        SkPaths.Communication.CallsignVhf,
+        SkPaths.Design.AisShipType,
         // AIS Type 5 / Type 24 static carries vessel dimensions
         // (length-overall = dim A + dim B, beam = dim C + dim D).
         // signalk-ais-* plugins publish these under design.length /
@@ -207,19 +207,19 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // broadcast static (Type 24 isn't mandatory for class B), so
         // these stay null for that majority. Popup hides the row
         // when null rather than showing "--".
-        "design.length",
-        "design.beam",
+        SkPaths.Design.Length,
+        SkPaths.Design.Beam,
         // sbender9/signalk-buddylist-plugin: a buddy was added or removed.
         // It never sets the flag (AisVessel.Apply); the plugin's list does.
-        "buddy",
+        SkPaths.Buddy,
         // AIS navigational status, as Signal K spells it ("moored",
         // "restricted manouverability", "aground", ...). Feeds
         // MooredVesselTracker.
-        Utilities.SkPaths.Navigation.State,
+        SkPaths.Navigation.State,
         // Signal K Collision Alerts plugin: each target's closest
         // approach, published on the target's own context. Tells the CPA
         // rule which targets the plugin is judging (CollisionAlertSource).
-        Utilities.SkPaths.Navigation.ClosestApproach,
+        SkPaths.Navigation.ClosestApproach,
     ];
 
     /// <summary>vessels.self. The notifications.* wildcard catches

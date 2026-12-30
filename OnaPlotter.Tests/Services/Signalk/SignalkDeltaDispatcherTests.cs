@@ -62,7 +62,7 @@ public class SignalkDeltaDispatcherTests
         var r = NewRig();
         Dispatch(r, """{"name":"signalk-server","version":"2.13.0","self":"vessels.self","timestamp":"2025-01-01T11:45:00.000Z"}""");
 
-        await Assert.That(r.Ais.Place(new DateTime(2025, 1, 1, 11, 44, 0, DateTimeKind.Utc)).Utc)
+        await Assert.That(r.Ais.ServerTime.Place(new DateTime(2025, 1, 1, 11, 44, 0, DateTimeKind.Utc)).Utc)
             .IsEqualTo(TestClock.FixedUtcNow.AddMinutes(-1));
     }
 
@@ -74,7 +74,7 @@ public class SignalkDeltaDispatcherTests
         Dispatch(r, """{"requestId":"1","state":"COMPLETED","statusCode":200,"timestamp":"2025-01-01T11:00:00.000Z"}""");
 
         var stamp = new DateTime(2025, 1, 1, 11, 59, 0, DateTimeKind.Utc);
-        await Assert.That(r.Ais.Place(stamp).Utc).IsEqualTo(stamp);
+        await Assert.That(r.Ais.ServerTime.Place(stamp).Utc).IsEqualTo(stamp);
     }
 
     [Test]

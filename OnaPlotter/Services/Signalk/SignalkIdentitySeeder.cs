@@ -37,9 +37,9 @@ public sealed class SignalkIdentitySeeder
     {
         try
         {
-            var name = ReadAsync("name", ct);
-            var mmsi = ReadAsync("mmsi", ct);
-            var callSign = ReadAsync("communication.callsignVhf", ct);
+            var name = ReadAsync(SkPaths.Name, ct);
+            var mmsi = ReadAsync(SkPaths.Mmsi, ct);
+            var callSign = ReadAsync(SkPaths.Communication.CallsignVhf, ct);
             _seed(new VesselIdentity(await name, await mmsi, await callSign));
         }
         catch (OperationCanceledException) { }

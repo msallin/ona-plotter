@@ -1,7 +1,7 @@
 using System.Text.Json;
-using OnaPlotter.Utilities;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
 
@@ -123,56 +123,12 @@ public sealed class SignalkCourseSeeder
             return false;
         }
 
-        bool seeded = false;
-
-        // activeRoute: an object when a route is active, null when
-        // cleared. Members mirror the SK v2 spec above; OnaPlotter
-        // tracks href / name / pointIndex / pointTotal.
-        bool hasActiveRoute = root.TryGetProperty("activeRoute", out var ar)
-            && ar.ValueKind == JsonValueKind.Object;
-        if (hasActiveRoute)
-        {
-            if (ar.TryGetProperty("href", out var href) && href.ValueKind == JsonValueKind.String)
-                seeded |= _data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref, href.GetString());
-            if (ar.TryGetProperty("name", out var rn) && rn.ValueKind == JsonValueKind.String)
-                seeded |= _data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteName, rn.GetString());
-            // No reverse member means forward: a value left from an
-            // earlier route must not reverse this one on Undo. Before the
-            // index, which counts in this direction.
-            bool reverse = ar.TryGetProperty("reverse", out var rv) && rv.ValueKind == JsonValueKind.True;
-            if (_data.ActiveRouteReverse != reverse)
-                seeded |= _data.ApplyBool(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse, reverse);
-            // A leg the server does not tell is unknown, never the one
-            // held from before.
-            if (ar.TryGetProperty("pointIndex", out var pi) && pi.ValueKind == JsonValueKind.Number)
-                seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex, pi);
-            else if (_data.ActiveRoutePointIndex is not null)
-                seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex, double.NaN);
-            if (ar.TryGetProperty("pointTotal", out var pt) && pt.ValueKind == JsonValueKind.Number)
-                seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal, pt);
-            else if (_data.ActiveRoutePointTotal is not null)
-                seeded |= _data.Apply(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal, double.NaN);
-        }
-
-        // nextPoint / previousPoint: objects carrying position and
-        // a type discriminator ("RoutePoint" / "Waypoint" / ...).
-        // Only position matters to the HUD; type is informational.
-        bool hasNext = false, hasPrevious = false;
-        if (root.TryGetProperty("nextPoint", out var np)
-            && np.TryGetLatLon(out var npLat, out var npLon))
-        {
-            _data.ApplyCourseNextPointPosition(npLat, npLon);
-            hasNext = true;
-            seeded = true;
-        }
-
-        if (root.TryGetProperty("previousPoint", out var pp)
-            && pp.TryGetLatLon(out var ppLat, out var ppLon))
-        {
-            _data.ApplyCoursePreviousPointPosition(ppLat, ppLon);
-            hasPrevious = true;
-            seeded = true;
-        }
+        bool hasActiveRoute = root.TryGetProperty("activeRoute", out var route)
+            && route.ValueKind == JsonValueKind.Object;
+        bool seeded = hasActiveRoute && _data.ApplyActiveRoute(route);
+        bool hasNext = SeedNextPoint(root);
+        bool hasPrevious = SeedPreviousPoint(root);
+        seeded |= hasNext || hasPrevious;
 
         // arrivalCircle: per-leg radius in metres set by the route
         // author / course-provider. Seeding it lets the chart's
@@ -183,28 +139,10 @@ public sealed class SignalkCourseSeeder
             && ac.ValueKind == JsonValueKind.Number)
         {
             seeded |= _data.Apply(
-                OnaPlotter.Utilities.SkPaths.Navigation.Course.ArrivalCircle, ac);
+                SkPaths.Navigation.Course.ArrivalCircle, ac);
         }
 
-        // Absent course fields clear local state (see class summary).
-        // No next point means no course at all: drop everything,
-        // calcValues included. Otherwise clear only the parts the
-        // server no longer reports.
-        if (!hasNext)
-        {
-            bool hadCourse = _data.HasActiveCourse || _data.HasPreviousPoint
-                || _data.ActiveRouteHref is not null || _data.ActiveRoutePointIndex is not null;
-            if (hadCourse)
-            {
-                _data.ClearCourse();
-                seeded = true;
-            }
-        }
-        else
-        {
-            if (!hasActiveRoute) seeded |= _data.ClearActiveRoute();
-            if (!hasPrevious) seeded |= _data.ClearCoursePreviousPoint();
-        }
+        seeded |= ClearAbsent(hasActiveRoute, hasNext, hasPrevious);
 
         if (seeded)
         {
@@ -213,5 +151,40 @@ public sealed class SignalkCourseSeeder
                 _data.HasActiveCourse);
         }
         return seeded;
+    }
+
+    // nextPoint / previousPoint are objects carrying a position and a type
+    // ("RoutePoint" / "Waypoint" / ...); only the position counts.
+    private bool SeedNextPoint(JsonElement root)
+    {
+        if (!root.TryGetProperty("nextPoint", out var point) || !point.TryGetLatLon(out var lat, out var lon))
+            return false;
+        _data.ApplyCourseNextPointPosition(lat, lon);
+        return true;
+    }
+
+    private bool SeedPreviousPoint(JsonElement root)
+    {
+        if (!root.TryGetProperty("previousPoint", out var point) || !point.TryGetLatLon(out var lat, out var lon))
+            return false;
+        _data.ApplyCoursePreviousPointPosition(lat, lon);
+        return true;
+    }
+
+    // Absent course fields clear local state (see class summary). No next
+    // point means no course at all: drop everything, calcValues included.
+    // Otherwise only the parts the server no longer reports.
+    private bool ClearAbsent(bool hasActiveRoute, bool hasNext, bool hasPrevious)
+    {
+        if (!hasNext)
+        {
+            bool hadCourse = _data.HasActiveCourse || _data.HasPreviousPoint
+                || _data.ActiveRouteHref is not null || _data.ActiveRoutePointIndex is not null;
+            if (hadCourse) _data.ClearCourse();
+            return hadCourse;
+        }
+        bool cleared = !hasActiveRoute && _data.ClearActiveRoute();
+        if (!hasPrevious) cleared |= _data.ClearCoursePreviousPoint();
+        return cleared;
     }
 }

@@ -28,7 +28,7 @@ public class SignalkConnectSeedingTests
         await Assert.That(factory.Categories).Contains(typeof(SignalkConnectSeeding).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkDraftSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkSelfContextSeeder).FullName!);
-        await Assert.That(factory.Categories).Contains(typeof(SignalkVesselNamesSeeder).FullName!);
+        await Assert.That(factory.Categories).Contains(typeof(SignalkVesselsSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkCourseSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkIdentitySeeder).FullName!);
     }

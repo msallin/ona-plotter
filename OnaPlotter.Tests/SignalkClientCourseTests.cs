@@ -5,33 +5,13 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the SelfDeltaHandler's handling of <c>navigation.course.activeRoute</c>
-/// and <c>navigation.course.nextPoint</c> / <c>.previousPoint</c> for the
-/// parent-OBJECT form that signalk-server v2's course API actually
-/// emits on state change. Without the parent-object branches the
-/// activation delta is silently dropped, so externally-activated
-/// routes (freeboard, REST, another plotter) never show up.
+/// Pins the REST seed of the course (<c>SignalkCourseSeeder</c>): what a route
+/// activated before this client connected brings, and that the stream wins over
+/// an answer it overtook. Deltas are routed in
+/// <see cref="SignalkSelfDeltaRoutingTests"/>.
 /// </summary>
 public class SignalkClientCourseTests
 {
-    private static SignalkClient NewClient()
-    {
-        var c = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TestClock.New()),
-            ais: TestAis.Store(),
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: TestAis.Atons(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
-        c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
-        return c;
-    }
-
     private static string Delta(string path, string valueJson) => $@"{{
       ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
       ""updates"":[{{
@@ -39,114 +19,6 @@ public class SignalkClientCourseTests
         ""values"":[{{ ""path"":""{path}"", ""value"":{valueJson} }}]
       }}]
     }}";
-
-    [Test]
-    public async Task ActiveRoute_ParentObject_Activation_ExtractsHrefNamePointIndex()
-    {
-        // The server publishes activation as ONE parent-object delta,
-        // not four leaves. Confirmed by instrumented container test:
-        // { href, name, reverse, pointIndex, pointTotal }.
-        var c = NewClient();
-        string value = """{"href":"/resources/routes/abc-123","name":"Passage to Skye","reverse":false,"pointIndex":0,"pointTotal":5}""";
-        c.ProcessMessage(Delta("navigation.course.activeRoute", value));
-
-        await Assert.That(c.Data.ActiveRouteHref).IsEqualTo("/resources/routes/abc-123");
-        await Assert.That(c.Data.ActiveRouteName).IsEqualTo("Passage to Skye");
-    }
-
-    [Test]
-    public async Task ActiveRoute_ParentObject_Reverse_Is_Kept_And_Cleared_With_The_Course()
-    {
-        // Undo of a stopped route needs its direction; a deactivation
-        // forgets it with the rest of the route.
-        var c = NewClient();
-        c.ProcessMessage(Delta("navigation.course.activeRoute",
-            """{"href":"/resources/routes/abc-123","name":"R","reverse":true,"pointIndex":2,"pointTotal":5}"""));
-        await Assert.That(c.Data.ActiveRouteReverse).IsTrue();
-
-        c.ProcessMessage(Delta("navigation.course.activeRoute",
-            """{"href":"/resources/routes/abc-123","name":"R","reverse":false,"pointIndex":2,"pointTotal":5}"""));
-        await Assert.That(c.Data.ActiveRouteReverse).IsFalse();
-
-        c.ProcessMessage(Delta("navigation.course.activeRoute", "null"));
-        await Assert.That(c.Data.ActiveRouteReverse).IsNull();
-    }
-
-    [Test]
-    public async Task ActiveRoute_ParentObject_Without_Reverse_Is_Forward()
-    {
-        var c = NewClient();
-        c.ProcessMessage(Delta("navigation.course.activeRoute.reverse", "true"));
-        c.ProcessMessage(Delta("navigation.course.activeRoute",
-            """{"href":"/resources/routes/abc-123","name":"R","pointIndex":0,"pointTotal":5}"""));
-
-        await Assert.That(c.Data.ActiveRouteReverse).IsFalse();
-    }
-
-    [Test]
-    public async Task ActiveRoute_Reverse_Leaf_Is_Applied()
-    {
-        var c = NewClient();
-        c.ProcessMessage(Delta("navigation.course.activeRoute.reverse", "true"));
-
-        await Assert.That(c.Data.ActiveRouteReverse).IsTrue();
-    }
-
-    [Test]
-    public async Task ActiveRoute_ParentNull_Deactivation_ClearsHref()
-    {
-        // Existing deactivation path must still work after the new
-        // activation branch is added.
-        var c = NewClient();
-        c.ProcessMessage(Delta("navigation.course.activeRoute",
-            """{"href":"/resources/routes/abc-123","name":"Foo","pointIndex":0,"pointTotal":3}"""));
-        await Assert.That(c.Data.ActiveRouteHref).IsEqualTo("/resources/routes/abc-123");
-
-        c.ProcessMessage(Delta("navigation.course.activeRoute", "null"));
-        await Assert.That(c.Data.ActiveRouteHref).IsNull();
-    }
-
-    [Test]
-    // what the server publishes on activation
-    [Arguments("""{"type":"RoutePoint","position":{"latitude":24.6,"longitude":-76.82}}""", "navigation.course.nextPoint", 24.6, -76.82)]
-    // some plugins send the leaf
-    [Arguments("""{"latitude":12.5,"longitude":-45.0}""", "navigation.course.nextPoint.position", 12.5, -45.0)]
-    public async Task NextPoint_FromTheParentObjectOrThePositionLeaf(
-        string value, string path, double lat, double lon)
-    {
-        var c = NewClient();
-        c.ProcessMessage(Delta(path, value));
-
-        await Assert.That(c.Data.CourseNextPointLatitude).IsEqualTo(lat);
-        await Assert.That(c.Data.CourseNextPointLongitude).IsEqualTo(lon);
-    }
-
-    [Test]
-    public async Task PreviousPoint_ParentObject_ExtractsNestedPosition()
-    {
-        var c = NewClient();
-        string value = """{"type":"VesselPosition","position":{"latitude":50.1,"longitude":-1.2}}""";
-        c.ProcessMessage(Delta("navigation.course.previousPoint", value));
-
-        await Assert.That(c.Data.CoursePreviousPointLatitude).IsEqualTo(50.1);
-        await Assert.That(c.Data.CoursePreviousPointLongitude).IsEqualTo(-1.2);
-    }
-
-    [Test]
-    public async Task ActivationFollowedByDeactivation_RoundTrip()
-    {
-        // Smoke: a full external-plotter interaction. Activate,
-        // observe href set; deactivate, observe href cleared.
-        var c = NewClient();
-        c.ProcessMessage(Delta("navigation.course.activeRoute",
-            """{"href":"/resources/routes/abc-123","name":"R","pointIndex":0,"pointTotal":3}"""));
-        c.ProcessMessage(Delta("navigation.course.nextPoint",
-            """{"type":"RoutePoint","position":{"latitude":50.0,"longitude":-1.0}}"""));
-        await Assert.That(c.Data.HasActiveCourse).IsTrue();
-
-        c.ProcessMessage(Delta("navigation.course.activeRoute", "null"));
-        await Assert.That(c.Data.ActiveRouteHref).IsNull();
-    }
 
     private static SignalkClient NewClientWithHttp(HttpClient http)
     {
