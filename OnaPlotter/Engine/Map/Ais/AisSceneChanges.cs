@@ -20,8 +20,8 @@ public enum AisSceneChange : byte
     /// <summary>Position, rotation or COG-vector end.</summary>
     Position = 1 << 1,
     /// <summary>Marker or vector tone, pulse, opacity, or an identity
-    /// field the marker is drawn from (ship colour, SART category, MMSI,
-    /// radar, glyph).</summary>
+    /// field the marker is drawn from (ship colour, beacon kind, radar,
+    /// glyph).</summary>
     Appearance = 1 << 2,
     /// <summary>CPA band, overlay, either CPA point, or the chip's text
     /// inputs (the title; CPA and TCPA while an overlay is drawn).</summary>

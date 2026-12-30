@@ -8,9 +8,9 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// grows with the drift but stays between <see cref="MinLengthMeters"/> and
 /// <see cref="MaxLengthMeters"/>. Whether there is a current to show (the
 /// drift cutoff) is decided upstream: <see cref="MapFrameBuilder"/> sends a
-/// current record only above it. A frame without one leaves the arrow as
-/// drawn; the layer calls <see cref="Clear"/> on the ship-lines toggle and on
-/// teardown.
+/// current record only above it. A frame without one takes the arrow off:
+/// the layer calls <see cref="Clear"/>, as it does when the helm turns the
+/// ship lines off.
 /// </summary>
 public sealed class CurrentArrow
 {

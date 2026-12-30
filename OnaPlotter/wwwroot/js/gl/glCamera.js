@@ -14,7 +14,7 @@ const CAM_CENTER_Y = 1;
 export const CAM_SCALE = 2;
 export const CAM_SIN = 3;
 export const CAM_COS = 4;
-const CAM_WIDTH = 5;
+export const CAM_WIDTH = 5;
 const CAM_HEIGHT = 6;
 export const CAM_LENGTH = 7;
 

@@ -13,7 +13,7 @@ const TS = '2026-01-01T00:00:00.000Z';
 const NAMED_MMSIS = ['211999001', '211999002', '211999003', '211999004', '211999005'];
 
 // Runs `ticks` own-vessel + AIS ticks and returns the serialized stream,
-// mirroring index.js's default cadence (AIS on the own-vessel tick, its
+// mirroring the default cadence of index.js (AIS on the own-vessel tick, its
 // sends counted from 0).
 function run(env, ticks) {
     const cfg = parseConfig(env);

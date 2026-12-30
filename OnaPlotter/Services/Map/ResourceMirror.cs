@@ -65,7 +65,8 @@ public sealed class ResourceMirror<T>(
     internal async Task ApplyChangedAsync(string[] ids)
     {
         if (_stopped) return;
-        // One index per batch keeps a reconnect storm O(N+M).
+        // One index per batch: an id already listed is found at once, only a
+        // new one costs a scan.
         var indexById = IdIndex.Build(_items, getId);
         foreach (var id in ids)
         {

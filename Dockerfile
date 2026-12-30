@@ -30,8 +30,8 @@ ARG DOTNET_SDK_VERSION=11.0.101
 FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_SDK_VERSION}-resolute AS build
 
 # NativeAOT needs clang + zlib1g-dev; nodejs + npm run the esbuild
-# minify/bundle targets in OnaPlotter.csproj; python3 is required by
-# the emscripten toolchain that WASM AOT drives.
+# minify/bundle targets of OnaPlotter.PublishAssets.targets; the
+# emscripten toolchain of WASM AOT needs python3.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang zlib1g-dev nodejs npm python3 \
  && rm -rf /var/lib/apt/lists/*

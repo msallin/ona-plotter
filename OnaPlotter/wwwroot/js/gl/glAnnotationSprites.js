@@ -38,7 +38,8 @@ function noShadow(ctx) {
     ctx.shadowBlur = 0;
 }
 
-// The 22 x 28 pin centred in its 28 px box: its tip is at the box's bottom.
+// The pin of a 22 x 28 drawing, centred in its 28 px box: its tip is 1 px
+// above the box's bottom.
 function drawNotePin(ctx, fill, stroke, dpr) {
     ctx.translate(-11, -14);
     // The CSS drop-shadow's radius is a standard deviation, a canvas

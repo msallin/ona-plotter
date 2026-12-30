@@ -23,7 +23,7 @@ internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
     internal const string WarnLineToken = "var(--sev-warn, #f59e0b)";
     internal const string AlarmCrossToken = "var(--sev-danger, #ef4444)";
 
-    internal const string TrailToken = "var(--map-ais-trail, #94a3b8)";
+    internal const string TrailToken = "var(--map-ais-trail, #e2e8f0)";
     internal const double TrailOpacity = 0.5;
 
     internal const double PulseRingOpacity = 0.9;

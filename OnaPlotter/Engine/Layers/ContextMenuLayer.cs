@@ -26,9 +26,10 @@ public interface IPageOverlay
 /// (<see cref="IPageOverlay"/>: a banner that popped in under the held
 /// finger) opens nothing, and one that opens the menu buzzes
 /// (<see cref="LongPressVibrateMs"/>). A tap closes an open menu, whatever it
-/// hits: a menu for an old point must not stand beside a popup. While an edit owns the presses
-/// (<see cref="IEditSessionState"/>, the page's: a route or polygon edit, or
-/// a measurement, whose layer answers its own long-press) neither happens.
+/// hits: a menu for an old point must not stand beside a popup. While an edit
+/// owns the presses (<see cref="IEditSessionState"/>, the page's: a route or
+/// polygon edit, or a measurement, whose layer answers its own long-press)
+/// neither happens.
 /// <para>The page gets the point, where the menu goes (the press, kept 5 px
 /// from the left and <see cref="MenuWidthPx"/> from the right edge, inside
 /// the height), the map's height (<c>ContextMenuPlacement</c> picks the

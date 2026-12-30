@@ -3,15 +3,12 @@ namespace OnaPlotter.Utilities;
 /// <summary>
 /// Rolling buffer of (timestamp, scalar) samples retained for up to
 /// <see cref="MaxRetention"/>; queries (mean / stats) operate on a
-/// caller-chosen sub-window of that retention. One buffer per
-/// channel (TWS, AWS, SOG, VMG, depth, ...) is enough to serve every
-/// consumer that wants a different window over the same source -
-/// the HUD's fixed 30s SOG mean and a future "stats over a helm-
-/// picked 1/2/10 min window" page draw from the same data.
+/// caller-chosen sub-window of that retention. One buffer per channel serves
+/// every consumer, such as the HUD's 1 min wind mean and the Wind page's chips
+/// over the chosen window.
 ///
-/// <para>Storage and eviction live in <see cref="TimeWindowBuffer{T}"/>;
-/// queries walk newest -&gt; oldest and break as soon as a sample falls
-/// outside the requested window.</para>
+/// <para>Storage, eviction and queries are those of
+/// <see cref="TimeWindowBuffer{T}"/>.</para>
 ///
 /// <para>For compass angles use <see cref="RollingDirectionSeries"/>;
 /// linear averaging here would produce 180° at the 350°/10° wrap.</para>
@@ -39,9 +36,7 @@ public sealed class RollingScalarSeries
     /// the buffer and skip rebuilding it while nothing changed.</summary>
     public long Version => _buffer.Version;
 
-    /// <param name="maxRetention">Longest window any consumer
-    /// queries - e.g. 60 min for wind (covers WindRose's helm-picked
-    /// 60 min chip) or 30 s for SOG (HUD's fixed window).</param>
+    /// <param name="maxRetention">Longest window any consumer queries.</param>
     public RollingScalarSeries(TimeSpan maxRetention, TimeProvider time)
         => _buffer = new TimeWindowBuffer<Sample>(maxRetention, time);
 
@@ -170,9 +165,3 @@ public readonly record struct WindowStats(
     double Sigma,
     double Gust,
     double Lull);
-
-/// <summary>One (timestamp, value) sample in a rolling series.
-/// Used by the snapshot APIs on <see cref="RollingScalarSeries"/>
-/// and <see cref="RollingDirectionSeries"/> so chart renderers can
-/// walk the same data the stats functions average over.</summary>
-public readonly record struct TimeSeriesSample(DateTime Time, double Value);

@@ -116,7 +116,8 @@ public sealed class AisScene
             HeldSeq = NoSequence;
             return false;
         }
-        // Held again once the whole update is in.
+        // No sequence is held while the update applies; a throw below leaves
+        // it so.
         HeldSeq = NoSequence;
         if (update.IsFull) RemoveUnlisted(update.Vessels);
         foreach (var context in update.Removed)

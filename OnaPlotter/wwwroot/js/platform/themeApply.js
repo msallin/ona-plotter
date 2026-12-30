@@ -1,18 +1,6 @@
-// Apply theme + night-mode classes to <html> instead of just .page.
-// The problem: html/body reads `background-color: var(--sk-bg)` at the
-// root's inherited scope, so a .page-level override doesn't reach
-// them. Everything inside .page shifts to the new palette, but the
-// body backdrop and any chrome outside .page stay default-coloured.
-// Putting the classes on <html> lets every descendant (including
-// body) see the redefined CSS tokens, which is the difference
-// between a usable light theme and one where every page-level h1/h2
-// renders dark-on-dark because the body never repainted.
-//
-// setTheme / setNightMode are called from MainLayout whenever the
-// palette changes: a theme or night-mode setting, or an OS dark / light
-// flip that observeSystemScheme reports (the theme "system" follows it).
-// MainLayout gates all three in one place, so the map palette refreshes
-// once per real change.
+// Theme and night mode as classes on <html>, not on .page: body reads its
+// colours from there. MainLayout calls both at each change of the palette,
+// an OS dark / light flip included (observeSystemScheme).
 
 import { EFFECTIVE_LIGHT_CLASS, NIGHT_CLASS, THEMES, themeClass } from '../themeClasses.js';
 

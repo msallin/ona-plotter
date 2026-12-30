@@ -151,8 +151,9 @@ public static class LabelLookSet
 /// <param name="Look">How the label is drawn, and so how big its box is.</param>
 /// <param name="Text">What the label says, drawn as given (never parsed as
 /// markup). <c>'\n'</c> breaks lines; only the CPA chip looks (title,
-/// then figures) and <see cref="LabelLook.Measure"/> use it. Empty for a symbol-only candidate. The same
-/// string instance comes back while the text is unchanged.</param>
+/// then figures) and <see cref="LabelLook.Measure"/> use it. Empty
+/// for a symbol-only candidate. The same string instance comes back while the
+/// text is unchanged.</param>
 /// <param name="SymbolSizePx">The side in CSS px of the square symbol
 /// (icon, marker) drawn centred on the unshifted <see cref="Anchor"/>, or
 /// 0 for none (a label whose anchor is not a symbol). Every emitter states

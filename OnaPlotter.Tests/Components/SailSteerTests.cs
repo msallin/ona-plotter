@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,7 +25,6 @@ public class SailSteerTests
         public bool HasPolar => false;
         public double[] TwsValues => [];
         public double[] TwaValues => [];
-        public event Action? OnPolarChanged { add { } remove { } }
         public Task InitializeAsync() => Task.CompletedTask;
         public Task ImportAsync(string csv) => Task.CompletedTask;
         public Task ClearAsync() => Task.CompletedTask;
@@ -34,7 +34,10 @@ public class SailSteerTests
         public OptimalPoint? GetOptimalDownwind(double twsKn) => null;
     }
 
-    private static IRenderedComponent<SailSteer> Render(BunitContext ctx, NavigationData data)
+    private static IRenderedComponent<SailSteer> Render(BunitContext ctx, NavigationData data) =>
+        Render(ctx, Client(data));
+
+    private static SignalkClient Client(NavigationData data)
     {
         var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
@@ -47,7 +50,14 @@ public class SailSteerTests
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
+            time: TestClock.New(),
+            tokens: null,
+            connect: (_, _) => Task.FromResult<WebSocket>(new FakeStreamSocket()));
+        return client;
+    }
+
+    private static IRenderedComponent<SailSteer> Render(BunitContext ctx, SignalkClient client)
+    {
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new NoPolar());
         ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
@@ -59,6 +69,57 @@ public class SailSteerTests
 
     private static string RoseTransform(IRenderedComponent<SailSteer> cut) =>
         cut.Find(".sailsteer-compass").GetAttribute("transform")!;
+
+    [Test]
+    [Arguments(false, "Awaiting first sample")]
+    [Arguments(true, "No wind / heading sensor")]
+    public async Task WithoutWindAndHeading_AConnectedFeedSaysWhatIsMissing(bool otherData, string title)
+    {
+        using var ctx = new BunitContext();
+        var data = new NavigationData();
+        if (otherData) data.Apply("navigation.speedOverGround", 3.0);
+        await using var client = Client(data);
+        await client.StartAsync();
+
+        var cut = Render(ctx, client);
+
+        await Assert.That(cut.Find(".instrument-empty-state strong").TextContent).IsEqualTo(title);
+    }
+
+    [Test]
+    [Arguments(40, "40° S")]
+    [Arguments(-40, "40° P")]
+    public async Task AWindAngle_NamesItsSide(double deg, string shown)
+    {
+        using var ctx = new BunitContext();
+        var data = new NavigationData();
+        data.Apply("environment.wind.angleTrueWater", deg * Deg);
+
+        var cut = Render(ctx, data);
+
+        await Assert.That(Texts(cut)).Contains(shown);
+    }
+
+    [Test]
+    public async Task WithoutAPolar_TheNoGoBandReaches35DegreesEitherSideOfTheWind()
+    {
+        using var ctx = new BunitContext();
+        var data = new NavigationData();
+        data.Apply("environment.wind.directionTrue", 90 * Deg);
+
+        var cut = Render(ctx, data);
+
+        // "M x y ...": where each half's outer arc starts.
+        string[] starts = [.. cut.FindAll("g.sailsteer-compass path").Select(p => string.Join(' ', p.GetAttribute("d")!.Split(' ')[1..3]))];
+        string At(double deg)
+        {
+            var (x, y) = Dial.Point(SailSteerLayout.Cx, SailSteerLayout.Cy, deg, SailSteerLayout.OuterR);
+            return $"{x:F1} {y:F1}";
+        }
+        await Assert.That(starts.SequenceEqual([At(55), At(90)])).IsTrue();
+        var (endX, endY) = Dial.Point(SailSteerLayout.Cx, SailSteerLayout.Cy, 125, SailSteerLayout.OuterR);
+        await Assert.That(cut.FindAll("g.sailsteer-compass path")[1].GetAttribute("d")).Contains($"0 0 1 {endX:F1} {endY:F1}");
+    }
 
     [Test]
     public async Task Rose_FluxgateWithVariation_TurnsByTheTrueHeading()

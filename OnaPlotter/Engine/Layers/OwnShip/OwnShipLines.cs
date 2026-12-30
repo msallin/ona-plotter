@@ -56,7 +56,7 @@ internal sealed class OwnShipLines : IDisposable
     public const double ArrivalOpacity = 0.65;
 
     /// <summary>Every course part's opacity while a Stop Navigation waits
-    /// for the server (<c>STOPPING_OPACITY</c>).</summary>
+    /// for the server.</summary>
     public const double StoppingOpacity = 0.3;
 
     public const float BoatLaylineWidthPx = 2;

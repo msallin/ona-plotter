@@ -9,8 +9,9 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// <summary>
 /// A set of fixed chart marks, each a sprite at a position with an optional
 /// name, kept in step with the full snapshots a page pushes (the AtoNs, the
-/// marine POIs, the notes). <see cref="AtonLayer"/> and
-/// <see cref="MarinePoiLayer"/> read their payloads into one.
+/// marine POIs, the notes). <see cref="AtonLayer"/>,
+/// <see cref="MarinePoiLayer"/> and <see cref="NoteLayer"/> read their
+/// payloads into one.
 ///
 /// <para><b>Snapshots.</b> <see cref="Replace"/> diffs by id: a new id is
 /// added, a known one takes the entry (its position, sprite and name each
@@ -60,7 +61,7 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// </summary>
 internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDisposable where T : class
 {
-    /// <summary>Lowest zoom with names: the AIS names' (<c>AIS_LABEL_MIN_ZOOM</c>).</summary>
+    /// <summary>Lowest zoom with names: the AIS names'.</summary>
     public const double MinLabelZoom = AisLabelCandidates.MinLabelZoom;
 
     /// <summary>Clear CSS px between a symbol's box and its name: the AIS

@@ -469,7 +469,7 @@ public class NavigationAveragesTests
     public async Task MotionChannels_DeltaBurst_KeepsOneSamplePerSecond()
     {
         // 30 self deltas inside one second (a typical burst): SOG, the
-        // three COG buffers and TWA each keep only the first.
+        // COG buffers and TWA each keep only the first.
         var h = new SampleHarness();
         for (int i = 0; i < 30; i++)
         {

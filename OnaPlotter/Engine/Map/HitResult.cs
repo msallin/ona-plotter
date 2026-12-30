@@ -54,8 +54,8 @@ public readonly record struct IconRect(float CenterX, float CenterY, float Width
 /// geometry: 0 on the sprite, on the stroke or inside the fill, more when
 /// only the touch tolerance reached it.</param>
 /// <param name="Segment">For a line, the index of the nearest segment
-/// (points <c>Segment</c> and <c>Segment + 1</c>), the one an edit inserts
-/// into; -1 for a single-point line and for icons and fills.</param>
+/// (points <c>Segment</c> and <c>Segment + 1</c>); -1 for a single-point line
+/// and for icons and fills.</param>
 public readonly record struct HitResult(HitKind Kind, HitTarget Target, double DistancePx, int Segment)
 {
     /// <summary>The result of a query that hit nothing.</summary>

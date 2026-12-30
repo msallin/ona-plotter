@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.WebSockets;
 using Bunit;
+using Microsoft.JSInterop;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,6 +43,8 @@ public sealed class DashboardTests
 
         public Task LoadPolar(string csv) => _ctx.Services.GetRequiredService<IPolarService>().ImportAsync(csv);
 
+        public void UseScripts(IJSRuntime scripts) => _ctx.Services.AddSingleton(scripts);
+
         public void OnAPhone() => _ctx.JSInterop.SetupModule("./js/platform/viewport.js").Setup<bool>("isMobile").SetResult(true);
 
         public void Receive(string path, double value) => Receive(path, value.ToString(CultureInfo.InvariantCulture));
@@ -54,6 +57,41 @@ public sealed class DashboardTests
             await _ctx.DisposeAsync();
             await Client.DisposeAsync();
         }
+    }
+
+    /// <summary>The viewport script of a phone, which notes that it was let
+    /// go.</summary>
+    private sealed class PhoneScript : IJSRuntime, IJSObjectReference
+    {
+        public bool Disposed { get; private set; }
+
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
+            ValueTask.FromResult((T)(object)(identifier == "import" ? this : true));
+
+        // The analyser (BL0016) wants every interop call in a try.
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            try { return InvokeAsync<T>(identifier, args); }
+            catch (JSDisconnectedException) { throw; }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Test]
+    public async Task TheViewportScript_IsLetGo_AfterItsOneAnswer()
+    {
+        await using var rig = new Rig();
+        var phone = new PhoneScript();
+        rig.UseScripts(phone);
+
+        rig.Open();
+
+        await Assert.That(phone.Disposed).IsTrue();
     }
 
     private static string Sog(IRenderedComponent<Dashboard> page) => page.Find(".metric-xl").TextContent.Trim();

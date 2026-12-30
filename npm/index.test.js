@@ -8,7 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const {
-    acceptableEncodings, contentTypeFor, resolveFrameworkFile,
+    acceptableEncodings, contentTypeFor, resolvePrecompressedFile,
     createPrecompressedMiddleware, useBeforeStatic, createPlugin,
 } = require('./index.js').internals;
 
@@ -56,28 +56,28 @@ describe('contentTypeFor', () => {
     });
 });
 
-describe('resolveFrameworkFile', () => {
+describe('resolvePrecompressedFile', () => {
     const root = path.resolve('/srv/app/public/_framework');
 
     it('resolves a plain file name', () => {
-        assert.equal(resolveFrameworkFile(root, '/dotnet.native.8f1c.wasm'),
+        assert.equal(resolvePrecompressedFile(root, '/dotnet.native.8f1c.wasm'),
             path.join(root, 'dotnet.native.8f1c.wasm'));
     });
 
     it('decodes percent-escapes', () => {
-        assert.equal(resolveFrameworkFile(root, '/a%20b.js'), path.join(root, 'a b.js'));
+        assert.equal(resolvePrecompressedFile(root, '/a%20b.js'), path.join(root, 'a b.js'));
     });
 
-    it('clamps dot-dot segments to the framework root', () => {
-        assert.equal(resolveFrameworkFile(root, '/../../index.html'), path.join(root, 'index.html'));
+    it('clamps dot-dot segments to the root', () => {
+        assert.equal(resolvePrecompressedFile(root, '/../../index.html'), path.join(root, 'index.html'));
     });
 
     it('rejects empty, directory, NUL and malformed paths', () => {
-        assert.equal(resolveFrameworkFile(root, ''), null);
-        assert.equal(resolveFrameworkFile(root, '/'), null);
-        assert.equal(resolveFrameworkFile(root, '/sub/'), null);
-        assert.equal(resolveFrameworkFile(root, '/a%00.wasm'), null);
-        assert.equal(resolveFrameworkFile(root, '/%E0%A4%A'), null);
+        assert.equal(resolvePrecompressedFile(root, ''), null);
+        assert.equal(resolvePrecompressedFile(root, '/'), null);
+        assert.equal(resolvePrecompressedFile(root, '/sub/'), null);
+        assert.equal(resolvePrecompressedFile(root, '/a%00.wasm'), null);
+        assert.equal(resolvePrecompressedFile(root, '/%E0%A4%A'), null);
     });
 });
 

@@ -8,7 +8,7 @@ namespace OnaPlotter.Services.Js;
 /// reaches the callers, who report it in their own words; the next call asks
 /// again (<see cref="ModuleImports"/>).
 /// <code>
-/// _script = new JsModule(JS, "./js/searchBoxJs.js");
+/// _script = new JsModule(JS, "./js/searchBox.js");
 /// var module = await _script.GetAsync();
 /// await module.InvokeVoidAsync("setValue", input, "");
 /// await _script.DisposeAsync();

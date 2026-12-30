@@ -532,7 +532,7 @@ public class OwnShipLayerTests
     [Arguments(12.5, "13 nm")]
     [Arguments(9.96, "10 nm")]
     [Arguments(0.999, "1 nm")]
-    public async Task A_Ring_Label_Reads_As_RangeRingLabel_Prints_It(double nm, string expected)
+    public async Task A_Ring_Label_Is_Rounded_Half_Up_Without_Trailing_Zeros(double nm, string expected)
     {
         await Assert.That(DistanceRings.LabelText(nm * 1852, Unit.NauticalMiles)).IsEqualTo(expected);
     }

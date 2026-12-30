@@ -87,13 +87,12 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     public const double BoatMinZoom = 13;
 
     /// <summary>A follow update that moves the boat less than this on screen
-    /// is skipped (<c>FOLLOW_PAN_MIN_PX</c>): below what the helm can see, and
-    /// each move re-selects tiles.</summary>
+    /// is skipped: below what the helm can see, and each move re-selects
+    /// tiles.</summary>
     public const double FollowPanMinPx = 1.5;
 
     /// <summary>Follow reports the bounds once it has moved the chart this
-    /// part of the view's shorter side (<c>FOLLOW_REPORT_FRACTION</c>), not
-    /// at every fix.</summary>
+    /// part of the view's shorter side, not at every fix.</summary>
     public const double FollowReportFraction = 0.25;
 
     /// <summary>The bounds report's debounce.</summary>

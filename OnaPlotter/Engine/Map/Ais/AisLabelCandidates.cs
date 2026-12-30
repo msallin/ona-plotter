@@ -89,8 +89,8 @@ public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, 
 /// </summary>
 public sealed class AisLabelCandidates : ILabelSource
 {
-    /// <summary>Lowest zoom with name labels (<c>AIS_LABEL_MIN_ZOOM</c>):
-    /// at harbour-overview scale a label per target is a wall of text.</summary>
+    /// <summary>Lowest zoom with name labels: at harbour-overview
+    /// scale a label per target is a wall of text.</summary>
     public const double MinLabelZoom = 12;
 
     /// <summary>Gap between the marker icon's right edge and the name.</summary>

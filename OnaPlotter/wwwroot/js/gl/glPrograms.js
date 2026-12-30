@@ -399,7 +399,7 @@ const TRI_ATTRIBS = [
 ];
 
 const UNIFORMS = [
-    'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_rim', 'u_casing', 'u_atlas', 'u_glyphs', 'u_names', 'u_tiles', 'u_texture', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
+    'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_rim', 'u_casing', 'u_atlas', 'u_glyphs', 'u_names', 'u_tiles', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
     'u_radar', 'u_radarOpacity', 'u_radarExtent', 'u_radarCentreY', 'u_lut', 'u_origins', 'u_part0', 'u_part1', 'u_part2', 'u_part3',
 ];
 

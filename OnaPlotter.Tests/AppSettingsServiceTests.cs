@@ -1138,25 +1138,27 @@ public class AppSettingsServiceTests
         int fires = 0;
         svc.OnSettingsChanged += () => fires++;
 
-        await svc.SetWindHeroModeAsync("true");
+        await svc.SetWindHeroModeAsync(WindReference.True);
 
         var svc2 = SettingsServiceFactory.Create(kv);
         await svc2.InitializeAsync();
-        await Assert.That(svc2.WindHeroMode).IsEqualTo("true");
+        await Assert.That(svc2.WindHeroMode).IsEqualTo(WindReference.True);
         await Assert.That(fires).IsEqualTo(1);
     }
 
     [Test]
-    public async Task SetWindHeroMode_RejectsUnknownAndFallsBackToApparent()
+    [Arguments("true", WindReference.True)]
+    [Arguments("apparent", WindReference.Apparent)]
+    [Arguments("relative", WindReference.Apparent)]
+    public async Task WindHeroMode_IsReadFromItsStoredText(string stored, WindReference reference)
     {
-        // The normaliser allows only "apparent" | "true". A garbage
-        // input must collapse to the safe default rather than poison
-        // localStorage with a value the renderer can't draw against.
         var kv = new InMemoryKv();
+        kv.Values[SettingKeys.WindHeroMode] = stored;
         var svc = SettingsServiceFactory.Create(kv);
+
         await svc.InitializeAsync();
-        await svc.SetWindHeroModeAsync("relative");
-        await Assert.That(svc.WindHeroMode).IsEqualTo("apparent");
+
+        await Assert.That(svc.WindHeroMode).IsEqualTo(reference);
     }
 
     [Test]

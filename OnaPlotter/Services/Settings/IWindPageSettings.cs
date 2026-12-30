@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Services.Settings;
 
 /// <summary>
@@ -5,10 +7,9 @@ namespace OnaPlotter.Services.Settings;
 /// </summary>
 public interface IWindPageSettings
 {
-    /// <summary>"apparent" (default) routes the page's wind cards to
-    /// AWA + AWS; "true" routes them to TWD + TWS. Applies to the
-    /// hero readout, the history chart, and the variability chips.</summary>
-    string WindHeroMode { get; }
+    /// <summary>The wind of the page's hero readout, chips and history
+    /// charts.</summary>
+    WindReference WindHeroMode { get; }
 
-    Task SetWindHeroModeAsync(string value);
+    Task SetWindHeroModeAsync(WindReference value);
 }

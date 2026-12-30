@@ -37,10 +37,11 @@ namespace OnaPlotter.Engine.Map.Labels;
 /// hard obstacle (a protected symbol or a Distress label) is there: then the
 /// same search in its own column against the hard obstacles alone, so it may
 /// lie over another Danger label but never over a MOB, a SART, its label or
-/// the own boat. Failing that too, it stays at its own place. Two overlapping labels beat one the helm cannot see, and
-/// a label far from its target names nothing. A label placed over another
-/// is an obstacle for the lower labels only (<see cref="BlocksLower"/>), not
-/// for the labels searched after it.</item>
+/// the own boat. Failing that too, it stays at its own place. Two overlapping
+/// labels beat one the helm cannot see, and a label far from its target
+/// names nothing. A label placed over another is an obstacle for the lower
+/// labels only (<see cref="BlocksLower"/>), not for the labels searched after
+/// it.</item>
 /// </list>
 /// <para>A label off its asked place carries a leader from its anchor to the
 /// box's nearest point. Leaders keep the lower labels off (as thin
@@ -71,8 +72,8 @@ internal sealed class DangerLabels : ILabelObstacles
     /// fifteen lines of names, so a moved label stays near its target.</summary>
     public const double MaxShiftPx = 256;
 
-    /// <summary>Labels a run searches a place for; the rest stay at their own
-    /// place (overlapping), so a pathological crowd costs a bounded frame.</summary>
+    /// <summary>Labels a run searches a place for; the rest take step 6 at
+    /// once, so a pathological crowd costs a bounded frame.</summary>
     public const int MaxSearchesPerRun = 64;
 
     /// <summary>Blocked stretches a run sweeps before it stops searching:

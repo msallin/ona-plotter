@@ -1,13 +1,6 @@
-// Screen Wake Lock, held across the whole app, not only the Map page:
-// tied to the map, the lock would release every time the user navigated to Settings /
-// Wind / History, defeating the "don't let the helm's tablet sleep
-// mid-watch" intent.
-//
-// Browser support: Chrome / Edge / Safari 16.4+. iOS Safari releases
-// the lock when the tab is hidden (switching apps, background); the
-// visibilitychange handler below re-acquires on return. Nothing to
-// clean up when the feature isn't available - _acquire bails
-// silently.
+// Screen Wake Lock, held on every page so the helm's tablet stays awake
+// mid-watch. The browser drops it when the page is hidden; it is taken
+// again when the page shows.
 
 let _sentinel = null;
 let _pending = null;
@@ -31,13 +24,11 @@ async function _request() {
             return;
         }
         _sentinel = sentinel;
-        // The 'release' event fires both on manual release and on
-        // OS-initiated drop (iOS backgrounding), and may arrive after a
-        // later lock was taken.
+        // Also sent when the OS drops the lock, and maybe after a later one
+        // was taken.
         sentinel.addEventListener('release', () => { if (_sentinel === sentinel) _sentinel = null; });
     } catch {
-        // Permission denied, battery-saver, etc. - no retry;
-        // nothing here short of bothering the user.
+        // Refused (permission, battery saver): the screen may sleep.
     }
 }
 
@@ -51,10 +42,7 @@ function _release() {
     if (sentinel) _letGo(sentinel);
 }
 
-/**
- * Public API. `on=true` acquires the lock (if the browser supports it
- * and the user has a foreground tab); `on=false` releases. Idempotent.
- */
+/** Holds the lock (`on`) or lets it go. */
 export async function setWakeLock(on) {
     _wanted = !!on;
     if (!_wanted) {

@@ -7,11 +7,8 @@ namespace OnaPlotter.Utilities;
 /// vector form (sin/cos) so the 350°/10° wrap doesn't poison the
 /// mean.
 ///
-/// <para>Storage + query strategy mirrors
-/// <see cref="RollingScalarSeries"/>: indexed list with logical
-/// head pointer, queries walk newest -&gt; oldest with early break.
-/// A 30 s mean on a 180-min retention buffer touches ~30 entries
-/// instead of 10,800.</para>
+/// <para>Storage, eviction and queries are those of
+/// <see cref="TimeWindowBuffer{T}"/>.</para>
 ///
 /// <para>Two query shapes:
 /// <list type="bullet">
@@ -128,7 +125,7 @@ public sealed class RollingDirectionSeries
     /// <paramref name="span"/>, given only while it is within
     /// <paramref name="within"/> radians of the mean of the span before that.
     /// Null during a turn and until the mean before has the new direction too,
-    /// and before two spans are covered.
+    /// and until about 90 % of two spans are covered.
     /// <para>Example, spans of 10 s within 6°, a boat that tacks from 45° to
     /// 135° in 10 s: null from the start of the tack until about 16 s after its
     /// end, then 135°. A yaw about a steady course cancels out: the two means

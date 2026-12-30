@@ -80,8 +80,8 @@ public class VectorGeometryTests
     [Test]
     public async Task Destination_AcrossTheAntimeridian_StaysInTheStartsWorldCopy()
     {
-        // node: vectorEnd(-33.8, 179.99, pi/2, 6) -> lon 180.02896050704427,
-        // not wrapped to -179.97: the vector ends just past X = 1.
+        // Lon 180.02896050704427, not wrapped to -179.97: the vector ends just
+        // past X = 1.
         var end = VectorGeometry.Destination(-33.8, 179.99, Math.PI / 2, 6 * 600);
         await AssertWorld(end, -33.79999387656473, 180.02896050704427);
         await Assert.That(end.X).IsGreaterThan(1.0);
@@ -184,8 +184,8 @@ public class VectorGeometryTests
     [Test]
     public async Task CogVector_ValidInputs_PointAheadWithTheLabel()
     {
-        // node: vectorEnd(47, 8, 0, 5) = [47.02697964817756, 8]; label
-        // `${10..toFixed(0)}min / ${(5*10*60/1852).toFixed(1)}nm`.
+        // 10 minutes due north at 5 m/s: 47.02697964817756 N, and 3000 m is
+        // 1.6 nm.
         var north = new GeoPosition(47, 8);
         var v = new CogVector();
         await Assert.That(v.Update(north, Pos(north, 0, 5), 10)).IsEqualTo(CogVectorChanges.Vector | CogVectorChanges.Label);
@@ -198,8 +198,7 @@ public class VectorGeometryTests
     [Test]
     public async Task CogVector_ExplicitAndFallbackMinutes_GiveTheEndpoint()
     {
-        // node: vectorEnd(54.3, 10.15, 1.2, 3.4, 6) and (..., 0) (falls
-        // back to 10 minutes).
+        // 6 minutes at 3.4 m/s; 0 minutes falls back to 10.
         var v = new CogVector();
         v.Update(Kiel, Pos(Kiel, 1.2, 3.4), 6);
         await AssertWorld(v.Segment.End, 54.30398744571036, 10.167583329179982);
@@ -236,13 +235,12 @@ public class VectorGeometryTests
     [Arguments(10.0, 1.05, "10min / 1.1nm")]
     [Arguments(10.0, 2.25, "10min / 2.3nm")]
     [Arguments(10.0, 1.625, "10min / 1.6nm")]
-    public async Task TryFormatLabel_RoundsTiesUp_AndEverythingElseOnTheExactValue_AsToFixed(
+    public async Task TryFormatLabel_RoundsTiesUp_AndEverythingElseOnTheExactValue(
         double minutes, double distNm, string expected)
     {
-        // node: x.toFixed(0) / x.toFixed(1). 0.5, 1.5, 2.5, 3.5, 0.25,
-        // 0.75 and 2.25 are exact ties (half to even would print 0, 2, 2,
-        // 4, 0.2, 0.8 and 2.2); 0.15 and 0.35 sit just below a tie, 0.05,
-        // 0.45 and 1.05 just above.
+        // Rounded half up. 0.5, 1.5, 2.5, 3.5, 0.25, 0.75 and 2.25 are exact
+        // ties (half to even would print 0, 2, 2, 4, 0.2, 0.8 and 2.2); 0.15
+        // and 0.35 sit just below a tie, 0.05, 0.45 and 1.05 just above.
         var buffer = new char[32];
         await Assert.That(CogVector.TryFormatLabel(buffer, minutes, distNm, Unit.NauticalMiles, out int written)).IsTrue();
         await Assert.That(new string(buffer, 0, written)).IsEqualTo(expected);

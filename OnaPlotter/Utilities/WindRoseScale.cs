@@ -14,7 +14,26 @@ public static class WindRoseScale
     /// <summary>Speed at the outer ring; anything faster is drawn on it.</summary>
     public const double MaxSpeedKn = 30;
 
-    public static double RadiusOf(double speedKn) => Math.Min(speedKn / MaxSpeedKn, 1.0) * MaxRadius;
+    // The viridis map at its quarters; between two stops a straight line looks
+    // the same as the full table at the size of a dot.
+    private static readonly (double Stop, int R, int G, int B)[] s_viridis =
+    [
+        (0.00,  68,   1,  84), // dark purple
+        (0.25,  59,  82, 139), // blue
+        (0.50,  33, 145, 140), // teal
+        (0.75,  94, 201,  98), // green
+        (1.00, 253, 231,  37), // yellow
+    ];
+
+    /// <summary>The stops of the speed colours as an SVG gradient takes
+    /// them, for the legend.</summary>
+    public static readonly IReadOnlyList<(string Offset, string Color)> LegendStops =
+        [.. s_viridis.Select(s => (FormattableString.Invariant($"{s.Stop * 100}%"), SpeedColor(s.Stop)))];
+
+    /// <summary>Where a speed lies on the scale, from 0 to 1.</summary>
+    private static double Fraction(double speedKn) => Math.Min(speedKn / MaxSpeedKn, 1.0);
+
+    public static double RadiusOf(double speedKn) => Fraction(speedKn) * MaxRadius;
 
     /// <summary>A speed on the scale in whole units of
     /// <paramref name="unit"/>. The rings stay where they are.</summary>
@@ -25,45 +44,32 @@ public static class WindRoseScale
     public static (double X, double Y) At(double angleRad, double radius)
         => Dial.PointRad(Center, Center, angleRad, radius);
 
+    /// <summary>A text of the rose or its legend as markup. It takes a style
+    /// fill, so that <paramref name="fill"/> can be a CSS var() token.</summary>
+    public static string Text(double x, double y, string content, string fill, int fontSize,
+        string? fontWeight = null, string anchor = "middle")
+        => SvgText.Element(x, y, content, styleFill: fill, fontSize: fontSize, fontWeight: fontWeight,
+            anchor: anchor, coordFormat: null);
+
     /// <summary>The dot the rose draws for a wind sample.</summary>
     public static WindDot Dot(ApparentWindSample sample)
     {
-        double speedKn = sample.SpeedMs * Format.MsToKnots;
+        double speedKn = Unit.Knots.FromSi(sample.SpeedMs);
         var (x, y) = At(sample.AngleRad, RadiusOf(speedKn));
-        return new WindDot(x, y, SpeedColor(speedKn / MaxSpeedKn));
+        return new WindDot(x, y, SpeedColor(Fraction(speedKn)));
     }
 
-    /// <summary>
-    /// Maps a 0..1 fraction to a viridis colour (purple -> blue ->
-    /// teal -> green -> yellow) rather than a blue->yellow->red
-    /// ramp, which (a) fails for ~8% of male sailors with deutera-
-    /// nomaly in the yellow-green band, and (b) washes out under
-    /// polarised sunglasses where yellow disappears. Viridis is
-    /// perceptually uniform in lightness so it preserves ordering
-    /// under both colour-deficient vision and bright sun.
-    /// </summary>
+    /// <summary>The colour of a fraction of the scale, from 0 to 1. Viridis:
+    /// ordered in lightness, so it survives colour-deficient eyes and
+    /// glare.</summary>
     public static string SpeedColor(double frac)
     {
         frac = Math.Clamp(frac, 0, 1);
-        // Five-stop viridis approximation - the canonical 256-step
-        // matplotlib colormap is overkill for a polar-rose dot scatter,
-        // and linear interpolation between stops at 0 / 0.25 / 0.5 /
-        // 0.75 / 1.0 is indistinguishable to the eye from the full
-        // table at the dot size we render.
-        ReadOnlySpan<(double Stop, int R, int G, int B)> stops = stackalloc (double, int, int, int)[]
-        {
-            (0.00,  68,   1,  84),  // dark purple
-            (0.25,  59,  82, 139),  // blue
-            (0.50,  33, 145, 140),  // teal
-            (0.75,  94, 201,  98),  // green
-            (1.00, 253, 231,  37),  // yellow
-        };
         int i = 0;
-        while (i < stops.Length - 1 && frac > stops[i + 1].Stop) i++;
-        var a = stops[i];
-        var b = i + 1 < stops.Length ? stops[i + 1] : a;
-        double span = b.Stop - a.Stop;
-        double t = span > 1e-6 ? (frac - a.Stop) / span : 0;
+        while (i < s_viridis.Length - 2 && frac > s_viridis[i + 1].Stop) i++;
+        var a = s_viridis[i];
+        var b = s_viridis[i + 1];
+        double t = (frac - a.Stop) / (b.Stop - a.Stop);
         int r = (int)(a.R + t * (b.R - a.R));
         int g = (int)(a.G + t * (b.G - a.G));
         int bl = (int)(a.B + t * (b.B - a.B));

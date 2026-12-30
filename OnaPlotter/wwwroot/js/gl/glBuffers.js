@@ -12,8 +12,7 @@
 // STAGING_REVIEW uploads needs less than a quarter of it. For a
 // quad batch the texture id of each tile record is replaced, in staging,
 // by its layer in the tile pool (glTilePool.js), and the runs are split
-// where the page changes. The draw path (pointAt) creates nothing, by
-// construction rather than by measurement.
+// where the page changes. The draw path (pointAt) creates nothing.
 
 import {
     BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE,

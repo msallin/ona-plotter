@@ -99,7 +99,7 @@ public static class DialLabel
         double edgeRadius, string text, double fontSize, bool bold, bool inside,
         ReadOnlySpan<Box> avoid)
     {
-        double rad = screenDeg * Math.PI / 180.0;
+        double rad = screenDeg * GeoMath.DegToRad;
         double sin = Math.Sin(rad);
         double cos = Math.Cos(rad);
         var (halfWidth, halfHeight) = HalfExtent(text, fontSize, bold);
@@ -189,7 +189,7 @@ public static class DialLabel
         ReadOnlySpan<Box> chrome, ReadOnlySpan<Box> placed, in Box viewport, double minRadius,
         Side side = Side.Nearer)
     {
-        double rad = screenDeg * Math.PI / 180.0;
+        double rad = screenDeg * GeoMath.DegToRad;
         double sin = Math.Sin(rad);
         double cos = Math.Cos(rad);
         var (halfWidth, halfHeight) = HalfExtent(text, fontSize, bold);
@@ -234,7 +234,7 @@ public static class DialLabel
     public static Box RayBox(double cx, double cy, double screenDeg,
         double innerRadius, double outerRadius, double halfWidth)
     {
-        double rad = screenDeg * Math.PI / 180.0;
+        double rad = screenDeg * GeoMath.DegToRad;
         double sin = Math.Sin(rad);
         double cos = Math.Cos(rad);
         // Corners at r * (sin, -cos) +/- halfWidth * (cos, sin).

@@ -10,8 +10,7 @@ namespace OnaPlotter.Engine.Map;
 /// <see cref="TestIcon"/>, <see cref="TestPolyline"/> and
 /// <see cref="TestPolygon"/>, and <see cref="Result"/> is the winner by
 /// <see cref="HitResult.Beats"/>: the top slot, then the nearest, then the
-/// one drawn on top. A miss (<see cref="HitResult.IsHit"/> false) is what
-/// opens the chart's context menu.
+/// one drawn on top.
 ///
 /// <para><b>Targets.</b> For a finger or a pen every feature is at least
 /// <see cref="MinTargetPx"/> across, the touch-target floor the layout

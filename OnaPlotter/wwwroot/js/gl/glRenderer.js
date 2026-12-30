@@ -1,7 +1,7 @@
 // One chart renderer: the canvas and its WebGL2 context, the batch
-// store, the tile pool and loader, the sprite and label atlases, the
-// created textures (glTextures.js) and slot colour chains
-// (glColorMatrix.js), input and page chrome, the frame loop and the
+// store, the tile pool and loader, the sprite and label atlases
+// (glAtlasTextures.js), the created textures (glTextures.js) and slot
+// colour chains (glColorMatrix.js), input and page chrome, the frame loop and the
 // context-loss handling.
 // glInterop.js holds the live one and exposes it to C#; this module takes
 // its browser dependencies as `env` so node:test drives it with fakes.
@@ -39,20 +39,20 @@
 // data-ona-* hooks (OnaPlotter.UiTests/README.md): data-ona-map once
 // the canvas, the input handlers and the chrome are attached.
 
-import { createPrograms, GLYPH_TEXTURE, MAP_NAME_TEXTURE, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES } from './glPrograms.js';
+import { createPrograms, GLYPH_TEXTURE, MAP_NAME_TEXTURE } from './glPrograms.js';
 import { createBatchStore } from './glBuffers.js';
 import { createDrawer, MIN_DEPTH_BITS } from './glDraw.js';
 import { createTilePool } from './glTilePool.js';
 import { createTextureStore } from './glTextures.js';
 import { createSlotMatrices } from './glColorMatrix.js';
 import { createTileLoader } from './glTiles.js';
-import { rasterizeSprites, addSprites, measureLabels, rasterizeLabels, addLabels,
-    SPRITE_LAYOUT_HEADER } from './glAtlas.js';
+import { measureLabels } from './glAtlas.js';
+import { createAtlasTextures } from './glAtlasTextures.js';
 import { attachInput } from './glInput.js';
 import { createChrome } from './glChrome.js';
 import { cameraToHandle, cameraScreenPoint, CAM_LENGTH } from './glCamera.js';
 import { resolveColor as resolveCssVar } from '../cssColor.js';
-import { EFFECTIVE_LIGHT_CLASS, PALETTE_CLASSES } from '../themeClasses.js';
+import { EFFECTIVE_LIGHT_CLASS, PALETTE_CLASSES, themeClass } from '../themeClasses.js';
 import { ATTR } from '../domHookKinds.js';
 import { installTestHandle, removeTestHandle } from '../mapTestHandle.js';
 
@@ -115,7 +115,7 @@ export function createGlRenderer(env, net) {
     const background = new Float32Array(3);
     // The lines' casing, red, green, blue and alpha; none while alpha is 0.
     const casing = new Float32Array(4);
-    let depthBits, maxTextureSize, atlasMax, pool, programs, store, textures, drawer;
+    let depthBits, maxTextureSize, atlasMax, pool, programs, store, textures, atlases, drawer;
 
     // The context's limits and all that is built on them, at the start and
     // for a restored context. Throws for one that cannot draw the chart.
@@ -128,6 +128,7 @@ export function createGlRenderer(env, net) {
         programs = createPrograms(gl);
         store = createBatchStore(gl, programs, pool);
         textures = createTextureStore(gl, maxTextureSize);
+        atlases = createAtlasTextures(gl, env);
         drawer = createDrawer(gl, depthBits, pool, matrices, textures, background, casing);
     }
 
@@ -148,10 +149,6 @@ export function createGlRenderer(env, net) {
     let rafId = 0;
     let wakeId = 0;
     let restoreId = 0;
-    let atlas = null;
-    // The label atlases' textures, by what the records call them.
-    const LABEL_UNITS = { [GLYPH_TEXTURE]: UNIT_GLYPHS, [MAP_NAME_TEXTURE]: UNIT_MAP_NAMES };
-    const labelTextures = { [GLYPH_TEXTURE]: null, [MAP_NAME_TEXTURE]: null };
     let parent = null;
     let host = null;
     let input = null;
@@ -170,8 +167,6 @@ export function createGlRenderer(env, net) {
     // Text is measured on a 1 x 1 canvas made once; only its font changes.
     const measureCtx = env.createCanvas(1, 1).getContext('2d');
     let sizesScratch = new Float64Array(0);
-    // The canvas each added sprite and label is drawn into (slotFor).
-    let slotCanvas = null;
 
     const loader = createTileLoader({
         fetch: env.fetch,
@@ -211,46 +206,6 @@ export function createGlRenderer(env, net) {
         rafId = env.raf(onFrame);
     }
 
-    // A 2D texture for an atlas, bound on `unit`, linear and clamped.
-    function createAtlasTexture(unit) {
-        const texture = gl.createTexture();
-        gl.activeTexture(gl.TEXTURE0 + unit);
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        return texture;
-    }
-
-    function forgetLabelTextures() {
-        labelTextures[GLYPH_TEXTURE] = labelTextures[MAP_NAME_TEXTURE] = null;
-    }
-
-    // Uploads a canvas into the bound 2D texture at (x, y), premultiplied.
-    function uploadCanvas(canvas, x, y) {
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    }
-
-    // Lets a canvas's backing store go now (up to 64 MB at 4096 px, and iOS
-    // counts every canvas against one small budget) rather than at garbage
-    // collection.
-    function release(canvas) {
-        canvas.width = 0;
-        canvas.height = 0;
-    }
-
-    // The one slot canvas, kept with its context from call to call; its
-    // backing store is let go (release) before each call returns (contract
-    // §5.3). A new one where the browser lost its 2D context, which would
-    // upload blank.
-    function slotFor() {
-        if (slotCanvas === null || slotCanvas.getContext('2d')?.isContextLost?.()) slotCanvas = env.createCanvas(1, 1);
-        return slotCanvas;
-    }
-
     function clearWake() {
         if (wakeId !== 0) env.clearTimeout(wakeId);
         wakeId = 0;
@@ -278,9 +233,7 @@ export function createGlRenderer(env, net) {
         // restore.
         textures.forgetAll();
         store.forgetAll();
-        atlas = null;
-        slotCanvas = null;
-        forgetLabelTextures();
+        atlases.forgetAll();
         net.ContextLost(env.now());
         if (reiniting) {
             reiniting = false;
@@ -329,7 +282,7 @@ export function createGlRenderer(env, net) {
         if (lost || !host) return;
         if (canvas.width !== targetWidth) canvas.width = targetWidth;
         if (canvas.height !== targetHeight) canvas.height = targetHeight;
-        drawer.draw(store, programs, camera, atlas, labelTextures[GLYPH_TEXTURE], labelTextures[MAP_NAME_TEXTURE]);
+        drawer.draw(store, programs, camera, atlases.sprites, atlases.labels(GLYPH_TEXTURE), atlases.labels(MAP_NAME_TEXTURE));
         drawn.set(camera);
         hasDrawn = true;
         if (!shown) {
@@ -519,12 +472,8 @@ export function createGlRenderer(env, net) {
                 store.destroy();
                 pool.destroy();
                 textures.destroy();
-                if (atlas) gl.deleteTexture(atlas);
-                for (const texture of Object.values(labelTextures)) if (texture) gl.deleteTexture(texture);
+                atlases.destroy();
             }
-            atlas = null;
-            slotCanvas = null;
-            forgetLabelTextures();
             // Let the drawing buffer go also when the context is lost (no
             // extension call can reach a lost context); the canvas is
             // garbage once dropped.
@@ -572,35 +521,9 @@ export function createGlRenderer(env, net) {
         freeTiles(view) { loader.free(readIds(view), view.length); },
         takeTileBytes(id, view) { return loader.takeBytes(id, view); },
 
-        /**
-         * Sprites into the sprite atlas where C# placed them (see
-         * IGlBridge.BuildSprites). reset: a new texture of the sheet's size,
-         * what is drawn of it uploaded once. Otherwise each is uploaded alone
-         * into the free room; false without a texture.
-         */
+        /** False without a texture to add to, and while lost (glAtlasTextures.js). */
         buildSprites(dpr, reset, specsView, layoutView) {
-            if (lost || (!reset && !atlas)) return false;
-            const specs = specsView.slice();
-            const layout = layoutView.slice();
-            const rects = layout.subarray(SPRITE_LAYOUT_HEADER);
-            if (reset) {
-                if (atlas) gl.deleteTexture(atlas);
-                atlas = createAtlasTexture(UNIT_ATLAS);
-                const canvas = rasterizeSprites(env.createCanvas, layout[2], layout[3], dpr, specs, rects);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, layout[0], layout[1], 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-                uploadCanvas(canvas, 0, 0);
-                release(canvas);
-            } else {
-                gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
-                gl.bindTexture(gl.TEXTURE_2D, atlas);
-                const slot = slotFor();
-                try {
-                    addSprites(slot, dpr, specs, rects, uploadCanvas);
-                } finally {
-                    release(slot);
-                }
-            }
-            return true;
+            return !lost && atlases.buildSprites(dpr, reset, specsView, layoutView);
         },
 
         /** The largest atlas side (the atlases are sized within it). */
@@ -627,40 +550,9 @@ export function createGlRenderer(env, net) {
             outView.set(sizesScratch.subarray(0, Math.min(2 * count, outView.length)));
         },
 
-        /**
-         * Labels into the label atlas `id` (GLYPH_TEXTURE or
-         * MAP_NAME_TEXTURE; GlyphAtlas.cs decides where). reset:
-         * a new texture of width x height, clear (0 x 0: none), and every
-         * placement drawn into one canvas, uploaded once. Otherwise each
-         * placement is drawn into the slot canvas at the size of its slot
-         * (the box and its clear padding) and uploaded there alone.
-         */
+        /** Labels into label atlas `id` (glAtlasTextures.js). */
         drawLabels(id, dpr, family, looksView, texts, placementView, count, width, height, reset) {
-            if (lost) return;
-            const looks = looksView.slice();
-            const placements = placementView.slice();
-            if (reset) {
-                if (labelTextures[id]) gl.deleteTexture(labelTextures[id]);
-                labelTextures[id] = null;
-                if (!(width > 0 && height > 0)) return;
-                labelTextures[id] = createAtlasTexture(LABEL_UNITS[id]);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-                const canvas = rasterizeLabels(env.createCanvas, dpr, family, looks, texts, placements, count);
-                if (canvas) {
-                    uploadCanvas(canvas, 0, 0);
-                    release(canvas);
-                }
-                return;
-            }
-            if (!labelTextures[id] || count === 0) return;
-            gl.activeTexture(gl.TEXTURE0 + LABEL_UNITS[id]);
-            gl.bindTexture(gl.TEXTURE_2D, labelTextures[id]);
-            const slot = slotFor();
-            try {
-                addLabels(slot, dpr, family, looks, texts, placements, count, uploadCanvas);
-            } finally {
-                release(slot);
-            }
+            if (!lost) atlases.drawLabels(id, dpr, family, looksView, texts, placementView, count, width, height, reset);
         },
 
         /**
@@ -669,8 +561,8 @@ export function createGlRenderer(env, net) {
          */
         pageTheme() {
             const classes = env.document.documentElement?.classList;
-            if (classes?.contains('theme-high-contrast')) return 2;
-            return classes?.contains('theme-effective-light') ? 1 : 0;
+            if (classes?.contains(themeClass('high-contrast'))) return 2;
+            return classes?.contains(EFFECTIVE_LIGHT_CLASS) ? 1 : 0;
         },
 
         /** The canvas takes this look's colour tokens (app.css). */
@@ -683,11 +575,6 @@ export function createGlRenderer(env, net) {
             if (raster) canvas.setAttribute('data-chart-raster', '');
             else canvas.removeAttribute('data-chart-raster');
             if (host && readChartColors() && shown) draw();
-        },
-
-        /** Whether themeApply.js put the page in its light palette. */
-        isLightTheme() {
-            return env.document.documentElement?.classList?.contains(EFFECTIVE_LIGHT_CLASS) === true;
         },
 
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */

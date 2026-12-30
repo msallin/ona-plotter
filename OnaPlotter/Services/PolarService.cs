@@ -20,8 +20,6 @@ public sealed class PolarService : IPolarService
     public double[] TwsValues => _table?.TwsValues ?? [];
     public double[] TwaValues => _table?.TwaValues ?? [];
 
-    public event Action? OnPolarChanged;
-
     public PolarService(IKeyValueStore store, ILogger<PolarService> logger)
     {
         _store = store;
@@ -55,14 +53,12 @@ public sealed class PolarService : IPolarService
         var table = PolarTable.Parse(csv);
         await _store.SetAsync(StorageKey, csv);
         _table = table;
-        OnPolarChanged?.Invoke();
     }
 
     public async Task ClearAsync()
     {
         await _store.RemoveAsync(StorageKey);
         _table = null;
-        OnPolarChanged?.Invoke();
     }
 
     public double? GetTargetSpeed(double twaDeg, double twsKn) => _table?.Speed(twaDeg, twsKn);

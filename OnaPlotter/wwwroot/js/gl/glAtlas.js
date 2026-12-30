@@ -1,4 +1,5 @@
-// The engine's two atlases, drawn with Canvas 2D at the device pixel ratio.
+// The engine's atlases (the UNIT_* constants of glPrograms.js), drawn with
+// Canvas 2D at the device pixel ratio.
 //
 // Sprites (SpriteAtlas.cs): the markers and vessel chevrons C# asks for, in
 // one texture. C# sizes and places each; this module draws it into its rect:
@@ -19,6 +20,17 @@ import { drawFlowSprite, isFlowSprite } from './glFlowSprites.js';
 import { drawMarkSprite, isMarkSprite } from './glMarkSprites.js';
 
 export const SPRITE_STRIDE = 10;
+// The slots of one sprite's record (SpriteSpec.Stride).
+const SPEC_SHAPE = 0;
+const SPEC_SIZE = 1;
+const SPEC_STROKE_PX = 2;
+const SPEC_FILL = 3;
+const SPEC_STROKE = 4;
+const SPEC_VARIANT = 5;
+const SPEC_CATEGORY = 6;
+const SPEC_FILL2 = 7;
+const SPEC_FILL3 = 8;
+const SPEC_PATTERN = 9;
 // The layout array of buildSprites (SpriteAtlas.LayoutHeader): sheet w, h,
 // drawn w, h, then x, y, w, h per sprite.
 export const SPRITE_LAYOUT_HEADER = 4;
@@ -232,60 +244,56 @@ function drawGlyph(ctx, category) {
     }
 }
 
-function drawSprite(ctx, specs, i, x, y, px, dpr) {
-    const o = i * SPRITE_STRIDE;
-    const shape = specs[o];
-    const c = px / 2;
-    ctx.save();
-    ctx.translate(x + c, y + c);
+// Draws the sprite whose record starts at specs[o], centred on the origin.
+function drawShape(ctx, specs, o, dpr) {
+    const shape = specs[o + SPEC_SHAPE];
+    const size = specs[o + SPEC_SIZE];
+    const fill = specs[o + SPEC_FILL];
+    const stroke = specs[o + SPEC_STROKE];
     if (shape === SHAPE_CHEVRON) {
-        drawChevron(ctx, specs[o + 1], specs[o + 3], specs[o + 5] === VARIANT_OWN, specs[o + 6], dpr);
-        ctx.restore();
-        return;
-    }
-    if (isMarkSprite(shape)) {
-        drawMarkSprite(ctx, shape, specs[o + 1], specs[o + 5], dpr);
-        ctx.restore();
-        return;
-    }
-    if (isChartSprite(shape)) {
+        drawChevron(ctx, size, fill, specs[o + SPEC_VARIANT] === VARIANT_OWN, specs[o + SPEC_CATEGORY], dpr);
+    } else if (isMarkSprite(shape)) {
+        drawMarkSprite(ctx, shape, size, specs[o + SPEC_VARIANT], dpr);
+    } else if (isChartSprite(shape)) {
         // A transparent colour is none.
         const color = (word) => (word >>> 24 === 0 ? null : cssRgba(word));
-        drawChartSprite(ctx, shape, color(specs[o + 3]), color(specs[o + 7]), color(specs[o + 8]), cssRgba(specs[o + 4]),
-            specs[o + 9], dpr, specs[o + 1]);
-        ctx.restore();
-        return;
+        drawChartSprite(ctx, shape, color(fill), color(specs[o + SPEC_FILL2]), color(specs[o + SPEC_FILL3]),
+            cssRgba(stroke), specs[o + SPEC_PATTERN], dpr, size);
+    } else if (isAnnotationSprite(shape)) {
+        drawAnnotationSprite(ctx, shape, cssRgba(fill), cssRgba(stroke), dpr);
+    } else if (isFlowSprite(shape)) {
+        drawFlowSprite(ctx, shape, cssRgba(fill), cssRgba(stroke), dpr);
+    } else if (shape === SHAPE_RADAR_TARGET) {
+        drawRadarTarget(ctx, size, fill, dpr);
+    } else if (shape === SHAPE_OWN_RING) {
+        drawOwnRing(ctx, size, fill, dpr);
+    } else if (shape === SHAPE_CROSS) {
+        drawCross(ctx, specs[o + SPEC_STROKE_PX], fill, dpr);
+    } else if (isBeacon(shape)) {
+        drawBeacon(ctx, shape, dpr);
+    } else {
+        drawDisc(ctx, size * dpr, specs[o + SPEC_STROKE_PX] * dpr, fill, stroke);
     }
-    if (isAnnotationSprite(shape)) {
-        drawAnnotationSprite(ctx, shape, cssRgba(specs[o + 3]), cssRgba(specs[o + 4]), dpr);
-        ctx.restore();
-        return;
-    }
-    if (isFlowSprite(shape)) {
-        drawFlowSprite(ctx, shape, cssRgba(specs[o + 3]), cssRgba(specs[o + 4]), dpr);
-        ctx.restore();
-        return;
-    }
-    if (shape === SHAPE_RADAR_TARGET || shape === SHAPE_CROSS || shape === SHAPE_OWN_RING || isBeacon(shape)) {
-        if (shape === SHAPE_RADAR_TARGET) drawRadarTarget(ctx, specs[o + 1], specs[o + 3], dpr);
-        else if (shape === SHAPE_OWN_RING) drawOwnRing(ctx, specs[o + 1], specs[o + 3], dpr);
-        else if (shape === SHAPE_CROSS) drawCross(ctx, specs[o + 2], specs[o + 3], dpr);
-        else drawBeacon(ctx, shape, dpr);
-        ctx.restore();
-        return;
-    }
-    const size = specs[o + 1] * dpr;
-    const stroke = specs[o + 2] * dpr;
+}
+
+// A disc of diameter `size` with a stroke centred on its edge, device px.
+function drawDisc(ctx, size, strokeWidth, fill, stroke) {
     ctx.beginPath();
     ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
-    ctx.fillStyle = cssRgba(specs[o + 3]);
+    ctx.fillStyle = cssRgba(fill);
     ctx.fill();
-    if (stroke > 0) {
-        ctx.lineWidth = stroke;
+    if (strokeWidth > 0) {
+        ctx.lineWidth = strokeWidth;
         ctx.lineJoin = 'round';
-        ctx.strokeStyle = cssRgba(specs[o + 4]);
+        ctx.strokeStyle = cssRgba(stroke);
         ctx.stroke();
     }
+}
+
+function drawSprite(ctx, specs, i, x, y, px, dpr) {
+    ctx.save();
+    ctx.translate(x + px / 2, y + px / 2);
+    drawShape(ctx, specs, i * SPRITE_STRIDE, dpr);
     ctx.restore();
 }
 

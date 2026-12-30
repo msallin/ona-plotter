@@ -1,5 +1,4 @@
-// Audio alert via Web Audio API for connection-loss warning.
-// Plays a short repeating beep pattern that sounds like a marine alarm.
+// The alarm sound: a two-tone beep, repeated, over Web Audio.
 
 let audioCtx = null;
 let alarmInterval = null;
@@ -112,21 +111,18 @@ function playBeep(frequency, durationMs) {
     osc.stop(ctx.currentTime + durationMs / 1000);
 }
 
-// Plays a two-tone alarm beep (high-low pattern).
 function playAlarmBeep() {
     clearTimeout(secondTone);
     playBeep(880, 200);
     secondTone = setTimeout(() => playBeep(660, 200), 250);
 }
 
-// Start a repeating alarm that beeps every intervalMs.
 export function startAlarm(intervalMs) {
     stopAlarm();
     playAlarmBeep();
     alarmInterval = setInterval(playAlarmBeep, intervalMs || 3000);
 }
 
-// Stop the repeating alarm.
 export function stopAlarm() {
     clearInterval(alarmInterval);
     clearTimeout(secondTone);

@@ -873,6 +873,7 @@ test('a sprite added later uploads alone into the same texture; without a textur
 
     r.canvas.fire('webglcontextlost');
     assert.equal(r.renderer.buildSprites(1, false, memoryView(CIRCLE), memoryView(added)), false);
+    assert.equal(r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(LAYOUT)), false, 'no build into a lost context');
 });
 
 test('colours resolve theme tokens and pack as little-endian RGBA', () => {

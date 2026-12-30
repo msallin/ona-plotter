@@ -70,13 +70,10 @@ public static class Colregs
     {
         if (string.IsNullOrEmpty(shipType)) return VesselType.Power;
         // OrdinalIgnoreCase comparisons avoid the per-call ToLowerInvariant
-        // allocation. Per-vessel hot path on the AIS push (200+ vessels
-        // at ~3 Hz), where lowercasing would allocate one copy per
-        // vessel per push.
+        // allocation.
         const StringComparison Cmp = StringComparison.OrdinalIgnoreCase;
-        // SignalK / AIS type 36 ("Sailing"). Match also "sailing
-        // vessel" + the substring "sail " only when it's a standalone
-        // word (avoid matching "passenger", "fishing").
+        // SignalK / AIS type 36: 'sailing', anything with 'sailing vessel',
+        // or a type that starts with 'sail '.
         if (shipType.Equals("sailing", Cmp)
             || shipType.Contains("sailing vessel", Cmp)
             || shipType.StartsWith("sail ", Cmp))
