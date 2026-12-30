@@ -387,4 +387,49 @@ public class MapPageResourcesTests
 
         await Assert.That(page.Log.Skip(drawn).Select(c => c.Function)).IsEmpty();
     }
+
+    private static async Task<MapPageFixture> UnderWayAsync()
+    {
+        var page = new MapPageFixture();
+        page.Routes.Routes.Add(Route("r1", "Harbour", 8.0));
+        await page.RenderAsync();
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
+            ("navigation.course.activeRoute", """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":2,"reverse":false}"""));
+        await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+        await page.Cut.InvokeAsync(() => Pan(page));
+        await OpenAsync(page, "Routes");
+        await page.Until(() => Rows(page, "Harbour").Count == 1);
+        return page;
+    }
+
+    [Test]
+    public async Task A_Changed_Active_Route_The_Chart_Did_Not_Take_Is_Listed_And_Drawn_With_The_Next_Data()
+    {
+        await using var page = await UnderWayAsync();
+        page.Fail("SetActiveRoute");
+        await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "r1", RouteJson("Marina", 8.05)));
+        await page.Until(() => Rows(page, "Harbour", "Marina").SequenceEqual(["Marina"]));
+
+        page.Mend("SetActiveRoute");
+        int before = await page.Cut.InvokeAsync(() => page.Calls["SetActiveRoute"]);
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47.001,"longitude":8}"""));
+
+        await page.Until(() => page.Calls["SetActiveRoute"] > before);
+        await Assert.That(await page.Cut.InvokeAsync(() => page.Log.Last(c => c.Function == "SetActiveRoute").ToString())).Contains("8.05");
+    }
+
+    [Test]
+    public async Task A_Deleted_Active_Route_The_Chart_Kept_Is_Off_The_List_And_Goes_With_The_Next_Data()
+    {
+        await using var page = await UnderWayAsync();
+        page.Fail("ClearActiveRoute");
+        await page.Cut.InvokeAsync(() => Delete(page, "routes", "r1"));
+        await page.Until(() => Rows(page, "Harbour").Count == 0);
+
+        page.Mend("ClearActiveRoute");
+        int before = await page.Cut.InvokeAsync(() => page.Calls["ClearActiveRoute"]);
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47.001,"longitude":8}"""));
+
+        await page.Until(() => page.Calls["ClearActiveRoute"] > before);
+    }
 }

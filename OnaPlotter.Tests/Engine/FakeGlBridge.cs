@@ -55,7 +55,7 @@ internal sealed class FakeGlBridge : IGlBridge
     private IGlRendererEvents? _events;
 
     /// <summary>Where the renderer's events go: the shared target when
-    /// there is a router (as GlExports.Target), else this bridge's own.</summary>
+    /// there is a router (as in GlExports), else this bridge's own.</summary>
     public IGlRendererEvents? Events => Router is { } r ? r.Target : _events;
     public string? MountedIn { get; private set; }
     public double Width { get; set; } = 1024;

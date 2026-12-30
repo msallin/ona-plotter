@@ -1,5 +1,4 @@
 using OnaPlotter.Components.Map;
-using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -19,12 +18,6 @@ public partial class Map
         AnchorAlarmApi, SignalkClient, AnchorDrop, StopFlow, Toasts, Time,
         notify: ShowAnchorNotice, render: () => InvokeAsync(StateHasChanged),
         isOtherEditOpen: () => ShapeEditing);
-
-    private void AttachAnchor(IMapLayerSource map)
-    {
-        _anchorSync = new ServerAnchorController(map);
-        _anchor.Attach(map, _anchorSync);
-    }
 
     private bool AnchorPanelOpen => _anchor.Panel is not null;
 
@@ -65,5 +58,5 @@ public partial class Map
         AnchorRadiusHeuristic.PartsFor(Data, _anchor.PendingPin, Settings.AnchorChainLengthMeters,
             Settings.AnchorTideHorizonHours, Time.GetUtcNow().UtcDateTime),
         Settings.AnchorAutoRadiusSafetyMargin, Data.Depth, Units,
-        isAnchorDrawn: _anchorSync?.ServerAnchorDrawn == true);
+        isAnchorDrawn: _live?.Anchor.ServerAnchorDrawn == true);
 }

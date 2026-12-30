@@ -82,9 +82,9 @@ public partial class Map
             // drawing, and point at where they were before it. Only on the
             // chart: the course on the server stays as it is, and so does the
             // href the sync compares, or it would draw them again.
-            if (IsActiveRoute(edit.RouteId)) _map!.Layers.Routes.SetActiveOverlayHidden(true);
-            if (coords.Length == 0) _map!.Layers.Edit.StartRouteEdit();
-            else _map!.Layers.Edit.LoadRouteForEdit(coords);
+            if (IsActiveRoute(edit.RouteId)) Layers.Routes.SetActiveOverlayHidden(true);
+            if (coords.Length == 0) Layers.Edit.StartRouteEdit();
+            else Layers.Edit.LoadRouteForEdit(coords);
         }, EndRouteEdit);
     }
 
@@ -138,11 +138,11 @@ public partial class Map
         Attempt("Close the route drawing", () =>
         {
             StopFollowingDrawing();
-            _map?.Layers.Edit.StopRouteEdit();
+            Layers.Edit.StopRouteEdit();
         });
         // Before the redraw: while it is hidden, the chart ignores the active
         // route it is given.
-        Attempt("Show the active route again", () => _map?.Layers.Routes.SetActiveOverlayHidden(false));
+        Attempt("Show the active route again", () => Layers.Routes.SetActiveOverlayHidden(false));
         _ = RedrawActiveRouteAsync();
     }
 
@@ -152,11 +152,11 @@ public partial class Map
     /// changes wait for: it is fetched then.</summary>
     private async Task RedrawActiveRouteAsync()
     {
-        if (_activeRouteSync is null || Data.ActiveRouteHref is null) return;
+        if (Data.ActiveRouteHref is null) return;
         try
         {
-            if (_resourceBootstrapDone.Task.IsCompleted) _activeRouteSync.Redraw();
-            else await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items, force: true);
+            if (_resourceBootstrapDone.Task.IsCompleted) _live!.ActiveRoute.Redraw();
+            else await _live!.ActiveRoute.SyncAsync(Data, EnabledRoutes, _routes.Items, force: true);
         }
         // The next data tick draws what this did not get to.
         catch (Exception ex) { Logger.LogHandledError("[route-edit] redraw of the active route failed", ex); }
@@ -284,7 +284,7 @@ public partial class Map
     /// never tried to save would be offered at the next start.</summary>
     private void MirrorRoute()
     {
-        if (_routeEdit is not { } edit || _map?.Layers.Edit.GetEditRouteState() is not { } state) return;
+        if (_routeEdit is not { } edit || Layers.Edit.GetEditRouteState() is not { } state) return;
         bool isMoved = !StoredPoints.Same(state.Coords, routeEditCoords);
         bool isReordered = _routeEditOrigins is null || !state.Origins.AsSpan().SequenceEqual(_routeEditOrigins);
         if (!isMoved && !isReordered && state.CanUndo == _routeEditCanUndo) return;
@@ -400,12 +400,7 @@ public partial class Map
     private RouteSave? ReadRouteSave(bool activate, bool asCopy)
     {
         if (_routeEdit is not { } edit) return null;
-        if (_map is null)
-        {
-            Toasts.Error(ChartNotReady);
-            return null;
-        }
-        if (_map.Layers.Edit.GetEditRouteState() is not { } drawn)
+        if (Layers.Edit.GetEditRouteState() is not { } drawn)
         {
             Toasts.Error(DrawingUnread);
             return null;
@@ -555,9 +550,9 @@ public partial class Map
         if (_disposing) return;
         try
         {
-            if (isNew && _savedRoutes is not null)
+            if (isNew)
             {
-                await _savedRoutes.EnableAsync(route.Id);
+                await _live!.SavedRoutes.EnableAsync(route.Id);
                 // It may have been taken from there before it was switched on.
                 _routes.Changed(route.Id);
             }

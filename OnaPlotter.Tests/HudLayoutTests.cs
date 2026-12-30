@@ -33,7 +33,7 @@ public class HudLayoutTests
         public Action OnReportStart { get; set; } = () => { };
 
         /// <summary>Runs inside detachBottomStack.</summary>
-        public Action OnDetach { get; set; } = () => { };
+        public Func<Task> OnDetach { get; set; } = () => Task.CompletedTask;
 
         /// <summary>Runs as the module is released.</summary>
         public Action OnRelease { get; set; } = () => { };
@@ -51,7 +51,7 @@ public class HudLayoutTests
         public async Task<TValue> Call<TValue>(string identifier, object?[]? args)
         {
             Calls.Add($"{identifier} {args![0]}");
-            if (identifier == "detachBottomStack") OnDetach();
+            if (identifier == "detachBottomStack") await OnDetach();
             if (identifier == "observeOverlays") OnReportStart();
             if (identifier == "measureOverlays") return (TValue)(object)OnMeasure()!;
             if (identifier != "observeBottomStack") return default!;
@@ -172,9 +172,9 @@ public class HudLayoutTests
     public async Task A_Failure_To_End_Is_Reported_And_Does_Not_Stop_The_Pages_Teardown(bool detach)
     {
         // The page releases its chart after this.
-        Action fail = () => throw new JSException("no observer");
-        if (detach) _script.OnDetach = fail;
-        else _script.OnRelease = fail;
+        var fail = new JSException("no observer");
+        if (detach) _script.OnDetach = () => throw fail;
+        else _script.OnRelease = () => throw fail;
         var layout = NewLayout();
         await layout.AttachAsync("mapDiv");
 
@@ -183,6 +183,22 @@ public class HudLayoutTests
         await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}, detachBottomStack 3, dispose");
         await Assert.That(_log.Entries).Count().IsEqualTo(1);
         await Assert.That(_log.Entries[0].Level).IsEqualTo(LogLevel.Error);
+    }
+
+    [Test]
+    public async Task The_Module_Is_Released_Once_The_Measuring_Has_Ended()
+    {
+        var ended = new TaskCompletionSource();
+        _script.OnDetach = () => ended.Task;
+        var layout = NewLayout();
+        await layout.AttachAsync("mapDiv");
+
+        var left = layout.DisposeAsync();
+        await Assert.That(_script.Calls[^1]).IsEqualTo("detachBottomStack 3");
+        ended.SetResult();
+        await left;
+
+        await Assert.That(_script.Calls[^1]).IsEqualTo("dispose");
     }
 
     [Test]
@@ -197,12 +213,29 @@ public class HudLayoutTests
         await Assert.That(_log.Entries.Select(e => e.Level)).IsEquivalentTo([LogLevel.Error, LogLevel.Error]);
     }
 
+    public static IEnumerable<Func<Exception>> PageGone() =>
+        [() => new JSDisconnectedException("gone"), () => new ObjectDisposedException("module")];
+
     [Test]
-    public async Task A_Page_Going_Away_Under_The_Attach_Is_No_Failure()
+    [MethodDataSource(nameof(PageGone))]
+    public async Task A_Page_Going_Away_Under_The_Attach_Is_No_Failure(Exception gone)
     {
-        _script.OnObserve = () => throw new JSDisconnectedException("gone");
+        _script.OnObserve = () => throw gone;
 
         await NewLayout().AttachAsync("mapDiv");
+
+        await Assert.That(_log.Entries).IsEmpty();
+    }
+
+    [Test]
+    [MethodDataSource(nameof(PageGone))]
+    public async Task A_Page_Going_Away_Under_A_Measurement_Leaves_The_Whole_Chart(Exception gone)
+    {
+        _script.OnMeasure = () => throw gone;
+        var layout = NewLayout();
+        await layout.AttachAsync("mapDiv");
+
+        await Assert.That(await layout.FreeAreaAsync()).IsEqualTo(default(FitInsets));
 
         await Assert.That(_log.Entries).IsEmpty();
     }
@@ -268,16 +301,17 @@ public class HudLayoutTests
     [Test]
     public async Task Reports_That_Fail_To_Start_Are_Asked_For_Again()
     {
-        int fails = 2;
+        // Twice as long each time, up to the longest wait.
+        TimeSpan[] waits = [.. new[] { 1, 2, 4, 8, 16, 30, 30 }.Select(s => TimeSpan.FromSeconds(s))];
+        int fails = waits.Length;
         _script.OnReportStart = () => { if (fails-- > 0) throw new JSException("no observer"); };
         var layout = NewLayout();
 
         var attach = layout.AttachAsync("mapDiv");
-        await _time.AdvanceWhenArmedAsync(1, HudLayout.RetryDelay);
-        await _time.AdvanceWhenArmedAsync(2, 2 * HudLayout.RetryDelay);
+        for (int i = 0; i < waits.Length; i++) await _time.AdvanceWhenArmedAsync(i + 1, waits[i]);
         await attach;
 
-        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}, {Report}, {Report}");
+        await Assert.That(_script.Calls.Count(c => c == Report)).IsEqualTo(waits.Length + 1);
         await Assert.That(_log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
         layout.OnOverlays([1000, 800]);
         await Assert.That(_reported.Count).IsEqualTo(1);

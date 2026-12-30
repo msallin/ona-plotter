@@ -7,10 +7,9 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// The small interop classes in <c>Engine/Interop</c> against their
-/// <c>js/gl</c> modules, read as text (the test project never references the
-/// browser-only classes): every <c>[JSImport]</c> is an export of the module
-/// and back, the module path names the file, and the values both sides know
-/// are the same.
+/// <c>js/gl</c> modules, read as text: every <c>[JSImport]</c> is an export
+/// of the module and back, the module path names the file, and the values both
+/// sides know are the same.
 /// </summary>
 public class InteropModuleParityTests
 {

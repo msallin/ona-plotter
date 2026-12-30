@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map;
@@ -309,5 +311,138 @@ public class MapPageLayersPanelTests
             .IsEqualTo((true, true, "7d", "5m"));
         engine.SetResult();
         await page.ReadyAsync();
+    }
+
+    private static SignalkChart Tiles(string id, string name, bool drawable = true) => new()
+    {
+        Identifier = id, Name = name, Type = "tilelayer", Format = drawable ? "png" : "tiff", TilemapUrl = $"/{id}/{{z}}/{{x}}/{{y}}",
+    };
+
+    private static List<string> Chips(MapPageFixture page) =>
+        [.. page.Cut.FindAll(".chart-quick-chip").Select(c => c.TextContent.Trim())];
+
+    [Test]
+    public async Task The_Filter_Leaves_The_Rows_With_Its_Text()
+    {
+        await using var page = new MapPageFixture();
+        foreach (int i in Enumerable.Range(1, 8))
+            page.Waypoints.Waypoints.Add(new() { Id = "w" + i, Name = "Buoy " + i, Latitude = 47, Longitude = 8 });
+        await page.RenderAsync();
+        await page.ClickAsync("Layers panel");
+
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".layer-search").InputAsync(new() { Value = "buoy 3" }));
+
+        await Assert.That(page.Cut.FindComponent<LayersPanel>().Instance.FilteredWaypoints.Select(w => w.DisplayName)).IsEquivalentTo(["Buoy 3"]);
+    }
+
+    [Test]
+    public async Task A_Chart_Of_Elsewhere_Is_Listed_Once_The_Helm_Asks_For_All()
+    {
+        await using var page = new MapPageFixture();
+        await page.Settings.SetMapViewAsync(43, 5, 13);
+        var far = Tiles("far", "Far away");
+        far.Bounds = [20, 60, 21, 61];
+        page.Charts.AddRange([Tiles("here", "Here"), far]);
+        await page.RenderAsync();
+        page.Bridge.Settle(100);
+        await OpenChartsAsync(page);
+        List<string> Listed() => [.. page.Cut.FindComponent<LayersPanel>().Instance.FilteredCharts.Select(c => c.Name)];
+        await page.Until(() => !Listed().Contains("Far away"));
+
+        await page.Cut.InvokeAsync(() => page.Cut.Find("label[title^='Show every chart'] input").ChangeAsync(new() { Value = true }));
+
+        await Assert.That(Listed()).IsEquivalentTo(["Here", "Far away"]);
+    }
+
+    // Two charts may have one name, and one Ona cannot draw may be picked from
+    // before.
+    [Test]
+    public async Task The_Chips_Under_The_Chart_Are_The_Picked_Charts_By_Name_And_Switch_Them()
+    {
+        await using var page = new MapPageFixture();
+        page.Charts.AddRange([Tiles("z", "Harbour"), Tiles("b", "Bay"), Tiles("a", "harbour"), Tiles("t", "Scan", drawable: false), Tiles("x", "Unpicked")]);
+        page.Settings.ChartsSeeded = true;
+        page.Settings.EnabledChartIds = new HashSet<string> { "z", "b", "a", "t" };
+        await page.RenderAsync();
+        await page.Until(() => Chips(page).Count == 3);
+        await Assert.That(Chips(page)).IsEquivalentTo(["Bay", "harbour", "Harbour"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
+        await page.ClickAsync("Bay - showing, tap to hide");
+        await page.Until(() => page.Cut.FindAll(".chart-quick-chip.active").Count == 2);
+        await page.ClickAsync("Bay - hidden, tap to show");
+        await page.Until(() => page.Cut.FindAll(".chart-quick-chip.active").Count == 3);
+    }
+
+    [Test]
+    public async Task A_Saved_Chart_The_Server_No_Longer_Has_Can_Be_Forgotten()
+    {
+        await using var page = new MapPageFixture();
+        page.Charts.Add(Tiles("here", "Here"));
+        page.Settings.ChartsSeeded = true;
+        page.Settings.EnabledChartIds = new HashSet<string> { "gone" };
+        await page.RenderAsync();
+        await OpenChartsAsync(page);
+        await page.Until(() => page.Cut.FindAll(".chart-saved-item").Count == 1);
+
+        await page.ClickAsync("Forget this saved chart");
+
+        await Assert.That(page.Cut.FindAll(".chart-saved-item")).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Rain_Radars_Opacity_Is_Kept_On_Release()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.ToggleLayerAsync("Weather", "Rain radar", true);
+
+        await page.Cut.InvokeAsync(() => page.Cut.Find("input[aria-label='Rain radar opacity']").ChangeAsync(new() { Value = "35" }));
+
+        await Assert.That(page.Settings.RainRadarOpacity).IsEqualTo(0.35).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments("Notes", "Shop", "Delete note", "notes")]
+    [Arguments("Regions", "Reef", "Delete region", "regions")]
+    [Arguments("Routes", "Harbour", "Delete route", "routes")]
+    [Arguments("Waypoints", "Buoy", "Delete waypoint", "waypoints")]
+    public async Task Delete_In_A_Row_Asks_And_Then_Deletes_It_On_The_Server(string section, string name, string button, string type)
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        const string line = """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]}}""";
+        const string point = """{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[8,47]}}""";
+        const string area = """{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[8,47],[8.1,47],[8.1,47.1],[8,47]]]}}""";
+        page.Kept("routes").Server["x"] = JsonNode.Parse($$"""{"name":"Harbour","feature":{{line}}}""")!;
+        page.Kept("waypoints").Server["x"] = JsonNode.Parse($$"""{"name":"Buoy","feature":{{point}}}""")!;
+        page.Kept("notes").Server["x"] = JsonNode.Parse("""{"title":"Shop","position":{"latitude":47,"longitude":8}}""")!;
+        page.Kept("regions").Server["x"] = JsonNode.Parse($$"""{"name":"Reef","feature":{{area}}}""")!;
+        await page.RenderAsync();
+        page.Confirmations.AutoConfirm = false;
+        await page.ClickInLayersAsync(section, name, button);
+        await Assert.That(page.Kept(type).Server.Count).IsEqualTo(1);
+
+        page.Confirmations.AutoConfirm = true;
+        await page.ClickInLayersAsync(section, name, button);
+
+        await page.Until(() => page.Kept(type).Server.Count == 0);
+    }
+
+    // The list can be older than the store.
+    [Test]
+    public async Task A_Route_That_Was_Just_Deleted_Is_Not_Switched_On()
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        page.Kept("routes").Server["r1"] = JsonNode.Parse("""{"name":"Harbour","feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]}}}""")!;
+        await page.RenderAsync();
+        await page.ClickAsync("Layers panel");
+        var panel = page.Cut.FindComponent<LayersPanel>().Instance;
+        var listed = panel.FilteredRoutes.Single();
+        var toggle = panel.OnToggleRoute;
+        await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "r1", JsonDocument.Parse("null").RootElement));
+        await page.Until(() => page.Cut.FindComponent<LayersPanel>().Instance.FilteredRoutes.Count == 0);
+
+        await page.Cut.InvokeAsync(() => toggle.InvokeAsync((listed, true)));
+
+        await Assert.That(page.Settings.EnabledRouteIds).IsEmpty();
+        await Assert.That(page.CallsFor("r1")).DoesNotContain("UpdateRoute");
     }
 }

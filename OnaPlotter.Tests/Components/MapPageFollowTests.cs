@@ -142,4 +142,84 @@ public class MapPageFollowTests
 
         await Assert.That(page.Calls[nameof(ViewLayer.LetGoOfBoat)]).IsEqualTo(1);
     }
+
+    private const string Vessel = "vessels.urn:mrn:imo:mmsi:211000001";
+
+    private static Task FocusVesselAsync(MapPageFixture page, string context) => page.Cut.InvokeAsync(async () =>
+    {
+        await page.Cut.Find("button[title='Layers panel']").ClickAsync(new());
+        await page.Cut.FindComponent<LayersPanel>().Instance.OnFocusVessel.InvokeAsync(context);
+    });
+
+    [Test]
+    public async Task A_Look_At_A_Vessel_Lets_Go_Of_The_Boat_And_Closes_The_Panel()
+    {
+        await using var page = new MapPageFixture();
+        page.Settings.FollowBoat = true;
+        await page.RenderAsync();
+        await page.ReceiveAsync(Vessel, ("navigation.position", """{"latitude":48,"longitude":7.85}"""));
+        await page.Until(() =>
+        {
+            page.Time.Advance(TimeSpan.FromSeconds(1));
+            return page.Calls.ContainsKey("UpdateAisTargets");
+        });
+
+        await FocusVesselAsync(page, Vessel);
+
+        await Assert.That(page.LastCall("FocusVessel")!).IsEquivalentTo(new object?[] { Vessel });
+        await Assert.That(page.Settings.FollowBoat).IsFalse();
+        await Assert.That(page.Cut.FindAll(".chart-panel")).IsEmpty();
+        await Assert.That(page.Told).IsEmpty();
+    }
+
+    // The list can be older than the chart.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Look_At_A_Vessel_That_Is_Gone_Says_So_And_Leaves_Follow_As_It_Was(bool follows)
+    {
+        await using var page = new MapPageFixture();
+        page.Settings.FollowBoat = follows;
+        await page.RenderAsync();
+
+        await FocusVesselAsync(page, Vessel);
+
+        await Assert.That(page.Told).IsEquivalentTo(["Vessel out of range or AIS feed lost"]);
+        await Assert.That(page.Settings.FollowBoat).IsEqualTo(follows);
+        await Assert.That(page.Log.Last(c => c.Function is nameof(ViewLayer.SetFollow) or nameof(ViewLayer.LetGoOfBoat)).Function)
+            .IsEqualTo(follows ? nameof(ViewLayer.SetFollow) : nameof(ViewLayer.LetGoOfBoat));
+    }
+
+    // The chart tells it as it is by then, which may be what the helm just set.
+    [Test]
+    public async Task A_Follow_The_Page_Knows_Of_Is_Not_Saved_Again()
+    {
+        await using var page = new MapPageFixture();
+        page.Settings.FollowBoat = true;
+        await page.RenderAsync();
+        // Set behind the page's back: a save would show.
+        page.Settings.FollowBoat = false;
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.SetFollowFromMap(true));
+
+        await Assert.That(page.Settings.FollowBoat).IsFalse();
+    }
+
+    [Test]
+    public async Task Centre_On_Boat_Goes_There_Once_And_Says_When_There_Is_No_Fix()
+    {
+        const string centre = "Centre on boat (one-shot; doesn't engage Follow)";
+        await using var page = new MapPageFixture();
+        page.Settings.FollowBoat = false;
+        await page.RenderAsync();
+        await page.ClickAsync(centre);
+        await Assert.That(page.Told).IsEquivalentTo(["No GPS fix"]);
+        await Assert.That(page.Calls).DoesNotContainKey("PanTo");
+
+        await page.ReceiveAsync("vessels.self", ("navigation.position", """{"latitude":47,"longitude":8}"""));
+        await page.ClickAsync(centre);
+
+        await Assert.That(page.LastCall("PanTo")!.Take(2)).IsEquivalentTo(new object?[] { 47.0, 8.0 });
+        await Assert.That(page.Settings.FollowBoat).IsFalse();
+    }
 }

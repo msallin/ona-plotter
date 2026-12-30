@@ -162,7 +162,7 @@ public partial class Map
     {
         var plot = RelativePlot;
         plot.Begin(RelativePlotOwnShip.From(Data, _lastRotation ?? default), mapOrientation, Time.GetUtcNow().UtcDateTime);
-        if (_aisController is not null) plot.AddTargets(_aisController.LatestTargets);
+        plot.AddTargets(_live!.Ais.LatestTargets);
         RelativePlotMobs.AddTo(plot, _waypoints.Items, NotificationStore);
         plot.SetLeg(_lastCourse);
         plot.SetAnchor(ServerAnchorController.RingFor(Data, _anchor.IsRaisePending));

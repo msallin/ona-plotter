@@ -1,4 +1,5 @@
 using Bunit;
+using OnaPlotter.Engine.Charts;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Tests.Components;
@@ -51,5 +52,17 @@ public class MapPageDepthLegendTests
             if (page.Bridge.FrameRequested) page.Bridge.Frame();
             return page.Cut.FindAll(".legend-s57").Count == 0;
         });
+    }
+
+    [Test]
+    public async Task What_An_Electronic_Chart_Lacks_Is_Said_On_The_Chart()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnChartNotice(new(ChartNoticeKind.PartsMissing)));
+        await Assert.That(page.Cut.Find(".chart-notice-chip").TextContent).Contains("Parts missing");
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnChartNotice(ChartNotice.None));
+        await Assert.That(page.Cut.FindAll(".chart-notice-chip")).IsEmpty();
     }
 }

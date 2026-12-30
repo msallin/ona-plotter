@@ -3,7 +3,6 @@ using OnaPlotter.Components.Map;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -37,10 +36,13 @@ public partial class Map
     /// on the ones before it, and the reason stands at the step.</summary>
     private async Task StartAsync()
     {
-        if (await OpenChartAsync() is not { } map) return;
+        if (await LoadChartAsync() is not { } map) return;
+        // From here to the mounted chart nothing waits, so that nobody sees a
+        // chart that is half there.
+        var live = _live = CreateLiveChart(map);
+        FollowChart(live);
         StartRadar();
-        CreateControllers(map);
-        if (!await MountChartAsync(map)) return;
+        MountChart(live);
         SubscribeResources();
         await DrawResourcesAsync();
         if (!await PaintAsync()) return;
@@ -53,12 +55,14 @@ public partial class Map
         StateHasChanged();
         if (!await PaintAsync()) return;
 
-        ApplySavedSettings(map);
+        ApplySavedSettings(live);
         SubscribeLiveData();
         if (!await PaintAsync()) return;
 
-        StartTargets();
-        await FinishStartAsync(map, firstCharts);
+        live.Atons.Push();
+        // Whether any category is on; the first OnMapBoundsChanged fetches.
+        Attempt("Show the marine POIs", live.MarinePoi.Init);
+        await FinishStartAsync(firstCharts);
     }
 
     /// <summary>Lets the browser paint what the start did so far. The steps
@@ -73,25 +77,20 @@ public partial class Map
 
     /// <summary>Loads the chart engine.</summary>
     /// <returns>The engine; null when the page left meanwhile.</returns>
-    private async Task<MapSession?> OpenChartAsync()
+    private async Task<MapSession?> LoadChartAsync()
     {
         // Not awaited: the chart does not wait for the HUD's measuring,
         // which reports its own failures.
-        _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes, Time);
         _ = _hudLayout.AttachAsync(MapElementId);
+        // The engine's tile and frame choices come from the source the page's
+        // own perf gates use.
+        await ClientCaps.InitializeAsync();
         var map = await MapEngines.CreateAsync(Logger);
         // This map must not reach the topbar, the radar host or the
         // controllers of the next page; what loaded is released.
-        if (_disposing)
-        {
-            map.Dispose();
-            return null;
-        }
-        _map = map;
-        PageTheme.Applied += RefreshMapPalette;
-        _mapReady.Attach(map.Health, () => _ = InvokeAsync(StateHasChanged));
-        MapEngines.Publish(map);
-        return map;
+        if (!_disposing) return map;
+        map.Dispose();
+        return null;
     }
 
     /// <summary>Takes over the radar overlays, whose manager lives as long as
@@ -113,87 +112,94 @@ public partial class Map
         RadarOverlay.Start(_radarCts.Token);
     }
 
-    /// <summary>Makes what draws on the chart. Each owns a slice of what it has
-    /// drawn, so that the page only hands on data and the helm's actions, and
-    /// ends with the session.</summary>
-    private void CreateControllers(MapSession map)
+    /// <summary>Makes what draws on the chart.</summary>
+    private LiveChart CreateLiveChart(MapSession map)
     {
-        AttachAnchor(map);
-        // A stop started before the chart opened (another page) dims at once.
-        _stopDim = new CourseStopDim(StopFlow, map);
-        StopFlow.Changed += HandleStopChanged;
-        _stopDim.Sync();
-        _savedRoutes = new SavedRoutesController(
-            map,
-            Settings,
-            isDrawnAsActive: id => _activeRouteSync?.SuppressesSavedRoute(id) == true,
-            onUnreadable: route => Toasts.Warning(
-                $"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read."));
-        _activeRouteSync = new ActiveRouteController(
-            map,
-            RouteApi,
-            isCourseStopping: () => CourseStopping,
-            // The page has the routes, so the controller calls back through here.
-            onRestoreSavedRoute: id =>
-            {
-                if (_routes.Find(id) is { } former) _savedRoutes!.Draw(former);
-            },
-            onRouteMissing: () => Toasts.Warning(
-                "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
-            time: Time,
-            logger: ActiveRouteLogger);
-        _aisController = new AisLayerController(
-            map, AisStore, MooredVessels, Threats, Settings, UnitPreferences, Time, AisLayerLogger);
-        _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);
-        _marinePoi = new MarinePoiController(
-            MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
-        _rainRadar = new RainRadarController(map, Settings, RainRadar, Toasts, Time, Logger);
-        _rainRadar.StatusChanged += Refresh;
-        AttachForecasts(map);
-        _displaySettings = new MapDisplaySettingsController(Settings, UnitPreferences, map, ReportFailure);
         // The helm's last picked window, resolution and clip-to-bounds carry
         // across reloads.
-        _serverTrack = new ServerTrackController(
+        var serverTrack = new ServerTrackController(
             map, TrackApi, ServerTracks, Time, AisStore.AgeOf, msg => Toasts.Info(msg),
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
-        _shipTrack = new ShipTrack(
-            _serverTrack, map, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
-        _charts = new ChartLayerController(
-            map, Settings, Settings, ChartLayerLogger,
-            toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
-            toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"),
-            vectorBaseWanted: VectorBase.SetWanted)
+        return new LiveChart(map)
         {
-            // The markup reads availableCharts, so it takes the new order.
-            OnChartOrderChanged = ReSortAvailableCharts,
+            Anchor = new ServerAnchorController(map),
+            StopDim = new CourseStopDim(StopFlow, map),
+            SavedRoutes = new SavedRoutesController(
+                map,
+                Settings,
+                isDrawnAsActive: id => _live!.ActiveRoute.SuppressesSavedRoute(id),
+                onUnreadable: route => Toasts.Warning(
+                    $"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read.")),
+            ActiveRoute = new ActiveRouteController(
+                map,
+                RouteApi,
+                isCourseStopping: () => CourseStopping,
+                // The page has the routes, so the controller calls back through here.
+                onRestoreSavedRoute: id =>
+                {
+                    if (_routes.Find(id) is { } former) _live!.SavedRoutes.Draw(former);
+                },
+                onRouteMissing: () => Toasts.Warning(
+                    "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
+                time: Time,
+                logger: ActiveRouteLogger),
+            Ais = new AisLayerController(
+                map, AisStore, MooredVessels, Threats, Settings, UnitPreferences, Time, AisLayerLogger),
+            Atons = new AtonLayerController(map, Atons, AtonLayerLogger),
+            MarinePoi = new MarinePoiController(
+                MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time),
+            RainRadar = new RainRadarController(map, Settings, RainRadar, Toasts, Time, Logger),
+            Forecasts = new ForecastOverlays(
+                map, PointForecasts, WeatherStore, TidalCurrents, PageVisibility, Time, ForecastLogger),
+            Display = new MapDisplaySettingsController(Settings, UnitPreferences, map, ReportFailure),
+            ServerTrack = serverTrack,
+            ShipTrack = new ShipTrack(serverTrack, map, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf),
+            Charts = new ChartLayerController(
+                map, Settings, Settings, ChartLayerLogger,
+                toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
+                toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"),
+                vectorBaseWanted: VectorBase.SetWanted)
+            {
+                // The markup reads availableCharts, so it takes the new order.
+                OnChartOrderChanged = ReSortAvailableCharts,
+            },
+            Resources = new MapResourceController(map, MobRaiseTime, ReportFailure),
         };
-        _resources = new MapResourceController(map, MobRaiseTime, ReportFailure);
+    }
+
+    /// <summary>Takes up what the new chart tells, and gives it to those
+    /// beside the page that draw on it.</summary>
+    private void FollowChart(LiveChart live)
+    {
+        PageTheme.Applied += RefreshMapPalette;
+        _mapReady.Attach(live.Map.Health, () => _ = InvokeAsync(StateHasChanged));
+        MapEngines.Publish(live.Map);
+        _anchor.Attach(live.Map, live.Anchor);
+        // A stop started before the chart opened (another page) dims at once.
+        StopFlow.Changed += HandleStopChanged;
+        live.StopDim.Sync();
+        live.RainRadar.StatusChanged += Refresh;
+        AttachForecasts(live.Forecasts);
     }
 
     /// <summary>Mounts the map: the call that makes every other one work.</summary>
-    /// <returns>Whether the start goes on: false once the page left.</returns>
-    private async Task<bool> MountChartAsync(MapSession map)
+    private void MountChart(LiveChart live)
     {
         // Without a saved view or a position the chart opens on the world
         // and goes to the boat at its first fix (HandleDataChanged).
         var opening = OpeningView.For(Settings, Data.Latitude, Data.Longitude);
         _awaitsFirstFix = opening == OpeningView.World;
 
-        // The slow-client flag first, so the engine's tile and frame
-        // choices come from the source the page's own perf gates use.
-        await ClientCaps.InitializeAsync();
-        // The page that left took #mapDiv with it, which the start mounts into.
-        if (_disposing) return false;
+        var map = live.Map;
         map.Start(new MapInitRequest(
             MapElementId, opening.Lat, opening.Lon, opening.Zoom,
             ClientCaps.IsSlowClient, ChartUpscale.MapMaxZoom,
-            Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
+            Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups));
         // Only now are the layers the chart's own. They go with it.
         map.Layers.Charts.DepthShadesChanged += Refresh;
-        map.Layers.RainRadar.DrawnChanged += _rainRadar!.UpdateStatus;
-        mapInitialized = true;
+        map.Layers.RainRadar.DrawnChanged += live.RainRadar.UpdateStatus;
         // Before the first frame, so the chart never shows in the page's
         // colours first.
         Attempt("Set the chart's theme", () => map.Layers.Style.SetChartTheme(Settings.ChartTheme));
@@ -209,8 +215,7 @@ public partial class Map
         // The ship track as the helm left it (default on). Not awaited:
         // the rest of the page's start (charts, routes) doesn't wait for
         // a slow history endpoint.
-        if (Settings.ServerTrackVisible) _ = _shipTrack!.ToggleAsync(true);
-        return true;
+        if (Settings.ServerTrackVisible) _ = live.ShipTrack.ToggleAsync(true);
     }
 
     /// <summary>Follows the resources, before <see cref="DrawResourcesAsync"/>
@@ -249,7 +254,7 @@ public partial class Map
             // Settings init is idempotent (SettingsBootstrap runs it at the
             // app's start), so this call is essentially free.
             await Settings.InitializeAsync();
-            _savedRoutes!.Restore();
+            _live!.SavedRoutes.Restore();
             _routes.Load(ResourceStore.Routes);
             _waypoints.Load(ResourceStore.Waypoints);
             _notes.Load(ResourceStore.Notes);
@@ -257,7 +262,7 @@ public partial class Map
 
             UpdateLayerLists();
             StateHasChanged();
-            if (await PaintAsync()) _resources!.DrawAll(_waypoints.Items, _notes.Items, _regions.Items);
+            if (await PaintAsync()) _live!.Resources.DrawAll(_waypoints.Items, _notes.Items, _regions.Items);
         }
         finally
         {
@@ -267,10 +272,10 @@ public partial class Map
 
     /// <summary>Puts what the helm had on at the last visit on the chart, and
     /// from then on every change of a setting.</summary>
-    private void ApplySavedSettings(MapSession map)
+    private void ApplySavedSettings(LiveChart live)
     {
         foreach (var routeId in EnabledRoutes)
-            if (_routes.Find(routeId) is { } route) Attempt($"Show route {routeId}", () => _savedRoutes!.Draw(route));
+            if (_routes.Find(routeId) is { } route) Attempt($"Show route {routeId}", () => live.SavedRoutes.Draw(route));
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
@@ -278,25 +283,27 @@ public partial class Map
 
         // The engine opens in day colours, so only a helm in night mode
         // needs the push.
-        if (nightMode) Attempt("Show night mode", () => map.Layers.Style.SetNightMode(true));
+        if (nightMode) Attempt("Show night mode", () => Layers.Style.SetNightMode(true));
         // The rest are pushed whatever the value, so the page does not
         // depend on the engine's own defaults.
         PushHudBoxes();
         HoldChart();
-        Attempt("Follow the boat", () => map.Layers.View.SetFollow(follow));
-        Attempt("Turn the chart", () => map.Layers.View.SetMapOrientation(mapOrientation));
-        Attempt("Show the ship lines", () => map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
+        Attempt("Follow the boat", () => Layers.View.SetFollow(follow));
+        Attempt("Turn the chart", () => Layers.View.SetMapOrientation(mapOrientation));
+        Attempt("Show the ship lines", () => Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
         ShowForecasts();
-        Attempt("Show harbor mode", () => map.Layers.Ais.SetHarborMode(Settings.HarborMode));
+        Attempt("Show harbor mode", () => Layers.Ais.SetHarborMode(Settings.HarborMode));
         Settings.OnSettingsChanged += HandleSettingsChanged;
         // Every other setting the chart shows. Before the first push of the
         // AtoNs, so that hidden ones never flash.
-        _displaySettings!.PushAll();
+        live.Display.PushAll();
     }
 
     /// <summary>Follows what changes while the page is open.</summary>
     private void SubscribeLiveData()
     {
+        // The vessels and the AtoNs, at an interval from now on.
+        _aisTimer = new AisPushTimer(Time, PageVisibility, HandleAisTick);
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
         // It may have changed while the page started.
@@ -312,24 +319,13 @@ public partial class Map
         _dataThrottle.Request();
     }
 
-    /// <summary>Pushes the AtoNs, and from now on the vessels and the AtoNs at
-    /// an interval.</summary>
-    private void StartTargets()
-    {
-        aisTimer = new AisPushTimer(Time, PageVisibility, HandleAisTick);
-        _atonController!.Push();
-
-        // Whether any category is on; the first OnMapBoundsChanged fetches.
-        Attempt("Show the marine POIs", _marinePoi!.Init);
-    }
-
     /// <summary>What needs the restored chart: the keys, the tip, what the link
     /// points at, and the draft of an edit that was not saved.</summary>
-    private async Task FinishStartAsync(MapSession map, Task firstCharts)
+    private async Task FinishStartAsync(Task firstCharts)
     {
-        await AttemptAsync("Set up the keyboard shortcuts", () => map.Layers.View.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys));
+        await AttemptAsync("Set up the keyboard shortcuts", () => Layers.View.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys));
         if (_disposing) return;
-        await _firstRun!.ShowTipAsync();
+        await _firstRun.ShowTipAsync();
         if (_disposing) return;
         await AttemptAsync("Show what the link points at", ApplyMapDeepLinkAsync);
         if (_disposing) return;

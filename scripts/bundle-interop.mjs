@@ -14,7 +14,7 @@
 //                                export const { connect, draw, ... } = bundle;
 //
 // After a failed import the next map imports the entry again as
-// glInterop.js#1 (ModuleImport.cs). A browser keeps a failed import failed
+// glInterop.js#1 (ModuleLoader.cs). A browser keeps a failed import failed
 // for its URL, so the entry hands its fragment on to the bundle: a plain
 // re-export would get the bundle's failure again.
 //

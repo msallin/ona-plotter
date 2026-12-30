@@ -85,4 +85,84 @@ public class MapPageEscapeTests
         engine.SetResult();
         await page.ReadyAsync();
     }
+
+    [Test]
+    public async Task Escape_Ends_Measuring()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await PressAsync(page, "d");
+        await Assert.That((bool)page.LastCall("SetMeasureMode")![0]!).IsTrue();
+
+        await PressAsync(page, "escape");
+
+        await Assert.That((bool)page.LastCall("SetMeasureMode")![0]!).IsFalse();
+        await Assert.That(page.Cut.Find(".map-controls button[title^='Measure']").ClassList.Contains("active")).IsFalse();
+    }
+
+    [Test]
+    public async Task Undo_Takes_The_Last_Corner_Of_A_Region_And_Escape_Ends_The_Drawing()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Polygon");
+        await page.ClickAsync("Start drawing");
+        await page.TapChartAsync(300, 300);
+        await page.TapChartAsync(500, 300);
+        await page.Until(() => page.Layers.Edit.GetPolygonEditCoords()!.Length == 2);
+
+        await PressAsync(page, "mod+z");
+        await Assert.That(page.Layers.Edit.GetPolygonEditCoords()!).Count().IsEqualTo(1);
+
+        await PressAsync(page, "escape");
+        await Assert.That(page.Cut.FindAll(EditBar)).IsEmpty();
+        await PressAsync(page, "mod+z");
+        await Assert.That(page.Told).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("Tips / Shortcuts", ".shortcuts-overlay")]
+    [Arguments("Legend", ".shortcuts-overlay")]
+    [Arguments("COLREGS", ".shortcuts-overlay")]
+    [Arguments("Forecast here", ".shortcuts-overlay")]
+    [Arguments("Layers", ".panel-backdrop")]
+    [Arguments("Add", ".menu-backdrop")]
+    [Arguments("More", ".menu-backdrop")]
+    public async Task A_Tap_Beside_A_Card_Or_A_Menu_Closes_It(string card, string beside)
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        page.Weather.ApplyAvailability(OnaPlotter.Models.WeatherAvailability.Available, "OpenMeteo");
+        Task Bar(string label) => page.Cut.InvokeAsync(() => page.Cut.FindComponent<MapControls>().FindAll("button.ctrl-btn")
+            .First(b => b.TextContent.Contains(label)).ClickAsync(new()));
+        switch (card)
+        {
+            case "Layers" or "Add" or "More": await Bar(card); break;
+            case "COLREGS": await page.Cut.InvokeAsync(page.Cut.Instance.OnShowColregsHelp); break;
+            case "Forecast here":
+                await page.OpenContextMenuAsync();
+                await page.ClickAsync(card);
+                break;
+            default:
+                await Bar("More");
+                await page.ClickAsync(card, ".ctrl-more-menu");
+                break;
+        }
+
+        await page.ClickElementAsync(beside);
+
+        await Assert.That(page.Cut.FindAll(".shortcuts-overlay, .chart-panel, .panel-backdrop, .menu-backdrop, .ctrl-more-menu")).IsEmpty();
+    }
+
+    [Test]
+    public async Task Measure_To_Here_Measures_From_The_Boat_To_The_Pressed_Place()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+
+        await page.ClickAsync("Measure to here");
+
+        await Assert.That(page.LastCall("MeasureFromVesselTo")!).IsEquivalentTo(new object?[] { 47.0, 8.0 });
+        await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
+        await Assert.That(page.Cut.Find(".map-controls button[title^='Measure']").ClassList.Contains("active")).IsTrue();
+    }
 }

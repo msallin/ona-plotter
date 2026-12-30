@@ -522,6 +522,7 @@ public class MapPageStartTests
     [Arguments("focus=waypoint:w1", "PanTo", "AddWaypointMarker")]
     [Arguments("focus=note:n1", "OpenNotePopup", "AddNoteMarker")]
     [Arguments("focus=region:g1", "FocusRegion", "AddRegion")]
+    [Arguments("edit=region:g1", "LoadPolygonForEdit", null)]
     public async Task A_Link_Waits_For_What_It_Is_About(string link, string shown, string? drawn)
     {
         var (page, lists) = await OpenBeforeListsAsync(link);

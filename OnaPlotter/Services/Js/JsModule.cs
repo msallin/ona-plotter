@@ -56,7 +56,7 @@ public sealed class JsModule(IJSRuntime js, string path) : IAsyncDisposable
         IJSObjectReference module;
         try { module = await import; }
         // Nothing to release; whoever asked for the module was told.
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { return; }
+        catch { return; }
         await module.DisposeQuietlyAsync();
     }
 }

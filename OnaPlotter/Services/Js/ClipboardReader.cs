@@ -19,40 +19,25 @@ public sealed class ClipboardReader(IJSRuntime js, ILogger<ClipboardReader> logg
     public Task<string?> ReadAsync() => CallAsync<string>("readText");
 
     /// <summary>Makes a paste replace the field's whole text.</summary>
-    public async Task ReplaceOnPasteAsync(ElementReference input)
-    {
-        if (await ModuleAsync() is { } module) await module.InvokeVoidQuietAsync("replaceOnPaste", input);
-    }
+    public Task ReplaceOnPasteAsync(ElementReference input) => CallAsync<object>("replaceOnPaste", input);
 
     /// <summary>Focuses <paramref name="input"/> if the focus is still on
     /// <paramref name="button"/> or nowhere.</summary>
-    public async Task FocusUnlessMovedOnAsync(ElementReference input, ElementReference button)
-    {
-        if (await ModuleAsync() is { } module) await module.InvokeVoidQuietAsync("focusUnlessMovedOn", input, button);
-    }
+    public Task FocusUnlessMovedOnAsync(ElementReference input, ElementReference button) =>
+        CallAsync<object>("focusUnlessMovedOn", input, button);
 
-    private async Task<T?> CallAsync<[DynamicallyAccessedMembers(JsAnswer.ResultMembers)] T>(string function)
+    private async Task<T?> CallAsync<[DynamicallyAccessedMembers(JsAnswer.ResultMembers)] T>(string function, params object?[] args)
     {
         try
         {
-            return await ModuleAsync() is { } module ? await module.InvokeAsync<T?>(function) : default;
+            var module = await _module.GetAsync();
+            return await module.InvokeAsync<T?>(function, args);
         }
         catch (JSDisconnectedException) { return default; }
         catch (JSException ex)
         {
             logger.LogWarning(ex, "The clipboard could not be used");
             return default;
-        }
-    }
-
-    private async Task<IJSObjectReference?> ModuleAsync()
-    {
-        try { return await _module.GetAsync(); }
-        catch (JSDisconnectedException) { return null; }
-        catch (JSException ex)
-        {
-            logger.LogWarning(ex, "The clipboard module could not be loaded");
-            return null;
         }
     }
 }

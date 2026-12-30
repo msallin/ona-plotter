@@ -1,5 +1,6 @@
 using System.Net;
 using Bunit;
+using OnaPlotter.Components.Map;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Radar;
@@ -16,10 +17,14 @@ public class MapPageRadarTests
     private static HttpResponseMessage Json(HttpStatusCode code, string body) =>
         new(code) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
 
+    private string _status = "standby";
+
+    private void Transmit() => _status = "transmit";
+
     /// <summary>A page with one radar in standby at 1000 m; its requests
     /// land in <paramref name="log"/>: "list" for a read of the radars,
     /// "control body" for a write.</summary>
-    private static async Task<MapPageFixture> PageAsync(List<string> log, HttpStatusCode write)
+    private async Task<MapPageFixture> PageAsync(List<string> log, HttpStatusCode write)
     {
         var page = new MapPageFixture
         {
@@ -36,7 +41,7 @@ public class MapPageRadarTests
                 if (path != Radars) return new(HttpStatusCode.NotFound);
                 log.Add("list");
                 return Json(HttpStatusCode.OK,
-                    """{"version":"3.4.0","radars":{"r1":{"name":"HALO","status":"standby","range":1000}}}""");
+                    $$$$"""{"version":"3.4.0","radars":{"r1":{"name":"HALO","status":"{{{{_status}}}}","range":1000}}}""");
             },
         };
         page.Settings.ShowRadarHud = true;
@@ -101,5 +106,33 @@ public class MapPageRadarTests
             await Assert.That(log).IsEquivalentTo([sent]);
             await Assert.That(page.Toasts.Active.Select(t => (t.Message, t.Level))).IsEquivalentTo([(refused, ToastLevel.Error)]);
         }
+    }
+
+    [Test]
+    public async Task The_Layers_Panel_Commands_The_Radar_Too()
+    {
+        List<string> log = [];
+        await using var page = await PageAsync(log, HttpStatusCode.OK);
+
+        await page.ClickInLayersAsync("Radars", "HALO", "Start transmitting");
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".radar-controls select").ChangeAsync(new() { Value = "1500" }));
+
+        await Assert.That(log.Where(l => l != "list")).IsEquivalentTo(["""power {"value":2}""", """range {"value":1500}"""]);
+    }
+
+    // The list is read again each time the panel opens, and a radar that
+    // transmits is drawn by itself.
+    [Test]
+    public async Task A_Radar_The_Chart_Cannot_Draw_Is_Listed_All_The_Same()
+    {
+        List<string> log = [];
+        await using var page = await PageAsync(log, HttpStatusCode.OK);
+        page.RadarHost.Attach(new BrokenHost());
+        Transmit();
+
+        await page.ClickAsync("Layers panel");
+
+        await page.Until(() => log.Contains("list"));
+        await Assert.That(page.Cut.FindComponent<LayersPanel>().Instance.AvailableRadars.Single().Name).IsEqualTo("HALO");
     }
 }

@@ -2,9 +2,12 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using Bunit;
+using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Weather;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -227,5 +230,31 @@ public class MapPageForecastTests
         await using var page = await OpenWithCurrentsAsync(HttpStatusCode.NotFound, on: true);
         await page.Until(() => page.Cut.FindAll(".forecast-bar-problem").Count == 1);
         await Assert.That(page.Told).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Forecast_Along_The_Route_Is_On_Its_Waypoints_While_Switched_On_And_On_The_Card()
+    {
+        await using var page = await OpenAsync(render: false);
+        page.Settings.BigType = true;
+        page.Routes.CoordsByHref["/resources/routes/r1"] = [[8, 47], [8, 47.1], [8, 47.2]];
+        await page.RenderAsync();
+        await page.ReceiveAsync("vessels.self",
+            ("navigation.position", """{"latitude":46.9,"longitude":8}"""),
+            ("navigation.speedOverGround", "3"),
+            ("navigation.course.activeRoute", """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":3,"reverse":false}"""),
+            ("navigation.course.nextPoint.position", """{"latitude":47,"longitude":8}"""));
+        await Assert.That(page.Cut.FindAll(".route-wx, .hud-route-forecast")).IsEmpty();
+        var forecasts = page.Cut.Services.GetRequiredService<RouteForecastService>();
+
+        await page.Cut.InvokeAsync(() => forecasts.TickAsync(mayFetch: true, default));
+
+        await page.Until(() => Labelled() == 3);
+        await Assert.That(page.Cut.Markup).Contains(RouteForecast.NextWaypointLine(forecasts.Legs[0])!);
+
+        await page.ToggleLayerAsync("Weather", "Forecast on route waypoints", false);
+        await page.Until(() => Labelled() == 0);
+
+        int Labelled() => page.LastCall("SetActiveRouteWaypointLabels") is [System.Collections.ICollection labels, ..] ? labels.Cast<object?>().Count(l => l is not null) : 0;
     }
 }

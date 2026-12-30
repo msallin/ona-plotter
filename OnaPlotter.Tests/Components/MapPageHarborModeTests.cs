@@ -83,4 +83,19 @@ public class MapPageHarborModeTests
         await Assert.That(page.Toasts.Active.Select(t => (t.Message, t.Level)))
             .IsEquivalentTo([("The chart did not follow the Harbor switch. Harbor mode is off.", ToastLevel.Error)]);
     }
+
+    // Paused on another plotter.
+    [Test]
+    public async Task The_Chip_Of_Paused_Server_Alarms_Brings_Them_Back_Once_Confirmed()
+    {
+        List<string> paused = [];
+        await using var page = await PageAsync(paused, Task.FromResult(HttpStatusCode.OK));
+        await page.ReceiveAsync(Self, ("navigation.collisionAlerts.paused", "1"));
+        await page.Until(() => page.Cut.FindAll("button.collision-quiet-chip").Count == 1);
+
+        await page.ClickElementAsync("button.collision-quiet-chip");
+
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(1);
+        await Assert.That(paused).IsEquivalentTo(["""{"value":0}"""]);
+    }
 }

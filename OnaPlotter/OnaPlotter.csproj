@@ -17,7 +17,7 @@
          restores before it copies the sources, and the restore has to
          match packages.lock.json there too. -->
     <RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
-    <!-- The [JSImport] / [JSExport] generator (Engine/Interop/GlBridge.cs)
+    <!-- The [JSImport] / [JSExport] generator (Engine/Interop)
          emits unsafe marshalling stubs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- The app's own code stays trimmable and fit for native AOT: a call

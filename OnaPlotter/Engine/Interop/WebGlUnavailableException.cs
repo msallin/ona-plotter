@@ -6,4 +6,4 @@ namespace OnaPlotter.Engine.Interop;
 /// programs that do not build.
 /// </summary>
 public sealed class WebGlUnavailableException(Exception inner)
-    : Exception("The browser gives the chart no fitting WebGL2 context: " + inner?.Message, inner);
+    : Exception("The browser gives the chart no fitting WebGL2 context: " + inner.Message, inner);

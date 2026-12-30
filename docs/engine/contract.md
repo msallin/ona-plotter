@@ -37,8 +37,12 @@ rule, the rule names it. "Frame time" is always the `t` from JS
   legend, `RadarOverlayLimits`). Handled errors go through
   `HandledErrorLogging.LogHandledError` (Error, never Critical), which
   belongs to neither side.
-- `GlBridge.cs` is browser-only; tests use `IGlBridge` fakes
-  (`FakeGlBridge`).
+- Off the browser a `[JSImport]` function throws. `GlBridge` is nothing but
+  such calls, so tests use `IGlBridge` fakes (`FakeGlBridge`). The small page
+  modules (`GlRangeScale`, `GlPopupFrame`, `GlPageVisibility`, `GlKeyboard`,
+  `GlEditCursor`, `GlPageOverlay`) take their functions as delegates, which
+  tests replace; `BrowserPage` gives the chart these in a browser and silent
+  ones elsewhere.
 
 ### 1.2 Composition
 
@@ -403,7 +407,12 @@ binds units 3 to 8 sets 1 active again before the next batch.
 - The renderer's events come back through `[JSExport]` statics, routed to the
   one connected engine (`IGlRendererEvents`). Each is an entry point: an
   exception is logged by the connected bridge's `FailureLog`, never thrown
-  into the animation frame.
+  into the animation frame (`GlExports`).
+- `ModuleLoader` loads the renderer's module and the page modules, each once
+  for the app; one that failed is asked for again by the next chart. A page
+  module may arrive after the chart started, or after it left:
+  `PageAttachment` puts what it holds on the page only in between, and takes
+  it off once.
 - `GlInteropParityTests` matches the `[JSImport]` names and arities against
   the JS exports and the `[JSExport]`s against the renderer's `net.` calls,
   both ways, and the numbers both sides share: `TextureFormat`, the

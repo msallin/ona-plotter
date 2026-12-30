@@ -12,9 +12,9 @@ namespace OnaPlotter.Tests.Engine;
 /// <list type="bullet">
 ///   <item>every <c>[JSImport(name, "gl")]</c> in <c>GlBridge.cs</c> is an
 ///   <c>export function</c> of <c>js/gl/glInterop.js</c> and the other way
-///   round, and every <c>[JSExport]</c> is called by the renderer
-///   (<c>net.Name(</c>) and the other way round (the file is read as text:
-///   the test project never references GlBridge.cs);</item>
+///   round, and every <c>[JSExport]</c> of <c>GlExports.cs</c> is called by
+///   the renderer (<c>net.Name(</c>) and the other way round (the files are
+///   read as text);</item>
 ///   <item>the numbers both sides share: texture formats and filters, the
 ///   slot count, the colour matrix length and identity, the texture units;
 ///   and every batch reaching the renderer with its slot;</item>
@@ -42,10 +42,10 @@ public class GlInteropParityTests
     [Test]
     public async Task Every_JSExport_Is_Called_By_The_Renderer_And_Back()
     {
-        var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var entries = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlExports.cs");
         var js = string.Join("\n", Directory.GetFiles(RepoFiles.PathOf("OnaPlotter", "wwwroot", "js", "gl"), "*.js").Select(File.ReadAllText));
 
-        var exported = Regex.Matches(bridge, @"\[JSExport\]\s+public static \w+ (\w+)\(").Select(m => m.Groups[1].Value).ToHashSet();
+        var exported = Regex.Matches(entries, @"\[JSExport\]\s+public static \w+ (\w+)\(").Select(m => m.Groups[1].Value).ToHashSet();
         var called = Regex.Matches(js, @"\bnet\.(\w+)\(").Select(m => m.Groups[1].Value).ToHashSet();
 
         await Assert.That(exported.Count).IsGreaterThan(10);
@@ -98,10 +98,10 @@ public class GlInteropParityTests
     [Test]
     public async Task Every_Renderer_Call_Of_A_JSExport_Passes_Its_Arguments()
     {
-        var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var entries = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlExports.cs");
         var dir = RepoFiles.PathOf("OnaPlotter", "wwwroot", "js", "gl");
 
-        var exported = Regex.Matches(bridge, @"\[JSExport\]\s+public static \w+ (\w+)\(([^)]*)\)")
+        var exported = Regex.Matches(entries, @"\[JSExport\]\s+public static \w+ (\w+)\(([^)]*)\)")
             .ToDictionary(m => m.Groups[1].Value, m => Arity(m.Groups[2].Value));
         int calls = 0;
         foreach (var file in Directory.GetFiles(dir, "*.js"))
@@ -121,10 +121,11 @@ public class GlInteropParityTests
     public async Task The_Renderer_Finds_GlExports_Where_The_Assembly_Puts_It()
     {
         var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var entries = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlExports.cs");
         var interop = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glInterop.js");
 
-        string ns = Regex.Match(bridge, @"^namespace ([\w.]+);", RegexOptions.Multiline).Groups[1].Value;
-        string cls = Regex.Match(bridge, @"public static partial class (\w+)\s*\{\s*internal static IGlRendererEvents").Groups[1].Value;
+        string ns = Regex.Match(entries, @"^namespace ([\w.]+);", RegexOptions.Multiline).Groups[1].Value;
+        string cls = Regex.Match(entries, @"public static partial class (\w+)").Groups[1].Value;
         var path = Regex.Match(interop, @"ASSEMBLY_EXPORTS_PATH = \[([^\]]*)\]").Groups[1].Value
             .Split(',').Select(p => p.Trim().Trim('\'')).ToArray();
         string assembly = Regex.Match(bridge, @"ConnectJs\(""([\w.]+)""\)").Groups[1].Value;
