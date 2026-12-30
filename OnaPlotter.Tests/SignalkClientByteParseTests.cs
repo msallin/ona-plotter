@@ -152,7 +152,7 @@ public class SignalkClientByteParseTests
         // exactly one.
         var c = NewClient();
         int callCount = 0;
-        Action<string> handler = _ => Interlocked.Increment(ref callCount);
+        Action<string> handler = _ => callCount++;
 
         const string delta = """
             {"context":"vessels.urn:mrn:imo:mmsi:244111222",

@@ -117,7 +117,7 @@ public sealed class RawStreamTests
         await Assert.That(rig.Page.Find(".rawstream-json").TextContent).Contains("""{"name":"Bad \ud83d"}""");
     }
 
-    [Test]
+    [Test, TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
     public async Task Choosing_Paths_And_Leaving_The_Page_Asks_The_Server_For_Nothing()
     {
         // signalk-server ends the whole connection for an unsubscribe of a

@@ -136,6 +136,8 @@ public class StartupBootstrapTests
         IHostedService[] all =
         [
             new SettingsBootstrap(SettingsProxy.Create(() => Task.CompletedTask)),
+            new ConnectionBootstrap(new IdleConnection(), new IdleConnection(), new IdleConnection(),
+                new RecordingLogger<ConnectionBootstrap>()),
             new SafetyBootstrap(Pending, () => Task.CompletedTask, () => { }, new RecordingLogger<StartupBootstrapTests>()),
         ];
 
@@ -143,6 +145,13 @@ public class StartupBootstrapTests
         {
             await Assert.That(s.StopAsync(CancellationToken.None).IsCompletedSuccessfully).IsTrue();
         }
+    }
+
+    private sealed class IdleConnection : IAutoLogin, ISocketStarter, IResourceRefresher
+    {
+        public Task<bool> TryAutoLoginAsync(CancellationToken ct = default) => Task.FromResult(false);
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RefreshAllAsync(string cause = "manual") => Task.CompletedTask;
     }
 
     /// <summary>Minimal <see cref="IAppSettings"/> whose only live member is

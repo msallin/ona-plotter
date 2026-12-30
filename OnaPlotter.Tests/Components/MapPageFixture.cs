@@ -36,7 +36,7 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// The Map page as the app runs it, on a chart engine without a browser:
-/// the services of Program.cs over a server that has no plugin (every REST
+/// the services of AddOnaServices over a server that has no plugin (every REST
 /// call neither the fakes below nor <see cref="Answer"/> answers is a 404),
 /// the settings in memory and a fake clock. The chart engine is the real one
 /// over a <see cref="FakeGlBridge"/>, and every call of the page to it lands
@@ -123,7 +123,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
         s.AddSingleton<IAppSettings>(Settings);
         s.AddSingleton<IUnitPreferences>(Units);
-        // As Program.cs has it.
+        // As AddOnaServices has it.
         s.AddCascadingValue(_ => CascadingUnits.Of(Units));
         s.AddSingleton<IMapDisplaySettings>(Settings);
         s.AddSingleton<INavPreferences>(Settings);

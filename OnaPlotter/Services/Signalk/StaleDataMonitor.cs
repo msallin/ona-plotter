@@ -10,6 +10,7 @@ namespace OnaPlotter.Services.Signalk;
 /// <see cref="StartAsync"/>; every data change checks at once instead
 /// of waiting for the next tick. A change is not always fresh data: what
 /// the browser had queued during a sleep leaves the client stale.
+/// Used on the app's one thread.
 /// </summary>
 public sealed class StaleDataMonitor : IHostedService, IDisposable
 {
@@ -18,7 +19,7 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
     private readonly ISignalkClient _client;
     private readonly TimeProvider _time;
     private ITimer? _timer;
-    private volatile bool _wasStale;
+    private bool _wasStale;
     private bool _disposed;
 
     public StaleDataMonitor(ISignalkClient client, TimeProvider time)
@@ -27,8 +28,7 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
         _time = time;
     }
 
-    /// <summary>Fires when the stale state flips in either direction.
-    /// May be raised from a timer or WebSocket thread.</summary>
+    /// <summary>Fires when the stale state flips in either direction.</summary>
     public event Action? OnChanged;
 
     public Task StartAsync(CancellationToken cancellationToken)

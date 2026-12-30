@@ -5,8 +5,6 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// The anchor watch behind <see cref="NavigationData"/>: the pin and alarm
 /// radius of the anchor plugin, and how far the boat is and was from the pin.
-/// <para>Does no locking: <see cref="NavigationData"/> calls every mutator
-/// under its lock.</para>
 /// </summary>
 internal sealed class AnchorWatchState(InstrumentReadings instruments, OwnFix fix, TimeProvider time)
 {

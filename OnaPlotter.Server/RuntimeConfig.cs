@@ -1,15 +1,65 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace OnaPlotter.Server;
 
 /// <summary>
 /// What the host writes into the published bundle from its environment
-/// variables. Text in, text out; <c>Program.cs</c> does the file work.
+/// variables, at each start.
 /// </summary>
 public static class RuntimeConfig
 {
     private const string BaseTag = "<base href=\"";
+
+    /// <summary>Writes the values that are set into the files under
+    /// <paramref name="webRootPath"/>. One that is not set, or blank, leaves
+    /// its file as it was published.</summary>
+    public static void Apply(string? serverUrl, string? baseHref, string? webRootPath, ILogger logger)
+    {
+        if (string.IsNullOrWhiteSpace(serverUrl) && string.IsNullOrWhiteSpace(baseHref)) return;
+
+        if (!Directory.Exists(webRootPath))
+        {
+            // `dotnet run` serves the WASM project's files, not a wwwroot of
+            // the Server's own.
+            logger.LogWarning(
+                "Env-driven config requested but wwwroot is not materialized at {Path}; " +
+                "this is normal under `dotnet run`. The published Docker image will template " +
+                "settings as expected.",
+                webRootPath);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(serverUrl))
+        {
+            File.WriteAllText(Path.Combine(webRootPath, "appsettings.json"), AppSettingsJson(serverUrl));
+            logger.LogInformation("Wrote SignalK:ServerUrl = {Url} to appsettings.json", serverUrl.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(baseHref))
+        {
+            PatchIndex(Path.Combine(webRootPath, "index.html"), NormalizeBaseHref(baseHref), logger);
+        }
+    }
+
+    private static void PatchIndex(string indexPath, string baseHref, ILogger logger)
+    {
+        if (!File.Exists(indexPath))
+        {
+            logger.LogWarning("BASE_HREF set but there is no {Path}", indexPath);
+            return;
+        }
+
+        if (PatchBaseHref(File.ReadAllText(indexPath), baseHref) is not { } patched)
+        {
+            logger.LogWarning("BASE_HREF set but no whole <base href=\"...\"> tag found in index.html");
+            return;
+        }
+
+        File.WriteAllText(indexPath, patched);
+        logger.LogInformation("Patched <base href> in index.html to {BaseHref}", baseHref);
+    }
 
     /// <summary><c>appsettings.json</c> naming the server, in the shape
     /// <c>SignalKBaseUrl</c> reads.</summary>

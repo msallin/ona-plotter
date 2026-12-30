@@ -21,7 +21,7 @@ namespace OnaPlotter.Services;
 /// it into <see cref="NavigationData"/>, <see cref="AisStore"/>,
 /// <see cref="AtonStore"/>, <see cref="TrackBuffer"/> and
 /// <see cref="ServerNotificationStore"/>; REST seeding on connect is
-/// <see cref="SignalkConnectSeeding"/>.
+/// <see cref="SignalkConnectSeeding"/>. Used on the app's one thread.
 /// </summary>
 public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.ISocketStarter, IAsyncDisposable
 {
@@ -38,9 +38,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
 
     /// <summary>
     /// Raised when own-boat navigation data changes (live delta, REST
-    /// seed, or a heading-preference flip). Subscribers must handle
-    /// thread-safety themselves (e.g. InvokeAsync(StateHasChanged) in
-    /// Blazor components).
+    /// seed, or a heading-preference flip), mostly outside the renderer: a
+    /// component renders with <c>InvokeAsync(StateHasChanged)</c>.
     /// </summary>
     public event Action? OnDataChanged;
 
@@ -70,7 +69,6 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// <summary>
     /// UTC ticks of the last websocket message received (any type, including heartbeats)
     /// that proves the link (<see cref="OnResumed"/>).
-    /// Uses <see cref="Interlocked"/> for thread-safe cross-thread reads.
     /// </summary>
     private long _lastMessageTicks;
 
@@ -79,7 +77,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// the link has arrived for more than 5 seconds.
     /// </summary>
     public bool IsDataStale => IsConnected
-        && (_time.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastMessageTicks)) > StaleDataThresholdSec * TimeSpan.TicksPerSecond;
+        && _time.GetUtcNow().UtcTicks - _lastMessageTicks > StaleDataThresholdSec * TimeSpan.TicksPerSecond;
 
     /// <inheritdoc cref="SignalkDeltaDispatcher.OwnMmsi"/>
     public string? OwnMmsi => _dispatcher.OwnMmsi;
@@ -330,11 +328,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             }
             finally
             {
-                // Null _ws AS PART OF THE SAME FRAME that observes the
-                // ReceiveAsync exception so a concurrent SendRawAsync (the
-                // query of a resume) can't see a non-null _ws referencing an
-                // aborted socket. Its State==Open guard is otherwise a tight
-                // race with the throw.
+                // Before the next await, so that no SendRawAsync (the query of
+                // a resume) finds the socket that failed.
                 _ws = null;
                 _watchdog = null;
                 EndBacklog(linkLives: false);
@@ -509,7 +504,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// opening a real websocket.</summary>
     internal void MarkConnectionOpened()
     {
-        Interlocked.Exchange(ref _lastMessageTicks, _time.GetUtcNow().UtcTicks);
+        _lastMessageTicks = _time.GetUtcNow().UtcTicks;
         IsConnected = true;
     }
 
@@ -550,7 +545,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             _watchdog?.Proved();
         }
         if (_awaitedReply is null)
-            Interlocked.Exchange(ref _lastMessageTicks, _time.GetUtcNow().UtcTicks);
+            _lastMessageTicks = _time.GetUtcNow().UtcTicks;
 
         // Rarely anyone listens, so the text is only made then.
         if (OnRawMessage is { } onRaw) TellRaw(onRaw, Encoding.UTF8.GetString(utf8Bytes));

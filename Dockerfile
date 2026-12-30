@@ -12,7 +12,7 @@
 # /app/wwwroot (the Blazor static bundle). The host reads SK_SERVER_URL
 # and BASE_HREF env vars at startup and templates wwwroot/appsettings.json
 # and wwwroot/index.html before the first request - see
-# OnaPlotter.Server/Program.cs ApplyRuntimeConfig.
+# RuntimeConfig.Apply in OnaPlotter.Server.
 #
 # Run (without SK_SERVER_URL the app asks http://localhost:3000, which
 # reaches a server on the browser's own device only):

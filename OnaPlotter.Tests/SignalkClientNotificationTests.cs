@@ -36,7 +36,7 @@ public class SignalkClientNotificationTests
         return (c, store);
     }
 
-    [Test]
+    [Test, TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
     public async Task OnConnect_AnAlarmOnlyTheServersListHas_LandsInStore_AndIsTold()
     {
         var (c, store) = NewClientWithStore(ApiTestHelpers.JsonClient(request =>

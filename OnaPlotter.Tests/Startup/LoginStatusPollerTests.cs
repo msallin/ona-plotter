@@ -17,7 +17,7 @@ public class LoginStatusPollerTests
 
         public Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default)
         {
-            Interlocked.Increment(ref Calls);
+            Calls++;
             if (Throw is not null) return Task.FromException<LoginStatus?>(Throw);
             return Gate is not null ? Gate.Task : Task.FromResult(Next);
         }

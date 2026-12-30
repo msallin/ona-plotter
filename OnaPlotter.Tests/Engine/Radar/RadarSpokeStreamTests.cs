@@ -26,9 +26,11 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <c>CloseStatus</c> set. Both reach the same report; the browser path was
 /// checked in Chromium against signalk-server and a server sending the
 /// same close frames.</para>
-/// <para>Events arrive on the transport's loop, a thread-pool thread here,
-/// so the listener queues them and every wait has a 10 s bound.</para>
+/// <para>The transport's loop runs between the steps of a test, as in the
+/// browser: the listener queues its events, and every wait has a 10 s
+/// bound.</para>
 /// </summary>
+[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public partial class RadarSpokeStreamTests
 {
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
@@ -171,7 +173,7 @@ public partial class RadarSpokeStreamTests
     {
         private readonly Channel<string> _events = Channel.CreateUnbounded<string>();
         public readonly List<byte[]> Frames = [];
-        public volatile bool CalledInsideOpen;
+        public bool CalledInsideOpen;
         public Action<IRadarSpokeConnection>? OnFrameAction;
         public Exception? OnClosedThrows;
 
@@ -179,7 +181,7 @@ public partial class RadarSpokeStreamTests
 
         public void OnFrame(IRadarSpokeConnection connection, ReadOnlySpan<byte> frame)
         {
-            lock (Frames) Frames.Add(frame.ToArray());
+            Frames.Add(frame.ToArray());
             Add($"frame {frame.Length}");
             OnFrameAction?.Invoke(connection);
         }

@@ -10,6 +10,7 @@ using OnaPlotter.Services.ServerNotifications;
 namespace OnaPlotter.Tests;
 
 /// <summary>Whose token the address of the WebSocket carries.</summary>
+[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class SignalkClientTokenTests
 {
     [Test]

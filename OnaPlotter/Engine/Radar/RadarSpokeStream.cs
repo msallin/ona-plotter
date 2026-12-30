@@ -27,6 +27,7 @@ namespace OnaPlotter.Engine.Radar;
 /// doubling for a larger frame up to <see cref="MaxFrameBytes"/>, so
 /// frames are delivered whole without a copy per frame. A frame past
 /// that cap closes the socket as 1009 (message too big).</para>
+/// <para>Used on the app's one thread.</para>
 /// </summary>
 public sealed class RadarSpokeStream : IRadarSpokeTransport
 {
@@ -91,26 +92,22 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
     private sealed class Connection(RadarSpokeStream owner, IRadarSpokeConnectionEvents events) : IRadarSpokeConnection
     {
         // Cancels the handshake or the pending receive on Close. Never
-        // disposed: it owns no timer or wait handle, and a Close racing the
-        // end of the loop must find it usable.
+        // disposed: it owns no timer or wait handle, and a Close after the end
+        // of the loop must find it usable.
         private readonly CancellationTokenSource _cts = new();
-        private volatile WebSocket? _ws;
-        // 1 once closed, by Close or by the one OnClosed report; set
-        // atomically, so "one OnClosed, none after Close" holds on any
-        // thread (the tests run the loop on the thread pool).
-        private int _closed;
+        private WebSocket? _ws;
+        // Set by Close or by the one OnClosed report, whichever is first: one
+        // OnClosed, none after Close.
+        private bool _closed;
 
         private ILogger Logger => owner._logger;
-
-        private bool IsClosed => Volatile.Read(ref _closed) != 0;
-
-        private bool TryMarkClosed() => Interlocked.Exchange(ref _closed, 1) == 0;
 
         public void Start(Uri url) => _ = RunAsync(url);
 
         public void Close()
         {
-            if (!TryMarkClosed()) return;
+            if (_closed) return;
+            _closed = true;
             _cts.Cancel();
             // At once: see WebSocketCancellation.AbortWhenCancelled.
             _ws?.Abort();
@@ -121,7 +118,7 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
             // The contract: no callback inside Open. Everything below runs
             // after the caller has stored this connection.
             await Task.Yield();
-            if (IsClosed) return;
+            if (_closed) return;
             WebSocket? ws = await ConnectAsync(url);
             if (ws is null) return;
             using (ws)
@@ -131,19 +128,19 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
                 {
                     // A Close between the handshake and here missed this
                     // socket with its Abort.
-                    if (IsClosed) return;
+                    if (_closed) return;
                     if (!Deliver(ws, opened: true, default)) return;
                     await ReceiveAsync(ws);
                 }
-                catch (OperationCanceledException) when (IsClosed)
+                catch (OperationCanceledException) when (_closed)
                 {
                     // Closed by the caller: nothing more to report.
                 }
-                catch (ObjectDisposedException) when (IsClosed)
+                catch (ObjectDisposedException) when (_closed)
                 {
-                    // Abort raced the receive; closed by the caller as well.
+                    // The Abort of Close disposed the socket under the receive.
                 }
-                catch (Exception ex) when (!IsClosed)
+                catch (Exception ex) when (!_closed)
                 {
                     // Neither a WebSocketException nor a close: the socket
                     // failed in a way the runtime does not classify. To the
@@ -167,7 +164,7 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
             {
                 return await owner._connect(url, _cts.Token);
             }
-            catch (Exception) when (IsClosed)
+            catch (Exception) when (_closed)
             {
                 // Closed by the caller while connecting (usually a cancelled
                 // handshake): nothing to report, whatever the failure.
@@ -180,7 +177,7 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
                 ReportCode(AbnormalClosure, null);
                 return null;
             }
-            catch (Exception ex) when (!IsClosed)
+            catch (Exception ex) when (!_closed)
             {
                 // Anything else (a URL or platform the socket cannot open at
                 // all) is still a closed socket to the caller, retried with
@@ -212,7 +209,7 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
                 ReportCode(InternalError, ex.Message);
                 return false;
             }
-            return !IsClosed;
+            return !_closed;
         }
 
         private async Task ReceiveAsync(WebSocket ws)
@@ -234,7 +231,7 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
                     await ReplyToCloseAsync(ws);
                     return;
                 }
-                if (IsClosed) return;
+                if (_closed) return;
                 if (result.MessageType == WebSocketMessageType.Close)
                 {
                     Report(ws, (int)WebSocketCloseStatus.Empty);
@@ -294,7 +291,8 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
 
         private void ReportCode(int code, string? reason)
         {
-            if (!TryMarkClosed()) return;
+            if (_closed) return;
+            _closed = true;
             try
             {
                 events.OnClosed(this, code, reason);

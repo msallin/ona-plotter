@@ -10,12 +10,9 @@ internal sealed class FakeStreamSocket : WebSocket
 {
     private readonly Channel<string> _arriving = Channel.CreateUnbounded<string>();
     private readonly List<string> _sent = [];
-    private volatile WebSocketState _state = WebSocketState.Open;
+    private WebSocketState _state = WebSocketState.Open;
 
-    public string[] Sent
-    {
-        get { lock (_sent) return [.. _sent]; }
-    }
+    public string[] Sent => [.. _sent];
 
     public void Deliver(string message) => _arriving.Writer.TryWrite(message);
 
@@ -28,7 +25,7 @@ internal sealed class FakeStreamSocket : WebSocket
 
     public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType type, bool end, CancellationToken ct)
     {
-        lock (_sent) _sent.Add(Encoding.UTF8.GetString(buffer));
+        _sent.Add(Encoding.UTF8.GetString(buffer));
         return Task.CompletedTask;
     }
 

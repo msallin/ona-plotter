@@ -21,10 +21,10 @@ public static class BrowserPage
     public static Layers.OwnShip.IRangeScaleChip RangeScale(string elementId, ILogger logger) =>
         OperatingSystem.IsBrowser() ? new GlRangeScale(elementId, logger) : Layers.OwnShip.NoRangeScaleChip.Instance;
 
-    /// <summary><see cref="GlPageVisibility"/> in a browser; null elsewhere
-    /// (the tests, which pass their own).</summary>
-    public static Layers.IPageVisibility? Visibility(ILogger logger) =>
-        OperatingSystem.IsBrowser() ? new GlPageVisibility(logger) : null;
+    /// <summary><see cref="GlPageVisibility"/> in a browser; elsewhere (the
+    /// tests) a page that is never hidden.</summary>
+    public static IPageVisibility Visibility(ILogger logger) =>
+        OperatingSystem.IsBrowser() ? new GlPageVisibility(logger) : AlwaysVisiblePage.Instance;
 
     /// <summary><see cref="GlPopupFrame"/> for the map in element
     /// <paramref name="elementId"/> in a browser; elsewhere (the tests) a

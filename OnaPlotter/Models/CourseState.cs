@@ -7,8 +7,6 @@ namespace OnaPlotter.Models;
 /// The active course behind <see cref="NavigationData"/>: next and previous
 /// point, the route followed, what the course provider calculated, the
 /// arrivals, and whether the server moves the route on by itself.
-/// <para>Does no locking: <see cref="NavigationData"/> calls every mutator
-/// under its lock.</para>
 /// </summary>
 internal sealed class CourseState(OwnFix fix, TimeProvider time)
 {

@@ -211,6 +211,9 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
   plugin says "plugin vX.Y+ required" in a toast and on the Paths page, and
   stops. No client-side shadow implementation that drifts from the server.
 - **`sealed` by default.**
+- **One thread.** The app runs on the browser's one thread, so its state has no
+  `lock`, `volatile` or `Interlocked`; those in `GpuTexture` and `PageCalls` are
+  for tests that run side by side or on the thread pool.
 - **No reflection and no IL emit, anywhere.** All code must be trimmable and
   compile with native AOT. That holds for app code, tools and whatever a
   dependency does on our behalf: don't add one that needs either. Where .NET

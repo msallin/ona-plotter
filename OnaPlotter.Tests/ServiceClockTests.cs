@@ -93,7 +93,7 @@ public class ServiceClockTests
     {
         // Stores with a system-clock convenience constructor must still
         // get the registered TimeProvider when DI builds them, as
-        // Program.cs does.
+        // AddOnaServices does.
         var clock = TestClock.New();
         var services = new ServiceCollection();
         services.AddLogging();

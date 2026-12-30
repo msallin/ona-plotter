@@ -28,6 +28,7 @@ namespace OnaPlotter.Services;
 /// the time of its last position again by the hello (it goes with the
 /// remove window); and the device's own clock set forward counts as a step
 /// back.</para>
+/// <para>Used on the app's one thread.</para>
 /// </summary>
 internal sealed class ServerTime
 {
@@ -60,29 +61,29 @@ internal sealed class ServerTime
                 UtcNow().Ticks - _offsetTicks);
             if (unset - serverUtc.Ticks > Observation.ClearGap.Ticks)
             {
-                Volatile.Write(ref _twiceFrom, Math.Min(_twiceFrom, serverUtc.Ticks));
-                Volatile.Write(ref _twiceTo, Math.Max(_twiceTo, unset));
+                _twiceFrom = Math.Min(_twiceFrom, serverUtc.Ticks);
+                _twiceTo = Math.Max(_twiceTo, unset);
             }
         }
-        Volatile.Write(ref _offsetTicks, offset);
-        Volatile.Write(ref _toldAt, _time.GetTimestamp());
-        Volatile.Write(ref _toldTicks, serverUtc.Ticks);
+        _offsetTicks = offset;
+        _toldAt = _time.GetTimestamp();
+        _toldTicks = serverUtc.Ticks;
         return new TimeSpan(offset);
     }
 
     /// <summary>True while what arrives may be out of the server's cache.</summary>
     public bool IsReplaying =>
-        Volatile.Read(ref _toldTicks) != 0 && _time.GetElapsedTime(Volatile.Read(ref _toldAt)) < ReplayTime;
+        _toldTicks != 0 && _time.GetElapsedTime(_toldAt) < ReplayTime;
 
     /// <summary>True for a timestamp the server's clock showed twice, as it
     /// was set back in between.</summary>
     public bool WasShownTwice(long serverTicks) =>
-        serverTicks >= Volatile.Read(ref _twiceFrom) && serverTicks <= Volatile.Read(ref _twiceTo);
+        serverTicks >= _twiceFrom && serverTicks <= _twiceTo;
 
     /// <summary>How long ago <paramref name="serverUtc"/> was; negative when
     /// it reads as the future.</summary>
     public TimeSpan AgeOf(DateTime serverUtc) =>
-        new(UtcNow().Ticks - Volatile.Read(ref _offsetTicks) - serverUtc.Ticks);
+        new(UtcNow().Ticks - _offsetTicks - serverUtc.Ticks);
 
     /// <summary>When a value with the timestamp <paramref name="serverUtc"/>
     /// was observed; now without one.</summary>
@@ -92,8 +93,8 @@ internal sealed class ServerTime
     {
         var now = UtcNow();
         if (serverUtc is not { } ts) return new Observation(now);
-        long ticks = ts.Ticks + Volatile.Read(ref _offsetTicks);
-        var kind = ts.Ticks < Volatile.Read(ref _toldTicks) ? ObservationKind.Earlier : ObservationKind.Live;
+        long ticks = ts.Ticks + _offsetTicks;
+        var kind = ts.Ticks < _toldTicks ? ObservationKind.Earlier : ObservationKind.Live;
         if (ticks > now.Ticks + Observation.ClearGap.Ticks)
         {
             kind = cached || IsReplaying ? ObservationKind.Ageless : ObservationKind.Ahead;

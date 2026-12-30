@@ -7,6 +7,7 @@ namespace OnaPlotter.Services.Signalk;
 /// changes. The buffer holds 1000 points: one per delta would fill it in about
 /// 17 minutes at 1 Hz, and in 3 to 6 at the 3 to 5 Hz of a busy bus. One every
 /// 5 s makes it about 83 minutes. The boat's own symbol follows every delta.
+/// Used on the app's one thread.
 /// </summary>
 internal sealed class OwnTrackRecorder
 {
@@ -42,9 +43,9 @@ internal sealed class OwnTrackRecorder
         if (_data.Latitude is not double lat || _data.Longitude is not double lon) return;
 
         var now = _time.GetUtcNow();
-        long sinceLast = now.UtcTicks - Interlocked.Read(ref _lastSampleTicks);
+        long sinceLast = now.UtcTicks - _lastSampleTicks;
         if (sinceLast >= 0 && sinceLast < SampleInterval.Ticks) return;
-        Interlocked.Exchange(ref _lastSampleTicks, now.UtcTicks);
+        _lastSampleTicks = now.UtcTicks;
 
         _track.Add(new TrackPoint(
             now.UtcDateTime,

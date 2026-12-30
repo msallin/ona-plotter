@@ -70,7 +70,7 @@ public class SailSteerTests
     private static string RoseTransform(IRenderedComponent<SailSteer> cut) =>
         cut.Find(".sailsteer-compass").GetAttribute("transform")!;
 
-    [Test]
+    [Test, TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
     [Arguments(false, "Awaiting first sample")]
     [Arguments(true, "No wind / heading sensor")]
     public async Task WithoutWindAndHeading_AConnectedFeedSaysWhatIsMissing(bool otherData, string title)

@@ -3,7 +3,7 @@ namespace OnaPlotter.Services.Places;
 /// <summary>
 /// Decorator: consult <see cref="PlaceSearchCache"/> before calling
 /// the inner <see cref="IPlaceSearchService"/>; populate the cache
-/// on a fresh hit. Wired in <c>Program.cs</c> as the online half of
+/// on a fresh hit. Wired in <c>AddOnaServices</c> as the online half of
 /// <see cref="MergedPlaceSearchService"/>; the inner is
 /// <see cref="FallbackPlaceSearchService"/> (Photon, then Nominatim).
 ///

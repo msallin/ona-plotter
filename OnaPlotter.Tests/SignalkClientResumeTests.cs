@@ -25,6 +25,7 @@ namespace OnaPlotter.Tests;
 /// nothing from before the sleep reads live. The client runs on a fake
 /// clock, so only the socket itself takes real time.
 /// </summary>
+[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class SignalkClientResumeTests
 {
     private static readonly TimeSpan FirstBackoff = TimeSpan.FromSeconds(1);
@@ -887,10 +888,7 @@ public class SignalkClientResumeTests
 
         public bool Logged(string part) => LogCount(part) > 0;
 
-        public int LogCount(string part)
-        {
-            lock (_log.Lines) return _log.Lines.Count(l => l.Contains(part, StringComparison.Ordinal));
-        }
+        public int LogCount(string part) => _log.Lines.Count(l => l.Contains(part, StringComparison.Ordinal));
 
         public async ValueTask DisposeAsync()
         {
@@ -906,7 +904,6 @@ public class SignalkClientResumeTests
                 Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
 
-        // Written from the receive loop's threads while the test reads.
         private sealed class LogFactory : ILoggerFactory, ILogger
         {
             public List<string> Lines { get; } = [];
@@ -919,7 +916,7 @@ public class SignalkClientResumeTests
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
                 Func<TState, Exception?, string> formatter)
             {
-                lock (Lines) Lines.Add(formatter(state, exception));
+                Lines.Add(formatter(state, exception));
             }
         }
     }
@@ -991,10 +988,7 @@ public class SignalkClientResumeTests
         }
 
         /// <summary>Handshakes seen so far.</summary>
-        public int Count
-        {
-            get { lock (_sockets) return _sockets.Count; }
-        }
+        public int Count => _sockets.Count;
 
         public Task Connections(int count) => Until(() => Count >= count);
 
@@ -1013,7 +1007,7 @@ public class SignalkClientResumeTests
             string? id = null;
             await Until(() =>
             {
-                lock (_queries) id = _queries.Where(q => q.Connection == connection).ElementAtOrDefault(n - 1).Id;
+                id = _queries.Where(q => q.Connection == connection).ElementAtOrDefault(n - 1).Id;
                 return id is not null;
             });
             return id!;
@@ -1021,17 +1015,14 @@ public class SignalkClientResumeTests
 
         /// <summary>The client has subscribed to <paramref name="context"/>
         /// on that connection.</summary>
-        public Task Subscribed(int connection, string context) => Until(() =>
-        {
-            lock (_subscriptions) return _subscriptions.Contains((connection, context));
-        });
+        public Task Subscribed(int connection, string context) => Until(() => _subscriptions.Contains((connection, context)));
 
         private async Task<WebSocket> SocketAsync(int connection)
         {
             WebSocket? socket = null;
             await Until(() =>
             {
-                lock (_sockets) socket = _sockets.Count >= connection ? _sockets[connection - 1] : null;
+                socket = _sockets.Count >= connection ? _sockets[connection - 1] : null;
                 return socket is not null;
             });
             return socket!;
@@ -1055,9 +1046,9 @@ public class SignalkClientResumeTests
                     if (part.MessageType == WebSocketMessageType.Close) return;
                     using var message = JsonDocument.Parse(buffer.AsMemory(0, length));
                     if (message.RootElement.TryGetProperty("subscribe", out _))
-                        lock (_subscriptions) _subscriptions.Add((connection, message.RootElement.GetProperty("context").GetString()!));
+                        _subscriptions.Add((connection, message.RootElement.GetProperty("context").GetString()!));
                     if (!message.RootElement.TryGetProperty("query", out var query) || !query.GetBoolean()) continue;
-                    lock (_queries) _queries.Add((connection, message.RootElement.GetProperty("requestId").GetString()!));
+                    _queries.Add((connection, message.RootElement.GetProperty("requestId").GetString()!));
                 }
             }
             catch (Exception ex) when (ex is WebSocketException or OperationCanceledException) { }
@@ -1070,12 +1061,8 @@ public class SignalkClientResumeTests
                 while (true)
                 {
                     var context = await _listener.GetContextAsync();
-                    int n;
-                    lock (_sockets)
-                    {
-                        _sockets.Add(null);
-                        n = _sockets.Count;
-                    }
+                    _sockets.Add(null);
+                    int n = _sockets.Count;
                     if (n <= _hangs) continue;
                     if (n == _refuses)
                     {
@@ -1084,7 +1071,7 @@ public class SignalkClientResumeTests
                         continue;
                     }
                     var socket = (await context.AcceptWebSocketAsync(null)).WebSocket;
-                    lock (_sockets) _sockets[n - 1] = socket;
+                    _sockets[n - 1] = socket;
                     _ = ReadAsync(n, socket);
                 }
             }
@@ -1104,7 +1091,7 @@ public class SignalkClientResumeTests
         public async ValueTask DisposeAsync()
         {
             await _stop.CancelAsync();
-            lock (_sockets) foreach (var socket in _sockets) socket?.Abort();
+            foreach (var socket in _sockets) socket?.Abort();
             _listener.Close();
         }
     }

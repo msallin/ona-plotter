@@ -109,7 +109,7 @@ public class CollisionAlertSourceTests
     {
         var r = new Rig();
         var v = r.Target(reportedAt: r.Now);
-        v.Apply("navigation.closestApproach", DeltaValue.Null);
+        v.Apply("navigation.closestApproach", DeltaValue.Null, r.Now);
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
     }
 

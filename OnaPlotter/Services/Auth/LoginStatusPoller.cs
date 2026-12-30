@@ -16,7 +16,7 @@ namespace OnaPlotter.Services.Auth;
 /// A failed probe (404 on a third-party server, transport error) yields a
 /// null <see cref="Current"/> and the chip stays hidden. Components
 /// request an extra probe with <see cref="RefreshAsync"/> (tab becoming
-/// visible).
+/// visible). Used on the app's one thread.
 /// </summary>
 public sealed class LoginStatusPoller : IHostedService, IDisposable
 {
@@ -32,7 +32,7 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
     // Coalesces overlapping probes: a network stall can leave one in
     // flight when the next tick fires, and queueing them only builds a
     // backlog of stale round-trips.
-    private int _probeInFlight;
+    private bool _probeInFlight;
 
     public LoginStatusPoller(IAuthApi api, ISignalKBaseUrl baseUrl, TimeProvider time, ILogger<LoginStatusPoller> logger)
     {
@@ -47,7 +47,7 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
     public LoginStatus? Current { get; private set; }
 
     /// <summary>Fires when whether the not-logged-in warning is showing
-    /// changes. May be raised from a timer or network thread.</summary>
+    /// changes.</summary>
     public event Action? OnChanged;
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -81,7 +81,8 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
     /// again if the server changed under it. Never throws.</summary>
     public async Task RefreshAsync()
     {
-        if (Interlocked.CompareExchange(ref _probeInFlight, 1, 0) != 0) return;
+        if (_probeInFlight) return;
+        _probeInFlight = true;
         try
         {
             LoginStatus? status;
@@ -108,7 +109,7 @@ public sealed class LoginStatusPoller : IHostedService, IDisposable
         }
         finally
         {
-            Interlocked.Exchange(ref _probeInFlight, 0);
+            _probeInFlight = false;
         }
     }
 }
