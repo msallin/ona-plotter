@@ -112,16 +112,15 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     private bool _glyphsDirty;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="logger">Where a region that cannot be drawn is reported.</param>
     /// <param name="notify">Tells the helm that a hazard is not filled.</param>
     public RegionLayer(GlEngineHost host, ILogger logger, Action<string> notify)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
+        _host = host;
+        _logger = logger;
+        _notify = notify;
         _colors = new ThemeColors(host, OnColors, ColorToken, HazardEdgeToken, TintToken);
         _glyphs = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
         // Up front, so the first hazard has its glyph in its first frame.
@@ -157,9 +156,8 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     /// while its id shows already.</summary>
     public void Add(RegionSpec spec)
     {
-        ArgumentNullException.ThrowIfNull(spec);
         string id = spec.Id;
-        if (_disposed || _byId.TryGetValue(id, out var region) && region.Listed) return;
+        if (_byId.TryGetValue(id, out var region) && region.Listed) return;
         _rings.Read(spec.Rings);
         Report(id, spec.Rings.Count);
         if (region is not null && !region.HasShape(_rings))
@@ -181,14 +179,13 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     /// <summary>Takes a region off the chart in the next frame.</summary>
     public void Remove(string id)
     {
-        if (_disposed || !_byId.TryGetValue(id, out var region)) return;
+        if (!_byId.TryGetValue(id, out var region)) return;
         Unlist(region);
     }
 
     /// <summary>Takes every region off the chart in the next frame.</summary>
     public void Clear()
     {
-        if (_disposed) return;
         foreach (var region in _regions) Unlist(region);
     }
 
@@ -209,7 +206,6 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
 
     private void Unlist(Region region)
     {
-        if (!region.Listed) return;
         region.Listed = false;
         _purgeDue = true;
         _host.RequestFrame();
@@ -222,7 +218,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     {
         key = 0;
         min = max = focus = default;
-        if (_disposed || !_byId.TryGetValue(id, out var region) || !region.Listed) return false;
+        if (!_byId.TryGetValue(id, out var region) || !region.Listed) return false;
         key = region.Key;
         (min, max) = (region.Rings[0].Min, region.Rings[0].Max);
         focus = region.Focus;
@@ -342,8 +338,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
             _host.Scene.Destroy(ring.Fill);
             _host.Scene.Destroy(ring.Edge);
         }
-        // A region added since under its id stays.
-        if (_byId.TryGetValue(region.Id, out var held) && held == region) _byId.Remove(region.Id);
+        _byId.Remove(region.Id);
         _byKey.Remove(region.Key);
         _glyphsDirty = true;
     }
@@ -587,11 +582,9 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
         }
     }
 
-    /// <summary>Takes the regions off the engine. Idempotent.</summary>
+    /// <summary>Takes the regions off the engine.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveHitSource(this);
         _colors.Dispose();
@@ -670,7 +663,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
         public bool IsDirty;
         public bool IsDrawn;
 
-        public bool IsFilled => Triangles is { Length: > 0 };
+        public bool IsFilled => Triangles!.Length > 0;
 
         public ReadOnlySpan<WorldPoint> Corners => Points.AsSpan(0, Points.Length - 1);
     }

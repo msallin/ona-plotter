@@ -21,6 +21,22 @@ public class NotesAndPinsTests
         rig.Notes.Add(id, at[0], at[1], title, text, null);
     }
 
+    [Test]
+    public async Task Without_Popups_A_Region_Asked_For_Is_Shown_And_A_Note_Asks_For_Nothing()
+    {
+        var rig = new AnnotationRig();
+        Note(rig, "n1", 400, 300);
+        rig.Add("r1", rig.Box(3000, 2000, 200, 100));
+        rig.Bridge.Settle();
+
+        rig.Layer.OpenNotePopup("n1");
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        rig.Layer.FocusRegion("r1", default);
+        rig.Bridge.Settle();
+        await Assert.That(rig.RegionAt(512, 384)).IsEqualTo("r1");
+    }
+
     // --- Notes ---------------------------------------------------------------------------------
 
     [Test]

@@ -41,7 +41,6 @@ public sealed class StyleMatcher
 
     public StyleMatcher(VectorStyle style)
     {
-        ArgumentNullException.ThrowIfNull(style);
         _style = style;
         var texts = new List<string>();
         _ruleValues = new RuleValues[style.Rules.Length];
@@ -68,7 +67,6 @@ public sealed class StyleMatcher
     /// there is nothing to decode.</summary>
     public bool BindLayer(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int dataZoom)
     {
-        ArgumentNullException.ThrowIfNull(index);
         _boundCount = 0;
         int excepts = 0;
         for (int i = 0; i < _style.Rules.Length; i++)
@@ -99,8 +97,6 @@ public sealed class StyleMatcher
     /// <param name="feature">One of the bound layer.</param>
     public int Match(ReadOnlySpan<byte> tile, MvtTileIndex index, MvtFeatureBuffer feature)
     {
-        ArgumentNullException.ThrowIfNull(index);
-        ArgumentNullException.ThrowIfNull(feature);
         foreach (ref readonly var bound in _bound.AsSpan(0, _boundCount))
         {
             ref readonly var values = ref _ruleValues[bound.Rule];
@@ -119,7 +115,6 @@ public sealed class StyleMatcher
         StylePart.Fill or StylePart.Border => MvtGeometryType.Polygon,
         StylePart.Line => MvtGeometryType.LineString,
         StylePart.Dot => MvtGeometryType.Point,
-        _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
     };
 
     private bool IsExcepted(ReadOnlySpan<byte> tile, MvtTileIndex index, MvtFeatureBuffer feature, int[] except, int firstKey)

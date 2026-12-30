@@ -59,21 +59,20 @@ public sealed class KeyboardLayer : IDisposable
     public KeyboardLayer(IKeyboardInput? input, MapCamera camera, CameraAnimator animator, PageCalls<IMapPageCallbacks> page, ILogger logger, Action touched)
     {
         _input = input;
-        _camera = camera ?? throw new ArgumentNullException(nameof(camera));
-        _animator = animator ?? throw new ArgumentNullException(nameof(animator));
-        _page = page ?? throw new ArgumentNullException(nameof(page));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _touched = touched ?? throw new ArgumentNullException(nameof(touched));
+        _camera = camera;
+        _animator = animator;
+        _page = page;
+        _logger = logger;
+        _touched = touched;
         _onKey = OnKey;
     }
 
     /// <summary>Listens for the arrows and <paramref name="keys"/>, replacing
     /// the bound set. A listener that fails to attach is logged; the chart
     /// stays without shortcuts.</summary>
-    public async Task EnableAsync(string[]? keys)
+    public async Task EnableAsync(string[] keys)
     {
-        if (_disposed) return;
-        _keys = keys ?? [];
+        _keys = keys;
         if (_input is null) return;
         try
         {
@@ -89,7 +88,7 @@ public sealed class KeyboardLayer : IDisposable
     /// the page, anything else is ignored.</summary>
     public void OnKey(string key, bool shift)
     {
-        if (_disposed || key is null) return;
+        if (_disposed) return;
         double frac = shift ? 1.0 : ArrowStepFraction;
         double w = _camera.ViewportWidth, h = _camera.ViewportHeight;
         switch (key)
@@ -106,10 +105,8 @@ public sealed class KeyboardLayer : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
         _disposed = true;
         if (_input is null || !_attached) return;
-        _attached = false;
         try { _input.Detach(); }
         catch (Exception ex) { _logger.LogHandledError("[map] the keyboard shortcuts failed to detach", ex); }
     }

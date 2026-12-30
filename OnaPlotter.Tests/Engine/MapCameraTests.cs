@@ -64,7 +64,6 @@ public class MapCameraTests
         await Assert.That(cam.ViewportHeight).IsEqualTo(600.0);
         await Assert.That(cam.DevicePixelRatio).IsEqualTo(1.0);
         await Assert.That((cam.WorldToScreen(w) - new ScreenPoint(100, 100)).Length).IsLessThan(1e-6);
-        await Assert.That(() => cam.SetViewport(double.NaN, 10, 1)).Throws<ArgumentOutOfRangeException>();
         cam.SetViewport(1024, 768, 2);
         await Assert.That(cam.IsVisible).IsTrue();
         await Assert.That(cam.ViewportWidth).IsEqualTo(1024.0);
@@ -118,13 +117,6 @@ public class MapCameraTests
         var cam = new MapCamera(IpadW, IpadH);
         cam.SetBearing(input);
         await Assert.That(cam.BearingDeg).IsEqualTo(expected).Within(1e-9);
-    }
-
-    [Test]
-    public async Task SetBearing_NonFinite_Throws()
-    {
-        var cam = new MapCamera(IpadW, IpadH);
-        await Assert.That(() => cam.SetBearing(double.NaN)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -290,7 +282,6 @@ public class MapCameraTests
         await Assert.That(cam.Zoom).IsEqualTo(24.0);
         cam.ZoomAround(new ScreenPoint(10, 10), -5);
         await Assert.That(cam.Zoom).IsEqualTo(2.0);
-        await Assert.That(() => cam.ZoomAround(default, double.NaN)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -393,14 +384,6 @@ public class MapCameraTests
     }
 
     [Test]
-    public async Task Follow_NonFiniteInput_Throws()
-    {
-        var cam = new MapCamera(800, 600);
-        await Assert.That(() => cam.Follow(new WorldPoint(double.NaN, 0.5))).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => cam.SetFollowOffset(new ScreenPoint(0, double.PositiveInfinity))).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
     public async Task VisibleBounds_NorthUp_MatchesCorners()
     {
         var cam = new MapCamera(800, 600);
@@ -447,6 +430,19 @@ public class MapCameraTests
         await Assert.That(b.West).IsLessThan(180.0);
         await Assert.That(b.East).IsGreaterThan(180.0);
         await Assert.That(b.East - b.West).IsLessThan(2.0);
+    }
+
+    [Test]
+    public async Task A_Camera_Nobody_Listens_To_Follows_Leaves_The_Boat_And_Settles()
+    {
+        var cam = new MapCamera(800, 600);
+
+        cam.Follow(new WorldPoint(0.5, 0.5));
+        cam.MoveTo(new WorldPoint(0.6, 0.5), 8);
+        cam.ReportBounds();
+
+        await Assert.That(cam.IsFollowing).IsFalse();
+        await Assert.That(cam.Center).IsEqualTo(new WorldPoint(0.6, 0.5));
     }
 
     [Test]
@@ -578,19 +574,44 @@ public class MapCameraTests
 
     // --- Validation and no-op changes ------------------------------------------
 
+    public static IEnumerable<Func<(string Name, Action<MapCamera> Move)>> MovesByNoNumber()
+    {
+        const double nan = double.NaN, infinite = double.PositiveInfinity;
+        yield return () => ("a viewport's width", c => c.SetViewport(nan, 10, 1));
+        yield return () => ("a viewport's height", c => c.SetViewport(10, infinite, 1));
+        yield return () => ("a pixel ratio", c => c.SetViewport(10, 10, nan));
+        yield return () => ("a bearing", c => c.SetBearing(nan));
+        yield return () => ("a jump's x", c => c.JumpTo(new WorldPoint(nan, 0.5)));
+        yield return () => ("a jump's y", c => c.JumpTo(new WorldPoint(0.5, infinite)));
+        yield return () => ("a jump's zoom", c => c.JumpTo(zoom: nan));
+        yield return () => ("a jump's bearing", c => c.JumpTo(zoom: 12, bearingDeg: double.NegativeInfinity));
+        yield return () => ("a pan's x", c => c.PanByScreen(nan, 5));
+        yield return () => ("a pan's y", c => c.PanByScreen(5, infinite));
+        yield return () => ("a zoom", c => c.ZoomAround(default, nan));
+        yield return () => ("a pinch's zoom", c => c.ZoomPlacing(infinite, new WorldPoint(0.5, 0.5), default));
+        yield return () => ("a move's x", c => c.MoveTo(new WorldPoint(nan, 0.5), 10));
+        yield return () => ("a move's y", c => c.MoveTo(new WorldPoint(0.5, nan), 10));
+        yield return () => ("a move's zoom", c => c.MoveTo(new WorldPoint(0.5, 0.5), infinite));
+        yield return () => ("a follow target's x", c => c.Follow(new WorldPoint(nan, 0.5)));
+        yield return () => ("a follow target's y", c => c.Follow(new WorldPoint(0.5, infinite)));
+        yield return () => ("a follow offset's x", c => c.SetFollowOffset(new ScreenPoint(nan, 0)));
+        yield return () => ("a follow offset's y", c => c.SetFollowOffset(new ScreenPoint(0, infinite)));
+    }
+
     [Test]
-    public async Task JumpTo_NonFiniteInput_ThrowsAndChangesNothing()
+    [MethodDataSource(nameof(MovesByNoNumber))]
+    public async Task A_Number_That_Is_None_Is_Refused_And_Moves_Nothing(string name, Action<MapCamera> move)
     {
         var cam = new MapCamera(800, 600);
         cam.JumpTo(new WorldPoint(0.4, 0.4), 10, 20);
         long v = cam.Version;
-        await Assert.That(() => cam.JumpTo(new WorldPoint(double.NaN, 0.5))).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => cam.JumpTo(new WorldPoint(0.5, double.PositiveInfinity))).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => cam.JumpTo(zoom: double.NaN)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => cam.JumpTo(zoom: 12, bearingDeg: double.NegativeInfinity)).Throws<ArgumentOutOfRangeException>();
+
+        await Assert.That(() => move(cam)).Throws<ArgumentOutOfRangeException>().Because(name);
+
         await Assert.That(cam.Version).IsEqualTo(v);
-        await Assert.That(cam.Zoom).IsEqualTo(10.0);
-        await Assert.That(cam.Center).IsEqualTo(new WorldPoint(0.4, 0.4));
+        await Assert.That((cam.Center, cam.Zoom, cam.BearingDeg)).IsEqualTo((new WorldPoint(0.4, 0.4), 10.0, 20.0));
+        await Assert.That((cam.ViewportWidth, cam.ViewportHeight, cam.DevicePixelRatio)).IsEqualTo((800.0, 600.0, 1.0));
+        await Assert.That((cam.IsFollowing, cam.FollowOffset)).IsEqualTo((false, default(ScreenPoint)));
     }
 
     [Test]
@@ -779,8 +800,6 @@ public class MapCameraTests
         await Assert.That(cam.Version).IsEqualTo(v + 1);
         cam.MoveTo(new WorldPoint(0.51, 0.49), 99);
         await Assert.That(cam.Zoom).IsEqualTo(20.0);
-        await Assert.That(() => cam.MoveTo(new WorldPoint(double.NaN, 0.5), 10)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => cam.MoveTo(new WorldPoint(0.5, 0.5), double.PositiveInfinity)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]

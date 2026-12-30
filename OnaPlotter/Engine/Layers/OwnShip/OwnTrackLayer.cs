@@ -80,7 +80,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     private readonly Action<GeoBounds> _onBounds;
     private LogGate _seedFailed = LogGate.UntilRecovered();
     private LogGate _appendFailed = LogGate.UntilRecovered();
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="animator">The camera animations (the view's): a move they
@@ -90,9 +89,9 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     /// one is taken again.</param>
     public OwnTrackLayer(GlEngineHost host, CameraAnimator animator, ILogger logger)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _animator = animator ?? throw new ArgumentNullException(nameof(animator));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _host = host;
+        _animator = animator;
+        _logger = logger;
         _trail = new ChunkedBatch(host.Scene, SceneSlot.Tracks, BatchKind.Lines, LineRecord.Floats, TrailRecordsPerChunk);
         _server = new ChunkedBatch(host.Scene, SceneSlot.Tracks, BatchKind.Lines, LineRecord.Floats);
         _colors = new ThemeColors(host, OnColors, SpeedColor.SlowToken, SpeedColor.MidToken, SpeedColor.FastToken);
@@ -125,7 +124,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     /// it. A malformed seed leaves the trail empty and is logged.</summary>
     public void SetColoredTrack(TrackFix[] fixes)
     {
-        if (_disposed) return;
         try
         {
             _runs.Seed(fixes);
@@ -146,7 +144,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     /// </summary>
     public void AppendFix(TrackFix fix, double prevLat, double prevLon)
     {
-        if (_disposed) return;
         try
         {
             _runs.Append(fix, prevLat, prevLon);
@@ -161,22 +158,19 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
 
     public void SetServerTrack(TrackFix[] fixes, bool clipToBounds)
     {
-        if (_disposed) return;
-        _serverFixes = fixes is { Length: > 0 } ? fixes : null;
+        _serverFixes = fixes.Length > 0 ? fixes : null;
         _clipToBounds = clipToBounds;
         ServerChanged();
     }
 
     public void SetServerTrackClipToBounds(bool enabled)
     {
-        if (_disposed) return;
         _clipToBounds = enabled;
         ServerChanged();
     }
 
     public void ClearServerTrack()
     {
-        if (_disposed) return;
         _serverFixes = null;
         _clipToBounds = false;
         ServerChanged();
@@ -203,8 +197,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             // drag, a fling or an animated move checks once it settles.
             if (_host.Gestures.IsIdle && !_animator.IsActive) rested = true;
         }
-        if (rested && _clipToBounds && _serverFixes is not null && !_serverSplitDirty
-            && (_clip is not { } clip || !TrackSplit.Covers(clip, camera.VisibleBounds())))
+        if (rested && !_serverSplitDirty && _clip is { } clip && !TrackSplit.Covers(clip, camera.VisibleBounds()))
             _serverSplitDirty = true;
         if (_trailDirty) WriteTrail();
         if (_serverSplitDirty) SplitServer(camera);
@@ -329,11 +322,9 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     private static byte Blend(byte from, byte to, double f) => (byte)Math.Round(from + f * (to - from));
 
     /// <summary>Takes the layer off the engine and its batches out of the
-    /// scene. Idempotent.</summary>
+    /// scene.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.Camera.BoundsChanged -= _onBounds;
         _host.RemoveStage(FramePhase.Layers, this);
         _colors.Dispose();

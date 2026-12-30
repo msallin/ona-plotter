@@ -191,6 +191,38 @@ public class S57SoundingsTests
         await Assert.That(Figures(rig)).IsEquivalentTo([1f]);
     }
 
+    // Both farther apart than the least distance of two figures.
+    [Test]
+    public async Task Of_Two_Figures_Too_Wide_For_Their_Places_The_Shallower_Is_Drawn()
+    {
+        var rig = Rig([At(0, 0, 1234), At(25, 0, 1235)]);
+        await Assert.That(Depths(rig)).IsEquivalentTo([1234f]);
+        await Assert.That(Enumerable.Range(0, Quads(rig)).Select(quad => Digit(rig, quad)))
+            .IsEquivalentTo([1, 2, 3, 4], CollectionOrdering.Matching);
+
+        rig.Look(13);
+
+        await Assert.That(Depths(rig)).IsEquivalentTo([1234f, 1235f]);
+    }
+
+    [Test]
+    public async Task No_Sounding_Runs_Into_The_Ring_Of_A_Shallower_Hazard()
+    {
+        var rig = Rig([At(26, 0, 200)], more: Wreck(Px(0, 0), 3));
+
+        await Assert.That(Shapes(rig)).IsEquivalentTo([(int)SpriteShape.ChartWreckDepth]);
+        await Assert.That(Depths(rig)).IsEmpty();
+    }
+
+    [Test]
+    public async Task No_Ring_Runs_Into_The_Figure_Of_A_Shallower_Sounding()
+    {
+        var rig = Rig([At(26, 0, 150)], more: Wreck(Px(0, 0), 200));
+
+        await Assert.That(Depths(rig)).IsEquivalentTo([150f]);
+        await Assert.That(Shapes(rig)).IsEquivalentTo([(int)SpriteShape.ChartWreckDeep]);
+    }
+
     // Drying over 10 km, which no chart has: every digit of the figure all the same.
     [Test]
     public async Task The_Largest_Drying_Height_Has_Five_Digits()
@@ -534,11 +566,16 @@ public class S57SoundingsTests
         await Assert.That(Quads(rig)).IsEqualTo(2);
     }
 
+    // The sprites come after the twelve of the hazards: the digits in two
+    // sizes, the point and the line under a drying height.
     [Test]
-    public async Task Without_Digits_There_Are_None_And_It_Is_Told()
+    [Arguments(12)]
+    [Arguments(12 + 20)]
+    [Arguments(12 + 20 + 1)]
+    public async Task Without_All_Their_Sprites_There_Are_None_And_It_Is_Told(int room)
     {
         var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, [At(0, 0, 3)]) };
-        CappedPacking.On(rig.Host.Atlas, 12);
+        CappedPacking.On(rig.Host.Atlas, room);
         rig.Add("enc");
         rig.Settle();
 

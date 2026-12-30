@@ -209,13 +209,12 @@ internal sealed class SwapCoordinator
         return drawn.ReplacedBy;
     }
 
-    /// <summary>Takes a removed chart out of its chain.</summary>
+    /// <summary>Takes a removed chart out of its chain; its own replacement
+    /// went before it.</summary>
     public static void Unlink(ChartTiles chart)
     {
         if (chart.Replaces is { } replaced) replaced.ReplacedBy = null;
-        if (chart.ReplacedBy is { } replacement) replacement.Replaces = null;
         chart.Replaces = null;
-        chart.ReplacedBy = null;
     }
 
     /// <summary>Checks every staged chart that asks for it

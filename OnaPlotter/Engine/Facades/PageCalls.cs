@@ -30,9 +30,9 @@ public sealed class PageCalls<TPage> where TPage : class
     /// <param name="tag">The map the log line names, as "[map]".</param>
     public PageCalls(TPage page, ILogger logger, string tag)
     {
-        _page = page ?? throw new ArgumentNullException(nameof(page));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _tag = tag ?? throw new ArgumentNullException(nameof(tag));
+        _page = page;
+        _logger = logger;
+        _tag = tag;
     }
 
     /// <summary>Completes when every call posted so far has run, those it

@@ -238,6 +238,30 @@ public class HistoryMapTests
             .IsEquivalentTo([VectorUrl]);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task An_Address_That_Took_Over_Is_The_Drawn_One(bool nextFrame)
+    {
+        var rig = new Rig();
+        rig.Bridge.Settle(5000);
+        rig.Map.SetVectorTileUrl(Next);
+        rig.Bridge.Frame();
+        while (rig.Bridge.Sources.Values.Contains(VectorUrl))
+        {
+            rig.Bridge.LoadAll();
+            rig.Bridge.Frame();
+        }
+        if (nextFrame) rig.Bridge.Frame();
+
+        // Another one is staged behind it, and is dropped for it again.
+        rig.Map.SetVectorTileUrl("https://vector.test/2/{z}/{x}/{y}.pbf");
+        rig.Map.SetVectorTileUrl(Next);
+
+        await Assert.That(rig.Bridge.Sources.Values.Where(u => u.StartsWith("https://vector.", StringComparison.Ordinal)))
+            .IsEquivalentTo([Next]);
+    }
+
     private const string Next = "https://vector.test/next/{z}/{x}/{y}.pbf";
 
     // Asks for another address whose every tile fails with that status, until
@@ -982,7 +1006,7 @@ public class HistoryMapTests
     }
 
     [Test]
-    public async Task Zoom_Buttons_Step_Whole_Levels_And_Grey_Out_At_The_Limit()
+    public async Task Zoom_Buttons_Step_Whole_Levels_And_Grey_Out_At_The_Limits()
     {
         var rig = new Rig();
         rig.Host.Camera.JumpTo(zoom: ChartUpscale.MapMaxZoom - 1.5);
@@ -995,6 +1019,13 @@ public class HistoryMapTests
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(ChartUpscale.MapMaxZoom - 1.0);
         await rig.CallbacksRun();
         await Assert.That(rig.Page.Count("viewport")).IsEqualTo(2);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.ZoomButtons).IsEqualTo((true, true));
+
+        rig.Host.Camera.JumpTo(zoom: rig.Host.Camera.MinZoom);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.ZoomButtons).IsEqualTo((true, false));
     }
 
     [Test]

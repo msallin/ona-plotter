@@ -104,4 +104,37 @@ public class FollowResumeTests
         r.Resume.Restart();
         await Assert.That(r.After(60)).IsEqualTo(0);
     }
+
+    // Timers that run out together have their callbacks queued: a touch of the
+    // chart may come before one of them.
+    [Test]
+    public async Task A_Timer_That_Ran_Out_Just_Before_A_Hold_Or_A_Cancel_Resumes_Nothing()
+    {
+        var time = new LateTimers();
+        int resumed = 0;
+        using var resume = new FollowResume(time, () => true, () => resumed++, () => { });
+        resume.SetDelay(TimeSpan.FromSeconds(10));
+        resume.Arm();
+
+        resume.Hold(true);
+        time.RunOut();
+        await Assert.That((resumed, resume.IsArmed)).IsEqualTo((0, true));
+
+        resume.Hold(false);
+        resume.Cancel();
+        time.RunOut();
+        await Assert.That(resumed).IsEqualTo(0);
+    }
+
+    // A timer that runs out when told, whatever it was set to.
+    private sealed class LateTimers : TimeProvider
+    {
+        public Action RunOut { get; private set; } = () => { };
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            RunOut = () => callback(state);
+            return base.CreateTimer(static _ => { }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
 }

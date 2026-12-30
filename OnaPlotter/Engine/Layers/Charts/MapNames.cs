@@ -77,8 +77,8 @@ public sealed class MapNames : IWakeSource, IDisposable
     /// <param name="others">A layer whose harbours are not named again.</param>
     public MapNames(GlEngineHost host, ILogger logger, IHarbourNames? others = null)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _host = host;
+        _logger = logger;
         _others = others;
         _listStage = new Stage(this, List);
         Glyphs = new GlyphAtlas(host.Bridge, logger, texture: QuadRecord.MapNameTexture, newPerFrame: NewPerFrame, maxHeightPx: MaxAtlasHeightPx);

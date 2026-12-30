@@ -83,7 +83,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private double _latitude;
     private double _longitude;
     private bool _holdsPlace;
-    private bool _disposed;
     // What the batches were last written from; equal values write nothing.
     private WorldPoint _at;
     private WorldPoint _centre;
@@ -108,8 +107,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         _antennaOffset = cfg.AntennaOffset;
         _antennaHeading = layer.HeadingRad;
         LabelKeyBase = labelKeyBase;
-        float opacity = (float)cfg.Opacity;
-        Opacity = float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0.75f;
+        Opacity = (float)cfg.Opacity;
         _processor = new RadarFrameProcessor(RadarId, image, cfg.Range, logger)
         {
             UseWireBearing = cfg.UseWireBearing,
@@ -288,7 +286,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// </summary>
     public void Draw(MapCamera camera)
     {
-        if (_disposed) return;
         if ((!FollowFix() && !_holdsPlace) || !_textures.EnsureMade())
         {
             TakeOff();
@@ -327,8 +324,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     // painted stays over the ground behind it. False without one.
     private bool FollowFix()
     {
-        if (_layer.BoatLatitude is not double lat || _layer.BoatLongitude is not double lon) return false;
-        bool sameFix = _fix == (lat, lon);
+        if (_layer.BoatLatitude is not double lat) return false;
+        double lon = _layer.BoatLongitude!.Value;
+        bool sameFix = Nullable.Equals(_fix, (lat, lon));
         if (sameFix && _antennaOffset == default)
         {
             _placedHeading = _antennaHeading;
@@ -439,11 +437,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         LabelVersion++;
     }
 
-    /// <summary>Closes the stream and frees the textures and batches. Idempotent.</summary>
+    /// <summary>Closes the stream and frees the textures and batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _stream.StateChanged -= _layer.RaiseState;
         _stream.PictureLost -= ClearPicture;
         _stream.PictureKept -= OnPictureKept;

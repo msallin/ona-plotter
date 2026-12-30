@@ -54,9 +54,9 @@ public sealed class ContextMenuLayer : IDisposable
 
     public ContextMenuLayer(GlEngineHost host, PageCalls<IMapPageCallbacks> page, IEditSessionState edits, IPageOverlay? overlay)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _page = page ?? throw new ArgumentNullException(nameof(page));
-        _edits = edits ?? throw new ArgumentNullException(nameof(edits));
+        _host = host;
+        _page = page;
+        _edits = edits;
         _overlay = overlay;
         _host.Gesture += OnGesture;
     }
@@ -95,7 +95,7 @@ public sealed class ContextMenuLayer : IDisposable
         // Mercator is conformal: one CSS px is 1 / scale world units in any
         // direction, also on a turned chart.
         double mpp = Projection.MetersPerWorldUnit(lat) / camera.Scale;
-        var menu = new Menu(lat, Projection.NormalizeLongitude(lon), x, y, h, double.IsFinite(mpp) ? mpp : 0);
+        var menu = new Menu(lat, Projection.NormalizeLongitude(lon), x, y, h, mpp);
         _page.Post(static (p, m) => p.OnMapContextMenu(m.Lat, m.Lon, m.X, m.Y, m.MapHeight, m.MetersPerPixel), menu,
             "context menu");
     }

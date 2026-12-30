@@ -86,7 +86,6 @@ public sealed class VectorTileStore
     /// default.</param>
     public VectorTileStore(Func<TileKey, bool> isWanted, ArrayPool<byte>? pool = null)
     {
-        ArgumentNullException.ThrowIfNull(isWanted);
         _isWanted = isWanted;
         _pool = pool ?? ArrayPool<byte>.Shared;
     }
@@ -127,7 +126,6 @@ public sealed class VectorTileStore
     /// <param name="length">The bytes of it that are the tile.</param>
     public bool Enqueue(TileKey key, int id, byte[] bytes, int length)
     {
-        ArgumentNullException.ThrowIfNull(bytes);
         ArgumentOutOfRangeException.ThrowIfNegative(length);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(length, bytes.Length);
         ArgumentOutOfRangeException.ThrowIfEqual(id, NoId);

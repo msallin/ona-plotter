@@ -118,7 +118,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     {
         _refreshVectorAddress = refreshVectorAddress;
         _life = new MapLifetime(bridge, logger, "[history]", time, gridPhaseMs, loadFailure: loadFailure);
-        _budget = budget ?? throw new ArgumentNullException(nameof(budget));
+        _budget = budget;
         _logger = logger;
         _markerHits = new MarkerHits(this);
     }
@@ -130,19 +130,14 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     internal GlEngineHost? Host => _life.Host;
 
     /// <summary>The vector map's names, once made (tests).</summary>
-    internal MapNames? Names => _base?.Names;
+    internal MapNames? Names => _base!.Names;
 
     public void Init(string elementId, double lat, double lon, int zoom,
         IReadOnlyList<HistoryBaseLayer> baseLayers, IHistoryMapCallbacks callbacks)
     {
-        ArgumentNullException.ThrowIfNull(baseLayers);
-        ArgumentNullException.ThrowIfNull(callbacks);
         if (_life.IsDisposed) return;
-        // The map zooms in to the highest maxZoom of its base layers.
-        double maxZoom = 0;
-        // The vector map's stops at its data, but it draws as deep as the chart goes.
-        foreach (var b in baseLayers) maxZoom = Math.Max(maxZoom, b.Vector ? ChartUpscale.MapMaxZoom : b.MaxZoom);
-        _life.Start(elementId, _budget, MinZoom, maxZoom > MinZoom ? maxZoom : ChartUpscale.MapMaxZoom, host =>
+        // As deep as the chart page: the vector map draws there too.
+        _life.Start(elementId, _budget, MinZoom, ChartUpscale.MapMaxZoom, host =>
         {
             _calls = new PageCalls<IHistoryMapCallbacks>(callbacks, _logger, "[history]");
             host.Camera.ZoomStep = ZoomStep;
@@ -167,58 +162,25 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             host.AddHitSource(_track);
             host.AddHitSource(_markerHits);
             _base.StartVector();
-        }, placesLabels: baseLayers.Any(b => b.Vector));
+        }, placesLabels: true);
     }
 
-    public void SetVectorTileUrl(string url)
-    {
-        if (Live() is null) return;
-        try { _base!.SetUrl(url); }
-        catch (Exception ex) { Logged(nameof(SetVectorTileUrl), ex); }
-    }
+    public void SetVectorTileUrl(string url) => OnMap(nameof(SetVectorTileUrl), _ => _base!.SetUrl(url));
 
-    public void SetBigType(bool enabled)
-    {
-        if (Live() is null) return;
-        try { _base!.SetBigType(enabled); }
-        catch (Exception ex) { Logged(nameof(SetBigType), ex); }
-    }
+    public void SetBigType(bool enabled) => OnMap(nameof(SetBigType), _ => _base!.SetBigType(enabled));
 
     // The lines' casing is there while images lie under them.
     private void FollowRaster(GlEngineHost host) =>
         host.Theme.SetRaster(_base!.HasImages || _charts.Count > 0);
 
-    public void SetNightMode(bool enabled)
-    {
-        if (Live() is not { } host) return;
-        try { host.Theme.SetNight(enabled); }
-        catch (Exception ex) { Logged(nameof(SetNightMode), ex); }
-    }
+    public void SetNightMode(bool enabled) => OnMap(nameof(SetNightMode), host => host.Theme.SetNight(enabled));
 
-    public void SetChartTheme(ChartThemeChoice choice)
-    {
-        if (Live() is not { } host) return;
-        try { host.Theme.SetChoice(choice); }
-        catch (Exception ex) { Logged(nameof(SetChartTheme), ex); }
-    }
+    public void SetChartTheme(ChartThemeChoice choice) => OnMap(nameof(SetChartTheme), host => host.Theme.SetChoice(choice));
 
-    public void RefreshPalette()
-    {
-        if (Live() is not { } host) return;
-        try { host.Theme.Refresh(); }
-        catch (Exception ex) { Logged(nameof(RefreshPalette), ex); }
-    }
+    public void RefreshPalette() => OnMap(nameof(RefreshPalette), static host => host.Theme.Refresh());
 
-    public void SetView(double lat, double lon, int zoom)
-    {
-        if (Live() is not { } host) return;
-        try
-        {
-            var target = (Near(host, lat, lon), (double)zoom);
-            host.MoveCamera(static (cam, t) => cam.JumpTo(t.Item1, t.Item2), target);
-        }
-        catch (Exception ex) { Logged(nameof(SetView), ex); }
-    }
+    public void SetView(double lat, double lon, int zoom) => OnMap(nameof(SetView), host =>
+        host.MoveCamera(static (cam, to) => cam.JumpTo(to.Center, to.Zoom), (Center: Near(host, lat, lon), Zoom: (double)zoom)));
 
     public void SetBoatMarker(double lat, double lon, string color, bool current) =>
         SetMarker(_boat, lat, lon, color, current ? BoatTooltip : LastBoatTooltip);
@@ -226,106 +188,77 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     public void SetPlaybackMarker(double lat, double lon, string color) =>
         SetMarker(_playback, lat, lon, color, PlaybackTooltip);
 
-    public void MovePlaybackMarker(double lat, double lon)
+    public void MovePlaybackMarker(double lat, double lon) => OnMap(nameof(MovePlaybackMarker), host =>
     {
-        if (Live() is not { } host || !_playback.Visible) return;
-        try
-        {
-            _playback.World = Near(host, lat, lon);
-            _markersDirty = true;
-            host.RequestFrame();
-        }
-        catch (Exception ex) { Logged(nameof(MovePlaybackMarker), ex); }
-    }
+        if (!_playback.Visible) return;
+        _playback.World = Near(host, lat, lon);
+        _markersDirty = true;
+        host.RequestFrame();
+    });
 
-    public void HidePlaybackMarker()
+    public void HidePlaybackMarker() => OnMap(nameof(HidePlaybackMarker), host =>
     {
-        if (Live() is not { } host || !_playback.Visible) return;
-        try
-        {
-            _playback.Visible = false;
-            if (ReferenceEquals(_tooltipItem, _playback)) HideTooltip();
-            _markersDirty = true;
-            host.RequestFrame();
-        }
-        catch (Exception ex) { Logged(nameof(HidePlaybackMarker), ex); }
-    }
+        if (!_playback.Visible) return;
+        _playback.Visible = false;
+        if (ReferenceEquals(_tooltipItem, _playback)) HideTooltip();
+        _markersDirty = true;
+        host.RequestFrame();
+    });
 
     // A marker set again lands on top.
-    private void SetMarker(Marker marker, double lat, double lon, string color, string tooltip)
+    private void SetMarker(Marker marker, double lat, double lon, string color, string tooltip) => OnMap("SetMarker", host =>
     {
-        if (Live() is not { } host) return;
-        try
-        {
-            // A tooltip on screen is otherwise written only as the hover reaches
-            // the marker.
-            if (marker.Tooltip != tooltip && ReferenceEquals(_tooltipItem, marker)) host.Bridge.SetTooltip(tooltip);
-            marker.Tooltip = tooltip;
-            marker.World = Near(host, lat, lon);
-            marker.ColorCss = color;
-            Paint(host, marker);
-            marker.Order = _nextOrder++;
-            marker.Visible = true;
-            _markersDirty = true;
-            host.RequestFrame();
-        }
-        catch (Exception ex) { Logged("SetMarker", ex); }
-    }
+        // A tooltip on screen is otherwise written only as the hover reaches
+        // the marker.
+        if (marker.Tooltip != tooltip && ReferenceEquals(_tooltipItem, marker)) host.Bridge.SetTooltip(tooltip);
+        marker.Tooltip = tooltip;
+        marker.World = Near(host, lat, lon);
+        marker.ColorCss = color;
+        Paint(host, marker);
+        marker.Order = _nextOrder++;
+        marker.Visible = true;
+        _markersDirty = true;
+        host.RequestFrame();
+    });
 
-    public void AddChartLayer(string id, string url, int minZoom, int maxZoom, double opacity, double[]? bounds)
-    {
-        if (Live() is not { } host || _charts.ContainsKey(id)) return;
-        try
+    public void AddChartLayer(string id, string url, int minZoom, int maxZoom, double opacity, double[]? bounds) =>
+        OnMap(nameof(AddChartLayer), host =>
         {
+            if (_charts.ContainsKey(id)) return;
             _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, GeoBounds.FromChart(bounds), SceneSlot.BaseCharts,
                 ChartOrderBase + _chartCount++, opacity);
             FollowRaster(host);
-        }
-        catch (Exception ex) { Logged(nameof(AddChartLayer), ex); }
-    }
+        });
 
-    public void RemoveChartLayer(string id)
+    public void RemoveChartLayer(string id) => OnMap(nameof(RemoveChartLayer), host =>
     {
-        if (Live() is not { } host || !_charts.Remove(id, out var batch)) return;
-        try
-        {
-            host.Tiles.Remove(batch);
-            FollowRaster(host);
-        }
-        catch (Exception ex) { Logged(nameof(RemoveChartLayer), ex); }
-    }
+        if (!_charts.Remove(id, out var batch)) return;
+        host.Tiles.Remove(batch);
+        FollowRaster(host);
+    });
 
-    public void RenderSegments(IReadOnlyList<HistorySegmentRender.SegmentPayload> segments, bool fitBounds)
-    {
-        ArgumentNullException.ThrowIfNull(segments);
-        if (Live() is not { } host) return;
-        try
+    public void RenderSegments(IReadOnlyList<HistorySegmentRender.SegmentPayload> segments, bool fitBounds) =>
+        OnMap(nameof(RenderSegments), host =>
         {
             _nextOrder = _track.Render(host.Scene, host.Atlas, segments, host.Theme.Color, host.Camera, _nextOrder);
             HideTooltip();
             _trackDirty = true;
             if (fitBounds && _track.TryBounds(out var min, out var max)) Fit(host, min, max);
             host.RequestFrame();
-        }
-        catch (Exception ex) { Logged(nameof(RenderSegments), ex); }
-    }
+        });
 
-    public void FitSegment(int segmentIndex)
+    public void FitSegment(int segmentIndex) => OnMap(nameof(FitSegment), host =>
     {
-        if (Live() is not { } host || !_track.TryBoundsOf(segmentIndex, out var min, out var max)) return;
-        try
-        {
-            // The map may have been hidden behind the table and resized
-            // meanwhile.
-            host.Measure();
-            Fit(host, min, max);
-        }
-        catch (Exception ex) { Logged(nameof(FitSegment), ex); }
-    }
+        if (!_track.TryBoundsOf(segmentIndex, out var min, out var max)) return;
+        // The map may have been hidden behind the table and resized
+        // meanwhile.
+        host.Measure();
+        Fit(host, min, max);
+    });
 
     public double[]? GetViewportBounds()
     {
-        if (Live() is not { } host || !host.Camera.IsVisible) return null;
+        if (_life.Live is not { } host || !host.Camera.IsVisible) return null;
         var b = host.Camera.VisibleBounds();
         return [b.South, b.West, b.North, b.East];
     }
@@ -340,9 +273,14 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     private static WorldPoint Near(GlEngineHost host, double lat, double lon) =>
         WorldWrap.NearView(Projection.ToWorld(lat, lon), host.Camera);
 
-    private GlEngineHost? Live() => _life.Live;
-
-    private void Logged(string entry, Exception ex) => _life.Logged(entry, ex);
+    // One call of the page: nothing before the map started or once the page
+    // left, and a failure is logged.
+    private void OnMap(string entry, Action<GlEngineHost> call)
+    {
+        if (_life.Live is not { } host) return;
+        try { call(host); }
+        catch (Exception ex) { _life.Logged(entry, ex); }
+    }
 
     // The Layers phase of the frame: night mode, the theme's colours, and batches whose data or atlas rects changed.
     void IFrameStage.Run(double t)
@@ -386,7 +324,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     {
         var cam = host.Camera;
         var buttons = (cam.Zoom < cam.MaxZoom, cam.Zoom > cam.MinZoom);
-        if (_zoomButtons == buttons) return;
+        if (_zoomButtons is { } shown && shown == buttons) return;
         _zoomButtons = buttons;
         host.Bridge.SetZoomButtons(buttons.Item1, buttons.Item2);
     }
@@ -423,7 +361,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     }
 
     private void OnBoundsChanged(GeoBounds b) =>
-        _calls?.Post(static (page, b) =>
+        _calls!.Post(static (page, b) =>
         {
             page.OnHistoryViewportChanged(b.South, b.West, b.North, b.East);
             return Task.CompletedTask;
@@ -432,7 +370,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     /// <summary>Completes when every page callback posted so far has run.
     /// It exists for the tests, which await it instead of polling or
     /// sleeping; nothing in the app reads it.</summary>
-    internal Task CallbacksRun => _calls?.Run ?? Task.CompletedTask;
+    internal Task CallbacksRun => _calls!.Run;
 
     private void OnGesture(GestureEvent e)
     {
@@ -446,7 +384,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             else HideTooltip();
         }
         if (hit is { Item: HistoryTrackLayer.Segment segment })
-            _calls?.Post(static (page, index) => page.OpenTripDetailFromMap(index), segment.Index, "trip details");
+            _calls!.Post(static (page, index) => page.OpenTripDetailFromMap(index), segment.Index, "trip details");
     }
 
     private void OnHoverChanged(ScreenPoint? p)
@@ -467,9 +405,9 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     {
         var host = _life.Host!;
         var hit = host.HitTest(p, pointer);
-        if (!hit.IsHit) return null;
         if (hit.Target.Batch == _boat.Batch) return (_boat, -1);
         if (hit.Target.Batch == _playback.Batch) return (_playback, -1);
+        // A miss is none of the track's either.
         return _track.TryResolve(hit, host.Hits, out var segment, out int point) ? (segment, point) : null;
     }
 
@@ -501,12 +439,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             if (_tooltipItem is null) bridge.SetInteractive(true);
             _tooltipItem = item;
             _tooltipPoint = point;
-            bridge.SetTooltip(item switch
-            {
-                HistoryTrackLayer.Segment s => HistoryTrackLayer.TooltipAt(s, point),
-                Marker m => m.Tooltip,
-                _ => null,
-            });
+            bridge.SetTooltip(item is Marker marker ? marker.Tooltip : HistoryTrackLayer.TooltipAt((HistoryTrackLayer.Segment)item, point));
         }
         bridge.PlaceTooltip(at.X, at.Y);
     }
@@ -540,7 +473,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
         host.RemoveStage(FramePhase.Layers, this);
         host.RemoveHitSource(_track);
         host.RemoveHitSource(_markerHits);
-        _base?.Dispose();
+        _base!.Dispose();
     }
 }
 

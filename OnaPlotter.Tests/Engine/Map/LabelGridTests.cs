@@ -201,8 +201,8 @@ public class LabelGridTests
     public async Task AddBlockedInColumn_A_Leader_Beside_The_Column_Blocks_Nothing_Of_It()
     {
         // Within the same cell: one slanting down to x 20, one straight down
-        // at x 50, the column between them.
-        var grid = Grid(LabelBox.Segment(5, 5, 20, 40, 0), LabelBox.Segment(50, 5, 50, 40, 1));
+        // at x 10 and one at x 50, the column between them.
+        var grid = Grid(LabelBox.Segment(5, 5, 20, 40, 0), LabelBox.Segment(10, 5, 10, 40, 1), LabelBox.Segment(50, 5, 50, 40, 2));
         await Assert.That(Column(grid, 25, 45, 0, 60).Length).IsEqualTo(0);
         await Assert.That(Column(grid, 15, 45, 0, 60).Length).IsEqualTo(1);
     }

@@ -93,6 +93,15 @@ public class TileCacheTests
     }
 
     [Test]
+    public async Task RingsFor_StopsWhereACoveringIsTooLargeToCount()
+    {
+        var cam = SixByFive();
+        int rings = new TileBudget(Tile, 1.0, 200).RingsFor(1, cam, WholeWorld with { RingTileBytes = 1 });
+        await Assert.That(TilePyramid.CountCovering(cam, 10, rings)).IsGreaterThan(0);
+        await Assert.That(TilePyramid.CountCovering(cam, 10, rings + 1)).IsEqualTo(-1);
+    }
+
+    [Test]
     public async Task RingsFor_VisibleSetAloneOverBudget_GivesZeroRings()
     {
         var b = new TileBudget(10 * Tile, 0.7, 3);

@@ -45,7 +45,7 @@ public sealed class SlotColorFilters
     /// alone.</param>
     public SlotColorFilters(GlEngineHost host, bool nightWash)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _host = host;
         _nightWash = nightWash;
         // The renderer starts every slot at the identity.
         for (int i = 0; i < _sent.Length; i++)

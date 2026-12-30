@@ -227,7 +227,7 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
             // also when the transport throws.
             ArmWatchdog();
             // Equal: no spoke since the last resume, the same old picture.
-            if (_keptSpokeAt != _lastSpokeAt)
+            if (!Nullable.Equals(_keptSpokeAt, _lastSpokeAt))
             {
                 _keptSpokeAt = _lastSpokeAt;
                 if (!Raise(PictureKept))
@@ -268,26 +268,26 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
 
     void IRadarSpokeConnectionEvents.OnOpened(IRadarSpokeConnection connection)
     {
-        if (_disposed || !ReferenceEquals(connection, _socket)) return;
+        if (!ReferenceEquals(connection, _socket)) return;
         _openedAt = Now();
     }
 
     void IRadarSpokeConnectionEvents.OnFrame(IRadarSpokeConnection connection, ReadOnlySpan<byte> frame)
     {
-        if (_disposed || !ReferenceEquals(connection, _socket)) return;
+        if (!ReferenceEquals(connection, _socket)) return;
         ClockMoment now = Now();
         if (State != RadarStreamState.Stale && (_keptSpokeAt ?? _lastSpokeAt) is { } oldest && Age(oldest, now) >= StaleAfter)
         {
             // The device slept, the watchdog's timer with it: what is too
             // old goes before the new spokes paint into the picture.
             OnWatchdog();
-            if (_disposed || !ReferenceEquals(connection, _socket)) return;
+            if (!ReferenceEquals(connection, _socket)) return;
         }
         _stats.NoteFrame();
         if (_clearOwed)
         {
             RaisePictureLost();
-            if (_clearOwed || _disposed || !ReferenceEquals(connection, _socket)) return;
+            if (_clearOwed || !ReferenceEquals(connection, _socket)) return;
         }
         RadarFrameOutcome outcome;
         try
@@ -337,15 +337,13 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
                 if (Interrupted(generation)) break;
                 SetState(RadarStreamState.NoHeading);
                 break;
-            default:
-                throw new InvalidOperationException("Unknown radar frame outcome.");
         }
     }
 
     void IRadarSpokeConnectionEvents.OnClosed(IRadarSpokeConnection connection, int closeCode, string? reason)
     {
         // A socket replaced or paused closes late; only the current one counts.
-        if (_disposed || _paused || !ReferenceEquals(connection, _socket)) return;
+        if (!ReferenceEquals(connection, _socket)) return;
         // A too-slow close with nothing delivered may be a server that
         // never streams; that one backs off like any close.
         bool tooSlow = closeCode == CloseTooSlow && _stats.SpokesAccepted > 0;
@@ -416,7 +414,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
 
     private void OnRetryDue()
     {
-        if (_disposed) return;
         // Gone stale in the wait, there is no picture whose clock to keep: on
         // it the new socket would be replaced as silent long too soon. After
         // a sleep this timer may come before the watchdog's.
@@ -426,7 +423,7 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
 
     private void OnWatchdog()
     {
-        if (_disposed || !Watching) return;
+        if (!Watching) return;
         ClockMoment now = Now();
         TimeSpan silent = Age(SilenceStart(), now);
         if (State == RadarStreamState.Stale)
@@ -443,7 +440,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
             RaisePictureLost();
             if (Interrupted(generation)) return;
             SetState(RadarStreamState.Stale);
-            if (Interrupted(generation)) return;
         }
         else if (_keptSpokeAt is { } kept && Age(kept, now) >= StaleAfter)
         {
@@ -479,7 +475,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
     // (nothing is kept then).
     private void ArmWatchdog()
     {
-        if (_disposed) return;
         if (!Watching)
         {
             _watchdog.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -526,7 +521,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
 
     private void RaisePictureLost()
     {
-        if (_disposed) return;
         _keptSpokeAt = null;
         _clearOwed = !Raise(PictureLost);
     }
@@ -568,7 +562,7 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
 
     private void SetState(RadarStreamState state)
     {
-        if (_disposed || State == state) return;
+        if (State == state) return;
         State = state;
         RaiseState(state);
     }

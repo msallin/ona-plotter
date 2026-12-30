@@ -33,7 +33,7 @@ internal struct VertexDrag
     public void End() => this = default;
 
     /// <summary>Great-circle distance from the drag's start to the given
-    /// position, 0 with no drag.</summary>
+    /// position, during a drag.</summary>
     public readonly double DeltaMeters(double lat, double lon) =>
-        IsActive ? GeoMath.HaversineMeters(OriginLat, OriginLon, lat, lon) : 0.0;
+        GeoMath.HaversineMeters(OriginLat, OriginLon, lat, lon);
 }

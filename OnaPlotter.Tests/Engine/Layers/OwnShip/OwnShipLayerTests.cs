@@ -445,8 +445,8 @@ public class OwnShipLayerTests
         await Assert.That(rig.LineStart(batch, 0).Y).IsEqualTo(boat.Y - 926 / perPx).Within(0.5);
         rig.Session.Layers.OwnShip.SetUnits(UnitSystem.NauticalMetric);
 
-        // A bad base keeps the last one; off takes rings and labels off.
-        rig.Session.Layers.OwnShip.SetDistanceRings(true, double.NaN, 2);
+        // Another count; off takes rings and labels off.
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 2);
         rig.Run();
         await Assert.That(rig.Lines(batch)).IsEqualTo(2 * DistanceRings.Segments);
         rig.Session.Layers.OwnShip.SetDistanceRings(false, 0.5, 2);

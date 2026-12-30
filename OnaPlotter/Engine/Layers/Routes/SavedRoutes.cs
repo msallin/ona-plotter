@@ -28,7 +28,6 @@ internal sealed class SavedRoutes : IDisposable
     private readonly SortedList<long, Route> _byKey = [];
     private long _lastKey;
     private float[] _records = [];
-    private bool _disposed;
 
     public SavedRoutes(SceneBuffers scene)
     {
@@ -51,7 +50,6 @@ internal sealed class SavedRoutes : IDisposable
         /// when that is something else than before.</summary>
         public bool Describe(string? name, double totalMeters, string?[]? pointLabels)
         {
-            if (!double.IsFinite(totalMeters)) totalMeters = 0;
             if (string.Equals(name, Name, StringComparison.Ordinal) && totalMeters == TotalMeters
                 && pointLabels.AsSpan().SequenceEqual(PointLabels)) return false;
             (Name, TotalMeters, PointLabels) = (name, totalMeters, pointLabels);
@@ -129,8 +127,7 @@ internal sealed class SavedRoutes : IDisposable
             var o = new WorldPoint(origin.X - shape.Shift, origin.Y);
             n += Polylines.WriteRecords(shape.World, o, LineWidthPx, 0, 0, line, _records.AsSpan(n * LineRecord.Floats));
         }
-        if (n > 0) _scene.Set(Lines, origin, _records.AsSpan(0, n * LineRecord.Floats), LineOrder);
-        else _scene.Remove(Lines);
+        _scene.SetOrRemove(Lines, origin, _records.AsSpan(0, n * LineRecord.Floats), LineOrder);
         n = 0;
         for (int r = 0; r < Routes.Count; r++)
         {
@@ -180,11 +177,9 @@ internal sealed class SavedRoutes : IDisposable
         return vertex < route.Shape.Count;
     }
 
-    /// <summary>Destroys the batches. Idempotent.</summary>
+    /// <summary>Destroys the batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _scene.Destroy(Lines);
         _scene.Destroy(Dots);
     }

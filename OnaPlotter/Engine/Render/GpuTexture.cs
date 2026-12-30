@@ -58,8 +58,6 @@ public sealed class GpuTexture : IDisposable
     /// texture size (before the mount, or after it is gone).</exception>
     public GpuTexture(IGlBridge bridge, IMapEngineHealth health, int width, int height, TextureFormat format)
     {
-        ArgumentNullException.ThrowIfNull(bridge);
-        ArgumentNullException.ThrowIfNull(health);
         if (!Enum.IsDefined(format)) throw new ArgumentOutOfRangeException(nameof(format), format, "no such texture format");
         int max = bridge.MaxTextureSize();
         if (max < 1) throw new InvalidOperationException("no renderer answers a texture size: make the texture after the mount");
@@ -101,7 +99,6 @@ public sealed class GpuTexture : IDisposable
     {
         TextureFormat.Rgba8 => 4,
         TextureFormat.R8 => 1,
-        _ => throw new ArgumentOutOfRangeException(nameof(format), format, "no such texture format"),
     };
 
     /// <summary>

@@ -25,10 +25,9 @@ public sealed class FollowResume : IDisposable
     /// changed.</param>
     public FollowResume(TimeProvider time, Func<bool> mayResume, Action resume, Action armedChanged)
     {
-        ArgumentNullException.ThrowIfNull(time);
-        _mayResume = mayResume ?? throw new ArgumentNullException(nameof(mayResume));
-        _resume = resume ?? throw new ArgumentNullException(nameof(resume));
-        _armedChanged = armedChanged ?? throw new ArgumentNullException(nameof(armedChanged));
+        _mayResume = mayResume;
+        _resume = resume;
+        _armedChanged = armedChanged;
         _timer = time.CreateTimer(static s => ((FollowResume)s!).OnDue(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 

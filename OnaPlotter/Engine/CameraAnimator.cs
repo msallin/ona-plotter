@@ -37,7 +37,9 @@ namespace OnaPlotter.Engine;
 /// follow. One that runs when the setting changes runs out, and a coast stays:
 /// it goes on with the helm's own drag.</para>
 ///
-/// <para>Per frame nothing is allocated.</para>
+/// <para>Every number it takes is finite and every duration positive: the
+/// layers check what comes from the page. Per frame nothing is
+/// allocated.</para>
 /// </summary>
 public sealed class CameraAnimator : IFrameStage, IDisposable
 {
@@ -141,10 +143,10 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// (<see cref="GlEngineHost.ReducedMotion"/>).</param>
     public CameraAnimator(MapCamera camera, GestureRecognizer gestures, Action requestFrame, Func<bool> reducedMotion)
     {
-        _camera = camera ?? throw new ArgumentNullException(nameof(camera));
-        _gestures = gestures ?? throw new ArgumentNullException(nameof(gestures));
-        _requestFrame = requestFrame ?? throw new ArgumentNullException(nameof(requestFrame));
-        _reducedMotion = reducedMotion ?? throw new ArgumentNullException(nameof(reducedMotion));
+        _camera = camera;
+        _gestures = gestures;
+        _requestFrame = requestFrame;
+        _reducedMotion = reducedMotion;
         _gestures.Recognized += OnGesture;
         _camera.FollowEngaged += CancelMove;
         _camera.WorldRebased += OnWorldRebased;
@@ -183,7 +185,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// <paramref name="by"/> says whose pan it is.</summary>
     public void PanBy(ScreenPoint offset, MovedBy by, double durationMs = PanDurationMs)
     {
-        if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y) || (offset.X == 0 && offset.Y == 0)) return;
         var target = _camera.ScreenToWorld(_camera.ViewportCenter + offset);
         MoveOrJump(target, TargetZoom, near: true, durationMs, durationMs, by);
     }
@@ -199,7 +200,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// </summary>
     public void SetView(WorldPoint center, double zoom)
     {
-        if (!double.IsFinite(center.X) || !double.IsFinite(center.Y) || !double.IsFinite(zoom)) return;
         double z = Math.Clamp(zoom, _camera.MinZoom, _camera.MaxZoom);
         var target = new WorldPoint(center.X, Math.Clamp(center.Y, 0.0, 1.0));
         var offset = _camera.WorldToScreen(target) - _camera.ViewportCenter;
@@ -223,7 +223,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// </summary>
     public void ZoomAbout(double zoom, ScreenPoint pivot)
     {
-        if (!double.IsFinite(zoom) || !double.IsFinite(pivot.X) || !double.IsFinite(pivot.Y)) return;
         double z = Math.Clamp(zoom, _camera.MinZoom, _camera.MaxZoom);
         if (z == _camera.Zoom)
         {
@@ -250,7 +249,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// </summary>
     public void FlyTo(WorldPoint center, double zoom, double durationMs)
     {
-        if (!double.IsFinite(center.X) || !double.IsFinite(center.Y) || !double.IsFinite(zoom)) return;
         double z = Math.Clamp(zoom, _camera.MinZoom, _camera.MaxZoom);
         var target = new WorldPoint(center.X, Math.Clamp(center.Y, 0.0, 1.0));
         // In start-zoom pixels.
@@ -262,7 +260,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         if (u1 == 0) u1 = 1;
         double r0 = FlyR(w0, w1, u1, end: false);
         double length = (FlyR(w0, w1, u1, end: true) - r0) / FlyRho;
-        if (_reducedMotion() || !double.IsFinite(length) || !(length > 0) || !(durationMs > 0))
+        if (_reducedMotion() || !double.IsFinite(length) || !(length > 0))
         {
             Jump(target, z);
             return;
@@ -284,7 +282,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// </summary>
     public void TurnTo(double bearingDeg)
     {
-        if (!double.IsFinite(bearingDeg)) return;
         double step = Math.Abs(Angle.Delta(_lastTurnTarget ?? _camera.BearingDeg, bearingDeg));
         _lastTurnTarget = bearingDeg;
         if (step >= SmoothTurnMinDeg && _reducedMotion())
@@ -324,7 +321,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// </summary>
     public void ShiftFollowTo(ScreenPoint offset)
     {
-        if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y)) return;
         if (_reducedMotion())
         {
             EndShift(offset);
@@ -463,7 +459,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private void StepMove(double t)
     {
         if (double.IsNaN(_moveStartT)) _moveStartT = t;
-        double p = _moveDurationMs > 0 ? (t - _moveStartT) / _moveDurationMs : 1;
+        double p = (t - _moveStartT) / _moveDurationMs;
         if (p >= 1)
         {
             ApplyEnd();

@@ -180,6 +180,45 @@ public class TileLayersTests
     }
 
     [Test]
+    public async Task A_Layer_With_Failed_Tiles_Removed_While_The_Context_Is_Lost_Does_Not_Stop_The_Restore()
+    {
+        var (host, bridge) = Make();
+        var gone = host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        bridge.Frame();
+        bridge.FailAll(503);
+        bridge.Frame();
+        var stays = host.Tiles.Add("b/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 1, 1);
+        bridge.Settle();
+        int drawn = host.Scene[stays].Vertices.Length;
+        await Assert.That(drawn).IsGreaterThan(0);
+
+        bridge.LoseContext();
+        host.Tiles.Remove(gone);
+        bridge.RestoreContext();
+        bridge.Settle();
+
+        await Assert.That(host.Scene[stays].Vertices.Length).IsEqualTo(drawn);
+    }
+
+    [Test]
+    public async Task A_Layer_Changed_Right_After_A_Lost_Context_Names_No_Texture_That_Is_Gone()
+    {
+        var (host, bridge) = Make();
+        var id = host.Tiles.Add("osm/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        bridge.Settle();
+        int drawn = host.Scene[id].Vertices.Length;
+        await Assert.That(drawn).IsGreaterThan(0);
+
+        bridge.LoseContext();
+        bridge.RestoreContext();
+        host.Tiles.SetOpacity(id, 0.5);
+        await Assert.That(host.Scene[id].Vertices.Length).IsEqualTo(0);
+
+        bridge.Settle();
+        await Assert.That(host.Scene[id].Vertices.Length).IsEqualTo(drawn);
+    }
+
+    [Test]
     public async Task The_Swap_Policy_And_Swap_State_Pass_Through_By_Layer()
     {
         var (host, bridge) = Make();

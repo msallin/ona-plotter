@@ -1,6 +1,8 @@
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
+using OnaPlotter.Tests.Engine.Vector;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -11,14 +13,29 @@ namespace OnaPlotter.Tests.Engine;
 /// </summary>
 public class GlEngineHostBytesTests
 {
+    private const int Source = 1;
+
+    private static readonly byte[] Sea = new MvtWriter()
+        .Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("class", "ocean"))).ToArray();
+
+    /// <summary>A clock a second on whenever it is read: decoding has used up
+    /// its share of the frame after one tile.</summary>
+    private sealed class OneTileAFrame : TimeProvider
+    {
+        private long _now;
+        public override long TimestampFrequency => 1;
+        public override long GetTimestamp() => ++_now;
+    }
+
     private sealed class Rig
     {
         public Rig()
         {
-            Host = new GlEngineHost(Bridge, new MapEngineHealth(), TileBudget.For(false), Logger, 0, 20, gridPhaseMs: 0);
+            Host = new GlEngineHost(Bridge, new MapEngineHealth(), TileBudget.For(false), Logger, 0, 20, gridPhaseMs: 0,
+                tileBudgetClock: new OneTileAFrame());
             Host.Mount("map");
             Host.Camera.JumpTo(new WorldPoint(132.5 / 256, 90.5 / 256), 9, 0);
-            Host.Frame.AddChart(7, new ChartTileSource(0, 14, 4, tileSizePx: 512, zoomOffset: -1), 0, "https://t.example/{z}/{x}/{y}.pbf", kind: TileSourceKind.Bytes);
+            Host.Tiles.Add("https://t.example/{z}/{x}/{y}.pbf", VectorTiles.SourceOf(OsmBaseStyle.Chart, 0, 14, null), SceneSlot.BaseCharts, 0, 1, OsmBaseStyle.Chart);
             Host.RequestFrame();
             Bridge.Frame();
         }
@@ -34,7 +51,7 @@ public class GlEngineHostBytesTests
     public async Task A_File_Goes_From_The_Renderer_Into_The_Store()
     {
         var rig = new Rig();
-        await Assert.That(rig.Bridge.SourceKinds[7]).IsEqualTo(TileSourceKind.Bytes);
+        await Assert.That(rig.Bridge.SourceKinds[Source]).IsEqualTo(TileSourceKind.Bytes);
         int id = rig.Bridge.Pending.Keys.First();
         var key = rig.Pending(id);
         byte[] file = [1, 2, 3, 4, 5];
@@ -54,7 +71,7 @@ public class GlEngineHostBytesTests
         rig.Host.Vectors.MarkReady(key, 1000, hasGaps: false);
         rig.Host.Frame.OnTileLoaded(id, 2000, rig.Bridge.Clock);
         await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(2000);
-        rig.Host.Frame.RemoveChart(7);
+        rig.Host.Frame.RemoveChart(Source);
         await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
         await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(0);
     }
@@ -64,13 +81,15 @@ public class GlEngineHostBytesTests
     {
         var rig = new Rig();
         int[] ids = [.. rig.Bridge.Pending.Keys];
-        rig.Bridge.BringBytes(ids[0], [1, 2, 3]);
+        rig.Bridge.BringBytes(ids[0], Sea);
+        rig.Bridge.BringBytes(ids[1], Sea);
         rig.Host.Camera.JumpTo(new WorldPoint(0.2, 0.4), 9, 0);
         rig.Bridge.Frame();
         await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
-        await Assert.That(rig.Bridge.Cancelled).Contains(ids[0]);
+        // The frame had time to decode one of them, which nobody wants either.
+        await Assert.That(rig.Bridge.Cancelled).Contains(ids[1]);
 
-        rig.Bridge.BringBytes(ids[1], [1, 2, 3]);
+        rig.Bridge.BringBytes(ids[2], Sea);
         await Assert.That(rig.Bridge.TileFiles).IsEmpty();
         await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
     }
@@ -109,14 +128,14 @@ public class GlEngineHostBytesTests
         var rig = new Rig();
         int[] ids = [.. rig.Bridge.Pending.Keys];
         var keys = ids.Select(rig.Pending).ToList();
-        rig.Bridge.BringBytes(ids[0], [1, 2, 3]);
+        rig.Bridge.BringBytes(ids[0], Sea);
         rig.Bridge.LoseContext();
         rig.Bridge.RestoreContext();
         rig.Bridge.Frame();
 
         await Assert.That(rig.Bridge.Pending.Keys.Select(rig.Pending)).IsEquivalentTo(keys.Skip(1));
         await Assert.That(rig.Bridge.Pending.Keys.Intersect(ids)).IsEmpty();
-        foreach (int id in rig.Bridge.Pending.Keys.ToList()) rig.Bridge.BringBytes(id, [1, 2, 3]);
+        foreach (int id in rig.Bridge.Pending.Keys.ToList()) rig.Bridge.BringBytes(id, Sea);
         await Assert.That(rig.Host.Vectors.Count).IsEqualTo(keys.Count);
     }
 }

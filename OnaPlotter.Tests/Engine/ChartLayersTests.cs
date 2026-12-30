@@ -676,12 +676,10 @@ public class ChartLayersTests
     public async Task Bad_Calls_Are_Ignored_And_Disposal_Takes_Every_Layer_Off()
     {
         var rig = new Rig();
-        rig.Charts.AddChartLayer(new ChartSource(null!, Grid, 1, 18, null, 0, "", false));
-        rig.Charts.AddChartLayer(new ChartSource("x", null!, 1, 18, null, 0, "", false));
-        rig.Charts.RemoveChartLayer(null!);
+        rig.Charts.AddChartLayer(new ChartSource("", Grid, 1, 18, null, 0, "", false));
+        rig.Charts.AddChartLayer(new ChartSource("x", "", 1, 18, null, 0, "", false));
         rig.Charts.RemoveChartLayer("never");
-        rig.Charts.SetChartLayerOrder(null!);
-        rig.Charts.SetChartLayerOrder([null!, "never"]);
+        rig.Charts.SetChartLayerOrder(["never"]);
         await Assert.That(rig.Charts.Count).IsEqualTo(0);
         await Assert.That(rig.Log.Entries.Any(e => e.Level > LogLevel.Debug)).IsFalse();
 
@@ -695,10 +693,6 @@ public class ChartLayersTests
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Bridge.Sources).IsEmpty();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
-        // Calls after it draw nothing.
-        rig.Add("b");
-        rig.RainRadar.SetRainRadar(Rain, 0.5);
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }
 
     // --- Rebuild cases -------------------------------------------------------------------------
@@ -770,6 +764,48 @@ public class ChartLayersTests
 
         await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© v2");
+    }
+
+    // It stays only until the chart in its place covers the view.
+    [Test]
+    public async Task A_Stalled_Edition_Of_A_Leaving_Chart_Is_Not_Staged_Again()
+    {
+        var rig = new Rig();
+        rig.Add("a", "a/v1/{z}/{x}/{y}");
+        rig.Settle();
+        var batch = rig.Chart("a");
+        await Rebuild(rig, "a", "a/v2/{z}/{x}/{y}");
+        StallTheStaged(rig, batch);
+        rig.Bridge.Frame();
+
+        rig.Charts.RemoveChartLayer("a", coveredBy: "b");
+        rig.Add("b", "b/{z}/{x}/{y}");
+        rig.Host.OnNetworkOnline(rig.Bridge.Clock);
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Drawn(batch)).IsTrue();
+        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("the same", false)]
+    [Arguments("first zoom", true)]
+    [Arguments("last zoom", true)]
+    [Arguments("upscale", true)]
+    [Arguments("bounds", true)]
+    [Arguments("no bounds", true)]
+    [Arguments("credit", false)]
+    public async Task A_Chart_Listed_Anew_Is_Staged_When_Its_Tiles_Are_Others(string changed, bool isStaged)
+    {
+        var rig = new Rig();
+        rig.Add("a", bounds: [-20, 30, 20, 60]);
+        rig.Settle();
+
+        rig.Charts.RemoveChartLayer("a");
+        rig.Add("a", min: changed == "first zoom" ? 2 : 1, max: changed == "last zoom" ? 17 : 18, upscale: changed == "upscale" ? 1 : 0,
+            bounds: changed == "no bounds" ? null : [-20, 30, 20, changed == "bounds" ? 70 : 60], attribution: changed == "credit" ? "© New" : "");
+
+        await Assert.That(rig.Host.Tiles.IsSwapPending(rig.Chart("a"))).IsEqualTo(isStaged);
     }
 
     [Test]
@@ -887,7 +923,6 @@ public class ChartLayersTests
         rig.Settle();
         rig.Charts.RemoveChartLayer("a");
 
-        rig.Charts.Dispose();
         rig.Charts.Dispose();
         rig.Settle();
 

@@ -150,7 +150,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     private bool _candidatesDirty;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -161,13 +160,13 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// <param name="listeners">The layers that draw from the own fix.</param>
     /// <exception cref="InvalidOperationException">The host places no labels.</exception>
     public OwnShipLayer(GlEngineHost host, GlyphAtlas glyphs, OwnTrackLayer track, ILogger logger,
-        IReadOnlyList<IOwnFrameListener>? frameListeners = null, IReadOnlyList<IOwnPositionListener>? listeners = null)
+        IOwnFrameListener[] frameListeners, IOwnPositionListener[] listeners)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _track = track ?? throw new ArgumentNullException(nameof(track));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _frameListeners = frameListeners is null ? [] : [.. frameListeners];
-        _listeners = listeners is null ? [] : [.. listeners];
+        _host = host;
+        _track = track;
+        _logger = logger;
+        _frameListeners = frameListeners;
+        _listeners = listeners;
         _frameListenerGates = new LogGate[_frameListeners.Length];
         _listenerGates = new LogGate[_listeners.Length];
         _colors = new OwnShipColors(host, OnColors);
@@ -212,7 +211,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     public void ApplyFrame(FramePayload frame)
     {
-        if (_disposed) return;
         for (int i = 0; i < _frameListeners.Length; i++)
         {
             try
@@ -239,7 +237,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// again from the last frame.</summary>
     public void SetShipLinesVisible(bool enabled)
     {
-        if (_disposed || enabled == _shipLines) return;
+        if (enabled == _shipLines) return;
         _shipLines = enabled;
         if (enabled)
         {
@@ -258,7 +256,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     public void SetDistanceRings(bool enabled, double baseNm, int count)
     {
-        if (_disposed || !_rings.Set(enabled, baseNm, count)) return;
+        if (!_rings.Set(enabled, baseNm, count)) return;
         _ringsDirty = _candidatesDirty = true;
         _host.RequestFrame();
     }
@@ -266,7 +264,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// <summary>The unit of the COG vector's label and the rings'.</summary>
     public void SetUnits(UnitSystem units)
     {
-        if (_disposed || units.Distance == _rings.LabelUnit) return;
+        if (units.Distance == _rings.LabelUnit) return;
         _rings.LabelUnit = _vector.LabelUnit = units.Distance;
         UpdateVector();
         _candidatesDirty = true;
@@ -278,7 +276,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// controller's.</summary>
     public void SetCogVectorMinutes(double minutes)
     {
-        if (_disposed || !double.IsFinite(minutes) || minutes <= 0 || minutes == _cogMinutes) return;
+        if (!double.IsFinite(minutes) || minutes <= 0 || minutes == _cogMinutes) return;
         _cogMinutes = minutes;
         UpdateVector();
         _host.RequestFrame();
@@ -286,7 +284,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     public void ClearCourseLine()
     {
-        if (_disposed) return;
         ClearCourse();
         _host.RequestFrame();
     }
@@ -308,7 +305,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// </summary>
     public void SetCourseOverlayHidden(bool hidden)
     {
-        if (_disposed || hidden == _overlayHidden) return;
+        if (hidden == _overlayHidden) return;
         _overlayHidden = hidden;
         if (hidden) ClearCourse();
         _host.RequestFrame();
@@ -319,7 +316,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// course draws it.</summary>
     public void SetCourseMarkerSuppressed(bool suppressed)
     {
-        if (_disposed) return;
         if (_course.SetMarkerSuppressed(suppressed) != CourseLineChanges.None) _markerDirty = true;
         _host.RequestFrame();
     }
@@ -417,7 +413,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     {
         if (frame is { } laylines)
         {
-            if (_laylines.Update(At(laylines.Lat, laylines.Lon), laylines) != LaylineChanges.None) _laylinesDirty = true;
+            if (_laylines.Update(_boat, laylines) != LaylineChanges.None) _laylinesDirty = true;
         }
         else if (_laylines.IsDrawn)
         {
@@ -428,13 +424,8 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     private void SetCurrent(in FrameCurrentArrow current)
     {
-        if (_current.Update(At(current.Lat, current.Lon), current)) _currentDirty = true;
+        if (_current.Update(_boat, current)) _currentDirty = true;
     }
-
-    // The projected boat when a record carries its fix (MapFrameBuilder
-    // copies it), else that record's own point.
-    private GeoPosition At(double lat, double lon) =>
-        _hasBoat && lat.Equals(_boat.Lat) && lon.Equals(_boat.Lon) ? _boat : new GeoPosition(lat, lon);
 
     private void UpdateVector()
     {
@@ -580,11 +571,9 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     }
 
     /// <summary>Takes the layer off the engine: its stages, hit and label
-    /// source, and batches. Idempotent.</summary>
+    /// source, and batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveStage(FramePhase.Labels, _labelStage);
         _host.RemoveHitSource(this);

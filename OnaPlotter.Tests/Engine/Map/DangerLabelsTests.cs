@@ -257,6 +257,19 @@ public class DangerLabelsTests
     }
 
     [Test]
+    public async Task AScreenFullOfAnothersSymbol_StaysAtItsOwnPlace()
+    {
+        var camera = Camera(width: 100, height: 40);
+        var (placer, _) = Single(camera,
+            At(camera, 1, LabelPriority.Danger, 50, 20, symbol: 400),
+            At(camera, 2, LabelPriority.Danger, 10, 2));
+        placer.Tick(0);
+        var second = Box(camera, Label(placer, 2));
+        await Assert.That(second.Left).IsEqualTo(10.0).Within(1e-4);
+        await Assert.That(second.Top).IsEqualTo(2.0).Within(1e-4);
+    }
+
+    [Test]
     public async Task ViewportOneLabelTall_BothStayInViewApart()
     {
         var camera = Camera(height: 16);

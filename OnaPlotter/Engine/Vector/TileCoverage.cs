@@ -69,7 +69,6 @@ internal sealed class TileCoverage
     public void CopyGapsTo(Span<ulong> gaps)
     {
         gaps[..Side].Clear();
-        if (_isFull) return;
         for (int row = 1; row < Side; row++)
         {
             ulong pairs = OpenPairs(row), open = pairs | (pairs << 1);

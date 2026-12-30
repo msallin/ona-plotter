@@ -76,7 +76,7 @@ internal sealed class GlyphSlots
     /// may compact it at its largest size.</summary>
     public bool StaleShareReached => _staleArea * StaleShareForCompaction >= (long)Width * Height;
 
-    private bool AtLargestSize => Height > 0 && Height >= MaxHeight;
+    private bool AtLargestSize => Height >= MaxHeight;
 
     /// <summary>The largest texture, for the next pack.</summary>
     public void SetLargest(int width, int height)

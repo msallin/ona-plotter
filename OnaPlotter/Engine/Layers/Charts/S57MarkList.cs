@@ -92,7 +92,7 @@ internal sealed class S57MarkList
         {
             if (layer.Style?.HasMarks != true) continue;
             int at = 0;
-            while (at < _layers.Count && IsAbove(_layers[at], layer)) at++;
+            while (at < _layers.Count && _layers[at].Order > layer.Order) at++;
             _layers.Insert(at, layer);
             foreach (var tile in layer.Tiles.Selection.Draw)
             {
@@ -103,8 +103,6 @@ internal sealed class S57MarkList
             }
         }
         return most;
-
-        static bool IsAbove(TileLayer a, TileLayer b) => a.Slot > b.Slot || (a.Slot == b.Slot && a.Order > b.Order);
     }
 
     private void Prepare(int most, int coarsest)

@@ -48,7 +48,7 @@ internal sealed class CircleFigure : IDisposable
 
     public CircleFigure(SceneBuffers scene, SceneSlot slot, int fillOrder, int edgeOrder)
     {
-        _scene = scene ?? throw new ArgumentNullException(nameof(scene));
+        _scene = scene;
         _fillOrder = fillOrder;
         _edgeOrder = edgeOrder;
         Fill = scene.Create(slot, BatchKind.Triangles);
@@ -123,8 +123,7 @@ internal sealed class CircleFigure : IDisposable
         }
         // Shown once both batches hold it: a write that failed is done again.
         _shown = false;
-        if (fill.A == 0) _scene.Remove(Fill);
-        else _scene.Set(Fill, center, _fill.AsSpan(0, segments * 3 * TriangleVertex.Floats), _fillOrder);
+        _scene.Set(Fill, center, _fill.AsSpan(0, segments * 3 * TriangleVertex.Floats), _fillOrder);
         _scene.Set(Edge, center, _edge.AsSpan(0, segments * LineRecord.Floats), _edgeOrder);
         (_shown, _center) = (true, center);
     }

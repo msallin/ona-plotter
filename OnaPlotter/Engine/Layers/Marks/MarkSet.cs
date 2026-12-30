@@ -110,9 +110,8 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     public MarkSet(GlEngineHost host, GlyphAtlas glyphs, IMarkReader<T> reader, ReadOnlySpan<SpriteSpec> sprites,
         int order, LabelPriority? namePriority, bool visible)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        ArgumentNullException.ThrowIfNull(glyphs);
-        _reader = reader ?? throw new ArgumentNullException(nameof(reader));
+        _host = host;
+        _reader = reader;
         _order = order;
         _namePriority = namePriority;
         _visible = visible;
@@ -167,7 +166,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
         for (int i = items.Length - 1; i >= 0; i--)
         {
             var item = items[i];
-            if (item is null || !_reader.TryRead(item, out string id, out double lat, out double lon, out var look)) continue;
+            if (!_reader.TryRead(item, out string id, out double lat, out double lon, out var look)) continue;
             if (!_byId.TryGetValue(id, out var mark))
             {
                 mark = new Mark(id, firstKey + i);
@@ -226,7 +225,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     /// on and harbour mode off); the zoom still gates them.</summary>
     public void SetNamesShown(bool shown)
     {
-        if (_disposed || shown == _namesShown) return;
+        if (shown == _namesShown) return;
         _namesShown = shown;
         _labelsDirty = true;
         _host.RequestFrame();
@@ -236,7 +235,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     /// keeping the set.</summary>
     public void SetVisible(bool visible)
     {
-        if (_disposed || visible == _visible) return;
+        if (visible == _visible) return;
         _visible = visible;
         _geometryDirty = _labelsDirty = true;
         // A hidden set does not follow the camera: the origin and the world
@@ -262,7 +261,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     {
         payload = null!;
         world = default;
-        if (_disposed || !_visible || !_byKey.TryGetValue(key, out var mark)) return false;
+        if (!_visible || !_byKey.TryGetValue(key, out var mark)) return false;
         payload = mark.Payload;
         world = mark.World;
         return true;
@@ -314,7 +313,7 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
         for (int i = 0; i < _marks.Count; i++)
         {
             var mark = _marks[i];
-            if (mark.IsDrawn && WorldWrap.NearView(mark.World, camera).X != mark.Drawn.X) return true;
+            if (WorldWrap.NearView(mark.World, camera).X != mark.Drawn.X) return true;
         }
         return false;
     }
@@ -334,10 +333,10 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
         for (int i = 0; i < _marks.Count; i++)
         {
             var mark = _marks[i];
+            var drawn = mark.Drawn = WorldWrap.NearView(mark.World, camera);
             var rect = mark.Sprite!.Rect;
             mark.IsDrawn = !rect.IsEmpty;
             if (!mark.IsDrawn) continue;
-            var drawn = mark.Drawn = WorldWrap.NearView(mark.World, camera);
             _copies.Add(drawn.X);
             Buffers.EnsureCapacityKeeping(ref _records, (n + 1) * QuadRecord.Floats);
             QuadRecord.WriteSprite(_records.AsSpan(n * QuadRecord.Floats), (float)(drawn.X - origin.X),
@@ -400,10 +399,9 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     }
 
     /// <summary>Takes the set off the engine: its stages, hit and label
-    /// source and batches. Idempotent.</summary>
+    /// source and batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
         _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveHitSource(this);

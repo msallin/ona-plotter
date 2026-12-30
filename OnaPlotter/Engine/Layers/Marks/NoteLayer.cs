@@ -47,7 +47,6 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     // again and again.
     private readonly Dictionary<string, LogGate> _unplaced = new(StringComparer.Ordinal);
     private bool _dirty;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -55,8 +54,8 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     /// reported.</param>
     public NoteLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _host = host;
+        _logger = logger;
         _colors = new ThemeColors(host, OnColors, FillToken, StrokeToken);
         // Before the marks' own stage, so a note is drawn in the frame that
         // takes it.
@@ -72,8 +71,7 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     /// <summary>Shows a note; ignored while its id shows already.</summary>
     public void Add(string id, double lat, double lon, string? title, string? description, string? createdAtIso)
     {
-        ArgumentNullException.ThrowIfNull(id);
-        if (_disposed || _byId.TryGetValue(id, out var note) && note.Listed) return;
+        if (_byId.TryGetValue(id, out var note) && note.Listed) return;
         if (!double.IsFinite(lat) || !double.IsFinite(lon))
         {
             if (_unplaced.ShouldLog(id)) _logger.LogWarning("[map] note {Id} has no usable position and is not drawn", id);
@@ -98,7 +96,7 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     /// <summary>Takes a note off the chart in the next frame.</summary>
     public void Remove(string id)
     {
-        if (_disposed || !_byId.TryGetValue(id, out var note) || !note.Listed) return;
+        if (!_byId.TryGetValue(id, out var note) || !note.Listed) return;
         note.Listed = false;
         MarkDirty();
     }
@@ -120,7 +118,7 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     public bool TryGetShown(long key, out NotePopup note, out WorldPoint world) =>
         _set.TryGetShown(key, out note, out world) && IsListed(note);
 
-    private bool IsListed(NotePopup note) => _byId.TryGetValue(note.Id, out var held) && held.Listed;
+    private bool IsListed(NotePopup note) => _byId[note.Id].Listed;
 
     // The Layers phase.
     void IFrameStage.Run(double t) => Flush();
@@ -141,7 +139,7 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     // Hands the notes to the marks and forgets the ones that left.
     private void Flush()
     {
-        if (!_dirty || _disposed) return;
+        if (!_dirty) return;
         _shown.Clear();
         int kept = 0;
         foreach (var note in _notes)
@@ -159,11 +157,9 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
         _dirty = false;
     }
 
-    /// <summary>Takes the notes off the engine. Idempotent.</summary>
+    /// <summary>Takes the notes off the engine.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _colors.Dispose();
         _set.Dispose();

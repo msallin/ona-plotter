@@ -17,7 +17,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <item><see cref="Animated"/>: what moves by itself, the distress
 /// beacons' pulsing bullseyes and the CPA-alarm pulse rings
 /// (<see cref="AisPulse"/>), the rings over their markers as the CSS
-/// <c>::after</c> ring is; only those in view are written. Under <see cref="ReducedMotion"/> they hold
+/// <c>::after</c> ring is; only those in view are written. Under <see cref="SetReducedMotion"/> they hold
 /// still and are written only when they change.</item>
 /// </list>
 /// <para><b>World copies.</b> Each target is a feature of its own: its
@@ -102,18 +102,14 @@ internal sealed class AisMarkers
     public BatchHandle Markers { get; }
     public BatchHandle Animated { get; }
 
-    /// <summary>The helm asked for less motion: the beacons and rings hold
-    /// still (<see cref="AisPulse.StillRingScale"/>), and nothing asks for
-    /// frames to animate them.</summary>
-    public bool ReducedMotion
+    /// <summary>Whether the helm asks for less motion: the beacons and rings
+    /// then hold still (<see cref="AisPulse.StillRingScale"/>), and nothing
+    /// asks for frames to animate them.</summary>
+    public void SetReducedMotion(bool reduced)
     {
-        get => _reducedMotion;
-        set
-        {
-            if (_reducedMotion == value) return;
-            _reducedMotion = value;
-            _stillStale = true;
-        }
+        if (_reducedMotion == reduced) return;
+        _reducedMotion = reduced;
+        _stillStale = true;
     }
 
     /// <summary>Where each live target's marker is drawn, its world copy
@@ -193,12 +189,9 @@ internal sealed class AisMarkers
 
             var identity = scene.Static(slot);
             var payload = scene.Payload(slot);
-            bool beacon = identity.IsBeacon;
-            _beacon[slot] = beacon;
+            bool beacon = _beacon[slot] = identity.IsBeacon;
             _iconPx[slot] = AisSymbols.IconPx(identity);
-            var spec = beacon ? BeaconSprite(BeaconShape(identity.Beacon))
-                : identity.Radar ? RadarTarget(colors.Tone(payload.MarkerTone, identity.ShipColor))
-                : Chevron(colors.Tone(payload.MarkerTone, identity.ShipColor), identity.GlyphCategory);
+            var spec = Symbol(identity, colors.Tone(payload.MarkerTone, identity.ShipColor));
             int sprite = _shown[slot] = Choose(slot, _atlas.Sprite(spec));
 
             if (beacon && sprite >= 0) Add(ref _animated, ref _animatedCount, (slot, Motion.Beacon));
@@ -232,7 +225,7 @@ internal sealed class AisMarkers
     /// shows for frame time <paramref name="t"/>. Returns the frame time the
     /// next frame is wanted at: <paramref name="t"/> or earlier while a pulse
     /// runs, a later time while only faded-out rings are in view, null when
-    /// nothing moves (<see cref="ReducedMotion"/>, or no animated target in
+    /// nothing moves (<see cref="SetReducedMotion"/>, or no animated target in
     /// view; a camera that brings one into view runs this again).</summary>
     public double? WriteAnimated(double t, AisScene scene, MapCamera camera)
     {
@@ -354,12 +347,13 @@ internal sealed class AisMarkers
         Array.Resize(ref _beacon, capacity);
     }
 
-    private static SpriteShape BeaconShape(BeaconKind kind) => kind switch
+    // A beacon's bullseye has its own colours, whatever the target's.
+    private static SpriteSpec Symbol(AisVesselStatic identity, Rgba fill) => identity.Beacon switch
     {
-        BeaconKind.Sart => SpriteShape.SartBeacon,
-        BeaconKind.Mob => SpriteShape.MobBeacon,
-        BeaconKind.Epirb => SpriteShape.EpirbBeacon,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a beacon"),
+        BeaconKind.Sart => BeaconSprite(SpriteShape.SartBeacon),
+        BeaconKind.Mob => BeaconSprite(SpriteShape.MobBeacon),
+        BeaconKind.Epirb => BeaconSprite(SpriteShape.EpirbBeacon),
+        BeaconKind.None => identity.Radar ? RadarTarget(fill) : Chevron(fill, identity.GlyphCategory),
     };
 
     internal static SpriteSpec Chevron(Rgba fill, ShipCategory category) =>

@@ -63,7 +63,6 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     private bool _crosshairShown;
     // The versions DrawingChanged told of last.
     private long _toldRoute, _toldPolygon;
-    private bool _disposed;
 
     /// <param name="host">The engine.</param>
     /// <param name="glyphs">The label atlas.</param>
@@ -77,10 +76,10 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
         Func<HitResult, bool> isOwnBoat, Func<HitResult, (double Lat, double Lon)?> snapTo)
     {
         _host = host;
-        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
+        _notify = notify;
         _crosshair = crosshair;
-        _isOwnBoat = isOwnBoat ?? throw new ArgumentNullException(nameof(isOwnBoat));
-        _snapTo = snapTo ?? throw new ArgumentNullException(nameof(snapTo));
+        _isOwnBoat = isOwnBoat;
+        _snapTo = snapTo;
         _ruler = new MeasureTool(host, glyphs, _measure, 0);
         _routeTool = new RouteEditTool(host, glyphs, _route, 1);
         _polygonTool = new PolygonEditTool(host, glyphs, _polygon, 0);
@@ -158,7 +157,6 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     /// at the boat are then no longer measured.</summary>
     public void SetBoatPosition(double? lat, double? lon)
     {
-        if (_disposed) return;
         bool drawn = lat is { } y && lon is { } x ? _measure.SetBoatPosition(y, x) : _measure.LoseBoatPosition();
         if (drawn) _host.RequestFrame();
     }
@@ -166,21 +164,18 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     /// <summary>The ruler shows its bearings in the frame's reference.</summary>
     public void ApplyFrame(FramePayload frame)
     {
-        if (_disposed) return;
         if (_ruler.SetReference(frame.BearingRef) && _measure.IsActive) _host.RequestFrame();
     }
 
     /// <summary>The units of the legs, the ruler and a drag.</summary>
     public void SetUnits(UnitSystem units)
     {
-        if (_disposed) return;
         foreach (var tool in _tools) tool.SetUnits(units);
         _host.RequestFrame();
     }
 
     private T? Read<T>(Func<EditLayer, T?> read) where T : class
     {
-        if (_disposed) return null;
         _host.TakeInput();
         return read(this);
     }
@@ -190,7 +185,6 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
     // where it is.
     private void Edit(Action<EditLayer> edit)
     {
-        if (_disposed) return;
         _host.TakeInput();
         var held = _held;
         _held = null;
@@ -334,8 +328,6 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _held = null;
         _host.Gesture -= _onGesture;
         _host.RemoveHitSource(this);

@@ -60,7 +60,6 @@ public sealed class AtonLayer : IAtonLayer, IMarkNames, IDisposable
     /// <summary>Draws the snapshot: the AtoNs it holds, as it holds them.</summary>
     public void SetAtons(AtonPayload[] atons)
     {
-        ArgumentNullException.ThrowIfNull(atons);
         _set.Replace(atons);
     }
 
@@ -121,7 +120,7 @@ public sealed class AtonLayer : IAtonLayer, IMarkNames, IDisposable
     /// base station.</summary>
     public static bool CanBeVirtual(SpriteShape shape) => shape != SpriteShape.AtonBaseStation;
 
-    /// <summary>Takes the AtoNs off the engine. Idempotent.</summary>
+    /// <summary>Takes the AtoNs off the engine.</summary>
     public void Dispose() => _set.Dispose();
 
     private sealed class Reader : IMarkReader<AtonPayload>

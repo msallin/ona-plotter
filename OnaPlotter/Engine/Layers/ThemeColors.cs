@@ -27,8 +27,8 @@ internal sealed class ThemeColors : IFrameStage, IDisposable
     /// <param name="tokens">CSS colours, e.g. <c>var(--map-accent, #38bdf8)</c>.</param>
     public ThemeColors(GlEngineHost host, Action changed, params string[] tokens)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _changed = changed ?? throw new ArgumentNullException(nameof(changed));
+        _host = host;
+        _changed = changed;
         _tokens = tokens;
         _colors = new Rgba[tokens.Length];
         _next = new Rgba[tokens.Length];

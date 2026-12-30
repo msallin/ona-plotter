@@ -168,7 +168,6 @@ public sealed class S57MarkReader
     /// them.</param>
     public bool Continue(ReadOnlySpan<byte> tile, MvtTileIndex index, int workQuantum)
     {
-        ArgumentNullException.ThrowIfNull(index);
         int work = 0;
         for (; _layer < index.LayerCount; _layer++, _bound = false)
         {
@@ -182,11 +181,6 @@ public sealed class S57MarkReader
             while (_nextFeature < features)
             {
                 if (work >= workQuantum) return false;
-                if (_marks.Count >= MaxMarks)
-                {
-                    LacksMarks = true;
-                    return true;
-                }
                 int feature = _nextFeature++;
                 int bytes = index.Feature(_layer, feature).Length;
                 work += WorkPerFeature + bytes / BytesPerWork;
@@ -392,7 +386,7 @@ public sealed class S57MarkReader
     {
         double left = Math.Max(west, 0), top = Math.Max(north, 0), right = Math.Min(east, _extent), bottom = Math.Min(south, _extent);
         double least = Math.Min(TinyHazardPx * _extent / _tilePx, Math.Max(east - west, south - north) / 2.0);
-        if (right <= left || bottom <= top || Math.Max(right - left, bottom - top) < least) return;
+        if (Math.Max(right - left, bottom - top) < least) return;
         // The part's ring and its holes.
         int end = part + 1;
         while (_feature.WindingReliable && end < _feature.PartCount && !_feature.PartIsExterior[end]) end++;
@@ -408,15 +402,14 @@ public sealed class S57MarkReader
         foreach (double off in (ReadOnlySpan<double>)[0.5, -0.5])
         {
             double column = Math.Floor(at) + off;
-            if (column < 0 || column > _extent) continue;
+            // NaN where the column meets nothing, and that is no row to meet it on.
             double row = Inside(part, end, column, across: 0, prefer: double.NaN);
-            if (!double.IsNaN(row) && AddOnRow(part, end, Math.Floor(row) + 0.5, column, depth)) return;
+            if (AddOnRow(part, end, Math.Floor(row) + 0.5, column, depth)) return;
         }
     }
 
     private bool AddOnRow(int part, int end, double row, double prefer, float depth)
     {
-        if (row < 0 || row > _extent) return false;
         double x = Inside(part, end, row, across: 1, prefer);
         if (double.IsNaN(x)) return false;
         Add(x, row, S57Symbol.Of(S57Shape.AreaDepth).WithDepth(), depth);
@@ -472,7 +465,6 @@ public sealed class S57MarkReader
                 double x = ring[i], y = ring[i + 1], dx = ring[next] - x, dy = ring[next + 1] - y;
                 double first = 0, last = 1;
                 if (!Within(x, dx, ref first, ref last) || !Within(y, dy, ref first, ref last) || first >= last) continue;
-                if ((dx == 0 && (x == 0 || x == _extent)) || (dy == 0 && (y == 0 || y == _extent))) continue;
                 double length = (dx * dx + dy * dy) * (last - first) * (last - first);
                 if (length <= longest) continue;
                 longest = length;
@@ -483,10 +475,11 @@ public sealed class S57MarkReader
     }
 
     // Narrows the share first..last of an edge to where one coordinate, from
-    // `at` on by `by`, is in the tile.
+    // `at` on by `by`, is in the tile; false where it stays outside or on a
+    // side.
     private bool Within(double at, double by, ref double first, ref double last)
     {
-        if (by == 0) return at >= 0 && at <= _extent;
+        if (by == 0) return at > 0 && at < _extent;
         double enters = -at / by, leaves = (_extent - at) / by;
         first = Math.Max(first, Math.Min(enters, leaves));
         last = Math.Min(last, Math.Max(enters, leaves));
@@ -525,7 +518,7 @@ public sealed class S57MarkReader
     {
         int at = _values[(int)slot];
         if (at < 0) return 0;
-        return NumberOf(tile, index, at, out double number) && number is >= 0 and <= 1000 && number == Math.Floor(number) ? (int)number : -1;
+        return NumberOf(tile, index, at, out double number) && number == Math.Floor(number) ? (int)number : -1;
     }
 
     private bool NumberOf(ReadOnlySpan<byte> tile, MvtTileIndex index, int at, out double number) =>

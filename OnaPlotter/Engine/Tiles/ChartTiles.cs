@@ -50,7 +50,6 @@ public enum SwapPolicy
 /// </summary>
 public sealed class ChartTiles
 {
-    private ChartTileSource _chart;
     private readonly ChartNativeZoomCalibrator _calibrator;
     private int _rings;
     private ChartTileSource? _computedForChart;
@@ -66,10 +65,9 @@ public sealed class ChartTiles
     {
         Policy = policy;
         Kind = kind;
-        ArgumentNullException.ThrowIfNull(chart);
         ArgumentOutOfRangeException.ThrowIfNegative(rings);
         Source = source;
-        _chart = chart;
+        Chart = chart;
         _calibrator = new ChartNativeZoomCalibrator(chart.MinZoom, chart.MaxNativeZoom);
         _rings = rings;
         UrlTemplate = urlTemplate;
@@ -122,11 +120,7 @@ public sealed class ChartTiles
     /// next <see cref="Update"/>. Set by the frame, and with another
     /// <see cref="ChartTileSource.RingTileBytes"/> by what draws the
     /// chart.</summary>
-    public ChartTileSource Chart
-    {
-        get => _chart;
-        internal set => _chart = value ?? throw new ArgumentNullException(nameof(value));
-    }
+    public ChartTileSource Chart { get; internal set; }
 
     /// <summary>Off-screen rings; a change re-selects on the next
     /// <see cref="Update"/>. A staged source loads its visible tiles only
@@ -211,7 +205,7 @@ public sealed class ChartTiles
     {
         if (Policy == SwapPolicy.Freshness || Kind == TileSourceKind.Bytes) return;
         if (_calibrator.OnTileFailed(tile.Z, httpStatus, wasVisible))
-            _chart = _chart.WithMaxNativeZoom(_calibrator.MaxNativeZoom);
+            Chart = Chart.WithMaxNativeZoom(_calibrator.MaxNativeZoom);
     }
 
     /// <summary>Forces the next <see cref="Update"/> to re-select (context
@@ -232,15 +226,13 @@ public sealed class ChartTiles
     /// </summary>
     internal bool Update(MapCamera camera, Func<TileId, TileState> stateOf)
     {
-        ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(stateOf);
         bool sameInputs = TileGeneration == ComputedForTileGeneration
-            && ReferenceEquals(_chart, _computedForChart) && _rings == _computedForRings;
+            && ReferenceEquals(Chart, _computedForChart) && _rings == _computedForRings;
         if (sameInputs && camera.Version == ComputedForVersion) return false;
-        bool changed = TilePyramid.Reselect(camera, _chart, _rings, stateOf, Selection, keepIfSameTiles: sameInputs);
+        bool changed = TilePyramid.Reselect(camera, Chart, _rings, stateOf, Selection, keepIfSameTiles: sameInputs);
         ComputedForVersion = camera.Version;
         ComputedForTileGeneration = TileGeneration;
-        _computedForChart = _chart;
+        _computedForChart = Chart;
         _computedForRings = _rings;
         return changed;
     }

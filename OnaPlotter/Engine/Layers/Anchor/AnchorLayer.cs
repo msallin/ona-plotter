@@ -131,7 +131,6 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     private int _ringSegments = CircleFigure.MinSegments;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -139,7 +138,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// <exception cref="InvalidOperationException">The host places no labels.</exception>
     public AnchorLayer(GlEngineHost host, GlyphAtlas glyphs, TimeProvider clock)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _host = host;
         _clock = clock;
         _trail = new SwingTrail(_clock.TimestampFrequency);
         _figures = new AnchorFigures(host.Scene);
@@ -203,7 +202,6 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// draws none: no circle is better than one in the wrong place.</summary>
     public void SetAnchor(double lat, double lon, double radiusMeters, bool incomplete)
     {
-        if (_disposed) return;
         _host.TakeInput();
         Clear();
         if (double.IsFinite(lat) && double.IsFinite(lon))
@@ -226,7 +224,6 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
 
     public void ClearAnchor()
     {
-        if (_disposed) return;
         _host.TakeInput();
         Clear();
         _figures.RemoveAll();
@@ -236,7 +233,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
 
     public void SetAnchorRaising(bool raising)
     {
-        if (_disposed || !_set || raising == _raising) return;
+        if (!_set || raising == _raising) return;
         _raising = raising;
         _pinDirty = _ringDirty = _lineDirty = true;
         _host.RequestFrame();
@@ -247,7 +244,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// above 0 is ignored.</summary>
     public void UpdateAnchorRadius(double radiusMeters)
     {
-        if (_disposed || !_set || !IsRadius(radiusMeters)) return;
+        if (!_set || !IsRadius(radiusMeters)) return;
         bool unarmed = Unarmed;
         _radiusMeters = radiusMeters;
         if (_incomplete) _previewing = true;
@@ -260,7 +257,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// <summary>The incomplete look on or off; either ends a preview.</summary>
     public void SetAnchorIncomplete(bool incomplete)
     {
-        if (_disposed || !_set) return;
+        if (!_set) return;
         _incomplete = incomplete;
         _previewing = false;
         _pinEdge = incomplete ? PinLook.Incomplete : PinLook.Armed;
@@ -274,7 +271,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// last placed the anchor. Idempotent.</summary>
     public void SetAnchorMoveMode(bool enable)
     {
-        if (_disposed || !_set || enable == _moveMode) return;
+        if (!_set || enable == _moveMode) return;
         _host.TakeInput();
         _moveMode = enable;
         if (!enable)
@@ -295,7 +292,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// Ignored without a watch or for a position that is not finite.</summary>
     public void SetAnchorPosition(double lat, double lon)
     {
-        if (_disposed || !_set || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
+        if (!_set || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         _host.TakeInput();
         _placedLat = lat;
         _placedLon = lon;
@@ -310,7 +307,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// drawn (a later press takes the handle again).</summary>
     public AnchorLatLng? GetAnchorMovedLatLng()
     {
-        if (_disposed || !_set) return null;
+        if (!_set) return null;
         _host.TakeInput();
         if (!_dragged) return null;
         EndDrag();
@@ -330,7 +327,6 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     /// An unchanged fix only samples the trail.</summary>
     public void SetBoatPosition(double? lat, double? lon)
     {
-        if (_disposed) return;
         (double Lat, double Lon)? boat = lat is double la && lon is double lo && double.IsFinite(la) && double.IsFinite(lo)
             ? (la, lo)
             : null;
@@ -577,11 +573,9 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
     }
 
     /// <summary>Takes the layer off the engine: its stages, gesture handler,
-    /// hit and label source and batches. Idempotent.</summary>
+    /// hit and label source and batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.Gesture -= _onGesture;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveStage(FramePhase.Labels, _labelStage);

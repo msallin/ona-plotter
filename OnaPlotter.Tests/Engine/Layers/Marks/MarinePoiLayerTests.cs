@@ -49,7 +49,6 @@ public class MarinePoiLayerTests
         await Assert.That(MarinePoiLayer.SizeOf(MarinePoiCategory.Fuel)).IsEqualTo(28f);
         await Assert.That(MarinePoiLayer.SizeOf(MarinePoiCategory.Pier)).IsEqualTo(26f);
         await Assert.That(MarinePoiLayer.SizeOf(MarinePoiCategory.PumpOut)).IsEqualTo(22f);
-        await Assert.That(() => MarinePoiLayer.ShapeOf((MarinePoiCategory)99)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]

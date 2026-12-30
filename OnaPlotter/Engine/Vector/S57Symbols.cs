@@ -84,7 +84,7 @@ internal static class S57Symbols
     private const int White = 1, Red = 3, Green = 4, Yellow = 6, Magenta = 12;
 
     /// <summary>The symbol, or null for a mooring facility that is no mooring
-    /// buoy.</summary>
+    /// buoy and for a sounding, which is drawn without one.</summary>
     public static S57Symbol? Of(S57Layer layer, in S57Attributes a)
     {
         var symbol = SymbolOf(layer, a);
@@ -108,7 +108,7 @@ internal static class S57Symbols
         S57Layer.Light => Flare(a.Colours),
         S57Layer.Wreck or S57Layer.Obstruction or S57Layer.Rock => S57Symbol.Of(Hazard(layer, a)),
         S57Layer.Land => S57Symbol.Of(S57Shape.Islet),
-        _ => throw new ArgumentOutOfRangeException(nameof(layer), layer, null),
+        S57Layer.Sounding => null,
     };
 
     // The first of these that fits; a row further up is a mark that lies higher

@@ -22,6 +22,11 @@ public class KeyboardLayerTests
         r.Bridge.Settle(200);
         await Assert.That(Px(r.Cam.WorldToScreen(above), r.Cam.ViewportCenter)).IsLessThan(1e-6);
 
+        var below = r.Cam.ScreenToWorld(new ScreenPoint(W / 2, H / 2 + H / 5));
+        keys.Press(KeyboardLayer.ArrowDown);
+        r.Bridge.Settle(200);
+        await Assert.That(Px(r.Cam.WorldToScreen(below), r.Cam.ViewportCenter)).IsLessThan(1e-6);
+
         var right = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + W, H / 2));
         keys.Press(KeyboardLayer.ArrowRight, shift: true);
         r.Bridge.Settle(200);
@@ -91,7 +96,7 @@ public class KeyboardLayerTests
     }
 
     [Test]
-    public async Task A_Keyboard_That_Fails_To_Detach_Is_Logged_Not_Thrown()
+    public async Task A_Keyboard_That_Fails_To_Detach_Is_Logged_And_Its_Keys_Do_Nothing()
     {
         var r = new ViewRig(keyboard: false);
         var log = new RecordingLogger<KeyboardLayerTests>();
@@ -103,5 +108,37 @@ public class KeyboardLayerTests
 
         await Assert.That(input.Detaches).IsEqualTo(1);
         await Assert.That(log.Entries.Count).IsEqualTo(1);
+        r.Bridge.Settle(200);
+        input.Press(KeyboardLayer.ArrowLeft);
+        input.Press("f");
+        await view.CallbacksRun;
+        await Assert.That(r.Bridge.FrameRequested).IsFalse();
+        await Assert.That(r.Page.Calls).DoesNotContain("key f");
+    }
+
+    [Test]
+    public async Task A_Keyboard_That_Fails_To_Attach_Is_Logged_And_Never_Detached()
+    {
+        var r = new ViewRig(keyboard: false);
+        var log = new RecordingLogger<KeyboardLayerTests>();
+        var input = new MissingKeyboardInput();
+        var view = new ViewLayer(r.Host, r.Page, log, r.Edits, TestClock.New(), input);
+
+        await view.EnableKeyboardShortcutsAsync(["f"]);
+        view.Dispose();
+
+        await Assert.That(log.Entries.Single().Message).Contains("failed to attach");
+        await Assert.That(input.Detached).IsFalse();
+    }
+
+    // A listener whose module does not load.
+    private sealed class MissingKeyboardInput : IKeyboardInput
+    {
+        public bool Detached { get; private set; }
+
+        public Task AttachAsync(string[] keys, Action<string, bool> onKey) =>
+            Task.FromException(new InvalidOperationException("no module"));
+
+        public void Detach() => Detached = true;
     }
 }

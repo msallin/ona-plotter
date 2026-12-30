@@ -97,7 +97,8 @@ public sealed class PolygonFill
     public ReadOnlySpan<WorldPoint> Triangulate(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, out bool tooTangled)
     {
         Start(points, ringStarts);
-        while (!Continue(points, ringStarts, MaxWork)) { }
+        // With all of the work there is, it is done at once.
+        Continue(points, ringStarts, MaxWork);
         tooTangled = TooTangled;
         return Triangles;
     }

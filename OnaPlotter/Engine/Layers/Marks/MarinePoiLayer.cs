@@ -52,7 +52,6 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IHarbourNames,
     /// <summary>Draws the snapshot: the POIs it holds, as it holds them.</summary>
     public void SetMarinePois(MarinePoiPayload[] pois)
     {
-        ArgumentNullException.ThrowIfNull(pois);
         _marinas = Array.Exists(pois, static p => p is { Category: MarinePoiCategory.Marina, Name.Length: > 0 });
         _harbours = Array.Exists(pois, static p => p is { Category: MarinePoiCategory.Harbour, Name.Length: > 0 });
         _set.Replace(pois);
@@ -90,7 +89,6 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IHarbourNames,
         MarinePoiCategory.Chandlery => SpriteShape.PoiChandlery,
         MarinePoiCategory.DrinkingWater => SpriteShape.PoiDrinkingWater,
         MarinePoiCategory.PumpOut => SpriteShape.PoiPumpOut,
-        _ => throw new ArgumentOutOfRangeException(nameof(category), category, "unknown marine POI category"),
     };
 
     /// <summary>A category's box, CSS px.</summary>
@@ -99,10 +97,9 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IHarbourNames,
         MarinePoiCategory.Fuel or MarinePoiCategory.Marina or MarinePoiCategory.Harbour => 28,
         MarinePoiCategory.Slipway or MarinePoiCategory.Pier or MarinePoiCategory.Chandlery => 26,
         MarinePoiCategory.Mooring or MarinePoiCategory.DrinkingWater or MarinePoiCategory.PumpOut => 22,
-        _ => throw new ArgumentOutOfRangeException(nameof(category), category, "unknown marine POI category"),
     };
 
-    /// <summary>Takes the POIs off the engine. Idempotent.</summary>
+    /// <summary>Takes the POIs off the engine.</summary>
     public void Dispose() => _set.Dispose();
 
     private sealed class Reader : IMarkReader<MarinePoiPayload>

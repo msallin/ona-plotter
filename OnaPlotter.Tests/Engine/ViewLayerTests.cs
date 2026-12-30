@@ -221,8 +221,6 @@ public class ViewLayerTests
         r.View.ZoomByStep(zoomIn: false);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(11.5);
-        r.View.ZoomByLevels(zoomIn: true, double.NaN);
-        await Assert.That(r.Bridge.FrameRequested).IsFalse();
     }
 
     [Test]
@@ -593,7 +591,6 @@ public class ViewLayerTests
         r.View.PanTo(Lat + 0.01, Lon);
 
         r.View.Dispose();
-        r.View.Dispose();
         r.Bridge.Settle(200);
         LongPress(r, 300, 200);
         r.Cam.Follow(Boat);
@@ -601,8 +598,6 @@ public class ViewLayerTests
         await r.Calls();
 
         await Assert.That(r.Page.Calls).IsEmpty();
-        r.View.SetFollow(true);
-        await Assert.That(r.View.GetMapCenter()).IsNull();
     }
 
     [Test]

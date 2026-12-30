@@ -96,7 +96,6 @@ public sealed class NameReader
     /// them.</param>
     public bool Continue(ReadOnlySpan<byte> tile, MvtTileIndex index, int workQuantum)
     {
-        ArgumentNullException.ThrowIfNull(index);
         if (!_read)
         {
             if (!ReadNames(tile, index, workQuantum)) return false;
@@ -200,9 +199,7 @@ public sealed class NameReader
         if (_feature.Type is not (MvtGeometryType.Point or MvtGeometryType.LineString)) return;
         ushort rank = RankOf(index);
         var rules = OsmBaseNames.Rules;
-        string named = rules[rule].Value;
-        while (rank > rules[rule].MaxRank)
-            if (++rule == rules.Length || rules[rule].Value != named) return;
+        while (rank > rules[rule].MaxRank) rule++;
 
         if (MvtGeometry.DecodePoints(tile, _feature) != DecodeFailure.None || _feature.PartCount == 0) return;
         if (!TryAnchor(out double x, out double y, out double length)) return;
@@ -254,10 +251,12 @@ public sealed class NameReader
         return length;
     }
 
-    // The point `distance` along what of the line is within the square.
+    // The point `distance` along what of the line is within the square, half of
+    // that length: far enough from its end for sums that differ in their last
+    // digits.
     private static (double X, double Y) PointAlong(ReadOnlySpan<int> line, double low, double high, double distance)
     {
-        for (int i = 2; i < line.Length; i += 2)
+        for (int i = 2; ; i += 2)
         {
             var (from, to) = Within(line, i, low, high);
             if (from >= to) continue;
@@ -269,8 +268,6 @@ public sealed class NameReader
             }
             distance -= length;
         }
-        // The last sums differ in their last digits.
-        return (Math.Clamp(line[^2], low, high), Math.Clamp(line[^1], low, high));
     }
 
     private static double SegmentLength(ReadOnlySpan<int> line, int end) =>

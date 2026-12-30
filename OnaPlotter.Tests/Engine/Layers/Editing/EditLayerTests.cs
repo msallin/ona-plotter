@@ -206,6 +206,29 @@ public class EditLayerTests
     }
 
     [Test]
+    public async Task The_Ghost_Keeps_Its_Size_When_The_Chart_Zooms_Under_A_Drag()
+    {
+        var rig = new Rig();
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300))));
+        rig.Down(500, 300);
+        rig.Move(560, 350);
+        double before = GhostRadius();
+
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(zoom: cam.Zoom + 0.5), 0);
+        rig.Run();
+
+        await Assert.That(before).IsGreaterThan(5);
+        await Assert.That(GhostRadius()).IsEqualTo(before).Within(0.01);
+
+        // The first record is the line to the vertex, the others the ring.
+        double GhostRadius()
+        {
+            var guide = rig.Edit.RouteTool.GuideBatch;
+            return (rig.LineStart(guide, 1) - rig.LineStart(guide)).Length;
+        }
+    }
+
+    [Test]
     public async Task A_Press_On_A_Handle_Without_A_Drag_Changes_Nothing()
     {
         var rig = new Rig();
@@ -819,15 +842,13 @@ public class EditLayerTests
         rig.Tap(400, 300);
 
         rig.Edit.Dispose();
-        rig.Edit.Dispose();
         rig.Run();
         rig.Tap(500, 500);
-        rig.Edit.SetMeasureMode(true);
 
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Host.Gestures.DoubleTapZoomEnabled).IsTrue();
         await Assert.That(rig.Crosshairs).IsEquivalentTo([true, false], CollectionOrdering.Matching);
-        await Assert.That(rig.Edit.GetEditRouteState()).IsNull();
+        await Assert.That(rig.Edit.Measure.Count).IsEqualTo(2);
     }
 
     // --- On the page's chart ----------------------------------------------------------------
@@ -862,14 +883,33 @@ public class EditLayerTests
             Run();
         }
 
-        public void Tap(double x, double y)
+        public void Tap(double x, double y, PointerKind kind = PointerKind.Touch)
         {
             Bridge.Clock += 1000;
-            Bridge.Pointer(PointerEventType.Down, 1, x, y);
+            Bridge.Pointer(PointerEventType.Down, 1, x, y, kind);
             Bridge.StrayFrame();
-            Bridge.Pointer(PointerEventType.Up, 1, x, y, buttons: 0);
+            Bridge.Pointer(PointerEventType.Up, 1, x, y, kind, buttons: 0);
             Run();
         }
+    }
+
+    [Test]
+    public async Task A_Tap_On_The_Boat_Beside_Its_Point_Ends_The_Ruler_At_It_But_Adds_No_Leg_Of_No_Length()
+    {
+        var rig = new PageRig();
+        rig.Frame();
+        var at = rig.Session.Host!.Camera.WorldToScreen(Projection.ToWorld(Lat, Lon));
+        rig.Edits.IsActive = true;
+        rig.Session.Layers.Edit.SetMeasureMode(true);
+        rig.Tap(at.X, at.Y, PointerKind.Mouse);
+
+        rig.Tap(at.X, at.Y - 9, PointerKind.Mouse);
+        await Assert.That(rig.Edit.Measure.Count).IsEqualTo(1);
+
+        rig.Tap(at.X + 300, at.Y, PointerKind.Mouse);
+        rig.Tap(at.X, at.Y - 9, PointerKind.Mouse);
+        await Assert.That(rig.Edit.Measure.Points.ToArray().Select(p => p.IsVessel))
+            .IsEquivalentTo([true, false, true], CollectionOrdering.Matching);
     }
 
     [Test]

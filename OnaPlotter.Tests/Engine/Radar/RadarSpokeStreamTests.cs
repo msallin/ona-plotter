@@ -174,10 +174,15 @@ public partial class RadarSpokeStreamTests
         private readonly Channel<string> _events = Channel.CreateUnbounded<string>();
         public readonly List<byte[]> Frames = [];
         public bool CalledInsideOpen;
+        public Action<IRadarSpokeConnection>? OnOpenedAction;
         public Action<IRadarSpokeConnection>? OnFrameAction;
         public Exception? OnClosedThrows;
 
-        public void OnOpened(IRadarSpokeConnection connection) => Add("open");
+        public void OnOpened(IRadarSpokeConnection connection)
+        {
+            Add("open");
+            OnOpenedAction?.Invoke(connection);
+        }
 
         public void OnFrame(IRadarSpokeConnection connection, ReadOnlySpan<byte> frame)
         {

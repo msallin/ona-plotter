@@ -259,6 +259,18 @@ public class RouteLayerTests
     }
 
     [Test]
+    public async Task A_Route_Too_Short_To_Draw_Is_Reported_Once_A_Point_Of_It_Is_Bad()
+    {
+        var rig = new Rig();
+        rig.Activate([rig.At(1, 1)]);
+        await Assert.That(rig.Notices).IsEmpty();
+
+        rig.Activate([rig.At(1, 1), null!]);
+
+        await Assert.That(rig.Notices.Single()).StartsWith("The active route Passage is not shown");
+    }
+
+    [Test]
     public async Task A_Point_Of_One_Number_Or_No_Points_At_All_Draw_Nothing()
     {
         var rig = new Rig();
@@ -800,6 +812,19 @@ public class RouteLayerTests
         await IsAt(rig.QuadAt(rig.Active.Marker), 512, 384);
     }
 
+    [Test]
+    [Arguments(181.0, -179.0)]
+    [Arguments(179.99, 179.99)]
+    public async Task A_Waypoint_Past_The_Date_Line_Is_Given_As_The_Position_It_Is(double lon, double expected)
+    {
+        var rig = new Rig(lat: 0, lon: lon);
+        rig.Activate([[0, lon - 0.01], [0, lon]]);
+
+        var at = rig.Layer.WaypointPosition(rig.Host.HitTest(new ScreenPoint(512, 384), PointerKind.Mouse));
+
+        await Assert.That(at).IsEqualTo((0.0, expected));
+    }
+
     // Its first point is nearest the view in a copy whose line runs away
     // from it.
     [Test]
@@ -998,31 +1023,20 @@ public class RouteLayerTests
     }
 
     [Test]
-    public async Task Disposed_It_Leaves_The_Chart_And_Ignores_Every_Call()
+    public async Task Disposed_It_Leaves_The_Chart_And_Takes_No_Tap()
     {
         var rig = new Rig();
         rig.Add("a", Three(rig));
         rig.Activate(Three(rig));
-        var layer = rig.Layer;
 
-        layer.Dispose();
-        layer.Dispose();
-        rig.Run();
-        layer.UpdateRoute("b", "B", Three(rig), 1, null);
-        layer.RemoveRoute("a");
-        layer.SetActiveRoute(Three(rig), 1, "r", "R", 1, false);
-        layer.SetActiveRouteWaypointLabels([]);
-        layer.SetActiveRouteStopping(true);
-        layer.SetActiveOverlayHidden(true);
+        rig.Layer.Dispose();
         rig.Host.Theme.Refresh();
-        layer.ClearActiveRoute();
         rig.Run();
 
         foreach (var batch in new[] { rig.Saved.Lines, rig.Saved.Dots, rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Marker })
             await Assert.That(rig.Has(batch)).IsFalse();
         rig.Tap(800, 400);
         await Assert.That(rig.Jumps).IsEmpty();
-        await Assert.That(rig.Warnings).IsEmpty();
     }
 
     [Test]

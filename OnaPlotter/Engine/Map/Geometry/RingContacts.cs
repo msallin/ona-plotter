@@ -175,12 +175,13 @@ internal sealed class RingContacts
 
     // Whether two edges that share a point, and are not neighbours, do so
     // only where their rings touch: at a corner both have, neither ring
-    // running along the other there nor crossing over to its other side.
+    // running along the other there nor crossing over to its other side. The
+    // first starts no higher than the second.
     private bool OnlyTouch(in RingEdge a, in RingEdge b)
     {
         WorldPoint at;
         if (a.Top == b.Top || a.Top == b.Bottom) at = a.Top;
-        else if (a.Bottom == b.Top || a.Bottom == b.Bottom) at = a.Bottom;
+        else if (a.Bottom == b.Bottom) at = a.Bottom;
         else return false;
         var (from, to) = Around(at, a);
         var (otherFrom, otherTo) = Around(at, b);

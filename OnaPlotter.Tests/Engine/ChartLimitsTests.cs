@@ -251,6 +251,38 @@ public class ChartLimitsTests
         await Assert.That(await rig.Told()).IsEquivalentTo([MissingParts]);
     }
 
+    // Zoomed out from beside it, finer tiles stand in for one the server has not,
+    // and that with the damaged mark is off the screen.
+    [Test]
+    [Arguments(1, 0)]
+    [Arguments(-1, 0)]
+    [Arguments(0, 1)]
+    [Arguments(0, -1)]
+    public async Task A_Mark_That_Does_Not_Read_Is_Not_Missed_Beside_The_View(int east, int south)
+    {
+        // A quarter of a tile of zoom 12, and the one beside it.
+        var (x, y) = (2 * 1202 + (east < 0 ? 1 : 0), 2 * 1602 + (south < 0 ? 1 : 0));
+        byte[] damaged = new MvtWriter()
+            .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 20.0)))
+            .Layer("WRECKS", l => l.Feature(MvtGeometryType.Point, [MvtWriter.Command(1, 1)])).ToArray();
+        var rig = new S57Rig { Server = (z, tx, ty) => (z, tx, ty) == (13, x + east, y + south) ? damaged : z == 12 ? 404 : Depths() };
+        rig.Host.Camera.SetViewport(60, 60, 1);
+        void Look(int tx, int ty, double zoom) => rig.Host.MoveCamera(static (camera, to) => camera.JumpTo(to.At, to.zoom, 0),
+            (At: new WorldPoint((tx + 0.5) / 8192, (ty + 0.5) / 8192), zoom));
+
+        Look(x + east, y + south, 13);
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(MissingParts);
+        Look(x, y, 13);
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
+
+        Look(x, y, 12);
+        rig.Settle();
+        await Assert.That(rig.Host.Tiles.Layers[0].Tiles.Selection.Draw.ToArray().Select(t => (t.Id.Z, t.Id.X, t.Id.Y))).Contains((13, x + east, y + south));
+        await Assert.That(rig.Limits.Notice).IsEqualTo(Enlarged(2));
+    }
+
     // Too many points to fill: the island is not drawn, and the sea around it is.
     [Test]
     public async Task A_Tile_Drawn_Without_One_Of_Its_Areas_Is_Missing_That()
@@ -321,6 +353,18 @@ public class ChartLimitsTests
     }
 
     [Test]
+    [Arguments(10)]
+    [Arguments(-14)]
+    public async Task North_Or_South_Of_The_View_Its_Chart_Is_Not_Missed(double degreesNorth)
+    {
+        var (lat, lon) = Projection.ToLatLon(Center);
+        var rig = new S57Rig(7, chart: false);
+        rig.Add("enc", bounds: [lon - 2, lat + degreesNorth, lon + 2, lat + degreesNorth + 4]);
+        rig.Settle();
+        await Assert.That(await rig.Told()).IsEmpty();
+    }
+
+    [Test]
     public async Task Where_Another_Electronic_Chart_Is_Drawn_None_Is_Missed()
     {
         var rig = new S57Rig(8);
@@ -368,6 +412,26 @@ public class ChartLimitsTests
     }
 
     // --- When ------------------------------------------------------------------------------------
+
+    // The page lays the map out anew.
+    [Test]
+    [Arguments(15)]
+    [Arguments(8)]
+    public async Task A_Map_Of_No_Size_Has_No_Notice(double zoom)
+    {
+        var rig = new S57Rig(zoom).Settle();
+        var notice = rig.Limits.Notice;
+        var (width, height) = (rig.Camera.ViewportWidth, rig.Camera.ViewportHeight);
+
+        rig.Host.OnResize(0, 0, 1);
+        rig.Settle();
+        await Assert.That(notice).IsNotEqualTo(ChartNotice.None);
+        await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
+
+        rig.Host.OnResize(width, height, 1);
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(notice);
+    }
 
     [Test]
     public async Task A_Pan_Within_The_Same_Tiles_Writes_No_Lines()
@@ -514,8 +578,9 @@ public class ChartLimitsTests
             Rules = good.Rules, Light = good.Light, Dark = good.Dark, Night = good.Night, HighContrast = good.HighContrast, ZoomOffset = good.ZoomOffset,
             Missing = good.Missing, MayFade = false, EnlargedLine = 200,
         };
-        // Beside it the base map stays on.
+        // Beside it the base map and a chart of images stay on.
         rig.Add("base", OsmBaseStyle.Id, first: 0, last: 14);
+        rig.Charts.AddChartLayer(new ChartSource("raster", "r/{z}/{x}/{y}", 1, 18, null, 0, "", true));
         var chart = rig.Host.Tiles.Add("https://bad/{z}/{x}/{y}", VectorTiles.SourceOf(bad, 9, 13, null), SceneSlot.BaseCharts, 60, 1, bad);
         rig.Settle();
         await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.Unchecked)]);

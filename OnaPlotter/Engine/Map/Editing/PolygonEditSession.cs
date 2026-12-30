@@ -130,7 +130,6 @@ public sealed class PolygonEditSession : IEditSession
     /// editor's Undo does. False when there is nothing to take back.</summary>
     public bool UndoLastVertex()
     {
-        if (!IsActive) return false;
         if (_drag.IsActive) return CancelDrag();
         if (_vertices.Count == 0) return false;
         _vertices.RemoveAt(_vertices.Count - 1);

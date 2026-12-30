@@ -108,6 +108,7 @@ public class NameReaderTests
         {
             foreach (var kind in reserves) l.Points([5, 5], Named(kind, kind));
             foreach (var kind in OsmBaseStyle.NotReserveClasses) l.Points([6, 6], Named(kind, kind));
+            l.Points([7, 7], ("class", 7), ("name", "A number is no class"));
         }));
 
         await Assert.That(names.Select(n => (n.Text, n.Class))).IsEquivalentTo(reserves.Select(r => (r, NameClass.Park)));
@@ -247,6 +248,21 @@ public class NameReaderTests
             .Layer("water", l => l.Polygon([[0, 0, 4096, 0, 0, 4096], TestRings.Reversed(TestRings.Rect(800, 300, 1200, 700))], ("class", "river")));
 
         await Assert.That(string.Join(' ', Read(World).Select(n => n.Class))).IsEqualTo("River Brook Brook");
+    }
+
+    // Far more than a real tile has.
+    [Test]
+    public async Task Of_The_Rivers_Of_One_Tile_The_First_128_Are_Looked_For_In_The_Areas()
+    {
+        var names = Read(t => t
+            .Layer("waterway", l =>
+            {
+                for (int i = 0; i < 130; i++) l.Line([[0, 100 + 10 * i, 200, 100 + 10 * i]], Named($"River {i}", "river"));
+            })
+            .Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("class", "river"))));
+
+        await Assert.That(names.Where(n => n.Class == NameClass.Brook).Select(n => n.Text)).IsEquivalentTo(["River 128", "River 129"]);
+        await Assert.That(names.Length).IsEqualTo(130);
     }
 
     [Test]

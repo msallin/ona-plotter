@@ -150,6 +150,54 @@ public class AtonLayerTests
         await IsAt(rig.QuadPoints(rig.Atons.Set.Batch).Single(), at.X, at.Y);
     }
 
+    // The whole world fits the screen: a pan brings the date line into view
+    // without moving far enough for a new origin.
+    [Test]
+    public async Task A_Pan_Past_The_Date_Line_Draws_An_Aton_On_The_Side_In_View()
+    {
+        var rig = new MarkRig(zoom: 2);
+        rig.Host.MoveCamera(static (cam, p) => cam.JumpTo(p), Projection.ToWorld(0, 0));
+        rig.Atons.SetAtons([Fixed("atons.near", 10), Fixed("atons.far", -150)]);
+        rig.Bridge.Settle();
+        var origin = rig.Bridge.Batches[rig.Atons.Set.Batch.Value].Origin;
+
+        // Still on this side.
+        rig.Host.MoveCamera(static (cam, p) => cam.JumpTo(p), Projection.ToWorld(0, 1));
+        rig.Bridge.Settle();
+        await FarIsAt(-150);
+
+        rig.Host.MoveCamera(static (cam, p) => cam.JumpTo(p), Projection.ToWorld(0, 120));
+        rig.Bridge.Settle();
+
+        await FarIsAt(210);
+        await Assert.That(rig.Bridge.Batches[rig.Atons.Set.Batch.Value].Origin).IsEqualTo(origin);
+
+        async Task FarIsAt(double lon) => await Assert.That(rig.QuadPoints(rig.Atons.Set.Batch)[1].X)
+            .IsEqualTo(rig.Camera.WorldToScreen(Projection.ToWorld(0, lon)).X).Within(0.1);
+
+        static AtonPayload Fixed(string id, double lon) =>
+            new(id, 0, lon, AtonSymbol.SafeWater, AtonSide.None, false, id, null, null);
+    }
+
+    [Test]
+    public async Task A_Restored_Gpu_Without_Room_For_The_Symbol_Shows_No_Aton_And_Takes_No_Tap_On_It()
+    {
+        var rig = new MarkRig();
+        rig.Atons.SetAtons([Aton(rig, "atons.a", 500, 300)]);
+        rig.Bridge.Settle();
+        CappedPacking.On(rig.Host.Atlas, 0);
+        rig.Bridge.LoseContext();
+        rig.Bridge.RestoreContext();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Has(rig.Atons.Set.Batch)).IsFalse();
+        await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 300), PointerKind.Touch).IsHit).IsFalse();
+        // Nor does a pan to where another world copy may show.
+        rig.Pan(100, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(rig.Atons.Set.Batch)).IsFalse();
+    }
+
     // --- Snapshots ---------------------------------------------------------------------------
 
     [Test]

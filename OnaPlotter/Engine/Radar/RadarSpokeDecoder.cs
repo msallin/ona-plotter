@@ -196,7 +196,7 @@ public sealed class RadarSpokeDecoder
     private static RadarDecodeError ReadVarint(ReadOnlySpan<byte> frame, ref int offset, int end, out ulong value)
     {
         value = 0;
-        for (int shift = 0; shift < 70; shift += 7)
+        for (int shift = 0; ; shift += 7)
         {
             if (offset >= end) return RadarDecodeError.VarintRanOffEnd;
             byte b = frame[offset++];
@@ -205,7 +205,6 @@ public sealed class RadarSpokeDecoder
             value |= (ulong)(b & 0x7f) << shift;
             if ((b & 0x80) == 0) return RadarDecodeError.None;
         }
-        return RadarDecodeError.VarintTooLong;
     }
 
     // A uint32 field. A sound varint past 32 bits reads 0 and sets

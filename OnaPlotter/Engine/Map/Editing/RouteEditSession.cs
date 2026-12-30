@@ -204,7 +204,6 @@ public sealed class RouteEditSession : IEditSession
     /// </summary>
     public bool Undo()
     {
-        if (!IsActive) return false;
         if (_drag.IsActive) return CancelDrag();
         if (_steps.Count == 0) return false;
         EditStep step = _steps[^1];

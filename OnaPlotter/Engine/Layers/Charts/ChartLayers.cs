@@ -97,7 +97,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private (long Theme, ChartFilter Filter, ChartFilterLimits Limits) _shadesOf;
     private bool _hasDepths, _hasPalettes;
     private bool _swapsPending;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="attribution">The map's attribution line, shared with the
@@ -107,11 +106,11 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     /// helm's units.</param>
     public ChartLayers(GlEngineHost host, MapAttribution attribution, ILogger logger, IShowsUnits depths)
     {
-        _depths = depths ?? throw new ArgumentNullException(nameof(depths));
+        _depths = depths;
         _depthCredit = new DepthCredit(attribution);
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _host = host;
+        _attribution = attribution;
+        _logger = logger;
         _filters = new SlotColorFilters(host, nightWash: true);
         _retry = new StalledSwapRetry(host);
         host.AddStage(FramePhase.Layers, this);
@@ -129,7 +128,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     public void AddChartLayer(ChartSource source)
     {
         var (id, tileUrl, overlay) = (source.Id, source.TileUrl, source.Overlay);
-        if (_disposed || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(tileUrl)) return;
+        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(tileUrl)) return;
         var style = source.VectorStyle is { } named ? VectorStyles.Find(named) : null;
         if (style is null && source.VectorStyle is not null)
         {
@@ -182,7 +181,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     /// comes first.</summary>
     public void RemoveChartLayer(string id, string? coveredBy = null)
     {
-        if (_disposed || id is null || !_byId.TryGetValue(id, out var chart) || chart.Removing) return;
+        if (!_byId.TryGetValue(id, out var chart) || chart.Removing) return;
         // First, as it may throw: the caller then takes the chart for drawn.
         _host.RequestFrame();
         chart.Removing = true;
@@ -195,38 +194,30 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     /// keep theirs.</summary>
     public void SetChartLayerOrder(string[] orderedIds)
     {
-        if (_disposed || orderedIds is null) return;
         for (int i = 0; i < orderedIds.Length; i++)
-        {
-            if (orderedIds[i] is not { } id || !_byId.TryGetValue(id, out var chart)) continue;
-            chart.Z = ChartStack.DefaultZIndex + i;
-        }
+            if (_byId.TryGetValue(orderedIds[i], out var chart)) chart.Z = ChartStack.DefaultZIndex + i;
         Restack();
     }
 
     public void SetUnits(UnitSystem units)
     {
-        if (_disposed) return;
         _depths.SetUnits(units);
         _depthCredit.Set(units.Depth);
     }
 
-    public void SetChartFilter(ChartFilter filter)
-    {
-        if (!_disposed) _filters.SetFilter(filter);
-    }
+    public void SetChartFilter(ChartFilter filter) => _filters.SetFilter(filter);
 
     public event Action? DepthShadesChanged;
 
-    public ChartThemeKind Look => _disposed ? ChartThemeKind.Dark : _host.Theme.Kind;
+    public ChartThemeKind Look => _host.Theme.Kind;
 
-    public ChartFilterLimits BaseFilterLimits => _disposed ? ChartFilterLimits.None : _filters.Limits;
+    public ChartFilterLimits BaseFilterLimits => _filters.Limits;
 
     public IReadOnlyList<DepthShade> DepthShades
     {
         get
         {
-            if (_disposed || !HasDepths()) return [];
+            if (!HasDepths()) return [];
             var theme = _host.Theme;
             var of = (theme.Version, _filters.Filter, _filters.Limits);
             if (_shades is null || _shadesOf != of)
@@ -474,8 +465,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveWakeSource(this);
         _retry.Dispose();

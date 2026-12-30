@@ -85,7 +85,7 @@ public sealed class FrameStages
     /// every phase but <see cref="FramePhase.Upload"/> and
     /// <see cref="FramePhase.Draw"/>, which are the host's alone (a stage
     /// after the upload would set data nothing sends this frame).</summary>
-    public static bool Accepts(FramePhase phase) => phase is >= FramePhase.Input and <= FramePhase.Tiles;
+    public static bool Accepts(FramePhase phase) => phase <= FramePhase.Tiles;
 
     /// <exception cref="ArgumentOutOfRangeException">A phase stages may
     /// not register for.</exception>
@@ -93,7 +93,6 @@ public sealed class FrameStages
     /// for the phase already, or a phase is running.</exception>
     public void Add(FramePhase phase, IFrameStage stage)
     {
-        ArgumentNullException.ThrowIfNull(stage);
         if (!Accepts(phase)) throw new ArgumentOutOfRangeException(nameof(phase), phase, "the host alone runs this phase");
         ThrowIfRunning();
         var list = _stages[(int)phase];

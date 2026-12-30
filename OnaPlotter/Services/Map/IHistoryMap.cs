@@ -54,7 +54,7 @@ public interface IHistoryMap : IDisposable
 
     /// <summary>Draws the vector base layer from <paramref name="url"/>, or
     /// from there on; the old address's tiles stay until the new ones cover
-    /// them. Nothing without such a layer.</summary>
+    /// them.</summary>
     void SetVectorTileUrl(string url);
 
     void SetView(double lat, double lon, int zoom);

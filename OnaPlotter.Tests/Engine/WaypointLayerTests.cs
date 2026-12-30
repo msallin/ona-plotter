@@ -155,6 +155,36 @@ public class WaypointLayerTests
     }
 
     [Test]
+    public async Task On_A_Chart_Of_The_Whole_World_A_Pin_Goes_To_The_Copy_Nearer_The_Middle()
+    {
+        var rig = new Rig();
+        rig.Layer.AddWaypointMarker("dateline", 0, -180, null, null, false, false);
+        rig.Layer.AddWaypointMarker("greenwich", 0, 0, null, null, false, false);
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(0.45, 0.5), 1, 0), 0);
+        rig.Bridge.Settle();
+        var before = rig.QuadPoints(rig.Layer.Batches.Waypoints);
+
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(0.55, 0.5)), 0);
+        rig.Bridge.Settle();
+
+        var after = rig.QuadPoints(rig.Layer.Batches.Waypoints);
+        double world = rig.Camera.Scale;
+        await IsAt(after[0], before[0].X + 0.9 * world, before[0].Y);
+        await IsAt(after[1], before[1].X - 0.1 * world, before[1].Y);
+    }
+
+    [Test]
+    public async Task Pins_The_Atlas_Has_No_Room_For_Are_Not_Drawn_And_Their_Names_Are()
+    {
+        var rig = new Rig(atlasCapacity: 0);
+        rig.Add("w1", 500, 400, "Buoy A");
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Has(rig.Layer.Batches.Waypoints)).IsFalse();
+        await Assert.That(rig.Placed.Single().Text).IsEqualTo("Buoy A");
+    }
+
+    [Test]
     public async Task Pins_Stay_Exact_At_The_Highest_Zoom_Far_From_Each_Other()
     {
         // Two pins a tenth of the world apart, the camera at the far one at
@@ -297,6 +327,57 @@ public class WaypointLayerTests
         rig.Clock.Advance(TimeSpan.FromDays(90) + TimeSpan.FromMinutes(2));
         rig.Bridge.Frame();
         await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+2m\n");
+    }
+
+    [Test]
+    public async Task Of_Two_Mobs_Only_The_One_Whose_Time_Steps_Is_Written_Anew()
+    {
+        var rig = new Rig();
+        rig.Add("a", 300, 300, mob: true, active: true, raisedAt: "2026-12-21T11:59:55Z");
+        rig.Add("b", 600, 300, mob: true, active: true);
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+        rig.Bridge.Frame();
+        await Assert.That(Times(rig)).IsEqualTo("T+10s T+0s");
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+        rig.Bridge.Frame();
+        await Assert.That(Times(rig)).IsEqualTo("T+10s T+10s");
+    }
+
+    [Test]
+    public async Task After_The_Devices_Clock_Is_Set_Forward_The_Next_Change_Brings_The_Time_Up_To_Date()
+    {
+        var rig = new Rig();
+        rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Bridge.Frame();
+
+        rig.Clock.AdjustTime(Now + TimeSpan.FromMinutes(3));
+        rig.Add("w1", 600, 300, "Buoy A");
+        rig.Clock.Advance(TimeSpan.Zero);
+        rig.Bridge.Frame();
+
+        await Assert.That(Times(rig)).IsEqualTo("T+3m");
+    }
+
+    // The elapsed times of the active MOBs, in the order raised.
+    private static string Times(Rig rig) => string.Join(" ", rig.Source.LabelCandidates.ToArray()
+        .Where(c => c.Text.StartsWith("MOB ", StringComparison.Ordinal)).Select(c => c.Text.Split(' ', '\n')[2]));
+
+    [Test]
+    public async Task A_Mobs_Position_Is_In_The_Format_Set_Before_Or_After_It()
+    {
+        var rig = new Rig();
+        rig.Layer.SetPositionFormat(CoordinateFormat.Dd);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        rig.Layer.AddWaypointMarker("mob", Lat, Lon, null, null, true, true);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Source.LabelCandidates[0].Text).EndsWith("\n" + CoordinateText.Position(Lat, Lon, CoordinateFormat.Dd));
+
+        rig.Layer.SetPositionFormat(CoordinateFormat.Dms);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Source.LabelCandidates[0].Text).EndsWith("\n" + CoordinateText.Position(Lat, Lon, CoordinateFormat.Dms));
     }
 
     [Test]
@@ -591,6 +672,10 @@ public class WaypointLayerTests
         // Beyond the MOB's reach: the waypoint.
         hit = rig.Host.HitTest(new ScreenPoint(530, 400), PointerKind.Touch);
         await Assert.That(rig.Layer.IdOf(hit)).IsEqualTo("w1");
+        rig.Layer.RemoveWaypointMarker("w1");
+        await Assert.That(rig.Layer.IdOf(hit)).IsNull();
+        rig.Add("w1", 514, 400, "Buoy A");
+        rig.Bridge.Frame();
 
         // The mouse takes what is drawn.
         hit = rig.Host.HitTest(new ScreenPoint(524, 400), PointerKind.Mouse);
@@ -661,17 +746,11 @@ public class WaypointLayerTests
         rig.Bridge.Frame();
 
         rig.Layer.Dispose();
-        rig.Layer.Dispose();
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Host.Labels!.SourceCount).IsEqualTo(0);
         await Assert.That(rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Touch).IsHit).IsFalse();
-        // A call parked across the teardown changes nothing.
-        int count = rig.Layer.Count;
-        rig.Add("w1", 200, 200);
-        await Assert.That(rig.Layer.Count).IsEqualTo(count);
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }
 
     [Test]

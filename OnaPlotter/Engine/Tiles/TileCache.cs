@@ -58,8 +58,6 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
     /// (<see cref="ChartTiles.IsStaged"/>) is not counted, it has no rings.</param>
     public int RingsFor(int chartCount, MapCamera camera, ChartTileSource source)
     {
-        ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(source);
         long share = PerChartBytes(chartCount);
         if (!camera.IsVisible || TilePyramid.TileZoomFor(camera.Zoom, source) is not { } z) return 0;
         // The coarser tiles under the view, mostly of the next zoom.
@@ -146,7 +144,6 @@ internal sealed class TileCache
 
     public TileCache(TileBudget budget)
     {
-        ArgumentNullException.ThrowIfNull(budget);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(budget.Bytes);
         if (!(budget.ActiveShare > 0 && budget.ActiveShare <= 1))
             throw new ArgumentOutOfRangeException(nameof(budget), budget.ActiveShare, "active share must be in (0, 1]");
@@ -300,7 +297,7 @@ internal sealed class TileCache
     private void Evict()
     {
         while (ActiveSource is { } active && BytesOf(active) > Budget.ActiveBytes
-            && _sources[active] is { AllRetained: false } own) Free(LeastRecent(own));
+            && !_sources[active].AllRetained) Free(LeastRecent(_sources[active]));
         while (AllocatedBytes > Budget.Bytes && LeastRecentFreePage() is { } page) FreeAll(page);
         while (TileBytes > Budget.Bytes && _retainedTiles < _index.Count) Free(LeastRecent(null));
     }

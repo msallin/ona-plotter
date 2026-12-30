@@ -60,9 +60,8 @@ public sealed class ColorChain
     /// colour over it with <c>mix-blend-mode: multiply</c>.</summary>
     public ColorChain Multiply(double red, double green, double blue)
     {
-        double r = NonNegative(red), g = NonNegative(green), b = NonNegative(blue);
-        if (r == 1 && g == 1 && b == 1) return this;
-        Rgb(r, 0, 0, 0, g, 0, 0, 0, b);
+        if (red == 1 && green == 1 && blue == 1) return this;
+        Rgb(red, 0, 0, 0, green, 0, 0, 0, blue);
         return Append();
     }
 
@@ -70,17 +69,15 @@ public sealed class ColorChain
     /// times <paramref name="amount"/> (0 or more).</summary>
     public ColorChain Contrast(double amount)
     {
-        double c = NonNegative(amount);
-        if (c == 1) return this;
-        Rgb(c, 0, 0, 0, c, 0, 0, 0, c);
-        _fn[4] = _fn[9] = _fn[14] = 0.5 - 0.5 * c;
+        if (amount == 1) return this;
+        Rgb(amount, 0, 0, 0, amount, 0, 0, 0, amount);
+        _fn[4] = _fn[9] = _fn[14] = 0.5 - 0.5 * amount;
         return Append();
     }
 
-    /// <summary><c>saturate(amount)</c> (0 or more; 1 changes nothing).</summary>
-    public ColorChain Saturate(double amount)
+    /// <summary><c>saturate(s)</c> (0 or more; 1 changes nothing).</summary>
+    public ColorChain Saturate(double s)
     {
-        double s = NonNegative(amount);
         if (s == 1) return this;
         Rgb(0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s,
             0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s,
@@ -91,7 +88,7 @@ public sealed class ColorChain
     /// <summary><c>sepia(amount)</c>, <paramref name="amount"/> clamped to 0..1.</summary>
     public ColorChain Sepia(double amount)
     {
-        double k = 1 - Math.Clamp(double.IsFinite(amount) ? amount : 0, 0, 1);
+        double k = 1 - Math.Clamp(amount, 0, 1);
         if (k == 1) return this;
         Rgb(0.393 + 0.607 * k, 0.769 - 0.769 * k, 0.189 - 0.189 * k,
             0.349 - 0.349 * k, 0.686 + 0.314 * k, 0.168 - 0.168 * k,
@@ -102,7 +99,7 @@ public sealed class ColorChain
     /// <summary><c>hue-rotate(degrees)</c>.</summary>
     public ColorChain HueRotate(double degrees)
     {
-        double a = (double.IsFinite(degrees) ? degrees : 0) * Math.PI / 180;
+        double a = degrees * Math.PI / 180;
         if (a == 0) return this;
         double cos = Math.Cos(a), sin = Math.Sin(a);
         Rgb(0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928,
@@ -200,6 +197,4 @@ public sealed class ColorChain
         _fn[10] = br; _fn[11] = bg; _fn[12] = bb;
         _fn[18] = 1;
     }
-
-    private static double NonNegative(double v) => double.IsFinite(v) && v > 0 ? v : 0;
 }

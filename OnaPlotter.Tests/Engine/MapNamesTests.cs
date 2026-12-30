@@ -237,6 +237,28 @@ public class MapNamesTests
         await Assert.That(rig.Offered.Count).IsEqualTo(MapNameList.MaxNames);
     }
 
+    // Every tile has a city, after more villages than all of a real view.
+    [Test]
+    [Arguments(1, 6)]
+    [Arguments(999, 4)]
+    public async Task Names_Are_Chosen_From_The_First_4_000_Of_The_Tiles(int villages, int cities)
+    {
+        var rig = new Rig(12.5);
+        // Of zoom 12: in each, the place nearest the middle of the view.
+        const double Size = 1.0 / (1 << 12);
+        double west = Math.Floor(Center.X / Size) - 1, north = Math.Floor(Center.Y / Size - 0.5);
+        for (int i = 0; i < 6; i++)
+        {
+            double x = west + i % 3, y = north + i / 3;
+            var place = new WorldPoint(Math.Clamp(Center.X, (x + 0.1) * Size, (x + 0.9) * Size), Math.Clamp(Center.Y, (y + 0.1) * Size, (y + 0.9) * Size));
+            for (int v = 0; v < villages; v++) rig.World.Add(new("place", "village", $"Village {i} {v}", place));
+            rig.World.Add(new("place", "city", $"City {i}", place));
+        }
+        rig.Settle();
+
+        await Assert.That(rig.Offered.Count(n => n.StartsWith("City", StringComparison.Ordinal))).IsEqualTo(cities);
+    }
+
     [Test]
     public async Task What_Is_Said_Already_Nearby_Is_Not_Said_Again()
     {

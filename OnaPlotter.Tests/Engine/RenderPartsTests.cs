@@ -69,6 +69,21 @@ public class RenderPartsTests
     }
 
     [Test]
+    [Arguments(-1, 2 * TriangleVertex.Floats)]
+    [Arguments(IndexedTriangles.MaxVertices + 1, 3)]
+    [Arguments(3, -1)]
+    public async Task A_Block_Of_Triangles_With_Impossible_Counts_Is_Refused_Though_Its_Length_Fits(int vertices, int indices)
+    {
+        var block = new float[IndexedTriangles.Floats(vertices, indices)];
+        MemoryMarshal.Cast<float, int>(block)[IndexedTriangles.VertexCount] = vertices;
+        MemoryMarshal.Cast<float, int>(block)[IndexedTriangles.IndexCount] = indices;
+        var scene = new SceneBuffers();
+        var fill = scene.Create(SceneSlot.BaseCharts, BatchKind.IndexedTriangles);
+
+        await Assert.That(() => scene.Set(fill, default, block)).Throws<ArgumentException>();
+    }
+
+    [Test]
     public async Task A_Sprite_Record_Is_Centred_On_Its_Anchor_Plus_Offset()
     {
         var r = new float[QuadRecord.Floats];
@@ -341,6 +356,26 @@ public class RenderPartsTests
         await Assert.That((bridge.AtlasBuilds, bridge.AtlasAdditions)).IsEqualTo((3, 1));
         await Assert.That(bridge.AtlasSprites.Length).IsEqualTo(2 * SpriteSpec.Stride);
         await Assert.That(atlas.Version).IsEqualTo(4L);
+    }
+
+    [Test]
+    public async Task A_Renderer_Without_A_Texture_Leaves_Every_Sprite_Out_Until_It_Draws_Them_Again()
+    {
+        var atlas = new SpriteAtlas();
+        var bridge = new FakeGlBridge();
+        int first = atlas.Sprite(Dot(10));
+        atlas.EnsureBuilt(bridge, 1, 0);
+
+        // The browser took the context, and the frame running does not know yet.
+        bridge.LoseContext();
+        int second = atlas.Sprite(Dot(20));
+        atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That(atlas.SpriteRect(first).IsEmpty && atlas.SpriteRect(second).IsEmpty).IsTrue();
+
+        bridge.RestoreContext();
+        atlas.Invalidate();
+        atlas.EnsureBuilt(bridge, 1, 0);
+        await Assert.That(atlas.SpriteRect(first).IsEmpty || atlas.SpriteRect(second).IsEmpty).IsFalse();
     }
 
     [Test]

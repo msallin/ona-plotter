@@ -500,6 +500,40 @@ public class AisLayerTests
         await Assert.That(Chip()).IsFalse();
     }
 
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task A_Warning_That_Goes_Takes_The_Chip_A_Tap_Or_The_Mouse_Opened(bool mouse, bool vesselLeft)
+    {
+        var rig = new Rig();
+        var warned = Threat(Target(A, Lat, Lon), AisCpaOverlay.Warn, cpaLat: Lat + 0.004, cpaLon: Lon + 0.02,
+            ownLat: Lat - 0.004, ownLon: Lon + 0.02);
+        // Another vessel's changes and going leave the chip alone.
+        var other = Threat(Target(B, Lat + 0.005, Lon - 0.03, "Bodil"), AisCpaOverlay.Warn, cpaLat: Lat + 0.005, cpaLon: Lon - 0.02,
+            ownLat: Lat + 0.003, ownLon: Lon - 0.02);
+        rig.Push(Full(1, warned, other));
+        rig.Run();
+        bool Chip() => rig.LabelTexts().Any(t => t.StartsWith("Freya\n", StringComparison.Ordinal));
+        var segment = rig.ScreenOf(Lat, Lon + 0.02);
+        if (mouse) rig.Bridge.Pointer(PointerEventType.Move, 1, segment.X, segment.Y, PointerKind.Mouse, buttons: 0);
+        else Tap(rig, segment, 4);
+        rig.Push(Delta(2, 1, [Moved(B, Lat + 0.005, Lon - 0.03)]));
+        rig.Run();
+        rig.Push(Delta(3, 2, [], B));
+        rig.Run();
+        await Assert.That(Chip()).IsTrue();
+
+        rig.Push(vesselLeft ? Delta(4, 3, [], A) : Delta(4, 3, [Moved(A, Lat, Lon)]));
+        rig.Run();
+        // Back, and the pointer has not moved.
+        rig.Push(Delta(5, 4, [warned]));
+        rig.Run();
+
+        await Assert.That(Chip()).IsFalse();
+    }
+
     private static void Tap(Rig rig, ScreenPoint at, int pointer)
     {
         rig.Bridge.Pointer(PointerEventType.Down, pointer, at.X, at.Y);
@@ -519,16 +553,17 @@ public class AisLayerTests
         rig.Push(Full(1,
             Target(A, Lat, Lon, "Liferaft 3", Identity("Liferaft 3", beacon: BeaconKind.Sart)) with { RotationRad = null, Label = AisLabel.Hidden },
             Target(B, Lat + 0.02, Lon, "", Identity("", beacon: BeaconKind.Mob) with { DisplayName = null }) with { RotationRad = null },
-            Target(C, Lat - 0.02, Lon, "Alma")));
+            Target(C, Lat - 0.02, Lon, "Alma"),
+            Target(Ctx(4), Lat - 0.04, Lon, "Raft 7", Identity("Raft 7", beacon: BeaconKind.Epirb)) with { RotationRad = null }));
         rig.Run();
 
-        await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Liferaft 3", "AIS-MOB"], TUnit.Assertions.Enums.CollectionOrdering.Any);
+        await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Liferaft 3", "AIS-MOB", "Raft 7"], TUnit.Assertions.Enums.CollectionOrdering.Any);
         // The beacons are not chevrons: they animate, in their own batch.
         await Assert.That(rig.Quads(rig.Layer.Markers.Markers)).IsEqualTo(1);
         var animated = rig.Records(rig.Layer.Markers.Animated);
-        await Assert.That(animated.Length).IsEqualTo(2 * QuadRecord.Floats);
-        var shapes = new[] { rig.SpriteOf(Rig.Quad(animated, 0)).Shape, rig.SpriteOf(Rig.Quad(animated, 1)).Shape };
-        await Assert.That(shapes).IsEquivalentTo([SpriteShape.SartBeacon, SpriteShape.MobBeacon], TUnit.Assertions.Enums.CollectionOrdering.Any);
+        var shapes = Enumerable.Range(0, rig.Quads(rig.Layer.Markers.Animated)).Select(i => rig.SpriteOf(Rig.Quad(animated, i)).Shape);
+        await Assert.That(shapes).IsEquivalentTo([SpriteShape.SartBeacon, SpriteShape.MobBeacon, SpriteShape.EpirbBeacon],
+            TUnit.Assertions.Enums.CollectionOrdering.Any);
         float size = Rig.Quad(animated, 0)[QuadRecord.OffsetW];
         rig.Bridge.StrayFrame(250);
         await Assert.That(Rig.Quad(rig.Records(rig.Layer.Markers.Animated), 0)[QuadRecord.OffsetW]).IsNotEqualTo(size);
@@ -792,7 +827,6 @@ public class AisLayerTests
     public async Task A_Malformed_Push_Is_Refused_Logged_Once_And_Never_Throws()
     {
         var rig = new Rig();
-        await Assert.That(rig.Layer.UpdateAisTargets(null!)).IsFalse();
         await Assert.That(rig.Push(new AisUpdatePayload(1, -1, null!, []))).IsFalse();
         await Assert.That(rig.Push(new AisUpdatePayload(2, -1, null!, []))).IsFalse();
         await Assert.That(rig.Log.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning)).IsEqualTo(1);
@@ -913,6 +947,38 @@ public class AisLayerTests
         await Assert.That(DrawsTrail(rig, B, out _)).IsTrue();
     }
 
+    // The whole world fits the screen: a pan brings the date line into view
+    // without moving far enough for a new origin.
+    [Test]
+    public async Task A_Pan_Past_The_Date_Line_Draws_The_Targets_On_The_Side_In_View()
+    {
+        var rig = new Rig(zoom: 2);
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(0, 0));
+        rig.Push(Full(1, Target(A, 0, -150), Target(B, 0, 10, "Bodil"), Target(C, 0, 20, "Alma")));
+        rig.Run();
+        var origin = rig.Layer.Origin;
+        await Assert.That(rig.QuadPoints(rig.Layer.Markers.Markers)[0].X).IsLessThan(rig.Camera.ViewportWidth / 2.0);
+
+        // Still on this side, as two vessels leave and one comes.
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(0, 1));
+        rig.Push(Delta(2, 1, [Target(Ctx(4), 0, -160, "Dora")], B, C));
+        rig.Bridge.Frame();
+        await At(-150, -160);
+
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(0, 120));
+        rig.Bridge.Frame();
+        await At(210, 200);
+        await Assert.That(rig.Layer.Origin).IsEqualTo(origin);
+
+        async Task At(params double[] lons)
+        {
+            var at = rig.QuadPoints(rig.Layer.Markers.Markers);
+            await Assert.That(at.Length).IsEqualTo(lons.Length);
+            for (int i = 0; i < lons.Length; i++)
+                await Assert.That(at[i].X).IsEqualTo(rig.Camera.WorldToScreen(Projection.ToWorld(0, lons[i])).X).Within(0.1);
+        }
+    }
+
     private static bool IsChunkOf(OnaPlotter.Engine.ChunkedBatch stream, int handle)
     {
         for (long c = 0; c < 10; c++)
@@ -963,6 +1029,53 @@ public class AisLayerTests
         await Assert.That(rig.Lines(chunk)).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task A_Restored_Gpu_Without_Room_For_The_Symbols_Draws_None_Until_It_Has()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.02,
+            ownLat: Lat - 0.004, ownLon: Lon + 0.02)));
+        rig.Run();
+        var markers = rig.Layer.Markers;
+        (int, int, int) Drawn() => (rig.Quads(markers.Markers), rig.Quads(markers.Crosses), rig.Quads(markers.Animated));
+        await Assert.That(Drawn()).IsEqualTo((1, 2, 1));
+
+        var room = CappedPacking.On(rig.Host.Atlas, 0);
+        Restore();
+        await Assert.That(Drawn()).IsEqualTo((0, 0, 0));
+
+        room.Capacity = int.MaxValue;
+        Restore();
+        await Assert.That(Drawn()).IsEqualTo((1, 2, 1));
+
+        void Restore()
+        {
+            rig.Bridge.LoseContext();
+            rig.Bridge.RestoreContext();
+            rig.Run();
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Vessel_That_Came_And_Went_Before_It_Was_Drawn_Leaves_Nothing(bool othersStay)
+    {
+        var rig = new Rig(zoom: 18);
+        var gone = Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon)));
+        AisVesselPayload[] others = othersStay ? [Target(B, Lat, Lon + 0.01, "Bodil"), Target(C, Lat, Lon - 0.01, "Alma")] : [];
+        rig.Push(Full(1, othersStay ? [others[0], gone, others[1]] : [gone]));
+        int slot = rig.SlotOf(A);
+        rig.Push(Full(2, others));
+        rig.Run();
+        // Far enough for a new origin: every trail is written again.
+        rig.Host.MoveCamera(static (camera, p) => camera.JumpTo(p), Projection.ToWorld(-40, -100));
+        rig.Run();
+
+        await Assert.That(rig.Layer.Trails.StreamOf(slot)).IsNull();
+        await Assert.That(rig.Quads(rig.Layer.Markers.Markers)).IsEqualTo(others.Length);
+    }
+
     // --- Hits ----------------------------------------------------------------------------------
 
     [Test]
@@ -998,6 +1111,18 @@ public class AisLayerTests
     }
 
     [Test]
+    public async Task Without_An_Own_Fix_The_Closest_Approach_Is_Its_Cross_Alone()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.02, ownLat: null, ownLon: null)));
+        rig.Run();
+
+        await Assert.That(rig.Layer.TryResolveHit(rig.Host.HitTest(rig.ScreenOf(Lat + 0.004, Lon + 0.02), PointerKind.Mouse), out _, out var part)).IsTrue();
+        await Assert.That(part).IsEqualTo(AisHitPart.Cross);
+        await Assert.That(rig.Host.HitTest(rig.ScreenOf(Lat + 0.002, Lon + 0.02), PointerKind.Mouse).IsHit).IsFalse();
+    }
+
+    [Test]
     public async Task FocusVessel_Centres_The_Camera_On_A_Held_Vessel()
     {
         var rig = new Rig();
@@ -1009,7 +1134,18 @@ public class AisLayerTests
         await Assert.That(center.Lat).IsEqualTo(Lat + 0.01).Within(1e-9);
         await Assert.That(center.Lon).IsEqualTo(Lon + 0.02).Within(1e-9);
         await Assert.That(rig.Layer.FocusVessel(B)).IsFalse();
-        await Assert.That(rig.Layer.FocusVessel(null!)).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Vessel_Is_Centred_Also_Where_No_Popup_Waits_For_It()
+    {
+        var rig = new Rig();
+        using var layer = new AisLayer(rig.Host, rig.Session.Glyphs!, ((ViewLayer)rig.Session.Layers.View).Animator, rig.Log, marks: []);
+        layer.UpdateAisTargets(Full(1, Target(A, Lat + 0.01, Lon)));
+
+        await Assert.That(layer.FocusVessel(A)).IsTrue();
+        rig.Bridge.Settle(200);
+        await Assert.That(Projection.ToLatLon(rig.Camera.Center).Lat).IsEqualTo(Lat + 0.01).Within(1e-9);
     }
 
     // --- Engine events -------------------------------------------------------------------------
@@ -1097,7 +1233,6 @@ public class AisLayerTests
         int handles = host.Scene.HandleCount;
 
         rig.Layer.Dispose();
-        rig.Layer.Dispose();
         rig.Run();
 
         for (int i = 0; i < host.Labels!.SourceCount; i++)
@@ -1107,7 +1242,6 @@ public class AisLayerTests
             await Assert.That(host.Scene.Contains(batch)).IsFalse();
         await Assert.That(host.Scene.HandleCount).IsLessThan(handles);
         await Assert.That(rig.Layer.TryResolveHit(host.HitTest(rig.ScreenOf(Lat, Lon), PointerKind.Touch), out _, out _)).IsFalse();
-        await Assert.That(rig.Push(Full(2, Target(A, Lat, Lon)))).IsFalse();
     }
 
     // --- Costs ---------------------------------------------------------------------------------

@@ -121,7 +121,7 @@ public class RangeScaleLayerTests
     }
 
     [Test]
-    public async Task A_Pan_Does_Not_Show_It_And_A_Disposed_One_Takes_No_Calls()
+    public async Task A_Pan_Does_Not_Show_It_And_Disposing_Takes_It_Off_The_Page()
     {
         var rig = new Rig();
         rig.Host.MoveCamera(static (cam, d) => cam.PanByScreen(d, 0), 120.0);
@@ -129,8 +129,8 @@ public class RangeScaleLayerTests
         await Assert.That(rig.Chip.Calls).IsEmpty();
 
         rig.Layer.Dispose();
-        rig.Layer.SetCovered(RangeScaleCover.RouteCard, true);
-        rig.Layer.SetUnits(UnitSystem.Metric);
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 14, 0), 0);
+        rig.Bridge.Settle();
         await Assert.That(rig.Chip.Calls).IsEquivalentTo(new[] { "dispose" });
     }
 

@@ -59,12 +59,12 @@ public sealed class TileLayers
     /// calls it, so a facade cannot forget to.</param>
     public TileLayers(MapFrame frame, SceneBuffers scene, MapCamera camera, TileBudget budget, VectorTiles vectors, Action requestFrame)
     {
-        _vectors = vectors ?? throw new ArgumentNullException(nameof(vectors));
-        _requestFrame = requestFrame ?? throw new ArgumentNullException(nameof(requestFrame));
-        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
-        _scene = scene ?? throw new ArgumentNullException(nameof(scene));
-        _camera = camera ?? throw new ArgumentNullException(nameof(camera));
-        _budget = budget ?? throw new ArgumentNullException(nameof(budget));
+        _vectors = vectors;
+        _requestFrame = requestFrame;
+        _frame = frame;
+        _scene = scene;
+        _camera = camera;
+        _budget = budget;
     }
 
     public int Count => _layers.Count;
@@ -165,7 +165,6 @@ public sealed class TileLayers
     public BatchHandle Add(string urlTemplate, ChartTileSource source, SceneSlot slot, int order, double opacity,
         VectorChartStyle? style = null, SwapPolicy policy = SwapPolicy.Coverage)
     {
-        ArgumentNullException.ThrowIfNull(urlTemplate);
         if (!SceneBuffers.IsTileSlot(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a tile slot");
         // First, as it may throw: a caller without the batch could never
         // remove the layer.
@@ -218,13 +217,14 @@ public sealed class TileLayers
         return null;
     }
 
-    /// <summary>The layer a source is drawn in, or will be once it takes over;
-    /// null for none.</summary>
-    internal TileLayer? OfSource(int source)
+    /// <summary>The layer a source with tiles or requests is drawn in, or will
+    /// be once it takes over: the frame drops those of a source with the
+    /// source, so there is one.</summary>
+    internal TileLayer OfSource(int source)
     {
-        foreach (var layer in _layers)
-            if (layer.Source == source || layer.Tiles.ReplacedBy?.Source == source) return layer;
-        return null;
+        int i = 0;
+        while (_layers[i].Source != source && _layers[i].Tiles.ReplacedBy?.Source != source) i++;
+        return _layers[i];
     }
 
     /// <summary>The page's theme changed, whose colours the vector layers
@@ -306,7 +306,7 @@ public sealed class TileLayers
     }
 
     /// <summary><see cref="MapFrame.CoversView"/> for the layer.</summary>
-    public bool CoversView(BatchHandle batch) => Find(batch) is { } layer && _frame.CoversView(layer.Source);
+    public bool CoversView(BatchHandle batch) => _frame.CoversView(Find(batch)!.Source);
 
     /// <summary>Recompute every layer's rings at the next
     /// <see cref="Update"/> (the camera settled, the viewport resized).</summary>
@@ -347,8 +347,7 @@ public sealed class TileLayers
     /// that never drew has none.</summary>
     public void OnDrawChanged(ChartTiles chart)
     {
-        var layer = BySource(chart.Source);
-        if (layer is null) return;
+        var layer = BySource(chart.Source)!;
         layer.Tiles = chart;
         Redraw(layer, BearsOnMarks(layer));
     }
@@ -396,8 +395,7 @@ public sealed class TileLayers
     /// batch stay; only the handle changes.</summary>
     public void OnSourceSwapped(int old, int next)
     {
-        var layer = BySource(old);
-        if (layer is null) return;
+        var layer = BySource(old)!;
         layer.Source = next;
         // Indexed: a foreach over the IReadOnlyList would box its enumerator.
         var charts = _frame.Charts;

@@ -106,7 +106,6 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     // routes with a bad point, and the active route as it came last.
     private readonly HashSet<string> _undrawable = [];
     private (string Id, bool Invalid)? _activeUndrawn;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -120,11 +119,11 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     public RouteLayer(GlEngineHost host, GlyphAtlas glyphs, OwnShipLayer ownShip, IMapPageCallbacks page,
         IEditSessionState edits, ILogger logger, Action<string> notify)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _ownShip = ownShip ?? throw new ArgumentNullException(nameof(ownShip));
-        _edits = edits ?? throw new ArgumentNullException(nameof(edits));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
+        _host = host;
+        _ownShip = ownShip;
+        _edits = edits;
+        _logger = logger;
+        _notify = notify;
         _calls = new PageCalls<IMapPageCallbacks>(page, logger, "[map]");
         _saved = new SavedRoutes(host.Scene);
         _active = new ActiveRoute(host);
@@ -160,7 +159,6 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// an open popup stays and shows it as it is now.</summary>
     public void UpdateRoute(string id, string? name, double[][] coords, double totalMeters, string?[]? pointLabels)
     {
-        if (_disposed || string.IsNullOrEmpty(id)) return;
         var shape = _saved.Put(id, name, coords, totalMeters, pointLabels, out bool described);
         if (shape != WorldLineResult.Invalid) _undrawable.Remove(id);
         else if (_undrawable.Add(id)) ReportInvalid(SavedRoute, id, name);
@@ -171,7 +169,6 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     public void RemoveRoute(string id)
     {
-        if (_disposed || string.IsNullOrEmpty(id)) return;
         _undrawable.Remove(id);
         if (!_saved.Remove(id)) return;
         _savedDirty = true;
@@ -182,14 +179,13 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalMeters, bool stopping)
     {
-        if (_disposed) return;
         if (_overlayHidden)
         {
             _logger.LogWarning("[map] the active route is not drawn: its overlay is hidden for an edit");
             return;
         }
         var change = _active.Set(coords, wpIndex, routeId, routeName, totalMeters, stopping);
-        ReportActive(routeId ?? "", routeName, (change & ActiveRoute.Change.Invalid) != 0);
+        ReportActive(routeId, routeName, (change & ActiveRoute.Change.Invalid) != 0);
         if ((change & ActiveRoute.Change.Next) != 0) _labelKey++;
         if ((change & (ActiveRoute.Change.Drawing | ActiveRoute.Change.Next)) != 0) ActiveChanged();
         // An open popup says it.
@@ -200,7 +196,6 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// with it.</summary>
     public void ClearActiveRoute()
     {
-        if (_disposed) return;
         _labels = [];
         _activeUndrawn = null;
         if (_active.Remove()) ActiveChanged();
@@ -210,8 +205,6 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// redraws of the route, until <see cref="ClearActiveRoute"/>.</summary>
     public void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels)
     {
-        if (_disposed) return;
-        labels ??= [];
         if (labels.AsSpan().SequenceEqual(_labels)) return;
         _labels = labels;
         _labelDirty = true;
@@ -223,7 +216,6 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// neither, the page's next pushes do.</summary>
     public void SetActiveOverlayHidden(bool hidden)
     {
-        if (_disposed) return;
         _overlayHidden = hidden;
         _ownShip.SetCourseOverlayHidden(hidden);
         if (hidden && _active.Remove()) ActiveChanged();
@@ -231,7 +223,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     public void SetActiveRouteStopping(bool stopping)
     {
-        if (_disposed || !_active.SetStopping(stopping)) return;
+        if (!_active.SetStopping(stopping)) return;
         _activeDirty = true;
         _host.RequestFrame();
     }
@@ -251,7 +243,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
             _activeUndrawn = null;
             return;
         }
-        if (_activeUndrawn == (id, invalid)) return;
+        if (_activeUndrawn is { } said && said == (id, invalid)) return;
         _activeUndrawn = (id, invalid);
         if (invalid) ReportInvalid(TheActiveRoute, id, name);
         else _logger.LogInformation("[map] the active route {Id} is not drawn: it has fewer than two points", id);
@@ -453,11 +445,9 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     }
 
     /// <summary>Takes the layer off the engine: its stages, hit and label
-    /// source, gestures and batches. Idempotent.</summary>
+    /// source, gestures and batches.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
         _calls.Close();
         _host.Gesture -= _onGesture;
         _host.RemoveStage(FramePhase.Layers, this);

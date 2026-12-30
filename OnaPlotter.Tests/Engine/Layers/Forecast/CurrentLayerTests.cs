@@ -246,16 +246,35 @@ public class CurrentLayerTests
         await Assert.That(rig.Figures).IsEquivalentTo(["1.0", "2.0"]);
     }
 
+    // The feathers are on the staff's other side in the southern hemisphere:
+    // seen from the figure below or above it, only one of the two is in its way.
     [Test]
-    public async Task A_Disposed_Layer_Is_Off_The_Chart_And_Stays_Off()
+    [Arguments(54.3, 40, false)]
+    [Arguments(-33.9, 40, true)]
+    [Arguments(54.3, 140, true)]
+    [Arguments(-33.9, 140, false)]
+    public async Task A_Figure_Goes_Clear_Of_The_Feathers_On_Either_Side_Of_The_Equator(double lat, double fromDeg, bool drawn)
+    {
+        var rig = new Rig();
+        rig.Host.Camera.JumpTo(Projection.ToWorld(lat, Lon));
+        rig.Show(new FlowSymbol(lat, Lon, Ms(2), 1.25f));
+
+        float from = (float)(fromDeg * Math.PI / 180);
+        // The second is well off the chart.
+        rig.Wind.Set([new FlowSymbol(lat, Lon, Ms(20), from), new FlowSymbol(lat, Lon + 5, Ms(20), from)]);
+        rig.Settle();
+
+        await Assert.That(rig.Figures).IsEquivalentTo(drawn ? ["2.0"] : (string[])[]);
+    }
+
+    [Test]
+    public async Task A_Disposed_Layer_Is_Off_The_Chart()
     {
         var rig = new Rig();
         rig.Show(At(1));
 
         rig.Current.Dispose();
-        rig.Current.Dispose();
-        rig.Show(At(2));
-        rig.Current.SetUnits(UnitSystem.Metric);
+        rig.Settle();
 
         await Assert.That(rig.Has(rig.Current.Arrows.Batch) || rig.Has(rig.Current.Figures.Batch)).IsFalse();
     }

@@ -27,7 +27,7 @@ public sealed class MapStyleLayer : IMapStyleLayer
     public MapStyleLayer(ReadOnlySpan<GlyphAtlas> atlases, ChartTheme theme)
     {
         _atlases = atlases.ToArray();
-        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
+        _theme = theme;
         Apply();
         theme.Changed += OnThemeChanged;
     }

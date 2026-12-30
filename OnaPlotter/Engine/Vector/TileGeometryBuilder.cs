@@ -128,7 +128,6 @@ public sealed class TileGeometryBuilder
 
     public TileGeometryBuilder(VectorStyle style, BuilderOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(style);
         _style = style;
         _options = options ?? new BuilderOptions();
         _matcher = new StyleMatcher(style);
@@ -146,7 +145,7 @@ public sealed class TileGeometryBuilder
 
     /// <summary>How many batches the fills are, once the tile is complete:
     /// one, or more for a tile of more vertices than one can have.</summary>
-    public int FillBatches => _step == Step.Done ? _fills.Count : 0;
+    public int FillBatches => _fills.Count;
 
     /// <summary>Batch <paramref name="batch"/> of the fills, a whole one of
     /// <see cref="IndexedTriangles"/>. The first lies on top: they are to be
@@ -159,12 +158,12 @@ public sealed class TileGeometryBuilder
 
     /// <summary><see cref="LineRecord"/>s, outlines of fills and dots
     /// included.</summary>
-    public ReadOnlySpan<float> Lines => _step == Step.Done ? _lines.Items : [];
+    public ReadOnlySpan<float> Lines => _lines.Items;
 
-    /// <summary>Whether a part of the tile's own square has no area. A tile at
-    /// the edge of the data may have only what reaches over from the next
-    /// one, and lines.</summary>
-    public bool HasGaps => _step == Step.Done && _coverage.HasGaps;
+    /// <summary>Whether a part of the tile's own square has no area, once the
+    /// tile is complete. A tile at the edge of the data may have only what
+    /// reaches over from the next one, and lines.</summary>
+    public bool HasGaps => _coverage.HasGaps;
 
     /// <summary>Where those parts are (<see cref="TileCoverage.CopyGapsTo"/>);
     /// empty for a tile without.</summary>
@@ -177,7 +176,7 @@ public sealed class TileGeometryBuilder
     }
 
     /// <summary>The size of the fills and lines together.</summary>
-    public long RecordBytes => _step == Step.Done ? sizeof(float) * ((long)_fills.Floats + _lines.Count) : 0;
+    public long RecordBytes => sizeof(float) * ((long)_fills.Floats + _lines.Count);
 
     /// <summary>The polygons left out because they cross themselves too
     /// often, have more points than <see cref="DecodeLimits"/> allows or are
@@ -195,8 +194,6 @@ public sealed class TileGeometryBuilder
     /// <see cref="TilePyramid.MaxTileZoom"/>.</param>
     public void Start(MvtTileIndex index, int dataZoom, StylePalette palette)
     {
-        ArgumentNullException.ThrowIfNull(index);
-        ArgumentNullException.ThrowIfNull(palette);
         ArgumentOutOfRangeException.ThrowIfNegative(dataZoom);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(dataZoom, TilePyramid.MaxTileZoom);
         Reset();
@@ -222,8 +219,6 @@ public sealed class TileGeometryBuilder
     /// (<see cref="IsParked"/>); one already started goes on.</param>
     public bool Continue(ReadOnlySpan<byte> tile, MvtTileIndex index, int workQuantum, bool allowLargePolygons)
     {
-        ArgumentNullException.ThrowIfNull(index);
-        if (_step == Step.Idle) throw new InvalidOperationException("no tile started");
         IsParked = false;
         long workLeft = workQuantum;
         while (_step != Step.Done)
@@ -301,7 +296,7 @@ public sealed class TileGeometryBuilder
             case Step.Fill: return ContinueFill(workLeft);
             case Step.Outline: return ContinueOutline(workLeft);
             case Step.Join: return Join();
-            default: throw new InvalidOperationException($"no step to take: {_step}");
+            default: throw new InvalidOperationException("no tile started");
         }
     }
 

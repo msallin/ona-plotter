@@ -41,20 +41,11 @@ public sealed class CogVector
     private double? _cogRad;
     private double? _sogMs;
     private double _minutes;
-    private Unit _labelUnit = Unit.NauticalMiles;
+    private Unit? _unit;
 
     /// <summary>The unit of the label's distance; the next
     /// <see cref="Update"/> writes it.</summary>
-    public Unit LabelUnit
-    {
-        get => _labelUnit;
-        set
-        {
-            if (value == _labelUnit) return;
-            _labelUnit = value;
-            _updated = false;
-        }
-    }
+    public Unit LabelUnit { get; set; } = Unit.NauticalMiles;
 
     /// <summary>Whether the vector is shown.</summary>
     public bool IsVisible { get; private set; }
@@ -92,13 +83,14 @@ public sealed class CogVector
         if (cogRad is double cog) VectorGeometry.ThrowIfNotFinite(cog, nameof(pos));
         if (sogMs is double sog) VectorGeometry.ThrowIfNotFinite(sog, nameof(pos));
         if (_updated && boat.Equals(_boat) && Nullable.Equals(cogRad, _cogRad)
-            && Nullable.Equals(sogMs, _sogMs) && minutes.Equals(_minutes))
+            && Nullable.Equals(sogMs, _sogMs) && minutes.Equals(_minutes) && LabelUnit == _unit)
             return CogVectorChanges.None;
         _updated = true;
         _boat = boat;
         _cogRad = cogRad;
         _sogMs = sogMs;
         _minutes = minutes;
+        _unit = LabelUnit;
 
         if (GeoMath.VectorEnd(boat.Lat, boat.Lon, cogRad, sogMs, minutes) is not { } end) return Hide();
 
@@ -137,9 +129,9 @@ public sealed class CogVector
     // text differs.
     private CogVectorChanges WriteLabel(double minutes, double sogMs)
     {
-        double distance = _labelUnit.FromSi(sogMs * minutes * 60.0);
+        double distance = LabelUnit.FromSi(sogMs * minutes * 60.0);
         int written;
-        while (!TryFormatLabel(_next, minutes, distance, _labelUnit, out written))
+        while (!TryFormatLabel(_next, minutes, distance, LabelUnit, out written))
         {
             _next = new char[_next.Length * 2];
             _label = new char[_next.Length];

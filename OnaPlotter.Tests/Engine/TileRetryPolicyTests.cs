@@ -126,6 +126,8 @@ public class TileRetryPolicyTests
     [Arguments(61_000.0, 45_000.0, 60_000.0, 120_000.0)]
     [Arguments(30_000.0, 30_000.0, 30_000.0, 60_000.0)]
     [Arguments(10_000.0, 45_000.0, 30_000.0, 60_000.0)]
+    // Within the rounding tolerance of a grid point that is now.
+    [Arguments(60_000.00001, 60_000.0, 30_000.0, 90_000.0)]
     public async Task GridDueFrom_IsAtOrAfterTheEarliest_AndAfterNow(double earliest, double now, double interval, double expected)
     {
         var (policy, _) = Make();

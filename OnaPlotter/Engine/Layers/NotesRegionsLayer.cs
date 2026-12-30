@@ -32,7 +32,7 @@ public sealed class NotesRegionsLayer : INotesRegionsLayer, IDisposable
     /// <param name="notify">Tells the helm that a hazard is not filled.</param>
     public NotesRegionsLayer(GlEngineHost host, GlyphAtlas glyphs, ViewLayer view, ILogger logger, Action<string> notify)
     {
-        _view = view ?? throw new ArgumentNullException(nameof(view));
+        _view = view;
         Regions = new RegionLayer(host, logger, notify);
         _preview = new CirclePreviewLayer(host);
         Notes = new NoteLayer(host, glyphs, logger);
@@ -104,7 +104,7 @@ public sealed class NotesRegionsLayer : INotesRegionsLayer, IDisposable
         _preview.Clear();
     }
 
-    /// <summary>Takes the layers off the engine. Idempotent.</summary>
+    /// <summary>Takes the layers off the engine.</summary>
     public void Dispose()
     {
         _searchPin.Dispose();

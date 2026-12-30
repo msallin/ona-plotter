@@ -28,8 +28,6 @@ public sealed class VectorTileDecoder
 
     public VectorTileDecoder(VectorTileStore store, VectorChartStyle style)
     {
-        ArgumentNullException.ThrowIfNull(store);
-        ArgumentNullException.ThrowIfNull(style);
         _store = store;
         if (style.HasMarks) _marks = new S57MarkReader(style.DisplayTilePx);
         else _names = new NameReader();
@@ -73,7 +71,6 @@ public sealed class VectorTileDecoder
     /// is parked at a large polygon.</param>
     public bool Step(VectorTileEntry entry, StylePalette palette, bool cameraBusy)
     {
-        ArgumentNullException.ThrowIfNull(entry);
         var file = entry.Bytes.AsSpan(0, entry.ByteLength);
         bool starts = entry.State == VectorTileState.Queued;
         _store.MarkDecoding(entry.Key);

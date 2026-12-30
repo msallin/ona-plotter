@@ -390,7 +390,7 @@ public sealed class SpriteAtlas
 
     /// <summary>Whether sprite <paramref name="index"/> is in the texture,
     /// asked without wanting to draw it.</summary>
-    public bool Holds(int index) => (uint)index < (uint)_count && !_entries[index].Rect.IsEmpty;
+    public bool Holds(int index) => !_entries[index].Rect.IsEmpty;
 
     private void Use(ref Entry entry)
     {
@@ -420,7 +420,6 @@ public sealed class SpriteAtlas
     /// whether it had to. With no sprite nothing crosses to the renderer.</summary>
     public bool EnsureBuilt(IGlBridge bridge, double devicePixelRatio, long pixelRatioVersion)
     {
-        ArgumentNullException.ThrowIfNull(bridge);
         if (!NeedsBuild(pixelRatioVersion)) return false;
         bool complete = true;
         if (_invalid || pixelRatioVersion != _builtForPixelRatioVersion
@@ -559,7 +558,6 @@ public sealed class SpriteAtlas
             for (int i = 0; i < _count; i++) (_entries[i].Rect, _entries[i].Place) = (default, Place.Dropped);
         }
         double atlasW = layout[0], atlasH = layout[1];
-        double dpr = devicePixelRatio > 0 ? devicePixelRatio : 1;
         for (int k = 0; k < count; k++)
         {
             var r = layout.Slice(LayoutHeader + k * RectStride, RectStride);
@@ -570,7 +568,7 @@ public sealed class SpriteAtlas
             entry.Place = Place.Drawn;
             entry.Rect = fits
                 ? new AtlasRect((float)(x / atlasW), (float)(y / atlasH),
-                    (float)((x + w) / atlasW), (float)((y + h) / atlasH), (float)(w / dpr), (float)(h / dpr))
+                    (float)((x + w) / atlasW), (float)((y + h) / atlasH), (float)(w / devicePixelRatio), (float)(h / devicePixelRatio))
                 : default;
         }
         return true;

@@ -60,7 +60,8 @@ public sealed record MapInitRequest(
 /// <para>Teardown runs in two steps, matching the page's dispose order:
 /// <see cref="MarkDisposed"/> first (every call is a no-op while the page
 /// stops its timers), then <see cref="Dispose"/> (the engine is released).
-/// <see cref="Dispose"/> alone does both.</para>
+/// <see cref="Dispose"/> alone does both. Nobody calls a layer any more
+/// by then, and each is disposed once: a layer needs no check for either.</para>
 /// </summary>
 public sealed class MapSession : IMapLayerSource, IDisposable
 {
@@ -103,11 +104,11 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     {
         _refreshVectorAddress = refreshVectorAddress;
         _onRetired = onRetired;
-        _notify = notify ?? throw new ArgumentNullException(nameof(notify));
+        _notify = notify;
         _wire = wire ?? Wire;
-        _time = time ?? throw new ArgumentNullException(nameof(time));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
+        _time = time;
+        _logger = logger;
+        _radarHost = radarHost;
         _life = new MapLifetime(bridge, logger, "[map]", time, gridPhaseMs, loadFailure: loadFailure);
     }
 
@@ -137,7 +138,6 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     /// <exception cref="InvalidOperationException">Initialised twice.</exception>
     public void Start(MapInitRequest request)
     {
-        ArgumentNullException.ThrowIfNull(request);
         var host = _life.Start(request.ElementId, TileBudget.For(request.IsSlowClient), MinZoom, request.MaxZoom,
             host =>
             {
@@ -156,8 +156,6 @@ public sealed class MapSession : IMapLayerSource, IDisposable
                     DisposeAll(context.Owned);
                     throw;
                 }
-                // Not for a page that left meanwhile.
-                if (IsDisposed) return;
                 Layers = _wired;
                 _radarHost.Attach(_wired.Radar.Overlays);
             }, placesLabels: true);

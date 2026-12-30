@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
@@ -127,6 +126,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private bool _raising;
     private (ScreenPoint, PointerKind, long)? _eventQuery;
     private bool _mountAttempted;
+    // From the mount to the dispose.
     private bool _mounted;
     private bool _lost;
     private bool _disposed;
@@ -163,11 +163,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         double minZoom = 0, double maxZoom = ChartUpscale.MapMaxZoom, double? gridPhaseMs = null,
         ILabelMetrics? labelMetrics = null, TimeProvider? labelBudgetClock = null, TimeProvider? tileBudgetClock = null)
     {
-        _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
-        _health = health ?? throw new ArgumentNullException(nameof(health));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _bridge = bridge;
+        _health = health;
+        _logger = logger;
         _wake = new WakeTimer(bridge);
-        ArgumentNullException.ThrowIfNull(budget);
         Camera = new MapCamera(0, 0, 1, minZoom, maxZoom);
         Gestures = new GestureRecognizer(Camera);
         Scene = new SceneBuffers();
@@ -225,6 +224,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public bool IsMountAttempted => _mountAttempted;
 
     public bool IsContextLost => _lost;
+
+    // Mounted, and with a context: only then the renderer has anything to say
+    // or to draw.
+    private bool IsLive => _mounted && !_lost;
 
     /// <summary>Whether the system asks for less motion: the chart's pulses
     /// then hold still and the camera jumps instead of gliding
@@ -288,7 +291,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// <exception cref="InvalidOperationException">It was added already.</exception>
     public void AddHitSource(IHitSource source)
     {
-        ArgumentNullException.ThrowIfNull(source);
         if (_hitSources.Contains(source)) throw new InvalidOperationException("the hit source was added already");
         _hitSources.Add(source);
         _eventQuery = null;
@@ -305,7 +307,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// <exception cref="InvalidOperationException">It was added already.</exception>
     public void AddWakeSource(IWakeSource source)
     {
-        ArgumentNullException.ThrowIfNull(source);
         if (_wakeSources.Contains(source)) throw new InvalidOperationException("the wake source was added already");
         _wakeSources.Add(source);
     }
@@ -350,7 +351,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public HitResult HitTest(ScreenPoint point, PointerKind pointer)
     {
         var query = (point, pointer, Camera.Version);
-        if (_raising && _eventQuery == query) return _hits.Result;
+        if (_raising && _eventQuery is { } asked && asked == query) return _hits.Result;
         _hits.Begin(Camera, point, pointer);
         bool failed = false;
         for (int i = 0; i < _hitSources.Count; i++)
@@ -410,7 +411,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// <summary>Asks for one animation frame; free when one is pending.</summary>
     public void RequestFrame()
     {
-        if (_frameRequested || !_mounted || _lost || _disposed) return;
+        if (_frameRequested || !IsLive) return;
         // Marked only once the renderer took it: a request that throws
         // must not leave the host waiting for a frame that never comes.
         _bridge.RequestFrame();
@@ -452,7 +453,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public void SetSlotColorMatrix(SceneSlot slot, ReadOnlySpan<float> chain)
     {
         Render.SlotColorChains.Validate(slot, chain);
-        if (!_mounted || _disposed) return;
+        if (!_mounted) return;
         var uniforms = _colorChains.Set(slot, chain, out int stages, out int stamp);
         _bridge.SetSlotColorMatrix(slot, uniforms, stages, stamp);
         Redraw();
@@ -467,7 +468,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// </summary>
     public void MoveCamera<TArg>(Action<MapCamera, TArg> move, TArg arg)
     {
-        ArgumentNullException.ThrowIfNull(move);
         TakeCamera(bearing: false);
         move(Camera, arg);
         Camera.Settle();
@@ -483,7 +483,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public void OnFrame(double nowMs)
     {
         _frameRequested = false;
-        if (!_mounted || _lost || _disposed) return;
+        if (!IsLive) return;
         AdvanceClock(nowMs);
         double t = _clockMs;
         _pulseDueMs = null;
@@ -513,14 +513,14 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             // gesture) left nothing to run for, and a context lost on the way
             // keeps the timer for its restore deadline.
             _drawAhead = false;
-            if (!_disposed && !_lost) ScheduleNext(t);
+            if (IsLive) ScheduleNext(t);
         }
     }
 
     // The latest time seen: the frame's clock never runs backwards.
     private void AdvanceClock(double nowMs)
     {
-        if (double.IsFinite(nowMs) && nowMs > _clockMs) _clockMs = nowMs;
+        if (nowMs > _clockMs) _clockMs = nowMs;
     }
 
     private void OnThemeChanged()
@@ -693,7 +693,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
                 var order = Scene.InDrawOrder();
                 Buffers.EnsureCapacityDiscarding(ref _drawOrder, order.Length);
                 for (int i = 0; i < order.Length; i++) _drawOrder[i] = order[i].Handle.Value;
-                Debug.Assert(GroupsAreContiguous(order), "a coverage group is split in the draw order (FakeGlBridge checks it in every test build)");
                 _bridge.SetDrawOrder(_drawOrder.AsSpan(0, order.Length));
             }
         }
@@ -712,27 +711,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _dirty = true;
     }
 
-    // Each coverage group draws as one run (glDraw.js gives a new group
-    // the next depth slice, so a group split by another batch would
-    // compete with itself): the draw order sorts a path's chunks together.
-    internal static bool GroupsAreContiguous(ReadOnlySpan<SceneBatch> order)
-    {
-        int previous = SceneBatch.NoCoverage;
-        for (int i = 0; i < order.Length; i++)
-        {
-            int group = order[i].CoverageGroup;
-            if (group == SceneBatch.NoCoverage || group == previous)
-            {
-                previous = group;
-                continue;
-            }
-            for (int j = 0; j < i; j++)
-                if (order[j].CoverageGroup == group) return false;
-            previous = group;
-        }
-        return true;
-    }
-
     /// <summary>The deadline the last frame left; the timer may fire
     /// before it (tests).</summary>
     internal double? WakeDueMs => _wake.DueMs;
@@ -741,7 +719,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// context is at its restore deadline.</summary>
     public void OnWake(double nowMs)
     {
-        if (_disposed) return;
+        if (!_mounted) return;
         AdvanceClock(nowMs);
         if (!_wake.Fired(_clockMs)) return;
         if (_lost) OnRestoreDeadline();
@@ -776,7 +754,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public void OnPointer(double type, double pointerId, double x, double y, double wheelDelta,
         double timeMs, double buttons, double kind)
     {
-        if (!_mounted || _lost || _disposed) return;
+        if (!IsLive) return;
         if (_pointerLength + PointerBatch.Stride > _pointers.Length) return;
         var r = _pointers.AsSpan(_pointerLength, PointerBatch.Stride);
         r[PointerBatch.Type] = type;
@@ -803,7 +781,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnCancelInput(double nowMs)
     {
-        if (!_mounted || _lost || _disposed) return;
+        if (!IsLive) return;
         try { CancelGestures(nowMs); }
         finally
         {
@@ -822,7 +800,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnResize(double width, double height, double devicePixelRatio)
     {
-        if (_disposed) return;
+        if (!_mounted) return;
         Camera.SetViewport(width, height, devicePixelRatio);
         Tiles.MarkRingsStale();
         // A resize moves the bounds; a gesture in progress settles when it
@@ -834,14 +812,14 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnReducedMotion(bool reduced)
     {
-        if (_disposed || reduced == ReducedMotion) return;
+        if (!_mounted || reduced == ReducedMotion) return;
         ReducedMotion = reduced;
         RequestFrame();
     }
 
     public void OnZoomButton(double direction)
     {
-        if (!_mounted || _lost || _disposed || !double.IsFinite(direction) || direction == 0) return;
+        if (!IsLive || !double.IsFinite(direction) || direction == 0) return;
         Gestures.CancelMotion();
         ZoomButton?.Invoke(Math.Sign(direction));
         RequestFrame();
@@ -849,7 +827,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs)
     {
-        if (_lost || _disposed) return;
+        if (!IsLive) return;
         Frame.OnTileLoaded(id, widthPx, heightPx, page, pageLayers, nowMs);
         _tileStall.Progress(nowMs);
         RequestFrame();
@@ -857,13 +835,13 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnTileFailed(int id, int httpStatus, double nowMs)
     {
-        if (_lost || _disposed) return;
+        if (!IsLive) return;
         // Once per tile: it is not asked for again.
         if (httpStatus == TileReply.Unusable)
         {
             if (Frame.TryGetRequested(id, out _)) _logger.LogWarning("[gl] a tile is left out: damaged, or over {MaxBytes} bytes", DecodeLimits.MaxBytes);
         }
-        else if (httpStatus == 404 && Tiles.HasVector && Frame.TryGetRequested(id, out var key) && Tiles.OfSource(key.Source) is { Style: { } style })
+        else if (httpStatus == 404 && Tiles.HasVector && Frame.TryGetRequested(id, out var key) && Tiles.OfSource(key.Source).Style is { } style)
             VectorTiles.OnNotFound(key, style, nowMs);
         Frame.OnTileFailed(id, httpStatus, nowMs);
         _tileStall.Progress(nowMs);
@@ -872,7 +850,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnTileBytesReady(int id, int length, double nowMs)
     {
-        if (_lost || _disposed) return;
+        if (!IsLive) return;
         if (!Frame.OnTileArrived(id, out var key, nowMs))
         {
             // Nobody wants it: the renderer lets it go.
@@ -901,7 +879,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnNetworkOnline(double nowMs)
     {
-        if (_lost || _disposed) return;
+        if (!IsLive) return;
         Frame.OnNetworkOnline(nowMs);
         RequestFrame();
         NetworkOnline?.Invoke();
@@ -943,11 +921,11 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// (through <c>MapSession.Reinit</c>; <c>MapEngineRestart</c> checks
     /// the link, the cooldown and edits in progress).</para>
     /// </summary>
-    public bool Reinit() => _mounted && !_lost && !_disposed && _bridge.Reinit();
+    public bool Reinit() => IsLive && _bridge.Reinit();
 
     public void OnContextLost(double nowMs)
     {
-        if (_lost || _disposed) return;
+        if (!IsLive) return;
         _lost = true;
         _recoveryDraws = 0;
         // The renderer drops a pending animation frame with the context.
@@ -996,7 +974,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnContextRestored(double nowMs)
     {
-        if (!_lost || _disposed) return;
+        if (!_mounted || !_lost) return;
         _lost = false;
         _wake.Clear();
         _restoreAttempted = false;
@@ -1021,7 +999,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnCameraStep(double lat, double lon, double zoom, double bearingDeg)
     {
-        if (!_mounted || _disposed || !double.IsFinite(lat) || !double.IsFinite(lon)
+        if (!_mounted || !double.IsFinite(lat) || !double.IsFinite(lon)
             || !double.IsFinite(zoom) || !double.IsFinite(bearingDeg)) return;
         TakeCamera(bearing: true);
         var p = Projection.ToWorld(lat, lon);
@@ -1031,7 +1009,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public void OnCameraEnd()
     {
-        if (!_mounted || _disposed) return;
+        if (!_mounted) return;
         Camera.Settle();
         RequestFrame();
     }
@@ -1041,14 +1019,14 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     // leaves follow as it is (MapCamera.JumpTo), unlike a drag.
     public void OnCameraPanBy(double dx, double dy)
     {
-        if (!_mounted || _disposed || !double.IsFinite(dx) || !double.IsFinite(dy)) return;
+        if (!_mounted || !double.IsFinite(dx) || !double.IsFinite(dy)) return;
         MoveCamera(static (c, d) => c.JumpTo(c.ScreenToWorld(
             new ScreenPoint(c.ViewportWidth / 2.0 + d.Dx, c.ViewportHeight / 2.0 + d.Dy))), (Dx: dx, Dy: dy));
     }
 
     public void OnCameraJump(double lat, double lon, double zoom)
     {
-        if (!_mounted || _disposed || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(zoom)) return;
+        if (!_mounted || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(zoom)) return;
         var p = Projection.ToWorld(lat, lon);
         MoveCamera(static (c, v) => c.JumpTo(WorldWrap.Near(v.P, c.Center.X), v.Zoom),
             (P: p, Zoom: zoom));
@@ -1059,7 +1037,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// restore can.</summary>
     public void OnRendererFailed(double nowMs)
     {
-        if (_disposed) return;
+        if (!_mounted) return;
         _logger.LogHandledError($"[gl] the renderer failed at {nowMs:F0} ms and cannot draw");
         _health.RaiseFailed(MapEngineFailure.Stopped);
     }
@@ -1121,10 +1099,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _mounted = false;
         Labels?.Dispose();
         Gestures.Recognized -= OnRecognized;
         Camera.BoundsChanged -= OnBoundsChanged;
-        _mounted = false;
         if (!_mountAttempted) return;
         try { _bridge.ClearWake(); }
         finally

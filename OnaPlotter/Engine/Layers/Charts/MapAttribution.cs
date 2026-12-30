@@ -24,7 +24,7 @@ public sealed class MapAttribution
 
     public MapAttribution(IGlBridge bridge)
     {
-        _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
+        _bridge = bridge;
     }
 
     /// <summary>A layer with <paramref name="html"/> as its credit went on

@@ -33,8 +33,6 @@ public static class MvtGeometry
     public static DecodeFailure DecodeTags(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int feature,
         MvtFeatureBuffer into)
     {
-        ArgumentNullException.ThrowIfNull(index);
-        ArgumentNullException.ThrowIfNull(into);
         into.Clear();
         into.WindingReliable = index.Layer(layer).Version >= 2;
         var failure = DecodeFeature(tile, index.Feature(layer, feature), index.Layer(layer), into);
@@ -108,7 +106,6 @@ public static class MvtGeometry
     /// None.</summary>
     public static DecodeFailure DecodePoints(ReadOnlySpan<byte> tile, MvtFeatureBuffer into)
     {
-        ArgumentNullException.ThrowIfNull(into);
         // The commands of a type nothing knows mean nothing.
         if (into.Type == MvtGeometryType.Unknown) return DecodeFailure.None;
         var failure = ReadCommands(new WireReader(tile, into.Commands), into);
