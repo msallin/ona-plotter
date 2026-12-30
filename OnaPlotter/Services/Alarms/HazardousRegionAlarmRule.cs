@@ -47,18 +47,13 @@ public sealed class HazardousRegionAlarmRule : IAlarmRule
             if (!region.IsHazard) continue;
             if (!IsInside(region, lat, lon)) continue;
 
-            string label = !string.IsNullOrWhiteSpace(region.Name) ? region.Name!
-                : !string.IsNullOrWhiteSpace(region.Id) ? region.Id
-                : "(unnamed hazard)";
-            string targetKey = string.IsNullOrEmpty(region.Id) ? label : region.Id;
-
             yield return new AlarmInfo(
                 RuleId: Id,
                 Title: Title,
-                Message: $"Inside {label}",
+                Message: $"Inside {region.DisplayName}",
                 Severity: AlarmSeverity.Danger,
-                TargetKey: targetKey,
-                TargetLabel: label,
+                TargetKey: region.Id,
+                TargetLabel: region.DisplayName,
                 TimeToEventMinutes: null);
         }
     }

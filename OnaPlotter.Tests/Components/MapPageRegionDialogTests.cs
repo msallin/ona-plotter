@@ -48,6 +48,19 @@ public class MapPageRegionDialogTests
     }
 
     [Test]
+    public async Task The_Picked_Shape_Is_The_Selected_One()
+    {
+        var (page, _) = await OpenAsync("Rock");
+        await using var _1 = page;
+
+        await page.ClickAsync("Polygon", Dialog);
+
+        await Assert.That(await page.Cut.InvokeAsync(() => page.Cut.FindAll($"{Dialog} [role=tab]")
+            .Select(t => (t.TextContent, t.GetAttribute("aria-selected")!)).ToArray()))
+            .IsEquivalentTo([("Circle", "false"), ("Polygon", "true")]);
+    }
+
+    [Test]
     public async Task Saved_While_The_Regions_Are_Hidden_It_Is_Not_On_The_Chart_And_The_Helm_Is_Told()
     {
         var (page, _) = await OpenAsync("Rock");

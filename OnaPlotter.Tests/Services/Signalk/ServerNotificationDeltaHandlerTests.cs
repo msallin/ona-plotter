@@ -15,7 +15,7 @@ public class ServerNotificationDeltaHandlerTests
     private const string Plugin = ClosestApproachPublishers.CollisionAlertsSource;
     private const string Other = ClosestApproachPublishers.DerivedDataSource;
 
-    private readonly ServerNotificationStore _store = new();
+    private readonly ServerNotificationStore _store = new(TestClock.New());
     private readonly ServerNotificationDeltaHandler _handler;
 
     public ServerNotificationDeltaHandlerTests() =>

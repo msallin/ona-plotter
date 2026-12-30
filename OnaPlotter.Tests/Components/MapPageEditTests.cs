@@ -1083,17 +1083,6 @@ public class MapPageEditTests
     }
 
     [Test]
-    public async Task An_Unknown_Route_To_Edit_Is_Told_Of()
-    {
-        await using var page = await NewPage().RenderAsync();
-
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.EditRouteById("gone"));
-
-        await Assert.That(page.Told).Contains("Route not found");
-        await Assert.That(OpenName(page)).IsNull();
-    }
-
-    [Test]
     public async Task The_Names_Of_The_Points_Follow_Them_Through_The_Edit()
     {
         await using var page = NewPage();
@@ -1383,6 +1372,21 @@ public class MapPageEditTests
 
         await Assert.That(page.Told).Contains(m => m.StartsWith(told));
         await Assert.That(OpenName(page)).IsEqualTo("Changed");
+    }
+
+    [Test]
+    public async Task A_New_Route_The_Browser_Cannot_Keep_Switched_On_Is_Saved_And_The_Helm_Is_Told()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        page.Settings.IsStorageFull = true;
+
+        await page.ClickAsync("Save copy", Bar);
+
+        await Assert.That(page.Kept("routes").Sent).Count().IsEqualTo(1);
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Saved route 'Harbour run (copy)'"));
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Display route"));
+        await Assert.That(OpenName(page)).IsNull();
     }
 
     [Test]

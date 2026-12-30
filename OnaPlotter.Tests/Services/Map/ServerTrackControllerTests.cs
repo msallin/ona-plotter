@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -88,16 +89,16 @@ public class ServerTrackControllerTests
     /// <summary>The controller of one visit; all visits share the store.</summary>
     /// <param name="behind">How far the server's clock is behind this
     /// device's.</param>
-    private (ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, List<string> infos)
+    private (ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, FakeToastService toasts)
         New(TimeSpan behind = default)
     {
         var layer = new FakeTracks();
         var api = new FakeTrackApi();
-        var infos = new List<string>();
+        var toasts = new FakeToastService();
         var ctrl = new ServerTrackController(new FakeMapLayers(MapLayers.Silent with { Track = layer }), api, _store, _time,
-            utc => _time.GetUtcNow().UtcDateTime - behind - utc, msg => infos.Add(msg),
+            utc => _time.GetUtcNow().UtcDateTime - behind - utc, toasts,
             initialDuration: "1d", initialResolution: "1m", initialWithinBounds: false);
-        return (ctrl, layer, api, infos);
+        return (ctrl, layer, api, toasts);
     }
 
     /// <summary>The next refresh after the longest interval.</summary>
@@ -189,30 +190,30 @@ public class ServerTrackControllerTests
 
     /// <summary>The checkbox does not flip back behind the helm's back.</summary>
     [Test]
-    [Arguments(true, "The ship track could not be read: HTTP 501")]
-    [Arguments(false, "No history points returned for the selected duration.")]
-    public async Task A_First_Load_Without_Points_Tells_The_Helm_And_Keeps_The_Toggle_On(bool failed, string told)
+    [Arguments(true, ToastLevel.Warning, "The ship track could not be read: HTTP 501")]
+    [Arguments(false, ToastLevel.Info, "No history points returned for the selected duration.")]
+    public async Task A_First_Load_Without_Points_Tells_The_Helm_And_Keeps_The_Toggle_On(bool failed, ToastLevel level, string told)
     {
-        var (ctrl, layer, api, infos) = New();
+        var (ctrl, layer, api, toasts) = New();
         api.Result = failed ? null : [];
 
         await ctrl.ToggleAsync(true);
 
         await Assert.That(ctrl.Visible).IsTrue();
         await Assert.That(layer.Clears).IsEqualTo(1);
-        await Assert.That(infos).IsEquivalentTo([told]);
+        await Assert.That(toasts.Shown).IsEquivalentTo([(level, told)]);
     }
 
     [Test]
     public async Task A_Failure_Without_A_Reason_Says_So()
     {
-        var (ctrl, _, api, infos) = New();
+        var (ctrl, _, api, toasts) = New();
         api.Result = null;
         api.Error = null;
 
         await ctrl.ToggleAsync(true);
 
-        await Assert.That(infos).IsEquivalentTo(["The ship track could not be read: no reason given"]);
+        await Assert.That(toasts.Warnings).IsEquivalentTo(["The ship track could not be read: no reason given"]);
     }
 
     [Test]
@@ -220,32 +221,32 @@ public class ServerTrackControllerTests
     [Arguments(false)]
     public async Task A_Refresh_Without_Points_Keeps_The_Drawn_Track(bool failed)
     {
-        var (ctrl, layer, api, infos) = New();
+        var (ctrl, layer, api, toasts) = New();
         await ctrl.ToggleAsync(true);
         api.Result = failed ? null : [];
 
         await Assert.That(await RefreshAsync(ctrl)).IsFalse();
 
         await Assert.That(layer.Clears).IsEqualTo(0);
-        await Assert.That(infos).IsEmpty();
+        await Assert.That(toasts.Shown).IsEmpty();
     }
 
     [Test]
     public async Task A_Refresh_Without_Points_Is_Silent_When_Nothing_Is_Drawn()
     {
-        var (ctrl, _, api, infos) = New();
+        var (ctrl, _, api, toasts) = New();
         api.Result = null;
         await ctrl.ToggleAsync(true);
 
         await RefreshAsync(ctrl);
 
-        await Assert.That(infos.Count).IsEqualTo(1).Because("the helm was told at the first load");
+        await Assert.That(toasts.Shown.Count).IsEqualTo(1).Because("the helm was told at the first load");
     }
 
     [Test]
     public async Task A_New_Window_Without_Points_Clears_The_Track_And_Says_So()
     {
-        var (ctrl, layer, api, infos) = New();
+        var (ctrl, layer, api, toasts) = New();
         await ctrl.ToggleAsync(true);
         api.Result = [];
 
@@ -253,7 +254,7 @@ public class ServerTrackControllerTests
         await ctrl.SetResolutionAsync("4h");
 
         await Assert.That(layer.Clears).IsEqualTo(2);
-        await Assert.That(infos.Count).IsEqualTo(2);
+        await Assert.That(toasts.Shown.Count).IsEqualTo(2);
     }
 
     [Test]
@@ -436,7 +437,7 @@ public class ServerTrackControllerTests
     private static readonly TimeSpan FineJoin = TimeSpan.FromMinutes(1) + OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap;
 
     /// <summary>A 4 h track whose coarse part ends 3 h ago.</summary>
-    private async Task<(ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, List<string> infos)> NewCoarseAsync(bool fineEnd)
+    private async Task<(ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, FakeToastService toasts)> NewCoarseAsync(bool fineEnd)
     {
         var made = New();
         made.api.Result = [At(TimeSpan.FromHours(7), 1), At(TimeSpan.FromHours(3), 2)];
@@ -451,7 +452,7 @@ public class ServerTrackControllerTests
     [Arguments(false)]
     public async Task A_Refresh_Without_The_Fine_End_Is_A_Failed_One(bool failed)
     {
-        var (ctrl, layer, api, infos) = await NewCoarseAsync(fineEnd: true);
+        var (ctrl, layer, api, toasts) = await NewCoarseAsync(fineEnd: true);
         var end = ctrl.DrawnEnd;
         api.Recent = failed ? null : [];
 
@@ -460,7 +461,7 @@ public class ServerTrackControllerTests
         await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
         await Assert.That(layer.Clears).IsEqualTo(0);
         await Assert.That(ctrl.DrawnEnd).IsEqualTo(end);
-        await Assert.That(infos).IsEmpty();
+        await Assert.That(toasts.Shown).IsEmpty();
         _time.Advance(ServerTrackController.MinRefreshInterval);
         await ctrl.RefreshIfDueAsync();
         await Assert.That(api.Calls.Count).IsEqualTo(3);
@@ -469,9 +470,9 @@ public class ServerTrackControllerTests
     [Test]
     public async Task A_Load_The_Helm_Asked_For_Draws_The_Coarse_Track_Alone_And_Soon_Tries_Again()
     {
-        var (ctrl, layer, api, infos) = await NewCoarseAsync(fineEnd: false);
+        var (ctrl, layer, api, toasts) = await NewCoarseAsync(fineEnd: false);
         await Assert.That(layer.ServerSets.Single().fixes.Select(f => f.Lat)).IsEquivalentTo([1.0, 2.0]);
-        await Assert.That(infos).IsEmpty();
+        await Assert.That(toasts.Shown).IsEmpty();
         api.Recent = [At(TimeSpan.Zero, 3)];
 
         _time.Advance(ServerTrackController.MinRefreshInterval);
@@ -623,7 +624,7 @@ public class ServerTrackControllerTests
 
     /// <summary>A visit that drew the points 1, 2, 3 and 4, a minute apart
     /// and the last one half a minute old.</summary>
-    private async Task<(ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, List<string> infos)> NewShownAsync(TimeSpan behind = default)
+    private async Task<(ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, FakeToastService toasts)> NewShownAsync(TimeSpan behind = default)
     {
         var made = New(behind);
         made.api.Result = [.. Enumerable.Range(1, 4).Select(i => At((4.5 - i) * Minute + behind, i))];
@@ -736,14 +737,14 @@ public class ServerTrackControllerTests
     public async Task A_Visit_Without_An_Answer_Keeps_The_Kept_Points(bool failed)
     {
         await NewShownAsync();
-        var (ctrl, layer, api, infos) = New();
+        var (ctrl, layer, api, toasts) = New();
         api.Result = failed ? null : [];
 
         await ctrl.ToggleAsync(true);
 
         await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
         await Assert.That(layer.Clears).IsEqualTo(0);
-        await Assert.That(infos).IsEmpty();
+        await Assert.That(toasts.Shown).IsEmpty();
     }
 
     [Test]

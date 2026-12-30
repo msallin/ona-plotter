@@ -30,7 +30,7 @@ public class WeatherWarningAlarmRuleTests
     {
         public List<AlarmInfo> Check(DateTime? at = null) =>
             Rule.CheckMany(new AlarmEvaluationContext(
-                new NavigationData(), [], new FakeSettings(), at ?? Now, k => Snoozed.Contains(k))).ToList();
+                new NavigationData(TestClock.New()), [], new FakeSettings(), at ?? Now, k => Snoozed.Contains(k))).ToList();
     }
 
     private static Rig Create(params WeatherWarning[] warnings)
@@ -38,7 +38,7 @@ public class WeatherWarningAlarmRuleTests
         var store = new WeatherForecastStore();
         store.ApplyAvailability(WeatherAvailability.Available, "OpenWeather");
         store.ApplyWarnings(warnings, Now);
-        var notifications = new ServerNotificationStore();
+        var notifications = new ServerNotificationStore(TestClock.New());
         var time = new FakeTimeProvider(Now);
         time.SetLocalTimeZone(TimeZoneInfo.Utc);
         return new Rig(new WeatherWarningAlarmRule(store, notifications, time), store, notifications, []);
@@ -88,9 +88,9 @@ public class WeatherWarningAlarmRuleTests
         store.ApplyWarnings([Warning()], Now);
         var time = new FakeTimeProvider(Now);
         time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("UTC+2", TimeSpan.FromHours(2), "UTC+2", "UTC+2"));
-        var rule = new WeatherWarningAlarmRule(store, new ServerNotificationStore(), time);
+        var rule = new WeatherWarningAlarmRule(store, new ServerNotificationStore(TestClock.New()), time);
 
-        var alarm = rule.CheckMany(new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(), Now, _ => false)).Single();
+        var alarm = rule.CheckMany(new AlarmEvaluationContext(new NavigationData(TestClock.New()), [], new FakeSettings(), Now, _ => false)).Single();
 
         await Assert.That(alarm.Message).Contains("(until 20:00, MetService)");
     }
@@ -223,13 +223,13 @@ public class WeatherWarningAlarmRuleTests
         time.SetLocalTimeZone(TimeZoneInfo.Utc);
         var store = new WeatherForecastStore();
         store.ApplyWarnings([Warning(end: Now.AddHours(6))], Now);
-        var manager = AlarmManagerFactory.Create([new WeatherWarningAlarmRule(store, new ServerNotificationStore(), time)], time);
+        var manager = AlarmManagerFactory.Create([new WeatherWarningAlarmRule(store, new ServerNotificationStore(TestClock.New()), time)], time);
         var sounding = new List<AlarmInfo?>();
         manager.OnAlarmChanged += a => sounding.Add(a);
 
-        manager.Evaluate(new NavigationData(), Array.Empty<AisVessel>());
+        manager.Evaluate(new NavigationData(TestClock.New()), Array.Empty<AisVessel>());
         time.Advance(TimeSpan.FromMinutes(45));
-        manager.Evaluate(new NavigationData(), Array.Empty<AisVessel>());
+        manager.Evaluate(new NavigationData(TestClock.New()), Array.Empty<AisVessel>());
 
         await Assert.That(manager.ActiveAlarms.Single().Message).Contains("as of 12:00");
         // One audio transition (the raise); the "as of" update does not re-arm it.
@@ -240,9 +240,9 @@ public class WeatherWarningAlarmRuleTests
     public async Task NeverFetched_RaisesNothing()
     {
         var store = new WeatherForecastStore();
-        var rule = new WeatherWarningAlarmRule(store, new ServerNotificationStore(), new FakeTimeProvider(Now));
+        var rule = new WeatherWarningAlarmRule(store, new ServerNotificationStore(TestClock.New()), new FakeTimeProvider(Now));
 
-        var alarms = rule.CheckMany(new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(), Now, _ => false));
+        var alarms = rule.CheckMany(new AlarmEvaluationContext(new NavigationData(TestClock.New()), [], new FakeSettings(), Now, _ => false));
 
         await Assert.That(alarms.Count()).IsEqualTo(0);
     }
@@ -291,24 +291,24 @@ public class WeatherWarningAlarmRuleTests
         var time = new FakeTimeProvider(Now);
         var store = new WeatherForecastStore();
         store.ApplyWarnings([Warning()], Now);
-        var rule = new WeatherWarningAlarmRule(store, new ServerNotificationStore(), time);
+        var rule = new WeatherWarningAlarmRule(store, new ServerNotificationStore(TestClock.New()), time);
         var settings = new FakeSettings();
         var manager = AlarmManagerFactory.Create([rule], time, settings);
 
-        manager.Evaluate(new NavigationData(), Array.Empty<AisVessel>());
+        manager.Evaluate(new NavigationData(TestClock.New()), Array.Empty<AisVessel>());
         await Assert.That(manager.ActiveAlarms.Single().RuleId).IsEqualTo(AlarmRuleId.Weather);
 
         // Dismissed: still down after the manager's 30 s cooldown.
         await manager.DismissAsync(manager.ActiveAlarms[0]);
         time.Advance(TimeSpan.FromMinutes(5));
-        manager.Evaluate(new NavigationData(), Array.Empty<AisVessel>());
+        manager.Evaluate(new NavigationData(TestClock.New()), Array.Empty<AisVessel>());
         await Assert.That(manager.ActiveAlarms.Count).IsEqualTo(0);
 
         // A new warning, switched off in Settings: nothing.
         store.ApplyWarnings([Warning("k9")], time.GetUtcNow().UtcDateTime);
         await settings.SetAlarmRuleDisabledAsync("WEATHER", disabled: true);
         time.Advance(TimeSpan.FromSeconds(5));
-        manager.Evaluate(new NavigationData(), Array.Empty<AisVessel>());
+        manager.Evaluate(new NavigationData(TestClock.New()), Array.Empty<AisVessel>());
         await Assert.That(manager.ActiveAlarms.Count).IsEqualTo(0);
     }
 

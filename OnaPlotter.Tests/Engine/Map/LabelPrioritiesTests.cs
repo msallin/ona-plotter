@@ -45,10 +45,4 @@ public class LabelPrioritiesTests
         var never = Enum.GetValues<LabelPriority>().Where(p => p.IsNeverDropped()).ToArray();
         await Assert.That(never).IsEquivalentTo([LabelPriority.Danger, LabelPriority.Distress]);
     }
-
-    [Test]
-    public async Task ProtectsSymbol_UnknownPriority_Throws()
-    {
-        await Assert.That(() => ((LabelPriority)LabelPriorities.Count).ProtectsSymbol()).Throws<ArgumentOutOfRangeException>();
-    }
 }

@@ -440,7 +440,7 @@ public class CpaAlarmRuleTests
         // shows: a 20 deg magnetic offset moves a 1.5 km head-on
         // closer from CPA ~0 nm to ~0.14 nm and silences the alarm.
         var rule = TestCpaRule.Create();
-        var nav = new NavigationData { PreferMagneticCourse = true };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.courseOverGroundMagnetic", 20 * Math.PI / 180);

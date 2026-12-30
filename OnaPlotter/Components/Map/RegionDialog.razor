@@ -9,7 +9,7 @@
         @foreach (var shape in s_shapes)
         {
             <button class="map-btn @(Draft.Shape == shape ? "active" : "")"
-                    role="tab" aria-selected="@(Draft.Shape == shape)"
+                    role="tab" aria-selected="@(Draft.Shape == shape ? "true" : "false")"
                     @onclick="() => SetShapeAsync(shape)" type="button">@shape</button>
         }
     </div>

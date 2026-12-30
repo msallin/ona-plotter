@@ -15,11 +15,11 @@ public class SignalkClientNotificationTests
 {
     private static (SignalkClient client, OnaPlotter.Services.ServerNotifications.ServerNotificationStore store) NewClientWithStore(HttpClient? http = null)
     {
-        var store = new OnaPlotter.Services.ServerNotifications.ServerNotificationStore();
+        var store = new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New());
         var c = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(),
+            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
             track: new TrackBuffer(TestClock.New()),
             ais: TestAis.Store(),
             http: http ?? new HttpClient(),

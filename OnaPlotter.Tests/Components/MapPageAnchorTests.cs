@@ -188,6 +188,26 @@ public class MapPageAnchorTests
     }
 
     [Test]
+    public async Task The_Anchor_Is_Dropped_And_Raised_On_A_Device_Without_A_Chart()
+    {
+        await using var page = new MapPageFixture
+        {
+            EngineGate = Task.FromException(new InvalidOperationException("no such module")),
+            Answer = r => r.Method == HttpMethod.Get ? null : Task.FromResult(Done()),
+        };
+        await page.OpenAsync();
+        await page.ReceiveAsync(Self, Boat);
+        await page.Until(() => page.Cut.FindAll(".chart-unavailable").Count == 1);
+
+        await OpenDropPanelAsync(page);
+        await PressAsync(page, ".anchor-edit-drop");
+        await Assert.That(Messages(page)).Contains("Anchor dropped - back down, then tap Auto or pick a radius");
+        await page.ReceiveAsync(Self, Pin, Radius("50"));
+        await await RaiseAsync(page);
+        await Assert.That(Messages(page)).Contains("Anchor raised");
+    }
+
+    [Test]
     public async Task Wind_Renders_The_Hud_But_Not_The_Page_With_The_Panel_Open()
     {
         var (page, _) = await AdjustAsync([]);

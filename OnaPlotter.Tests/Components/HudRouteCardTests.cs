@@ -231,7 +231,7 @@ public class HudRouteCardTests
     public async Task ABoatHardlyMoving_HasNoArrivalTime()
     {
         // The course provider divides by a speed near zero.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.course.calcValues.timeToGo", 3e11);
         data.Apply("navigation.course.calcValues.route.timeToGo", 3e11);
         using var ctx = Context();

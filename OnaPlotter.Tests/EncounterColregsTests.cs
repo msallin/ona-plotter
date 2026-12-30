@@ -149,7 +149,7 @@ public class EncounterColregsTests
         var target = Target(1000, 0, 180, 5);
         await Assert.That(Read(Own(cogDeg: null), target)).IsEqualTo("none");
         await Assert.That(Read(Own(sogMs: null), target)).IsEqualTo("none");
-        await Assert.That(Read(new NavigationData(), target)).IsEqualTo("none");
+        await Assert.That(Read(new NavigationData(TestClock.New()), target)).IsEqualTo("none");
         await Assert.That(Read(Own(), Target(1000, 0, null, 5))).IsEqualTo("none");
         await Assert.That(Read(Own(), Target(1000, 0, 180, null))).IsEqualTo("none");
     }

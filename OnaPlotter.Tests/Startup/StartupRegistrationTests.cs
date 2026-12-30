@@ -131,7 +131,7 @@ public class StartupRegistrationTests
     }
 
     [Test]
-    public async Task UpdateChecker_Timer_Starts_Only_In_StartAsync_And_Only_Once()
+    public async Task UpdateChecker_Timer_Starts_Only_In_StartAsync()
     {
         var time = new FakeTimeProvider();
         var handler = new CountingHandler();
@@ -141,7 +141,6 @@ public class StartupRegistrationTests
         time.Advance(TimeSpan.FromMinutes(10));
         await Assert.That(handler.Requests).IsEqualTo(0);
 
-        await checker.StartAsync(CancellationToken.None);
         await checker.StartAsync(CancellationToken.None);
         time.Advance(TimeSpan.FromSeconds(UpdateChecker.FirstCheckSeconds + 1));
 

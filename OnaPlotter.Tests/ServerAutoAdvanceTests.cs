@@ -37,7 +37,7 @@ public class ServerAutoAdvanceTests
     [Test]
     public async Task AnAnswerOlderThanTheStream_IsDropped()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         int asked = data.ServerAutoAdvanceRevision;
         data.ApplyString("navigation.course.autoAdvance", "either");
 
@@ -50,7 +50,7 @@ public class ServerAutoAdvanceTests
     [Test]
     public async Task AnAnswerOlderThanAnAcceptedChange_IsDropped()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.autoAdvance", "off");
         int asked = data.ServerAutoAdvanceRevision;
         data.AcceptServerAutoAdvance(ServerAutoAdvance.Of(RouteAdvanceMode.Either), data.ServerAutoAdvanceRevision);
@@ -62,7 +62,7 @@ public class ServerAutoAdvanceTests
     [Test]
     public async Task AnAnswerOfAConnectionThatEnded_IsDropped()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         int asked = data.ServerAutoAdvanceRevision;
         data.EndConnection();
 
@@ -73,7 +73,7 @@ public class ServerAutoAdvanceTests
     [Test]
     public async Task TheSetting_OutlivesTheCourseAndTheConnection()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.autoAdvance", "off");
         data.ClearCourse();
         data.EndConnection();

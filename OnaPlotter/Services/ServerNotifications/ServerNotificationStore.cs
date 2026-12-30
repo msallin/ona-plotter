@@ -78,9 +78,6 @@ public sealed class ServerNotificationStore
     /// <see cref="MobOver"/>.</summary>
     internal event Action<string, string?>? Cleared;
 
-    /// <summary>For tests: system clock, no log.</summary>
-    internal ServerNotificationStore() : this(TimeProvider.System) { }
-
     /// <summary>For tests: no log.</summary>
     internal ServerNotificationStore(TimeProvider time)
         : this(time, NullLogger<ServerNotificationStore>.Instance) { }

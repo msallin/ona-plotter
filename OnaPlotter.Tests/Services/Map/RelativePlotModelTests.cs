@@ -41,7 +41,7 @@ public class RelativePlotModelTests
     /// <summary>The own ship as the page builds it: the store's fix and
     /// the chart frame's rotation (the real <see cref="MapFrameBuilder"/>).</summary>
     private static RelativePlotOwnShip? FromFrame(NavigationData d) =>
-        RelativePlotOwnShip.From(d, new MapFrameBuilder(TimeProvider.System).Build(d).Rotation);
+        RelativePlotOwnShip.From(d, new MapFrameBuilder(TestClock.New()).Build(d).Rotation);
 
     /// <summary>The position <paramref name="meters"/> from own boat on
     /// true bearing <paramref name="bearingDeg"/>.</summary>
@@ -82,7 +82,7 @@ public class RelativePlotModelTests
     private static NavigationData Navigation(double? headingMagDeg = null, double? headingTrueDeg = null,
         double? cogMagDeg = null, double? variationDeg = null, bool preferMagnetic = false)
     {
-        var d = new NavigationData { PreferMagneticHeading = preferMagnetic, PreferMagneticCourse = preferMagnetic };
+        var d = new NavigationData(TestClock.New()) { PreferMagneticHeading = preferMagnetic, PreferMagneticCourse = preferMagnetic };
         d.ApplyPosition(OwnLat, OwnLon);
         if (headingMagDeg is double hm) d.Apply(SkPaths.Navigation.HeadingMagnetic, Rad(hm));
         if (headingTrueDeg is double ht) d.Apply(SkPaths.Navigation.HeadingTrue, Rad(ht));
@@ -151,7 +151,7 @@ public class RelativePlotModelTests
     [Test]
     public async Task Without_A_Finite_Position_There_Is_No_Own_Ship()
     {
-        await Assert.That(RelativePlotOwnShip.From(new NavigationData(), default)).IsNull();
+        await Assert.That(RelativePlotOwnShip.From(new NavigationData(TestClock.New()), default)).IsNull();
     }
 
     // --- geometry -----------------------------------------------------------------
@@ -715,7 +715,7 @@ public class RelativePlotModelTests
         await Assert.That(m.AisAge).IsNull();
         await Assert.That(m.AisStale).IsFalse();
 
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         ais.Push(nav);
         DateTime later = Now + RelativePlotModel.AisStaleAfter;
@@ -863,7 +863,7 @@ public class RelativePlotModelTests
         var (sartLat, sartLon) = At(33, 700);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:970000001", sartLat, sartLon, mmsi: "970000001");
         var ais = NewAisLayer(store, time);
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         ais.Push(nav);
 
@@ -873,7 +873,7 @@ public class RelativePlotModelTests
             new() { Id = "mob", Latitude = mobLat, Longitude = mobLon, IsMob = true, IsMobActive = true, MobAlarmId = "a1", CreatedAt = Now },
             new() { Id = "harbour", Latitude = OwnLat, Longitude = OwnLon },
         };
-        var notifications = new ServerNotificationStore();
+        var notifications = new ServerNotificationStore(TestClock.New());
         notifications.Apply("notifications.mob.a1", "emergency", "Person Overboard!", id: "a1", latitude: mobLat, longitude: mobLon);
         notifications.Apply("notifications.mob.b2", "emergency", "Person Overboard!", id: "b2");
         var (wpLat, wpLon) = At(10, 900);

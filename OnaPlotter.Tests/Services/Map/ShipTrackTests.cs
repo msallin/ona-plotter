@@ -56,15 +56,15 @@ public class ShipTrackTests
     private readonly FakeTimeProvider _time = new(Start);
     private readonly ChartTrack _chart = new();
     private readonly HistoryApi _history = new();
-    private readonly TrackBuffer _local = new(TimeProvider.System);
-    private readonly MapFrameBuilder _frames = new(TimeProvider.System);
+    private readonly TrackBuffer _local = new(TestClock.New());
+    private readonly MapFrameBuilder _frames = new(TestClock.New());
 
     private FakeMapLayers Map => new(MapLayers.Silent with { Track = _chart });
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
     private ShipTrack New(TimeSpan serverBehind = default) => new(
-        new ServerTrackController(Map, _history, new(new FakeBaseUrl()), _time, serverUtc => Now - serverBehind - serverUtc, _ => { },
+        new ServerTrackController(Map, _history, new(new FakeBaseUrl()), _time, serverUtc => Now - serverBehind - serverUtc, new FakeToastService(),
             initialDuration: "1d", initialResolution: "1m", initialWithinBounds: false),
         Map, _local, _frames, _time, serverUtc => Now - serverBehind - serverUtc);
 

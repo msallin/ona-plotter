@@ -197,9 +197,9 @@ public class ResourceImportTests
         server.Server.Values.Select(r => r["name"]!.GetValue<string>());
 
     private static WaypointApi WaypointsOf(FakeResourceServer server) =>
-        new(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        new(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
     private static ResourceStore StoreOf(IWaypointApi? waypoints = null, IRouteApi? routes = null, IRegionApi? regions = null) =>
         new(routes ?? new FakeRouteApi(), waypoints ?? new FakeWaypointApi(), new FakeNoteApi(), regions ?? new FakeRegionApi(),
-            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
+            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TestClock.New());
 }

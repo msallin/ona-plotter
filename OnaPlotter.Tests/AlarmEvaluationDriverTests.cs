@@ -43,7 +43,7 @@ public class AlarmEvaluationDriverTests
         var deadman = new DeadmanTracker(TestClock.New());
         var time = new FakeTimeProvider(new DateTimeOffset(deadman.LastInteractionUtc));
         var settings = new FakeSettings();
-        var notifications = new ServerNotificationStore();
+        var notifications = new ServerNotificationStore(TestClock.New());
         var ais = TestAis.Store(time);
         IAlarmRule[] rules =
         [
@@ -54,8 +54,8 @@ public class AlarmEvaluationDriverTests
         var signalk = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
+            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
+            track: new TrackBuffer(TestClock.New()),
             ais: ais,
             http: new HttpClient(),
             settings: settings,

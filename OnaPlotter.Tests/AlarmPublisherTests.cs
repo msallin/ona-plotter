@@ -1477,7 +1477,7 @@ public class AlarmPublisherTests
         // server echo arrives with status.silenced on our id.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         await using var pub = NewPublisher(mgr, api, store: store);
 
         mgr.Set(Shallow());
@@ -1501,7 +1501,7 @@ public class AlarmPublisherTests
     public async Task ANotification_ThatDoesNotSilenceTheOwnAlarm_IsIgnored(string id, bool silenced)
     {
         var mgr = new StubAlarmManager();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         await using var pub = NewPublisher(mgr, new FakeApi(), store: store);
         mgr.Set(Shallow());
 
@@ -1515,7 +1515,7 @@ public class AlarmPublisherTests
     public async Task TheEchoOfTheOwnSilence_MutesNothing()
     {
         var mgr = new StubAlarmManager();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         await using var pub = NewPublisher(mgr, new FakeApi(), store: store);
         mgr.Set(Shallow());
         mgr.Set(Shallow(audible: false));
@@ -1529,7 +1529,7 @@ public class AlarmPublisherTests
     public async Task AnAlarmThatEndedWhileItsSilenceIsOut_IsNotMutedByTheEcho_AndIsCleared()
     {
         var mgr = new StubAlarmManager();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var answer = new TaskCompletionSource<ApiResult>();
         var api = new FakeApi { SilenceHandler = () => answer.Task };
         await using var pub = NewPublisher(mgr, api, store: store);
@@ -1548,7 +1548,7 @@ public class AlarmPublisherTests
     public async Task Dispose_StopsWatchingStore()
     {
         var mgr = new StubAlarmManager();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var pub = NewPublisher(mgr, new FakeApi(), store: store);
         mgr.Set(Shallow());
         await pub.DisposeAsync();

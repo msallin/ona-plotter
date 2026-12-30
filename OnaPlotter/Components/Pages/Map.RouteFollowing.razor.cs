@@ -175,8 +175,8 @@ public partial class Map
         // is active, or this exact route is.
         if (Data.HasActiveCourse && !IsActiveRoute(id))
         {
-            var prompt = !string.IsNullOrEmpty(Data.ActiveRouteName)
-                ? $"Replace active course '{Data.ActiveRouteName}' with '{label}'?"
+            var prompt = Data.ActiveRouteName is { } active
+                ? $"Replace active course '{active}' with '{label}'?"
                 : $"Replace the active course with '{label}'?";
             bool ok = await Confirmations.ConfirmAsync(prompt);
             if (!ok) return;

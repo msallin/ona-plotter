@@ -35,7 +35,7 @@ public class TrackApiTests
             }
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        return new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
+        return new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance);
     }
 
     private static Task<ApiResult<TrackPoint[]>> LastHourAsync(TrackApi api) =>
@@ -200,7 +200,7 @@ public class TrackApiTests
             {"values":[{{string.Join(",", columns)}}],
              "data":[["2026-04-23T14:00:00Z",{{cells}}],["2026-04-23T14:05:00Z",{{cells}}]]}
             """;
-        }), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
+        }), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance);
 
         var trip = TrackSegmenter.Segment((await LastHourAsync(api)).Value!, TimeSpan.FromMinutes(5)).Single();
 
@@ -473,7 +473,7 @@ public class TrackApiTests
         var http = ApiTestHelpers.MockClient(_ => status is { } refused
             ? new HttpResponseMessage(refused) { Content = new StringContent("""{"error":"no luck"}""") }
             : throw new HttpRequestException("no luck"));
-        var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
+        var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance);
 
         var answer = await LastHourAsync(api);
 
@@ -498,7 +498,7 @@ public class TrackApiTests
     [Test]
     public async Task A_Request_That_Times_Out_Is_A_Failure()
     {
-        var api = new TrackApi(ApiTestHelpers.TimeoutClient(), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+        var api = new TrackApi(ApiTestHelpers.TimeoutClient(), ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
             NullLogger<TrackApi>.Instance);
 
         var answer = await LastHourAsync(api);

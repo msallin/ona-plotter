@@ -42,12 +42,12 @@ public class ResourceLifecycleTests
         var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(),
+            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
             track: new TrackBuffer(TestClock.New()),
             ais: TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
+            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
             time: TestClock.New(),
@@ -56,7 +56,7 @@ public class ResourceLifecycleTests
         var routes = new FakeRouteApi();
         var waypoints = new FakeWaypointApi();
         var store = new ResourceStore(routes, waypoints, new FakeNoteApi(), new FakeRegionApi(), client,
-            NullLogger<ResourceStore>.Instance, TimeProvider.System);
+            NullLogger<ResourceStore>.Instance, TestClock.New());
         return (client, store, routes, waypoints);
     }
 
@@ -481,18 +481,18 @@ public class ResourceLifecycleTests
         var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(),
+            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
             track: new TrackBuffer(TestClock.New()),
             ais: TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
+            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
             time: TestClock.New(),
             tokens: new FakeTokens());
         var store = new ResourceStore(routeApi, waypointApi, noteApi, regionApi, client,
-            NullLogger<ResourceStore>.Instance, TimeProvider.System);
+            NullLogger<ResourceStore>.Instance, TestClock.New());
 
         // Trigger reconnect-edge -> reconcile fires -> RouteApi throws.
         client.MarkConnectionOpened();

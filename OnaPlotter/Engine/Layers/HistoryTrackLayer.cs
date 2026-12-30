@@ -244,23 +244,18 @@ internal sealed class HistoryTrackLayer : IHitSource
     }
 
     /// <summary>
-    /// The segment a hit names, and its fix nearest to the query point: the
-    /// nearer end of the segment the hit was nearest (the line under the
-    /// pointer), -1 for a dot. False when the hit is not one of this layer's.
+    /// The segment that a hit of this layer names, and its fix nearest to the
+    /// query point: the nearer end of the segment the hit was nearest (the line
+    /// under the pointer), -1 for a dot.
     /// </summary>
-    public bool TryResolve(in HitResult hit, HitTester tester, out Segment segment, out int point)
+    public (Segment Segment, int Point) Resolve(in HitResult hit, HitTester tester)
     {
-        segment = null!;
-        point = -1;
-        long key = hit.Target.Key;
-        if (!hit.IsHit || key < 0 || key >= _segments.Count || _segments[(int)key].Batch != hit.Target.Batch) return false;
-        segment = _segments[(int)key];
-        if (segment.IsDot) return true;
+        var segment = _segments[(int)hit.Target.Key];
+        if (segment.IsDot) return (segment, -1);
         var pw = tester.World;
         var a = segment.World[hit.Segment];
         var b = segment.World[hit.Segment + 1];
-        point = Distance2(pw, a) <= Distance2(pw, b) ? hit.Segment : hit.Segment + 1;
-        return true;
+        return (segment, Distance2(pw, a) <= Distance2(pw, b) ? hit.Segment : hit.Segment + 1);
     }
 
     // Squared world distance, the point's X taken next to the touch.

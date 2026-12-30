@@ -26,7 +26,7 @@ internal sealed class AlarmFixture : BunitContext
         Services.AddSingleton<IAlarmManager>(Alarms);
         Services.AddSingleton(new ChartHold());
         Services.AddSingleton(new NextWaypointOffers(signalk, new CourseQueue(new CourseServer().Course, signalk),
-            new PassedWaypointBanners(signalk, Alarms, Time), new ServerNotificationStore(), new FakeToastService(), Time));
+            new PassedWaypointBanners(signalk, Alarms, Time), new ServerNotificationStore(TestClock.New()), new FakeToastService(), Time));
     }
 
     /// <summary>These are the alarms that stand from now on.</summary>
@@ -34,7 +34,7 @@ internal sealed class AlarmFixture : BunitContext
     {
         _rule.Standing = alarms;
         Time.Advance(TimeSpan.FromMilliseconds(AlarmManager.EvaluationIntervalMs));
-        Alarms.Evaluate(new NavigationData(), []);
+        Alarms.Evaluate(new NavigationData(TestClock.New()), []);
     }
 
     /// <summary>An alarm of a boat, or of the boat itself without a

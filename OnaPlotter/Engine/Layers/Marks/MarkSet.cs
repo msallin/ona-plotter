@@ -96,7 +96,6 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     private bool _labelsDirty = true;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -154,7 +153,6 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     /// removes by id, and asks for a frame when anything changed.</summary>
     public void Replace(ReadOnlySpan<T> items)
     {
-        if (_disposed) return;
         int stamp = ++_stamp;
         int before = _marks.Count;
         // A new mark's key is its place in the snapshot, so of those that
@@ -402,7 +400,6 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     /// source and batches.</summary>
     public void Dispose()
     {
-        _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveHitSource(this);
         if (_labels is not null)

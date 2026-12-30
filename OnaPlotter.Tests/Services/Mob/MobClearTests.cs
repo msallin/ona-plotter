@@ -11,13 +11,13 @@ public class MobClearTests
         boat.RaiseFromPlugin("A");
         boat.DeliverStream();
         boat.HoldRequests = true;
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         var list = boat.InFlight.Single(r => r.Verb == "LIST");
         list.Land();
 
         boat.RaiseFromPlugin("B");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.ShownMobs).IsEmpty();
 
         // The first one's requests are answered; the second one then needs a

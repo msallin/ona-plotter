@@ -86,11 +86,11 @@ public class SailSteerLabelTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: data,
-            track: new TrackBuffer(TimeProvider.System),
+            track: new TrackBuffer(TestClock.New()),
             ais: TestAis.Store(time),
             http: new HttpClient(),
             settings: new FakeSettings(),
-            serverNotifs: new ServerNotificationStore(),
+            serverNotifs: new ServerNotificationStore(TestClock.New()),
             atons: TestAis.Atons(time),
             radarState: new RadarStateStore(time, new FakeBaseUrl()),
             time: time,
@@ -100,7 +100,7 @@ public class SailSteerLabelTests
 
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IPolarService>(polar);
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
         return ctx.Render<SailSteer>();
     }
 

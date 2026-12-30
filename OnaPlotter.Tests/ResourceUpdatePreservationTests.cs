@@ -59,7 +59,7 @@ public class ResourceUpdatePreservationTests
     private static async Task<(WaypointApi api, Server server, SignalkWaypoint wp)> LoadWaypoint(string json)
     {
         var server = new Server(json);
-        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
         var wp = (await api.GetAllAsync()).Single();
         return (api, server, wp);
     }
@@ -191,7 +191,7 @@ public class ResourceUpdatePreservationTests
     {
         // No stored JSON and no geometry: the edit writes the position.
         var server = new Server("{}");
-        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
         var wp = new SignalkWaypoint { Id = "wp1", Name = "MOB", Latitude = 47.4, Longitude = 8.5 };
 
         await api.UpdateMobAsync(wp, "MOB", null, isActive: false, mobAlarmId: "n-1");
@@ -249,7 +249,7 @@ public class ResourceUpdatePreservationTests
             new OnaPlotter.Tests.FakeRouteApi(), waypoints,
             new OnaPlotter.Tests.Services.Resources.FakeNoteApi(), new OnaPlotter.Tests.Services.Resources.FakeRegionApi(),
             new FakeSignalkClient(),
-            NullLogger<OnaPlotter.Services.Resources.ResourceStore>.Instance, TimeProvider.System);
+            NullLogger<OnaPlotter.Services.Resources.ResourceStore>.Instance, TestClock.New());
         using (var frame = JsonDocument.Parse("""
             { "name": "Anchorage", "type": "PoI", "feature": { "type": "Feature",
               "geometry": { "type": "Point", "coordinates": [8.5, 47.4] }, "properties": { "skIcon": "anchor" } } }
@@ -258,7 +258,7 @@ public class ResourceUpdatePreservationTests
             store.HandleResourceDelta("waypoints", "wp1", frame.RootElement);
         }
         var server = new Server("{}");
-        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
         await api.UpdateAsync(store.GetWaypoint("wp1")!, "Bay", null);
 
@@ -296,7 +296,7 @@ public class ResourceUpdatePreservationTests
                 "properties": { "rating": 4 }, "createdAt": "2025-05-01T08:00:00.000Z",
                 "timestamp": "2025-06-02T10:00:00.000Z", "$source": "resources-provider" } }
             """);
-        var api = new NoteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var api = new NoteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<NoteApi>.Instance);
         var note = (await api.GetAllAsync()).Single();
 
         await api.UpdateAsync(note, "Fuel dock", null);
@@ -317,7 +317,7 @@ public class ResourceUpdatePreservationTests
     public async Task Note_WithoutCreatedAt_WritesNone()
     {
         var server = new Server("""{ "n1": { "title": "Fuel", "position": { "latitude": 47.4, "longitude": 8.5 } } }""");
-        var api = new NoteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var api = new NoteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<NoteApi>.Instance);
         var note = (await api.GetAllAsync()).Single();
 
         await api.UpdateAsync(note, "Fuel dock", null);
@@ -485,7 +485,7 @@ public class ResourceUpdatePreservationTests
                   "properties": { "fill": "#00ff00" } },
                 "timestamp": "2025-06-02T10:00:00.000Z", "$source": "resources-provider" } }
             """);
-        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<RegionApi>.Instance);
         var region = (await api.GetAllAsync()).Single();
 
         await api.UpdatePolygonAsync(region, new RegionEdit(null, [], "Reef north", IsHazard: true));
@@ -513,7 +513,7 @@ public class ResourceUpdatePreservationTests
                 "feature": { "type": "Feature",
                   "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.51, 47.41], [8.5, 47.42], [8.5, 47.4]]] } } } }
             """);
-        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<RegionApi>.Instance);
         var region = (await api.GetAllAsync()).Single();
 
         await api.UpdatePolygonAsync(region, new RegionEdit([[47.40, 8.50], [47.41, 8.52], [47.42, 8.50]], region.OuterRings));
@@ -532,7 +532,7 @@ public class ResourceUpdatePreservationTests
                 "feature": { "type": "Feature",
                   "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.51, 47.41], [8.5, 47.42], [8.5, 47.4]]] } } } }
             """);
-        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<RegionApi>.Instance);
         var region = (await api.GetAllAsync()).Single();
 
         await api.UpdatePolygonAsync(region, new RegionEdit([[47.40, 8.50], [47.41, 8.51], [47.42, 8.50]], region.OuterRings));
@@ -553,7 +553,7 @@ public class ResourceUpdatePreservationTests
         var server = new Server($$"""
             { "g1": { "name": "Reef", "feature": { "type": "Feature", "geometry": { "type": "{{type}}", "coordinates": {{stored}} } } } }
             """);
-        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+        var api = new RegionApi(server.Http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<RegionApi>.Instance);
         var region = (await api.GetAllAsync()).Single();
         JsonElement Geometry() => server.Put.GetProperty("feature").GetProperty("geometry");
 

@@ -31,7 +31,7 @@ public class RelativePlotMobsTests
 
     private static ServerNotificationStore Store(params (string Path, string? Id, double? Lat, double? Lon, DateTime? Created)[] mobs)
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         foreach (var m in mobs)
             store.Apply(m.Path, "emergency", "Person Overboard!", id: m.Id, latitude: m.Lat, longitude: m.Lon, createdAt: m.Created);
         return store;
@@ -48,7 +48,7 @@ public class RelativePlotMobsTests
     public async Task An_Active_Mob_Waypoint_Is_Plotted_With_Its_Raise_Time()
     {
         // Pressed on this plotter: MobService seeds the pin locally.
-        var plot = Collect([Waypoint("mob", 54.301, 10.9, created: Now.AddMinutes(-2))], new ServerNotificationStore());
+        var plot = Collect([Waypoint("mob", 54.301, 10.9, created: Now.AddMinutes(-2))], new ServerNotificationStore(TestClock.New()));
 
         await Assert.That(plot.Mobs.Length).IsEqualTo(1);
         await Assert.That(plot.Mobs[0].Elapsed).IsEqualTo(TimeSpan.FromMinutes(2));
@@ -61,7 +61,7 @@ public class RelativePlotMobsTests
         [
             Waypoint("cleared", 54.301, 10.9, active: false),
             Waypoint("harbour", 54.302, 10.9, mob: false, active: false),
-        ], new ServerNotificationStore());
+        ], new ServerNotificationStore(TestClock.New()));
 
         await Assert.That(plot.Mobs.Length).IsEqualTo(0);
     }

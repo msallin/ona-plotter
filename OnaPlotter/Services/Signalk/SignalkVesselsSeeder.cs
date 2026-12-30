@@ -94,9 +94,8 @@ public sealed class SignalkVesselsSeeder
         {
             // Each property key is the short vessel id ("urn:mrn:imo:mmsi:...");
             // contexts on the delta stream have the root before it.
-            string wireContext = vesselProp.Name.StartsWith(prefix, StringComparison.Ordinal)
-                ? vesselProp.Name
-                : prefix + vesselProp.Name;
+            if (vesselProp.NameOrNull() is not { } name) continue;
+            string wireContext = name.StartsWith(prefix, StringComparison.Ordinal) ? name : prefix + name;
             if (AisSart.TrackedContext(wireContext) is not { } context) continue;
             bool wasUnnamed = _ais.IsUnnamedAisVessel(context);
             if (!ApplyRestVesselTree(context, vesselProp.Value)) continue;
@@ -131,25 +130,23 @@ public sealed class SignalkVesselsSeeder
         // depending on the server. Try both shapes.
         CollectString(leaves, SkPaths.Name, vessel, "name");
         CollectString(leaves, SkPaths.Mmsi, vessel, "mmsi");
-        if (vessel.TryGetProperty("communication", out var comm)
-            && comm.ValueKind == JsonValueKind.Object)
+        if (vessel.TryGetField("communication", out var comm))
         {
             CollectString(leaves, SkPaths.Communication.CallsignVhf, comm, "callsignVhf");
         }
-        if (vessel.TryGetProperty("design", out var design)
-            && design.ValueKind == JsonValueKind.Object
-            && design.TryGetProperty("aisShipType", out var typeWrap))
+        if (vessel.TryGetField("design", out var design)
+            && design.TryGetField("aisShipType", out var typeWrap))
         {
             var typeVal = typeWrap.UnwrapValue();
             if (typeVal.ValueKind != JsonValueKind.Null)
                 leaves.Add((SkPaths.Design.AisShipType, typeVal, typeWrap.LeafTimestamp()));
         }
-        bool hasNavigation = vessel.TryGetProperty("navigation", out var nav) && nav.ValueKind == JsonValueKind.Object;
+        vessel.TryGetField("navigation", out var nav);
         // The server keeps the MMSI without a time, so of a beacon without
         // a position this alone tells that it was just heard.
-        if (hasNavigation && nav.TryGetProperty("state", out var stateWrap) && stateWrap.LeafTimestamp() is not null)
+        if (nav.TryGetField("state", out var stateWrap) && stateWrap.LeafTimestamp() is not null)
             CollectString(leaves, SkPaths.Navigation.State, nav, "state");
-        if (hasNavigation && nav.TryGetProperty("position", out var posWrap))
+        if (nav.TryGetField("position", out var posWrap))
         {
             var posVal = posWrap.UnwrapValue();
             // A position without a timestamp has no knowable age; live
@@ -173,7 +170,7 @@ public sealed class SignalkVesselsSeeder
     private static void CollectString(List<(string, JsonElement, DateTime?)> leaves,
         string path, JsonElement parent, string key)
     {
-        if (!parent.TryGetProperty(key, out var wrap)) return;
+        if (!parent.TryGetField(key, out var wrap)) return;
         var val = wrap.UnwrapValue();
         if (val.ValueKind != JsonValueKind.String) return;
         leaves.Add((path, val, wrap.LeafTimestamp()));

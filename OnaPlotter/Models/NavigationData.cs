@@ -165,10 +165,6 @@ public sealed class NavigationData
 
     private readonly OwnFix _fix;
 
-    /// <summary>System clock. DI and clock-sensitive tests use
-    /// <see cref="NavigationData(TimeProvider)"/>.</summary>
-    public NavigationData() : this(TimeProvider.System) { }
-
     public NavigationData(TimeProvider time)
     {
         _time = time;

@@ -138,10 +138,10 @@ public class RouteApiTests
     [Test]
     public async Task GetAll_OneUnreadableRoute_TheOthersStillLoad()
     {
-        // Another client's route with a non-string name: dropped alone.
+        // Another client's route that is no feature: dropped alone.
         var body = """
         {
-            "bad": { "name": 5, "feature": { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } },
+            "bad": { "name": "Bad", "feature": { "type": 5, "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } },
             "ok": { "name": "Good", "feature": { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }
         }
         """;
@@ -152,6 +152,23 @@ public class RouteApiTests
 
         await Assert.That(routes.Select(r => r.Id).ToArray()).IsEquivalentTo(new[] { "ok" });
         await Assert.That(routes[0].Stored).IsNotNull();
+    }
+
+    [Test]
+    [Arguments("5")]
+    [Arguments("\"\\ud800\"")]
+    public async Task GetAll_ATextThatIsNone_CostsTheRouteOnlyThatText(string broken)
+    {
+        var http = ApiTestHelpers.JsonClient(_ => $$"""
+            { "r1": { "name": {{broken}}, "description": {{broken}}, "feature": { "type": "Feature",
+                "properties": { "name": {{broken}}, "description": {{broken}} },
+                "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } } }
+            """);
+        var api = new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+        var route = (await api.GetAllAsync()).Single();
+
+        await Assert.That((route.Id, route.Name, route.EffectiveDescription)).IsEqualTo(("r1", (string?)null, (string?)null));
     }
 
     [Test]

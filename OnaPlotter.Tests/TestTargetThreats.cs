@@ -12,5 +12,5 @@ internal static class TestTargetThreats
     public static TargetThreats Create(ICpaThreatEvaluator? evaluator = null, ICollisionAlertSource? source = null,
         ServerNotificationStore? notifications = null, ISnoozeLedger? snoozes = null) =>
         new(evaluator ?? new CpaThreatEvaluator(new MooredVesselTracker()), source ?? FakeCollisionAlertSource.None,
-            notifications ?? new ServerNotificationStore(), snoozes ?? FakeSnoozeLedger.None);
+            notifications ?? new ServerNotificationStore(TestClock.New()), snoozes ?? FakeSnoozeLedger.None);
 }

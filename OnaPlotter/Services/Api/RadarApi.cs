@@ -88,9 +88,8 @@ public sealed class RadarApi : IRadarApi
     //   Result: Status = "transmit", Range = 1852, AntennaForward = -3.2
     internal static RadarLiveState ParseState(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object) return new(null, null);
         string? status = root.TextOf("status");
-        if (!root.TryGetProperty("controls", out var controls) || controls.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetField("controls", out var controls) || controls.ValueKind != JsonValueKind.Object)
             return new(status, null);
         return new(status,
             ControlValueOf(controls, "range") is JsonElement range ? RadarWire.ParseRangeMetres(range) : null,
@@ -99,11 +98,7 @@ public sealed class RadarApi : IRadarApi
     }
 
     private static JsonElement? ControlValueOf(JsonElement controls, string id) =>
-        controls.TryGetProperty(id, out var control)
-        && control.ValueKind == JsonValueKind.Object
-        && control.TryGetProperty("value", out var value)
-            ? value
-            : null;
+        controls.TryGetField(id, out var control) && control.TryGetField("value", out var value) ? value : null;
 
     private static double? AntennaMetresOf(JsonElement controls, string id) =>
         ControlValueOf(controls, id) is JsonElement value && RadarWire.ReadNumber(value) is double metres
@@ -133,7 +128,7 @@ public sealed class RadarApi : IRadarApi
     // list that would prune them.
     internal static RadarList ParseRadarList(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("radars", out var radars))
+        if (!root.TryGetField("radars", out var radars))
             return ParsePreEnvelope(root);
         string? version = root.TextOf("version");
 
@@ -146,7 +141,7 @@ public sealed class RadarApi : IRadarApi
             case JsonValueKind.Object:
                 // Per-entry id is the dict key; copy it onto the DTO
                 // so downstream code doesn't have to thread the key.
-                foreach (var prop in radars.EnumerateObject()) Add(prop.Value, prop.Name);
+                foreach (var prop in radars.EnumerateObject()) Add(prop.Value, prop.NameOrNull());
                 break;
             default:
                 throw new JsonException($"radar list is {radars.ValueKind}");
@@ -260,6 +255,6 @@ public sealed class RadarApi : IRadarApi
                 ? message
                 : error;
         }
-        catch (Exception ex) when (ResourceHttp.IsMalformed(ex)) { return error; }
+        catch (JsonException) { return error; }
     }
 }

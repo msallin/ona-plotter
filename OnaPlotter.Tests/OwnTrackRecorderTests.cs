@@ -16,7 +16,7 @@ public class OwnTrackRecorderTests
 
     private static (NavigationData, TrackBuffer, OwnTrackRecorder, FakeTimeProvider) New()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var clock = TestClock.New();
         var track = new TrackBuffer(clock);
         return (data, track, new OwnTrackRecorder(data, track, clock), clock);

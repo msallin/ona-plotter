@@ -63,7 +63,7 @@ public class HistoryMapLifecycleTests
         var toasts = new FakeToastService();
         var baseUrl = new FakeBaseUrl();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(time), new TrackBuffer(time),
-            TestAis.Store(time), new HttpClient(), settings, new ServerNotificationStore(), TestAis.Atons(time),
+            TestAis.Store(time), new HttpClient(), settings, new ServerNotificationStore(TestClock.New()), TestAis.Atons(time),
             new RadarStateStore(time, new FakeBaseUrl()), time, new FakeTokens());
 
         ctx.Services.AddSingleton<IAppSettings>(settings);
@@ -72,7 +72,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton(trackApi);
         ctx.Services.AddSingleton(chartApi);
         ctx.Services.AddSingleton(new ResourceStore(routes ?? new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
-            new FakeRegionApi(), signalk, NullLogger<ResourceStore>.Instance, TimeProvider.System));
+            new FakeRegionApi(), signalk, NullLogger<ResourceStore>.Instance, TestClock.New()));
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IConfirmationService>(new ConfirmationService());

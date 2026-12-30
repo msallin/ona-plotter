@@ -129,11 +129,11 @@ public class AlarmRuleIdTests
             TestCpaRule.Create(),
             new HazardousRegionAlarmRule(Services.Resources.ResourceStoreTests.NewStore()),
             new WindShiftAlarmRule(),
-            new WaypointApproachAlarmRule(new ServerNotificationStore()),
+            new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New())),
             new AisSartAlarmRule(),
             new PositionLostAlarmRule(new FakeSignalkClient()),
             new DepthLostAlarmRule(new FakeSignalkClient()),
-            new CollisionAlertsAlarmRule(new ServerNotificationStore(), NoopNotificationsApi.Instance,
+            new CollisionAlertsAlarmRule(new ServerNotificationStore(TestClock.New()), NoopNotificationsApi.Instance,
                 TestNotificationMonitor.Create(), new CpaThreatEvaluator(new MooredVesselTracker())),
         ];
         await Assert.That(rules.Select(r => r.Id).Distinct().Count()).IsEqualTo(rules.Length);
@@ -151,10 +151,10 @@ public class AlarmRuleIdTests
     [Arguments("notifications.custom.plugin.alert", AlarmRuleId.ServerNotification)]
     public async Task ServerAlarm_CarriesMatchingRuleId(string path, AlarmRuleId expected)
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(path, "alert", "msg");
         var rule = new ServerNotificationsAlarmRule(store, NoopNotificationsApi.Instance, NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create());
-        var ctx = new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(),
+        var ctx = new AlarmEvaluationContext(new NavigationData(TestClock.New()), [], new FakeSettings(),
             TestClock.FixedUtcNow, _ => false);
 
         var alarm = rule.CheckMany(ctx).Single();

@@ -545,6 +545,16 @@ public class AisVesselTests
     }
 
     [Test]
+    public async Task EmptyPath_ANameThatIsNoText_CostsNoneOfTheOthers()
+    {
+        var v = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:222");
+
+        v.Apply("", JsonElement.Parse("""{"\ud800":1,"name":"ALMA"}"""));
+
+        await Assert.That(v.Name).IsEqualTo("ALMA");
+    }
+
+    [Test]
     public async Task EmptyPath_MalformedObjectWithNonObjectChildren_DoesNotThrow()
     {
         // A badly-written plugin could emit { name: "X", communication: 42 }.

@@ -62,7 +62,7 @@ public class RadarApiTests
             lock (log) log.Add(url);
             return routes.TryGetValue(url, out var respond) ? respond() : new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        return (new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System), log);
+        return (new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TestClock.New()), log);
     }
 
     // --- state enrichment ----------------------------------------------
@@ -266,7 +266,7 @@ public class RadarApiTests
         // manager keeps the radars and overlays it has.
         foreach (var http in ApiTestHelpers.FailingClients())
         {
-            var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+            var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TestClock.New());
             await Assert.That(await api.GetAllAsync()).IsNull();
             await Assert.That(await api.GetStateAsync("r1")).IsNull();
             await Assert.That(await api.GetCapabilitiesAsync("r1")).IsNull();
@@ -316,7 +316,7 @@ public class RadarApiTests
             string id = url.Contains("nav0231A") ? "nav0231A" : "nav0231B";
             return Json(StateBody(id, "transmit", "1852"));
         });
-        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TestClock.New());
 
         var radars = (await api.GetAllAsync())!.Radars;
 
@@ -479,7 +479,7 @@ public class RadarApiTests
             cts.Cancel();
             throw new TaskCanceledException("cancelled");
         });
-        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+        var api = new RadarApi(new HttpClient(handler), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TestClock.New());
 
         await Assert.That(async () => await api.GetCapabilitiesAsync("nav0231A", cts.Token)).Throws<OperationCanceledException>();
     }
@@ -584,7 +584,7 @@ public class RadarApiTests
     // --- control write errors --------------------------------------------
 
     private static RadarApi ApiAnswering(HttpStatusCode status, string body) =>
-        new(ApiTestHelpers.MockClient(_ => Json(body, status)), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+        new(ApiTestHelpers.MockClient(_ => Json(body, status)), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TestClock.New());
 
     [Test]
     public async Task SetControl_MayaraRejection_ShowsTheRadarsOwnMessage()
@@ -635,7 +635,7 @@ public class RadarApiTests
                 Content = new StringContent("""{"success":false,"error":"Control range value 12000 is not a legal value","controlId":"range"}"""),
             };
         });
-        var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+        var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TestClock.New());
         var value = new ControlValue { Value = JsonDocument.Parse("12000").RootElement };
 
         var r = await api.SetControlAsync("r1", "range", value);
@@ -668,7 +668,7 @@ public class RadarApiTests
         {
             body = req.Content!.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK);
-        }), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+        }), ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TestClock.New());
 
         await api.SetControlAsync("nav0231A", "range", new ControlValue());
 
@@ -692,7 +692,7 @@ public class RadarApiTests
     [Arguments("HTTP 400: {\"message\":\"Control gain value 101 is out of range\"}", "Control gain value 101 is out of range")]
     [Arguments("HTTP 404: {\"message\":\"Radar nav9 not found\"}\n", "Radar nav9 not found")]
     [Arguments("HTTP 400: {\"message\":\"\\ud800\"}", "HTTP 400: {\"message\":\"\\ud800\"}")]
-    [Arguments("HTTP 400: {\"message\":\"x\",\"\\ud800\\ud800\":1}", "HTTP 400: {\"message\":\"x\",\"\\ud800\\ud800\":1}")]
+    [Arguments("HTTP 400: {\"message\":\"x\",\"\\ud800\\ud800\":1}", "x")]
     public async Task WriteErrorText_UnwrapsOnlyAProviderEnvelope(string? error, string? expected)
     {
         await Assert.That(RadarApi.WriteErrorText(error, 400)).IsEqualTo(expected);

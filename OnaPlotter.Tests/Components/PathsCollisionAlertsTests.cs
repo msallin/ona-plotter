@@ -55,7 +55,7 @@ public class PathsCollisionAlertsTests
     [Test]
     public async Task PluginAlarmsValue_CountsPluginNotificationsOnly()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         await Assert.That(Paths.PluginAlarmsValue(store.ActiveView)).IsNull();
 
         store.Apply("notifications.environment.depth.belowKeel", "alarm", "shallow");

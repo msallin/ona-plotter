@@ -38,7 +38,7 @@ public class HudDepthCardTests
     public async Task TheTrend_SaysWhichWayTheBottomGoes_AndWarnsOfFastShoaling(double? perMinute, string? text, bool warns)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.depth.belowKeel", 5.0);
         var cut = Render(ctx, data, p => p.Add(x => x.TrendMetersPerMinute, perMinute));
 
@@ -58,7 +58,7 @@ public class HudDepthCardTests
     public async Task TheTideRow_NamesTheNearerTurn(double hoursToHigh, double? hoursToLow, string turn, string height)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.tide.heightHigh", 1.9);
         data.Apply("environment.tide.heightLow", 0.2);
         data.ApplyString("environment.tide.timeHigh", InHours(hoursToHigh));
@@ -76,7 +76,7 @@ public class HudDepthCardTests
     public async Task ALongStationName_IsShortened_AndWholeInItsTitle(string name, string shown)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("environment.tide.stationName", name);
         var row = Render(ctx, data).FindAll(".hud-extra-row").Single();
 
@@ -88,7 +88,7 @@ public class HudDepthCardTests
     public async Task ATideTheHelmHides_LeavesTheOpenCardToo_AndTheCurrentStays()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.tide.heightNow", 0.8);
         data.ApplyString("environment.tide.timeLow", InHours(2));
         data.ApplyString("environment.tide.stationName", "Vlissingen");
@@ -111,7 +111,7 @@ public class HudDepthCardTests
     public async Task HalfACurrent_IsNotShown(string path)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply(path, 1.0);
         var cut = Render(ctx, data);
 

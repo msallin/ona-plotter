@@ -26,7 +26,7 @@ public class SignalkCollisionAlertsSeederTests
             urls.Add(req.RequestUri!.ToString());
             return new HttpResponseMessage(status) { Content = new StringContent(body) };
         });
-        data ??= new NavigationData();
+        data ??= new NavigationData(TestClock.New());
         Rig? rig = null;
         var seeder = new SignalkCollisionAlertsSeeder(http, ApiTestHelpers.FixedBaseUrl(), data,
             NullLogger<SignalkCollisionAlertsSeeder>.Instance, () => rig!.Changed++);
@@ -64,7 +64,7 @@ public class SignalkCollisionAlertsSeederTests
     public async Task EveryConnect_CorrectsTheFlag()
     {
         // The flag changed while this plotter was away.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.collisionAlerts.paused", 0.0);
         var r = Build(HttpStatusCode.OK, """{"paused":{"value":1}}""", data);
 
@@ -77,7 +77,7 @@ public class SignalkCollisionAlertsSeederTests
     [Test]
     public async Task SameValue_NoChangeEvent()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.collisionAlerts.paused", 1.0);
         var r = Build(HttpStatusCode.OK, """{"paused":{"value":1}}""", data);
 
@@ -91,7 +91,7 @@ public class SignalkCollisionAlertsSeederTests
     {
         // A delta that lands while the GET is in flight is newer than the
         // response; the seed must not roll it back.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var http = ApiTestHelpers.MockClient(_ =>
         {
             data.Apply("navigation.collisionAlerts.paused", 0.0);
@@ -108,7 +108,7 @@ public class SignalkCollisionAlertsSeederTests
     [Test]
     public async Task AnAnswerOfTheLastConnection_IsDropped()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var http = ApiTestHelpers.MockClient(_ =>
         {
             data.EndConnection();
@@ -177,7 +177,7 @@ public class SignalkCollisionAlertsSeederTests
     {
         // Same flag as held, so no value change, but the plugin's $source is
         // news on this connection.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.collisionAlerts.paused", 0.0);
         var r = Build(HttpStatusCode.OK, """{"paused":{"value":0,"$source":"collision-alerts"}}""", data);
 

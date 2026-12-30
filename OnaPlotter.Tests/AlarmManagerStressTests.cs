@@ -60,7 +60,7 @@ public class AlarmManagerStressTests
 
     private static NavigationData OwnNav(double lat, double lon, double cogRad, double sogMs)
     {
-        var n = new NavigationData();
+        var n = new NavigationData(TestClock.New());
         n.ApplyPosition(lat, lon);
         n.Apply("navigation.courseOverGroundTrue", cogRad);
         n.Apply("navigation.speedOverGround", sogMs);

@@ -24,8 +24,8 @@ public class CpaAlarmCardTests
         ctx.Services.AddSingleton<ICollisionAlertSource>(new FakeCollisionAlertSource());
         ctx.Services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
         ctx.Services.AddSingleton<WeatherForecastStore>();
-        ctx.Services.AddSingleton(TimeProvider.System);
-        ctx.Services.AddSingleton<IAlarmManager>(AlarmManagerFactory.Create([], TimeProvider.System, settings));
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
+        ctx.Services.AddSingleton<IAlarmManager>(AlarmManagerFactory.Create([], TestClock.New(), settings));
         return (ctx.Render<CpaAlarmCard>(), settings);
     }
 

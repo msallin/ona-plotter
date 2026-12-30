@@ -13,7 +13,6 @@ public static class ResourceKinds
         ResourceKind.Waypoint => ("waypoint", "waypoints"),
         ResourceKind.Note => ("note", "notes"),
         ResourceKind.Region => ("region", "regions"),
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 }
 

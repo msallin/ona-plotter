@@ -25,6 +25,5 @@ public readonly record struct DirectionReading(double Rad, NorthReference Refere
     {
         NorthReference.True => "T",
         NorthReference.Magnetic => "M",
-        _ => throw new ArgumentOutOfRangeException(nameof(Reference), Reference, null),
     };
 }

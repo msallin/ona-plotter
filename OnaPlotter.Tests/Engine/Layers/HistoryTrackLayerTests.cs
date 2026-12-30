@@ -63,8 +63,13 @@ public class HistoryTrackLayerTests
             }).ToArray(), style, "red", $"Trip {index}", Unit.Meters);
 
         /// <summary>The tooltip under a screen point, null over none.</summary>
-        public string? TooltipAt(double x, double y) =>
-            Track.TryResolve(Hit(x, y), Host.Hits, out var segment, out int point) ? HistoryTrackLayer.TooltipAt(segment, point) : null;
+        public string? TooltipAt(double x, double y)
+        {
+            var hit = Hit(x, y);
+            if (!hit.IsHit) return null;
+            var (segment, point) = Track.Resolve(hit, Host.Hits);
+            return HistoryTrackLayer.TooltipAt(segment, point);
+        }
 
         public HitResult Hit(double x, double y) => Host.HitTest(new ScreenPoint(x, y), PointerKind.Mouse);
 
@@ -92,25 +97,6 @@ public class HistoryTrackLayerTests
         rig.Render(rig.Segment(0, SegmentStyle.StationaryDot, (400, 300, 3.14)));
 
         await Assert.That(rig.TooltipAt(402, 301)).IsEqualTo("Trip 0");
-    }
-
-    [Test]
-    public async Task A_Hit_Of_Another_Layer_Or_Of_The_Track_Before_Names_No_Segment()
-    {
-        var rig = new Rig();
-        rig.Render(rig.Segment(0, SegmentStyle.Moving, (200, 300, null), (400, 300, null)),
-            rig.Segment(1, SegmentStyle.Moving, (400, 500, null), (600, 500, null)));
-        HitResult first = rig.Hit(300, 300), second = rig.Hit(500, 500);
-        await Assert.That(first.IsHit && second.IsHit).IsTrue();
-
-        rig.Render(rig.Segment(0, SegmentStyle.Moving, (200, 300, null), (400, 300, null)));
-
-        await Assert.That(Resolves(first)).IsFalse();
-        await Assert.That(Resolves(second)).IsFalse();
-        await Assert.That(Resolves(first with { Target = first.Target with { Key = -1 } })).IsFalse();
-        await Assert.That(Resolves(rig.Hit(300, 300))).IsTrue();
-
-        bool Resolves(HitResult hit) => rig.Track.TryResolve(hit, rig.Host.Hits, out _, out _);
     }
 
     [Test]

@@ -602,7 +602,7 @@ public class ResourceExporterTests
         // Single fix isn't a track. Pin: caller-side UI shouldn't
         // offer Export on these, but the helper guards defensively
         // so a stale list-cache state can't ship a one-point GPX.
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
         var single = new[] {
             new TrackPoint(t0, 47.0, 8.0, null, null, null, null, null, null)
         };
@@ -650,7 +650,7 @@ public class ResourceExporterTests
     [Test]
     public async Task TripGeoJson_NullWhenFewerThanTwoPoints()
     {
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
         var seg = new TrackSegment(
             StartUtc: t0, EndUtc: t0,
             StartLat: 0, StartLon: 0, EndLat: 0, EndLon: 0,

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -19,6 +20,7 @@ public sealed class SignalkDelta
 public sealed class SignalkUpdate
 {
     [JsonPropertyName("timestamp")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Timestamp { get; set; }
 
     /// <summary>Who published the update, as signalk-server stamps it:
@@ -27,6 +29,7 @@ public sealed class SignalkUpdate
     /// through the server's Notifications API, a provider label plus
     /// talker for sensor data. Null when the server sent none.</summary>
     [JsonPropertyName("$source")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Source { get; set; }
 
     [JsonPropertyName("values")]
@@ -39,6 +42,7 @@ public sealed class SignalkUpdate
 public sealed class SignalkValue
 {
     [JsonPropertyName("path")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Path { get; set; }
 
     [JsonPropertyName("value")]

@@ -81,7 +81,7 @@ internal sealed class RawDelta
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return [Whole("", nowUtc)];
             string context = root.TextOf("context") ?? "";
-            if (!root.TryGetProperty("updates", out var updates) || updates.ValueKind != JsonValueKind.Array)
+            if (!root.TryGetField("updates", out var updates) || updates.ValueKind != JsonValueKind.Array)
                 return [Whole(context, nowUtc)];
 
             var rows = new List<RawDelta>();
@@ -89,7 +89,7 @@ internal sealed class RawDelta
             {
                 var utc = SignalkTimestamp.TryParseUtc(update.TextOf("timestamp"), out var told) ? told : nowUtc;
                 string source = SourceOf(update);
-                if (!update.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Array)
+                if (!update.TryGetField("values", out var values) || values.ValueKind != JsonValueKind.Array)
                 {
                     rows.Add(Whole(context, utc, source));
                     continue;
@@ -98,15 +98,13 @@ internal sealed class RawDelta
                 {
                     rows.Add(new RawDelta(json, utc, context, source,
                         value.TextOf("path") is { Length: > 0 } path ? path : NoPath,
-                        value.TryGetProperty("value", out var v) ? Summarise(v) : "",
+                        value.TryGetField("value", out var v) ? Summarise(v) : "",
                         value.GetRawText()));
                 }
             }
             return rows;
         }
-        // Broken JSON; or a member of another kind than Signal K has there, or
-        // a name cut within an emoji, neither of which can be read.
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        catch (JsonException)
         {
             return [Whole("", nowUtc)];
         }
@@ -139,9 +137,8 @@ internal sealed class RawDelta
     private static string SourceOf(JsonElement update)
     {
         if (update.TextOf("$source") is { Length: > 0 } reference) return reference;
-        return (update.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.Object
-            ? source.TextOf("label")
-            : update.TextOf("source")) ?? "";
+        if (!update.TryGetField("source", out var source)) return "";
+        return source.TextOf("label") ?? source.TextOrNull() ?? "";
     }
 
     // "a.b.c" -> "c"; a name without a last part stays whole.
@@ -157,7 +154,7 @@ internal sealed class RawDelta
         // One that is no text is shown as it is written, quotes and all.
         JsonValueKind.String => v.TextOrNull() is { } text ? $"\"{Shortened(text)}\"" : Shortened(v.GetRawText()),
         JsonValueKind.Array => $"[{v.GetArrayLength()} items]",
-        JsonValueKind.Object => $"{{{string.Join(", ", v.EnumerateObject().Take(MaxKeys).Select(p => p.Name))}{(v.GetPropertyCount() > MaxKeys ? ", …" : "")}}}",
+        JsonValueKind.Object => $"{{{string.Join(", ", v.EnumerateObject().Take(MaxKeys).Select(p => p.NameOrNull() ?? "?"))}{(v.GetPropertyCount() > MaxKeys ? ", …" : "")}}}",
         _ => v.GetRawText(),
     };
 

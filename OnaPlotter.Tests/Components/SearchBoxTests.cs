@@ -8,6 +8,7 @@ using OnaPlotter.Components.Layout;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Services.Places;
 using OnaPlotter.Services.State;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -210,6 +211,7 @@ public class SearchBoxTests
         await TypeAsync(cut, "br");
         // Default highlight is index 0; press ArrowDown to move to 1.
         await cut.Find(".topbar-search-input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+        await Assert.That(cut.FindAll("[role=option]").Select(o => o.GetAttribute("aria-selected") ?? "")).IsEquivalentTo(["false", "true"], CollectionOrdering.Matching);
         await cut.Find(".topbar-search-input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
 
         await Assert.That(picked).IsNotNull();

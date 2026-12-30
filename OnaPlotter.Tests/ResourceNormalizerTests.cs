@@ -117,7 +117,7 @@ public class ResourceNormalizerTests
     [Arguments("""{"name":"Bay","isHazard":false,"feature":5}""", "Bay", false)]
     [Arguments("""{"name":"Bay","feature":5}""", "Bay", false)]
     [Arguments("""{"name":7,"isHazard":"yes"}""", null, true)]
-    [Arguments("""{"name":7,"feature":{"properties":{"isHazard":true}}}""", null, true)]
+    [Arguments("""{"name":"Reef","centerLat":"x","feature":{"properties":{"isHazard":true}}}""", "Reef", true)]
     [Arguments("""{"name":"\ud800","isHazard":false}""", null, false)]
     [Arguments("""{"name":"Bay","feature":{"geometry":{"type":"\ud800"}}}""", "Bay", false)]
     [Arguments("42", null, true)]
@@ -154,6 +154,25 @@ public class ResourceNormalizerTests
         var region = ResourceNormalizer.Region("g1", ResourceNormalizer.ReadRegion(JsonDocument.Parse(json).RootElement)!);
 
         await Assert.That((region.Name, region.IsHazard, region.OuterRings.Count)).IsEqualTo(("Reef", true, 1));
+    }
+
+    [Test]
+    [Arguments("5")]
+    [Arguments("\"\\ud800\"")]
+    public async Task ATextThatIsNone_CostsAPinOrANoteOnlyThatText(string broken)
+    {
+        var pin = ResourceNormalizer.Waypoint("w1", ResourceNormalizer.ReadWaypoint(JsonElement.Parse($$"""
+            { "name": {{broken}}, "description": {{broken}},
+              "feature": { "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } } }
+            """))!);
+        await Assert.That((pin.Name, pin.Description, pin.Latitude)).IsEqualTo(((string?)null, (string?)null, 47.4));
+
+        var note = ResourceNormalizer.Note("n1", ResourceNormalizer.ReadNote(JsonElement.Parse($$"""
+            { "title": {{broken}}, "description": {{broken}}, "mimeType": {{broken}}, "url": {{broken}},
+              "position": { "latitude": 47.4, "longitude": 8.5 } }
+            """))!)!;
+        await Assert.That((note.Title, note.Description, note.MimeType, note.Url))
+            .IsEqualTo(((string?)null, (string?)null, (string?)null, (string?)null));
     }
 
     // A peer may write anything where the first polygon should be.

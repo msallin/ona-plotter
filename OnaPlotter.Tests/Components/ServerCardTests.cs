@@ -37,7 +37,7 @@ public sealed class ServerCardTests
             Settings.SetStandaloneServerUrlAsync(Server).GetAwaiter().GetResult();
             var s = _ctx.Services;
             s.AddLogging();
-            s.AddSingleton(TimeProvider.System);
+            s.AddSingleton<TimeProvider>(TestClock.New());
             s.AddSingleton<IKeyValueStore>(storage);
             s.AddSingleton<IAppSettings>(Settings);
             s.AddSingleton<IServerSettings>(Settings);

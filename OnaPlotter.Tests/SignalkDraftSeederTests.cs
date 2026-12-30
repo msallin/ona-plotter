@@ -19,7 +19,7 @@ public class SignalkDraftSeederTests
         Build(HttpStatusCode status, string body)
     {
         var http = ApiTestHelpers.JsonClient(_ => body, status);
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         int calls = 0;
         var seeder = new SignalkDraftSeeder(
             http, new FakeBaseUrl(), data,
@@ -62,7 +62,7 @@ public class SignalkDraftSeederTests
         // A proxy error page served with 200 must not crash the seed;
         // it is logged through the injected logger so a misconfigured
         // reverse proxy shows up in diagnostics.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var logger = new RecordingLogger<SignalkDraftSeeder>();
         var seeder = new SignalkDraftSeeder(
             ApiTestHelpers.JsonClient(_ => "<html>bad gateway</html>"),

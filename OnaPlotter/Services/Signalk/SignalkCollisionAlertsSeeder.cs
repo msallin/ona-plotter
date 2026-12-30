@@ -90,7 +90,7 @@ public sealed class SignalkCollisionAlertsSeeder
     /// </code></summary>
     internal static PausedLeaf ReadPausedLeaf(JsonElement root)
     {
-        string? source = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("paused", out var pausedEl)
+        string? source = root.TryGetField("paused", out var pausedEl)
             ? pausedEl.TextOf("$source")
             : null;
         return new PausedLeaf(ReadPaused(root), source);
@@ -105,8 +105,7 @@ public sealed class SignalkCollisionAlertsSeeder
     /// </code></summary>
     internal static double? ReadPaused(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object
-            || !root.TryGetProperty("paused", out var pausedEl))
+        if (!root.TryGetField("paused", out var pausedEl))
             return null;
         var value = pausedEl.UnwrapValue();
         return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var d) && double.IsFinite(d)

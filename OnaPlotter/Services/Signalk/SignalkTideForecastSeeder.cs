@@ -142,8 +142,7 @@ public sealed class SignalkTideForecastSeeder
     /// </summary>
     internal static TideForecast? Parse(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object
-            || !root.TryGetProperty("extremes", out var extremesEl)
+        if (!root.TryGetField("extremes", out var extremesEl)
             || extremesEl.ValueKind != JsonValueKind.Array)
             return null;
 
@@ -158,7 +157,7 @@ public sealed class SignalkTideForecastSeeder
         if (extremes.Count == 0) return null;
         extremes.Sort(static (a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
 
-        string? station = root.TryGetProperty("station", out var stationEl) ? stationEl.TextOf("name") : null;
+        string? station = root.TryGetField("station", out var stationEl) ? stationEl.TextOf("name") : null;
         return new TideForecast(root.TextOf("datum"), station, extremes);
     }
 
@@ -166,7 +165,7 @@ public sealed class SignalkTideForecastSeeder
     // provider that sets only the label.
     private static bool IsLow(JsonElement e)
     {
-        if (e.TryGetProperty("low", out var lowEl)
+        if (e.TryGetField("low", out var lowEl)
             && lowEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
             return lowEl.GetBoolean();
         return string.Equals(e.TextOf("label"), "Low", StringComparison.OrdinalIgnoreCase);

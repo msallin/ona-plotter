@@ -63,12 +63,11 @@ public sealed class UnitPreferencesApi(HttpClient http, ISignalKBaseUrl baseUrl,
 
     private static ServerUnits Preset(JsonElement root, bool forUser)
     {
-        if (root.ValueKind != JsonValueKind.Object
-            || !root.TryGetProperty("categories", out var categories) || categories.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetField("categories", out var categories) || categories.ValueKind != JsonValueKind.Object)
             throw new JsonException("a unit preset has categories");
         var unknown = new List<string>();
         var units = ServerUnitNames.Read(
-            category => categories.TryGetProperty(category, out var c) ? c.TextOf("targetUnit") : null, unknown);
+            category => categories.TryGetField(category, out var c) ? c.TextOf("targetUnit") : null, unknown);
         return new ServerUnits(units, root.TextOf("name") ?? "unnamed", forUser, string.Join(", ", unknown));
     }
 }

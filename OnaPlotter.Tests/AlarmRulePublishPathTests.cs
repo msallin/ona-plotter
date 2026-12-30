@@ -145,7 +145,7 @@ public class AlarmRulePublishPathTests
         // notifications.navigation.course.* deltas directly when the
         // boat approaches a waypoint. Republishing would race the
         // server's own emission.
-        IAlarmRule rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        IAlarmRule rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var info = new AlarmInfo(AlarmRuleId.Approach, "APPROACH", "100m to WP", AlarmSeverity.Warn);
         await Assert.That(rule.GetPublishPath(info)).IsNull();
     }
@@ -160,7 +160,7 @@ public class AlarmRulePublishPathTests
         // braces in case a future refactor lets a server-emitted
         // alarm reach the publisher's pass-1 loop.
         IAlarmRule rule = new ServerNotificationsAlarmRule(
-            new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
+            new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
             NoopNotificationsApi.Instance, NoopPublishedAlarmTracker.Instance,
             TestNotificationMonitor.Create());
         var info = new AlarmInfo(AlarmRuleId.ServerNotification, "ANCHOR", "dragging",

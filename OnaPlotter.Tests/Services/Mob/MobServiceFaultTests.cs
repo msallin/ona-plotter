@@ -32,7 +32,7 @@ public class MobServiceFaultTests
     public async Task Offline_Mob_Stays_Up_Through_Failed_Reconnects_And_Reaches_The_Server()
     {
         using var boat = new MobBoat();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Drop();
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
 
@@ -44,9 +44,9 @@ public class MobServiceFaultTests
     public async Task ClearAll_After_A_Failed_Reconnect_Ends_An_Offline_Mob()
     {
         using var boat = new MobBoat();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Drop();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.ShownMobs).IsEmpty();
 
         boat.Settle();
@@ -58,9 +58,9 @@ public class MobServiceFaultTests
     public async Task ClearAll_Ends_A_Mob_Whose_Alarm_Entry_Is_Missing()
     {
         using var boat = new MobBoat();
-        var id = await boat.Service.RaiseAsync("A", null, null);
+        var id = boat.Service.Raise("A", null, null);
         boat.Store.Clear(MobPath.Of(id));
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
 
         boat.Settle();
         await Up(boat);
@@ -107,10 +107,10 @@ public class MobServiceFaultTests
         using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
         boat.Connect();
         boat.RaiseElsewhere("B");
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
         // The server goes down before the echo of this one.
-        await boat.Service.RaiseAsync("C", Lat, Lon);
+        boat.Service.Raise("C", Lat, Lon);
         boat.RestartServer();
         boat.Settle();
         await Assert.That(boat.ShownMobs.Order()).IsEquivalentTo(["A", "B", "C"]);
@@ -121,7 +121,7 @@ public class MobServiceFaultTests
         await Assert.That(boat.ShownMobs.Order()).IsEquivalentTo(["A", "B", "C"]);
         await Assert.That(boat.ServerPins.Count(p => p.IsMobActive)).IsEqualTo(2);
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Settle();
         await Up(boat);
         await Assert.That(boat.ServerPins.Any(p => p.IsMobActive)).IsFalse();
@@ -131,7 +131,7 @@ public class MobServiceFaultTests
     public async Task Mob_Known_From_The_List_Is_Where_The_Plotter_That_Raised_It_Says()
     {
         using var boat = Online();
-        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        var id = boat.Service.Raise("A", Lat, Lon);
         // Another helm: nothing of this one's storage.
         boat.Disk.Unreadable = true;
         boat.Reload();
@@ -180,7 +180,7 @@ public class MobServiceFaultTests
     public async Task Own_Mob_Cleared_Elsewhere_Before_Its_Echo_Arrived_Ends_On_Reconnect()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         var id = boat.ServerMobs.Single().Tail;
         boat.Drop();
         boat.ClearElsewhere(id);
@@ -195,11 +195,11 @@ public class MobServiceFaultTests
     public async Task Reconnect_Sends_A_Waiting_Raise_And_A_Waiting_Clear_At_Once()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         boat.DeliverStream();
         boat.Drop();
-        await boat.Service.ClearAllAsync();
-        await boat.Service.RaiseAsync("B", null, null);
+        boat.Service.ClearAll();
+        boat.Service.Raise("B", null, null);
         boat.Clock.Advance(5 * Minute);
 
         boat.Connect();
@@ -214,7 +214,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Drop(_ => MobBoat.Outcome.AnswerLost);
 
         boat.HoldRequests = false;
@@ -232,7 +232,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Drop(_ => MobBoat.Outcome.AnswerLost);
         boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
         boat.HoldRequests = false;
@@ -250,7 +250,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.FailingVerbs.Add("POST");
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         await Assert.That(boat.Toasts.Warnings.Single()).Contains("MOB not on the server yet");
         for (int i = 0; i < 3; i++) boat.Clock.Advance(Minute);
         await Assert.That(boat.SentCount("POST")).IsGreaterThan(2);
@@ -266,8 +266,8 @@ public class MobServiceFaultTests
         using var boat = Online();
         boat.FailingVerbs.Add(verb);
         (boat.FailureStatus, boat.FailureText) = (500, null);
-        await boat.Service.RaiseAsync("A", Lat, Lon);
-        await boat.Service.ClearAllAsync();
+        boat.Service.Raise("A", Lat, Lon);
+        boat.Service.ClearAll();
         await Assert.That(boat.Toasts.Warnings.Single()).Contains("the server gave no reason");
     }
 
@@ -280,11 +280,11 @@ public class MobServiceFaultTests
         boat.Connect();
         // The two are known from the list alone.
         boat.LoseStream();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         await Up(boat, "A", "B", "C");
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Up(boat);
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
     }
@@ -296,7 +296,7 @@ public class MobServiceFaultTests
         boat.Toasts.OnChanged += () => throw new InvalidOperationException("toasts");
         boat.RaiseFromPlugin("A");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Settle();
         await Assert.That(boat.Toasts.Warnings.Single()).Contains("still active on the server");
         await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
@@ -307,7 +307,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.RequestsThrow = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Clock.Advance(Minute);
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
         // At the usual pace.
@@ -318,7 +318,7 @@ public class MobServiceFaultTests
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
 
         boat.RequestsThrow = true;
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Clock.Advance(Minute);
         boat.RequestsThrow = false;
         boat.Clock.Advance(Minute);
@@ -332,7 +332,7 @@ public class MobServiceFaultTests
         using var boat = new MobBoat { MobEndpointOnly = true };
         boat.Connect();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         var post = boat.InFlight.Single(r => r.Verb == "POST");
         post.Land();
         boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
@@ -367,10 +367,10 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         var post = boat.InFlight.Single(r => r.Verb == "POST");
         post.Complete(MobBoat.Outcome.Fail);
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Settle();
         await Assert.That(boat.SentCount("DELETE")).IsEqualTo(0);
 
@@ -386,7 +386,7 @@ public class MobServiceFaultTests
         using var boat = Online();
         const string path = "notifications.mob.00000000-0000-4000-8000-00000000000a";
         boat.Store.Apply(path, "emergency", "A");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Store.Apply(path, "emergency", "A");
         await Assert.That(boat.ShownMobs).IsEmpty();
         // The name of its path is all there is to clear it by.
@@ -398,10 +398,10 @@ public class MobServiceFaultTests
     public async Task Clear_Refused_Without_A_Reason_Is_Told_As_Not_Cleared_On_The_Server()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         boat.FailingVerbs.Add("DELETE");
         (boat.FailureStatus, boat.FailureText) = (400, null);
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.Toasts.Warnings.Single()).Contains("still active on the server");
     }
 
@@ -412,11 +412,11 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        var id = await boat.Service.RaiseAsync("A", null, null);
+        var id = boat.Service.Raise("A", null, null);
         var post = boat.InFlight.Single(r => r.Verb == "POST");
-        if (cancelFirst) await boat.Service.ClearAsync(id);
+        if (cancelFirst) boat.Service.Clear(id);
         post.Complete(MobBoat.Outcome.AnswerLost);
-        if (!cancelFirst) await boat.Service.ClearAsync(id);
+        if (!cancelFirst) boat.Service.Clear(id);
 
         boat.Settle();
         await Up(boat);
@@ -427,7 +427,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        var id = await boat.Service.RaiseAsync("A", null, null);
+        var id = boat.Service.Raise("A", null, null);
         // Neither the answer nor the list gets through, so it is sent twice.
         boat.FailingVerbs.Add("LIST");
         boat.InFlight.Single(r => r.Verb == "POST").Complete(MobBoat.Outcome.AnswerLost);
@@ -437,7 +437,7 @@ public class MobServiceFaultTests
         boat.DeliverStream();
         await Up(boat, "A");
 
-        await boat.Service.ClearAsync(id);
+        boat.Service.Clear(id);
         boat.Settle();
         await Up(boat);
     }
@@ -450,7 +450,7 @@ public class MobServiceFaultTests
         using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         for (int i = 0; i < 3; i++)
         {
             boat.RepeatStream();
@@ -473,9 +473,9 @@ public class MobServiceFaultTests
     {
         using var boat = new MobBoat { ClearsNothing = true };
         boat.Connect();
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         for (int i = 0; i < 3; i++)
         {
             boat.RepeatStream();
@@ -495,7 +495,7 @@ public class MobServiceFaultTests
         using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("Anna overboard");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         // Nothing ends the first one in between.
         boat.RaiseFromPlugin("Bob overboard");
         boat.DeliverStream();
@@ -510,7 +510,7 @@ public class MobServiceFaultTests
         using var boat = Online(pluginTail);
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Drop();
         boat.ClearElsewhere(boat.PluginTail);
         // Nothing tells it from the cancelled one.
@@ -530,7 +530,7 @@ public class MobServiceFaultTests
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
         boat.Drop();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.ClearElsewhere(boat.PluginTail);
         boat.RaiseFromPlugin("Y");
         if (reload) boat.Reload();
@@ -549,7 +549,7 @@ public class MobServiceFaultTests
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
         boat.FailingVerbs.Add("DELETE");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.ClearElsewhere(boat.PluginTail);
         boat.DeliverStream();
         boat.Drop();
@@ -566,7 +566,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Drop(_ => MobBoat.Outcome.AnswerLost);
         boat.FailingVerbs.UnionWith(["LIST", "STATE"]);
         boat.Connect();
@@ -588,7 +588,7 @@ public class MobServiceFaultTests
         boat.RaiseElsewhere("B");
         boat.DeliverStream();
         boat.FailingVerbs.Add("DELETE");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.Toasts.Warnings.Single()).Contains("MOB cancel not on the server yet");
         for (int i = 0; i < 3; i++) boat.Clock.Advance(Minute);
         await Assert.That(boat.SentCount("DELETE")).IsGreaterThan(2);
@@ -600,11 +600,11 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        var id = boat.Service.Raise("A", Lat, Lon);
         boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
         boat.HoldRequests = false;
         boat.FailingVerbs.Add("UNPIN");
-        await boat.Service.ClearAsync(id);
+        boat.Service.Clear(id);
         boat.InFlight.Single(r => r.Verb == "POST").Complete(MobBoat.Outcome.Ok);
 
         boat.Settle();
@@ -616,8 +616,8 @@ public class MobServiceFaultTests
     public async Task Mob_Cleared_Between_Two_Attempts_Is_Not_Raised_Again()
     {
         using var boat = new MobBoat();
-        var id = await boat.Service.RaiseAsync("A", null, null);
-        await boat.Service.ClearAsync(id);
+        var id = boat.Service.Raise("A", null, null);
+        boat.Service.Clear(id);
 
         boat.Settle();
         await Up(boat);
@@ -628,8 +628,8 @@ public class MobServiceFaultTests
     public async Task Clear_By_Local_Id_Before_The_Echo_Deletes_The_Server_Alarm()
     {
         using var boat = Online();
-        var id = await boat.Service.RaiseAsync("A", null, null);
-        await boat.Service.ClearAsync(id);
+        var id = boat.Service.Raise("A", null, null);
+        boat.Service.Clear(id);
 
         boat.Settle();
         await Up(boat);
@@ -643,7 +643,7 @@ public class MobServiceFaultTests
         boat.DeliverStream();
         boat.ClearElsewhere(id);
         boat.Clock.Advance(3 * Minute);
-        await boat.Service.ClearAsync(id);
+        boat.Service.Clear(id);
 
         boat.Settle();
         await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
@@ -653,10 +653,10 @@ public class MobServiceFaultTests
     public async Task Cancelled_Mob_Does_Not_Come_Back_While_Its_Delete_Fails()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
         boat.FailingVerbs.Add("DELETE");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
 
         boat.RepeatStream();
         boat.DeliverStream();
@@ -678,12 +678,12 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.Disk.Failing = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
         await Up(boat, "A");
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.DeliverStream();
         await Up(boat);
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
@@ -695,8 +695,7 @@ public class MobServiceFaultTests
         using var boat = Online();
         boat.Disk.Hanging = true;
         boat.FailingVerbs.UnionWith(["POST", "PIN"]);
-        var raise = boat.Service.RaiseAsync("A", Lat, Lon);
-        await Assert.That(raise.IsCompletedSuccessfully).IsTrue();
+        boat.Service.Raise("A", Lat, Lon);
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
         await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsTrue();
         boat.FailingVerbs.Clear();
@@ -706,8 +705,7 @@ public class MobServiceFaultTests
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
 
         boat.FailingVerbs.UnionWith(["DELETE", "UNPIN"]);
-        var clear = boat.Service.ClearAllAsync();
-        await Assert.That(clear.IsCompletedSuccessfully).IsTrue();
+        boat.Service.ClearAll();
         await Assert.That(boat.ShownMobs).IsEmpty();
         await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsFalse();
         boat.FailingVerbs.Clear();
@@ -734,7 +732,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Reload(applied: _ => true);
 
         boat.Settle();
@@ -747,7 +745,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.FailingVerbs.Add("POST");
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.FailingVerbs.Clear();
         boat.Disk.HoldReads = true;
         boat.Reload();
@@ -767,7 +765,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
         boat.InFlight.Single(r => r.Verb == "POST").Land();
         if (isCleared) boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
@@ -788,7 +786,7 @@ public class MobServiceFaultTests
     public async Task Pin_Of_A_Mob_That_Ends_While_The_Storage_Is_Read_Is_Set_Inactive()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
         boat.Disk.HoldReads = true;
         boat.Reload();
@@ -811,11 +809,11 @@ public class MobServiceFaultTests
         // There the raise is saved until its echo, else only the pin.
         using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
         boat.Connect();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         string[] late = ["mob.pendingRaise.v1", "mob.pendingPin.v1"];
         var before = await Task.WhenAll(late.Select(key => boat.Disk.GetAsync(key)));
         boat.Drop();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         foreach (var (key, record) in late.Zip(before))
             if (record is not null) await boat.Disk.SetAsync(key, record);
 
@@ -848,8 +846,8 @@ public class MobServiceFaultTests
         boat.RaiseElsewhere("B");
         boat.DeliverStream();
         boat.DropHttp();
-        await boat.Service.ClearAllAsync();
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.ClearAll();
+        boat.Service.Raise("A", null, null);
         for (int i = 0; i < 10; i++) boat.Clock.Advance(Minute);
         boat.DropStream();
         boat.RestoreHttp();
@@ -865,7 +863,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         boat.InFlight.Single(r => r.Verb == "POST").Land();
         boat.Service.Dispose();
         boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
@@ -883,9 +881,9 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         boat.Drop(_ => MobBoat.Outcome.AnswerLost);
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Reload();
 
         boat.Settle();
@@ -897,10 +895,10 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         var raise = boat.InFlight.Single(r => r.Verb == "POST");
         boat.HoldRequests = false;
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Reload();
         boat.DropStream();
         raise.Land();
@@ -926,7 +924,7 @@ public class MobServiceFaultTests
         await Assert.That(entry.State).IsEqualTo("alarm");
         await Assert.That(entry.Id).IsEqualTo("alarm-id");
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Reload();
         await Assert.That(boat.ShownMobs).IsEmpty();
     }
@@ -941,7 +939,7 @@ public class MobServiceFaultTests
         boat.LoseStream();
         await Up(boat, "X");
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.ServerMobs).IsEmpty();
         // The device's next one, before the end of the first is delivered.
         boat.RaiseElsewhere("X", MobBoat.Bare);
@@ -954,7 +952,7 @@ public class MobServiceFaultTests
     public async Task Mob_At_The_Bare_Path_And_One_Raised_Here_End_Apart()
     {
         using var boat = Online(MobBoat.Bare);
-        await boat.Service.RaiseAsync("own", Lat, Lon);
+        boat.Service.Raise("own", Lat, Lon);
         boat.RaiseFromPlugin("X");
         boat.DeliverStream();
         await Up(boat, "X", "own");
@@ -966,7 +964,7 @@ public class MobServiceFaultTests
 
         boat.RaiseFromPlugin("Y");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Settle();
         await Assert.That(boat.ShownMobs).IsEmpty();
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
@@ -981,9 +979,9 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.HoldRequests = true;
-        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        var id = boat.Service.Raise("A", Lat, Lon);
         boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
-        await boat.Service.ClearAsync(id);
+        boat.Service.Clear(id);
         boat.Reload(applied: r => landed && r.Verb == "POST");
         await Assert.That(boat.ShownMobs).IsEmpty();
 
@@ -1011,7 +1009,7 @@ public class MobServiceFaultTests
     public async Task Reload_Does_Not_Raise_A_Mob_The_Server_Has_Already_Taken()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.FailingVerbs.Add("LIST");
         boat.Reload();
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
@@ -1030,7 +1028,7 @@ public class MobServiceFaultTests
         using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
         boat.Connect();
         boat.FailingVerbs.Add("POST");
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Reload();
 
         boat.Settle();
@@ -1044,7 +1042,7 @@ public class MobServiceFaultTests
     public async Task Pin_The_Server_Has_Shows_After_A_Reload_Without_A_Link()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Settle();
         boat.Drop();
         boat.Reload();
@@ -1059,7 +1057,7 @@ public class MobServiceFaultTests
         using var boat = new MobBoat { MobEndpointOnly = true };
         boat.Connect();
         boat.FailingVerbs.Add("REPIN");
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
 
         boat.Settle();
@@ -1071,7 +1069,7 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.FailingVerbs.Add("PIN");
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
         boat.Reload();
 
@@ -1087,13 +1085,13 @@ public class MobServiceFaultTests
     public async Task Mob_Cancelled_Offline_After_A_Reload_Still_Has_Its_Pin_Deactivated()
     {
         using var boat = Online();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
         boat.Drop();
         boat.Reload();
         await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsTrue();
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsFalse();
         boat.Settle();
         await Up(boat);
@@ -1106,10 +1104,9 @@ public class MobServiceFaultTests
     {
         using var boat = Online();
         boat.Disk.Slow = true;
-        var raise = boat.Service.RaiseAsync("A", Lat, Lon);
-        var clear = boat.Service.ClearAllAsync();
+        boat.Service.Raise("A", Lat, Lon);
+        boat.Service.ClearAll();
         boat.Disk.ReleaseAll();
-        await Task.WhenAll(raise, clear);
 
         boat.Settle();
         await Up(boat);
@@ -1125,7 +1122,7 @@ public class MobServiceFaultTests
         using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
         boat.Connect();
         boat.HoldRequests = true;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         var post = boat.InFlight.Single(r => r.Verb == "POST");
         post.Land();
         boat.DeliverStream();
@@ -1150,7 +1147,7 @@ public class MobServiceFaultTests
         using var boat = new MobBoat();
         for (int i = 0; i < ServerNotificationStore.MaxActiveNotifications; i++)
             boat.Store.Apply($"notifications.junk.{i}", "alert", null);
-        await boat.Service.RaiseAsync("A", null, null);
+        boat.Service.Raise("A", null, null);
         boat.Store.Apply("notifications.mob", "emergency", "X");
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A", "X"]);
     }

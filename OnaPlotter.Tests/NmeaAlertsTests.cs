@@ -27,7 +27,7 @@ public class NmeaAlertsTests
         public Rig()
         {
             _store = new ServerNotificationStore(_time);
-            _client = new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
+            _client = new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(TestClock.New()), new TrackBuffer(TestClock.New()),
                 TestAis.Store(_time), new HttpClient(), new FakeSettings(), _store, TestAis.Atons(_time),
                 new RadarStateStore(_time, new FakeBaseUrl()), _time, new FakeTokens());
             Alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(_store, NoopNotificationsApi.Instance,
@@ -62,7 +62,7 @@ public class NmeaAlertsTests
                   {{stamp}} "values": [{ "path": "{{Path}}", "value": {{value}} }] }] }
                 """);
             _time.Advance(TimeSpan.FromSeconds(2));
-            Alarms.Evaluate(new NavigationData(), []);
+            Alarms.Evaluate(new NavigationData(TestClock.New()), []);
         }
     }
 

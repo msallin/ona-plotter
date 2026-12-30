@@ -14,15 +14,12 @@ internal sealed class SavedRoutesController(
     IMapLayerSource map, IChartSettings settings, Func<string, bool> isDrawnAsActive, Action<SignalkRoute> onUnreadable)
 {
     private readonly HashSet<string> _enabled = [];
+    // The shown ones whose points cannot be read, which was told already.
     private readonly HashSet<string> _unreadable = [];
 
     /// <summary>Ids of the routes that are switched on; the store may not have
     /// all of them.</summary>
     public IReadOnlySet<string> Enabled => _enabled;
-
-    /// <summary>True for a shown route whose points cannot be read, which was
-    /// told already.</summary>
-    public bool IsUnreadable(string id) => _unreadable.Contains(id);
 
     /// <summary>Switches on what the settings hold. What was switched on
     /// before they were read stays on.</summary>

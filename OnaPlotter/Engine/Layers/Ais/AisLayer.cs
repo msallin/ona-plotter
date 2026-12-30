@@ -109,7 +109,6 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     // When the next alarm ring starts, while those in view have faded out
     // and nothing else moves.
     private double? _nextPulse;
-    private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="glyphs">The engine's label atlas, which draws the labels.</param>
@@ -172,7 +171,6 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     /// until one is taken again.</summary>
     public bool UpdateAisTargets(AisUpdatePayload update)
     {
-        if (_disposed) return false;
         bool applied;
         try
         {
@@ -435,7 +433,6 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     /// batch out of the scene.</summary>
     public void Dispose()
     {
-        _disposed = true;
         _host.Gesture -= _onGesture;
         _host.HoverChanged -= _onHover;
         _host.RemoveStage(FramePhase.Layers, this);

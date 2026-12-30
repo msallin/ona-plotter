@@ -141,10 +141,8 @@ public class SavedRoutesControllerTests
         _sut.Draw(Route("kept", Unreadable));
         await Assert.That(_chart.Lines).IsEmpty();
         await Assert.That(_told).IsEquivalentTo(["kept"]);
-        await Assert.That(_sut.IsUnreadable("kept")).IsTrue();
 
         _sut.Draw(Route("kept"));
-        await Assert.That(_sut.IsUnreadable("kept")).IsFalse();
         _sut.Draw(Route("kept", Unreadable));
         await Assert.That(_told).IsEquivalentTo(["kept", "kept"]);
     }

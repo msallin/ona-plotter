@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -18,9 +19,11 @@ public sealed class SignalkRoute : IStoredResource
     public string Id { get; set; } = "";
 
     [JsonPropertyName("name")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Name { get; set; }
 
     [JsonPropertyName("description")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Description { get; set; }
 
     [JsonPropertyName("distance")]
@@ -66,9 +69,11 @@ public sealed class GeoJsonFeature
 public sealed class GeoJsonProperties
 {
     [JsonPropertyName("name")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Name { get; set; }
 
     [JsonPropertyName("description")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Description { get; set; }
 
     /// <summary>Region-only marker. Lives here so the same

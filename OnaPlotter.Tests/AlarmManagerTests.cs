@@ -24,7 +24,7 @@ public class AlarmManagerTests
         double? lat = null, double? lon = null,
         double? cogRad = null, double? sogMs = null)
     {
-        var n = new NavigationData();
+        var n = new NavigationData(TestClock.New());
         if (depth is not null) n.Apply("environment.depth.belowTransducer", depth);
         if (lat is not null && lon is not null) n.ApplyPosition(lat.Value, lon.Value);
         if (cogRad is not null) n.Apply("navigation.courseOverGroundTrue", cogRad);
@@ -196,7 +196,7 @@ public class AlarmManagerTests
         // APPROACH id. With server-side approach alarms on (the
         // default) that is the ONLY approach source, so the helm's
         // APPROACH toggle must silence it.
-        var store = new OnaPlotter.Services.ServerNotifications.ServerNotificationStore();
+        var store = new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New());
         store.Apply("notifications.navigation.course.arrivalCircleEntered", "alert", "Arrived");
         store.Apply("notifications.mob", "emergency", "MOB");
         var clock = new MutableClock();
@@ -1317,14 +1317,14 @@ public class AlarmManagerTests
             new(AlarmRuleId.ServerNotification, "ANCHOR", "dragging", AlarmSeverity.Danger, TargetKey: "notifications.navigation.anchor"),
         };
         var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => supply));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(2);
 
         // Drop the anchor entry from the supply list, advance past
         // the evaluate debounce, re-evaluate.
         supply.RemoveAt(1);
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
 
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
         await Assert.That(mgr.ActiveAlarms[0].Title).IsEqualTo("DEPTH");
@@ -1518,7 +1518,7 @@ public class AlarmManagerTests
             TargetKey: targetKey,
             Acknowledger: ack);
         var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { alarm }));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
 
         await mgr.DismissAsync(mgr.ActiveAlarms.Single());
 
@@ -1541,7 +1541,7 @@ public class AlarmManagerTests
         AlarmInfo? sounding = null;
         var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t") }));
         mgr.OnAlarmChanged += a => sounding = a;
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(sounding).IsNotNull();
 
         await mgr.MuteAsync(mgr.ActiveAlarms.Single());
@@ -1552,7 +1552,7 @@ public class AlarmManagerTests
 
         // The rule keeps emitting Audible=true every tick; the mute holds.
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms[0].Audible).IsFalse();
         await Assert.That(sounding).IsNull();
     }
@@ -1564,7 +1564,7 @@ public class AlarmManagerTests
         var alarms = new[] { Muteable("danger"), Muteable("warn", AlarmSeverity.Warn) };
         var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => alarms));
         mgr.OnAlarmChanged += a => sounding = a;
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(sounding!.TargetKey).IsEqualTo("danger");
 
         await mgr.MuteAsync(mgr.ActiveAlarms[0]);
@@ -1579,18 +1579,18 @@ public class AlarmManagerTests
     {
         var sev = AlarmSeverity.Warn;
         var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t", sev) }));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await mgr.MuteAsync(mgr.ActiveAlarms.Single());
 
         sev = AlarmSeverity.Danger;
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
 
         // De-escalating again doesn't bring the old mute back.
         sev = AlarmSeverity.Warn;
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
     }
 
@@ -1601,10 +1601,10 @@ public class AlarmManagerTests
         int n = 0;
         var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() =>
             new[] { Muteable("t") with { Message = $"tick {n++}" } }));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await mgr.MuteAsync(mgr.ActiveAlarms.Single());
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms[0].Message).IsEqualTo("tick 1");
         await Assert.That(mgr.ActiveAlarms[0].Audible).IsFalse();
     }
@@ -1615,15 +1615,15 @@ public class AlarmManagerTests
         bool firing = true;
         var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() =>
             firing ? new[] { Muteable("t") } : Array.Empty<AlarmInfo>()));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await mgr.MuteAsync(mgr.ActiveAlarms.Single());
 
         firing = false;
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         firing = true;
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
 
         // A fresh occurrence of the condition sounds again.
         await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
@@ -1633,13 +1633,13 @@ public class AlarmManagerTests
     public async Task Mute_ForgottenAfterDismiss()
     {
         var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t") }));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await mgr.MuteAsync(mgr.ActiveAlarms.Single());
         await mgr.DismissAsync(mgr.ActiveAlarms.Single());
 
         // Past the dismiss cooldown the alarm re-fires, audible.
         clock.Now = clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
     }
 
@@ -1647,12 +1647,12 @@ public class AlarmManagerTests
     public async Task Mute_ForgottenAfterSnooze()
     {
         var (mgr, clock, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t") }));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await mgr.MuteAsync(mgr.ActiveAlarms.Single());
         await mgr.SnoozeAsync(mgr.ActiveAlarms.Single());
         await mgr.UnsnoozeAsync("t");
         clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms[0].Audible).IsTrue();
     }
 
@@ -1663,7 +1663,7 @@ public class AlarmManagerTests
         var local = new FakeAcknowledger("b", canSilence: false);
         var alarms = new[] { Muteable("a", ack: syncs), Muteable("b", ack: local) };
         var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => alarms));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
 
         foreach (var a in mgr.ActiveAlarms.ToArray()) await mgr.MuteAsync(a);
 
@@ -1681,7 +1681,7 @@ public class AlarmManagerTests
         var emergency = Muteable("mob", muteable: false);
         var beacon = Muteable("sart", snoozeable: false);
         var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { emergency, beacon }));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
 
         await mgr.MuteAsync(emergency);
         await mgr.MuteAsync(beacon);
@@ -1695,7 +1695,7 @@ public class AlarmManagerTests
         var ack = new FakeAcknowledger("x");
         var silent = Muteable("x", ack: ack, audible: false);
         var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { silent }));
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         int changes = 0;
         mgr.OnAlarmsChanged += () => changes++;
 
@@ -1714,7 +1714,7 @@ public class AlarmManagerTests
         int fires = 0;
         var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { Muteable("t", audible: false) }));
         mgr.OnAlarmChanged += _ => fires++;
-        mgr.Evaluate(new NavigationData(), []);
+        mgr.Evaluate(new NavigationData(TestClock.New()), []);
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
         await Assert.That(fires).IsEqualTo(0);
     }

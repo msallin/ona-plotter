@@ -16,7 +16,7 @@ public class MobPinTests
     {
         using var boat = new MobBoat { HoldRequests = true };
         boat.Connect();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
         var id = boat.ServerPins.Single().Id;
         boat.Reload();
@@ -34,11 +34,11 @@ public class MobPinTests
     {
         using var boat = new MobBoat { ChartThrows = true };
         boat.Connect();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         await Assert.That(boat.ServerMobs.Single().Message).IsEqualTo("A");
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.ServerMobs).IsEmpty();
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
     }
@@ -48,9 +48,9 @@ public class MobPinTests
     {
         using var boat = new MobBoat();
         boat.Connect();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.HoldRequests = true;
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.InFlight.Any(r => r.Verb == "LIST")).IsTrue();
         boat.InFlight.Single(r => r.Verb == "UNPIN").Complete(MobBoat.Outcome.Ok);
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
@@ -61,7 +61,7 @@ public class MobPinTests
     {
         using var boat = new MobBoat();
         boat.Connect();
-        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        var id = boat.Service.Raise("A", Lat, Lon);
         boat.RequestsThrow = true;
         boat.Store.Clear(MobPath.Of(id));
         boat.RequestsThrow = false;
@@ -87,13 +87,13 @@ public class MobPinTests
         boat.HoldRequests = true;
         boat.RaiseFromPlugin("A");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         var first = boat.InFlight.Single(r => r.Verb == "UNPIN");
 
         boat.Chart.Load([PinOfTheBeacon("second")]);
         boat.RaiseFromPlugin("B");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(1);
 
         boat.HoldRequests = false;
@@ -113,7 +113,7 @@ public class MobPinTests
         boat.Chart.Load([PinOfTheBeacon("pin", lat: null)]);
         boat.RaiseFromPlugin("A");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.Chart.Waypoints.Single().IsMobActive).IsFalse();
         await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(0);
     }
@@ -123,13 +123,13 @@ public class MobPinTests
     {
         using var boat = new MobBoat();
         boat.Connect();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.Chart.Load([new SignalkWaypoint
         {
             Id = boat.ServerPins.Single().Id, Name = "A", IsMob = true, IsMobActive = true,
             Stored = System.Text.Json.JsonElement.Parse("{}"),
         }]);
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         var pin = boat.ServerPins.Single();
         await Assert.That(pin.IsMobActive).IsFalse();
         await Assert.That((pin.Latitude, pin.Longitude)).IsEqualTo((Lat, Lon));
@@ -140,7 +140,7 @@ public class MobPinTests
     {
         using var boat = new MobBoat();
         boat.Connect();
-        var id = await boat.Service.RaiseAsync("A", Lat, Lon);
+        var id = boat.Service.Raise("A", Lat, Lon);
         boat.Drop();
         // What that version would have left on the disk.
         foreach (var key in (string[])["mob.pendingPin.v1", "mob.active.v1"]) await boat.Disk.RemoveAsync(key);
@@ -169,7 +169,7 @@ public class MobPinTests
     {
         using var boat = new MobBoat();
         var raisedAt = boat.Clock.GetUtcNow().UtcDateTime;
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         await boat.Disk.RemoveAsync("mob.pendingPin.v1");
         boat.Clock.Advance(TimeSpan.FromMinutes(10));
         boat.Reload();
@@ -183,7 +183,7 @@ public class MobPinTests
     {
         using var boat = new MobBoat();
         boat.Connect();
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         boat.DeliverStream();
         boat.ServerPins.Single().Name = "Bob";
         boat.Disk.HoldReads = true;
@@ -198,7 +198,7 @@ public class MobPinTests
         using var boat = new MobBoat { MobEndpointOnly = true };
         boat.Connect();
         boat.FailingVerbs.UnionWith(["REPIN", "LIST"]);
-        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.Service.Raise("A", Lat, Lon);
         var first = boat.ServerMobs.Single().Tail;
         boat.LoseStream();
         // The page closed before the disk had the answer to the raise.
@@ -224,7 +224,7 @@ public class MobPinTests
         boat.Chart.Load([other, PinOfTheBeacon("pin")]);
         boat.RaiseFromPlugin("A");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.ServerPins.Single().Id).IsEqualTo("beacon-pin");
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
     }
@@ -241,7 +241,7 @@ public class MobPinTests
         boat.Chart.Load([pin]);
         boat.RaiseFromPlugin("A");
         boat.DeliverStream();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.ServerPins.Single().Name).IsEqualTo("");
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
     }

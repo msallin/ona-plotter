@@ -30,11 +30,11 @@ public class MapHudTests
     /// assert.</summary>
     private sealed class StubNavigationAverages : INavigationAverages
     {
-        public RollingScalarSeries Tws { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
-        public RollingScalarSeries Aws { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
-        public RollingDirectionSeries Twd { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
-        public RollingDirectionSeries Awa { get; } = new(TimeSpan.FromMinutes(5), TimeProvider.System);
-        public ApparentWindBuffer ApparentWind { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
+        public RollingScalarSeries Tws { get; } = new(TimeSpan.FromMinutes(180), TestClock.New());
+        public RollingScalarSeries Aws { get; } = new(TimeSpan.FromMinutes(180), TestClock.New());
+        public RollingDirectionSeries Twd { get; } = new(TimeSpan.FromMinutes(180), TestClock.New());
+        public RollingDirectionSeries Awa { get; } = new(TimeSpan.FromMinutes(5), TestClock.New());
+        public ApparentWindBuffer ApparentWind { get; } = new(TimeSpan.FromMinutes(180), TestClock.New());
         public double? TwsMean1Min { get; init; }
         public double? AwsMean1Min { get; init; }
         public double? SogMean30Sec { get; init; }
@@ -63,7 +63,7 @@ public class MapHudTests
         // heading-nudge audit toast; supply a real ToastService rather
         // than a fake since the assertions never read its state.
         ctx.Services.AddSingleton<IToastService, ToastService>();
-        ctx.Services.AddSingleton(time ?? TimeProvider.System);
+        ctx.Services.AddSingleton(time ?? TestClock.New());
         ctx.Services.AddSingleton(averages ?? new StubNavigationAverages());
         return ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
@@ -76,7 +76,7 @@ public class MapHudTests
     public async Task Clicking_TopLeft_Flips_Expanded_Class()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var cut = Render(ctx, data);
 
         var panel = cut.Find(".hud-stack-tl .hud-card");
@@ -96,7 +96,7 @@ public class MapHudTests
         // Only one panel can be expanded at a time; switching corners
         // should close the previous and open the new one.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var cut = Render(ctx, data);
 
         cut.Find(".hud-stack-tl .hud-card").Click();
@@ -117,7 +117,7 @@ public class MapHudTests
         // Every HUD angle carries its degree sign at value size (the
         // DirectionValue form, Drift, rudder): no dimmed unit span.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("steering.autopilot.state", "auto");
         data.Apply("steering.autopilot.target.headingTrue", 110.0 * System.Math.PI / 180);
         data.Apply("navigation.headingTrue", 100.0 * System.Math.PI / 180);
@@ -133,7 +133,7 @@ public class MapHudTests
     public async Task AutopilotWindTarget_Degree_Sign_Inline_At_Value_Size()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("steering.autopilot.state", "wind");
         data.Apply("steering.autopilot.target.windAngleApparent", 40.0 * System.Math.PI / 180);
         var cut = Render(ctx, data);
@@ -151,7 +151,7 @@ public class MapHudTests
         // two-arrow dial and "AWS" on a compact map, where the dial is
         // hidden and the label must name the single AWS number.
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
 
         var label = cut.Find(".hud-stack-tr .hud-label");
         await Assert.That(label.QuerySelector(".wind-label-dial")!.TextContent).IsEqualTo("AW/TW");
@@ -162,7 +162,7 @@ public class MapHudTests
     public async Task Expanded_TopRight_Shows_SignedAwa_And_Beaufort()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         // 35° starboard (positive radians) at ~10 m/s = F5 Fresh.
         data.Apply("environment.wind.angleApparent", 35.0 * System.Math.PI / 180);
         data.Apply("environment.wind.speedApparent", 10.2);
@@ -184,7 +184,7 @@ public class MapHudTests
     public async Task Beaufort_IsTakenFromTrueWindOnly(double? trueSpeed, string? force)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.wind.speedApparent", 9.0);
         if (trueSpeed is double t) data.Apply("environment.wind.speedTrue", t);
         var cut = Render(ctx, data, averages: new StubNavigationAverages { AwsMean1Min = 9.0 });
@@ -201,7 +201,7 @@ public class MapHudTests
     public async Task Expanded_TopRight_Port_Side_Negative_Angle()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.wind.angleApparent", -45.0 * System.Math.PI / 180);
         data.Apply("environment.wind.speedApparent", 5.0);
         var cut = Render(ctx, data);
@@ -219,7 +219,7 @@ public class MapHudTests
         // a nearly-empty expanded panel - the compact view shows Depth,
         // the expanded view has no extra rows to render.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.depth.belowTransducer", 8.5);
         var cut = Render(ctx, data);
 
@@ -237,7 +237,7 @@ public class MapHudTests
         // role="button" + tabindex + aria-expanded is what tells screen
         // readers and Tab navigation this is an actionable element.
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         var panel = cut.Find(".hud-stack-tl .hud-card");
 
         await Assert.That(panel.GetAttribute("role")).IsEqualTo("button");
@@ -254,7 +254,7 @@ public class MapHudTests
         // Keyboard parity with mouse click. Enter / Space match implicit
         // button behaviour.
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         var panel = cut.Find(".hud-stack-tl .hud-card");
 
         panel.KeyDown("Enter");
@@ -268,7 +268,7 @@ public class MapHudTests
     public async Task Escape_Leaves_A_Closed_Panel_Closed()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         cut.Find(".hud-stack-tl .hud-card").KeyDown(" ");
 
         cut.Find(".hud-stack-tr .hud-card").KeyDown("Escape");
@@ -282,7 +282,7 @@ public class MapHudTests
     public async Task ExpandAll_Opens_Every_Corner_And_A_Click_Leaves_Nothing_Behind()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         cut.Render(p => p.Add(x => x.ExpandAllHud, true));
         cut.Find(".hud-stack-tl .hud-card").Click();
         await Assert.That(cut.FindAll(".hud-panel-expanded").Count).IsEqualTo(4);
@@ -295,7 +295,7 @@ public class MapHudTests
     public async Task Expanded_BottomRight_Shows_Leeway_When_Cog_And_Hdg_Differ()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         // HDG = 090° (east), COG = 100° (10° starboard of HDG).
         data.Apply("navigation.headingTrue", 90.0 * System.Math.PI / 180);
         data.Apply("navigation.courseOverGroundTrue", 100.0 * System.Math.PI / 180);
@@ -317,7 +317,7 @@ public class MapHudTests
     public async Task Heading_ShowsItsReference(string path, bool magnetic, string reference)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply(path, 45.0 * System.Math.PI / 180);
         data.PreferMagneticHeading = magnetic;
         var cut = Render(ctx, data);
@@ -334,7 +334,7 @@ public class MapHudTests
     public async Task Depth_Shallow_ShowsWarnGlyph(double depth)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.depth.belowTransducer", depth);
         var cut = Render(ctx, data);
 
@@ -348,7 +348,7 @@ public class MapHudTests
     public async Task Depth_DeepOrUnknown_NoWarnGlyph(double? depth)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         if (depth is double metres) data.Apply("environment.depth.belowTransducer", metres);
         var cut = Render(ctx, data);
 
@@ -360,7 +360,7 @@ public class MapHudTests
     {
         // 9 m under the transducer but 2 m under the keel: shallow.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.depth.belowTransducer", 9.0);
         data.Apply("environment.depth.belowKeel", 2.0);
         var cut = Render(ctx, data);
@@ -713,7 +713,7 @@ public class MapHudTests
     {
         // The direction decides whether the next waypoint's forecast shows.
         var data = new NavigationData(new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow));
-        using var avg = AveragesOf(data, TimeProvider.System);
+        using var avg = AveragesOf(data, TestClock.New());
         data.ApplyBool("navigation.course.activeRoute.reverse", false);
         var before = HudSnapshot.From(data, avg, Live(), TestClock.FixedUtcNow);
 
@@ -755,7 +755,7 @@ public class MapHudTests
     public async Task Expanded_TopLeft_Shows_Stw_Row_When_Published()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         // 5.4 kn = ~2.78 m/s. Format.Speed renders with 1 decimal so
         // we assert on the digit pair the helm actually reads.
         data.Apply("navigation.speedThroughWater", 2.78);
@@ -774,7 +774,7 @@ public class MapHudTests
         // Installs without a paddlewheel / sonic-log leave the STW row
         // dormant rather than rendering a "--" placeholder.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var cut = Render(ctx, data);
 
         cut.Find(".hud-stack-tl .hud-card").Click();
@@ -791,7 +791,7 @@ public class MapHudTests
         // the heading reference it relates to. The SOG card stays focused
         // on speed + position.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.headingTrue", 90.0 * System.Math.PI / 180);
         data.Apply("navigation.courseOverGroundTrue", 100.0 * System.Math.PI / 180);
         data.Apply("navigation.course.calcValues.velocityMadeGood", 2.5);
@@ -815,7 +815,7 @@ public class MapHudTests
         string primaryPath, double primaryDeg, string otherPath, double otherDeg, bool magnetic, string value, string reference)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply(primaryPath, primaryDeg * System.Math.PI / 180);
         data.Apply(otherPath, otherDeg * System.Math.PI / 180);
         data.PreferMagneticHeading = magnetic;
@@ -838,7 +838,7 @@ public class MapHudTests
         // the HDG card. Pin it so a change can't silently add it here
         // and duplicate the readout.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.course.calcValues.crossTrackError", 42.0);
         var cut = Render(ctx, data);
 
@@ -852,7 +852,7 @@ public class MapHudTests
     public async Task Expanded_BottomRight_Shows_Ap_Target_Magnetic_When_Published()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("steering.autopilot.state", "auto");
         // 90 deg magnetic target.
         data.Apply("steering.autopilot.target.headingMagnetic", 90.0 * System.Math.PI / 180);
@@ -885,7 +885,7 @@ public class MapHudTests
     public async Task BuildAnchorSnapshot_RendersBearingNeedle_WhenLatLonAvailable()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(0.0, 0.0);
         data.Apply("navigation.anchor.maxRadius", 30.0);
         data.ApplyPosition(0.001, 0.0);     // boat slightly north of anchor
@@ -903,7 +903,7 @@ public class MapHudTests
         // No GPS fix on own-ship - the HUD gives a null bearing and
         // the needle hides.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(0.0, 0.0);
         data.Apply("navigation.anchor.maxRadius", 30.0);
         // No ApplyPosition for own-ship - the HUD gives a null bearing.
@@ -921,7 +921,7 @@ public class MapHudTests
         // Dropped, radius not set (step 2 forgotten): the HUD must show
         // the amber "NOT active" card, not hide the anchor entirely.
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(0.0, 0.0);
         data.ApplyPosition(0.001, 0.0);
 
@@ -936,7 +936,7 @@ public class MapHudTests
     public async Task BuildAnchorSnapshot_NoCard_WithoutPin()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(0);
     }
 
@@ -1014,7 +1014,7 @@ public class MapHudTests
         double? belowKeel, double? belowTransducer, double? belowSurface, bool tinted)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         if (belowKeel is double k) data.Apply("environment.depth.belowKeel", k);
         if (belowTransducer is double t) data.Apply("environment.depth.belowTransducer", t);
         if (belowSurface is double s) data.Apply("environment.depth.belowSurface", s);
@@ -1029,7 +1029,7 @@ public class MapHudTests
     public async Task Refresh_BelowSurfaceOnlyDepthChange_Repaints()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.depth.belowSurface", 4.0);
         var cut = Render(ctx, data);
         cut.Render(p => p.Add(x => x.DepthAlarmThreshold, 3));
@@ -1057,7 +1057,7 @@ public class MapHudTests
         // Sensor noise below the HUD's display precision must not cost
         // a render (0.03 kn of SOG jitter, 0.1 deg of heading wobble).
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.speedOverGround", 2.50);
         var cut = Render(ctx, data);
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live(1.000)));
@@ -1073,7 +1073,7 @@ public class MapHudTests
     public async Task Refresh_VisibleChange_Repaints()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.speedOverGround", 2.5);
         var cut = Render(ctx, data);
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
@@ -1098,7 +1098,7 @@ public class MapHudTests
     public async Task Refresh_BelowKeelOnlyDepthChange_Repaints()
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.depth.belowKeel", 4.0);
         var cut = Render(ctx, data);
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
@@ -1134,7 +1134,7 @@ public class MapHudTests
     [Arguments("environment.tide.timeHigh", "time")]
     public async Task HudSnapshot_ChangesWithFieldsOutsideTheOldGate(string path, string kind)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var avg = new StubNavigationAverages();
         var now = TestClock.FixedUtcNow;
         var before = HudSnapshot.From(data, avg, Live(), now);
@@ -1154,7 +1154,7 @@ public class MapHudTests
     [Test]
     public async Task HudSnapshot_MinuteBucket_OnlyTicksWhileClockDrivenContentShows()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var avg = new StubNavigationAverages();
         var t0 = TestClock.FixedUtcNow;
         var t1 = t0.AddMinutes(1);
@@ -1271,7 +1271,7 @@ public class MapHudTests
     [Arguments(9_990.0, 10_000.0, true)]     // "10.0 km" -> "10 km"
     public async Task HudSnapshot_StationDistance_FollowsDisplayedText(double from, double to, bool changes)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var avg = new StubNavigationAverages();
         var now = TestClock.FixedUtcNow;
         data.Apply("environment.tide.stationDistance", from);
@@ -1351,7 +1351,7 @@ public class MapHudTests
 
     private static NavigationData DataAtSog(double? sogMs)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         if (sogMs is double sog) data.Apply("navigation.speedOverGround", sog);
         data.Apply("environment.depth.belowTransducer", 6.4);
         return data;
@@ -1381,7 +1381,7 @@ public class MapHudTests
         // No fix, no sounder yet: the strip still shows, with the same
         // placeholders as the cards.
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData(), editing: true);
+        var cut = Render(ctx, new NavigationData(TestClock.New()), editing: true);
 
         await Assert.That(cut.Find(".hud-safety-depth").TextContent).Contains(Unit.Missing);
         await Assert.That(cut.Find(".hud-safety-sog").TextContent).Contains(Unit.Knots.Text(null));
@@ -2070,10 +2070,10 @@ public class MapHudTests
         ctx.Services.AddSingleton(store);
         ctx.Services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
         ctx.Services.AddSingleton<IToastService, ToastService>();
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
         ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
         var cut = ctx.Render<MapHud>(p => p
-            .Add(x => x.Data, new NavigationData())
+            .Add(x => x.Data, new NavigationData(TestClock.New()))
             .Add(x => x.Autopilot, new FakeAutopilot())
             .Add(x => x.Live, Live())
             .Add(x => x.ShowWeatherHud, true));
@@ -2090,9 +2090,9 @@ public class MapHudTests
     {
         using var ctx = new Bunit.BunitContext();
         ctx.Services.AddSingleton<IToastService, ToastService>();
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
         ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
         data.Apply("navigation.course.activeRoute.pointIndex", 1);
         data.ApplyCourseNextPointPosition(54.6, 11.3);
@@ -2133,7 +2133,7 @@ public class MapHudTests
     public async Task NextWpForecast_WithoutARouteOrALine_IsTakenOff(string? href, string? line)
     {
         using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
         data.ApplyCourseNextPointPosition(54.6, 11.3);
         var cut = Render(ctx, data);
@@ -2150,7 +2150,7 @@ public class MapHudTests
     public async Task NextWpForecast_DrawsWhenAnyPartOfItIsNew()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         Task Push(string href, bool reverse, int index, string line) =>
             cut.InvokeAsync(() => cut.Instance.SetNextWpForecast(href, reverse, index, line));
         await Push("/resources/routes/r1", false, 1, "Next WP 14:20");

@@ -86,7 +86,7 @@ public class ServerAnchorControllerTests
 
     private static NavigationData WithAnchor(double lat, double lon, double maxRadius)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(lat, lon);
         data.Apply("navigation.anchor.maxRadius", maxRadius);
         return data;
@@ -143,7 +143,7 @@ public class ServerAnchorControllerTests
         // (older versions skip it); the controller falls back to 30 m
         // so the on-map ring isn't drawn at zero.
         var (sync, layer) = NewSync();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.5, 11.2);   // no max radius
 
         sync.Sync(data);
@@ -158,7 +158,7 @@ public class ServerAnchorControllerTests
         // "Radius not set" look (no green ring flash), and later ticks
         // push nothing more.
         var (sync, layer) = NewSync();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.5, 11.2);
 
         sync.Sync(data);
@@ -192,7 +192,7 @@ public class ServerAnchorControllerTests
     public async Task Radius_Arrival_Pushes_Radius_Then_Clears_Incomplete()
     {
         var (sync, layer) = NewSync();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.5, 11.2);
         sync.Sync(data);
 
@@ -209,11 +209,11 @@ public class ServerAnchorControllerTests
         // A raise, then a fresh drop: the incomplete look must be pushed
         // again for the new pin.
         var (sync, layer) = NewSync();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.5, 11.2);
         sync.Sync(data);
 
-        sync.Sync(new NavigationData());
+        sync.Sync(new NavigationData(TestClock.New()));
         await Assert.That(layer.Clears).IsEqualTo(1);
 
         sync.Sync(data);
@@ -264,7 +264,7 @@ public class ServerAnchorControllerTests
         // tick has no anchor data; the ring goes away.
         var (sync, layer) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
-        sync.Sync(new NavigationData());
+        sync.Sync(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Clears).IsEqualTo(1);
         await Assert.That(sync.ServerAnchorDrawn).IsFalse();
@@ -277,7 +277,7 @@ public class ServerAnchorControllerTests
         // ServerAnchorDrawn=false. A no-anchor sync stays quiet.
         var (sync, layer) = NewSync();
 
-        sync.Sync(new NavigationData());
+        sync.Sync(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Clears).IsEqualTo(0);
         await Assert.That(sync.ServerAnchorDrawn).IsFalse();
@@ -287,9 +287,9 @@ public class ServerAnchorControllerTests
     public async Task RingFor_Is_The_Circle_The_Anchor_State_Asks_For_With_Its_States()
     {
         // What the relative plot shows while the chart is down.
-        await Assert.That(ServerAnchorController.RingFor(new NavigationData(), isRaising: true)).IsNull();
+        await Assert.That(ServerAnchorController.RingFor(new NavigationData(TestClock.New()), isRaising: true)).IsNull();
 
-        var incomplete = new NavigationData();
+        var incomplete = new NavigationData(TestClock.New());
         incomplete.ApplyAnchorPosition(54.5, 11.2);
         await Assert.That(ServerAnchorController.RingFor(incomplete, isRaising: false)).IsEqualTo(
             new AnchorRing(54.5, 11.2, ServerAnchorController.PlaceholderRadiusMeters, Incomplete: true, Raising: false));
@@ -318,7 +318,7 @@ public class ServerAnchorControllerTests
 
     private static NavigationData Incomplete(double lat, double lon)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(lat, lon);
         return data;
     }
@@ -371,7 +371,7 @@ public class ServerAnchorControllerTests
         var (sync, layer) = NewSync();
         sync.Sync(Incomplete(54.5, 11.2));
         sync.PreviewRadius(42);
-        sync.Sync(new NavigationData());
+        sync.Sync(new NavigationData(TestClock.New()));
 
         layer.Ordered.Clear();
         sync.Sync(Incomplete(54.6, 11.3));
@@ -456,7 +456,7 @@ public class ServerAnchorControllerTests
         var (sync, layer) = NewSync();
         sync.PreviewRadius(42);
 
-        sync.EndPreview(new NavigationData());
+        sync.EndPreview(new NavigationData(TestClock.New()));
         await Assert.That(layer.Ordered).IsEmpty();
 
         // Ended: the anchor's first draw shows no preview.

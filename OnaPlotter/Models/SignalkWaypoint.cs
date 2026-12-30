@@ -15,6 +15,7 @@ public sealed class SignalkWaypoint : IStoredResource
     public string Id { get; set; } = "";
 
     [JsonPropertyName("name")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Name { get; set; }
 
     /// <summary>What to call the waypoint to the helm.</summary>
@@ -40,6 +41,7 @@ public sealed class SignalkWaypoint : IStoredResource
     /// <c>description</c>, as the server holds it. Read through
     /// <see cref="Description"/>; an update writes both copies.</summary>
     [JsonPropertyName("description")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? TopLevelDescription { get; set; }
 
     /// <summary>UTC instant the waypoint was created; for a MOB pin, the

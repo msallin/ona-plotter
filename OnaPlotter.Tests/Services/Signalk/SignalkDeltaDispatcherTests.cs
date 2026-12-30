@@ -28,11 +28,11 @@ public class SignalkDeltaDispatcherTests
     private static Rig NewRig()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var ais = TestAis.Store(clock);
         var atons = TestAis.Atons(clock);
-        var notifs = new ServerNotificationStore();
-        var track = new TrackBuffer(TimeProvider.System);
+        var notifs = new ServerNotificationStore(TestClock.New());
+        var track = new TrackBuffer(TestClock.New());
         var radar = new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl());
         var d = new SignalkDeltaDispatcher(data, track, ais, atons, notifs, radar, clock, NullLogger.Instance, () => { });
         return new Rig(d, data, ais, atons, notifs, track, radar);

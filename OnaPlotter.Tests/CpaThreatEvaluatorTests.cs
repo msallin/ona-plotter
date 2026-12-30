@@ -143,7 +143,7 @@ public class CpaThreatEvaluatorTests
     [Test]
     public async Task OwnStateFrom_StoppedWithoutCog_StillJudges()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.speedOverGround", 0.1);
         var own = CpaOwnState.From(nav, CpaZones.Coastal);
@@ -291,7 +291,7 @@ public class CpaThreatEvaluatorTests
     [Test]
     public async Task OwnStateFrom_AnchorArmedButUnderWay_NotAnchored()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.ApplyAnchorPosition(OwnLat, OwnLon);
@@ -309,7 +309,7 @@ public class CpaThreatEvaluatorTests
     {
         // Backing down after Drop, radius not set yet: the boat is moving,
         // so CPA keeps its motion, not the stationary-at-anchor relaxation.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 3.1);
         nav.Apply("navigation.speedOverGround", 0.4);
@@ -327,7 +327,7 @@ public class CpaThreatEvaluatorTests
     {
         // Pin down, no radius, GPS gives no SOG / COG: CPA still runs with
         // own ship stopped, but without the at-anchor relaxation.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.ApplyAnchorPosition(OwnLat, OwnLon);
         var own = CpaOwnState.From(nav, CpaZones.Coastal);
@@ -343,7 +343,7 @@ public class CpaThreatEvaluatorTests
         // counts as stopped, so the stopped-ship passing protection applies.
         // A target 40 m north, 30 m east, heading south at 0.5 m/s passes
         // 30 m off in 80 s: an alarm, not a warning.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.speedOverGround", 0.4);
         nav.ApplyAnchorPosition(OwnLat, OwnLon);
@@ -359,7 +359,7 @@ public class CpaThreatEvaluatorTests
     {
         // Backing down at 0.4 m/s (above stationary, below the anchored
         // ceiling) with a COG: the motion is real and is projected.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 3.1);
         nav.Apply("navigation.speedOverGround", 0.4);
@@ -540,7 +540,7 @@ public class CpaThreatEvaluatorTests
     [Test]
     public async Task OwnStateFrom_AnchorZeroesVelocity_MissingCourseTolerated()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         await Assert.That(CpaOwnState.From(nav, CpaZones.Coastal)).IsNull()
             .Because("underway without COG / SOG there is nothing to project");
@@ -551,7 +551,7 @@ public class CpaThreatEvaluatorTests
         await Assert.That(own!.Value.Anchored).IsTrue();
         await Assert.That(own.Value.Snap.SogMs).IsEqualTo(0.0);
 
-        var under = new NavigationData();
+        var under = new NavigationData(TestClock.New());
         await Assert.That(CpaOwnState.From(under, CpaZones.Coastal)).IsNull();
     }
 

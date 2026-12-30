@@ -39,7 +39,7 @@ public partial class Map
         // A MOB's waypoint is persistent history: the helm can revisit where
         // the casualty was. The popup hides its Delete button for one, but it
         // may show the waypoint from before it was a MOB's.
-        if (WaypointDeleteGuard.Check(_waypoints.Find(id), wp) is not WaypointDeleteVerdict.IsMob)
+        if (!wp.IsMob)
             return Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
         Toasts.Warning($"MOB waypoint '{label}' cannot be deleted (persistent history)");
         return Task.CompletedTask;
@@ -255,7 +255,7 @@ public partial class Map
 
         if (confirm)
         {
-            string routeLabel = string.IsNullOrWhiteSpace(Data.ActiveRouteName) ? "the active route" : $"'{Data.ActiveRouteName}'";
+            string routeLabel = Data.ActiveRouteName is { } name ? $"'{name}'" : "the active route";
             bool ok = await Confirmations.ConfirmAsync(
                 $"Skip to waypoint {wpNumber} of {routeLabel}?");
             if (!ok) return;

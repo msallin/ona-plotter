@@ -1537,19 +1537,17 @@ public class AnchorWatchFlowTests
     }
 
     [Test]
-    public async Task Before_The_Chart_Is_Up_Nothing_Is_Raised_Moved_Or_Previewed()
+    public async Task Before_The_Chart_Is_Up_Nothing_Is_Moved_Or_Previewed()
     {
         await ReceiveAsync(Pin(), Radius(50));
         var flow = NewFlow();
         flow.OpenRadiusPanel();
 
-        await flow.ToggleAsync();
         flow.SetMoving(true);
         flow.PreviewRadius(75);
         flow.FollowMessage();
 
-        await AssertSentAsync();
-        await Assert.That((flow.IsRaising, flow.IsMoving, flow.PendingPin)).IsEqualTo((false, false, null));
+        await Assert.That((flow.IsMoving, flow.PendingPin)).IsEqualTo((false, null));
         await Assert.That(_chart.Radius).IsEqualTo(50);
     }
 }

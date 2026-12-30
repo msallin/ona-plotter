@@ -39,7 +39,7 @@ public class SignalkCourseSeederTests
           }
         }
         """;
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         int calls = 0;
         Uri? asked = null;
         var seeder = new SignalkCourseSeeder(
@@ -70,7 +70,7 @@ public class SignalkCourseSeederTests
     public async Task SeedAsync_ArrivalCircle_IsKnownFromTheStart(string circle, double? metres)
     {
         string body = $$$"""{"arrivalCircle":{{{circle}}},"nextPoint":{"position":{"latitude":58.41,"longitude":-6.27} } }""";
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var seeder = new SignalkCourseSeeder(
             ApiTestHelpers.JsonClient(_ => body), new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
@@ -92,7 +92,7 @@ public class SignalkCourseSeederTests
           "nextPoint": { "position":{"latitude":58.41,"longitude":-6.27} }
         }
         """;
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var seeder = new SignalkCourseSeeder(
             ApiTestHelpers.JsonClient(_ => body), new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
@@ -113,7 +113,7 @@ public class SignalkCourseSeederTests
           "nextPoint": { "position":{"latitude":58.41,"longitude":-6.27} }
         }
         """;
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyBool(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse, true);
         var seeder = new SignalkCourseSeeder(
             ApiTestHelpers.JsonClient(_ => body), new FakeBaseUrl(), data,
@@ -132,7 +132,7 @@ public class SignalkCourseSeederTests
         const string body = """
         {"nextPoint":{"position":{"latitude":12.0,"longitude":-34.0}}}
         """;
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
             ApiTestHelpers.JsonClient(_ => body),
@@ -155,7 +155,7 @@ public class SignalkCourseSeederTests
     [Arguments("{\"nextPoint\":{\"type\":\"RoutePoint\",\"position\":{\"latitude\":\"bad\"}}}", HttpStatusCode.OK, false)]
     public async Task SeedAsync_NothingNew_DoesNotFireOnDataChanged(string body, HttpStatusCode status, bool? advances)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         // As on the connection before.
         data.SeedServerAutoAdvance(advances is null ? null : ServerAutoAdvance.Absent, data.ServerAutoAdvanceRevision);
         int calls = 0;
@@ -177,7 +177,7 @@ public class SignalkCourseSeederTests
     {
         // Network failure must not crash the receive loop. ResourceHttp
         // logs it at Warning against the course URL and the seed returns.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         int calls = 0;
         var logger = new RecordingLogger<SignalkCourseSeeder>();
         var seeder = new SignalkCourseSeeder(
@@ -206,7 +206,7 @@ public class SignalkCourseSeederTests
     public async Task SeedAsync_TellsWhetherTheServerMovesRoutesOn_AlsoWithoutACourse(string body, HttpStatusCode status,
         bool toldOnThisConnection, string? raw)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.autoAdvance", "either");
         if (!toldOnThisConnection) data.EndConnection();
         int calls = 0;
@@ -242,7 +242,7 @@ public class SignalkCourseSeederTests
 
     private static NavigationData WithActiveRoute()
     {
-        var d = new NavigationData();
+        var d = new NavigationData(TestClock.New());
         d.ApplyString("navigation.course.activeRoute.href", "/resources/routes/old");
         d.ApplyString("navigation.course.activeRoute.name", "Old Route");
         d.Apply("navigation.course.activeRoute.pointIndex", 3);

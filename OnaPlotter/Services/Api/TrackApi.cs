@@ -192,9 +192,8 @@ public sealed class TrackApi : ITrackApi
     /// <exception cref="JsonException">It is no answer to what was asked.</exception>
     private static TrackPoint[] ParsePoints(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object
-            || !root.TryGetProperty("values", out var values) || values.ValueKind != JsonValueKind.Array
-            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+        if (!root.TryGetField("values", out var values) || values.ValueKind != JsonValueKind.Array
+            || !root.TryGetField("data", out var data) || data.ValueKind != JsonValueKind.Array)
             throw new JsonException("no history values");
         if (data.GetArrayLength() == 0) return [];
 

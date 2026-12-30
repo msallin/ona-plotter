@@ -19,7 +19,7 @@ public class AlarmPlacePipelineTests
     private sealed class Rig
     {
         private readonly FakeTimeProvider _time = new(TestClock.FixedUtcNow);
-        private readonly ServerNotificationStore _store = new();
+        private readonly ServerNotificationStore _store = new(TestClock.New());
 
         public Rig()
         {
@@ -39,7 +39,7 @@ public class AlarmPlacePipelineTests
             _store.Apply(path, "alarm", "Highwater", id: path,
                 status: new NotificationStatus(false, acknowledged, true, true), location: location);
             _time.Advance(TimeSpan.FromSeconds(2));
-            Alarms.Evaluate(new NavigationData(), []);
+            Alarms.Evaluate(new NavigationData(TestClock.New()), []);
         }
     }
 

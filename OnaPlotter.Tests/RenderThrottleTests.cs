@@ -184,9 +184,9 @@ public class RenderThrottleTests
     [Test]
     public async Task NonPositiveInterval_Throws()
     {
-        await Assert.That(() => new RenderThrottle(TimeSpan.Zero, () => { }, TimeProvider.System, NullLogger.Instance))
+        await Assert.That(() => new RenderThrottle(TimeSpan.Zero, () => { }, TestClock.New(), NullLogger.Instance))
             .ThrowsExactly<ArgumentOutOfRangeException>();
-        await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }, TimeProvider.System, NullLogger.Instance))
+        await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }, TestClock.New(), NullLogger.Instance))
             .ThrowsExactly<ArgumentOutOfRangeException>();
     }
 

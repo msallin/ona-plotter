@@ -83,9 +83,9 @@ public class MobServiceTests
     }
 
     /// <summary>Fixture overload that hands back the fake waypoint API.
-    /// Exercises the MOB-as-waypoint composition: every RaiseAsync also
+    /// Exercises the MOB-as-waypoint composition: every raise also
     /// pins a paired waypoint with isMob/isActive metadata, and
-    /// ClearAsync flips the waypoint to isActive=false. The waypoint
+    /// Clear flips the waypoint to isActive=false. The waypoint
     /// API is the observable side; the waypoint cache is an empty
     /// fake.</summary>
     private static (Fixture f, RecordingWaypointApi waypoints) NewFixtureWithWaypoints(
@@ -125,7 +125,7 @@ public class MobServiceTests
 
     /// <summary>Spin-wait until <paramref name="waypoints"/> has
     /// recorded at least <paramref name="target"/> CreateAsync calls.
-    /// RaiseAsync does not wait for the create,
+    /// A raise does not wait for the create,
     /// so the test can return before the POST lands; the wait gives
     /// the background continuation a deterministic observation window
     /// without a wall-clock sleep.</summary>
@@ -168,14 +168,14 @@ public class MobServiceTests
     // ------------------------------------------------------------
 
     [Test]
-    public async Task RaiseAsync_Seeds_Store_Immediately_With_Local_Synthetic()
+    public async Task Raise_Seeds_Store_Immediately_With_Local_Synthetic()
     {
         // Local-first contract: the alarm pipeline must see the
         // notification before the background POST returns.
         using var f = NewFixture();
         f.Api.SuspendRaise = true;   // POST never completes within the test
 
-        var localId = await f.Service.RaiseAsync("Person Overboard!", 47.5, 8.5);
+        var localId = f.Service.Raise("Person Overboard!", 47.5, 8.5);
 
         var path = MobPathPrefix + localId;
         var entry = f.Store.Active.FirstOrDefault(n => n.Path == path);
@@ -191,24 +191,24 @@ public class MobServiceTests
     [Test]
     [Arguments(null)]
     [Arguments("   ")]
-    public async Task RaiseAsync_Without_A_Message_Uses_Default_Banner_Copy(string? message)
+    public async Task Raise_Without_A_Message_Uses_Default_Banner_Copy(string? message)
     {
         using var f = NewFixture();
         f.Api.SuspendRaise = true;
 
-        var localId = await f.Service.RaiseAsync(message, 47.5, 8.5);
+        var localId = f.Service.Raise(message, 47.5, 8.5);
 
         var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
         await Assert.That(entry.Message).IsEqualTo(MobService.DefaultRaiseMessage);
     }
 
     [Test]
-    public async Task RaiseAsync_Persists_Pending_Entry_To_Kv()
+    public async Task Raise_Persists_Pending_Entry_To_Kv()
     {
         using var f = NewFixture();
         f.Api.SuspendRaise = true;
 
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
 
         var stored = await f.Kv.GetAsync("mob.pendingRaise.v1");
         await Assert.That(stored).IsNotNull();
@@ -216,20 +216,20 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Posts_To_Api_With_Message()
+    public async Task Raise_Posts_To_Api_With_Message()
     {
         using var f = NewFixture();
 
-        var localId = await f.Service.RaiseAsync("Crew overboard portside", 47.5, 8.5);
+        var localId = f.Service.Raise("Crew overboard portside", 47.5, 8.5);
 
         await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
         await Assert.That(f.Api.RaiseMobCalls[0]).IsEqualTo("Crew overboard portside");
     }
 
     [Test]
-    public async Task RaiseAsync_With_Waypoint_Api_Creates_Mob_Waypoint()
+    public async Task Raise_With_Waypoint_Api_Creates_Mob_Waypoint()
     {
-        // MOB-as-waypoint composition: RaiseAsync must pair every
+        // MOB-as-waypoint composition: a raise must pair every
         // notification with a waypoint carrying isMob=true,
         // isActive=true, mobAlarmId=<localId>. The helm sees the
         // pulsing-red icon variant of the waypoint and any plotter
@@ -240,7 +240,7 @@ public class MobServiceTests
         {
             f.Api.SuspendRaise = true;   // keep the notification POST parked
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
 
             await Assert.That(waypoints.CreateCalls.Count).IsEqualTo(1);
@@ -265,7 +265,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Mob_Waypoint_Name_Honours_Different_TimeZone()
+    public async Task Raise_Mob_Waypoint_Name_Honours_Different_TimeZone()
     {
         // Cross-tz pin for the local-vs-UTC contract: a UTC+09 helm
         // (e.g. cruising in Japan) must see "MOB: 21:00:00" given
@@ -279,7 +279,7 @@ public class MobServiceTests
         {
             f.Api.SuspendRaise = true;
 
-            await f.Service.RaiseAsync("MOB", 35.0, 139.0);
+            f.Service.Raise("MOB", 35.0, 139.0);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
 
             await Assert.That(waypoints.CreateCalls[0].Name).IsEqualTo("MOB: 21:00:00");
@@ -289,7 +289,7 @@ public class MobServiceTests
     [Test]
     [Arguments(null, null)]
     [Arguments(47.5, null)]
-    public async Task RaiseAsync_Without_Position_Skips_Waypoint_Create(double? lat, double? lon)
+    public async Task Raise_Without_Position_Skips_Waypoint_Create(double? lat, double? lon)
     {
         // Helm flagged that hitting MOB without a GPS fix must still
         // raise the alarm (banner + audio) - the chart marker has no
@@ -302,9 +302,9 @@ public class MobServiceTests
         {
             f.Api.SuspendRaise = true;
 
-            var localId = await f.Service.RaiseAsync("MOB", lat, lon);
+            var localId = f.Service.Raise("MOB", lat, lon);
 
-            // RaiseAsync decides synchronously whether to start the
+            // The raise decides synchronously whether to start the
             // waypoint create, so there is no continuation to wait for.
             await Assert.That(waypoints.CreateCalls.Count).IsEqualTo(0);
             await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
@@ -317,7 +317,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Failed_Waypoint_Create_Surfaces_Toast_Warning()
+    public async Task Raise_Failed_Waypoint_Create_Surfaces_Toast_Warning()
     {
         // The helm has no chart-pin signal beyond the toast,
         // so a failed waypoint POST that only logs and dissolves into
@@ -334,7 +334,7 @@ public class MobServiceTests
         waypoints.NextCreateResult = ApiResult.Fail("server 500");
         api.SuspendRaise = true;
 
-        var localId = await svc.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = svc.Raise("MOB", 47.5, 8.5);
         await WaitForWaypointCreateAsync(waypoints, target: 1);
         await Eventually.Is(() => toastService.Warnings.Count > 0, "waypoint-failure toast");
 
@@ -355,7 +355,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Offline_Then_Online_Eventually_Persists_Waypoint()
+    public async Task Raise_Offline_Then_Online_Eventually_Persists_Waypoint()
     {
         // Helm-flagged scenario: helm presses MOB while offline; the
         // toast confirms the alarm + the queued state, then the
@@ -368,7 +368,7 @@ public class MobServiceTests
             waypoints.NextCreateResult = ApiResult.Fail("offline");
             f.Api.SuspendRaise = true;   // notification side parked - irrelevant to this test
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
 
             // Network returns: subsequent PUTs succeed (NextCreateResult
             // already drained on the first call). The failed first PUT
@@ -387,7 +387,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Offline_Seeds_Waypoint_Into_Resource_Cache_Before_First_Put()
+    public async Task Raise_Offline_Seeds_Waypoint_Into_Resource_Cache_Before_First_Put()
     {
         // Helm-flagged scenario: when MOB is raised offline the chart
         // pin must be visible IMMEDIATELY - the helm can't wait for the
@@ -406,7 +406,7 @@ public class MobServiceTests
             waypoints.CreateGate = new TaskCompletionSource();
             f.Api.SuspendRaise = true;
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
 
             // Wait for the create call to ENTER the gate (so we know
             // MobService has progressed past the seed point); the PUT
@@ -438,31 +438,31 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_Offline_Applies_Local_Waypoint_Deactivate_Before_Server_Catches_Up()
+    public async Task Clear_Offline_Applies_Local_Waypoint_Deactivate_Before_Server_Catches_Up()
     {
         // Helm-flagged scenario (companion of the offline-raise fix):
         // when the helm clears MOB while offline the chart pin must
         // visually deactivate IMMEDIATELY, not after the network
         // returns. The contract is mirror of the raise side - apply
         // a deactivated clone to the resource cache synchronously in
-        // ClearAsync; let the retry loop converge the server. Without
+        // Clear; let the retry loop converge the server. Without
         // this, an offline clear leaves the helm staring at a still-
         // pulsing red marker while the alarm banner has already gone.
         var (f, waypoints, cache) = NewFixtureWithWaypointsAndCache();
         using (f)
         {
-            // Get a real MOB into the cache via RaiseAsync first.
+            // Get a real MOB into the cache by a raise first.
             // SuspendRaise pins the notification side; the waypoint
             // create still lands so we have a wp in the cache.
             f.Api.SuspendRaise = true;
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             int appliedAfterRaise = cache.AppliedLocal.Count;
 
             // Park the deactivate PUT so the test observes the cache
             // before the server has applied (or answered) it.
             waypoints.DeactivateGate = new TaskCompletionSource();
-            await f.Service.ClearAsync(localId);
+            f.Service.Clear(localId);
 
             // Local deactivate landed in the cache as a fresh
             // ApplyLocal call. The waypoint instance carries the new
@@ -483,7 +483,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_Offline_DELETE_Persists_And_Retries_Until_Server_Reachable()
+    public async Task Clear_Offline_DELETE_Persists_And_Retries_Until_Server_Reachable()
     {
         // Full offline-clear contract: helm clears MOB while offline,
         // the local UX confirms instantly, the retry loop persists
@@ -498,7 +498,7 @@ public class MobServiceTests
             id: "bar",
             status: new NotificationStatus(false, false, false, true));
 
-        await f.Service.ClearAsync("bar");
+        f.Service.Clear("bar");
 
         // First attempt fires immediately and fails; the loop then
         // parks on the 1s backoff (timer 1).
@@ -519,7 +519,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_Treats_DELETE_404_As_Success_Not_Infinite_Retry()
+    public async Task Clear_Treats_DELETE_404_As_Success_Not_Infinite_Retry()
     {
         // 404 on the DELETE means the server already forgot about
         // this notification (cross-plotter clear, server restart, or
@@ -533,7 +533,7 @@ public class MobServiceTests
             id: "ghost",
             status: new NotificationStatus(false, false, false, true));
 
-        await f.Service.ClearAsync("ghost");
+        f.Service.Clear("ghost");
 
         // Loop exited after the 404 - pending entry is gone.
         await Assert.That(await Saved(f, PendingClears)).IsNull();
@@ -565,7 +565,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_With_Distinct_ServerId_Updates_Mob_Waypoint_AlarmId()
+    public async Task Raise_With_Distinct_ServerId_Updates_Mob_Waypoint_AlarmId()
     {
         // Cross-plotter correlation contract. After the
         // notification REST returns a serverId different from the
@@ -577,7 +577,7 @@ public class MobServiceTests
         {
             f.Api.NextServerId = "srv-distinct";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             await Eventually.Is(() => waypoints.UpdateCalls.Count > 0, "mobAlarmId waypoint update");
 
@@ -589,7 +589,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Notification_Post_Before_Waypoint_Put_Still_Updates_AlarmId()
+    public async Task Raise_Notification_Post_Before_Waypoint_Put_Still_Updates_AlarmId()
     {
         // Same cross-plotter contract when the notification POST lands
         // before the waypoint PUT - the usual order in production, as
@@ -601,7 +601,7 @@ public class MobServiceTests
             waypoints.CreateGate = new TaskCompletionSource();
             f.Api.NextServerId = "srv-before-wp";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             // The POST succeeds while the waypoint PUT is still parked.
             await Assert.That(waypoints.UpdateCalls.Count).IsEqualTo(0);
@@ -631,7 +631,7 @@ public class MobServiceTests
                 MobPathPrefix + serverId, "emergency", "MOB", id: serverId,
                 status: new NotificationStatus(false, false, false, true));
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             // One banner: the synthetic and the pending raise are gone.
             await Assert.That(f.Store.Active.Any(n => n.Path == MobPathPrefix + localId)).IsFalse();
@@ -659,7 +659,7 @@ public class MobServiceTests
             waypoints.CreateGate = new TaskCompletionSource();
             f.Api.NextServerId = "srv-echo-later";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             await Assert.That(await Saved(f, PendingRaises)).IsNotNull();
 
@@ -689,7 +689,7 @@ public class MobServiceTests
             waypoints.CreateGate = new TaskCompletionSource();
             f.Api.NextServerId = "srv-remote-clear";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
 
             f.Store.Apply(MobPathPrefix + "srv-remote-clear", "emergency", "MOB",
@@ -721,12 +721,12 @@ public class MobServiceTests
                 MobPathPrefix + serverId, "emergency", "MOB", id: serverId,
                 status: new NotificationStatus(false, false, false, true));
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             // The failed PUT parks the waypoint retry on its backoff.
             await f.Clock.WaitForTimersCreatedAsync(1);
             await Assert.That(await Saved(f, PendingRaises)).IsNull();
 
-            await f.Service.ClearAsync("srv-offline-wp");
+            f.Service.Clear("srv-offline-wp");
             // Well past every backoff: a surviving retry would PUT again.
             f.Clock.Advance(TimeSpan.FromMinutes(5));
 
@@ -761,11 +761,11 @@ public class MobServiceTests
                 return true;
             };
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await f.Clock.WaitForTimersCreatedAsync(1);
             await Assert.That(await Saved(f, PendingRaises)).IsNull();
 
-            await f.Service.ClearAsync("srv-persist");
+            f.Service.Clear("srv-persist");
             // Well past every backoff: a surviving retry would PUT again.
             f.Clock.Advance(TimeSpan.FromMinutes(5));
 
@@ -787,10 +787,10 @@ public class MobServiceTests
             waypoints.UpdateGate = new TaskCompletionSource();
             f.Api.NextServerId = "c47e2f16-9a83-4d5b-8e21-7b0f3d6a5c22";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await Eventually.Is(() => waypoints.UpdateCalls.Count == 1, "rewrite sent");
 
-            await f.Service.ClearAsync("c47e2f16-9a83-4d5b-8e21-7b0f3d6a5c22");
+            f.Service.Clear("c47e2f16-9a83-4d5b-8e21-7b0f3d6a5c22");
             // Let the clear loop act: it either parks on the rewrite
             // (arming its settle bound, timer 1) or, wrongly, deactivates.
             await Eventually.Is(() => f.Clock.TimersCreated > 0 || waypoints.ServerWrites.Count > 1,
@@ -821,10 +821,10 @@ public class MobServiceTests
             waypoints.UpdateGate = new TaskCompletionSource();
             f.Api.NextServerId = "srv-rewrite-stuck";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await Eventually.Is(() => waypoints.UpdateCalls.Count == 1, "rewrite sent");
 
-            await f.Service.ClearAsync("srv-rewrite-stuck");
+            f.Service.Clear("srv-rewrite-stuck");
             // Timer 1 is the clear's settle bound: let it expire.
             await f.Clock.AdvanceWhenArmedAsync(1, MobPins.SettleBound + TimeSpan.FromSeconds(1));
             await WaitForAppliedDeactivatesAsync(waypoints, 1);
@@ -853,9 +853,9 @@ public class MobServiceTests
         {
             f.Api.NextServerId = "srv-rewrite-done";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
 
-            await f.Service.ClearAsync("srv-rewrite-done");
+            f.Service.Clear("srv-rewrite-done");
 
             var writes = PinWrites(waypoints);
             await Assert.That(writes.Count).IsEqualTo(3);
@@ -878,7 +878,7 @@ public class MobServiceTests
             waypoints.UpdateGate = new TaskCompletionSource();
             f.Api.NextServerId = "srv-remote-late";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await Eventually.Is(() => waypoints.UpdateCalls.Count == 1, "rewrite sent");
 
             f.Store.Apply(MobPathPrefix + "srv-remote-late", "emergency", "MOB",
@@ -914,7 +914,7 @@ public class MobServiceTests
             waypoints.CreateGate = new TaskCompletionSource();
             f.Api.NextServerId = "srv-remote-create";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
 
             f.Store.Apply(MobPathPrefix + "srv-remote-create", "emergency", "MOB",
@@ -949,7 +949,7 @@ public class MobServiceTests
         Func<RecordingWaypointApi.ServerWrite, RecordingWaypointApi.ServerWrite?> serverStateBeforeClear)
     {
         f.Api.NextServerId = serverId;
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
         var pinId = waypoints.PutCalls[0].Id;
         waypoints.EditServerDoc(pinId, serverStateBeforeClear);
 
@@ -1047,10 +1047,10 @@ public class MobServiceTests
             waypoints.CreateGate = new TaskCompletionSource();
             f.Api.NextServerId = "srv-cleared";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
 
-            waypoints.AfterNextPut = async () => await f.Service.ClearAsync("srv-cleared");
+            waypoints.AfterNextPut = () => { f.Service.Clear("srv-cleared"); return Task.CompletedTask; };
             waypoints.CreateGate.TrySetResult();
             await WaitForAppliedDeactivatesAsync(waypoints, 1);
 
@@ -1065,7 +1065,7 @@ public class MobServiceTests
     // MobServiceFaultTests; the fake here refuses that request.
 
     [Test]
-    public async Task RaiseAsync_Survives_UpdateMobAlarmId_Throw()
+    public async Task Raise_Survives_UpdateMobAlarmId_Throw()
     {
         // A transient PUT failure on the mobAlarmId update
         // must NOT crash the retry loop. The notification side has
@@ -1079,7 +1079,7 @@ public class MobServiceTests
             // - we just need the loop to survive the throw).
             waypoints.NextUpdateThrow = new InvalidOperationException("simulated PUT crash");
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
 
             // The raise goes on under the server's id.
@@ -1088,7 +1088,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_Flips_Mob_Waypoint_To_Inactive_Without_Deleting()
+    public async Task Clear_Flips_Mob_Waypoint_To_Inactive_Without_Deleting()
     {
         // Safety contract: cleared MOBs
         // MUST NOT be deleted - they stay on the chart as a permanent
@@ -1100,14 +1100,14 @@ public class MobServiceTests
         {
             f.Api.NextServerId = "srv-clear-test";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             // Capture the post-create PutCalls baseline so the
             // assertion isolates the deactivate PUT from the create
             // one (both go through PutWithIdAsync).
             int putsBeforeClear = waypoints.PutCalls.Count;
 
-            await f.Service.ClearAsync(localId);
+            f.Service.Clear(localId);
 
             await Assert.That(waypoints.PutCalls.Count).IsGreaterThan(putsBeforeClear);
             // The last PUT is the deactivate; assert on its fields.
@@ -1121,11 +1121,11 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_Survives_Put_Throw_On_Deactivate()
+    public async Task Clear_Survives_Put_Throw_On_Deactivate()
     {
         // Deactivate PUT failure must NOT abort the
         // notification-side clear. Helm-critical: a stuck PUT cannot
-        // keep the audible alarm armed; ClearAsync still returns
+        // keep the audible alarm armed; Clear still returns
         // success and the alarm pipeline still tears down. The clear-
         // retry loop catches the throw, logs at warning, and the next
         // iteration succeeds - so the deactivate eventually lands too.
@@ -1134,13 +1134,13 @@ public class MobServiceTests
         {
             f.Api.NextServerId = "srv-clear-throw";
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             // Arm the next PutWithIdAsync to throw (the deactivate PUT
             // goes through this verb now).
             waypoints.NextPutThrow = new InvalidOperationException("simulated PUT crash");
 
-            await f.Service.ClearAsync(localId);
+            f.Service.Clear(localId);
 
             // Notification side cleared cleanly despite the waypoint
             // throw - the helm's audible alarm goes silent.
@@ -1149,7 +1149,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_From_ResourceCache_Falls_Back_To_Scan_By_MobAlarmId()
+    public async Task Clear_From_ResourceCache_Falls_Back_To_Scan_By_MobAlarmId()
     {
         // Clear after a reload: the raise is no longer pending and only the
         // resource cache has the pin, which is found by its MobAlarmId.
@@ -1181,13 +1181,13 @@ public class MobServiceTests
                 MobAlarmId = "previous-session-id",
             }]);
             // Apply a server-twin notification at the canonical path
-            // so ClearAsync has something to clear.
+            // so Clear has something to clear.
             f.Store.Apply("notifications.mob.previous-session-id", "emergency", "MOB",
                 id: "previous-session-id",
                 status: new NotificationStatus(false, false, false, true),
                 latitude: 47.5, longitude: 8.5);
 
-            await f.Service.ClearAsync("previous-session-id");
+            f.Service.Clear("previous-session-id");
 
             await Assert.That(waypoints.PutCalls.Count).IsEqualTo(1);
             // Scan picked the right waypoint - the MOB one, not the
@@ -1199,7 +1199,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_Of_A_Server_Pin_Deactivates_Over_The_Cached_Copy()
+    public async Task Clear_Of_A_Server_Pin_Deactivates_Over_The_Cached_Copy()
     {
         // The pin as the server last sent it carries fields another
         // plotter added (a description, its own keys). The deactivate is a
@@ -1219,7 +1219,7 @@ public class MobServiceTests
                 status: new NotificationStatus(false, false, false, true),
                 latitude: 47.5, longitude: 8.5);
 
-            await f.Service.ClearAsync("previous-session-id");
+            f.Service.Clear("previous-session-id");
 
             await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
             var deactivate = waypoints.UpdateCalls.Single();
@@ -1240,7 +1240,7 @@ public class MobServiceTests
         using (f)
         {
             f.Api.NextServerId = "srv-described";
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             var pinId = waypoints.PutCalls[0].Id;
             var described = OnaPlotter.Tests.ResourceBodyMergeTests.Read<SignalkWaypoint>($$$"""
                 { "name": "MOB: 14:00:00", "description": "Crew: Anna, red jacket", "type": "MOB",
@@ -1249,7 +1249,7 @@ public class MobServiceTests
                 """);
             cache.Load([OnaPlotter.Services.Api.ResourceNormalizer.Waypoint(pinId, described)]);
 
-            await f.Service.ClearAsync("srv-described");
+            f.Service.Clear("srv-described");
 
             var deactivate = waypoints.UpdateCalls[^1];
             await Assert.That(deactivate.IsActive).IsFalse();
@@ -1262,7 +1262,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAsync_During_Waypoint_Create_Deactivates_After_The_Put_Settles()
+    public async Task Clear_During_Waypoint_Create_Deactivates_After_The_Put_Settles()
     {
         // Helm clears MOB while the waypoint PUT (isActive=true) is on
         // the wire. Aborting it client-side would not stop the server
@@ -1274,10 +1274,10 @@ public class MobServiceTests
             waypoints.CreateGate = new TaskCompletionSource();
             f.Api.SuspendRaise = true;
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
 
-            await f.Service.ClearAsync(localId);
+            f.Service.Clear(localId);
             // Notification side cleared at once.
             await Assert.That(f.Store.Active.Any(n => n.Path == MobPathPrefix + localId)).IsFalse();
             // Let the clear loop act: it either parks on the PUT (arming
@@ -1307,7 +1307,7 @@ public class MobServiceTests
         using var f = NewFixture();
         f.Api.NextServerId = "server-foo";
 
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
 
         // Simulate the WS echo arriving via the standard WS path.
         f.Store.Apply("notifications.mob.server-foo", "emergency", "MOB",
@@ -1333,7 +1333,7 @@ public class MobServiceTests
         using var f = NewFixture();
         f.Api.NextServerId = "srv-no-pos";
 
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
 
         // WS echo arrives at the server-twin path WITHOUT position
         // (matches signalk-server's actual behaviour).
@@ -1373,7 +1373,7 @@ public class MobServiceTests
         f.Api.SuspendRaise = true;
         f.Api.NextServerId = "race-srv";
 
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
         var localPath = MobPathPrefix + localId;
         await Assert.That(f.Store.Active.Any(n => n.Path == localPath)).IsTrue();
         // Wait for the loop to be parked at the gate.
@@ -1423,7 +1423,7 @@ public class MobServiceTests
     // ------------------------------------------------------------
 
     [Test]
-    public async Task RaiseAsync_Twice_Produces_Two_Distinct_Entries()
+    public async Task Raise_Twice_Produces_Two_Distinct_Entries()
     {
         // Acceptance scenario 6: two casualties render as two
         // entries, never collapsed into one.
@@ -1431,8 +1431,8 @@ public class MobServiceTests
         f.Api.SuspendRaise = true;   // keep both locally pending so the assertion
                                      // observes the dual state directly.
 
-        var id1 = await f.Service.RaiseAsync("MOB starboard", 47.5, 8.5);
-        var id2 = await f.Service.RaiseAsync("MOB port", 48.0, 9.0);
+        var id1 = f.Service.Raise("MOB starboard", 47.5, 8.5);
+        var id2 = f.Service.Raise("MOB port", 48.0, 9.0);
 
         await Assert.That(id1).IsNotEqualTo(id2);
         var mobPaths = f.Store.Active
@@ -1454,7 +1454,7 @@ public class MobServiceTests
         f.Api.FailRaiseCount = 2;
         f.Api.NextServerId = "after-retries";
 
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
         // Attempt 1 is unconditional and fails; the loop then arms
         // the 1s backoff (timer 1). Step past it for attempt 2.
         await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromSeconds(1));
@@ -1480,7 +1480,7 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Survives_Rest_Failure_Synthetic_Stays()
+    public async Task Raise_Survives_Rest_Failure_Synthetic_Stays()
     {
         // Per spec: "Never hide or block the alarm because of network
         // failure." After a REST failure the pending entry stays in
@@ -1489,7 +1489,7 @@ public class MobServiceTests
         using var f = NewFixture();
         f.Api.FailRaiseCount = 100;   // never succeed; keep pending pinned
 
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
         // Let the first attempt complete (no backoff needed yet).
         // The loop pauses on the next backoff Delay; we don't advance
         // the clock so it stays parked and the assertions observe a
@@ -1606,7 +1606,7 @@ public class MobServiceTests
         using (f)
         {
             f.Api.SuspendRaise = true;
-            await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            f.Service.Raise("MOB", 47.5, 8.5);
 
             await f.Service.InitializeAsync();
 
@@ -1626,7 +1626,7 @@ public class MobServiceTests
         await f.Kv.SetAsync("mob.pendingRaise.v1", stored);
 
         await f.Service.InitializeAsync();
-        await f.Service.RaiseAsync("MOB", null, null);
+        f.Service.Raise("MOB", null, null);
 
         await Assert.That(f.Store.Active.Count).IsEqualTo(1);
     }
@@ -1904,10 +1904,10 @@ public class MobServiceTests
     // ------------------------------------------------------------
 
     [Test]
-    public async Task ClearAsync_Drops_Server_Side_Entry_And_Posts_Action_Verb()
+    public async Task Clear_Drops_Server_Side_Entry_And_Posts_Action_Verb()
     {
         // Server-twin entry (id known, no pending raise) clears via
-        // DELETE /notifications/{id}. ClearAsync returns immediately
+        // DELETE /notifications/{id}. Clear returns immediately
         // after the local synthetic is dropped; the DELETE goes out at
         // once.
         using var f = NewFixture();
@@ -1915,14 +1915,14 @@ public class MobServiceTests
             id: "bar",
             status: new NotificationStatus(false, false, false, true));
 
-        await f.Service.ClearAsync("bar");
+        f.Service.Clear("bar");
 
         await Assert.That(f.Store.Active.Any(n => n.Path == "notifications.mob.bar")).IsFalse();
         await Assert.That(f.Api.ClearCalls).Contains("bar");
     }
 
     [Test]
-    public async Task ClearAllAsync_Deletes_An_Alarm_Listed_Without_Its_Id_By_The_Name_It_Is_Listed_Under()
+    public async Task ClearAll_Deletes_An_Alarm_Listed_Without_Its_Id_By_The_Name_It_Is_Listed_Under()
     {
         using var f = NewFixture();
         f.Store.Apply("notifications.mob", "emergency", "MOB");
@@ -1931,13 +1931,13 @@ public class MobServiceTests
             ["listed"] = new(null, "notifications.mob", new ServerNotificationDto(null, "emergency", "MOB", null, null, null)),
         };
 
-        await f.Service.ClearAllAsync();
+        f.Service.ClearAll();
 
         await Assert.That(f.Api.ClearCalls).IsEquivalentTo(["listed"]);
     }
 
     [Test]
-    public async Task ClearAsync_On_Pending_Local_Raise_Cancels_Retry_And_Skips_Post()
+    public async Task Clear_On_Pending_Local_Raise_Cancels_Retry_And_Skips_Post()
     {
         // Clearing a pending offline MOB must
         // cancel its retry loop so a subsequent successful POST
@@ -1946,16 +1946,16 @@ public class MobServiceTests
         using var f = NewFixture();
         f.Api.SuspendRaise = true;   // POST is parked indefinitely
 
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
         var path = MobPathPrefix + localId;
         await Assert.That(f.Store.Active.Any(n => n.Path == path)).IsTrue();
         // Synchronize on the background Task.Run actually entering
         // the gate before we mutate service state - otherwise
-        // ClearAsync cancels the CTS before the loop has even
+        // Clear cancels the CTS before the loop has even
         // executed its first line and no API call gets recorded.
         await f.Api.WaitForSuspendedRaiseAsync();
 
-        await f.Service.ClearAsync(localId);
+        f.Service.Clear(localId);
 
         await Assert.That(f.Store.Active.Any(n => n.Path == path)).IsFalse();
         // No REST clear fired - no serverId existed.
@@ -1970,19 +1970,19 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task ClearAllAsync_Tears_Down_Pending_And_Server_Mobs()
+    public async Task ClearAll_Tears_Down_Pending_And_Server_Mobs()
     {
         // The bar-button two-tap path. Pending + server entries
         // both cleared in one call. The pending one has no serverId,
         // so there is nothing to delete; the server's is.
         using var f = NewFixture();
         f.Api.SuspendRaise = true;
-        var localId = await f.Service.RaiseAsync("MOB pending", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB pending", 47.5, 8.5);
         f.Store.Apply("notifications.mob.server-foo", "emergency", "MOB server",
             id: "server-foo",
             status: new NotificationStatus(false, false, false, true));
 
-        await f.Service.ClearAllAsync();
+        f.Service.ClearAll();
 
         var mobPaths = f.Store.Active
             .Where(n => n.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal))
@@ -2003,7 +2003,7 @@ public class MobServiceTests
         using var f = NewFixture();
         f.Api.FailRaiseCount = 1000;   // never succeed
         f.Api.SuspendRaise = false;     // let the first attempt fly
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = f.Service.Raise("MOB", 47.5, 8.5);
         // The first attempt is unconditional and fails; wait for the
         // loop to park on the 1s backoff (timer 1), which we never
         // advance before disposing.
@@ -2056,7 +2056,7 @@ public class MobServiceTests
             waypoints.NextCreateResult = ApiResult.Fail("offline");
             f.Api.SuspendRaise = true;
 
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromMinutes(10));
 
             await Assert.That(waypoints.PutCalls.Count).IsEqualTo(2);
@@ -2099,11 +2099,11 @@ public class MobServiceTests
         using (f)
         {
             var raisedUtc = f.Clock.GetUtcNow().UtcDateTime;
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
+            var localId = f.Service.Raise("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
             f.Clock.Advance(TimeSpan.FromMinutes(25));
 
-            await f.Service.ClearAsync(localId);
+            f.Service.Clear(localId);
 
             var deactivate = waypoints.PutCalls[^1];
             await Assert.That(deactivate.IsActive).IsFalse();
@@ -2163,7 +2163,7 @@ public class MobServiceTests
         /// synchronize "the background Task.Run has reached the API
         /// call" before mutating service state. Without this the
         /// thread-pool scheduler can leave Task.Run unstarted and
-        /// a subsequent ClearAsync cancels the CTS before the loop
+        /// a subsequent clear cancels the CTS before the loop
         /// ever ran - making the call count off-by-one.</summary>
         private TaskCompletionSource? _raiseEnteredGate;
         public bool SuspendRaise

@@ -27,6 +27,8 @@ public partial class Map
         StateHasChanged();
     });
 
+    private Task ToggleAnchorAsync() => IsChartOpen() ? _anchor.ToggleAsync() : Task.CompletedTask;
+
     // The panel's Auto is as of the last render; a pin dragged since then needs
     // another. Without one there is nothing to send, and the render after this
     // shows Auto without a radius.

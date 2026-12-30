@@ -286,7 +286,14 @@ internal sealed class FakeSettings : IAppSettings
         return Task.CompletedTask;
     }
     public Task SetEnabledChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
-    public Task SetEnabledRoutesAsync(IEnumerable<string> ids) { EnabledRouteIds = ids.ToHashSet(); return Task.CompletedTask; }
+    public Task SetEnabledRoutesAsync(IEnumerable<string> ids)
+    {
+        if (IsStorageFull) return Task.FromException(new Microsoft.JSInterop.JSException("QuotaExceededError"));
+        EnabledRouteIds = ids.ToHashSet();
+        return Task.CompletedTask;
+    }
+    /// <summary>The browser does not keep which routes are on.</summary>
+    public bool IsStorageFull { get; set; }
     public Task SetQuickBarChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
     public Task SetChartOrderAsync(IEnumerable<string> ids) { ChartOrder = [.. ids]; return Task.CompletedTask; }
     public bool StandaloneMode { get; set; } = SettingDefaults.StandaloneMode;

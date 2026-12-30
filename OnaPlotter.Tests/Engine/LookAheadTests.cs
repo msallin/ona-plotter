@@ -127,7 +127,7 @@ public class LookAheadTests
         {
             var rng = new Random(seed);
             var clock = TestClock.New();
-            var data = new NavigationData();
+            var data = new NavigationData(TestClock.New());
             var client = new FakeSignalkClient { Data = data };
             using var averages = new NavigationAverages(client, new FakeTrackApi(), clock);
             var look = new LookAhead { Fraction = 0.25 };

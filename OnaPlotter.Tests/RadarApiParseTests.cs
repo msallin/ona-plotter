@@ -101,7 +101,7 @@ public class RadarApiParseTests
     public async Task ParseRadarList_KeyedById_SkipsNonObjectValues()
     {
         const string json = """
-            { "version": "3.4.0", "radars": { "count": 1, "nav1": { "name": "R200 A" } } }
+            { "version": "3.4.0", "radars": { "count": 1, "nav1": { "name": "R200 A" }, "\ud800": 2 } }
             """;
         var list = Parse(json).Radars;
         await Assert.That(list.Count).IsEqualTo(1);
@@ -382,7 +382,7 @@ public class RadarApiParseTests
         {
             body = req.Content!.ReadAsStringAsync().Result;
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
-        }), ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<RadarApi>.Instance, TimeProvider.System);
+        }), ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<RadarApi>.Instance, TestClock.New());
         await api.SetControlAsync("nav0231A", "range", value);
         return body;
     }

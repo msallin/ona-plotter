@@ -40,7 +40,7 @@ public sealed class TripActionsTests : IDisposable
         _files.Mode = JSRuntimeMode.Loose;
         var js = _ctx.JSInterop.JSRuntime;
         var resources = new ResourceStore(_routes, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            new FakeSignalkClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
+            new FakeSignalkClient(), NullLogger<ResourceStore>.Instance, TestClock.New());
         _actions = new TripActions(resources, _asked, _toasts, new FileDownload(js), new ShareService(js, _toasts),
             new FakeSettings { PositionFormat = CoordinateFormat.Dd }, new FakeUnitPreferences(UnitSystem.ImperialUs));
     }

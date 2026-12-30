@@ -17,6 +17,7 @@ using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Tests.Services.Resources;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -60,6 +61,18 @@ public class ResourcesPageTests
         await Assert.That(server.Server.Count).IsEqualTo(0);
         f.Time.Advance(TimeSpan.FromSeconds(1));
         cut.WaitForState(() => cut.Find(".resources-body").TextContent.Contains("No waypoints on the server."));
+    }
+
+    [Test]
+    public async Task TheOpenTab_IsTheSelectedOne()
+    {
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+
+        OpenTab(cut, "Waypoints");
+
+        await Assert.That(cut.FindAll("[role=tab]").Select(t => t.GetAttribute("aria-selected") ?? ""))
+            .IsEquivalentTo(["false", "true", "false", "false"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -260,7 +273,7 @@ public class ResourcesPageTests
                     """)!,
             },
         };
-        var notes = new NoteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<NoteApi>.Instance);
+        var notes = new NoteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<NoteApi>.Instance);
         using var f = new Fixture(new FakeWaypointApi(), notes, "Fuel dock");
         var cut = await f.RenderAsync();
         OpenTab(cut, "Notes");
@@ -773,7 +786,7 @@ public class ResourcesPageTests
     }
 
     private static WaypointApi WaypointsOf(FakeResourceServer server) =>
-        new(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        new(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
     internal static void OpenTab(IRenderedComponent<Resources> cut, string name) =>
         cut.FindAll(".resources-tabs button").Single(b => b.TextContent.Contains(name)).Click();
@@ -795,7 +808,7 @@ public class ResourcesPageTests
         public FakeConfirmationService Confirmations { get; } = new();
         public FakeSignalkClient Client { get; } = new();
         public ResourceStore Store => _store;
-        public ServerNotificationStore Notifications { get; } = new();
+        public ServerNotificationStore Notifications { get; } = new(TestClock.New());
         public FakeSettings Settings { get; } = new();
         /// <summary>The page's calls into <c>fileTransfer.js</c>.</summary>
         public BunitJSModuleInterop Files { get; }

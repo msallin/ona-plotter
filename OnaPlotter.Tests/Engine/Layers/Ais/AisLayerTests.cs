@@ -794,12 +794,12 @@ public class AisLayerTests
 
         Fix(A, Lat, Lon, "Alma");
         Fix(B, Lat + 0.004, Lon, "Bodil");
-        controller.Push(new OnaPlotter.Models.NavigationData());
+        controller.Push(new OnaPlotter.Models.NavigationData(TestClock.New()));
         for (int i = 1; i <= 3; i++)
         {
             time.Advance(TimeSpan.FromSeconds(3));
             Fix(A, Lat + 0.0005 * i, Lon);
-            controller.Push(new OnaPlotter.Models.NavigationData());
+            controller.Push(new OnaPlotter.Models.NavigationData(TestClock.New()));
         }
         rig.Run();
         await Assert.That(pushes.Select(p => p.Taken).All(t => t)).IsTrue();
@@ -812,7 +812,7 @@ public class AisLayerTests
         time.Advance(TimeSpan.FromSeconds(3));
         Fix(A, Lat + 0.002, Lon);
         int before = pushes.Count;
-        controller.Push(new OnaPlotter.Models.NavigationData());
+        controller.Push(new OnaPlotter.Models.NavigationData(TestClock.New()));
         fresh.Run();
 
         await Assert.That(pushes.Skip(before).ToArray()).IsEquivalentTo([(false, false), (true, true)],

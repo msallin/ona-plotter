@@ -74,10 +74,9 @@ public sealed class SignalkDraftSeeder
             // Older / alternate servers may put current+maximum at root
             // or as sibling leaves; the fallbacks keep both shapes wired.
             JsonElement source = root;
-            if (root.TryGetProperty("value", out var valueEnvelope)
-                && valueEnvelope.ValueKind == JsonValueKind.Object
-                && (valueEnvelope.TryGetProperty("current", out _)
-                    || valueEnvelope.TryGetProperty("maximum", out _)))
+            if (root.TryGetField("value", out var valueEnvelope)
+                && (valueEnvelope.TryGetField("current", out _)
+                    || valueEnvelope.TryGetField("maximum", out _)))
             {
                 source = valueEnvelope;
             }
@@ -89,7 +88,7 @@ public sealed class SignalkDraftSeeder
 
             bool TryApply(string leaf, string path)
             {
-                if (!source.TryGetProperty(leaf, out var property)) return false;
+                if (!source.TryGetField(leaf, out var property)) return false;
                 var value = property.UnwrapValue();
                 if (value.ValueKind != JsonValueKind.Number) return false;
                 _data.Apply(path, value);

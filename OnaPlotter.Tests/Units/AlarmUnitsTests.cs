@@ -100,7 +100,7 @@ public class AlarmUnitsTests
     [Test]
     public async Task Shallow_AndDragging_InFeet()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("environment.depth.belowKeel", 2.3);
         nav.ApplyAnchorPosition(47, -3);
         nav.Apply("navigation.anchor.maxRadius", 30);
@@ -114,7 +114,7 @@ public class AlarmUnitsTests
     [Test]
     public async Task AnchorTide_InFeet_WithAFarStationInMiles()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(47, -3);
         nav.Apply("environment.depth.belowKeel", 2.0);
         nav.Apply("environment.tide.heightNow", 3.0);
@@ -131,7 +131,7 @@ public class AlarmUnitsTests
     [Test]
     public async Task DistancesToOthers_AreInTheHelmsDistances()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(47, -3);
         string beacon = new AisSartAlarmRule().Only(In(UnitSystem.Metric, nav, null, Vessel(Beacon, "RAFT", 47.01, -3, 0, 0)))!.Message;
         await Assert.That(beacon).IsEqualTo("RAFT 1.11km");
@@ -149,13 +149,13 @@ public class AlarmUnitsTests
         var rule = new CollisionAlertsAlarmRule(store, NoopNotificationsApi.Instance, TestNotificationMonitor.Create(),
             new CpaThreatEvaluator(new MooredVesselTracker()));
 
-        await Assert.That(rule.CheckMany(In(UnitSystem.Metric, new NavigationData())).Single().Message).Contains("CPA 0.93km T -6′");
+        await Assert.That(rule.CheckMany(In(UnitSystem.Metric, new NavigationData(TestClock.New()))).Single().Message).Contains("CPA 0.93km T -6′");
     }
 
     [Test]
     public async Task Approach_InFeet()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyCourseNextPointPosition(47, -3);
         nav.Apply("navigation.course.arrivalCircle", 50);
         nav.Apply("navigation.course.calcValues.distance", 40);
@@ -190,7 +190,7 @@ public class AlarmUnitsTests
     [Test]
     public async Task TheReadinessLine_TellsTheDepthInTheHelmsUnit()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("environment.depth.belowKeel", 5);
         var line = AlarmReadiness.For(AlarmRuleId.Shallow, new FakeSettings(), nav, new OnaPlotter.Services.Weather.WeatherForecastStore(),
             Now, UnitSystem.NauticalImperialUs);

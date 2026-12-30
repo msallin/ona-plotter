@@ -98,6 +98,7 @@ public class DeltaValueTests
     [Arguments("""{"longitude":10.75,"latitude":59.91,"altitude":2.1}""", 59.91, 10.75)]
     [Arguments("""{"latitude":59.91,"longitude":10.75,"altitude":null}""", 59.91, 10.75)]
     [Arguments("""{"latitude":-90,"longitude":180}""", -90.0, 180.0)]
+    [Arguments("""{"\ud800\ud800":1,"latitude":59.91,"longitude":10.75}""", 59.91, 10.75)]
     public async Task Position_FlatNumericObject(string json, double lat, double lon)
     {
         foreach (var v in new[] { Wire(json), FromParsed(json) })

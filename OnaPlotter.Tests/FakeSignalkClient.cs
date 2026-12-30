@@ -12,7 +12,7 @@ namespace OnaPlotter.Tests;
 /// </summary>
 internal sealed class FakeSignalkClient : ISignalkClient
 {
-    public NavigationData Data { get; init; } = new();
+    public NavigationData Data { get; init; } = new(TestClock.New());
     public bool IsConnected { get; private set; }
     public int LinkAttempt { get; private set; }
     public bool IsDataStale { get; set; }

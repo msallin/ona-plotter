@@ -156,9 +156,9 @@
                  OnToggleFollow="ToggleFollow"
                  OnCycleOrientation="CycleMapOrientation"
                  OnToggleNight="ToggleNightMode"
-                 OnToggleAnchor="_anchor.ToggleAsync"
-                 OnRaiseMob="RaiseMobAsync"
-                 OnClearMob="ClearMobAsync"
+                 OnToggleAnchor="ToggleAnchorAsync"
+                 OnRaiseMob="RaiseMob"
+                 OnClearMob="ClearMob"
                  OnZoomToTrack="ZoomToTrack"
                  OnCentreOnBoat="CentreOnBoat"
                  OnToggleHarborMode="ToggleHarborMode"
@@ -1114,7 +1114,7 @@
     {
         // A raise already sent: the watch stays "active" until the
         // delta lands, so a further A must not prompt for another raise.
-        if (_anchor.IsRaising) return Task.CompletedTask;
+        if (_anchor.IsRaising || !IsChartOpen()) return Task.CompletedTask;
         if (_anchorKeyConfirm.Allows(destructive: Data.AnchorActive)) return _anchor.ToggleAsync();
         Toasts.Warning("Press A again to raise the anchor");
         return Task.CompletedTask;
@@ -1123,8 +1123,9 @@
     Task IMapShortcutHandler.ToggleMobAsync()
     {
         bool showing = mobActive;
-        if (_mobKeyConfirm.Allows(destructive: showing)) return showing ? ClearMobAsync() : RaiseMobAsync();
-        Toasts.Warning("Press M again to clear the MOB");
+        if (!_mobKeyConfirm.Allows(destructive: showing)) Toasts.Warning("Press M again to clear the MOB");
+        else if (showing) ClearMob();
+        else RaiseMob();
         return Task.CompletedTask;
     }
     Task IMapShortcutHandler.FitTrackAsync() => ZoomToTrack();
@@ -1953,7 +1954,7 @@
 
     // A raise never clears, whatever the store holds: with a MOB up it
     // raises one more, at this boat's position.
-    private async Task RaiseMobAsync()
+    private void RaiseMob()
     {
         // A missing fix doesn't block the raise: the alarm goes out
         // without a position, and no mark shows on the chart. A stale
@@ -1965,13 +1966,16 @@
         }
         // The alarm is up at once, without the network; the server and
         // the MOB's waypoint follow. A null message takes MobService's.
-        await MobService.RaiseAsync(message: null, Data.Latitude, Data.Longitude);
+        MobService.Raise(message: null, Data.Latitude, Data.Longitude);
         Toasts.Show("MOB dropped", ToastLevel.Success, durationSec: 8);
     }
 
     // Called after the helm confirmed. Cleared elsewhere meanwhile, there is
     // nothing to do.
-    private Task ClearMobAsync() => mobActive ? MobService.ClearAllAsync() : Task.CompletedTask;
+    private void ClearMob()
+    {
+        if (mobActive) MobService.ClearAll();
+    }
 
     /// <summary>"Fit track": the way sailed since the page opened or the
     /// ship track was switched on, or the boat while there is none or the

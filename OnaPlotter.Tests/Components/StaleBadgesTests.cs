@@ -93,7 +93,7 @@ public class StaleBadgesTests
         ais: TestAis.Store(clock),
         http: new HttpClient(),
         settings: new FakeSettings(),
-        serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
+        serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
         atons: TestAis.Atons(clock),
         radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
         time: clock,
@@ -107,7 +107,7 @@ public class StaleBadgesTests
         await using var client = ClientOver(nav, clock);
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance));
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
         var cut = ctx.Render<SailSteer>();
         await Assert.That(cut.Markup).DoesNotContain("No live");
 

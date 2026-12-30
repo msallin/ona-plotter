@@ -120,6 +120,8 @@ public sealed record ServerNotificationEnvelope(
 public sealed record ServerNotificationDto(
     string? Id,
     string? State,
+    // For display only: one of another type costs the text, not the alarm.
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.LenientStringJsonConverter))]
     string? Message,
     NotificationStatusDto? Status,
     NotificationPositionDto? Position,
@@ -128,7 +130,7 @@ public sealed record ServerNotificationDto(
     DateTime? CreatedAt,
     // Whatever the publisher put there.
     System.Text.Json.JsonElement? Data = null,
-    // For display only: one of another type costs the text, not the alarm.
+    // As the message.
     [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.LenientStringJsonConverter))]
     string? Location = null)
 {
