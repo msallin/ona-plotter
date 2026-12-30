@@ -7,15 +7,8 @@
 main {
     flex: 1;
     min-width: 0;
-    /* iPad Safari rubber-bands the page even when the dashboard /
-       wind / sailsteer page content fits in one viewport. Containing
-       the scroll on <main> stops the bounce; pages that DO need to
-       scroll (Settings, Resources at >20 rows) still scroll within
-       <main>, just without the rubber-band visual. --app-height is
-       the dynamic viewport minus the safe-area insets <html> pads
-       itself by (app.css :root), so main fills the padded html box
-       exactly in a standalone PWA and the OS chrome (URL bar
-       showing/hiding) doesn't trigger rubber-band. */
+    /* Or iPad Safari rubber-bands a page that fits. --app-height fills html's padded
+       box in a standalone PWA. */
     height: var(--app-height);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -24,34 +17,22 @@ main {
 .sidebar {
     background: var(--sk-sidebar-bg);
     border-right: 1px solid var(--sk-sidebar-border);
-    /* Always-dark navigation rail (Pattern 1: VSCode / Linear / Slack).
-       The rail is "frame", not content - keeping it constant gives the
-       eye a stable anchor regardless of theme. Drop-shadow below floats
-       it above the chart in light theme so the dark rail reads as a
-       deliberate frame instead of an unflipped island. */
+    /* Dark in every theme: the rail is frame, not content. */
     box-shadow: var(--sidebar-shadow);
-    /* An icon rail while .page.sidebar-collapsed, which mirrors
-       Settings.SidebarCollapsed; fullscreen sets that too. */
+    /* An icon rail while .page.sidebar-collapsed (Settings.SidebarCollapsed, fullscreen). */
     width: var(--page-sidebar-width);
-    /* Same --app-height as <main>: the html content box, which is the
-       dynamic viewport shrunk by the safe-area padding. */
+    /* As <main>. */
     height: var(--app-height);
     position: sticky;
     top: 0;
     flex-shrink: 0;
-    /* No width transition: animating width reflows <main> and resizes
-       the chart on every frame. The rail snaps to its new width in a
-       single layout pass, so the chart takes its new size once, and only
-       the rail's contents animate, below. */
-    /* Clips the sliding contents during the toggle animation and keeps
-       Safari from drawing a stray scrollbar track on the narrow rail. */
+    /* No width transition, which would reflow <main> and resize the chart each frame. */
+    /* Clips the sliding contents, and no Safari scrollbar track on the rail. */
     overflow: hidden;
 }
 
-/* Toggle animation: compositor-only (transform + opacity) on the rail's
-   contents, so the chart behind never re-lays out mid-animation. Two
-   identical keyframes with different names restart the animation on
-   every toggle, because a changed animation-name re-runs it. */
+/* Compositor-only, so the chart never re-lays out. Two identical keyframes: a
+   changed animation-name restarts it on every toggle. */
 @media (prefers-reduced-motion: no-preference) {
     .sidebar ::deep .nav-scrollable {
         animation: sidebar-contents-expand 0.18s ease-out;
@@ -80,27 +61,16 @@ main {
     align-items: center;
     position: sticky;
     top: 0;
-    /* --z-topbar sits above the map, HUD, controls and the chart's own
-       control corners so descendants that overflow into the chart
-       area (the SearchBox typeahead dropdown) paint on top; sticky +
-       z-index makes this a stacking context, so the topbar's tier is
-       the ceiling for everything inside. Alarm banner, toasts and
-       modals sit above it (see the z-index scale in app.css :root). */
+    /* Sticky + z-index makes a stacking context: the topbar's tier caps its dropdown,
+       under alarms, toasts and modals. */
     z-index: var(--z-topbar);
     padding-left: 1rem !important;
     padding-right: 1rem !important;
 }
 
-/* Compact devices: phones in portrait, and any touch screen with
-   500 px or less of height (every phone in landscape, Pro Max sizes
-   included). Same tier as the compact device block in app.css.
-   - The navigation leaves the layout and becomes a drawer opened from
-     the topbar's menu button, so the chart keeps the full width; a
-     rail would take 15-25 % of a phone's width and cut its labels.
-   - Topbar row: tight padding + gap, and an inline-size container so
-     app.css can drop the zoom pair when the row runs short.
-     flex-start makes any residual overflow spill off the right end,
-     away from the connection dot and the Notifications button. */
+/* Compact devices, as in app.css: the navigation is a drawer, so the chart keeps
+   the width. The topbar is a size container so app.css can drop zoom; flex-start
+   spills any overflow away from the dot and Notifications. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .sidebar {
         position: fixed;
@@ -138,11 +108,8 @@ article {
     padding-right: 1rem !important;
 }
 
-/* Shared shape for topbar glyph buttons (Night / Fullscreen / zoom).
-   Fixed 2 rem square so they line up with the search input next to
-   them (.topbar-search-input is 31 px tall) and the row of identical
-   glyphs reads as a unit. Touch pointers and phone widths raise them
-   to 44 px via app.css. */
+/* Glyph buttons: 2rem squares beside the 31px search input; app.css raises them to
+   44px for touch and phones. */
 .topbar-icon-btn {
     display: inline-flex;
     align-items: center;
@@ -157,8 +124,7 @@ article {
     display: block;
 }
 
-/* Tag on a muted alarm: still on screen, no longer sounding. Inherits
-   the banner's ink so it reads on every severity and theme. */
+/* A muted alarm: in the banner's ink. */
 .alarm-muted {
     display: inline-block;
     margin-left: 0.4em;
@@ -172,6 +138,5 @@ article {
     vertical-align: middle;
 }
 
-/* The drawer takes focus when it opens so Tab and Esc start inside it;
-   the container itself needs no ring, its links show their own. */
+/* The drawer takes focus on opening; only its links need a ring. */
 .sidebar:focus { outline: none; }

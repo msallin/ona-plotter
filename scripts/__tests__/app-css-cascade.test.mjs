@@ -130,6 +130,14 @@ test('app.css: Delete keeps its danger colours while it is hovered', () => {
     assert.deepEqual(beatsDanger.map(r => r.selector), []);
 });
 
+test('app.css: a touch size follows any pointer, not the primary one', () => {
+    // A helm touchscreen with a mouse reports a fine primary pointer. The
+    // coachmark explains the long press to someone without a mouse.
+    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
+    const primaryOnly = rules.filter(r => r.context.includes('@media (pointer: coarse)')).map(r => r.selector);
+    assert.deepEqual(primaryOnly, ['.touch-coachmark']);
+});
+
 // --- the detector itself ----------------------------------------------
 
 const LOSING = `

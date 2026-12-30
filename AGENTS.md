@@ -161,9 +161,11 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
 - Stacking uses the `--z-*` tiers, safe areas `--safe-*`, `--app-height` and
   `--content-height`. No hardcoded z-index or `env(safe-area-inset-*)`.
 - Chart overlays respond to the map's size (`@container map`), never to `vw` /
-  `vh`. The tier list heads `app.css`. `pointer: coarse` sizes targets, it never
-  picks a layout. Code reads the `--map-tier` token. Touch targets are 44 px;
-  `layout-matrix.spec.js` measures them, overlap and clipping on every device.
+  `vh`. The tier list heads `app.css`. `any-pointer: coarse` sizes targets, so a
+  touchscreen with a mouse gets them; `pointer: coarse` stands only in the
+  compact-device query and the touch hint. Code reads the `--map-tier` token.
+  Touch targets are 44 px; `layout-matrix.spec.js` measures them, overlap and
+  clipping on every device.
 - Alarm severity and the accent are tokens (`--sev-ok`, `--sev-warn`,
   `--sev-danger`, `--sk-accent`; a tint takes the `-rgb` twin), never a hardcoded
   colour.

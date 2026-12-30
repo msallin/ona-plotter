@@ -6,8 +6,9 @@ namespace OnaPlotter.Utilities;
 /// chart viewport depends on the window, so width plus pointer type
 /// alone can't tell the helm screen apart. The screen size can.
 /// <para>The pointer signal is the primary pointer
-/// (<c>pointer: coarse</c>), not <c>any-pointer</c>: a touch notebook
-/// has a trackpad as its primary pointer and stays normal size.</para>
+/// (<c>pointer: coarse</c>), not the <c>any-pointer</c> that sizes touch
+/// targets: a touch notebook has a trackpad as its primary pointer and
+/// stays at the normal layout.</para>
 /// </summary>
 public static class DisplayClass
 {

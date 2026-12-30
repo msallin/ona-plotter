@@ -1,5 +1,4 @@
-/* Sidebar: icon-left, label-right; icons alone while .page.sidebar-collapsed
-   (see .sidebar in MainLayout.razor.css). */
+/* Icon and label; icons alone while .page.sidebar-collapsed. */
 
 .nav-icon {
     display: inline-flex;
@@ -12,9 +11,7 @@
 }
 
 .nav-icon svg {
-    /* 1.4rem visible icon size keeps glyphs readable at iPad touch
-       distance / cabin sunlight. stroke="currentColor" on the SVG
-       lets the icon pick up sidebar text + active-state colours. */
+    /* Readable at arm's length; currentColor follows the link's state. */
     width: 1.4rem;
     height: 1.4rem;
     display: block;
@@ -47,10 +44,7 @@
     gap: 0.6rem;
     padding: 0.5rem 0.6rem;
     touch-action: manipulation;
-    /* Suppress the WebKit / iOS link-drag preview ("drag-and-drop" of
-       the icon glyph) on nav links. Without this the helm could grab
-       any nav icon on iPad and drag it sideways, leaving a ghost glyph
-       floating across the rail until they let go. */
+    /* Or an iPad drags a ghost of the icon across the rail. */
     -webkit-user-drag: none;
     user-select: none;
     -webkit-user-select: none;
@@ -70,27 +64,15 @@
     opacity: 1;
 }
 
-/* Scrollable nav column. Hide the scrollbar completely - the nav
-   almost never overflows (<10 items), and on the rare narrow-
-   viewport case where it does, the hover / swipe-scroll still works
-   without the visual clutter of a scrollbar track running down the
-   side of the chrome.
-   Flex column so the collapse button at the bottom can be pushed
-   to the rail's foot via margin-top:auto without forcing a fixed
-   height on the nav above it. --app-height is the html content box
-   (dynamic viewport minus the safe-area padding, app.css :root) -
-   100vh / 100dvh would overflow on iPad PWA standalone. */
+/* Scrolls without a scrollbar; a column, so the collapse button sits at its foot.
+   --app-height, as 100vh overflows a standalone PWA. */
 .nav-scrollable {
     display: flex;
     flex-direction: column;
     height: var(--app-height);
     overflow-y: auto;
     scrollbar-width: none;                  /* Firefox */
-    /* iOS Safari rubber-bands an overflow:auto container even when the
-       inner content fits - the helm could swipe the nav up/down on
-       any page where the page itself fit without scrolling. Containing
-       the overscroll stops the bounce; horizontally, we don't scroll
-       at all so contain on x is also safe. */
+    /* Or iOS rubber-bands the nav even when it fits. */
     overscroll-behavior: contain;
     touch-action: pan-y;
 }
@@ -104,8 +86,7 @@
     pointer-events: none;
 }
 
-/* The icon rail: no labels, and links as wide as the rail, or a finger would
-   have less than its 44 px, with the icons centred. */
+/* The rail: links as wide as it, for a 44px target, icons centred. */
 .page.sidebar-collapsed .nav-label {
     display: none;
 }
@@ -121,13 +102,7 @@
     width: auto;
 }
 
-/* Collapse / expand button at the foot of the rail. margin-top:auto
-   pushes it past the spaced nav items so it sits at the bottom
-   regardless of how many items the rail holds. The button reuses
-   .nav-link styling for hover + sidebar-collapsed icon-rail rules,
-   so the chevron shrinks alongside the page icons. A subtle top
-   border separates it from the navigation cluster, matching the
-   collapse-button placement convention in VSCode / Linear / Slack. */
+/* Collapse button at the foot. */
 .nav-collapse-row {
     margin-top: auto;
     border-top: 1px solid rgba(255,255,255,0.06);
@@ -145,8 +120,7 @@
     outline-offset: -2px;
 }
 
-/* Compact devices show the menu as a drawer (MainLayout.razor.css), which
-   always has room for labels: one look, collapsed or not, without the toggle. */
+/* The compact drawer always has room for labels, collapsed or not. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .page.sidebar-collapsed .nav-label { display: inline; }
     .page.sidebar-collapsed .nav-item { padding-inline: 1rem; }
@@ -164,7 +138,7 @@
     }
     .nav-scrollable ::deep .nav-link,
     .page.sidebar-collapsed .nav-scrollable ::deep .nav-link {
-        /* 2.75 rem = 44 px, the least a finger needs. */
+        /* 44px. */
         min-height: 2.75rem;
         justify-content: flex-start;
         padding: 0.4rem 0.75rem;
