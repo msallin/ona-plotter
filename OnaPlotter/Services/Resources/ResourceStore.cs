@@ -525,7 +525,14 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
 
         // Runs inline up to its first await, on the receive loop: that only
         // starts the requests.
-        LastReconcileTask = _inFlightRefresh = RefreshAllCoreAsync("connect", ListAge.OfThisLink);
+        LastReconcileTask = ReconcileOnConnectAsync();
+    }
+
+    // Nobody awaits it: a fault of ours would go unseen.
+    private async Task ReconcileOnConnectAsync()
+    {
+        try { await (_inFlightRefresh = RefreshAllCoreAsync("connect", ListAge.OfThisLink)); }
+        catch (Exception ex) { _logger.LogWarning(ex, "[resources] reconcile on connect failed"); }
     }
 
     public async ValueTask DisposeAsync()

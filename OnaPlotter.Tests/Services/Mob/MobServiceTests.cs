@@ -1875,6 +1875,35 @@ public class MobServiceTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Fault_Over_The_Whole_List_Has_It_Asked_For_Again(bool atStart)
+    {
+        var signalk = new FakeSignalkClient();
+        if (atStart) signalk.Connect();
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var store = new ServerNotificationStore(TestClock.New());
+        var kv = new HookedKv();
+        // The client leaves out what is no entry.
+        var api = new FakeNotificationsApi { ListReturn = new Dictionary<string, ServerNotificationEnvelope> { ["odd"] = null! } };
+        using var service = NewService(api, store, kv, new ResolvedPositionStore(kv), clock, signalk: signalk);
+
+        if (atStart) await service.InitializeAsync();
+        else
+        {
+            signalk.Connect();
+            await service.LastReconcileTask!;
+        }
+        api.ListReturn = new Dictionary<string, ServerNotificationEnvelope>
+        {
+            ["b1"] = new("vessels.self", MobPathPrefix + "b1", new ServerNotificationDto("b1", "emergency", "MOB", null, null, null)),
+        };
+        await clock.AdvanceWhenArmedAsync(1, TimeSpan.FromSeconds(1));
+
+        await Eventually.Is(() => store.Contains(MobPathPrefix + "b1"));
+    }
+
+    [Test]
     public async Task ReconnectEdge_Only_Fires_On_Disconnected_To_Connected_Transition()
     {
         // Edge guard pin: the disconnect side of OnConnectionChanged

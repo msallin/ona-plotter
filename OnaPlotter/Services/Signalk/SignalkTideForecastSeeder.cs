@@ -1,6 +1,7 @@
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Startup;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
@@ -55,32 +56,25 @@ public sealed class SignalkTideForecastSeeder
     }
 
     /// <summary>Refresh loop for one connection; ends with
-    /// <paramref name="ct"/>.</summary>
-    public async Task RunAsync(CancellationToken ct)
+    /// <paramref name="connection"/> and with nothing else.</summary>
+    public Task RunAsync(CancellationToken connection)
     {
         // When the server last answered.
         ClockMoment? fetchedAt = null;
         string? fetchedForStation = null;
-        try
+        return BackgroundLoop.RunAsync(async ct =>
         {
-            while (true)
+            string? station = _data.TideStationName;
+            TimeSpan sinceFetch = fetchedAt is { } at ? ClockMoment.Now(_time).Since(at, _time) : TimeSpan.Zero;
+            if (ShouldFetch(_data.TideHeightNow is not null, fetchedAt is not null, fetchedForStation,
+                    station, sinceFetch)
+                && await SeedAsync(ct))
             {
-                string? station = _data.TideStationName;
-                TimeSpan sinceFetch = fetchedAt is { } at ? ClockMoment.Now(_time).Since(at, _time) : TimeSpan.Zero;
-                if (ShouldFetch(_data.TideHeightNow is not null, fetchedAt is not null, fetchedForStation,
-                        station, sinceFetch)
-                    && await SeedAsync(ct))
-                {
-                    fetchedAt = ClockMoment.Now(_time);
-                    fetchedForStation = station;
-                }
-                await Task.Delay(CheckInterval, _time, ct);
+                fetchedAt = ClockMoment.Now(_time);
+                fetchedForStation = station;
             }
-        }
-        catch (OperationCanceledException)
-        {
-            // Reconnect or dispose; a new loop starts on the next connect.
-        }
+            return false;
+        }, () => CheckInterval, _time, _logger, "tide forecast", connection);
     }
 
     /// <summary>Whether the loop fetches now: only while a tide plugin

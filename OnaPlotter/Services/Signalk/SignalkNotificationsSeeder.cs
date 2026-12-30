@@ -19,10 +19,12 @@ namespace OnaPlotter.Services.Signalk;
 /// list was on its way.</para>
 /// </summary>
 internal sealed class SignalkNotificationsSeeder(INotificationsApi api, ServerNotificationStore store,
-    ServerNotificationDeltaHandler handler, Func<string?, bool?> isOwnVessel, Action onDataChanged)
+    ServerNotificationDeltaHandler handler, Func<string?, bool?> isOwnVessel, Action onDataChanged,
+    ILogger<SignalkNotificationsSeeder> logger)
 {
     /// <returns>False when no answer came, or it is not known yet which vessel
-    /// is ours: worth asking again.</returns>
+    /// is ours: worth asking again. An entry that cannot be applied is not: it
+    /// would be the same the next time.</returns>
     public async Task<bool> SeedAsync(CancellationToken ct)
     {
         // The ids that ended, and the paths where whatever stood there did.
@@ -37,15 +39,24 @@ internal sealed class SignalkNotificationsSeeder(INotificationsApi api, ServerNo
         if (ct.IsCancellationRequested) return false;
         if (list.Value is not { } listed) return !ApiResult.IsNoAnswer(list.StatusCode);
 
-        bool isVesselKnown = true, changed = false;
+        bool isVesselKnown = true, changed = false, isFaultLogged = false;
         // Only one shows at a path: the first.
         foreach (var (id, entry) in listed.OrderByDescending(n => Rank(n.Value.Value)))
         {
             if (entry.Path is not { } path || Rank(entry.Value) is null || !IsForTheStore(path)) continue;
-            bool? isOwn = isOwnVessel(entry.Context);
-            isVesselKnown &= isOwn is not null;
-            if (isOwn != true || store.Contains(path) || ended.Contains(id) || ended.Contains(path)) continue;
-            changed |= handler.RouteListed(path, entry.RawValue);
+            // One odd entry must not hide the alarms behind it.
+            try
+            {
+                bool? isOwn = isOwnVessel(entry.Context);
+                isVesselKnown &= isOwn is not null;
+                if (isOwn != true || store.Contains(path) || ended.Contains(id) || ended.Contains(path)) continue;
+                changed |= handler.RouteListed(path, entry.RawValue);
+            }
+            catch (Exception ex)
+            {
+                if (!isFaultLogged) logger.LogWarning(ex, "The listed notification at {Path} could not be applied", path);
+                isFaultLogged = true;
+            }
         }
         if (changed) onDataChanged();
         return isVesselKnown;

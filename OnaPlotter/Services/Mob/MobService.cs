@@ -163,7 +163,7 @@ public sealed class MobService : IMobService, IDisposable
         _wasConnected = nowConnected;
         if (!transitionedToConnected) return;
         _retry.Now();
-        LastReconcileTask = ReconcileFromServerAsync(CancellationToken.None);
+        LastReconcileTask = RecoverFromServerAsync(CancellationToken.None);
     }
 
     /// <inheritdoc/>
@@ -371,7 +371,20 @@ public sealed class MobService : IMobService, IDisposable
     public async Task InitializeAsync(CancellationToken ct = default)
     {
         await LoadSessionStateAsync().ConfigureAwait(false);
-        await ReconcileFromServerAsync(ct).ConfigureAwait(false);
+        await RecoverFromServerAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary><see cref="ReconcileFromServerAsync"/> for those with no loop
+    /// of their own round it: a fault of ours that ends it is logged, and the
+    /// list asked for again, as without an answer.</summary>
+    private async Task RecoverFromServerAsync(CancellationToken ct)
+    {
+        try { await ReconcileFromServerAsync(ct).ConfigureAwait(false); }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "[mob] taking over the server's MOBs failed, asking again");
+            _ = RetryListAsync();
+        }
     }
 
     /// <summary>Goes on where the last session stopped: finishes the saved
@@ -402,17 +415,17 @@ public sealed class MobService : IMobService, IDisposable
         // Clears first: a MOB cancelled in the last session must not arm.
         // The key only has to be stable for the lifetime of the loop, and
         // each device's its own.
-        foreach (var clear in clears.Concat(oldClears.Select(c => c.AlarmClear).OfType<PendingAlarmClear>()))
-            QueueClear(MobPath.ForRaiser(clear.Name, clear.Alarm.Raiser), clear);
-        foreach (var deactivate in deactivates.Concat(oldClears.Select(c => c.PinDeactivate).OfType<PendingPinDeactivate>()))
-            _pins.Deactivate(deactivate);
+        ForEachSaved(clears.Concat(oldClears.Select(c => c.AlarmClear).OfType<PendingAlarmClear>()),
+            clear => QueueClear(MobPath.ForRaiser(clear.Name, clear.Alarm.Raiser), clear));
+        ForEachSaved(deactivates.Concat(oldClears.Select(c => c.PinDeactivate).OfType<PendingPinDeactivate>()),
+            _pins.Deactivate);
         // Only now that they are saved under their own keys, and not when the
         // record could not be read.
         if (oldClears.Length > 0) _storage.Save(OldClearStorageKey, [], json.PendingClearArray);
 
-        foreach (var p in raises)
+        ForEachSaved(raises, p =>
         {
-            if (_pending.ContainsKey(p.LocalId)) continue;
+            if (_pending.ContainsKey(p.LocalId)) return;
             // A POST of the last session may be on the server, or land yet.
             var landUntil = _time.GetUtcNow().UtcDateTime + PostLandBound;
             var tail = p.ServerId ?? p.LocalId;
@@ -422,9 +435,9 @@ public sealed class MobService : IMobService, IDisposable
             if (p.ClearRequested)
             {
                 QueueDelete(tail, tail, p.ServerId, p.ServerId is null ? landUntil : null);
-                continue;
+                return;
             }
-            if (IsCancelled(tail)) continue;
+            if (IsCancelled(tail)) return;
             // The stream may have said so during the reads.
             bool over = IsOver(tail);
             if (p.ServerId is null) StateOf(p.LocalId).MayLandUntil = landUntil;
@@ -455,11 +468,11 @@ public sealed class MobService : IMobService, IDisposable
             if (over) EndMob(tail);
             else if (_store.TryGet(MobPath.Of(tail), out var entry) && entry.Id != p.LocalId) ReconcileMobPath(entry.Path);
             else if (p.ServerId is null) _ = RunRaiseLoopAsync(live);
-        }
+        });
 
         // Pins of MOBs whose raise the echo retired. One without a server id
         // belongs to a raise that is gone, so its MOB has ended.
-        foreach (var pin in pins)
+        ForEachSaved(pins, pin =>
         {
             if (pin.ServerId is not null && !Array.Exists(raises, p => p.LocalId == pin.LocalId)
                 && !IsCancelled(pin.ServerId))
@@ -467,17 +480,17 @@ public sealed class MobService : IMobService, IDisposable
                 _pins.Start(pin);
                 if (IsOver(pin.ServerId)) EndMob(pin.ServerId);
             }
-        }
+        });
 
         // The server's MOBs as last seen, up until it says otherwise.
         // The store refuses the cancelled ones.
-        foreach (var mob in known)
+        ForEachSaved(known, mob =>
         {
             var path = MobPath.ServerPathOf(MobPath.Of(mob.Id));
             var name = MobPath.KeyOf(path);
             var raiser = new MobRaiser(mob.AlarmId, mob.Source);
             // The stream was faster.
-            if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) continue;
+            if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) return;
             _store.Apply(path, new NotificationValue
             {
                 State = mob.State ?? ServerNotification.EmergencyState, Message = mob.Message, Id = raiser.Id,
@@ -485,11 +498,22 @@ public sealed class MobService : IMobService, IDisposable
                 Latitude = mob.Latitude, Longitude = mob.Longitude, CreatedAt = mob.CreatedAt,
                 Source = raiser.Source, Location = mob.Location,
             });
-        }
+        });
 
         PersistPending();
         _pins.SavePins();
         PersistKnownMobs();
+    }
+
+    /// <summary>Takes up what the last session saved. One entry that fails is
+    /// logged, and keeps no MOB behind it from the helm or the server.</summary>
+    private void ForEachSaved<T>(IEnumerable<T> saved, Action<T> takeUp)
+    {
+        foreach (var entry in saved)
+        {
+            try { takeUp(entry); }
+            catch (Exception ex) { _logger.LogError(ex, "[mob] a saved {Entry} could not be taken up", typeof(T).Name); }
+        }
     }
 
     /// <summary>Asks for the server's active notifications and applies every
@@ -498,9 +522,10 @@ public sealed class MobService : IMobService, IDisposable
     /// link was down shows here. An entry the server states as normal ends
     /// that MOB; one it does not list stays up, as the server forgets its
     /// alarms when it restarts. The list has the MOBs of other vessels too,
-    /// which are not ours. Without an answer, or while it is not known which
-    /// vessel is ours, <see cref="RetryListAsync"/> keeps asking. Returns
-    /// whether the server answered on the current link.</summary>
+    /// which are not ours. Without an answer, while it is not known which
+    /// vessel is ours, or when an entry could not be applied,
+    /// <see cref="RetryListAsync"/> keeps asking. Returns whether there is
+    /// nothing left to ask for on the current link.</summary>
     private async Task<bool> ReconcileFromServerAsync(CancellationToken ct)
     {
         int epoch = _linkEpoch;
@@ -517,55 +542,76 @@ public sealed class MobService : IMobService, IDisposable
         // what was raised since. Without a link, the connect edge is the
         // next to ask.
         bool answered = active is not null && epoch == _linkEpoch;
-        HashSet<string>? armed = null;
+        var armed = new HashSet<string>(StringComparer.Ordinal);
+        bool isFaultLogged = false;
         // Several alarms may be one MOB; it is over once all are.
         foreach (var env in (active?.Values ?? []).OrderBy(e => ServerNotificationStore.MapSeverity(e.Value?.State) is null))
         {
-            if (env.Path is null || !MobPath.Is(env.Path)) continue;
-            if (env.Value is not { State: not null } dto) continue;
-            bool? own = _signalk.IsOwnVessel(env.Context);
-            // Its own MOBs come by the stream meanwhile.
-            answered &= own is not null;
-            if (own != true) continue;
-            var alarmId = string.IsNullOrEmpty(dto.Id) ? null : dto.Id;
-            var key = MobPath.KeyOf(_store.KeyFor(env.Path, new(alarmId, null)));
-            bool isArmed = armed?.Contains(key) == true;
-            // Changed while the list was on its way.
-            if (!isArmed && (HasChangedSince(asked, key) || HasChangedSince(asked, MobPath.KeyOf(env.Path)))) continue;
-            if (ServerNotificationStore.MapSeverity(dto.State) is null)
+            // One odd entry must not hide the MOBs behind it.
+            try { answered &= ApplyListed(env, asked, armed); }
+            catch (Exception ex)
             {
-                if (!isArmed) _store.Clear(env.Path, alarmId);
-                continue;
+                answered = false;
+                // Once for the list, which may be asked for every minute.
+                if (!isFaultLogged) _logger.LogWarning(ex, "[mob] the listed MOB at {Path} could not be applied, asking again", env.Path);
+                isFaultLogged = true;
             }
-            (armed ??= new(StringComparer.Ordinal)).Add(key);
-            var status = dto.Status is { } s
-                ? new NotificationStatus(s.Silenced, s.Acknowledged,
-                    s.CanSilence, s.CanAcknowledge)
-                : NotificationStatus.Emergency;
-            // The plotter that raised it says in `data` where the person
-            // is; `position` is where the boat was.
-            double? lat = dto.Position?.Latitude;
-            double? lon = dto.Position?.Longitude;
-            if (dto.Data is { } data && data.TryGetLatLon(out var mobLat, out var mobLon)) (lat, lon) = (mobLat, mobLon);
-            // Coordinates outside WGS-84 would break the chart. Without them
-            // the alarm still sounds; it only has no marker.
-            if (!IsNoneOrOnGlobe(lat, lon))
-            {
-                _logger.LogWarning(
-                    "[mob] reconcile recovered out-of-range coords for {Path}: lat={Lat} lon={Lon}; dropping",
-                    env.Path, lat, lon);
-                lat = null;
-                lon = null;
-            }
-            _store.Apply(env.Path, new NotificationValue
-            {
-                State = dto.State, Message = dto.Message, Id = alarmId, Status = status,
-                Latitude = lat, Longitude = lon, CreatedAt = dto.CreatedAt, Location = dto.Location,
-            });
         }
         if (answered) _listedEpoch = epoch;
         else if (_wasConnected) _ = RetryListAsync();
         return answered;
+    }
+
+    /// <summary>Applies one entry of the server's list, if it is a MOB of
+    /// ours. Returns false while it is not known whether it is.</summary>
+    /// <param name="env">The entry.</param>
+    /// <param name="asked"><see cref="_changeCount"/> when the list was asked
+    /// for.</param>
+    /// <param name="armed">The keys of the MOBs the list has up so
+    /// far.</param>
+    private bool ApplyListed(ServerNotificationEnvelope env, int asked, HashSet<string> armed)
+    {
+        if (env.Path is null || !MobPath.Is(env.Path)) return true;
+        if (env.Value is not { State: not null } dto) return true;
+        // Its own MOBs come by the stream meanwhile.
+        if (_signalk.IsOwnVessel(env.Context) is not { } isOwn) return false;
+        if (!isOwn) return true;
+        var alarmId = string.IsNullOrEmpty(dto.Id) ? null : dto.Id;
+        var key = MobPath.KeyOf(_store.KeyFor(env.Path, new(alarmId, null)));
+        bool isArmed = armed.Contains(key);
+        // Changed while the list was on its way.
+        if (!isArmed && (HasChangedSince(asked, key) || HasChangedSince(asked, MobPath.KeyOf(env.Path)))) return true;
+        if (ServerNotificationStore.MapSeverity(dto.State) is null)
+        {
+            if (!isArmed) _store.Clear(env.Path, alarmId);
+            return true;
+        }
+        armed.Add(key);
+        var status = dto.Status is { } s
+            ? new NotificationStatus(s.Silenced, s.Acknowledged,
+                s.CanSilence, s.CanAcknowledge)
+            : NotificationStatus.Emergency;
+        // The plotter that raised it says in `data` where the person
+        // is; `position` is where the boat was.
+        double? lat = dto.Position?.Latitude;
+        double? lon = dto.Position?.Longitude;
+        if (dto.Data is { } data && data.TryGetLatLon(out var mobLat, out var mobLon)) (lat, lon) = (mobLat, mobLon);
+        // Coordinates outside WGS-84 would break the chart. Without them
+        // the alarm still sounds; it only has no marker.
+        if (!IsNoneOrOnGlobe(lat, lon))
+        {
+            _logger.LogWarning(
+                "[mob] reconcile recovered out-of-range coords for {Path}: lat={Lat} lon={Lon}; dropping",
+                env.Path, lat, lon);
+            lat = null;
+            lon = null;
+        }
+        _store.Apply(env.Path, new NotificationValue
+        {
+            State = dto.State, Message = dto.Message, Id = alarmId, Status = status,
+            Latitude = lat, Longitude = lon, CreatedAt = dto.CreatedAt, Location = dto.Location,
+        });
+        return true;
     }
 
     /// <summary>Asks for the server's list until it answers: a MOB
@@ -683,7 +729,15 @@ public sealed class MobService : IMobService, IDisposable
         bool toasted = false;
         return _retry.RunAsync($"raise of {localId}", async attempt =>
         {
-            var error = await TryRaiseAsync(live, ct).ConfigureAwait(false);
+            string? error;
+            try { error = await TryRaiseAsync(live, ct).ConfigureAwait(false); }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // The server may have taken it before that: the next attempt
+                // looks there first.
+                StateOf(localId).MayLandUntil ??= _time.GetUtcNow().UtcDateTime + PostLandBound;
+                throw;
+            }
             if (error is null) return true;
             _logger.LogWarning("[mob] raise of {LocalId} failed (attempt {Attempt}): {Error}", localId, attempt, error);
             if (toasted) return false;
@@ -712,9 +766,17 @@ public sealed class MobService : IMobService, IDisposable
             await ReconcileFromServerAsync(ct).ConfigureAwait(false);
             var last = await stated.ConfigureAwait(false);
             if (ct.IsCancellationRequested) return null;
-            if (last is not null && ServerNotificationStore.MapSeverity(last) is null)
+            if (last is not null)
             {
-                EndMob(raise.LocalId);
+                if (ServerNotificationStore.MapSeverity(last) is null) EndMob(raise.LocalId);
+                else
+                {
+                    // It is there, but the list did not come or could not be
+                    // applied. That is asked for again and retires the raise;
+                    // one more POST would be a second alarm.
+                    RecordServerId(raise.LocalId, raise.LocalId);
+                    PersistPending();
+                }
                 return null;
             }
         }

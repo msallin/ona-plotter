@@ -14,7 +14,14 @@ internal sealed class FakeSignalkClient : ISignalkClient
 {
     public NavigationData Data { get; init; } = new(TestClock.New());
     public bool IsConnected { get; private set; }
-    public int LinkAttempt { get; private set; }
+    public int LinkAttempt
+    {
+        get => IsLinkAttemptFaulty ? throw new InvalidOperationException("link attempt") : field;
+        private set;
+    }
+
+    /// <summary>A fault of our own: <see cref="LinkAttempt"/> throws.</summary>
+    public bool IsLinkAttemptFaulty { get; set; }
     public bool IsDataStale { get; set; }
     public const string OwnContext = "vessels.urn:mrn:signalk:uuid:00000000-0000-4000-8000-000000000000";
 
