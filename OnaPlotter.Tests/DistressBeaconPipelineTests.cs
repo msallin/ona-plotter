@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Settings;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
@@ -41,8 +42,8 @@ public class DistressBeaconPipelineTests
 
         public Rig()
         {
-            Ais = new AisStore(Time);
-            Stations = new AtonStore(Time);
+            Ais = TestAis.Store(Time);
+            Stations = TestAis.Atons(Time);
             Client = new SignalkClient(
                 baseUrl: new FakeBaseUrl(),
                 loggerFactory: NullLoggerFactory.Instance,
@@ -252,7 +253,7 @@ public class DistressBeaconPipelineTests
         rig.HearsWithoutFix(Sar + "972611234");
         await Assert.That(rig.Alarms().Count).IsEqualTo(1);
 
-        rig.Time.Advance(TimeSpan.FromMinutes(AisStore.DefaultRemoveMinutes + 1));
+        rig.Time.Advance(TimeSpan.FromMinutes(SettingDefaults.AisRemoveMinutes.Default + 1));
         // The manager clears an alarm that stays away.
         rig.Alarms();
 

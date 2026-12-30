@@ -29,8 +29,8 @@ public class SignalkDeltaDispatcherTests
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var data = new NavigationData();
-        var ais = new AisStore(clock);
-        var atons = new AtonStore();
+        var ais = TestAis.Store(clock);
+        var atons = TestAis.Atons(clock);
         var notifs = new ServerNotificationStore();
         var track = new TrackBuffer(TimeProvider.System);
         var radar = new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl());

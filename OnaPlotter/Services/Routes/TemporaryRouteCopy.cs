@@ -40,8 +40,11 @@ internal static class TemporaryRouteCopy
         var properties = route.Feature!.Properties;
         var stored = RouteProgress.InTravelOrder([.. route.Feature.Geometry!.Coordinates.EnumerateArray()], reverse);
         var meta = new JsonElement?[stored.Length];
-        if (properties?.CoordinatesMeta is { ValueKind: JsonValueKind.Array } entries)
-            for (int i = 0; i < Math.Min(meta.Length, entries.GetArrayLength()); i++) meta[i] = entries[i];
+        if (properties?.CoordinatesMeta is { ValueKind: JsonValueKind.Array } array)
+        {
+            JsonElement[] entries = [.. array.EnumerateArray()];
+            for (int i = 0; i < Math.Min(meta.Length, entries.Length); i++) meta[i] = entries[i];
+        }
         meta = RouteProgress.InTravelOrder(meta, reverse);
 
         double[][] points = coords[..(end + 1)];
@@ -87,8 +90,7 @@ internal static class TemporaryRouteCopy
         return copy;
     }
 
-    // The entry of a point as it is stored, with the name the server gives a
-    // point without one (its Course API, getRoutePointName).
+    // The entry of a point as it is stored, with a name.
     // {"href":"/resources/waypoints/a"}, 2 -> {"href":"/resources/waypoints/a","name":"WP3"}
     private static JsonObject Entry(JsonElement? stored, int index)
     {
@@ -96,7 +98,7 @@ internal static class TemporaryRouteCopy
         if (stored is not { ValueKind: JsonValueKind.Object } from
             || !from.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String
             || string.IsNullOrWhiteSpace(name.GetString()))
-            entry["name"] = $"WP{index + 1}";
+            entry["name"] = RoutePointNames.Generic(index);
         return entry;
     }
 }

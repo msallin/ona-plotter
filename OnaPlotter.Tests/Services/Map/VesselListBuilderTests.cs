@@ -30,7 +30,7 @@ public class VesselListBuilderTests
     private static AisVessel Vessel(string ctx, double lat, double lon, double? sog, double? cog,
         DateTime? fixUtc = null)
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         store.Apply(ctx, "navigation.position",
             JsonSerializer.SerializeToElement(new { latitude = lat, longitude = lon }));
         if (sog is double s) store.Apply(ctx, "navigation.speedOverGround", s);
@@ -43,7 +43,7 @@ public class VesselListBuilderTests
     [Test]
     public async Task Build_ClosingTarget_GetsCpaAndColregs_SortedFirst()
     {
-        var now = DateTime.UtcNow;
+        var now = TestClock.FixedUtcNow;
         // Head-on closer 0.3 nm ahead; a far, parallel target 1 nm east.
         double dLon = 1852.0 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180.0));
         var far = Vessel("vessels.urn:mrn:imo:mmsi:222", OwnLat, OwnLon + dLon, 5.0, 0.0, now);
@@ -86,7 +86,7 @@ public class VesselListBuilderTests
         // Fix 60 s old, target heading north at 10 m/s from 600 m due
         // east: dead-reckoned it is 600 m further north, which changes
         // the CPA versus the stale fix.
-        var now = DateTime.UtcNow;
+        var now = TestClock.FixedUtcNow;
         double dLon = 600.0 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180.0));
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat, OwnLon + dLon, 10.0, 0.0, now.AddSeconds(-60));
         var own = Own(sog: 0.5);
@@ -104,7 +104,7 @@ public class VesselListBuilderTests
     [Test]
     public async Task Build_FixTooOldToProject_HasNoCpa()
     {
-        var now = DateTime.UtcNow;
+        var now = TestClock.FixedUtcNow;
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 555.6 / 111_320.0, OwnLon, 5.0, Math.PI,
             now - AisDeadReckoning.MaxProjectionAge - TimeSpan.FromSeconds(1));
 
@@ -117,7 +117,7 @@ public class VesselListBuilderTests
     [Test]
     public async Task Build_NoOwnFix_ListsTargetsWithoutRelativeFigures()
     {
-        var now = DateTime.UtcNow;
+        var now = TestClock.FixedUtcNow;
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat, OwnLon, 5.0, 0.0, now);
 
         var list = NewBuilder().Build([v], new NavigationData(), new FakeSettings(), now);
@@ -132,7 +132,11 @@ public class VesselListBuilderTests
     public async Task Build_ATargetNothingIsKnownOf_IsUnknown()
     {
         var now = TestClock.FixedUtcNow;
-        var v = new AisVessel("vessels.urn:mrn:signalk:uuid:5ee0e0aa") { Latitude = OwnLat, Longitude = OwnLon };
+        var v = TestAis.Vessel("vessels.urn:mrn:signalk:uuid:5ee0e0aa").With(v =>
+        {
+            v.Latitude = OwnLat;
+            v.Longitude = OwnLon;
+        });
 
         var list = NewBuilder().Build([v], new NavigationData(), new FakeSettings(), now);
 
@@ -157,7 +161,7 @@ public class VesselListBuilderTests
     public async Task Build_PassingAstern_NoBand_EvenClose()
     {
         // A crosser passing 300 m astern: close figures, no threat.
-        var now = DateTime.UtcNow;
+        var now = TestClock.FixedUtcNow;
         double dLon = 700.0 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180.0));
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 400.0 / 111_320.0, OwnLon + dLon, 5.0, 1.5 * Math.PI, now);
         var list = NewBuilder().Build([v], Own(), new FakeSettings(), now);
@@ -217,7 +221,7 @@ public class VesselListBuilderTests
     {
         // Target due north (0°T); helm on magnetic, 10° east variation:
         // the list reads 350°M.
-        var now = DateTime.UtcNow;
+        var now = TestClock.FixedUtcNow;
         var north = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 0.01, OwnLon, 5.0, Math.PI, now);
         var own = Own();
         own.PreferMagneticCourse = true;
@@ -231,7 +235,7 @@ public class VesselListBuilderTests
     [Test]
     public async Task Build_Bearing_HelmOnMagneticWithoutVariation_IsTrue()
     {
-        var now = DateTime.UtcNow;
+        var now = TestClock.FixedUtcNow;
         var north = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat + 0.01, OwnLon, 5.0, Math.PI, now);
         var own = Own();
         own.PreferMagneticCourse = true;

@@ -87,16 +87,12 @@
         else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight;
     };
 
-    // For a list that got a new last entry: the route's waypoints, and the raw
-    // stream, which grows too fast to glide ('instant'). A stale call, on an
-    // element that is gone, must not throw into Blazor's render.
-    window.scrollElementToBottom = function (el, behavior = 'smooth') {
+    // For the raw stream, which got a new last entry and grows too fast to
+    // glide there. A stale call, on an element that is gone, must not throw into
+    // Blazor's render.
+    window.scrollElementToBottom = function (el) {
         try {
-            if (el && typeof el.scrollTo === 'function') {
-                el.scrollTo({ top: el.scrollHeight, behavior });
-            } else if (el) {
-                el.scrollTop = el.scrollHeight;
-            }
+            if (el) el.scrollTop = el.scrollHeight;
         } catch (_) { /* gone */ }
     };
 

@@ -22,7 +22,7 @@ public class SignalkVesselNamesSeederTests
     private static (SignalkVesselNamesSeeder seeder, AisStore ais) Build(
         HttpStatusCode status, string body, TimeProvider clock)
     {
-        var ais = new AisStore(clock);
+        var ais = TestAis.Store(clock, new FakeSettings { AisRemoveMinutes = 10 });
         var seeder = new SignalkVesselNamesSeeder(
             ApiTestHelpers.JsonClient(_ => body, status),
             new FakeBaseUrl(),
@@ -242,7 +242,7 @@ public class SignalkVesselNamesSeederTests
     public async Task SeedAsync_TransportException_LogsButDoesNotThrow()
     {
         // Network failure / TLS error must not crash the receive loop.
-        var ais = new AisStore();
+        var ais = TestAis.Store();
         var logger = new RecordingLogger<SignalkVesselNamesSeeder>();
         var seeder = new SignalkVesselNamesSeeder(
             ApiTestHelpers.MockClient(_ => throw new HttpRequestException("boom")),

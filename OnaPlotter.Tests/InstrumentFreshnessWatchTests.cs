@@ -112,11 +112,11 @@ public class InstrumentFreshnessWatchTests
             loggerFactory: NullLoggerFactory.Instance,
             data: nav,
             track: new TrackBuffer(clock),
-            ais: new AisStore(clock),
+            ais: TestAis.Store(clock),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new AtonStore(),
+            atons: TestAis.Atons(clock),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
             time: clock);
         int changes = 0;
@@ -142,11 +142,11 @@ public class InstrumentFreshnessWatchTests
             loggerFactory: NullLoggerFactory.Instance,
             data: nav,
             track: new TrackBuffer(clock),
-            ais: new AisStore(clock),
+            ais: TestAis.Store(clock),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new AtonStore(),
+            atons: TestAis.Atons(clock),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
             time: clock);
         int calls = 0;
@@ -170,11 +170,11 @@ public class InstrumentFreshnessWatchTests
             loggerFactory: NullLoggerFactory.Instance,
             data: nav,
             track: new TrackBuffer(clock),
-            ais: new AisStore(clock),
+            ais: TestAis.Store(clock),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new AtonStore(),
+            atons: TestAis.Atons(clock),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
             time: clock);
         int changes = 0;

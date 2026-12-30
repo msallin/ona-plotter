@@ -12,7 +12,7 @@ public class AtonStoreTests
     [Test]
     public async Task Apply_UnseenContext_AddsToStore()
     {
-        var s = new AtonStore();
+        var s = TestAis.Atons();
         s.Apply("atons.urn:mrn:imo:mmsi:992111234", "name", Parse("\"BUOY\""));
         await Assert.That(s.Count).IsEqualTo(1);
     }
@@ -21,7 +21,7 @@ public class AtonStoreTests
     public async Task Version_AdvancesWithAChange_NotWithARepeat()
     {
         const string buoy = "atons.urn:mrn:imo:mmsi:992111234";
-        var s = new AtonStore();
+        var s = TestAis.Atons();
         int empty = s.Version;
         s.Apply(buoy, "name", Parse("\"BUOY\""));
         int named = s.Version;
@@ -37,7 +37,7 @@ public class AtonStoreTests
         // Store keeps every context that ever had a delta, but the
         // map only renders the ones with a position. GetAtons filters
         // to render-ready entries.
-        var s = new AtonStore();
+        var s = TestAis.Atons();
         s.Apply("atons.urn:mrn:imo:mmsi:1", "name", Parse("\"NO_POS\""));
         s.Apply("atons.urn:mrn:imo:mmsi:2", "navigation.position",
             Parse("{\"latitude\":1.0, \"longitude\":2.0}"));
@@ -53,7 +53,7 @@ public class AtonStoreTests
         // Snapshot is rebuilt only on version change. Two consecutive
         // calls without an Apply in between return the same array
         // reference.
-        var s = new AtonStore();
+        var s = TestAis.Atons();
         s.Apply("atons.urn:mrn:imo:mmsi:2", "navigation.position",
             Parse("{\"latitude\":1.0, \"longitude\":2.0}"));
         var first = s.GetAtons();
@@ -66,7 +66,7 @@ public class AtonStoreTests
     {
         // Conversely, a new Apply that changes the underlying state
         // should bust the cache so GetAtons returns a fresh snapshot.
-        var s = new AtonStore();
+        var s = TestAis.Atons();
         s.Apply("atons.urn:mrn:imo:mmsi:2", "navigation.position",
             Parse("{\"latitude\":1.0, \"longitude\":2.0}"));
         var first = s.GetAtons();
@@ -98,7 +98,7 @@ public class AtonStoreTests
     private static (AtonStore store, FakeTimeProvider time) StoreWithBuoy()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-        var s = new AtonStore(time);
+        var s = TestAis.Atons(time);
         const string ctx = "atons.urn:mrn:imo:mmsi:992111234";
         s.Apply(ctx, "name", Parse("\"BUOY\""));
         s.Apply(ctx, "navigation.position", Parse("""{"latitude":54.5,"longitude":10.2}"""));
@@ -132,7 +132,7 @@ public class AtonStoreTests
     public async Task ASilentMark_GoesADayAfterTheClockWasSetBack()
     {
         var clock = new SleepingTimeProvider();
-        var s = new AtonStore(clock);
+        var s = TestAis.Atons(clock);
         s.Apply("atons.urn:mrn:imo:mmsi:992111234", "navigation.position", Parse("""{"latitude":54.5,"longitude":10.2}"""));
         s.GetAtons();
 
@@ -150,7 +150,7 @@ public class AtonStoreTests
     public async Task AMark_GoesADayAfterItWasHeard_HoweverOftenItIsRepeated()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
-        var s = new AtonStore(time);
+        var s = TestAis.Atons(time);
         var heard = time.GetUtcNow().UtcDateTime.AddHours(-23);
         void Repeat() => s.Apply("atons.urn:mrn:imo:mmsi:992111234", "navigation.position",
             Parse("""{"latitude":54.5,"longitude":10.2}"""), heard);

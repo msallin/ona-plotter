@@ -10,18 +10,14 @@
 {
     @* RainViewer precipitation. The label says "Rain radar", not
        "Weather": rain is all this layer shows. *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@RainRadarVisible"
-               @onchange="(e) => OnToggleRainRadar.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">Rain radar</div>
-            <div class="chart-desc">RainViewer rain radar (past rain, not a forecast; not wind)</div>
-            @if (RainRadarStatus is not null)
-            {
-                <div class="chart-desc weather-status">@RainRadarStatus</div>
-            }
-        </div>
-    </label>
+    <LayerToggle Name="Rain radar"
+                 Description="RainViewer rain radar (past rain, not a forecast; not wind)"
+                 Value="RainRadarVisible" ValueChanged="OnToggleRainRadar">
+        @if (RainRadarStatus is not null)
+        {
+            <div class="chart-desc weather-status">@RainRadarStatus</div>
+        }
+    </LayerToggle>
     @* Opacity slider only when the radar is on - a slider for an
        overlay that isn't drawing reads as broken, and the row of
        chrome adds noise to the panel for no value. Range 5%-95% so
@@ -36,33 +32,18 @@
     }
     @* Wind barbs over the whole chart, for now or a later hour: the bar
        at the bottom of the chart chooses it. *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@WindForecastVisible"
-               @onchange="(e) => OnToggleWindForecast.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">Wind forecast</div>
-            <div class="chart-desc">Wind barbs in knots, up to 48 h ahead. Needs a weather provider plugin.</div>
-        </div>
-    </label>
+    <LayerToggle Name="Wind forecast"
+                 Description="Wind barbs in knots, up to 48 h ahead. Needs a weather provider plugin."
+                 Value="WindForecastVisible" ValueChanged="OnToggleWindForecast" />
     @* Arrows with their drift, for the time of the same bar. *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@TidalCurrentVisible"
-               @onchange="(e) => OnToggleTidalCurrent.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">Tidal current</div>
-            <div class="chart-desc">Predicted set and drift, up to 48 h ahead. Needs the signalk-tidal-currents plugin.</div>
-        </div>
-    </label>
+    <LayerToggle Name="Tidal current"
+                 Description="Predicted set and drift, up to 48 h ahead. Needs the signalk-tidal-currents plugin."
+                 Value="TidalCurrentVisible" ValueChanged="OnToggleTidalCurrent" />
     @* Forecast at each upcoming waypoint of the active route, from the
        server's weather provider plugin; not shown on a compact map. *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@RouteForecastLabels"
-               @onchange="(e) => OnToggleRouteForecastLabels.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">Forecast on route waypoints</div>
-            <div class="chart-desc">Wind, gust and waves at each waypoint's ETA. Needs a weather provider plugin.</div>
-        </div>
-    </label>
+    <LayerToggle Name="Forecast on route waypoints"
+                 Description="Wind, gust and waves at each waypoint's ETA. Needs a weather provider plugin."
+                 Value="RouteForecastLabels" ValueChanged="OnToggleRouteForecastLabels" />
 }
 
 @code {

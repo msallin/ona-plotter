@@ -1,3 +1,4 @@
+using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Utilities;
 
@@ -509,73 +510,50 @@ public class AppSettingsServiceTests
     }
 
     // === Marine POI categories ===
-    // Each category is a bool persisted at "marinePoi.{cat}.v1". Defaults
-    // to false so a fresh helm doesn't trigger Overpass round-trips on
-    // first chart load. Pinned: load -> default false; set -> persist
-    // canonical "true"/"false" string; load post-set -> read back the
-    // helm's choice.
 
     [Test]
-    public async Task MarinePoi_Defaults_AllFalse()
+    public async Task MarinePoi_NoneIsEnabledAtFirst()
     {
         var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
-        await Assert.That(svc.MarinePoiFuelEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiMarinaEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiHarbourEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiMooringEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiSlipwayEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiPierEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiChandleryEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiDrinkingWaterEnabled).IsFalse();
-        await Assert.That(svc.MarinePoiPumpOutEnabled).IsFalse();
+        await Assert.That(svc.EnabledMarinePois).IsEmpty();
     }
 
     [Test]
-    public async Task MarinePoi_Set_PersistsCanonicalString()
+    public async Task MarinePoi_EveryCategory_IsReadBackAfterAReload()
     {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
+        foreach (var category in Enum.GetValues<MarinePoiCategory>())
+        {
+            var kv = new InMemoryKv();
+            var svc = SettingsServiceFactory.Create(kv);
+            await svc.InitializeAsync();
+            await svc.SetMarinePoiAsync(category, true);
 
-        await svc.SetMarinePoiFuelEnabledAsync(true);
-        await svc.SetMarinePoiMarinaEnabledAsync(true);
+            var reloaded = SettingsServiceFactory.Create(kv);
+            await reloaded.InitializeAsync();
 
-        await Assert.That(await kv.GetAsync("marinePoi.fuel.v1")).IsEqualTo("true");
-        await Assert.That(await kv.GetAsync("marinePoi.marina.v1")).IsEqualTo("true");
+            await Assert.That(reloaded.EnabledMarinePois).IsEquivalentTo([category]).Because(category.ToString());
+        }
     }
 
+    // Whoever keeps the set compares references (IMarinePoiSettings).
     [Test]
-    public async Task MarinePoi_RoundTrip_RestoresEnabledSet()
+    public async Task MarinePoi_TheSetIsReplacedAtAChange_AndKeptOtherwise()
     {
-        // Helm enables Fuel + Pump-out; reload the service -> the
-        // settings come back as set. Mirrors the "load persisted
-        // values" pattern at the top of this file.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("marinePoi.fuel.v1", "true");
-        await kv.SetAsync("marinePoi.pumpOut.v1", "true");
-
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.MarinePoiFuelEnabled).IsTrue();
-        await Assert.That(svc.MarinePoiPumpOutEnabled).IsTrue();
-        // Untouched categories stay at default-false.
-        await Assert.That(svc.MarinePoiMarinaEnabled).IsFalse();
-    }
-
-    [Test]
-    public async Task MarinePoi_Set_FiresOnSettingsChanged()
-    {
-        // Controller listens via OnSettingsChanged; if the setter
-        // skipped the broadcast, a category checkbox flip wouldn't
-        // re-render or refetch.
         var svc = SettingsServiceFactory.Create(new InMemoryKv());
         await svc.InitializeAsync();
-        int fires = 0;
-        svc.OnSettingsChanged += () => fires++;
-        await svc.SetMarinePoiFuelEnabledAsync(true);
-        await Assert.That(fires).IsEqualTo(1);
+        var none = svc.EnabledMarinePois;
+
+        await svc.SetMarinePoiAsync(MarinePoiCategory.Fuel, true);
+        var fuel = svc.EnabledMarinePois;
+        await svc.SetMarinePoiAsync(MarinePoiCategory.Fuel, true);
+
+        await Assert.That(none).IsEmpty();
+        await Assert.That(fuel).IsEquivalentTo([MarinePoiCategory.Fuel]);
+        await Assert.That(svc.EnabledMarinePois).IsSameReferenceAs(fuel);
+        await svc.SetMarinePoiAsync(MarinePoiCategory.Fuel, false);
+        await Assert.That(svc.EnabledMarinePois).IsEmpty();
+        await Assert.That(fuel.Count).IsEqualTo(1);
     }
 
     // --- Stored values are held to the same range as the setters ------------

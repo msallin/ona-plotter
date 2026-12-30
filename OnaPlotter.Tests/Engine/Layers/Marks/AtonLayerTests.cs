@@ -251,7 +251,7 @@ public class AtonLayerTests
     [Test]
     public async Task The_Controllers_Push_Is_Drawn()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         var rig = new MarkRig();
         var (lat, lon) = rig.At(400, 300);
         store.Apply("atons.urn:mrn:imo:mmsi:992000001", "navigation.position",
@@ -275,7 +275,7 @@ public class AtonLayerTests
     [Arguments(53.9, 8.7, 25, SpriteShape.AtonStarboard)]
     public async Task A_Lateral_Mark_Has_The_Colour_Of_Where_It_Lies(double lat, double lon, int type, SpriteShape shape)
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         const string mark = "atons.urn:mrn:imo:mmsi:992000001";
         store.Apply(mark, "navigation.position", DeltaValue.FromPosition(lat, lon));
         store.Apply(mark, "atonType", DeltaValue.FromNumber(type));
@@ -517,7 +517,7 @@ public class AtonLayerTests
     {
         // The popup's title falls back to the MMSI or "AtoN"; the chart's
         // label does not.
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         store.Apply("atons.urn:mrn:imo:mmsi:992000001", "navigation.position", DeltaValue.FromPosition(54, 10));
         store.Apply("atons.urn:mrn:imo:mmsi:992000002", "navigation.position", DeltaValue.FromPosition(54, 10));
         store.Apply("atons.urn:mrn:imo:mmsi:992000002", "name", DeltaValue.FromString("Fairway"));

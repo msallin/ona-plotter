@@ -1,3 +1,5 @@
+@inherits SettingsSection
+
 @* Combined "Misc" section for the small toggles that don't merit
    their own section - currently AIS Aids to Navigation and AIS
    labels. Two consecutive single-checkbox sections waste vertical
@@ -17,34 +19,19 @@
        danger / safe water / special), plus virtual AtoNs. Fills in
        over the first few minutes after connect; AIS receivers
        broadcast each buoy roughly every 3 min. *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@AtonsVisible"
-               @onchange="(e) => OnToggleAtons.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">AtoNs (AIS)</div>
-            <div class="chart-desc">Buoys, beacons, lighthouses, racons, AIS base stations. Virtual AtoNs render dashed.</div>
-        </div>
-    </label>
+    <LayerToggle Name="AtoNs (AIS)"
+                 Description="Buoys, beacons, lighthouses, racons, AIS base stations. Virtual AtoNs render dashed."
+                 Value="Settings.AtonsVisible" ValueChanged="Settings.SetAtonsVisibleAsync" />
     @* AIS vessel name labels. Independent of harbor mode (harbor mode
        also hides labels while it's on); turning this off keeps labels
        hidden across harbor-mode toggles for the helm who prefers a
        cleaner chart. A distress beacon's label stays regardless
        (AisVesselPresentation.Label). *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@AisLabelsVisible"
-               @onchange="(e) => OnToggleAisLabels.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">AIS labels</div>
-            <div class="chart-desc">Vessel names next to each AIS marker. Off declutters dense areas. Distress beacons always show theirs.</div>
-        </div>
-    </label>
+    <LayerToggle Name="AIS labels"
+                 Description="Vessel names next to each AIS marker. Off declutters dense areas. Distress beacons always show theirs."
+                 Value="Settings.AisLabelsVisible" ValueChanged="Settings.SetAisLabelsVisibleAsync" />
 }
 
 @code {
-    [Parameter] public bool AtonsVisible { get; set; }
-    [Parameter] public bool AisLabelsVisible { get; set; } = true;
-    [Parameter] public EventCallback<bool> OnToggleAtons { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleAisLabels { get; set; }
-
     private bool expanded = false;
 }

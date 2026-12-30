@@ -23,8 +23,8 @@ public class SignalkClientAtonTests
     private static (SignalkClient client, AtonStore store, AisStore ais) NewClient(string now = Stamp)
     {
         var time = new FakeTimeProvider(DateTimeOffset.Parse(now, CultureInfo.InvariantCulture));
-        var atons = new AtonStore(time);
-        var ais = new AisStore(time);
+        var atons = TestAis.Atons(time);
+        var ais = TestAis.Store(time);
         var c = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,

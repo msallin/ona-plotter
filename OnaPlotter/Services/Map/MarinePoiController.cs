@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Engine.Facades;
@@ -28,7 +27,7 @@ public sealed record MarinePoiPayload(
 /// <summary>
 /// Owns the OSM marine-POI overlay's runtime: the cache-first render
 /// path, the Overpass fetch trigger on viewport change, and the
-/// per-category enable mask threaded from <see cref="IMarinePoiSettings"/>.
+/// categories the helm ticked (<see cref="IMarinePoiSettings"/>).
 ///
 /// <para><b>Lifecycle</b>. Instantiated by Map.razor in
 /// <c>OnAfterRenderAsync</c> once the chart exists. Map.razor
@@ -117,9 +116,6 @@ public sealed class MarinePoiController : IAsyncDisposable
     // gets no margin for TooTallKept.
     private double _tooTall = double.PositiveInfinity;
     private long _tooTallAt;
-    private ImmutableHashSet<MarinePoiCategory>? _enabled;
-    private (bool Fuel, bool Marina, bool Harbour, bool Mooring,
-        bool Slipway, bool Pier, bool Chandlery, bool DrinkingWater, bool PumpOut) _enabledFlags;
 
     public MarinePoiController(
         IMarinePoiService service,
@@ -144,7 +140,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// helm hides the layer by unticking every category, no separate
     /// master toggle.</para>
     /// </summary>
-    public bool AnyCategoryEnabled => GetEnabledCategories().Count > 0;
+    public bool AnyCategoryEnabled => _settings.EnabledMarinePois.Count > 0;
 
     /// <summary>
     /// Map page reports a new viewport. Cache-render immediately,
@@ -200,41 +196,26 @@ public sealed class MarinePoiController : IAsyncDisposable
         return true;
     }
 
-    // The marine-POI flags the chart shows. OnSettingsChanged fires for ANY
+    // The categories the chart shows. OnSettingsChanged fires for ANY
     // setting (font size, night mode, ...); re-rendering, cancelling the
     // in-flight fetch and re-scheduling on every fire would be wasted work
-    // when none of the marine-POI flags changed. Null after a push failed:
-    // the next change then pushes whatever it is.
-    private (bool Fuel, bool Marina, bool Harbour, bool Mooring,
-        bool Slipway, bool Pier, bool Chandlery, bool DrinkingWater, bool PumpOut)?
-        _flagsOnChart;
-
-    private (bool Fuel, bool Marina, bool Harbour, bool Mooring,
-        bool Slipway, bool Pier, bool Chandlery, bool DrinkingWater, bool PumpOut)
-        SnapshotFlags() => (
-            _settings.MarinePoiFuelEnabled,
-            _settings.MarinePoiMarinaEnabled,
-            _settings.MarinePoiHarbourEnabled,
-            _settings.MarinePoiMooringEnabled,
-            _settings.MarinePoiSlipwayEnabled,
-            _settings.MarinePoiPierEnabled,
-            _settings.MarinePoiChandleryEnabled,
-            _settings.MarinePoiDrinkingWaterEnabled,
-            _settings.MarinePoiPumpOutEnabled);
+    // when no category changed. Null after a push failed: the next change
+    // then pushes whatever it is.
+    private IReadOnlySet<MarinePoiCategory>? _onChart;
 
     /// <summary>
     /// Settings changed. Re-render the cache + schedule fetch ONLY
-    /// when one of the marine-POI flags actually changed; an unrelated
+    /// when the enabled categories actually changed; an unrelated
     /// setting flip (font size, harbor mode, night mode, ...) is a
     /// no-op here. Called from <see cref="IAppSettings.OnSettingsChanged"/>.
     /// </summary>
     public async Task OnSettingsChangedAsync()
     {
         if (!_hasViewport) return;
-        var current = SnapshotFlags();
-        if (current == _flagsOnChart) return;
+        var current = _settings.EnabledMarinePois;
+        if (ReferenceEquals(current, _onChart)) return;
         // Before the push, for a change that arrives during it.
-        _flagsOnChart = current;
+        _onChart = current;
         try
         {
             _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
@@ -242,7 +223,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         }
         catch
         {
-            _flagsOnChart = null;
+            _onChart = null;
             throw;
         }
         ScheduleFetch();
@@ -250,16 +231,15 @@ public sealed class MarinePoiController : IAsyncDisposable
 
     /// <summary>
     /// Once-on-init: push the persisted visibility flag so the
-    /// layer's master gate is in sync from first paint, and seed the
-    /// settings-change diff-cache so the first OnSettingsChanged tick
-    /// after init doesn't false-trigger a re-render on a non-marine-POI
-    /// flag change.
+    /// layer's master gate is in sync from first paint, and note what is on
+    /// the chart so the first change of another setting after init doesn't
+    /// re-render.
     /// </summary>
     public void Init()
     {
-        var current = SnapshotFlags();
+        var current = _settings.EnabledMarinePois;
         _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
-        _flagsOnChart = current;
+        _onChart = current;
     }
 
     /// <summary>Cancel any in-flight debounce / HTTP and tear down.</summary>
@@ -275,7 +255,7 @@ public sealed class MarinePoiController : IAsyncDisposable
 
     private async Task RenderFromCacheAsync()
     {
-        var enabled = GetEnabledCategories();
+        var enabled = _settings.EnabledMarinePois;
         if (enabled.Count == 0)
         {
             // Nothing to show - push an empty list so any leftover
@@ -297,7 +277,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     {
         // The page may have left while the cache was read.
         if (_isDisposed) return;
-        var enabled = GetEnabledCategories();
+        var enabled = _settings.EnabledMarinePois;
         if (enabled.Count > 0 && _zoom < MinFetchZoom) return;
 
         var view = new GeoBounds(_south, _west, _north, _east);
@@ -394,9 +374,9 @@ public sealed class MarinePoiController : IAsyncDisposable
     }
 
     /// <summary>What one fetch asks for: a view, or more than that.</summary>
-    private sealed record Coverage(GeoBounds Box, ImmutableHashSet<MarinePoiCategory> Categories, bool HasMargin)
+    private sealed record Coverage(GeoBounds Box, IReadOnlySet<MarinePoiCategory> Categories, bool HasMargin)
     {
-        public bool Covers(GeoBounds view, ImmutableHashSet<MarinePoiCategory> categories) =>
+        public bool Covers(GeoBounds view, IReadOnlySet<MarinePoiCategory> categories) =>
             Box.South <= view.South && view.North <= Box.North
             && Box.West <= view.West && view.East <= Box.East
             // One of them across the antimeridian: not comparable.
@@ -404,34 +384,11 @@ public sealed class MarinePoiController : IAsyncDisposable
             && categories.IsSubsetOf(Categories);
     }
 
-    // Asked for on every viewport and fetch, and built anew only when a
-    // category switch changed.
-    private ImmutableHashSet<MarinePoiCategory> GetEnabledCategories()
-    {
-        var flags = SnapshotFlags();
-        if (_enabled is null || flags != _enabledFlags)
-        {
-            var b = ImmutableHashSet.CreateBuilder<MarinePoiCategory>();
-            if (flags.Fuel) b.Add(MarinePoiCategory.Fuel);
-            if (flags.Marina) b.Add(MarinePoiCategory.Marina);
-            if (flags.Harbour) b.Add(MarinePoiCategory.Harbour);
-            if (flags.Mooring) b.Add(MarinePoiCategory.Mooring);
-            if (flags.Slipway) b.Add(MarinePoiCategory.Slipway);
-            if (flags.Pier) b.Add(MarinePoiCategory.Pier);
-            if (flags.Chandlery) b.Add(MarinePoiCategory.Chandlery);
-            if (flags.DrinkingWater) b.Add(MarinePoiCategory.DrinkingWater);
-            if (flags.PumpOut) b.Add(MarinePoiCategory.PumpOut);
-            _enabled = b.ToImmutable();
-            _enabledFlags = flags;
-        }
-        return _enabled;
-    }
-
     /// <param name="pois">Each has at least one of the
     /// <paramref name="enabled"/> categories.</param>
     /// <param name="enabled">What the helm ticked.</param>
     private static MarinePoiPayload[] ToPayloads(
-        IReadOnlyList<MarinePoi> pois, ImmutableHashSet<MarinePoiCategory> enabled)
+        IReadOnlyList<MarinePoi> pois, IReadOnlySet<MarinePoiCategory> enabled)
     {
         var arr = new MarinePoiPayload[pois.Count];
         for (int i = 0; i < pois.Count; i++)

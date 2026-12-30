@@ -297,7 +297,7 @@ internal static class ResourceHttp
         T? resource = null;
         try { resource = read(r.Value); }
         catch (Exception ex) when (IsMalformed(ex)) { logger.LogWarning(ex, "[resources] malformed {Url}", url); }
-        return resource is null ? ApiResult<T>.Fail("malformed response", (int)System.Net.HttpStatusCode.OK) : ApiResult<T>.Ok(resource);
+        return resource is null ? ApiResult<T>.Unreadable("malformed response") : ApiResult<T>.Ok(resource);
     }
 
     /// <summary>PUTs a whole resource, which creates it at the id of

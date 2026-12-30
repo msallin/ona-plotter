@@ -45,14 +45,14 @@ public class ResourceLifecycleTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            track: new TrackBuffer(TestClock.New()),
+            ais: TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            atons: TestAis.Atons(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
+            time: TestClock.New());
 
         var routes = new FakeRouteApi();
         var waypoints = new FakeWaypointApi();
@@ -485,14 +485,14 @@ public class ResourceLifecycleTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            track: new TrackBuffer(TestClock.New()),
+            ais: TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            atons: TestAis.Atons(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
+            time: TestClock.New());
         var store = new ResourceStore(routeApi, waypointApi, noteApi, regionApi, client,
             NullLogger<ResourceStore>.Instance, TimeProvider.System);
 

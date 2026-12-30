@@ -1,14 +1,5 @@
-@* Trip detail panel.
-   Sliding overlay that opens when the helm clicks a row in History's
-   table view. Shows rich per-trip stats (durations, SOG / TWS
-   aggregates, dwell breakdown, heading distribution) plus the same
-   action buttons the table row carries so the helm can drive
-   everything from inside the detail without round-tripping.
-
-   Component (vs an inlined block in History.razor) so the panel +
-   its layout-derived stats can be unit-tested via bUnit later, and
-   so the History page's @code section doesn't bloat further with
-   per-stat formatters. *@
+@* One trip in detail, over the table or the map of the History page, with the
+   actions of its row. *@
 @using OnaPlotter.Components.History
 @using OnaPlotter.Engine
 @using OnaPlotter.Models
@@ -66,8 +57,6 @@
             </div>
         }
 
-        @* Time window chip row - start, end (local time) plus the
-           UTC timestamps for export reference. *@
         <div class="trip-window-section">
             <div class="trip-section-title">Time window</div>
             <div class="trip-window-row">
@@ -82,10 +71,7 @@
             </div>
         </div>
 
-        @* Position section.
-           - Trip (moving): start + end lat/lon so the helm can read the
-             beginning + ending fix without going to the map.
-           - Stationary: a single position, the mean of the fixes. *@
+        @* A stay has one position, the mean of its fixes. *@
         <div class="trip-window-section">
             <div class="trip-section-title">Position</div>
             <div class="trip-window-row">
@@ -130,16 +116,12 @@
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
-    /// <summary>Headline segment driving the title + stats grid.
-    /// Required.</summary>
     [Parameter, EditorRequired] public TrackSegment Segment { get; set; } = default!;
 
     /// <summary>How positions are written.</summary>
     [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
 
-    /// <summary>Slice of <c>TrackPoint</c>s belonging to the segment.
-    /// Used by the heading-distribution histogram. Empty list is
-    /// fine - the histogram simply doesn't render.</summary>
+    /// <summary>The points of <see cref="Segment"/>.</summary>
     [Parameter, EditorRequired]
     public ArraySegment<TrackPoint> Points { get; set; } = ArraySegment<TrackPoint>.Empty;
 
@@ -187,11 +169,7 @@
 
     protected override void OnParametersSet()
     {
-        // Drop caches when the parent swaps the trip under us (helm
-        // clicks a different row, or a new load replaces the track).
-        // The page also re-renders the panel on every playback step
-        // with the same trip; the figures hold for those. The ??
-        // assignments in the properties handle re-build lazily.
+        // The page renders the panel with the same trip over and over.
         if (_figuresOf == Points) return;
         _figuresOf = Points;
         _headings = null;

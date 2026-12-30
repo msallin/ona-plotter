@@ -73,6 +73,7 @@ public class MapPageLayersPanelTests
     {
         using var ctx = new BunitContext();
         ctx.Services.AddSingleton<IConfirmationService>(new FakeConfirmationService());
+        ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
         string? typed = null;
         var cut = ctx.Render<LayersPanel>(p => p
             .Add(x => x.AvailableCharts, [new SignalkChart(), new SignalkChart(), new SignalkChart()])
@@ -183,16 +184,36 @@ public class MapPageLayersPanelTests
         ("Expand all HUDs", nameof(FakeSettings.ExpandAllHud)));
 
     [Test]
-    public Task Marine_Services() => FlipAsync("Marine services",
-        ("Fuel", nameof(FakeSettings.MarinePoiFuelEnabled)),
-        ("Marina", nameof(FakeSettings.MarinePoiMarinaEnabled)),
-        ("Harbour", nameof(FakeSettings.MarinePoiHarbourEnabled)),
-        ("Mooring", nameof(FakeSettings.MarinePoiMooringEnabled)),
-        ("Slipway", nameof(FakeSettings.MarinePoiSlipwayEnabled)),
-        ("Pier / jetty", nameof(FakeSettings.MarinePoiPierEnabled)),
-        ("Chandlery", nameof(FakeSettings.MarinePoiChandleryEnabled)),
-        ("Drinking water", nameof(FakeSettings.MarinePoiDrinkingWaterEnabled)),
-        ("Pump-out", nameof(FakeSettings.MarinePoiPumpOutEnabled)));
+    public async Task Marine_Services()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        var switches = Read(page.Settings);
+        (MarinePoiCategory Category, string Row)[] rows =
+        [
+            (MarinePoiCategory.Fuel, "Fuel"),
+            (MarinePoiCategory.Marina, "Marina"),
+            (MarinePoiCategory.Harbour, "Harbour"),
+            (MarinePoiCategory.Mooring, "Mooring"),
+            (MarinePoiCategory.Slipway, "Slipway"),
+            (MarinePoiCategory.Pier, "Pier / jetty"),
+            (MarinePoiCategory.Chandlery, "Chandlery"),
+            (MarinePoiCategory.DrinkingWater, "Drinking water"),
+            (MarinePoiCategory.PumpOut, "Pump-out"),
+        ];
+        await Assert.That(rows.Select(r => r.Category)).IsEquivalentTo(Enum.GetValues<MarinePoiCategory>());
+
+        var ticked = new List<MarinePoiCategory>();
+        foreach (var (category, row) in rows)
+        {
+            ticked.Add(category);
+            await page.ToggleLayerAsync("Marine services", row, true);
+            await Assert.That(page.Settings.EnabledMarinePois).IsEquivalentTo(ticked).Because(row);
+        }
+        await page.ToggleLayerAsync("Marine services", "Fuel", false);
+
+        await Assert.That(page.Settings.EnabledMarinePois).IsEquivalentTo(ticked.Skip(1));
+        await Assert.That(Read(page.Settings)).IsEquivalentTo(switches);
+    }
 
     [Test]
     public Task Misc() => FlipAsync("Misc",
@@ -251,6 +272,24 @@ public class MapPageLayersPanelTests
         await page.Cut.Find("select[aria-label='Ship track sampling resolution']").ChangeAsync(new() { Value = "5m" });
 
         await Assert.That((page.Settings.ServerTrackDuration, page.Settings.ServerTrackResolution)).IsEqualTo(("3d", "5m"));
+    }
+
+    // The sections write the settings themselves; the page's HUD reads them.
+    [Test]
+    public async Task A_Card_Switched_Off_While_The_Chart_Starts_Leaves_The_Page()
+    {
+        await using var page = new MapPageFixture();
+        var engine = new TaskCompletionSource();
+        page.EngineGate = engine.Task;
+        await page.OpenAsync();
+        var hud = () => page.Cut.FindComponent<MapHud>().Instance;
+        await Assert.That(hud().ShowDefaultHud).IsTrue();
+
+        await page.ToggleLayerAsync("HUDs", "Default cards", false);
+
+        await Assert.That(hud().ShowDefaultHud).IsFalse();
+        engine.SetResult();
+        await page.ReadyAsync();
     }
 
     [Test]

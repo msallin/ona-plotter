@@ -109,19 +109,22 @@ public static class TemporaryRoute
     internal static int? LegStartIndex(SignalkRoute route, bool reverse)
     {
         if (route.Feature?.Properties?.CoordinatesMeta is not { ValueKind: JsonValueKind.Array } entries) return null;
-        int count = entries.GetArrayLength();
-        for (int i = count - 1; i >= 0; i--)
-            if (IsLegStart(route, reverse ? count - 1 - i : i)) return i;
-        return null;
+        // In one pass: each access by index walks the array from its start.
+        int count = 0;
+        int? found = null;
+        foreach (var entry in entries.EnumerateArray())
+        {
+            // Followed from its end, the first one stored is the last.
+            if ((!reverse || found is null) && IsLegStart(entry)) found = count;
+            count++;
+        }
+        return reverse ? count - 1 - found : found;
     }
 
-    /// <summary>Whether a point of the route is where a leg began.</summary>
-    /// <param name="route">The route.</param>
-    /// <param name="index">0-based index in the stored order.</param>
-    internal static bool IsLegStart(SignalkRoute route, int index) =>
-        route.Feature?.Properties?.CoordinatesMeta is { ValueKind: JsonValueKind.Array } entries
-        && index < entries.GetArrayLength()
-        && entries[index] is { ValueKind: JsonValueKind.Object } entry
+    /// <summary>Whether a point of the route, by its coordinatesMeta entry, is
+    /// where a leg began.</summary>
+    internal static bool IsLegStart(JsonElement entry) =>
+        entry is { ValueKind: JsonValueKind.Object }
         && entry.TryGetProperty(Mark, out var mark) && mark.ValueKind == JsonValueKind.Object
         && mark.TryGetProperty(LegStart, out var isStart) && isStart.ValueKind == JsonValueKind.True;
 

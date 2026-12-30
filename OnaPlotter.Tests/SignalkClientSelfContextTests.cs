@@ -16,19 +16,19 @@ public class SignalkClientSelfContextTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
+            track: new TrackBuffer(TestClock.New()),
             ais: store,
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new OnaPlotter.Services.AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            atons: TestAis.Atons(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
+            time: TestClock.New());
 
     [Test]
     public async Task IsSelfContext_Empty_Or_SelfLiteral_Always_True()
     {
-        var client = BuildClient(new AisStore());
+        var client = BuildClient(TestAis.Store());
         await Assert.That(client.IsSelfContext(null)).IsTrue();
         await Assert.That(client.IsSelfContext("")).IsTrue();
         await Assert.That(client.IsSelfContext("vessels.self")).IsTrue();
@@ -39,7 +39,7 @@ public class SignalkClientSelfContextTests
     {
         // Before SetSelfContext is called, any non-self-literal context
         // looks like a third-party AIS vessel and routes there.
-        var client = BuildClient(new AisStore());
+        var client = BuildClient(TestAis.Store());
         await Assert.That(client.IsSelfContext("vessels.urn:mrn:imo:mmsi:244123456")).IsFalse();
     }
 
@@ -49,11 +49,11 @@ public class SignalkClientSelfContextTests
         // Some servers publish the self URN with the "vessels." prefix,
         // others without. Both forms must end up matching delta contexts
         // that ALWAYS have the prefix.
-        var prefixed = BuildClient(new AisStore());
+        var prefixed = BuildClient(TestAis.Store());
         prefixed.SetSelfContext("vessels.urn:mrn:imo:mmsi:244000001");
         await Assert.That(prefixed.IsSelfContext("vessels.urn:mrn:imo:mmsi:244000001")).IsTrue();
 
-        var bare = BuildClient(new AisStore());
+        var bare = BuildClient(TestAis.Store());
         bare.SetSelfContext("urn:mrn:imo:mmsi:244000002");
         await Assert.That(bare.IsSelfContext("vessels.urn:mrn:imo:mmsi:244000002")).IsTrue();
     }
@@ -65,7 +65,7 @@ public class SignalkClientSelfContextTests
         // own-boat landed in AisStore before we knew who self was.
         // SetSelfContext must sweep it out so the Map doesn't render a
         // ghost own-boat in the vessel list.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = System.Text.Json.JsonSerializer.SerializeToElement(
             new { latitude = 47.4, longitude = 8.5 });
         store.Apply("vessels.urn:mrn:imo:mmsi:244000003", "navigation.position", pos);
@@ -83,7 +83,7 @@ public class SignalkClientSelfContextTests
         // Server-sent empty string must not crash; subsequent
         // IsSelfContext queries for a real URN should return false
         // (no over-matching).
-        var client = BuildClient(new AisStore());
+        var client = BuildClient(TestAis.Store());
         client.SetSelfContext("");
         await Assert.That(client.IsSelfContext("vessels.urn:mrn:imo:mmsi:foo")).IsFalse();
     }

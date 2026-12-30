@@ -20,6 +20,7 @@ using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Settings;
 using OnaPlotter.Services.State;
 using OnaPlotter.Tests.Engine;
 using OnaPlotter.Tests.Services.Resources;
@@ -33,7 +34,7 @@ namespace OnaPlotter.Tests.Components;
 /// it, and an engine that cannot draw says so in the map area while the
 /// trips stay usable. Also pins the load: what is asked for, what the page and
 /// the chart show of its outcome, the boat marker, the points an open trip
-/// panel is given and what becomes of a trip saved as a route.
+/// panel is given and which trip an action is about.
 /// </summary>
 public class HistoryMapLifecycleTests
 {
@@ -62,7 +63,7 @@ public class HistoryMapLifecycleTests
         var toasts = new FakeToastService();
         var baseUrl = new FakeBaseUrl();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(time), new TrackBuffer(time),
-            new AisStore(), new HttpClient(), settings, new ServerNotificationStore(), new AtonStore(),
+            TestAis.Store(time), new HttpClient(), settings, new ServerNotificationStore(), TestAis.Atons(time),
             new RadarStateStore(time, new FakeBaseUrl()), time);
 
         ctx.Services.AddSingleton<IAppSettings>(settings);
@@ -77,6 +78,9 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton<IConfirmationService>(new ConfirmationService());
         ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
         ctx.Services.AddSingleton(new FileDownload(ctx.JSInterop.JSRuntime));
+        ctx.Services.AddSingleton<IMapDisplaySettings>(settings);
+        ctx.Services.AddSingleton<IUnitPreferences>(new FakeUnitPreferences());
+        ctx.Services.AddTransient<TripActions>();
         ctx.Services.AddSingleton(new HistoryPageState(time));
         ctx.Services.AddSingleton(new StatsPageState(time));
         ctx.Services.AddSingleton<TimeProvider>(time);
@@ -303,6 +307,7 @@ public class HistoryMapLifecycleTests
 
         await Assert.That(Lines(gl)).IsEqualTo(1);
         await Assert.That(cut.FindAll(".history-scrub").Count).IsEqualTo(1);
+        await Assert.That(((FakeToastService)ctx.Services.GetRequiredService<IToastService>()).Shown).IsEmpty();
     }
 
     [Test]
@@ -425,47 +430,63 @@ public class HistoryMapLifecycleTests
     }
 
     [Test]
-    public async Task The_Vector_Base_Map_Is_Not_Offered()
+    public async Task The_Chart_Picker_Follows_The_Map_And_Keeps_Its_Choice_Under_The_Table()
     {
-        // It is the page's base layer already.
+        SignalkChart[] charts = [HistoryChartsTests.Chart("fiji", 170, -25, -170, -10), HistoryChartsTests.Chart("solent", -2, 50, -1, 51)];
         var gl = new FakeGlBridge();
-        await using var ctx = NewContext(Loaded(gl), new OneTripApi(),
-            new FakeChartApi([.. OnaPlotter.Utilities.BuiltInCharts.All,
-                OnaPlotter.Utilities.BuiltInCharts.VectorBase("https://tiles.example/{z}/{x}/{y}.pbf")]));
+        await using var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi(charts));
         var cut = ctx.Render<History>();
-        await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Contains("Charts (")));
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 1);
+        bool Hidden() => cut.Find(".history-controls").HasAttribute("hidden");
+        async Task<string> ListedAsync(double south, double west, double north, double east)
+        {
+            await cut.InvokeAsync(() => cut.Instance.OnHistoryViewportChanged(south, west, north, east));
+            return string.Join(",", cut.FindAll(".history-charts-item").Select(row =>
+                row.TextContent.Trim() + (row.QuerySelector("input")!.HasAttribute("checked") ? " on" : "")));
+        }
+        await cut.InvokeAsync(() => cut.Instance.OnHistoryViewportChanged(-19, 176, -17, 179));
+        cut.Render();
+        await TapAsync(cut, "Charts (0 / 1)");
+        await Assert.That(await ListedAsync(-19, 176, -17, 179)).IsEqualTo("fiji");
+        await cut.InvokeAsync(() => cut.Find(".history-charts-item input").ChangeAsync(new() { Value = true }));
 
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Contains("Charts (")).ClickAsync(new()));
+        await TapAsync(cut, "Table");
+        await Assert.That(Hidden()).IsTrue();
+        await TapAsync(cut, "Map");
 
-        await Assert.That(cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim()))
-            .IsEquivalentTo(["OpenStreetMap", "OpenSeaMap"]);
+        await Assert.That(Hidden()).IsFalse();
+        await Assert.That(await ListedAsync(50.2, -1.8, 50.8, -1.2)).IsEqualTo("fiji on,solent");
     }
 
     [Test]
-    public async Task The_Charts_In_View_And_Those_Switched_On_Are_Listed()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Trip_Opened_On_The_Map_Fills_It(bool fromItsDetail)
     {
-        static SignalkChart Chart(string name, params double[]? bounds) => new()
-        {
-            Identifier = name, Name = name, TilemapUrl = $"https://charts/{name}/{{z}}/{{x}}/{{y}}.png", Bounds = bounds,
-        };
-        await using var ctx = NewContext(Loaded(new FakeGlBridge()), new OneTripApi(),
-            new FakeChartApi(Chart("fiji", 170, -25, -170, -10), Chart("solent", -2, 50, -1, 51), Chart("world", null)));
+        var gl = new FakeGlBridge();
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(gl), api, new FakeChartApi(
+            HistoryChartsTests.Chart("first", 7, 46, 9, 48), HistoryChartsTests.Chart("second", 7, 49, 9, 51)));
         var cut = ctx.Render<History>();
-        await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Contains("Charts (")));
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Contains("Charts (")).ClickAsync(new()));
-        IEnumerable<string> Listed() => cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim());
-        Task View(double south, double west, double north, double east) =>
-            cut.InvokeAsync(() => cut.Instance.OnHistoryViewportChanged(south, west, north, east));
+        await Eventually.Is(() => api.Requests == 1);
+        TrackPoint[] track = [.. Trip(47).Select(p => p with { Timestamp = p.Timestamp.AddHours(-5) }), .. Trip(50)];
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(track));
+        await Eventually.Is(() => gl.Events is not null && Lines(gl) == 2);
+        await TapAsync(cut, "Charts (0 / 2)");
+        await TapAsync(cut, "Table");
 
-        await View(-19, 176, -17, 179);
-        await Assert.That(Listed()).IsEquivalentTo(["fiji", "world"]);
+        if (fromItsDetail)
+        {
+            await cut.InvokeAsync(() => cut.FindAll(".history-trip-row")[1].ClickAsync(new()));
+            var detail = cut.FindComponent<Stub<TripDetailPanel>>().Instance.Parameters;
+            await cut.InvokeAsync(() => detail.Get(p => p.OnOpenOnMap).InvokeAsync());
+        }
+        else await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Open").ClickAsync(new()));
 
-        await cut.InvokeAsync(() => cut.FindAll(".history-charts-item input")[0].ChangeAsync(new() { Value = true }));
-        await View(50.2, -1.8, 50.8, -1.2);
-        await Assert.That(Listed()).IsEquivalentTo(["fiji", "solent", "world"]);
-
-        await cut.InvokeAsync(() => cut.FindAll(".history-charts-item input")[0].ChangeAsync(new() { Value = false }));
-        await Assert.That(Listed()).IsEquivalentTo(["solent", "world"]);
+        await Assert.That(cut.FindAll(".history-table-view")).IsEmpty();
+        await Assert.That(cut.FindComponents<Stub<TripDetailPanel>>()).IsEmpty();
+        gl.Settle();
+        await Eventually.Is(() => string.Join(",", cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim())) == "second");
     }
 
     [Test]
@@ -902,44 +923,6 @@ public class HistoryMapLifecycleTests
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
 
         await Eventually.Is(() => Lines(gl) == 0);
-    }
-
-    [Test]
-    public async Task A_Trip_Whose_Save_Got_No_Answer_Is_One_Route_After_The_Next_Try()
-    {
-        List<(string Id, string Name)> sent = [];
-        bool answers = false;
-        var routes = new FakeRouteApi
-        {
-            CreateHook = (id, name) =>
-            {
-                sent.Add((id, name));
-                var route = new SignalkRoute { Id = id, Name = name };
-                return answers
-                    ? ResourceWriteResult<SignalkRoute>.Stored(route)
-                    : ResourceWriteResult<SignalkRoute>.Failed(route, "timeout", null);
-            },
-        };
-        await using var ctx = NewContext(Loaded(new FakeGlBridge()), new OneTripApi(), new FakeChartApi(), routes: routes);
-        var confirmations = new FakeConfirmationService();
-        ctx.Services.AddSingleton<IConfirmationService>(confirmations);
-        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
-        var cut = ctx.Render<History>();
-        await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
-        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
-        async Task<string> SaveAsync(string name)
-        {
-            confirmations.AutoPromptValue = name;
-            await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Single(b => b.TextContent == "Save").ClickAsync(new()));
-            return toasts.Shown[^1].Message;
-        }
-
-        await Assert.That(await SaveAsync("Out")).Contains("Saving again writes over it");
-        answers = true;
-        await Assert.That(await SaveAsync("Out and back")).IsEqualTo("Saved as route 'Out and back'");
-
-        await Assert.That(sent).IsEquivalentTo([(sent[0].Id, "Out"), (sent[0].Id, "Out and back")]);
-        await Assert.That(Guid.Parse(sent[0].Id).Version).IsEqualTo(4);
     }
 
     [Test]

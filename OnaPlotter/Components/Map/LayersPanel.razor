@@ -116,42 +116,14 @@
 
     @* HUD visibility toggles - mirrors the Settings page so the
        helm can declutter the chart without leaving the Map. *@
-    <HudsSection ShowDefaultHud="ShowDefaultHud"
-                 ShowAutopilotHud="ShowAutopilotHud"
-                 ShowRadarHud="ShowRadarHud"
-                 ShowWeatherHud="ShowWeatherHud"
-                 BigType="BigType"
-                 ExpandAllHud="ExpandAllHud"
-                 OnToggleDefaultHud="OnToggleShowDefaultHud"
-                 OnToggleAutopilotHud="OnToggleShowAutopilotHud"
-                 OnToggleRadarHud="OnToggleShowRadarHud"
-                 OnToggleWeatherHud="OnToggleShowWeatherHud"
-                 OnToggleBigType="OnToggleBigType"
-                 OnToggleExpandAllHud="OnToggleExpandAllHud" />
+    <HudsSection />
 
     @* OSM marine services overlay (Layers > Marine services). Off
        by default; helm opts in per-category. Cached responses keep
        markers visible offline. With no master toggle, the layer is
        implicitly "on" whenever at least one category is ticked -
        untick every category to hide the overlay. *@
-    <MarineServicesSection FuelEnabled="MarinePoiFuelEnabled"
-                           MarinaEnabled="MarinePoiMarinaEnabled"
-                           HarbourEnabled="MarinePoiHarbourEnabled"
-                           MooringEnabled="MarinePoiMooringEnabled"
-                           SlipwayEnabled="MarinePoiSlipwayEnabled"
-                           PierEnabled="MarinePoiPierEnabled"
-                           ChandleryEnabled="MarinePoiChandleryEnabled"
-                           DrinkingWaterEnabled="MarinePoiDrinkingWaterEnabled"
-                           PumpOutEnabled="MarinePoiPumpOutEnabled"
-                           OnToggleFuel="OnToggleMarinePoiFuel"
-                           OnToggleMarina="OnToggleMarinePoiMarina"
-                           OnToggleHarbour="OnToggleMarinePoiHarbour"
-                           OnToggleMooring="OnToggleMarinePoiMooring"
-                           OnToggleSlipway="OnToggleMarinePoiSlipway"
-                           OnTogglePier="OnToggleMarinePoiPier"
-                           OnToggleChandlery="OnToggleMarinePoiChandlery"
-                           OnToggleDrinkingWater="OnToggleMarinePoiDrinkingWater"
-                           OnTogglePumpOut="OnToggleMarinePoiPumpOut" />
+    <MarineServicesSection />
 
     <WeatherSection RainRadarVisible="RainRadarVisible"
                     RainRadarStatus="@RainRadarStatus"
@@ -168,10 +140,7 @@
 
     @* Lives at the bottom of the panel so the sections of one subject
        (charts, routes, regions, services, weather) come first. *@
-    <MiscSection AtonsVisible="AtonsVisible"
-                 AisLabelsVisible="AisLabelsVisible"
-                 OnToggleAtons="OnToggleAtonsVisible"
-                 OnToggleAisLabels="OnToggleAisLabelsVisible" />
+    <MiscSection />
 
     @* Import / Export GPX lives on the Settings page (Backup section).
        The map's Layers panel is for "what shows on the chart"; data
@@ -227,17 +196,9 @@
     [Parameter] public int RainRadarOpacityPercent { get; set; } =
         OnaPlotter.Utilities.RainRadarOpacity.FractionToPercent(OnaPlotter.Utilities.RainRadarOpacity.DefaultFraction);
     [Parameter] public bool RegionsVisible { get; set; } = true;
-    [Parameter] public bool AtonsVisible { get; set; } = true;
-    [Parameter] public bool AisLabelsVisible { get; set; } = true;
     [Parameter] public bool WindForecastVisible { get; set; }
     [Parameter] public bool TidalCurrentVisible { get; set; }
     [Parameter] public bool RouteForecastLabels { get; set; } = true;
-    [Parameter] public bool ShowDefaultHud { get; set; } = true;
-    [Parameter] public bool ShowAutopilotHud { get; set; }
-    [Parameter] public bool ShowRadarHud { get; set; }
-    [Parameter] public bool ShowWeatherHud { get; set; } = true;
-    [Parameter] public bool BigType { get; set; }
-    [Parameter] public bool ExpandAllHud { get; set; }
     /// <summary>True when the SignalK websocket is not connected. The
     /// panel renders a top-level offline banner so the helm sees the
     /// actual cause once instead of N section-level "nothing here"
@@ -288,43 +249,9 @@
     [Parameter] public EventCallback<bool> OnToggleRainRadar { get; set; }
     [Parameter] public Action<int>? OnRainRadarOpacityPreview { get; set; }
     [Parameter] public EventCallback<int> OnRainRadarOpacityCommit { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleAtonsVisible { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleAisLabelsVisible { get; set; }
     [Parameter] public EventCallback<bool> OnToggleWindForecast { get; set; }
     [Parameter] public EventCallback<bool> OnToggleTidalCurrent { get; set; }
     [Parameter] public EventCallback<bool> OnToggleRouteForecastLabels { get; set; }
-
-    // Marine-services category flags + callbacks. Threaded through to
-    // MarineServicesSection. Each callback tells Map.razor.cs to flip
-    // the persisted setting; the controller picks it up via the
-    // OnSettingsChanged fan-out and re-renders / refetches. The
-    // overlay is implicitly visible when any category is enabled -
-    // no separate master flag.
-    [Parameter] public bool MarinePoiFuelEnabled { get; set; }
-    [Parameter] public bool MarinePoiMarinaEnabled { get; set; }
-    [Parameter] public bool MarinePoiHarbourEnabled { get; set; }
-    [Parameter] public bool MarinePoiMooringEnabled { get; set; }
-    [Parameter] public bool MarinePoiSlipwayEnabled { get; set; }
-    [Parameter] public bool MarinePoiPierEnabled { get; set; }
-    [Parameter] public bool MarinePoiChandleryEnabled { get; set; }
-    [Parameter] public bool MarinePoiDrinkingWaterEnabled { get; set; }
-    [Parameter] public bool MarinePoiPumpOutEnabled { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiFuel { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiMarina { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiHarbour { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiMooring { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiSlipway { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiPier { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiChandlery { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiDrinkingWater { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleMarinePoiPumpOut { get; set; }
-
-    [Parameter] public EventCallback<bool> OnToggleShowDefaultHud { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleShowAutopilotHud { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleShowRadarHud { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleShowWeatherHud { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleBigType { get; set; }
-    [Parameter] public EventCallback<bool> OnToggleExpandAllHud { get; set; }
 
     // ---- Chart-display filter sliders ------------------------------
     /// <summary>The depth shades of the electronic charts that are on, for

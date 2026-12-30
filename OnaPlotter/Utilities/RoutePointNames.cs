@@ -78,7 +78,10 @@ internal static class RoutePointNames
         return names;
     }
 
-    private static string Generic(int index) =>
+    /// <summary>The numbered default name of the point at a 0-based index,
+    /// which the server also gives one without a name (its Course API,
+    /// getRoutePointName): "WP3" for 2.</summary>
+    internal static string Generic(int index) =>
         string.Create(CultureInfo.InvariantCulture, $"WP{index + 1}");
 
     private static string Sanitize(string raw)

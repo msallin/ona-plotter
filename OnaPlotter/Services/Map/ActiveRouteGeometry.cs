@@ -133,7 +133,7 @@ internal sealed class ActiveRouteGeometry(IRouteApi routeApi, TimeProvider time,
     public bool Adopt(ApiResult<RouteGeometry>? answer)
     {
         _fromStore = null;
-        if (answer?.StatusCode is (int)HttpStatusCode.NotFound or (int)HttpStatusCode.OK)
+        if (answer is { StatusCode: (int)HttpStatusCode.NotFound } or { IsUnreadable: true })
         {
             Points = null;
             _retryAt = time.GetUtcNow() + MissingRetryDelay;

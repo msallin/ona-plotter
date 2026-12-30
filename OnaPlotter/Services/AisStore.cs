@@ -1,11 +1,11 @@
-using System.Collections.Concurrent;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// Thread-safe store for AIS vessel targets received from SignalK.
+/// Store for AIS vessel targets received from SignalK.
 /// Maintains a snapshot cache that is rebuilt only when data changes,
 /// and prunes stale entries whose <see cref="AisVessel.LastAisSeen"/> is
 /// older than the helm-configured "AIS remove" window
@@ -13,34 +13,26 @@ namespace OnaPlotter.Services;
 /// </summary>
 public sealed class AisStore
 {
-    private readonly ConcurrentDictionary<string, AisVessel> _vessels = new();
+    private readonly Dictionary<string, AisVessel> _vessels = new(StringComparer.Ordinal);
     private readonly HashSet<string> _buddyContexts = new(StringComparer.Ordinal);
-    private readonly Lock _buddyLock = new();
     private int _buddyReadsSent;
     private int _buddyReadHeld;
-    // Block-listed contexts (own-boat, identified after the fact). Uses
-    // ConcurrentDictionary so reads in Apply() on the WebSocket thread
-    // don't race a write from Evict() or a future UI-thread caller.
-    private readonly ConcurrentDictionary<string, byte> _blocklist = new(StringComparer.Ordinal);
+    // Block-listed contexts (own-boat, identified after the fact).
+    private readonly HashSet<string> _blocklist = new(StringComparer.Ordinal);
     // When each radar target given up was last reported lost.
     // The prune sweep forgets them after the remove window.
-    private readonly ConcurrentDictionary<string, Observation> _lost = new(StringComparer.Ordinal);
-    /// <summary>Optional settings source for the prune threshold. Null in test
-    /// fixtures that exercise the store standalone; falls back to
-    /// <see cref="DefaultRemoveMinutes"/> when absent.</summary>
-    private readonly IMapDisplaySettings? _settings;
-    /// <summary>Default prune-after window, used by callers (mainly tests)
-    /// that don't wire a settings instance.</summary>
-    internal const double DefaultRemoveMinutes = 10.0;
+    private readonly Dictionary<string, Observation> _lost = new(StringComparer.Ordinal);
+    private readonly IMapDisplaySettings _settings;
+    /// <summary>Stands in for a remove window that is no positive number.</summary>
+    private const double DefaultRemoveMinutes = 10.0;
     private static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(2);
 
     private AisVessel[]? _cachedSnapshot;
-    private AisVessel[]? _scratch;
+    private AisVessel[] _scratch = [];
     private AisVessel[] _alarmTargets = [];
     private DateTime _lastPruneTime;
     private readonly TimeProvider _time;
-    private readonly ILogger<AisStore>? _logger;
-    private int _version;
+    private readonly ILogger<AisStore> _logger;
     private int _snapshotVersion = -1;
     private readonly ServerTime _serverTime;
 
@@ -50,43 +42,27 @@ public sealed class AisStore
     /// push AND the own-vessel geometry fed into CPA / COLREGS hasn't
     /// changed either. In a 200-vessel harbour at 3 s push cadence that
     /// saves ~14 short-lived allocs per vessel on every idle tick.</summary>
-    public int Version => Volatile.Read(ref _version);
+    public int Version { get; private set; }
 
-    /// <summary>
-    /// Production constructor. Reads the helm-configured prune window from
-    /// <see cref="IMapDisplaySettings.AisRemoveMinutes"/>.
-    /// </summary>
-    public AisStore(IMapDisplaySettings settings, TimeProvider time, ILogger<AisStore>? logger = null)
+    /// <param name="settings">Holds the remove window,
+    /// <see cref="IMapDisplaySettings.AisRemoveMinutes"/>.</param>
+    public AisStore(IMapDisplaySettings settings, TimeProvider time, ILogger<AisStore> logger)
     {
-        _logger = logger;
         _settings = settings;
         _time = time;
+        _logger = logger;
         _serverTime = new ServerTime(time);
     }
 
-    /// <summary>
-    /// Settings-less constructor for tests + standalone fixtures. Pruning
-    /// falls back to <see cref="DefaultRemoveMinutes"/> (10 min).
-    /// </summary>
-    public AisStore(TimeProvider time)
-    {
-        _settings = null;
-        _time = time;
-        _serverTime = new ServerTime(time);
-    }
-
-    /// <summary>Settings-less, system clock.</summary>
-    public AisStore() : this(TimeProvider.System) { }
-
-    /// <summary>
-    /// Gets or creates a vessel entry for the given SignalK context, then applies the path/value.
-    /// </summary>
     /// <summary>Prefix used for radar-target contexts: <c>radar.&lt;radarId&gt;.&lt;targetId&gt;</c>.
     /// Radar contexts are synthesised by <see cref="SignalkClient"/>; they
     /// live in the same store as AIS vessels so the alarm/CPA/COLREGS
     /// pipeline treats both uniformly.</summary>
     public const string RadarContextPrefix = "radar.";
 
+    /// <summary>
+    /// Gets or creates a vessel entry for the given SignalK context, then applies the path/value.
+    /// </summary>
     /// <param name="skTimestamp">Server-clock instant from the parent SK
     /// update's <c>timestamp</c> field, when available. Placed on the
     /// client clock (<see cref="ServerTime.Place"/>) and forwarded to the
@@ -101,19 +77,17 @@ public sealed class AisStore
         // Block-list guard: once SignalkClient identifies the self-URN,
         // any further deltas on that context are dropped so own-boat
         // can't re-emerge in the AIS list after a manual or late evict.
-        if (_blocklist.ContainsKey(context)) return;
+        if (_blocklist.Contains(context)) return;
         var seen = _serverTime.Place(skTimestamp, cached);
         if (IsStillLost(context, seen)) return;
-        // TryGetValue first: the factory captures `this`, so GetOrAdd with
-        // it would allocate a delegate on every value of every frame.
         bool isNew = !_vessels.TryGetValue(context, out var vessel);
         if (vessel is null)
-            vessel = _vessels.GetOrAdd(context, static (ctx, store) => store.CreateVessel(ctx), this);
+            _vessels.Add(context, vessel = CreateVessel(context));
 
         // That a beacon sends is news, though its first values may all be
         // "not available".
         if (vessel.Apply(path, value, seen) || isNew)
-            Interlocked.Increment(ref _version);
+            Version++;
         if (vessel.TakeBuddyHint()) BuddyHints++;
     }
 
@@ -130,10 +104,10 @@ public sealed class AisStore
     public void ClearServerCollisionData()
     {
         bool changed = false;
-        foreach (var kv in _vessels)
-            changed |= kv.Value.ClearServerCpa();
+        foreach (var v in _vessels.Values)
+            changed |= v.ClearServerCpa();
         if (changed)
-            Interlocked.Increment(ref _version);
+            Version++;
     }
 
     /// <inheritdoc cref="ServerTime.Told"/>
@@ -171,11 +145,10 @@ public sealed class AisStore
         return !seen.IsUndated && seen.Utc >= _time.GetUtcNow().UtcDateTime - RemoveWindow();
     }
 
-    /// <summary>Helm-tunable AIS-remove window; tests and the
-    /// parameterless ctor fall back to the 10 min default.</summary>
+    /// <summary>Helm-tunable AIS-remove window.</summary>
     private TimeSpan RemoveWindow()
     {
-        double minutes = _settings?.AisRemoveMinutes ?? DefaultRemoveMinutes;
+        double minutes = _settings.AisRemoveMinutes;
         if (!double.IsFinite(minutes) || minutes <= 0) minutes = DefaultRemoveMinutes;
         return TimeSpan.FromMinutes(minutes);
     }
@@ -193,12 +166,9 @@ public sealed class AisStore
         }
         else
         {
-            v.Mmsi = AisVessel.ExtractMmsi(ctx);
+            v.Mmsi = Mmsi.Of(ctx);
         }
-        lock (_buddyLock)
-        {
-            v.IsBuddy = _buddyContexts.Contains(ctx);
-        }
+        v.IsBuddy = _buddyContexts.Contains(ctx);
         return v;
     }
 
@@ -213,7 +183,7 @@ public sealed class AisStore
         if (now < _lastPruneTime)
         {
             _lastPruneTime = now;
-            foreach (var kv in _vessels) kv.Value.ClockSetBackTo(now);
+            foreach (var v in _vessels.Values) v.ClockSetBackTo(now);
         }
         else if (now - _lastPruneTime > PruneInterval)
         {
@@ -222,47 +192,32 @@ public sealed class AisStore
         }
 
         // Return cached snapshot if version hasn't changed.
-        int currentVersion = Volatile.Read(ref _version);
-        if (_cachedSnapshot is not null && _snapshotVersion == currentVersion)
+        if (_cachedSnapshot is not null && _snapshotVersion == Version)
             return _cachedSnapshot;
 
         // Collected into a kept scratch array, then copied once to the
-        // exact-size result, which callers hold on to.
-        //
-        // Concurrency: production runs single-threaded WASM, but a test
-        // drives Apply() and GetVessels() on parallel threads. A caller takes
-        // the scratch for itself, so no two fill the same one. The dictionary
-        // may grow mid-foreach; the `n >= buf.Length` guard backstops the
-        // count, and what doesn't fit lands on the next tick (the version
-        // counter then forces a fresh rebuild).
-        // Enumerate the dictionary itself, not .Values: Values takes
-        // every bucket lock and copies the whole value list on each
-        // call, while the dictionary enumerator is lock-free.
-        int max = _vessels.Count;
-        var buf = Interlocked.Exchange(ref _scratch, null) ?? [];
-        // Doubled, so a harbour filling up doesn't regrow it on every rebuild.
-        if (buf.Length < max) buf = new AisVessel[Math.Max(max, buf.Length * 2)];
+        // exact-size result, which callers hold on to. Doubled, so a harbour
+        // filling up doesn't regrow it on every rebuild.
+        if (_scratch.Length < _vessels.Count)
+            _scratch = new AisVessel[Math.Max(_vessels.Count, _scratch.Length * 2)];
         int n = 0;
         // Cached values a reconnect replays can be of a beacon long silent,
         // and the prune sweep runs only every PruneInterval. One that may
         // still send counts: a server clock that is off must not silence it.
         var cutoff = now - RemoveWindow();
         List<AisVessel>? unlocatedBeacons = null;
-        foreach (var kv in _vessels)
+        foreach (var v in _vessels.Values)
         {
-            if (n >= buf.Length) break;
-            var v = kv.Value;
             if (v.Latitude is not null && v.Longitude is not null)
-                buf[n++] = v;
+                _scratch[n++] = v;
             else if (v.IsDistressBeacon && v.LatestPossibleAisUtc >= cutoff)
                 (unlocatedBeacons ??= []).Add(v);
         }
-        _cachedSnapshot = buf.AsSpan(0, n).ToArray();
+        _cachedSnapshot = _scratch.AsSpan(0, n).ToArray();
         // A kept reference would keep a pruned vessel alive.
-        Array.Clear(buf, 0, n);
-        _scratch = buf;
+        Array.Clear(_scratch, 0, n);
         _alarmTargets = unlocatedBeacons is null ? _cachedSnapshot : [.. _cachedSnapshot, .. unlocatedBeacons];
-        _snapshotVersion = currentVersion;
+        _snapshotVersion = Version;
         return _cachedSnapshot;
     }
 
@@ -292,9 +247,9 @@ public sealed class AisStore
     /// </summary>
     public bool HasUnnamedAisVessels()
     {
-        foreach (var kv in _vessels)
+        foreach (var v in _vessels.Values)
         {
-            if (IsUnnamedAis(kv.Value)) return true;
+            if (IsUnnamedAis(v)) return true;
         }
         return false;
     }
@@ -312,7 +267,7 @@ public sealed class AisStore
     /// <see cref="UpdateBuddies"/>. Counted here, not by the page that
     /// reads: a read can outlive its page and overlap the next one's.
     /// </summary>
-    public int BeginBuddyRead() => Interlocked.Increment(ref _buddyReadsSent);
+    public int BeginBuddyRead() => ++_buddyReadsSent;
 
     /// <summary>
     /// Replaces the buddy-context set and retags every tracked vessel;
@@ -321,38 +276,27 @@ public sealed class AisStore
     /// would keep it out of the collision alarm. The list is the one of
     /// sbender9/signalk-buddylist-plugin, read over REST.
     /// Vessels that join later are tagged on creation in <see cref="Apply"/>.
-    /// <para>
-    /// Concurrency note: this method holds <c>_buddyLock</c> while it
-    /// iterates the vessel dictionary, which blocks any concurrent
-    /// UpdateBuddies call. Apply() reads the buddy set only while creating
-    /// a new vessel (also under the lock), so a vessel that arrives during
-    /// an UpdateBuddies call is guaranteed to see either the old or the
-    /// new buddy set consistently - never a half-applied one.
-    /// </para>
     /// </summary>
     public bool UpdateBuddies(IEnumerable<string> buddyContexts, int read)
     {
-        bool changed = false;
-        lock (_buddyLock)
-        {
-            if (read < _buddyReadHeld) return false;
-            _buddyReadHeld = read;
-            _buddyContexts.Clear();
-            foreach (var ctx in buddyContexts) _buddyContexts.Add(ctx);
+        if (read < _buddyReadHeld) return false;
+        _buddyReadHeld = read;
+        _buddyContexts.Clear();
+        foreach (var ctx in buddyContexts) _buddyContexts.Add(ctx);
 
-            foreach (var v in _vessels.Values)
+        bool changed = false;
+        foreach (var v in _vessels.Values)
+        {
+            bool shouldBe = _buddyContexts.Contains(v.Context);
+            if (v.IsBuddy != shouldBe)
             {
-                bool shouldBe = _buddyContexts.Contains(v.Context);
-                if (v.IsBuddy != shouldBe)
-                {
-                    v.IsBuddy = shouldBe;
-                    changed = true;
-                }
+                v.IsBuddy = shouldBe;
+                changed = true;
             }
         }
 
         if (changed)
-            Interlocked.Increment(ref _version);
+            Version++;
         return true;
     }
 
@@ -364,14 +308,11 @@ public sealed class AisStore
     /// </summary>
     public void SetBuddy(string context, bool isBuddy)
     {
-        lock (_buddyLock)
-        {
-            _buddyReadHeld = BeginBuddyRead();
-            if (isBuddy) _buddyContexts.Add(context);
-            else _buddyContexts.Remove(context);
-            if (_vessels.TryGetValue(context, out var vessel)) vessel.IsBuddy = isBuddy;
-        }
-        Interlocked.Increment(ref _version);
+        _buddyReadHeld = BeginBuddyRead();
+        if (isBuddy) _buddyContexts.Add(context);
+        else _buddyContexts.Remove(context);
+        if (_vessels.TryGetValue(context, out var vessel)) vessel.IsBuddy = isBuddy;
+        Version++;
     }
 
     /// <summary>
@@ -384,15 +325,15 @@ public sealed class AisStore
     public void Evict(string context)
     {
         if (string.IsNullOrEmpty(context)) return;
-        _blocklist.TryAdd(context, 0);
-        if (_vessels.TryRemove(context, out _))
-            Interlocked.Increment(ref _version);
+        _blocklist.Add(context);
+        if (_vessels.Remove(context))
+            Version++;
     }
 
     /// <summary>Takes <paramref name="context"/> off the blocklist of
     /// <see cref="Evict"/>: on another vessel's server our last one is
     /// traffic.</summary>
-    public void Readmit(string context) => _blocklist.TryRemove(context, out _);
+    public void Readmit(string context) => _blocklist.Remove(context);
 
     /// <summary>
     /// Non-blocklisting remove. Used for radar target deletions
@@ -419,8 +360,8 @@ public sealed class AisStore
                     || _serverTime.WasShownTwice(vessel.LastSeenServerTicks))) return;
             _lost[context] = lost;
         }
-        if (_vessels.TryRemove(context, out _))
-            Interlocked.Increment(ref _version);
+        if (_vessels.Remove(context))
+            Version++;
     }
 
     /// <summary>True when <paramref name="context"/> was reported lost and
@@ -435,7 +376,7 @@ public sealed class AisStore
         if (seen.Kind == ObservationKind.Ageless || seen.IsReplayOf(lost.ServerTicks)) return true;
         if (seen.ServerTicks != 0 && !seen.IsUndated
             && seen.Utc <= lost.Utc && lost.Utc <= _time.GetUtcNow().UtcDateTime) return true;
-        _lost.TryRemove(context, out _);
+        _lost.Remove(context);
         return false;
     }
 
@@ -443,24 +384,22 @@ public sealed class AisStore
     {
         var cutoff = now - RemoveWindow();
         foreach (var kvp in _lost)
-            if (kvp.Value.Utc < cutoff) _lost.TryRemove(kvp.Key, out _);
+            if (kvp.Value.Utc < cutoff) _lost.Remove(kvp.Key);
         foreach (var kvp in _vessels)
         {
             // Key off LastAisSeen so a plugin that keeps republishing derived
             // paths (sensors.ais.*, distance-to-self) for a ghost vessel
             // doesn't keep it on the chart forever - the underlying AIS
             // transponder is the source of truth, plugin chatter isn't.
-            // A vessel with no AIS evidence yet (LastAisSeen still
-            // MinValue) is kept until it is older than the window: one
-            // added a moment ago is mid-Apply, and pruning it would drop
-            // the fix its caller is about to set. One whose evidence tells
-            // no age goes once that is certainly older.
+            // A vessel with no AIS evidence of known age (LastAisSeen
+            // MinValue) is kept until what stands for it is older than the
+            // window.
             var v = kvp.Value;
             bool awaitingFirstEvidence = v.LastAisSeen == DateTime.MinValue && v.UnprovenSinceUtc >= cutoff;
             if (v.LastAisSeen < cutoff && !awaitingFirstEvidence)
             {
-                _vessels.TryRemove(kvp.Key, out _);
-                Interlocked.Increment(ref _version);
+                _vessels.Remove(kvp.Key);
+                Version++;
             }
         }
     }

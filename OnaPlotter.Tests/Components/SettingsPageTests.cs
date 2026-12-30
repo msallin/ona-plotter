@@ -478,6 +478,7 @@ public sealed class SettingsPageTests
         s.AddSingleton<IAppSettings>(settings);
         s.AddSingleton<IUnitPreferences>(ctx.ShowIn(OnaPlotter.Utilities.UnitSystem.NauticalMetric));
         s.AddSingleton<IServerSettings>(settings);
+        s.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(settings);
         s.AddSingleton<IToastService>(new FakeToastService());
         s.AddSingleton<IConfirmationService>(new FakeConfirmationService());
         s.AddSingleton<INotificationsApi>(NoopNotificationsApi.Instance);

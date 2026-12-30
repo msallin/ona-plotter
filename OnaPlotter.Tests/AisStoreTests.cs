@@ -10,21 +10,21 @@ public class AisStoreTests
     [Test]
     public async Task Empty_CountIsZero()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         await Assert.That(store.Count).IsEqualTo(0);
     }
 
     [Test]
     public async Task Empty_GetVessels_ReturnsEmpty()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         await Assert.That(store.GetVessels()).IsEmpty();
     }
 
     [Test]
     public async Task Apply_NewContext_CreatesVessel()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111111111", "navigation.position", pos);
         await Assert.That(store.Count).IsEqualTo(1);
@@ -33,7 +33,7 @@ public class AisStoreTests
     [Test]
     public async Task UpdateBuddies_TagsExistingVessels()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos);
         store.Apply("vessels.urn:mrn:imo:mmsi:222", "navigation.position", pos);
@@ -50,7 +50,7 @@ public class AisStoreTests
     [Test]
     public async Task UpdateBuddies_SeedsVesselsCreatedLater()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         store.UpdateBuddies(["vessels.urn:mrn:imo:mmsi:333"]);
 
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
@@ -67,7 +67,7 @@ public class AisStoreTests
     public async Task UpdateBuddies_AnOlderReadDoesNotReplaceANewerOne()
     {
         const string friend = "vessels.urn:mrn:imo:mmsi:444";
-        var store = new AisStore();
+        var store = TestAis.Store();
         int older = store.BeginBuddyRead();
         int newer = store.BeginBuddyRead();
 
@@ -81,7 +81,7 @@ public class AisStoreTests
     [Test]
     public async Task UpdateBuddies_RemovesBuddyFlag()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:555", "navigation.position", pos);
         store.UpdateBuddies(["vessels.urn:mrn:imo:mmsi:555"]);
@@ -96,7 +96,7 @@ public class AisStoreTests
     [Test]
     public async Task RadarContext_SeedsRadarSource_AndRdrName()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("radar.1.T42", "position", pos);
 
@@ -111,7 +111,7 @@ public class AisStoreTests
     [Test]
     public async Task RadarTarget_AcceptsCourseAndSpeedShorthand()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         store.Apply("radar.1.T1", "position",
             JsonSerializer.SerializeToElement(new { latitude = 0.0, longitude = 0.0 }));
         store.Apply("radar.1.T1", "course", JsonSerializer.SerializeToElement(1.57));
@@ -125,7 +125,7 @@ public class AisStoreTests
     [Test]
     public async Task AisContext_KeepsAisSource()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 1.0, longitude = 2.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:777777777", "navigation.position", pos);
 
@@ -143,7 +143,7 @@ public class AisStoreTests
         // those vessels with only an MMSI label on the chart ("ship
         // names sometimes missing"). This test pins the fan-out
         // behaviour so a flat lookup can't silently come back.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:888", "navigation.position", pos);
 
@@ -174,7 +174,7 @@ public class AisStoreTests
         // path are dropped to close the spoof vector, and said once in
         // the log however often the vessel repeats them.
         var log = new RecordingLogger<AisStore>();
-        var store = new AisStore(new FakeSettings(), TimeProvider.System, log);
+        var store = TestAis.Store(logger: log);
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:666", "navigation.position", pos);
 
@@ -196,7 +196,7 @@ public class AisStoreTests
     public async Task ABuddyDelta_IsAHintOnlyWhenItSaysOtherThanTheList(string path, string json, bool hint)
     {
         const string friend = "vessels.urn:mrn:imo:mmsi:666";
-        var store = new AisStore();
+        var store = TestAis.Store();
         store.UpdateBuddies([friend]);
         store.Apply(friend, "navigation.position", JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 }));
 
@@ -214,7 +214,7 @@ public class AisStoreTests
         // (the trusted REST seed). This MUST flip the flag - the
         // existing buddy-list flow can't be a casualty of the spoof
         // fix.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:666", "navigation.position", pos);
 
@@ -226,7 +226,7 @@ public class AisStoreTests
     [Test]
     public async Task Apply_SameContext_UpdatesExistingVessel()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var ctx = "vessels.urn:mrn:imo:mmsi:222222222";
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply(ctx, "navigation.position", pos);
@@ -243,7 +243,7 @@ public class AisStoreTests
     [Test]
     public async Task GetVessels_OnlyReturnsVesselsWithPosition()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var ctx1 = "vessels.urn:mrn:imo:mmsi:111111111";
         var ctx2 = "vessels.urn:mrn:imo:mmsi:222222222";
 
@@ -261,7 +261,7 @@ public class AisStoreTests
     [Test]
     public async Task Apply_ExtractsMmsiFromContext()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var ctx = "vessels.urn:mrn:imo:mmsi:333333333";
         var pos = JsonSerializer.SerializeToElement(new { latitude = 1.0, longitude = 2.0 });
         store.Apply(ctx, "navigation.position", pos);
@@ -273,7 +273,7 @@ public class AisStoreTests
     [Test]
     public async Task GetVessels_ReturnsCachedSnapshot()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111111111", "navigation.position", pos);
 
@@ -286,7 +286,7 @@ public class AisStoreTests
     [Test]
     public async Task GetVessels_RefreshesCacheAfterUpdate()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos1 = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111111111", "navigation.position", pos1);
         var snap1 = store.GetVessels();
@@ -301,7 +301,7 @@ public class AisStoreTests
     [Test]
     public async Task GetVessels_AHeldSnapshotKeepsItsVessels_WhenTheNextHasFewer()
     {
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         const string stays = "vessels.urn:mrn:imo:mmsi:111111111";
         const string goes = "vessels.urn:mrn:imo:mmsi:222222222";
@@ -323,7 +323,7 @@ public class AisStoreTests
         // before SignalkClient learned the self URN. Evict must drop the
         // entry AND ensure subsequent deltas on that context don't
         // re-create it.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         const string self = "vessels.urn:mrn:imo:mmsi:999999999";
 
@@ -345,7 +345,7 @@ public class AisStoreTests
         // The Map page repaints the vessels when the version moved;
         // otherwise it keeps rendering the ghost marker for
         // own-boat-as-AIS until another vessel update lands.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:foo", "navigation.position", pos);
 
@@ -364,7 +364,7 @@ public class AisStoreTests
         // must NOT add the context to the blocklist or the new delta
         // is silently dropped and the operator sees the target vanish
         // from the chart.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         const string radarCtx = "radar.42.t7";
 
@@ -385,7 +385,7 @@ public class AisStoreTests
         // Defensive: a stray cleanup call on a context that was never
         // tracked (or was already removed) must not throw or
         // make the map repaint.
-        var store = new AisStore();
+        var store = TestAis.Store();
         int before = store.Version;
 
         store.RemoveContext("radar.99.unknown");
@@ -400,7 +400,7 @@ public class AisStoreTests
         // Wire-protocol robustness: the dispatcher might pass an empty
         // context if a delta is malformed. Same expectation as the
         // Evict guard.
-        var store = new AisStore();
+        var store = TestAis.Store();
         int before = store.Version;
 
         store.RemoveContext("");
@@ -416,7 +416,7 @@ public class AisStoreTests
         // whose only delta was a name (AIS msg type 5 ahead of any 1/3/4)
         // should NOT appear in the rendered list - it would draw at
         // (0,0) off the African coast otherwise.
-        var store = new AisStore();
+        var store = TestAis.Store();
         store.Apply("vessels.urn:mrn:imo:mmsi:1", "name",
             JsonSerializer.SerializeToElement("NAMED BUT NO POSITION"));
         store.Apply("vessels.urn:mrn:imo:mmsi:2", "navigation.position",
@@ -438,7 +438,7 @@ public class AisStoreTests
         // re-seed loop can short-circuit and stop hammering the REST
         // endpoint. Radar targets get a synthesised "RDR-..." name on
         // creation, so they MUST NOT keep the flag stuck on true.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
 
         // Empty store: nothing to chase.
@@ -463,12 +463,12 @@ public class AisStoreTests
     {
         // Boats sitting at anchor in port watch the AIS list grow for
         // hours. The store evicts entries whose LastAisSeen is older than
-        // the AisRemoveMinutes setting (default 10 min) during a throttled
+        // the AisRemoveMinutes setting (10 min here) during a throttled
         // prune (every 2 min). A vessel that hasn't been heard for 15 min
         // must drop off the snapshot while one heard a minute ago stays.
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
             new DateTimeOffset(TestClock.FixedUtcNow));
-        var store = new AisStore(clock);
+        var store = TestAis.Store(clock, TenMinutes());
         var pos = System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:stale-1", "navigation.position", pos);
         store.Apply("vessels.urn:mrn:imo:mmsi:stale-2", "navigation.position", pos);
@@ -490,7 +490,7 @@ public class AisStoreTests
         // stale between sweeps survives until the next one.
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
             new DateTimeOffset(TestClock.FixedUtcNow));
-        var store = new AisStore(clock);
+        var store = TestAis.Store(clock, TenMinutes());
         var pos = System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos);
 
@@ -509,7 +509,7 @@ public class AisStoreTests
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
             new DateTimeOffset(TestClock.FixedUtcNow));
-        var store = new AisStore(clock);
+        var store = TestAis.Store(clock);
         var pos = System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
 
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos);
@@ -526,7 +526,7 @@ public class AisStoreTests
         // advance the version - the map would otherwise repaint
         // the entire vessel list on every settings tick. Boundary case
         // for the "if (changed)" guard.
-        var store = new AisStore();
+        var store = TestAis.Store();
         var pos = System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:bud-1", "navigation.position", pos);
         store.UpdateBuddies(["vessels.urn:mrn:imo:mmsi:bud-1"]);
@@ -546,7 +546,7 @@ public class AisStoreTests
         // empty context here. The guard mirrors RemoveContext:
         // early-return so the map does not repaint and no spurious
         // blocklist entry is added.
-        var store = new AisStore();
+        var store = TestAis.Store();
         int before = store.Version;
 
         store.Evict("");
@@ -557,47 +557,20 @@ public class AisStoreTests
     }
 
     [Test]
-    public async Task GetVessels_ConcurrentApplyAndRead_NoCorruptionAndEventualConsistency()
+    [Arguments(0)]
+    [Arguments(-5)]
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    public async Task ARemoveWindowThatIsNoPositiveNumber_CountsAsTenMinutes(double minutes)
     {
-        // Race scenario: WebSocket thread is firing Apply() while the UI
-        // thread reads GetVessels(). The cache rebuild must never throw
-        // (e.g. mid-rebuild dictionary mutation) and the final read must
-        // contain every vessel that finished applying. Tests the Volatile
-        // version-check + ConcurrentDictionary contract together.
-        var store = new AisStore();
-        const int writers = 4;
-        const int perWriter = 50;
-        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+        var store = TestAis.Store(settings: new FakeSettings { AisRemoveMinutes = minutes });
+        const string ctx = "vessels.urn:mrn:imo:mmsi:211000003";
 
-        var writeTasks = Enumerable.Range(0, writers).Select(w => Task.Run(() =>
-        {
-            for (int i = 0; i < perWriter; i++)
-                store.Apply($"vessels.urn:mrn:imo:mmsi:{w}-{i}",
-                    "navigation.position", pos);
-        })).ToArray();
-        var writes = Task.WhenAll(writeTasks);
-
-        // Reader hammers GetVessels concurrently; failure mode would be
-        // an exception bubbling out (collection-modified) or a snapshot
-        // missing items that a subsequent read still doesn't show.
-        var readTask = Task.Run(() =>
-        {
-            int observedMax = 0;
-            while (!writes.IsCompleted)
-            {
-                int n = store.GetVessels().Length;
-                if (n > observedMax) observedMax = n;
-            }
-            return observedMax;
-        });
-
-        await writes;
-        _ = await readTask;
-
-        // After all writers finished, the next snapshot must include
-        // every vessel.
-        await Assert.That(store.GetVessels().Length).IsEqualTo(writers * perWriter);
+        await Assert.That(store.ShouldSeed(ctx, TestClock.FixedUtcNow.AddMinutes(-10))).IsTrue();
+        await Assert.That(store.ShouldSeed(ctx, TestClock.FixedUtcNow.AddMinutes(-11))).IsFalse();
     }
+
+    private static FakeSettings TenMinutes() => new() { AisRemoveMinutes = 10 };
 
     // --- server clock offset ------------------------------------------
 
@@ -605,7 +578,7 @@ public class AisStoreTests
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
             new DateTimeOffset(TestClock.FixedUtcNow));
-        return (clock, new AisStore(clock));
+        return (clock, TestAis.Store(clock, TenMinutes()));
     }
 
     [Test]

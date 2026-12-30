@@ -248,6 +248,45 @@ test.describe('Editing on the chart', () => {
         await expectLastLeg(moved);
     });
 
+    test.describe('a long route on a phone', () => {
+        test.use({ viewport: { width: 390, height: 844 } });
+
+        // 200 points along a line north of the middle.
+        const COORDS = Array.from({ length: 200 }, (_, i) => [7.84 + i * 0.0001, 48.003]);
+        const LONG = {
+            name: 'Long passage',
+            feature: { type: 'Feature', id: '', geometry: { type: 'LineString', coordinates: COORDS }, properties: {} },
+        };
+
+        test('draws the rows in view, removes one far down and shows an added one', async ({ page }) => {
+            stored.routes = { r1: LONG };
+            await page.reload();
+            await waitForMapReady(page);
+            await edit(page, 'Routes', LONG.name);
+            const header = page.locator('.route-edit-list-header');
+            await header.click();
+            const rows = page.locator('.route-edit-wp-row');
+            const count = page.locator('.route-edit-list-count');
+            await expect(count).toHaveText('200');
+            await expect.poll(() => rows.count()).toBeGreaterThan(0);
+            expect(await rows.count()).toBeLessThan(60);
+
+            const items = page.locator('.route-edit-list-items');
+            await items.evaluate(el => { el.scrollTop = 149 * 44; });
+            const row = rows.filter({ has: page.getByRole('button', { name: 'Remove waypoint 150', exact: true }) });
+            const after = await rows.filter({ has: page.getByRole('button', { name: 'Remove waypoint 151', exact: true }) })
+                .locator('.route-edit-wp-coord').textContent();
+            await row.getByRole('button').click();
+            await expect(count).toHaveText('199');
+            await expect(row.locator('.route-edit-wp-coord')).toHaveText(after);
+
+            await items.evaluate(el => { el.scrollTop = 0; });
+            await clickAt(page, FREE);
+            await expect(count).toHaveText('200');
+            await expect(page.getByRole('button', { name: 'Remove waypoint 200', exact: true })).toBeInViewport({ ratio: 1 });
+        });
+    });
+
     test.describe('by touch', () => {
         test.use({ hasTouch: true });
 

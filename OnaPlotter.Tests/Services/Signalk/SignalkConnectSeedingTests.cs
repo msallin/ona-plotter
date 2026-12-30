@@ -22,8 +22,8 @@ public class SignalkConnectSeedingTests
         var factory = new RecordingLoggerFactory();
 
         _ = new SignalkConnectSeeding(new HttpClient(), ApiTestHelpers.FixedBaseUrl(),
-            new NavigationData(), new AisStore(),
-            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TimeProvider.System);
+            new NavigationData(), TestAis.Store(),
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TestClock.New());
 
         await Assert.That(factory.Categories).Contains(typeof(SignalkConnectSeeding).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkDraftSeeder).FullName!);
@@ -41,8 +41,8 @@ public class SignalkConnectSeedingTests
         var factory = new RecordingLoggerFactory();
         var http = ApiTestHelpers.MockClient(_ => throw new HttpRequestException("unreachable"));
         var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(),
-            new NavigationData(), new AisStore(),
-            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TimeProvider.System);
+            new NavigationData(), TestAis.Store(),
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TestClock.New());
 
         await seeding.SeedCourseAsync(CancellationToken.None);
 
@@ -68,7 +68,7 @@ public class SignalkConnectSeedingTests
             request.RequestUri!.AbsolutePath != SignalKUrls.CoursePath ? new(HttpStatusCode.NotFound)
             : ++asked < 3 ? new(HttpStatusCode.GatewayTimeout)
             : new(HttpStatusCode.OK) { Content = new StringContent("{}") });
-        var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), data, new AisStore(clock),
+        var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), data, TestAis.Store(clock),
             setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => answered.TrySetResult(), NullLoggerFactory.Instance, clock);
 
         seeding.StartOnConnect(cts.Token);
@@ -223,7 +223,7 @@ public class SignalkConnectSeedingTests
 
         public NamesRead()
         {
-            Ais = new AisStore(Clock);
+            Ais = TestAis.Store(Clock);
             var http = ApiTestHelpers.JsonClient(request =>
             {
                 if (request.RequestUri!.AbsolutePath != "/signalk/v1/api/vessels") return "{}";

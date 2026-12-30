@@ -87,11 +87,11 @@ public class SailSteerLabelTests
             loggerFactory: NullLoggerFactory.Instance,
             data: data,
             track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            ais: TestAis.Store(time),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new ServerNotificationStore(),
-            atons: new AtonStore(),
+            atons: TestAis.Atons(time),
             radarState: new RadarStateStore(time, new FakeBaseUrl()),
             time: time);
         var polar = new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance);

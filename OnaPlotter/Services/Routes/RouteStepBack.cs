@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 
@@ -38,9 +39,11 @@ internal static class RouteStepBack
     {
         double[][] stored = RouteShape.Of(source).Line, copied = RouteShape.Of(copy).Line;
         if (stored.Length < copied.Length) return false;
+        JsonElement[] entries = copy.Feature?.Properties?.CoordinatesMeta is { ValueKind: JsonValueKind.Array } meta
+            ? [.. meta.EnumerateArray()] : [];
         for (int i = from; i < copied.Length; i++)
         {
-            if (!TemporaryRoute.IsLegStart(copy, i)
+            if (!(i < entries.Length && TemporaryRoute.IsLegStart(entries[i]))
                 && !NavigationData.IsSameWaypoint((stored[i][0], stored[i][1]), (copied[i][0], copied[i][1]))) return false;
         }
         return true;

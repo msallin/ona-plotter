@@ -1,0 +1,98 @@
+@* The trips of a loaded track, one row each. A tap on a row opens its detail;
+   its buttons keep the tap to themselves. *@
+
+@using System.Globalization
+@using OnaPlotter.Models
+
+<div class="history-table-view">
+    <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+        <h3 class="mb-0 history-trips-title">Trips</h3>
+        <span class="history-muted-sm">
+            @(ShowStationary ? Segments.Length : Segments.Count(s => !s.IsStationary)) of @Segments.Length segments
+        </span>
+        <label class="d-inline-flex align-items-center gap-1 ms-auto history-text-sm">
+            <input type="checkbox" @bind:get="ShowStationary" @bind:set="show => ShowStationaryChanged.InvokeAsync(show)" />
+            Show stationary
+        </label>
+    </div>
+    <div class="history-table-scroll">
+        <table class="table table-sm table-hover history-trip-table">
+            <thead>
+                <tr>
+                    <th>From</th>
+                    <th>To</th>
+                    <th class="text-end">Duration</th>
+                    <th class="text-end">Distance</th>
+                    <th class="text-end">SOG avg</th>
+                    <th class="text-end">SOG max</th>
+                    <th class="text-end">TWS avg</th>
+                    <th>Type</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (int i = 0; i < Segments.Length; i++)
+                {
+                    int index = i;
+                    var s = Segments[i];
+                    if (s.IsStationary && !ShowStationary) continue;
+                    <tr class="history-trip-row" @onclick="() => OnOpenDetail.InvokeAsync(index)"
+                        title="Click for trip detail">
+                        <td data-label="From">@s.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)</td>
+                        <td data-label="To">@Format.EndTime(s.StartUtc.ToLocalTime(), s.EndUtc.ToLocalTime())</td>
+                        <td class="text-end" data-label="Duration">@Format.TimeToGo(s.Duration.TotalSeconds)</td>
+                        <td class="text-end" data-label="Distance">@Format.WithUnit(s.DistanceMetres, Units.Distance)</td>
+                        <td class="text-end" data-label="SOG avg">@Format.WithUnit(s.SogAvgMs, Units.Speed)</td>
+                        <td class="text-end" data-label="SOG max">@Format.WithUnit(s.SogMaxMs, Units.Speed)</td>
+                        <td class="text-end" data-label="TWS avg">@Format.WithUnit(s.WindSpeedAvgMs, Units.Speed)</td>
+                        <td data-label="Type">@(s.IsStationary ? "Stationary" : "Moving")</td>
+                        <td class="text-end history-trip-actions">
+                            <div class="d-inline-flex gap-1 flex-nowrap">
+                                <button class="btn btn-sm btn-outline-secondary trip-action-btn"
+                                        @onclick="() => OnOpenOnMap.InvokeAsync(index)"
+                                        @onclick:stopPropagation="true"
+                                        title="Show this trip on the map">Open</button>
+                                @* A stay is no trip to sail again or to show around. *@
+                                @if (!s.IsStationary)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
+                                            @onclick="() => OnSave.InvokeAsync(s)"
+                                            @onclick:stopPropagation="true"
+                                            title="Save this trip as a route on the SignalK server">Save</button>
+                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
+                                            @onclick="() => OnExport.InvokeAsync(s)"
+                                            @onclick:stopPropagation="true"
+                                            title="Download this trip as GPX or GeoJSON">Export</button>
+                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
+                                            @onclick="() => OnShare.InvokeAsync(s)"
+                                            @onclick:stopPropagation="true"
+                                            title="Share this trip via system share sheet or clipboard">Share</button>
+                                }
+                            </div>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    [Parameter, EditorRequired] public TrackSegment[] Segments { get; set; } = [];
+
+    /// <summary>Whether the stays are listed too.</summary>
+    [Parameter] public bool ShowStationary { get; set; }
+    [Parameter] public EventCallback<bool> ShowStationaryChanged { get; set; }
+
+    /// <summary>Told the index in <see cref="Segments"/>, with or without the
+    /// stays in the list.</summary>
+    [Parameter] public EventCallback<int> OnOpenDetail { get; set; }
+    /// <inheritdoc cref="OnOpenDetail"/>
+    [Parameter] public EventCallback<int> OnOpenOnMap { get; set; }
+
+    [Parameter] public EventCallback<TrackSegment> OnSave { get; set; }
+    [Parameter] public EventCallback<TrackSegment> OnExport { get; set; }
+    [Parameter] public EventCallback<TrackSegment> OnShare { get; set; }
+}

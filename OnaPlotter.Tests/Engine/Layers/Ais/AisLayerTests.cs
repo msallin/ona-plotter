@@ -733,7 +733,7 @@ public class AisLayerTests
         // answers with a full snapshot in the same push, which draws every
         // target and its trail.
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
-        var store = new OnaPlotter.Services.AisStore(time);
+        var store = TestAis.Store(time);
         var tracker = new MooredVesselTracker();
         var rig = new Rig();
         var pushes = new List<(bool Full, bool Taken)>();

@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
@@ -107,15 +109,7 @@ internal sealed class FakeSettings : IAppSettings
     public double ArrivalCircleMeters { get; set; } = SettingDefaults.ArrivalCircleMeters.Default;
     public string CogReadoutSource { get; set; } = SettingDefaults.CogReadoutSource;
     public string OwnCogVectorSource { get; set; } = SettingDefaults.OwnCogVectorSource;
-    public bool MarinePoiFuelEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiMarinaEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiHarbourEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiMooringEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiSlipwayEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiPierEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiChandleryEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiDrinkingWaterEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
-    public bool MarinePoiPumpOutEnabled { get; set; } = SettingDefaults.MarinePoiEnabled;
+    public IReadOnlySet<MarinePoiCategory> EnabledMarinePois { get; private set; } = ImmutableHashSet<MarinePoiCategory>.Empty;
     public IReadOnlySet<string> EnabledChartIds { get; set; } = new HashSet<string>();
     public IReadOnlySet<string> EnabledRouteIds { get; set; } = new HashSet<string>();
     public IReadOnlySet<string> QuickBarChartIds => new HashSet<string>();
@@ -187,8 +181,8 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetRadarBearingCorrectionDegAsync(double v) { RadarBearingCorrectionDeg = v; return Task.CompletedTask; }
     public Task SetTideVisibleAsync(bool v) { TideVisible = v; return Task.CompletedTask; }
     public Task SetSidebarCollapsedAsync(bool v) { SidebarCollapsed = v; return Task.CompletedTask; }
-    public Task SetAtonsVisibleAsync(bool v) { AtonsVisible = v; return Task.CompletedTask; }
-    public Task SetAisLabelsVisibleAsync(bool v) { AisLabelsVisible = v; return Task.CompletedTask; }
+    public Task SetAtonsVisibleAsync(bool v) { AtonsVisible = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
+    public Task SetAisLabelsVisibleAsync(bool v) { AisLabelsVisible = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
     public Task SetChartUpscaleEnabledAsync(bool v) { ChartUpscaleEnabled = v; return Task.CompletedTask; }
     public Task SetChartUpscaleLevelsAsync(int v) { ChartUpscaleLevels = v; return Task.CompletedTask; }
     public Task SetVectorBaseTileUrlAsync(string v) { VectorBaseTileUrl = v; return Task.CompletedTask; }
@@ -234,8 +228,8 @@ internal sealed class FakeSettings : IAppSettings
         InvokeOnSettingsChanged();
         return Task.CompletedTask;
     }
-    public Task SetBigTypeAsync(bool v) { BigType = v; return Task.CompletedTask; }
-    public Task SetExpandAllHudAsync(bool v) { ExpandAllHud = v; return Task.CompletedTask; }
+    public Task SetBigTypeAsync(bool v) { BigType = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
+    public Task SetExpandAllHudAsync(bool v) { ExpandAllHud = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
     public Task SetSailingModeAsync(string v) => Task.CompletedTask;
     public Task SetOwnVesselTypeAsync(Colregs.VesselType v) { OwnVesselType = v; return Task.CompletedTask; }
     public Task SetKeepScreenAwakeAsync(bool v) => Task.CompletedTask;
@@ -246,13 +240,13 @@ internal sealed class FakeSettings : IAppSettings
         return Task.CompletedTask;
     }
     public Task SetShowKeyboardHintsAsync(bool v) { ShowKeyboardHints = v; return Task.CompletedTask; }
-    public Task SetShowAutopilotHudAsync(bool v) { ShowAutopilotHud = v; return Task.CompletedTask; }
-    public Task SetShowRadarHudAsync(bool v) { ShowRadarHud = v; return Task.CompletedTask; }
-    public Task SetShowWeatherHudAsync(bool v) { ShowWeatherHud = v; return Task.CompletedTask; }
+    public Task SetShowAutopilotHudAsync(bool v) { ShowAutopilotHud = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
+    public Task SetShowRadarHudAsync(bool v) { ShowRadarHud = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
+    public Task SetShowWeatherHudAsync(bool v) { ShowWeatherHud = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
     public Task SetRouteForecastLabelsAsync(bool v) { RouteForecastLabels = v; return Task.CompletedTask; }
     public Task SetWindForecastVisibleAsync(bool v) { WindForecastVisible = v; return Task.CompletedTask; }
     public Task SetTidalCurrentVisibleAsync(bool v) { TidalCurrentVisible = v; return Task.CompletedTask; }
-    public Task SetShowDefaultHudAsync(bool v) { ShowDefaultHud = v; return Task.CompletedTask; }
+    public Task SetShowDefaultHudAsync(bool v) { ShowDefaultHud = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
     public Task SetOwnCogVectorMinutesAsync(double v) { OwnCogVectorMinutes = v; return Task.CompletedTask; }
     public Task SetAisCogVectorMinutesAsync(double v) { AisCogVectorMinutes = v; return Task.CompletedTask; }
     public Task SetAisInactiveMinutesAsync(double v) { AisInactiveMinutes = v; return Task.CompletedTask; }
@@ -262,15 +256,13 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetOwnCogVectorSourceAsync(string v) { OwnCogVectorSource = v; return Task.CompletedTask; }
     public Task SetAutoAdvanceWaypointsAsync(bool v) { AutoAdvanceWaypoints = v; return Task.CompletedTask; }
     public Task SetArrivalCircleMetersAsync(double v) { ArrivalCircleMeters = v; return Task.CompletedTask; }
-    public Task SetMarinePoiFuelEnabledAsync(bool v) { MarinePoiFuelEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiMarinaEnabledAsync(bool v) { MarinePoiMarinaEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiHarbourEnabledAsync(bool v) { MarinePoiHarbourEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiMooringEnabledAsync(bool v) { MarinePoiMooringEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiSlipwayEnabledAsync(bool v) { MarinePoiSlipwayEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiPierEnabledAsync(bool v) { MarinePoiPierEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiChandleryEnabledAsync(bool v) { MarinePoiChandleryEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiDrinkingWaterEnabledAsync(bool v) { MarinePoiDrinkingWaterEnabled = v; return Task.CompletedTask; }
-    public Task SetMarinePoiPumpOutEnabledAsync(bool v) { MarinePoiPumpOutEnabled = v; return Task.CompletedTask; }
+    public Task SetMarinePoiAsync(MarinePoiCategory category, bool enabled)
+    {
+        var set = (ImmutableHashSet<MarinePoiCategory>)EnabledMarinePois;
+        EnabledMarinePois = enabled ? set.Add(category) : set.Remove(category);
+        InvokeOnSettingsChanged();
+        return Task.CompletedTask;
+    }
     public Task SetAlarmRuleDisabledAsync(string persistedKey, bool disabled)
         => SetAlarmRulesDisabledAsync([persistedKey], disabled);
 

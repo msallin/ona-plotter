@@ -15,40 +15,25 @@
                OnToggle="() => expanded = !expanded" />
 @if (expanded)
 {
-    <label class="chart-item">
-        <input type="checkbox" checked="@ShipLinesVisible"
-               @onchange="(e) => OnToggleShipLines.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">Show ship lines</div>
-            <div class="chart-desc">COG vector + tidal current arrow</div>
-        </div>
-    </label>
+    <LayerToggle Name="Show ship lines"
+                 Description="COG vector + tidal current arrow"
+                 Value="ShipLinesVisible" ValueChanged="OnToggleShipLines" />
     @* Laylines: own toggle, separate from Show ship lines.
        Helms who don't sail close-hauled (motoring / cruising) want
        to leave laylines off without losing the COG vector + current
        arrow; helms who race want them visible without the chart
        chrome the master toggle controls. Two knobs cover both. *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@LaylinesVisible"
-               @onchange="(e) => OnToggleLaylines.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">Show laylines@(ShowKeyboardHints ? " (L)" : "")</div>
-            <div class="chart-desc">Port + stbd close-hauled tacks (sailing)</div>
-        </div>
-    </label>
+    <LayerToggle Name="@($"Show laylines{(ShowKeyboardHints ? " (L)" : "")}")"
+                 Description="Port + stbd close-hauled tacks (sailing)"
+                 Value="LaylinesVisible" ValueChanged="OnToggleLaylines" />
     @* Ship track = server-side history polyline. All own-ship chart
        toggles sit in Own ship so the helm has one section to scan. The
        duration / resolution / within-bounds sub-controls only
        render when the layer is on - "track on / track off, here's
        how" reads cleaner than three peer-level pickers. *@
-    <label class="chart-item">
-        <input type="checkbox" checked="@ServerTrackVisible"
-               @onchange="(e) => OnToggleServerTrack.InvokeAsync((bool)(e.Value ?? false))" />
-        <div class="chart-item-body">
-            <div class="chart-name">Ship track</div>
-            <div class="chart-desc">Position history from SignalK</div>
-        </div>
-    </label>
+    <LayerToggle Name="Ship track"
+                 Description="Position history from SignalK"
+                 Value="ServerTrackVisible" ValueChanged="OnToggleServerTrack" />
 
     @if (ServerTrackVisible)
     {
@@ -59,14 +44,9 @@
                dropdowns change WHAT the server fetches. The viewport
                filter is the most-toggled control of the three for
                helms zooming in/out, so it earns the top slot. *@
-            <label class="chart-item">
-                <input type="checkbox" checked="@ServerTrackWithinBounds"
-                       @onchange="(e) => OnToggleServerTrackWithinBounds.InvokeAsync((bool)(e.Value ?? false))" />
-                <div class="chart-item-body">
-                    <div class="chart-name">Within current view</div>
-                    <div class="chart-desc">Filter to the chart area on screen now</div>
-                </div>
-            </label>
+            <LayerToggle Name="Within current view"
+                         Description="Filter to the chart area on screen now"
+                         Value="ServerTrackWithinBounds" ValueChanged="OnToggleServerTrackWithinBounds" />
             <label class="chart-item track-history-row">
                 <span class="chart-item-label">Duration</span>
                 <select class="form-select form-select-sm track-history-select"

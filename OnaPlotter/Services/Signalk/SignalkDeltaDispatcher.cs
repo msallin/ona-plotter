@@ -104,7 +104,7 @@ internal sealed class SignalkDeltaDispatcher
     private void StoreSelfContext(string context)
     {
         _selfContext = context;
-        OwnMmsi = context.Length == 0 ? null : AisVessel.ExtractMmsi(context);
+        OwnMmsi = context.Length == 0 ? null : Mmsi.Of(context);
     }
 
     /// <summary>

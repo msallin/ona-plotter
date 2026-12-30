@@ -32,15 +32,15 @@ public class EncounterColregsTests
     }
 
     private static AisVessel Target(double northM, double eastM, double? cogDeg, double? sogMs, string? state = null)
-        => new("vessels.urn:mrn:imo:mmsi:211000001")
+        => TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211000001").With(v =>
         {
-            Latitude = OwnLat + northM / 111_320.0,
-            Longitude = OwnLon + eastM / MPerDegLon,
-            CourseOverGround = cogDeg * Math.PI / 180,
-            SpeedOverGround = sogMs,
-            PositionUpdatedUtc = T0,
-            NavigationState = state,
-        };
+            v.Latitude = OwnLat + northM / 111_320.0;
+            v.Longitude = OwnLon + eastM / MPerDegLon;
+            v.CourseOverGround = cogDeg * Math.PI / 180;
+            v.SpeedOverGround = sogMs;
+            v.PositionUpdatedUtc = T0;
+            v.NavigationState = state;
+        });
 
     private static CpaThreatEvaluator NewEvaluator() => new(new MooredVesselTracker());
 
@@ -213,7 +213,7 @@ public class EncounterColregsTests
         var evaluator = new CpaThreatEvaluator(tracker);
         var settings = new FakeSettings();
         var own = new NavigationData(time);
-        var store = new AisStore(time);
+        var store = TestAis.Store(time);
         const string context = "vessels.urn:mrn:imo:mmsi:211000001";
         var notifications = new ServerNotificationStore(time);
         var layer = new FakeAisLayer();

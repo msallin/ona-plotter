@@ -99,13 +99,22 @@ public sealed record ApiResult(bool Success, string? Error = null, int? StatusCo
 /// <typeparam name="T">Payload type. For resource creates this is
 /// usually <c>string</c> (the new id); for reads that want error
 /// detail it might be a DTO.</typeparam>
-/// <param name="StatusCode">HTTP status when a non-2xx response
-/// arrived; null on success and on failures without a response. Same
-/// meaning as <see cref="ApiResult.StatusCode"/>.</param>
+/// <param name="StatusCode">HTTP status of a failure's response: that of a
+/// refusal, or 200 for an answer that cannot be used
+/// (<see cref="IsUnreadable"/>). Null on success and on failures without a
+/// usable response.</param>
 public sealed record ApiResult<T>(bool Success, T? Value = default, string? Error = null, int? StatusCode = null)
 {
     public static ApiResult<T> Ok(T value) => new(true, value);
 
     public static ApiResult<T> Fail(string? error = null, int? statusCode = null) =>
         new(false, default, string.IsNullOrWhiteSpace(error) ? null : error, statusCode);
+
+    /// <summary>A failure although the server answered: not with what was asked
+    /// for.</summary>
+    public static ApiResult<T> Unreadable(string error) => Fail(error, (int)HttpStatusCode.OK);
+
+    /// <summary>Whether the server answered, but not with what was asked for
+    /// (<see cref="Unreadable"/>): asking again at once does not help.</summary>
+    public bool IsUnreadable => !Success && StatusCode == (int)HttpStatusCode.OK;
 }

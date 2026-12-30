@@ -165,19 +165,4 @@ public class AtonTests
 
         await Assert.That(a.LastSeen).IsEqualTo(TestClock.FixedUtcNow);
     }
-
-    [Test]
-    public async Task ExtractMmsi_WellFormed()
-    {
-        await Assert.That(Aton.ExtractMmsi("atons.urn:mrn:imo:mmsi:992111234"))
-            .IsEqualTo("992111234");
-    }
-
-    [Test]
-    public async Task ExtractMmsi_NoMmsiSegment_ReturnsNull()
-    {
-        await Assert.That(Aton.ExtractMmsi("atons.local-buoy-7")).IsNull();
-        await Assert.That(Aton.ExtractMmsi("atons.")).IsNull();
-        await Assert.That(Aton.ExtractMmsi("")).IsNull();
-    }
 }

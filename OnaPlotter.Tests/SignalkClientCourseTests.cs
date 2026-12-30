@@ -20,14 +20,14 @@ public class SignalkClientCourseTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            track: new TrackBuffer(TestClock.New()),
+            ais: TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new OnaPlotter.Services.AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            atons: TestAis.Atons(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
+            time: TestClock.New());
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return c;
     }
@@ -154,14 +154,14 @@ public class SignalkClientCourseTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            track: new TrackBuffer(TestClock.New()),
+            ais: TestAis.Store(),
             http: http,
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new OnaPlotter.Services.AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            atons: TestAis.Atons(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
+            time: TestClock.New());
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return c;
     }

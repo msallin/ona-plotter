@@ -55,7 +55,7 @@ public class CollisionAlertsAlarmRuleTests
         r.Store.Apply(PluginPath, "alarm", "Collision risk: MMSI 211234567, CPA 0.42 NM in 6 min",
             collision: Data());
 
-        var a = r.Check(null, new AisVessel(Context) { Callsign = "PD1234" }).Single();
+        var a = r.Check(null, TestAis.Vessel(Context).With(v => v.Callsign = "PD1234")).Single();
 
         await Assert.That(a.TargetLabel).IsEqualTo("PD1234");
     }
@@ -78,7 +78,7 @@ public class CollisionAlertsAlarmRuleTests
         var r = new Rig();
         r.Store.Apply(PluginPath, "alarm", "Collision risk: ALPHA, CPA 0.42 NM in 6 min",
             id: "n1", status: Managed, methodIncludesSound: true, collision: Data());
-        var alpha = new AisVessel(Context) { Name = "ALPHA" };
+        var alpha = TestAis.Vessel(Context).With(v => v.Name = "ALPHA");
 
         var a = r.Check(null, alpha).Single();
 
@@ -198,7 +198,7 @@ public class CollisionAlertsAlarmRuleTests
     {
         var r = new Rig();
         r.Store.Apply(PluginPath, "warn", "Collision risk: X, CPA 1 NM in 1 min", collision: Data());
-        await Assert.That(r.Check(null, new AisVessel(Context) { Mmsi = "211234567" }).Single().TargetLabel)
+        await Assert.That(r.Check(null, TestAis.Vessel(Context).With(v => v.Mmsi = "211234567")).Single().TargetLabel)
             .IsEqualTo("MMSI 211234567");
     }
 
@@ -265,7 +265,7 @@ public class CollisionAlertsAlarmRuleTests
         own.ApplyPosition(25.0, -77.0);
         own.Apply("navigation.courseOverGroundTrue", 0.0);
         own.Apply("navigation.speedOverGround", 5.0);
-        var target = new AisVessel(Context, r.Time) { Name = "ALPHA" };
+        var target = TestAis.Vessel(Context, r.Time).With(v => v.Name = "ALPHA");
         target.Apply("navigation.position", JsonSerializer.SerializeToElement(new { latitude = 25.01, longitude = -77.0 }));
         target.Apply("navigation.courseOverGroundTrue", Math.PI);
         target.Apply("navigation.speedOverGround", 5.0);
@@ -285,7 +285,7 @@ public class CollisionAlertsAlarmRuleTests
         own.ApplyPosition(25.0, -77.0);
         own.Apply("navigation.courseOverGroundTrue", 0.0);
         own.Apply("navigation.speedOverGround", 5.0);
-        var target = new AisVessel(Context, r.Time) { Name = "ALPHA" };
+        var target = TestAis.Vessel(Context, r.Time).With(v => v.Name = "ALPHA");
         target.Apply("navigation.position", JsonSerializer.SerializeToElement(new { latitude = 25.01, longitude = -76.99 }));
         target.Apply("navigation.courseOverGroundTrue", 1.5 * Math.PI);
         target.Apply("navigation.speedOverGround", 5.0);
@@ -391,7 +391,7 @@ public class CollisionAlertsAlarmRuleTests
             targetRef: "targets.radar:nav1034A-17",
             collision: Data(targetRef: "targets.radar:nav1034A-17"));
 
-        var a = r.Check(null, new AisVessel("radar.nav1034A.17") { Name = "RDR-17" }).Single();
+        var a = r.Check(null, TestAis.Vessel("radar.nav1034A.17").With(v => v.Name = "RDR-17")).Single();
 
         await Assert.That(a.TargetKey).IsEqualTo("radar.nav1034A.17");
         await Assert.That(a.TargetLabel).IsEqualTo("RDR-17");

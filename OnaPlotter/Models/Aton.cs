@@ -70,7 +70,7 @@ public sealed class Aton
     public Aton(string context)
     {
         Context = context;
-        Mmsi = ExtractMmsi(context);
+        Mmsi = Utilities.Mmsi.Of(context);
     }
 
     /// <summary>The device's clock was set back to <paramref name="now"/>: a
@@ -254,18 +254,4 @@ public sealed class Aton
 
     private static string? AsString(DeltaValue rawValue) =>
         rawValue.IsNull ? null : rawValue.ToString();
-
-    /// <summary>Extracts the 9-digit MMSI from a SignalK AtoN context
-    /// of the form <c>atons.urn:mrn:imo:mmsi:NNNNNNNNN</c>. Returns null
-    /// when the context doesn't follow the canonical shape (e.g. some
-    /// plugins use a different identifier scheme).</summary>
-    public static string? ExtractMmsi(string context)
-    {
-        // Last colon-separated segment after "mmsi:" is the 9-digit id.
-        const string marker = "mmsi:";
-        var idx = context.LastIndexOf(marker, StringComparison.Ordinal);
-        if (idx < 0) return null;
-        var tail = context[(idx + marker.Length)..];
-        return tail.Length > 0 ? tail : null;
-    }
 }

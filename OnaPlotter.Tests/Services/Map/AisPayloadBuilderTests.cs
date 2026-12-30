@@ -12,15 +12,15 @@ public class AisPayloadBuilderTests
     private static readonly DateTime Now = TestClock.FixedUtcNow;
 
     /// <summary>A target 0.3 nm north of own ship, heading south.</summary>
-    private static AisVessel Target(string context = Context) => new(context)
+    private static AisVessel Target(string context = Context) => TestAis.Vessel(context).With(v =>
     {
-        Latitude = 47.0 + 555.6 / 111_320.0,
-        Longitude = 8.0,
-        CourseOverGround = Math.PI,
-        SpeedOverGround = 5.0,
-        LastAisSeen = Now,
-        PositionUpdatedUtc = Now,
-    };
+        v.Latitude = 47.0 + 555.6 / 111_320.0;
+        v.Longitude = 8.0;
+        v.CourseOverGround = Math.PI;
+        v.SpeedOverGround = 5.0;
+        v.LastAisSeen = Now;
+        v.PositionUpdatedUtc = Now;
+    });
 
     /// <summary>Own ship at 47N 8E heading north at 5 m/s.</summary>
     private static NavigationData Own()

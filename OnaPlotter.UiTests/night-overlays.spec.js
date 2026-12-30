@@ -1,11 +1,12 @@
 // Night mode dims what lies over the base chart as well: the overlay charts
 // (seamarks) and the rain radar. One bright layer left ruins dark adaptation.
+// And the rain radar's row, ticked before the chart is there.
 // No SignalK server.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test night-overlays.spec.js --project webkit
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
+import { CORS_HEADERS, openChartWithoutServer, stubEmptyServer } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { MAP_ONLY, halfPng, shareOf, solidPng } from './chartPixels.js';
 import { serveRainRadarIndex } from './rainRadar.js';
@@ -45,4 +46,24 @@ test.describe('Night mode over the base chart', () => {
         await expect.poll(() => shareOf(page, map, NIGHT_SEAMARK), { timeout: 10_000 }).toBeGreaterThan(0.45);
         await expect.poll(() => shareOf(page, map, NIGHT_RAIN), { timeout: 10_000 }).toBeGreaterThan(0.45);
     });
+});
+
+test('a rain radar tick before the chart is there does not stay', async ({ page }) => {
+    let asked = 0;
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(/\/js\/gl\/glInterop[^/]*\.js/, async (route) => {
+        asked++;
+        await held;
+        await route.continue();
+    });
+    await stubEmptyServer(page);
+    await page.goto('map');
+    const tick = (await openLayersAt(page, 'Weather', 'Rain radar')).locator('input');
+    await expect.poll(() => asked).toBeGreaterThan(0);
+
+    await tick.click();
+
+    await expect(tick).not.toBeChecked();
+    release();
 });

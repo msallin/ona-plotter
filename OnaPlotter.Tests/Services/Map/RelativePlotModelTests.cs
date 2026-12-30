@@ -691,7 +691,7 @@ public class RelativePlotModelTests
         // The pushes stopped (the page's timer gone): the
         // plot says how old its targets are.
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(Now));
-        var store = new AisStore();
+        var store = TestAis.Store();
         var (lat, lon) = At(0, 300);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", lat, lon);
         var ais = NewAisLayer(store, time);
@@ -842,7 +842,7 @@ public class RelativePlotModelTests
         // reading the AIS controller's build, the waypoints and the
         // notification store as they are.
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(Now));
-        var store = new AisStore();
+        var store = TestAis.Store();
         for (int i = 0; i < 200; i++)
         {
             // All inside the 0.5 nm scale the anchor and the beacon set.
