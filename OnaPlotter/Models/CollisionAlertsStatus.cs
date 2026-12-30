@@ -19,7 +19,6 @@ public static class CollisionAlertsPresetNames
         CollisionAlertsPreset.Harbour => "In harbour",
         CollisionAlertsPreset.Coastal => "Along the coast",
         CollisionAlertsPreset.Offshore => "Offshore",
-        _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
     };
 }
 

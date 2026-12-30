@@ -111,7 +111,6 @@ public struct LogGate
             LogGateMode.UntilRecovered or LogGateMode.Once => !_passed,
             LogGateMode.EveryNth => Count <= _first || Count % _every == 0,
             LogGateMode.Interval => !_passed || now - _lastAt >= _every,
-            _ => throw new InvalidOperationException($"unknown log gate mode {Mode}"),
         };
         if (!pass)
         {

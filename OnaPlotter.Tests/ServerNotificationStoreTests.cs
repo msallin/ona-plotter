@@ -583,4 +583,46 @@ public class ServerNotificationStoreTests
         await Assert.That(s.Count).IsEqualTo(1);
         await Assert.That(s.IsMobShowing).IsEqualTo(showing);
     }
+
+    [Test]
+    public async Task AFullStore_RefusesANewPath_AndStillUpdatesTheOthers()
+    {
+        var s = new ServerNotificationStore();
+        for (int i = 0; i < ServerNotificationStore.MaxActiveNotifications; i++) s.Apply($"notifications.junk.{i}", "warn", null);
+
+        await Assert.That(s.Apply("notifications.new", "alarm", null)).IsFalse();
+        await Assert.That(s.Apply("notifications.junk.0", "alarm", null)).IsTrue();
+
+        await Assert.That(s.TryGet("notifications.new", out _)).IsFalse();
+        await Assert.That(s.TryGet("notifications.junk.0", out var updated) && updated.State == "alarm").IsTrue();
+    }
+
+    private const string SharedMob = "notifications.mob";
+
+    [Test]
+    public async Task AMobThatGetsItsAlarmIdLater_StaysOneMob()
+    {
+        var s = new ServerNotificationStore();
+        s.Apply(SharedMob, "emergency", "MOB", source: "plugin-a");
+        s.Apply(SharedMob, "emergency", "MOB", id: "id-a", source: "plugin-a");
+
+        await Assert.That(s.Active.Select(n => (n.Path, n.Id))).IsEquivalentTo([(SharedMob + "|plugin-a", (string?)"id-a")]);
+    }
+
+    [Test]
+    // At a path several devices share, the other one's MOB may be another person.
+    [Arguments(SharedMob, "B")]
+    // A path named by a UUID has one MOB only.
+    [Arguments(SharedMob + ".70a8be31-0be7-4879-acbf-ad0c3e293b6d", "")]
+    public async Task ARefusedMob_TakesOnlyItselfAway(string path, string left)
+    {
+        var s = new ServerNotificationStore();
+        s.Apply(path, "emergency", "A", source: "plugin-a");
+        s.Apply(path, "emergency", "B", source: "plugin-b");
+        s.RefuseMob = (_, alarm) => alarm.Message == "A";
+
+        s.Apply(path, "emergency", "A", source: "plugin-a");
+
+        await Assert.That(string.Join(",", s.Active.Select(n => n.Message))).IsEqualTo(left);
+    }
 }

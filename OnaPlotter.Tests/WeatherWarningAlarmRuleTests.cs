@@ -351,4 +351,17 @@ public class WeatherWarningAlarmRuleTests
         await Assert.That(NotificationText.DeriveTitle("notifications.environment.weather.gale"))
             .IsEqualTo("WEATHER");
     }
+
+    [Test]
+    public async Task AWarningOfWhichNothingIsKnown_ShowsAsOne()
+    {
+        // The server's own weather notification has nothing to compare with.
+        var rig = Create(new WeatherWarning(null, null, null, null, null, "k1"));
+        rig.Notifications.Apply("notifications.environment.weather.fog", "warn", "Fog bank");
+
+        var alarm = rig.Check().Single();
+
+        await Assert.That(alarm.TargetLabel).IsEqualTo("Weather warning");
+        await Assert.That(alarm.Message).IsEqualTo("Weather warning");
+    }
 }

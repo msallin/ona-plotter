@@ -323,12 +323,14 @@ public class WaypointApproachAlarmRuleTests
     [Test]
     [Arguments(9, true)]
     [Arguments(10, false)]
+    // The clock was set back.
+    [Arguments(-1, false)]
     public async Task Server_APassedWaypoint_IsNewsForAWhile(int seconds, bool fires)
     {
         var s = new Server();
         s.Nav.ApplyBool(Arrival, true);
         s.Nav.ApplyCourseNextPointPosition(47.5, 8.5);
-        s.Time.Advance(TimeSpan.FromSeconds(seconds));
+        s.Time.AdjustTime(s.Time.GetUtcNow().AddSeconds(seconds));
 
         await Assert.That(s.Check()?.TargetKey)
             .IsEqualTo(fires ? WaypointApproachAlarmRule.TargetKeyOf(47.4, 8.5) : null);
@@ -357,12 +359,14 @@ public class WaypointApproachAlarmRuleTests
     }
 
     [Test]
-    public async Task Server_ItsOwnApproachNotification_IsEnough()
+    [Arguments("notifications.navigation.arrivalCircleEntered", false)]
+    [Arguments("notifications.environment.depth.belowKeel", true)]
+    public async Task Server_ItsOwnApproachNotification_IsEnough(string path, bool fires)
     {
         var s = new Server();
-        s.Notifications.Apply("notifications.navigation.arrivalCircleEntered", "warn", "Entered arrival zone");
+        s.Notifications.Apply(path, "warn", "Entered arrival zone");
         s.Nav.ApplyBool(Arrival, true);
-        await Assert.That(s.Check()).IsNull();
+        await Assert.That(s.Check() is not null).IsEqualTo(fires);
     }
 
     [Test]

@@ -131,7 +131,6 @@ public static class CpaZones
             CpaSailingArea.Coastal => Coastal,
             CpaSailingArea.Offshore => Offshore,
             CpaSailingArea.Custom => Custom(warnNm, warnMin, alarmNm, alarmMin),
-            _ => throw new ArgumentOutOfRangeException(nameof(area), area, null),
         };
 
     private static double Floor(double v, double min) => double.IsFinite(v) && v > min ? v : min;

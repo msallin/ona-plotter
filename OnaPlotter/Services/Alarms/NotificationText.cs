@@ -148,30 +148,15 @@ internal static class NotificationText
     }
 
     /// <summary>Turn a SignalK path tail into a helm-readable phrase.
-    /// Drops the supplied prefix, replaces dots with spaces, and
+    /// Drops the matched prefix, replaces dots with spaces, and
     /// inserts a space before each capital letter so camelCase reads
     /// as words. <c>environment.wind.shift</c> with prefix
     /// <c>environment.wind.</c> -&gt; <c>shift</c>.
     /// <c>environment.depth.belowTransducer</c> with prefix
-    /// <c>environment.depth.</c> -&gt; <c>below transducer</c>.
-    /// Empty result (the prefix consumed the whole tail) falls back
-    /// to the prefix's own leaf so the banner never renders empty.</summary>
-    private static string HumaniseTail(string tail, string knownPrefix)
+    /// <c>environment.depth.</c> -&gt; <c>below transducer</c>.</summary>
+    private static string HumaniseTail(string tail, string matchedPrefix)
     {
-        var rest = !string.IsNullOrEmpty(knownPrefix)
-                   && tail.StartsWith(knownPrefix, StringComparison.Ordinal)
-            ? tail[knownPrefix.Length..]
-            : tail;
-
-        if (string.IsNullOrEmpty(rest))
-        {
-            // Whole tail was the known prefix (e.g. "navigation.anchor"
-            // with prefix "navigation.anchor."). Fall back to the
-            // last segment of the original tail.
-            int dot = tail.LastIndexOf('.');
-            rest = dot >= 0 ? tail[(dot + 1)..] : tail;
-        }
-
+        var rest = tail.AsSpan(matchedPrefix.Length);
         var sb = new System.Text.StringBuilder(rest.Length + 4);
         for (int i = 0; i < rest.Length; i++)
         {
@@ -215,70 +200,27 @@ internal static class NotificationText
     /// startup cost down and the matching narrow.</summary>
     internal static string SanitiseUrnMmsi(string message)
     {
-        if (string.IsNullOrEmpty(message)) return message;
         // Fast pre-check: bail without an allocation when the message
         // doesn't even contain "mmsi". The common-case banner (depth,
         // anchor, MOB) skips the rebuild entirely.
-        if (message.IndexOf("mmsi", StringComparison.OrdinalIgnoreCase) < 0)
-            return message;
+        if (!message.Contains("mmsi", StringComparison.OrdinalIgnoreCase)) return message;
 
-        // Pattern length: "urn" + sep + "mrn" + sep + "imo" + sep
-        // + "mmsi" + sep = 17. The MMSI digits follow.
-        const int prefixLen = 17;
-
+        const string urn = "urn:mrn:imo:mmsi:";
+        // Of the same length, so what is found in it stands at the same place
+        // in the message.
+        string colons = message.Replace('_', ':');
         var sb = new System.Text.StringBuilder(message.Length);
-        int i = 0;
-        while (i < message.Length)
+        int done = 0;
+        for (int at; (at = colons.IndexOf(urn, done, StringComparison.OrdinalIgnoreCase)) >= 0;)
         {
-            int matchStart = FindUrnMmsiStart(message, i);
-            if (matchStart < 0)
-            {
-                sb.Append(message, i, message.Length - i);
-                break;
-            }
-            if (matchStart > i) sb.Append(message, i, matchStart - i);
-            int digitsStart = matchStart + prefixLen;
-            int digitsEnd = digitsStart;
-            while (digitsEnd < message.Length && char.IsDigit(message[digitsEnd]))
-                digitsEnd++;
-            if (digitsEnd == digitsStart)
-            {
-                // "urn_mrn_imo_mmsi_" with no digits after - emit the
-                // matched text verbatim so we don't lose data.
-                sb.Append(message, matchStart, prefixLen);
-            }
-            else
-            {
-                sb.Append("MMSI ");
-                sb.Append(message, digitsStart, digitsEnd - digitsStart);
-            }
-            i = digitsEnd;
+            int digits = at + urn.Length, end = digits;
+            while (end < message.Length && char.IsDigit(message[end])) end++;
+            sb.Append(message, done, at - done);
+            // Without a number it stays as it is.
+            if (end == digits) sb.Append(message, at, urn.Length);
+            else sb.Append("MMSI ").Append(message, digits, end - digits);
+            done = end;
         }
-        return sb.ToString();
+        return sb.Append(message, done, message.Length - done).ToString();
     }
-
-    /// <summary>Find the start index of a urn[:_]mrn[:_]imo[:_]mmsi[:_]
-    /// pattern at or after <paramref name="from"/>. Returns -1 when
-    /// no match before end-of-string.</summary>
-    private static int FindUrnMmsiStart(string s, int from)
-    {
-        const int prefixLen = 17;   // "urn?mrn?imo?mmsi?"
-        int idx = from;
-        while (true)
-        {
-            int u = s.IndexOf("urn", idx, StringComparison.OrdinalIgnoreCase);
-            if (u < 0 || u + prefixLen > s.Length) return -1;
-            // Require: urn[:_]mrn[:_]imo[:_]mmsi[:_]
-            if (IsSep(s[u + 3])
-                && s.AsSpan(u + 4, 3).Equals("mrn", StringComparison.OrdinalIgnoreCase) && IsSep(s[u + 7])
-                && s.AsSpan(u + 8, 3).Equals("imo", StringComparison.OrdinalIgnoreCase) && IsSep(s[u + 11])
-                && s.AsSpan(u + 12, 4).Equals("mmsi", StringComparison.OrdinalIgnoreCase) && IsSep(s[u + 16]))
-            {
-                return u;
-            }
-            idx = u + 1;
-        }
-    }
-
-    private static bool IsSep(char c) => c == ':' || c == '_';
 }

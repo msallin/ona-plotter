@@ -47,19 +47,19 @@ public class NmeaAlertsTests
         /// <summary>The server's word on the alert of <paramref name="source"/>,
         /// whose alarm id is its own.</summary>
         public void Send(string? source, string? place = null, string state = "alarm", bool acknowledged = false,
-            int secondsBefore = 0) =>
+            int? secondsBefore = 0) =>
             SendValue(source, $$"""
                 { "state": "{{state}}", "method": ["visual", "sound"], "message": "Highwater", "location": "{{place}}",
                   "id": "id-{{source}}",
                   "status": { "silenced": false, "acknowledged": {{(acknowledged ? "true" : "false")}}, "canSilence": true, "canAcknowledge": true } }
                 """, secondsBefore);
 
-        public void SendValue(string? source, string value, int secondsBefore = 0)
+        public void SendValue(string? source, string value, int? secondsBefore = 0)
         {
-            var stamped = _time.GetUtcNow().AddSeconds(-secondsBefore);
+            string stamp = secondsBefore is { } s ? $"\"timestamp\": \"{_time.GetUtcNow().AddSeconds(-s):yyyy-MM-ddTHH:mm:ss.fffZ}\"," : "";
             _client.ProcessMessage($$"""
                 { "context": "vessels.self", "updates": [{ {{(source is null ? "" : $"\"$source\": \"{source}\",")}}
-                  "timestamp": "{{stamped:yyyy-MM-ddTHH:mm:ss.fffZ}}", "values": [{ "path": "{{Path}}", "value": {{value}} }] }] }
+                  {{stamp}} "values": [{ "path": "{{Path}}", "value": {{value}} }] }] }
                 """);
             _time.Advance(TimeSpan.FromSeconds(2));
             Alarms.Evaluate(new NavigationData(), []);
@@ -192,11 +192,25 @@ public class NmeaAlertsTests
     }
 
     [Test]
-    public async Task An_End_On_Another_Connection_Leaves_A_Silent_Alert()
+    [Arguments(PortNamed, "can1.35")]
+    // As long as a CAN name, and none.
+    [Arguments("can0.port-engine-gate", Port)]
+    public async Task An_End_On_Another_Connection_Or_Of_No_Can_Device_Leaves_A_Silent_Alert(string raisedBy, string ended)
     {
         var rig = new Rig();
-        rig.Send(PortNamed, "Port engine", secondsBefore: 60);
-        rig.Send("can1.35", state: "normal");
+        rig.Send(raisedBy, "Port engine", secondsBefore: 60);
+        rig.Send(ended, state: "normal");
+        await Assert.That(rig.Shown).IsEquivalentTo(["Port engine"]);
+    }
+
+    [Test]
+    [Arguments(null, 0)]
+    [Arguments(60, null)]
+    public async Task Without_A_Timestamp_An_Alert_Is_Not_Taken_For_Silent(int? raised, int? ended)
+    {
+        var rig = new Rig();
+        rig.Send(PortNamed, "Port engine", secondsBefore: raised);
+        rig.Send(Port, state: "normal", secondsBefore: ended);
         await Assert.That(rig.Shown).IsEquivalentTo(["Port engine"]);
     }
 

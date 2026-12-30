@@ -92,7 +92,6 @@ public static class AlarmRuleIds
         AlarmRuleId.Weather => "WEATHER",
         AlarmRuleId.AnchorIncomplete => "ANCHOR NOT ARMED",
         AlarmRuleId.DepthLost => "DEPTH LOST",
-        _ => throw new ArgumentOutOfRangeException(nameof(id), id, "Unmapped AlarmRuleId"),
     };
 
     /// <summary>True for alarm sources the server decides (not a rule
@@ -111,7 +110,9 @@ public static class AlarmRuleIds
         foreach (var id in registered)
         {
             if (id.IsServerSourced()) continue;
-            if (id.PersistedKey() is { } key && !keys.Contains(key)) keys.Add(key);
+            // Every rule of this plotter can be switched off.
+            string key = id.PersistedKey()!;
+            if (!keys.Contains(key)) keys.Add(key);
         }
         return keys;
     }

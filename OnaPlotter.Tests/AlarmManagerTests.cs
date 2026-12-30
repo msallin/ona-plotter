@@ -1354,6 +1354,13 @@ public class AlarmManagerTests
         await Assert.That(mgr.IsWaitingToRearm(AlarmRuleId.WindShift)).IsFalse();
     }
 
+    [Test]
+    public async Task IsWaitingToRearm_NotForARuleThatDoesNotSay()
+    {
+        var (mgr, _, _) = NewMgrWith(new AisSartAlarmRule());
+        await Assert.That(mgr.IsWaitingToRearm(AlarmRuleId.Sart)).IsFalse();
+    }
+
     // --- InitializeAsync: snooze-list rehydration on restart ---
 
     [Test]

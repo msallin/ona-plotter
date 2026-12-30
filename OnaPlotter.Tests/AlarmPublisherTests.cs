@@ -140,11 +140,11 @@ public class AlarmPublisherTests
         public Task<ApiResult> AcknowledgeAsync(string id, CancellationToken ct = default)
             => Task.FromResult(ApiResult.Ok);
         public List<string> Silenced { get; } = [];
-        public Func<ApiResult> SilenceHandler { get; set; } = () => ApiResult.Ok;
+        public Func<Task<ApiResult>> SilenceHandler { get; set; } = () => Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> SilenceAsync(string id, CancellationToken ct = default)
         {
             Silenced.Add(id);
-            return Task.FromResult(SilenceHandler());
+            return SilenceHandler();
         }
         public Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default)
         {
@@ -651,6 +651,45 @@ public class AlarmPublisherTests
     // --- A raise whose answer was lost ----------------------------------
 
     [Test]
+    public async Task AClearThatFailsOverTheNextLink_IsMadeAgainAtOnce()
+    {
+        var mgr = new StubAlarmManager();
+        var answer = new TaskCompletionSource<ApiResult>();
+        var api = new FakeApi { AsyncClearHandler = _ => answer.Task };
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, api, client: client);
+        mgr.Set(Shallow());
+        mgr.Set();
+
+        client.Disconnect();
+        client.Connect();
+        api.AsyncClearHandler = null;
+        answer.SetResult(ApiResult.Fail("timed out"));
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, clear id-1, clear id-1");
+    }
+
+    [Test]
+    public async Task ATimerThatComesLate_TriesAllThatIsDue()
+    {
+        // The page slept past the retries of both paths.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi { RaiseHandler = (_, _) => ApiResult<string>.Fail("busy", 500) };
+        var time = TestClock.New();
+        var pub = NewPublisher(mgr, api, time: time);
+        mgr.Set(Shallow());
+        time.Advance(TimeSpan.FromSeconds(2));
+        mgr.Set(Shallow(), WindShift());
+
+        api.RaiseHandler = null;
+        time.Advance(TimeSpan.FromSeconds(30));
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, raise warn, raise alarm, raise warn");
+        await pub.DisposeAsync();
+    }
+
+    [Test]
     public async Task ARaiseWhoseAnswerWasLost_IsFoundOnTheServer_AndNotMadeTwice()
     {
         var mgr = new StubAlarmManager();
@@ -922,6 +961,22 @@ public class AlarmPublisherTests
         for (int i = 0; i < 100 && api.Requests.Length == 0; i++) await Task.Yield();
 
         await Assert.That(api.Requests).IsEqualTo("raise alarm");
+    }
+
+    [Test, TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
+    public async Task AStorageThatAnswersAfterThePageWasLeft_RaisesNothing()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var time = TestClock.New();
+        var pub = NewPublisher(mgr, api, storage: new StuckKv(), time: time);
+        mgr.Set(Shallow());
+        await pub.DisposeAsync();
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        for (int i = 0; i < 100; i++) await Task.Yield();
+
+        await Assert.That(api.Requests).IsEmpty();
     }
 
     [Test]
@@ -1293,7 +1348,7 @@ public class AlarmPublisherTests
         // A read-only login gets 403 on every write; retrying on each
         // CPA tick would hammer the server for nothing.
         var mgr = new StubAlarmManager();
-        var api = new FakeApi { SilenceHandler = () => ApiResult.Fail("Unauthorized", 403) };
+        var api = new FakeApi { SilenceHandler = () => Task.FromResult(ApiResult.Fail("Unauthorized", 403)) };
         await using var pub = NewPublisher(mgr, api);
 
         mgr.Set(Shallow());
@@ -1454,6 +1509,39 @@ public class AlarmPublisherTests
             id: id, status: SilencedStatus() with { Silenced = silenced });
 
         await Assert.That(mgr.Muted).IsEmpty();
+    }
+
+    [Test]
+    public async Task TheEchoOfTheOwnSilence_MutesNothing()
+    {
+        var mgr = new StubAlarmManager();
+        var store = new ServerNotificationStore();
+        await using var pub = NewPublisher(mgr, new FakeApi(), store: store);
+        mgr.Set(Shallow());
+        mgr.Set(Shallow(audible: false));
+
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "id-1", status: SilencedStatus());
+
+        await Assert.That(mgr.Muted).IsEmpty();
+    }
+
+    [Test]
+    public async Task AnAlarmThatEndedWhileItsSilenceIsOut_IsNotMutedByTheEcho_AndIsCleared()
+    {
+        var mgr = new StubAlarmManager();
+        var store = new ServerNotificationStore();
+        var answer = new TaskCompletionSource<ApiResult>();
+        var api = new FakeApi { SilenceHandler = () => answer.Task };
+        await using var pub = NewPublisher(mgr, api, store: store);
+        mgr.Set(Shallow());
+        mgr.Set(Shallow(audible: false));
+        mgr.Set();
+
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "id-1", status: SilencedStatus());
+        answer.SetResult(ApiResult.Ok);
+
+        await Assert.That(mgr.Muted).IsEmpty();
+        await Assert.That(api.Cleared).IsEquivalentTo(["id-1"]);
     }
 
     [Test]

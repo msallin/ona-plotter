@@ -309,7 +309,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
             _ = LogInfoAsync($"alarm.publish ok rule={alarm.RuleId} path={p.Path} id={id}");
             return true;
         }
-        _ = LogWarnAsync($"alarm.publish raise failed for {p.Path}: {r.Error ?? "(no body)"}");
+        _ = LogWarnAsync($"alarm.publish raise failed for {p.Path}: {r.StatusCode} {r.Error}");
         bool mayHaveLanded = ApiResult.IsNoAnswer(r.StatusCode);
         if (!mayHaveLanded)
         {
@@ -374,7 +374,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
         try { r = await _api.ClearAsync(id); }
         catch (Exception ex) { r = ApiResult.Fail(ex.ToString()); }
 
-        if (!r.Success) _ = LogWarnAsync($"alarm.publish clear failed for id={id}: {r.Error ?? "(no body)"}");
+        if (!r.Success) _ = LogWarnAsync($"alarm.publish clear failed for id={id}: {r.StatusCode} {r.Error}");
         if (r.IsOutcomeUnknown)
         {
             if (link != _link) return true;
@@ -400,7 +400,7 @@ public sealed class AlarmPublisher : IAsyncDisposable
         ApiResult r;
         try { r = await _api.SilenceAsync(id); }
         catch (Exception ex) { r = ApiResult.Fail(ex.ToString()); }
-        if (!r.Success) _ = LogWarnAsync($"alarm.publish silence failed for id={id}: {r.Error ?? "(no body)"}");
+        if (!r.Success) _ = LogWarnAsync($"alarm.publish silence failed for id={id}: {r.StatusCode} {r.Error}");
     }
 
     /// <summary>Clears what this plotter has on the server. What is not done
@@ -408,7 +408,6 @@ public sealed class AlarmPublisher : IAsyncDisposable
     /// session.</summary>
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
         _disposed = true;
         _manager.OnAlarmsChanged -= Reconcile;
         _store.OnPathChanged -= HandleServerPathChanged;

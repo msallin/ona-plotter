@@ -179,7 +179,6 @@ public static class CpaLimitSelector
                 WarnPassingM = Math.Max(CpaZones.Harbour.WarnPassingM, chosen.WarnPassingM),
             },
             CpaLimitSet.Cut => chosen.CapTo(CpaZones.Harbour),
-            _ => throw new ArgumentOutOfRangeException(nameof(set), set, null),
         };
         if (anchored)
         {

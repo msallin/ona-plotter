@@ -22,6 +22,8 @@ public class CollisionAlertPathsTests
     [Arguments("radar.nav-1.3", "notifications.navigation.closestApproach.radar:nav-1-3")]
     [Arguments("radar.192.168.1.42.17", null)]
     [Arguments("radar.r1.T001", null)]
+    [Arguments("radar.r1", null)]
+    [Arguments("radar.r1.", null)]
     [Arguments("atons.x", null)]
     public async Task PathFor_Maps(string context, string? expected)
     {
@@ -44,6 +46,7 @@ public class CollisionAlertPathsTests
     [Arguments("vessels.urn:mrn:imo:mmsi:1", "vessels.urn:mrn:imo:mmsi:1")]
     [Arguments("targets.radar:nav1034A-17", "radar.nav1034A.17")]
     [Arguments("targets.radar:r1", "targets.radar:r1")]
+    [Arguments("targets.radar:r1-T7", "targets.radar:r1-T7")]
     [Arguments("targets.radar:192.168.1.42-3", "targets.radar:192.168.1.42-3")]
     [Arguments("targets.camera:c1", "targets.camera:c1")]
     public async Task LocalTargetKey_Maps(string targetRef, string expected)

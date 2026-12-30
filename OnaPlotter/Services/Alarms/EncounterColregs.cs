@@ -30,23 +30,20 @@ internal static class EncounterColregs
         if (own.IsFixOrMotionLost) return null;
         // AIS courses are true, so the own course must be too: no duty is
         // named from an uncorrected magnetic one.
-        if (own.Latitude is not { } ownLat || own.Longitude is not { } ownLon
-            || own.CourseOverGroundTrueStrictLastKnown is not { } ownCog
-            || own.SpeedOverGroundLastKnown is not { } ownSog
+        if (own.CourseOverGroundTrueStrictLastKnown is not { } ownCog
             || target.CourseOverGround is not { } targetCog
             || target.SpeedOverGround is not { } targetSog)
             return null;
         // Stopped as the CPA judges it: at an armed anchor the boat sheers
         // about faster than a stopped one.
-        if (CpaOwnState.From(own, settings.CpaZoneSet) is not { } judged
-            || judged.Snap.SogMs < Cpa.StationaryMs)
+        if (CpaOwnState.From(own, settings.CpaZoneSet)?.Snap is not { SogMs: >= Cpa.StationaryMs } boat)
             return null;
 
         var state = NavigationStates.ClassOf(target.NavigationState);
         if (MooredVesselTracker.ReportsAtRest(state, targetSog)) return null;
 
         var result = Colregs.Classify(
-            ownLat, ownLon, ownCog, ownSog,
+            boat.Lat, boat.Lon, ownCog, boat.SogMs,
             at.Latitude, at.Longitude, targetCog, targetSog,
             settings.OwnVesselType,
             TypeOf(target, state),

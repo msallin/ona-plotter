@@ -43,8 +43,8 @@ public sealed class AnchorIncompleteAlarmRule : SingleAlarmRule
 
     public AnchorIncompleteAlarmRule(AnchorIncompleteTracker tracker, ServerNotificationStore serverNotifications)
     {
-        _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
-        _serverNotifications = serverNotifications ?? throw new ArgumentNullException(nameof(serverNotifications));
+        _tracker = tracker;
+        _serverNotifications = serverNotifications;
     }
 
     public override AlarmRuleId Id => AlarmRuleId.AnchorIncomplete;
@@ -59,13 +59,16 @@ public sealed class AnchorIncompleteAlarmRule : SingleAlarmRule
 
     public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
-        if (!IsDue(ctx, out var elapsed, out double minutes)) return null;
-        var severity = elapsed.TotalMinutes >= 2 * minutes ? AlarmSeverity.Danger : AlarmSeverity.Warn;
+        _tracker.Observe();
+        if (_tracker.IncompleteSinceUtc is not { } since) return null;
+        double window = ctx.Settings.AnchorIncompleteAlarmMinutes, minutes = (ctx.Now - since).TotalMinutes;
+        if (minutes < window) return null;
+        var severity = minutes >= 2 * window ? AlarmSeverity.Danger : AlarmSeverity.Warn;
         if (PluginSaysIt(severity)) return null;
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,
-            Message: $"Anchor down {(int)elapsed.TotalMinutes} min, alarm radius not set - set it or raise",
+            Message: $"Anchor down {(int)minutes} min, alarm radius not set - set it or raise",
             Severity: severity,
             // TTI=0: the risk is now (no drag check is running).
             TimeToEventMinutes: 0);
@@ -79,15 +82,4 @@ public sealed class AnchorIncompleteAlarmRule : SingleAlarmRule
         _serverNotifications.TryGet(PluginAnchorAlarmPath, out var n)
         && n.Message == PluginIncompleteAnchorMessage
         && (n.Severity >= localSeverity || n.Status is { Silenced: true } || n.HiddenByAcknowledge);
-
-    private bool IsDue(AlarmEvaluationContext ctx, out TimeSpan elapsed, out double minutes)
-    {
-        elapsed = TimeSpan.Zero;
-        minutes = ctx.Settings.AnchorIncompleteAlarmMinutes;
-        if (!ctx.Data.AnchorIncomplete) return false;
-        _tracker.Observe();
-        if (_tracker.IncompleteSinceUtc is not DateTime since) return false;
-        elapsed = ctx.Now - since;
-        return elapsed.TotalMinutes >= minutes;
-    }
 }

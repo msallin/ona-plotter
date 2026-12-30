@@ -19,14 +19,19 @@ public class AlarmEvaluationDriverTests
     private sealed class RecordingManager(AlarmManager inner) : ForwardingAlarmManager(inner)
     {
         public int ProviderCalls { get; private set; }
+        public Exception? Throws { get; set; }
 
-        public override void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels) =>
+        public override void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels)
+        {
+            if (Throws is not null) throw Throws;
             base.Evaluate(data, () => { ProviderCalls++; return vessels(); });
+        }
     }
 
     private sealed record Fixture(
         AlarmEvaluationDriver Driver, RecordingManager Manager, FakeTimeProvider Time,
-        ServerNotificationStore Notifications, DeadmanTracker Deadman, FakeSettings Settings) : IDisposable
+        ServerNotificationStore Notifications, DeadmanTracker Deadman, FakeSettings Settings,
+        RecordingLogger<AlarmEvaluationDriver> Log) : IDisposable
     {
         public void Dispose() => Driver.Dispose();
     }
@@ -59,9 +64,9 @@ public class AlarmEvaluationDriverTests
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
             time: time,
             tokens: new FakeTokens());
-        var driver = new AlarmEvaluationDriver(manager, signalk, ais, notifications, time,
-            NullLogger<AlarmEvaluationDriver>.Instance);
-        return new Fixture(driver, manager, time, notifications, deadman, settings);
+        var log = new RecordingLogger<AlarmEvaluationDriver>();
+        var driver = new AlarmEvaluationDriver(manager, signalk, ais, notifications, time, log);
+        return new Fixture(driver, manager, time, notifications, deadman, settings, log);
     }
 
     [Test]
@@ -125,5 +130,21 @@ public class AlarmEvaluationDriverTests
         f.Notifications.Apply("notifications.mob", "emergency", "MOB");
 
         await Assert.That(f.Manager.ProviderCalls).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task AFailedEvaluation_IsLogged_AndTheNextTickTriesAgain()
+    {
+        using var f = NewFixture();
+        f.Settings.DeadmanTimeoutMinutes = 1;
+        f.Manager.Throws = new InvalidOperationException("evaluate");
+        f.Time.Advance(TimeSpan.FromSeconds(61));
+        await Assert.That(f.Manager.ActiveAlarm).IsNull();
+        await Assert.That(f.Log.Entries).IsNotEmpty().And.All(e => e.Exception == f.Manager.Throws);
+
+        f.Manager.Throws = null;
+        f.Time.Advance(AlarmEvaluationDriver.TickInterval);
+
+        await Assert.That(f.Manager.ActiveAlarm?.RuleId).IsEqualTo(AlarmRuleId.Deadman);
     }
 }

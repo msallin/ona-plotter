@@ -34,9 +34,9 @@ public static class AlarmReadiness
         {
             AlarmRuleId.Shallow => Shallow(settings, data, waitingToRearm, units.Depth),
             AlarmRuleId.DepthLost => DepthLost(settings, data),
-            AlarmRuleId.PositionLost => data.Latitude is null || data.Longitude is null
+            AlarmRuleId.PositionLost => data.Position is null
                 ? Blocked("Not working: no GPS position received yet.") : null,
-            AlarmRuleId.Hazard => data.Latitude is null || data.Longitude is null || data.IsPositionFixLost
+            AlarmRuleId.Hazard => data.Position is null || data.IsPositionFixLost
                 ? Blocked("Not working: no GPS position.") : null,
             AlarmRuleId.WindShift => data.WindDirectionTrue is null
                 ? Blocked("Not working: no true wind direction.") : null,
@@ -45,7 +45,8 @@ public static class AlarmReadiness
             AlarmRuleId.Deadman => Deadman(settings),
             AlarmRuleId.AnchorTide => AnchorTide(settings, data, nowUtc),
             AlarmRuleId.Weather => Weather(weather),
-            _ => null,
+            AlarmRuleId.Approach or AlarmRuleId.Sart or AlarmRuleId.CollisionAlerts or AlarmRuleId.ServerNotification
+                or AlarmRuleId.OtherServerCpa or AlarmRuleId.AnchorIncomplete => null,
         };
     }
 
@@ -60,7 +61,6 @@ public static class AlarmReadiness
             DepthReference.Keel => "below the keel",
             DepthReference.Transducer => "below the depth sensor, not the keel",
             DepthReference.Surface => "from the water surface, not the keel",
-            _ => throw new ArgumentOutOfRangeException(nameof(data), depth.From, null),
         };
         return new($"Measured {from}: now {unit.Text(depth.Meters)} {unit.Symbol}.", Blocked: false);
     }
@@ -126,11 +126,10 @@ public static class AlarmReadiness
     {
         WeatherAvailability.NoWeatherApi or WeatherAvailability.NoProvider =>
             Blocked("Not working: no weather source on the server."),
-        WeatherAvailability.Available when weather.WarningsSupported == false =>
-            Blocked("Not working: your weather source sends no warnings."),
-        _ when weather.LastFailure == WeatherFailure.Auth =>
-            Blocked("Not working: the server wants you to sign in."),
-        _ => null,
+        WeatherAvailability.Unknown or WeatherAvailability.Available =>
+            weather.WarningsSupported == false ? Blocked("Not working: your weather source sends no warnings.")
+            : weather.LastFailure == WeatherFailure.Auth ? Blocked("Not working: the server wants you to sign in.")
+            : null,
     };
 
     private static AlarmReadinessLine Blocked(string text) => new(text, Blocked: true);

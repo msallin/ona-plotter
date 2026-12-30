@@ -103,7 +103,9 @@ public sealed class CpaAlarmRule : IAlarmRule
             // reads the same evaluator, and its hysteresis must not
             // restart when a snooze ends or the plugin hands a boat back.
             var a = _evaluator.Assess(v, own, ctx.Now);
-            if (a.Threat == Cpa.Threat.None || a.Passage is not { } p || a.From is not { } tgt) continue;
+            // Only an encounter from a known place gets a band.
+            if (a.Threat == Cpa.Threat.None) continue;
+            var (p, tgt) = (a.Passage!.Value, a.From!.Value);
             if (ctx.IsSnoozed(v.Context)) continue;
             // The plugin raises this target's alarm itself; a second,
             // differently-tuned alarm on the same boat would only teach

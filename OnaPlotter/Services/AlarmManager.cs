@@ -72,7 +72,6 @@ public sealed class AlarmManager : IAlarmManager
     private ActiveEntry[]? _sortedEntriesCache;
     private IReadOnlyList<AlarmInfo>? _activeAlarmsCache;
     private IReadOnlyList<AlarmInfo>? _allActiveAlarmsCache;
-    private IReadOnlyList<(AlarmInfo Info, IAlarmRule Rule)>? _allActiveEntriesCache;
 
     private readonly List<DismissedAlarm> _history = [];
 
@@ -126,11 +125,10 @@ public sealed class AlarmManager : IAlarmManager
     {
         get
         {
-            if (_allActiveEntriesCache is not null) return _allActiveEntriesCache;
             var sorted = SortedEntries();
             var result = new (AlarmInfo, IAlarmRule)[sorted.Length];
             for (int i = 0; i < sorted.Length; i++) result[i] = (sorted[i].Info, sorted[i].Rule);
-            return _allActiveEntriesCache = result;
+            return result;
         }
     }
 
@@ -165,7 +163,6 @@ public sealed class AlarmManager : IAlarmManager
     {
         _activeAlarmsCache = null;
         _allActiveAlarmsCache = null;
-        _allActiveEntriesCache = null;
         _sortedEntriesCache = null;
     }
 
@@ -403,7 +400,7 @@ public sealed class AlarmManager : IAlarmManager
             _muted.Remove(MuteKey(key));
             return info;
         }
-        return info.Audible ? info with { Audible = false } : info;
+        return info with { Audible = false };
     }
 
     public Task SnoozeAsync(AlarmInfo alarm)

@@ -692,4 +692,28 @@ public class ServerNotificationsAlarmRuleTests
         var ctx = new AlarmEvaluationContext(data, [], new FakeSettings(), TestClock.FixedUtcNow, _ => false);
         await Assert.That(NewRule(store).CheckMany(ctx).Count()).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task DerivedDataAlarm_ATargetWithoutNameOrMmsi_IsAVessel()
+    {
+        var store = new ServerNotificationStore(TestClock.New());
+        store.Apply(ClosestApproachPublishers.OtherPublisherKey(CollisionAlertPaths.Prefix + "radar:r1-7", "derived-data"),
+            "warn", null, source: "derived-data");
+
+        await Assert.That(NewRule(store).CheckMany(CtxWith()).Single().Message)
+            .IsEqualTo("SK Derived Data: vessel: collision risk");
+    }
+
+    [Test]
+    [Arguments("warn", "alarm")]
+    [Arguments("alarm", "warn")]
+    public async Task BridgedCollision_IsMeasuredByTheGravestOfThePluginsAlarmsOnTheBoat(string first, string second)
+    {
+        const string boat = "vessels.urn:mrn:imo:mmsi:211234567";
+        var store = new ServerNotificationStore(TestClock.New());
+        store.Apply(PluginMmsiPath, first, "m", targetRef: boat);
+        store.Apply(CollisionAlertPaths.Prefix + "camera:c1", second, "m", targetRef: boat);
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await Assert.That(BridgedKeys(store, CtxWith())).IsEmpty();
+    }
 }

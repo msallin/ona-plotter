@@ -33,7 +33,7 @@ public readonly record struct CpaOwnState(
     /// </summary>
     public static CpaOwnState? From(NavigationData data, in CpaZones.ZoneSet zones)
     {
-        if (data.Latitude is not double lat || data.Longitude is not double lon) return null;
+        if (data.Position is not var (lat, lon)) return null;
         // Pinned: an anchor is down and own ship isn't making way.
         bool pinned = data.AnchorActive
             && !(data.SpeedOverGroundLastKnown is double ds && ds >= CpaLimitSelector.AnchoredMaxSogMs);
@@ -157,7 +157,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
 
     public CpaThreatEvaluator(IMooredVesselTracker moored)
     {
-        _moored = moored ?? throw new ArgumentNullException(nameof(moored));
+        _moored = moored;
     }
 
     /// <summary>Targets with state, for tests.</summary>
@@ -331,25 +331,27 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         var age = v.PositionUpdatedUtc is DateTime fix ? now - fix : TimeSpan.Zero;
         if (age > RaiseMaxExtrapolation)
         {
-            var confirmed = LevelFrom(AisDeadReckoning.PositionAt(v, now, RaiseMaxExtrapolation), own, cog, sog, zones, held);
+            var confirmed = LevelExtrapolated(v, now, RaiseMaxExtrapolation, own, cog, sog, zones, held);
             if (confirmed < level) level = confirmed > held ? confirmed : held;
         }
         if (level == Cpa.Threat.Alarm && limits == CpaLimitSet.Slow
             && sog < CpaLimitSelector.SlowSpeedMs && age < SlowReportConfirmAge && age > TimeSpan.Zero)
         {
-            var reported = LevelFrom(AisDeadReckoning.PositionAt(v, now, TimeSpan.Zero), own, cog, sog, zones, held);
+            var reported = LevelExtrapolated(v, now, TimeSpan.Zero, own, cog, sog, zones, held);
             if (reported < Cpa.Threat.Alarm) level = Cpa.Threat.Warn;
         }
         return level;
     }
 
-    private static Cpa.Threat LevelFrom(AisDeadReckoning.Position? pos, in CpaOwnState own,
+    /// <summary>The level with the target's last report extrapolated by at
+    /// most <paramref name="atMost"/>.</summary>
+    private static Cpa.Threat LevelExtrapolated(AisVessel v, DateTime now, TimeSpan atMost, in CpaOwnState own,
         double cog, double sog, in CpaZones.ZoneSet zones, Cpa.Threat held)
     {
-        if (pos is not { } q) return held;
-        return Cpa.ComputePassage(own.Snap, q.Latitude, q.Longitude, cog, sog) is { } p
-            ? CpaZones.Assess(zones, p, held)
-            : held;
+        // Neither is null: how far a report is extrapolated decides neither its
+        // age nor the velocities, and with those the target has a passage.
+        var at = AisDeadReckoning.PositionAt(v, now, atMost)!.Value;
+        return CpaZones.Assess(zones, Cpa.ComputePassage(own.Snap, at.Latitude, at.Longitude, cog, sog)!.Value, held);
     }
 
     /// <inheritdoc/>

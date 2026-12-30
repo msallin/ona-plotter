@@ -52,16 +52,13 @@ public static class Directions
     /// <paramref name="reading"/> in the <paramref name="to"/> reference.
     /// Null when that takes a variation and none is known.
     /// </summary>
-    public static DirectionReading? Convert(DirectionReading reading, NorthReference to, double? variationRad) =>
-        (reading.Reference, to) switch
-        {
-            _ when reading.Reference == to => reading,
-            (NorthReference.Magnetic, NorthReference.True) when variationRad is double v =>
-                new DirectionReading(MagneticToTrue(reading.Rad, v), NorthReference.True),
-            (NorthReference.True, NorthReference.Magnetic) when variationRad is double v =>
-                new DirectionReading(TrueToMagnetic(reading.Rad, v), NorthReference.Magnetic),
-            _ => null,
-        };
+    public static DirectionReading? Convert(DirectionReading reading, NorthReference to, double? variationRad)
+    {
+        if (reading.Reference == to) return reading;
+        if (variationRad is not double v) return null;
+        return new DirectionReading(
+            to == NorthReference.True ? MagneticToTrue(reading.Rad, v) : TrueToMagnetic(reading.Rad, v), to);
+    }
 
     /// <summary>
     /// <paramref name="a"/> minus <paramref name="b"/>, shortest way round,
@@ -126,7 +123,6 @@ public static class Directions
         {
             NorthReference.True => TrueLabels[deg],
             NorthReference.Magnetic => MagneticLabels[deg],
-            _ => throw new ArgumentOutOfRangeException(nameof(reading), r.Reference, null),
         };
     }
 

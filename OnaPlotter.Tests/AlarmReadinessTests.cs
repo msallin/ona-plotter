@@ -215,6 +215,8 @@ public class AlarmReadinessTests
         weather.ApplyAvailability(WeatherAvailability.NoProvider, null);
         await Assert.That(For(AlarmRuleId.Weather, weather: weather)?.Text).Contains("no weather source");
         weather.ApplyAvailability(WeatherAvailability.Available, "open-meteo");
+        weather.ApplyWarnings([], TestClock.FixedUtcNow);
+        await Assert.That(For(AlarmRuleId.Weather, weather: weather)).IsNull();
         weather.ApplyWarningsUnsupported();
         await Assert.That(For(AlarmRuleId.Weather, weather: weather)?.Text).Contains("sends no warnings");
 
@@ -237,5 +239,18 @@ public class AlarmReadinessTests
         data.ApplyString("environment.tide.timeLow",
             TestClock.FixedUtcNow.AddHours(lowInHours).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
         return data;
+    }
+
+    [Test]
+    public async Task ARuleThatNeedsNothing_SaysNothing()
+    {
+        await Assert.That(For(AlarmRuleId.Sart)).IsNull();
+    }
+
+    [Test]
+    public async Task DepthLost_WithoutADepthToWarnAt_IsOffWithShallow()
+    {
+        var line = For(AlarmRuleId.DepthLost, new FakeSettings { DepthAlarmThreshold = 0 });
+        await Assert.That(line).IsEqualTo(new AlarmReadinessLine("Off: SHALLOW is off.", Blocked: true));
     }
 }

@@ -554,4 +554,39 @@ public class CpaThreatEvaluatorTests
         var under = new NavigationData();
         await Assert.That(CpaOwnState.From(under, CpaZones.Coastal)).IsNull();
     }
+
+    [Test]
+    public async Task Project_ABuddy_HasNoPassage()
+    {
+        var v = Crosser(200, 240, T0);
+        await Assert.That(CpaThreatEvaluator.Project(v, Own(), T0).Passage).IsNotNull();
+        v.IsBuddy = true;
+        await Assert.That(CpaThreatEvaluator.Project(v, Own(), T0)).IsEqualTo(default(CpaAssessment));
+    }
+
+    [Test]
+    public async Task OldFix_RaisesNothingThatItsFirstMinuteDoesNotShow()
+    {
+        // Head-on, closing at 10 m/s: 1210 s away at the fix. With the whole
+        // two minutes it is near enough to warn, with one it is not.
+        var v = Target(northM: 7700, eastM: 10, cogDeg: 180, sogMs: 5, fix: T0);
+        var now = T0.AddMinutes(2);
+        await Assert.That(New().Assess(v, Own(), now).Threat).IsEqualTo(Cpa.Threat.None);
+        v.PositionUpdatedUtc = now;
+        v.Latitude = OwnLat + 7100 / 111_320.0;
+        await Assert.That(New().Assess(v, Own(), now).Threat).IsEqualTo(Cpa.Threat.Warn);
+    }
+
+    [Test]
+    public async Task SetSwitch_HoldsAWarningAsAWarning()
+    {
+        // Held as a warning on the coastal limits, on which the overtaken
+        // boat ahead would now be an alarm; on the cut limits it is none.
+        var ev = New();
+        await Assert.That(ev.Assess(Crosser(600, 480, T0), Own(), T0).Threat).IsEqualTo(Cpa.Threat.Warn);
+        var t1 = T0.AddSeconds(1);
+        var a = ev.Assess(Target(400, 20, 340, 2, t1), Own(), t1);
+        await Assert.That(a.Limits).IsEqualTo(CpaLimitSet.Cut);
+        await Assert.That(a.Threat).IsEqualTo(Cpa.Threat.Warn);
+    }
 }

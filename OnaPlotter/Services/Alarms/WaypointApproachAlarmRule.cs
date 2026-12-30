@@ -76,9 +76,7 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
 
         if (!ctx.Data.HasActiveCourse) { _alarmedFor = (null, null); return null; }
 
-        var wpLat = ctx.Data.CourseNextPointLatitude;
-        var wpLon = ctx.Data.CourseNextPointLongitude;
-        if (wpLat is null || wpLon is null) return null;
+        double wpLat = ctx.Data.CourseNextPointLatitude!.Value, wpLon = ctx.Data.CourseNextPointLongitude!.Value;
         // Auto-advance can move the course on between two evaluations; the
         // distance is then already that to the next waypoint.
         if (arrival is not null && arrival != _passedArrival
@@ -117,7 +115,7 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
         if (_alarmedFor.Lat is not null) return null;
 
         _alarmedFor = (wpLat, wpLon);
-        return Alarm(wpLat.Value, wpLon.Value, $"{ctx.Units.Length.Text(dist, 0)} {ctx.Units.Length.Symbol} to {ctx.Data.ActiveRouteName ?? "waypoint"}");
+        return Alarm(wpLat, wpLon, $"{ctx.Units.Length.Text(dist, 0)} {ctx.Units.Length.Symbol} to {ctx.Data.ActiveRouteName ?? "waypoint"}");
     }
 
     private AlarmInfo? CheckServers(CourseArrival arrival, AlarmEvaluationContext ctx)

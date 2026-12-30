@@ -93,6 +93,23 @@ public class AnchorIncompleteAlarmRuleTests
     }
 
     [Test]
+    public async Task The_Banner_Goes_Once_The_Radius_Is_Set()
+    {
+        var r = new Rig();
+        var alarms = AlarmManagerFactory.Create([r.Rule], r.Time);
+        r.Drop();
+        r.Time.Advance(TimeSpan.FromMinutes(5));
+        alarms.Evaluate(r.Client.Data, []);
+        await Assert.That(alarms.ActiveAlarms).HasSingleItem();
+
+        r.Time.Advance(TimeSpan.FromSeconds(2));
+        r.Client.Data.Apply("navigation.anchor.maxRadius", 40.0);
+        alarms.Evaluate(r.Client.Data, []);
+
+        await Assert.That(alarms.ActiveAlarms).IsEmpty();
+    }
+
+    [Test]
     public async Task No_Anchor_Never_Fires()
     {
         var r = new Rig();

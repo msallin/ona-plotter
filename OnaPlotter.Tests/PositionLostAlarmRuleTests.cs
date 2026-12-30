@@ -52,6 +52,23 @@ public class PositionLostAlarmRuleTests
     }
 
     [Test]
+    public async Task TheBanner_GoesWithTheNextFix()
+    {
+        var (clock, data, _, rule) = Build();
+        var alarms = AlarmManagerFactory.Create([rule], clock);
+        data.ApplyPosition(47.0, 8.0);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        alarms.Evaluate(data, []);
+        await Assert.That(alarms.ActiveAlarms).HasSingleItem();
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        data.ApplyPosition(47.0, 8.0);
+        alarms.Evaluate(data, []);
+
+        await Assert.That(alarms.ActiveAlarms).IsEmpty();
+    }
+
+    [Test]
     public async Task NewFix_ClearsTheAlarm()
     {
         var (clock, data, _, rule) = Build();

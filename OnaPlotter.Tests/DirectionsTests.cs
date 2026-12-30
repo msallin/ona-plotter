@@ -154,6 +154,7 @@ public class DirectionsTests
         await Assert.That(Directions.Text(M(99.6))).IsEqualTo("100°M");
         await Assert.That(Directions.Text(T(359.6))).IsEqualTo("0°T");
         await Assert.That(Directions.Text(null)).IsEqualTo("--°");
+        await Assert.That(Directions.Text(T(double.NaN))).IsEqualTo("--°");
     }
 
     // - Labels per whole degree, quantised reference ----------------------
@@ -172,13 +173,6 @@ public class DirectionsTests
     public async Task Text_IsInterned_SameInstanceEveryCall()
     {
         await Assert.That(ReferenceEquals(Directions.Text(M(123.2)), Directions.Text(M(122.6)))).IsTrue();
-    }
-
-    [Test]
-    public async Task Text_UndefinedReference_Throws()
-    {
-        await Assert.That(() => Directions.Text(new DirectionReading(0, (NorthReference)9)))
-            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
