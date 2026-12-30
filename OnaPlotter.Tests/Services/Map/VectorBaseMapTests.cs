@@ -74,6 +74,21 @@ public class VectorBaseMapTests
     }
 
     [Test]
+    public async Task An_App_That_Stops_Drops_The_Answer_Still_On_Its_Way()
+    {
+        var gate = new TaskCompletionSource<HttpResponseMessage>();
+        var settings = new FakeSettings { EnabledChartIds = new HashSet<string> { "osm-vector" } };
+        var map = ApiTestHelpers.VectorBase(settings, new HttpClient(new Gated(gate.Task)));
+        await map.StartAsync(CancellationToken.None);
+
+        await map.StopAsync(CancellationToken.None);
+        gate.SetResult(TileJson());
+
+        await Assert.That(map.Chart.GetTileUrl()).IsNull();
+        await Assert.That(settings.VectorBaseTileUrl).IsEqualTo("");
+    }
+
+    [Test]
     public async Task A_Page_That_Holds_It_Has_Its_Address_Whatever_The_Chart_Chose()
     {
         int requests = 0;

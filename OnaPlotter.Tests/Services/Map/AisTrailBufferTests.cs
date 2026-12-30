@@ -46,6 +46,7 @@ public sealed class AisTrailBufferTests
 
         await Assert.That(buf.GetCoords("v.A")).IsEquivalentTo(new[] { 54.0, 11.0, 54.1, 11.1 });
         var delta = buf.ConsumeDelta("v.A");
+        await Assert.That(delta.IsEmpty).IsFalse();
         await Assert.That(delta.Append).IsEquivalentTo(new[] { 54.1, 11.1 });
         await Assert.That(delta.Trim).IsEqualTo(0);
     }
@@ -68,6 +69,21 @@ public sealed class AisTrailBufferTests
         var delta = buf.ConsumeDelta("v.A");
         await Assert.That(delta.Trim).IsEqualTo(2);
         await Assert.That(delta.Append).IsEquivalentTo(new[] { 54.2, 11.2 });
+    }
+
+    [Test]
+    public async Task A_Delta_That_Only_Drops_Points_Is_Not_Empty()
+    {
+        // A moored vessel appends nothing while its one point grows old.
+        var buf = new AisTrailBuffer();
+        buf.Push("v.A", 54.0, 11.0, T0);
+        _ = buf.ConsumeDelta("v.A");
+
+        buf.Push("v.A", 54.0, 11.0, T0.AddMinutes(6));
+
+        var delta = buf.ConsumeDelta("v.A");
+        await Assert.That(delta.IsEmpty).IsFalse();
+        await Assert.That(delta.Trim).IsEqualTo(1);
     }
 
     [Test]

@@ -216,6 +216,41 @@ public class CurrentOverlayTests
         await Assert.That(rig.States).IsEquivalentTo([ForecastState.Ready]);
     }
 
+    [Test]
+    public async Task Switched_On_Before_The_Chart_Has_Reported_A_View_It_Waits_For_One()
+    {
+        var rig = new Rig();
+        rig.Overlays.SetCurrent(true);
+        await Assert.That((rig.State, rig.Asked)).IsEqualTo((ForecastState.Loading, 0));
+
+        rig.Overlays.SetView(View, Zoom);
+
+        await Assert.That((rig.Shown, rig.State, rig.Asked)).IsEqualTo((0f, ForecastState.Ready, 1));
+    }
+
+    [Test]
+    public async Task Every_Current_In_View_Is_Drawn()
+    {
+        var rig = new Rig();
+        rig.Api.Grid = (_, _) => FakeCurrentsApi.Ok(new TidalCurrent(54.2, 10, 1, 1), new TidalCurrent(54.4, 10.2, 2, 1));
+
+        rig.On();
+
+        await Assert.That(rig.Layer.Shown.Select(s => s.SpeedMs)).IsEquivalentTo([1f, 2f]);
+    }
+
+    [Test]
+    public async Task The_Current_Of_A_Chosen_Hour_Goes_When_It_Is_A_Day_Old()
+    {
+        var rig = new Rig().On();
+        rig.Choose(30);
+        rig.Overlays.SetConnected(false);
+
+        rig.Clock.Advance(CurrentOverlayController.KeepFor);
+
+        await Assert.That((rig.Shown, rig.State)).IsEqualTo((null, ForecastState.NotLoaded));
+    }
+
     // --- What is asked for --------------------------------------------------------------------------
 
     [Test]
@@ -440,6 +475,37 @@ public class CurrentOverlayTests
         rig.Overlays.SetConnected(false);
         rig.Overlays.SetConnected(true);
         await Assert.That((rig.Asked, rig.Api.Cancelled)).IsEqualTo((4, 1));
+    }
+
+    [Test]
+    public async Task A_Request_That_Ends_In_A_Fault_Is_A_Failed_One()
+    {
+        var rig = new Rig();
+        rig.Api.Grid = (_, _) => throw new InvalidOperationException("simulated");
+
+        rig.On();
+
+        await Assert.That((rig.State, rig.Asked)).IsEqualTo((ForecastState.NotLoaded, 1));
+        rig.Wait(CurrentOverlayController.BackoffMin);
+        await Assert.That(rig.Asked).IsEqualTo(2);
+    }
+
+    // The answer may be read already when the request is given up.
+    [Test]
+    public async Task A_Late_Answer_To_A_Request_That_Was_Given_Up_Changes_Nothing()
+    {
+        var rig = new Rig();
+        rig.Api.Grid = (_, _) =>
+        {
+            rig.Api.Grid = (_, _) => FakeCurrentsApi.Ok();
+            rig.Hold();
+            rig.Move(3);
+            return FakeCurrentsApi.Fail(500);
+        };
+
+        rig.On();
+
+        await Assert.That((rig.State, rig.Asked, rig.Api.Cancelled)).IsEqualTo((ForecastState.Loading, 2, 0));
     }
 
     [Test]

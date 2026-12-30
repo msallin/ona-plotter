@@ -66,6 +66,17 @@ public class ForecastTimeTests
     }
 
     [Test]
+    public async Task A_Time_Is_Chosen_And_Brought_Up_To_The_Clock_Before_Anybody_Listens()
+    {
+        using var when = new ForecastTime(new FakeTimeProvider(TenToTwelve));
+
+        when.Choose(1);
+        when.Refresh();
+
+        await Assert.That(when.ChosenUtc).IsEqualTo(At(12));
+    }
+
+    [Test]
     public async Task The_Clock_Moves_It_While_It_Runs_Only()
     {
         var (when, clock, changes) = Create();

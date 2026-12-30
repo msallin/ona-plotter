@@ -101,6 +101,15 @@ public class RoutePointMetaMergeTests
     }
 
     [Test]
+    public async Task ForParsedRoute_WithoutGeometry_HasNoMeta()
+    {
+        var route = JsonSerializer.Deserialize<SignalkRoute>(
+            """{"feature":{"type":"Feature","properties":{"coordinatesMeta":[{"name":"WP1"}]}}}""")!;
+
+        await Assert.That(RoutePointMetaMerge.ForParsedRoute(route)).IsNull();
+    }
+
+    [Test]
     public async Task ForParsedRoute_AllPositionsReadable_MetaAsStored()
     {
         var route = Route("[[1,2],[3,4]]", """[{"name":"WP1","description":"a"},{"name":"X"}]""");

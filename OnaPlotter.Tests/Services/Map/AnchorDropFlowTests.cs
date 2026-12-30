@@ -294,6 +294,44 @@ public class AnchorDropFlowTests
     }
 
     [Test]
+    public async Task ARaiseThatFailsWithoutAReason_SaysThatItHasNone()
+    {
+        _api.HeldRaise = new();
+        _api.HeldRaise.SetResult(ApiResult.Fail());
+
+        var drop = await _flow.DropAsync();
+
+        await Assert.That(drop!.Value.Result.Error!).Contains("could not be cleared first (no reason given)");
+    }
+
+    // The chart page, which listens, can be left while the position is due.
+    [Test]
+    public async Task WithNobodyListening_ALostDropIsStillReported()
+    {
+        using var flow = new AnchorDropFlow(_api, _client, _toasts, _time);
+
+        await flow.DropAsync();
+        Wait(10);
+
+        await Assert.That(Notices).IsEquivalentTo([AnchorDropFlow.NotConfirmed]);
+    }
+
+    // The client applies what it hears before it tells anyone.
+    [Test]
+    public async Task APositionAppliedButNotYetAnnounced_EndsTheWaitWithoutANotice()
+    {
+        await _flow.DropAsync();
+        Wait(9);
+        _client.Data.ApplyAnchorPosition(47.4, 8.5);
+        int before = _changes;
+
+        Wait(5);
+
+        await Assert.That(Notices).IsEmpty();
+        await Assert.That(_changes).IsEqualTo(before + 1);
+    }
+
+    [Test]
     public async Task ALinkThatKeepsBreaking_DoesNotPutTheReportOffForGood()
     {
         await _flow.DropAsync();

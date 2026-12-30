@@ -44,10 +44,8 @@ public class MapEngineRestartTests
         h.Restart.RequestReinit();
 
         h.Restart.Dispose();
-        h.Restart.OnContextLost();
         h.Edits.IsActive = false;
 
-        await Assert.That(h.Restart.ContextLost).IsFalse();
         await Assert.That(h.Restart.PollDeferred()).IsNull();
         await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Ignored);
         await Assert.That(h.Reinits).IsEqualTo(0);

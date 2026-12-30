@@ -25,7 +25,7 @@ public class RouteForecastServiceTests
         public Task Tick(bool mayFetch = true) => Service.TickAsync(mayFetch, CancellationToken.None);
     }
 
-    private static Rig Create(double? speedMs = 3.0, FakeUnitPreferences? units = null)
+    private static Rig Create(double? speedMs = 3.0, FakeUnitPreferences? units = null, bool listen = true)
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         time.SetLocalTimeZone(TimeZoneInfo.Utc);
@@ -42,7 +42,7 @@ public class RouteForecastServiceTests
         var service = new RouteForecastService(routes, source, client, units ?? new FakeUnitPreferences(), () => speedMs, time,
             NullLogger<RouteForecastService>.Instance);
         var rig = new Rig(service, routes, weather, client, time);
-        service.Changed += () => rig.Raised++;
+        if (listen) service.Changed += () => rig.Raised++;
         return rig;
     }
 
@@ -264,6 +264,24 @@ public class RouteForecastServiceTests
         await Assert.That(rig.Service.OfflineSinceFetchUtc).IsNull();
     }
 
+    /// <summary>The waypoint further on was fetched first.</summary>
+    [Test]
+    public async Task TheNoteGoesByTheOldestForecast_WhicheverWaypointItIsOf()
+    {
+        var rig = Create();
+        Activate(rig.Client, 2);
+        await rig.Tick();
+        rig.Time.Advance(RouteForecastService.ReplanInterval);
+        Activate(rig.Client, 1);
+        await rig.Tick();
+        rig.Weather.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(503);
+        rig.Time.Advance(PointForecastSource.MaxAge);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Service.OfflineSinceFetchUtc).IsEqualTo(TestClock.FixedUtcNow);
+    }
+
     [Test]
     public async Task TheLegsAreThereBeforeTheFirstAnswer()
     {
@@ -384,6 +402,43 @@ public class RouteForecastServiceTests
         await Assert.That(RouteForecastService.CountFor([At(40.2)], now)).IsEqualTo(43);
         await Assert.That(RouteForecastService.CountFor([At(100)], now)).IsEqualTo(72);
         await Assert.That(RouteForecastService.CountFor([new RouteWaypointEta(0, 0, 0, null)], now)).IsEqualTo(36);
+    }
+
+    [Test]
+    public async Task CancelledWhileTheRouteIsRead_NothingIsPlanned()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        using var cts = new CancellationTokenSource();
+        rig.Routes.GeometryHook = () => cts.CancelAsync();
+
+        await rig.Service.TickAsync(mayFetch: true, cts.Token);
+
+        await Assert.That(rig.Service.Legs).IsEmpty();
+        await Assert.That(rig.Weather.ForecastCalls).IsEmpty();
+    }
+
+    [Test]
+    public async Task AChangedRoute_WithNoneActive_ChangesNothing()
+    {
+        var rig = Create();
+
+        rig.Service.RouteChanged("r1");
+
+        await Assert.That(rig.Raised).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AnotherUnit_WithNobodyListening_StillWritesTheLabelsAgain()
+    {
+        var units = new FakeUnitPreferences();
+        var rig = Create(units: units, listen: false);
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        units.Set(UnitSystem.ImperialUs);
+
+        await Assert.That(rig.Service.Legs.All(l => l.ShortLabel == "16 mph")).IsTrue();
     }
 
     [Test]

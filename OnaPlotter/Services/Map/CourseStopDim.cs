@@ -25,8 +25,8 @@ public sealed class CourseStopDim
     /// <param name="map">The page's map.</param>
     public CourseStopDim(StopNavigationFlow flow, IMapLayerSource map)
     {
-        _flow = flow ?? throw new ArgumentNullException(nameof(flow));
-        _map = map ?? throw new ArgumentNullException(nameof(map));
+        _flow = flow;
+        _map = map;
         _serial = flow.StopSerial;
     }
 

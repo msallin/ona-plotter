@@ -34,8 +34,7 @@ public sealed class AnchorPanelReopenPolicy
     /// <summary>Call once per data tick. Returns true when the page
     /// should open the Set-radius panel now.</summary>
     /// <param name="incomplete">Anchor dropped without a radius.</param>
-    /// <param name="lat">Anchor pin latitude (set whenever <paramref name="incomplete"/> is).</param>
-    /// <param name="lon">Anchor pin longitude.</param>
+    /// <param name="pin">The anchor's pin (set whenever <paramref name="incomplete"/> is).</param>
     /// <param name="panelOpen">The anchor panel is already on screen
     /// (e.g. the Drop -> Set radius continuation): the sighting is
     /// consumed, nothing to open.</param>
@@ -43,10 +42,10 @@ public sealed class AnchorPanelReopenPolicy
     /// strip: wait.</param>
     /// <param name="raiseInFlight">The helm is raising: wait (the state
     /// is about to end).</param>
-    public bool ShouldReopen(bool incomplete, double? lat, double? lon,
+    public bool ShouldReopen(bool incomplete, (double Lat, double Lon)? pin,
         bool panelOpen, bool otherEditOpen, bool raiseInFlight)
     {
-        if (!incomplete || lat is not double pinLat || lon is not double pinLon)
+        if (!incomplete || pin is not var (pinLat, pinLon))
         {
             _seenPin = null;
             _pending = false;

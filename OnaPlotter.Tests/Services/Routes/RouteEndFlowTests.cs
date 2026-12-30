@@ -405,6 +405,8 @@ public class RouteEndFlowTests
     [Arguments("GET course", 2, null, "no link")]
     [Arguments("PUT activeRoute", 1, HttpStatusCode.Forbidden, CourseApi.WriteAccessError)]
     [Arguments("PUT activeRoute", 1, HttpStatusCode.BadRequest, "HTTP 400")]
+    [Arguments("PUT route", 1, HttpStatusCode.BadRequest, "HTTP 400")]
+    [Arguments("GET route", 2, HttpStatusCode.InternalServerError, "HTTP 500")]
     public async Task A_Step_That_Fails_Leaves_The_Course_As_It_Was(string step, int time, HttpStatusCode? answer, string why)
     {
         _server.Follow("r1", 2);
@@ -461,7 +463,66 @@ public class RouteEndFlowTests
         await Assert.That(CopyId).IsNotNull();
     }
 
+    [Test]
+    [Arguments(HttpStatusCode.BadRequest, "server rejected", false)]
+    [Arguments(HttpStatusCode.GatewayTimeout, "no answer from the server", true)]
+    public async Task A_Refusal_Without_A_Reason_Is_Still_Told(HttpStatusCode answer, string why, bool isUnknown)
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        On("PUT activeRoute", () => new HttpResponseMessage(answer) { Content = new StringContent("""{"error":""}""") });
+
+        var ended = await ona.EndAtAsync(4);
+
+        await Assert.That(ended).IsEqualTo(new RouteEndResult(false, why, isUnknown));
+    }
+
+    [Test]
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/r1"}}""", RouteLegMoves.LegUnknown)]
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/r1","pointIndex":-1}}""", RouteRequests.RouteChanged)]
+    public async Task A_Leg_The_Server_Does_Not_Tell_Properly_Is_Not_Copied(string course, string why)
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(course) });
+
+        await Assert.That((await ona.EndAtAsync(4)).Error).IsEqualTo(why);
+        await Assert.That(CopyId).IsNull();
+    }
+
+    /// <summary>The first leg needs no start, and its waypoint's place is not
+    /// held against the route's when the server does not tell it.</summary>
+    [Test]
+    public async Task A_Server_That_Tells_Only_The_Number_Of_The_First_Waypoint_Is_Enough()
+    {
+        _server.Follow("r1", 0);
+        using var ona = await Plotter.OnAsync(_server);
+        _server.Before = name => name == "GET course"
+            ? new(HttpStatusCode.OK) { Content = new StringContent("""{"activeRoute":{"href":"/resources/routes/r1","pointIndex":0}}""") }
+            : null;
+
+        await Assert.That((await ona.EndAtAsync(4)).IsEnded).IsTrue();
+        await Assert.That(_server.ActiveId).IsEqualTo(CopyId);
+    }
+
     // --- Stop and its Undo --------------------------------------------------------------------
+
+    [Test]
+    public async Task No_Copy_Is_Made_While_A_Stop_Is_Out()
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        var answered = new TaskCompletionSource();
+        _server.Hold = name => name == "DELETE course" ? answered.Task : Task.CompletedTask;
+        var stopping = ona.Stop.RequestStopAsync();
+
+        var ended = await ona.EndAtAsync(4);
+        answered.SetResult();
+        await stopping;
+
+        await Assert.That(ended.Error).IsEqualTo("navigation is being stopped");
+        await Assert.That(_server.Changes).DoesNotContain(c => c.StartsWith("PUT route"));
+    }
 
     [Test]
     public async Task A_Stop_Tapped_While_The_Copy_Is_Made_Is_Not_Undone_By_It()

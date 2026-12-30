@@ -94,6 +94,27 @@ public sealed class BuddyFlowTests : IDisposable
         await Assert.That(_toasts.Shown).IsEquivalentTo([(ToastLevel.Success, $"Added {label} to buddies")]);
     }
 
+    // A distress beacon has an MMSI too, but no "vessels." context.
+    [Test]
+    public async Task A_Target_Outside_The_Vessels_Goes_To_The_Plugin_By_Its_Whole_Context()
+    {
+        const string Beacon = "sar.urn:mrn:imo:mmsi:970123456";
+
+        await _flow.ToggleAsync(Beacon, "970123456", null, isBuddy: false);
+
+        await Assert.That(_plugin.Steps[0]).IsEqualTo($"add {Beacon} as MMSI 970123456");
+    }
+
+    [Test]
+    public async Task A_Change_Is_Told_While_No_Page_Listens()
+    {
+        using var flow = new BuddyFlow(_plugin, _ais, _client, _toasts, _time, NullLogger<BuddyFlow>.Instance);
+
+        await flow.ToggleAsync("vessels." + Friend, mmsi: null, "Friend", isBuddy: false);
+
+        await Assert.That(_toasts.Shown).IsEquivalentTo([(ToastLevel.Success, "Added Friend to buddies")]);
+    }
+
     // Another plotter was first: the plugin refuses with a 404 what is not
     // on its list, and with a 400 what is.
     [Test]

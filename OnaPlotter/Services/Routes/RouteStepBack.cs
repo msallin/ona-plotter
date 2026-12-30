@@ -39,8 +39,8 @@ internal static class RouteStepBack
     {
         double[][] stored = SavedRoutePoints.Of(source).Line, copied = SavedRoutePoints.Of(copy).Line;
         if (stored.Length < copied.Length) return false;
-        JsonElement[] entries = copy.Feature?.Properties?.CoordinatesMeta is { ValueKind: JsonValueKind.Array } meta
-            ? [.. meta.EnumerateArray()] : [];
+        // Where the leg began is told by the entries, so the copy has them.
+        JsonElement[] entries = [.. copy.Feature!.Properties!.CoordinatesMeta!.Value.EnumerateArray()];
         for (int i = from; i < copied.Length; i++)
         {
             if (!(i < entries.Length && TemporaryRoute.IsLegStart(entries[i]))

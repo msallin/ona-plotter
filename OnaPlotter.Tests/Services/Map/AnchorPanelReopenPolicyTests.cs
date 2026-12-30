@@ -16,7 +16,7 @@ public class AnchorPanelReopenPolicyTests
 
     private static bool Tick(AnchorPanelReopenPolicy p, bool incomplete = true, double lat = Lat,
         double lon = Lon, bool panelOpen = false, bool otherEdit = false, bool raising = false) =>
-        p.ShouldReopen(incomplete, incomplete ? lat : null, incomplete ? lon : null, panelOpen, otherEdit, raising);
+        p.ShouldReopen(incomplete, incomplete ? (lat, lon) : null, panelOpen, otherEdit, raising);
 
     [Test]
     public async Task Edge_Opens_Once()
@@ -36,10 +36,10 @@ public class AnchorPanelReopenPolicyTests
     }
 
     [Test]
-    public async Task Missing_Coordinates_Never_Opens()
+    public async Task Without_A_Pin_It_Never_Opens()
     {
         var p = new AnchorPanelReopenPolicy();
-        await Assert.That(p.ShouldReopen(true, null, Lon, false, false, false)).IsFalse();
+        await Assert.That(p.ShouldReopen(true, null, false, false, false)).IsFalse();
     }
 
     [Test]

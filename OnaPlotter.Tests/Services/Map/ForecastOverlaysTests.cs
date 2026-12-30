@@ -272,6 +272,20 @@ public class ForecastOverlaysTests
     }
 
     [Test]
+    public async Task Answers_That_Come_While_The_Page_Is_Hidden_Ask_For_Nothing_More()
+    {
+        var rig = new Rig();
+        var answer = rig.Api.Pending = new TaskCompletionSource();
+        rig.On();
+
+        rig.Page.OnHidden!(true);
+        rig.Api.Pending = null;
+        answer.SetResult();
+
+        await Assert.That(rig.Asked).IsEqualTo(WindOverlayController.MaxInFlight);
+    }
+
+    [Test]
     public async Task Nothing_Is_Asked_After_The_Page_Has_Left()
     {
         var rig = new Rig();
@@ -289,7 +303,85 @@ public class ForecastOverlaysTests
         await Assert.That(rig.Page.Stopped).IsTrue();
     }
 
+    [Test]
+    public async Task Switched_On_Before_The_Chart_Has_Reported_A_View_It_Waits_For_One()
+    {
+        var rig = new Rig();
+        rig.Overlays.SetWind(true);
+        await Assert.That((rig.State, rig.Asked)).IsEqualTo((ForecastState.Loading, 0));
+
+        rig.Overlays.SetView(View, Zoom);
+
+        await Assert.That(rig.State).IsEqualTo(ForecastState.Ready);
+        await Assert.That(rig.Layer.Shown).IsNotEmpty();
+    }
+
+    // A continuation of the page can come after it has left.
+    [Test]
+    public async Task After_The_Page_Has_Left_Every_Call_Is_Without_Effect()
+    {
+        var rig = new Rig().On();
+        int asked = rig.Asked;
+        rig.Overlays.Dispose();
+
+        rig.Overlays.Dispose();
+        rig.Overlays.SetWind(false);
+        rig.Overlays.SetConnected(false);
+        rig.Overlays.SetConnected(true);
+        rig.Clock.Advance(Refresh);
+
+        await Assert.That(rig.Asked).IsEqualTo(asked);
+    }
+
+    [Test]
+    public async Task Wind_And_Current_Are_On_The_Chart_Together_Each_With_Its_Own_State()
+    {
+        var rig = new Rig().On();
+
+        rig.Overlays.SetCurrent(true);
+
+        await Assert.That((rig.State, rig.Overlays.Current.Status.State)).IsEqualTo((ForecastState.Ready, ForecastState.Ready));
+    }
+
     // --- Failures ------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Request_That_Ends_In_A_Fault_Is_A_Failed_One()
+    {
+        var rig = new Rig();
+        rig.Api.Forecast = (_, _, _) => throw new InvalidOperationException("simulated");
+
+        rig.On(Harbour);
+
+        await Assert.That(rig.State).IsEqualTo(ForecastState.NotLoaded);
+        int asked = rig.Asked;
+        rig.Clock.Advance(WindOverlayController.BackoffMin);
+        await Assert.That(rig.Asked).IsEqualTo(2 * asked);
+    }
+
+    [Test]
+    public async Task Requests_That_Were_On_Their_Way_When_The_Queue_Paused_Do_Not_Lengthen_The_Pause()
+    {
+        const int few = WindOverlayController.MaxInFlight;
+        var rig = new Rig();
+        rig.Fail();
+        var first = rig.Api.Pending = new TaskCompletionSource();
+        rig.On();
+        rig.Api.Pending = null;
+        var second = new TaskCompletionSource();
+        first.SetResult();
+        await Eventually.Is(() => rig.State == ForecastState.NotLoaded);
+        rig.Api.Pending = second;
+        rig.Clock.Advance(WindOverlayController.BackoffMin);
+        await Assert.That(rig.Asked).IsEqualTo(2 * few);
+
+        rig.Api.Pending = null;
+        second.SetResult();
+        await Task.Yield();
+        rig.Clock.Advance(2 * WindOverlayController.BackoffMin);
+
+        await Assert.That(rig.Asked).IsGreaterThan(2 * few);
+    }
 
     [Test]
     public async Task Failures_In_A_Row_Pause_The_Queue_Which_Goes_On_After_A_Growing_Wait()

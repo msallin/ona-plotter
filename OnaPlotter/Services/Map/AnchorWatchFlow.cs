@@ -385,11 +385,12 @@ public sealed class AnchorWatchFlow
     {
         if (!IsMoving) return;
         IsMoving = false;
-        if (_chart is null) return;
+        // A move starts with the chart up only.
+        var anchor = _chart!;
         Draw(() =>
         {
-            _chart.Layers.Anchor.SetAnchorMoveMode(false);
-            if (ServerPin is { } pin) _chart.Layers.Anchor.SetAnchorPosition(pin.Lat, pin.Lon);
+            anchor.Layers.Anchor.SetAnchorMoveMode(false);
+            if (ServerPin is { } pin) anchor.Layers.Anchor.SetAnchorPosition(pin.Lat, pin.Lon);
         }, "Cancel anchor move");
     }
 
@@ -466,18 +467,16 @@ public sealed class AnchorWatchFlow
     // Sends the dragged position. After a failure the drag stays, to try again.
     private async Task<MoveOutcome> SendMoveAsync(CancellationToken ct)
     {
-        if (_chart is null) { IsMoving = false; return MoveOutcome.None; }
-
+        var chart = _chart!;
         AnchorLatLng? dragged;
-        try { dragged = _chart.Layers.Anchor.GetAnchorMovedLatLng(); }
+        try { dragged = chart.Layers.Anchor.GetAnchorMovedLatLng(); }
         catch (Exception ex) { _toasts.LogException(ex, "Read moved anchor position"); return MoveOutcome.Failed; }
 
         if (MovedTo(dragged) is not { } to)
         {
-            EndMove(_chart);
+            EndMove(chart);
             return MoveOutcome.None;
         }
-        if (ct.IsCancellationRequested) return MoveOutcome.Failed;
 
         _ownMoves.Add(to);
         var result = await ApiResult.Try(() => _api.SetPositionAsync(to.Lat, to.Lon, ct));
@@ -490,11 +489,11 @@ public sealed class AnchorWatchFlow
         }
 
         _notify(new AnchorNotice.Moved());
-        EndMove(_chart);
+        EndMove(chart);
         // A server that answers with the position it already had changes
         // nothing the drawing would see: the pin goes to the server's position
         // with the next sync in any case, also until the echo is here.
-        _drawing?.InvalidateDrawn();
+        _drawing!.InvalidateDrawn();
         return MoveOutcome.Moved;
     }
 
@@ -539,7 +538,12 @@ public sealed class AnchorWatchFlow
         // The panel does not come back for this pin. Closed before the dropped
         // pin is here there is none to remember: it comes back with the pin, as
         // a reminder of the radius.
-        if (IsRadiusPanelOpen && Data.AnchorIncomplete && ServerPin is { } pin) _reopen.MarkDismissed(pin.Lat, pin.Lon);
+        if (IsRadiusPanelOpen && Data.AnchorIncomplete)
+        {
+            // An anchor without a radius is down, and so has a pin.
+            var (lat, lon) = ServerPin!.Value;
+            _reopen.MarkDismissed(lat, lon);
+        }
         CloseWith(null);
     }
 
@@ -621,7 +625,7 @@ public sealed class AnchorWatchFlow
 
         // Once per anchor seen, so that step 2 isn't lost with the panel. While
         // our own drop is out it waits: its answer switches the panel.
-        if (_reopen.ShouldReopen(Data.AnchorIncomplete, Data.AnchorLatitude, Data.AnchorLongitude,
+        if (_reopen.ShouldReopen(Data.AnchorIncomplete, ServerPin,
                 panelOpen: IsRadiusPanelOpen, otherEditOpen: _isOtherEditOpen() || _drop.RequestInFlight,
                 raiseInFlight: IsRaiseUnsettled))
         {
@@ -660,8 +664,9 @@ public sealed class AnchorWatchFlow
             // changed is said either way.
             case AnchorPanelStep.Adjust when panel.RadiusMeters != ServerRadius:
                 panel.RadiusMeters = ServerRadius;
-                if (Data.AnchorMaxRadius is double now && panel.KnownRadiusMeters is double known
-                    && !AnchorIdentity.IsSameRadius(now, known))
+                // The arm above took the anchor without a radius.
+                double now = Data.AnchorMaxRadius!.Value;
+                if (panel.KnownRadiusMeters is double known && !AnchorIdentity.IsSameRadius(now, known))
                 {
                     panel.KnownRadiusMeters = now;
                     // Only the first change after our Set is its echo; a later one

@@ -74,7 +74,7 @@ public sealed class TidalCurrentSource
         var asked = await AskAsync(box, timeUtc, ct);
         if (asked is { Success: true, Value.Count: 0 } && box.Surroundings() is { } around) asked = await AskAsync(around, timeUtc, ct);
         if (!asked.Success) return ApiResult<TidalCurrentFrame>.Fail(asked.Error, asked.StatusCode);
-        var frame = new TidalCurrentFrame(box, timeUtc, _time.GetUtcNow().UtcDateTime, asked.Value ?? []);
+        var frame = new TidalCurrentFrame(box, timeUtc, _time.GetUtcNow().UtcDateTime, asked.Value!);
         _held.RemoveAll(h => h.Server == server && h.Frame.TimeUtc == timeUtc && h.Frame.Box == box);
         if (_held.Count == Capacity) _held.RemoveAt(0);
         _held.Add((server, frame));
@@ -89,7 +89,7 @@ public sealed class TidalCurrentSource
         {
             var result = await _api.GetGridAsync(area, timeUtc, maxPoints, ct);
             if (!result.Success) return result;
-            var points = result.Value ?? [];
+            var points = result.Value!;
             // What lies just outside of a part over the antimeridian is in the other one.
             currents = parts.Count == 1 ? points : [.. currents, .. points.Where(p => p.Lon >= area.West && p.Lon <= area.East)];
         }

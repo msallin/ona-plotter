@@ -27,9 +27,9 @@ public sealed class MapResourceController
     /// <param name="report">Is told of a failure and of what failed.</param>
     public MapResourceController(IMapLayerSource map, MobRaiseTime mobRaiseTime, Action<Exception, string> report)
     {
-        _report = report ?? throw new ArgumentNullException(nameof(report));
-        _map = map ?? throw new ArgumentNullException(nameof(map));
-        _mobRaiseTime = mobRaiseTime ?? throw new ArgumentNullException(nameof(mobRaiseTime));
+        _report = report;
+        _map = map;
+        _mobRaiseTime = mobRaiseTime;
     }
 
     /// <summary>

@@ -44,9 +44,9 @@ public sealed class AtonLayerController
 
     public AtonLayerController(IMapLayerSource map, AtonStore atonStore, ILogger<AtonLayerController> logger)
     {
-        _map = map ?? throw new ArgumentNullException(nameof(map));
-        _atonStore = atonStore ?? throw new ArgumentNullException(nameof(atonStore));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _map = map;
+        _atonStore = atonStore;
+        _logger = logger;
     }
 
     /// <summary>
@@ -72,7 +72,8 @@ public sealed class AtonLayerController
         }
     }
 
-    /// <param name="atons">The marks; those without a position are left out.</param>
+    /// <param name="atons">Marks with a position
+    /// (<see cref="AtonStore.GetAtons"/>).</param>
     /// <param name="cache">The payloads of the last build, or null to build
     /// all anew.</param>
     internal static AtonPayload[] BuildSnapshot(
@@ -81,7 +82,7 @@ public sealed class AtonLayerController
         var result = new List<AtonPayload>(atons.Count);
         foreach (var a in atons)
         {
-            if (a.Latitude is not double lat || a.Longitude is not double lon) continue;
+            double lat = a.Latitude!.Value, lon = a.Longitude!.Value;
             var key = new PayloadKey(lat, lon, a.Name, a.Mmsi, a.TypeId, a.TypeName, a.AisClass, a.Virtual, a.OffPosition);
             Built? built = null;
             if (cache?.TryGetValue(a, out built) != true || built!.Key != key)

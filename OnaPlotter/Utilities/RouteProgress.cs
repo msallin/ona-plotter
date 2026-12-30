@@ -46,16 +46,15 @@ public static class RouteProgress
     /// <param name="nextLon">Next-point longitude.</param>
     public static int? ResolveLegIndex(
         int? serverPointIndex,
-        double[][]? coords,
+        double[][] coords,
         double? nextLat,
         double? nextLon)
     {
         if (serverPointIndex is int p && p >= 0) return p;
         int? found = null;
-        for (int i = 0; i < (coords?.Length ?? 0); i++)
+        for (int i = 0; i < coords.Length; i++)
         {
-            if (coords![i] is not { Length: >= 2 } c
-                || !NavigationData.IsSameWaypoint((c[0], c[1]), (nextLat, nextLon))) continue;
+            if (!NavigationData.IsSameWaypoint((coords[i][0], coords[i][1]), (nextLat, nextLon))) continue;
             if (found is not null) return null;
             found = i;
         }
@@ -83,13 +82,13 @@ public static class RouteProgress
     /// Measured on a plane about the boat, which is exact enough for the leg
     /// nearest to it.
     /// </summary>
-    /// <param name="coords">The route's <c>[lat, lon]</c> points.</param>
+    /// <param name="coords">The route's <c>[lat, lon]</c> points, two or
+    /// more.</param>
     /// <param name="lat">The boat's latitude.</param>
     /// <param name="lon">The boat's longitude.</param>
     /// <returns>0-based index of the waypoint.</returns>
     public static int JoinIndex(double[][] coords, double lat, double lon)
     {
-        if (coords.Length < 2) return 0;
         double nearest = double.PositiveInfinity;
         for (int leg = 1; leg < coords.Length; leg++)
             nearest = Math.Min(nearest, LegFrom(coords[leg - 1], coords[leg], lat, lon).Meters);

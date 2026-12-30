@@ -89,12 +89,10 @@ public static class RouteForecast
         var keep = Enumerable.Range(0, head).ToList();
         int between = max - head - 1;
         // Spread the remaining picks evenly over (head .. count-1), ending
-        // on the last waypoint.
+        // on the last waypoint. They lie more than one apart, so no two are
+        // the same and none is the last.
         for (int j = 1; j <= between; j++)
-        {
-            int idx = head - 1 + (int)Math.Round(j * (count - head) / (double)(between + 1));
-            if (idx > keep[^1] && idx < count - 1) keep.Add(idx);
-        }
+            keep.Add(head - 1 + (int)Math.Round(j * (count - head) / (double)(between + 1)));
         keep.Add(count - 1);
         return keep;
     }

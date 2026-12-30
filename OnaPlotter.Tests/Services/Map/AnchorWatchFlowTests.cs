@@ -1472,6 +1472,71 @@ public class AnchorWatchFlowTests
     // --- Before the chart ---
 
     [Test]
+    public async Task A_Raise_That_Is_Answered_After_Its_Anchor_Went_Is_Through()
+    {
+        await ReceiveAsync(Pin(), Radius(50));
+        var answer = _server.Hold(AnchorCommand.Raise);
+        var raising = _flow.ToggleAsync();
+        await ReceiveAsync(NoAnchor);
+
+        answer.SetResult(ApiResult.Ok);
+        await raising;
+
+        await AssertToldAsync(new AnchorNotice.Raised());
+        await Assert.That(_flow.IsRaisePending).IsFalse();
+    }
+
+    // The client applies what it hears before it tells the page.
+    [Test]
+    public async Task A_Drag_Given_Up_Right_After_The_Anchor_Went_Puts_No_Pin_Anywhere()
+    {
+        await AdjustAsync();
+        Drag();
+        NoAnchor(_client.Data);
+
+        _flow.Close();
+
+        await Assert.That((_flow.IsMoving, _chart.HasHandle, _chart.Lat)).IsEqualTo((false, false, MovedLat));
+    }
+
+    [Test]
+    public async Task A_Radius_Tapped_Right_After_The_Anchor_Went_Is_Not_Sent()
+    {
+        await AdjustAsync();
+        NoAnchor(_client.Data);
+
+        await SetAsync();
+
+        await AssertSentAsync();
+        await AssertToldAsync(Elsewhere(AnchorSuperseded.RaisedElsewhere));
+    }
+
+    [Test]
+    public async Task A_Panel_Asked_For_Right_After_The_Anchor_Went_Follows_The_Next_One_Without_A_Warning()
+    {
+        await ReceiveAsync(Pin(), Radius(50));
+        NoAnchor(_client.Data);
+        _flow.OpenRadiusPanel();
+
+        await ReceiveAsync(Other, Radius(60));
+
+        await Assert.That(_flow.Panel?.RadiusMeters).IsEqualTo(60);
+        await AssertToldAsync();
+    }
+
+    [Test]
+    public async Task A_Message_Before_The_Chart_Is_Up_Is_Followed_Without_A_Drawing()
+    {
+        var flow = NewFlow();
+        flow.OpenRadiusPanel();
+
+        flow.FollowMessage();
+
+        await Assert.That(flow.Panel).IsNull();
+        await AssertToldAsync(new AnchorNotice.AnchorGone());
+    }
+
+    [Test]
     public async Task Before_The_Chart_Is_Up_Nothing_Is_Raised_Moved_Or_Previewed()
     {
         await ReceiveAsync(Pin(), Radius(50));

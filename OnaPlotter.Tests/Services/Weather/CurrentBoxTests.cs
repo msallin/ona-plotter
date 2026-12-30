@@ -72,6 +72,15 @@ public class CurrentBoxTests
         await Assert.That(cut.All(p => p.MaxPoints >= 1 && p.Area.West < p.Area.East)).IsTrue();
     }
 
+    /// <summary>The server would refuse an area without a width.</summary>
+    [Test]
+    public async Task A_Part_Too_Narrow_To_Be_An_Area_Is_Not_Asked_For()
+    {
+        var parts = new CurrentBox(-18, -16, 179, 1.000001, 10).Parts();
+
+        await Assert.That(parts.Select(p => (p.Area.West, p.Area.East))).IsEquivalentTo([(179d, 180d)]);
+    }
+
     [Test]
     public async Task The_World_Is_One_Area()
     {

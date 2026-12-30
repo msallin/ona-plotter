@@ -225,4 +225,14 @@ public class RouteSimplifyTests
 
         await Assert.That(result.Count).IsEqualTo(2);
     }
+
+    [Test]
+    public async Task Rdp_ATrackThatEndsWhereItBegan_KeepsWhatLiesOffThatPoint()
+    {
+        double[][] track = [[47.0, 8.0], [47.00001, 8.0], [47.01, 8.0], [47.0, 8.0]];
+
+        var result = RouteSimplify.Rdp(track, 10);
+
+        await Assert.That(result).IsEquivalentTo(new[] { track[0], track[2], track[3] });
+    }
 }

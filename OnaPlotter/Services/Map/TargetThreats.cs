@@ -54,10 +54,10 @@ public sealed class TargetThreats
     public TargetThreats(ICpaThreatEvaluator evaluator, ICollisionAlertSource collisionSource,
         ServerNotificationStore notifications, ISnoozeLedger snoozes)
     {
-        _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
-        _collisionSource = collisionSource ?? throw new ArgumentNullException(nameof(collisionSource));
-        _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
-        _snoozes = snoozes ?? throw new ArgumentNullException(nameof(snoozes));
+        _evaluator = evaluator;
+        _collisionSource = collisionSource;
+        _notifications = notifications;
+        _snoozes = snoozes;
         _hasServerAlarm = v => _serverAlarms.ContainsKey(v.Context);
     }
 
@@ -168,7 +168,7 @@ public sealed class TargetThreats
             DateTime? snoozedUntil = v.IsBuddy ? null : _threats._snoozes.SnoozedUntil(v.Context);
             _threats._serverAlarms.TryGetValue(v.Context, out var server);
             var band = Higher(local.Threat, server.Band);
-            if (band == Cpa.Threat.Alarm && !Alarms(v, local.Threat, server, snoozedUntil is not null))
+            if (band == Cpa.Threat.Alarm && !Alarms(v, server, snoozedUntil is not null))
                 band = Cpa.Threat.Warn;
             Colregs.Result? colregs = band != Cpa.Threat.None
                 && (local.From ?? AisDeadReckoning.PositionAt(v, _now)) is { } at
@@ -179,12 +179,12 @@ public sealed class TargetThreats
                 colregs);
         }
 
-        /// <summary>Whether one of the sources raises an alarm for the
-        /// target.</summary>
-        private bool Alarms(AisVessel v, Cpa.Threat local, ServerAlarm server, bool snoozed) =>
+        /// <summary>Whether a source raises the alarm a target in the alarm
+        /// band has: the server, or else the local judgement, which gave that
+        /// band then and leaves the plugin's targets to it.</summary>
+        private bool Alarms(AisVessel v, ServerAlarm server, bool snoozed) =>
             server.Emergency
-            || !snoozed && (server.Band == Cpa.Threat.Alarm
-                || local == Cpa.Threat.Alarm && !_threats._collisionSource.CoversTarget(v, _now));
+            || !snoozed && (server.Band == Cpa.Threat.Alarm || !_threats._collisionSource.CoversTarget(v, _now));
 
         /// <summary>The local judgement: without a band in Harbor mode or with
         /// the CPA switch off, where the figures stay, and none at all without

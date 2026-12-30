@@ -52,4 +52,8 @@ public class FreeAreaTests
         await Assert.That(FreeArea.Find([800, 400, 0, 0, 800, top]))
             .IsEqualTo(new FitInsets(0, expectedTop, 0, 0));
     }
+
+    [Test]
+    public async Task An_Unmeasured_Chart_Has_No_Free_Part() =>
+        await Assert.That(FreeArea.IsFree([], default)).IsFalse();
 }

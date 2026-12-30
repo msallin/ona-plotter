@@ -506,10 +506,13 @@ public class ServerTrackControllerTests
     }
 
     [Test]
-    public async Task A_Refresh_Draws_The_Coarse_Track_When_Nothing_Is_Drawn()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Refresh_Draws_The_Coarse_Track_When_Nothing_Is_Drawn(bool fineEnd)
     {
         var (ctrl, layer, api, _) = New();
         api.Result = null;
+        if (!fineEnd) api.Recent = null;
         await ctrl.SetResolutionAsync("4h");
         await ctrl.ToggleAsync(true);
         api.Result = [At(TimeSpan.FromHours(7), 1), At(TimeSpan.FromHours(3), 2)];

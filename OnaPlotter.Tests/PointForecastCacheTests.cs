@@ -132,6 +132,8 @@ public class PointForecastCacheTests
     [Arguments(0.0, 180.0, 0, -3600)]
     [Arguments(0.0, -180.0, 0, -3600)]
     [Arguments(90.0, 179.99, 1800, -3600)]
+    [Arguments(0.0, 179.9, 0, 3598)]
+    [Arguments(0.0, -180.1, 0, 3598)] // a map panned over the antimeridian
     public async Task CellOf_Examples(double lat, double lon, int cellLat, int cellLon)
     {
         await Assert.That(PointForecastCache.CellOf(lat, lon)).IsEqualTo((cellLat, cellLon));

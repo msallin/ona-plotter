@@ -515,6 +515,20 @@ public class ChartCatalogTests
         await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
     }
 
+    [Test]
+    public async Task A_Fetch_Cancelled_By_Nobody_Here_Is_An_Error_And_Releases_The_Page()
+    {
+        // An HTTP timeout ends in a cancellation too.
+        var rig = New(connected: true);
+        rig.Api.Throw(new TaskCanceledException());
+
+        await rig.Catalog.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        await rig.Catalog.Session;
+
+        await Assert.That(rig.Levels).IsEquivalentTo([LogLevel.Error]);
+        rig.Catalog.Dispose();
+    }
+
     // --- Dispose ---
 
     [Test]
@@ -584,9 +598,27 @@ public class ChartCatalogTests
 
         await Assert.That(rig.Client.HasConnectionListeners).IsTrue();
         rig.Catalog.Dispose();
+        rig.Catalog.Dispose();
         rig.Client.Connect();
 
         await Assert.That(rig.Client.HasConnectionListeners).IsFalse();
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task An_Edge_That_Makes_The_Page_Leave_Is_Not_Followed(bool connect)
+    {
+        var rig = New(connected: !connect, enabled: ["osm"]);
+        // Told before the catalog, which the raise under way still calls.
+        rig.Client.OnConnectionChanged += rig.Catalog.Dispose;
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+
+        if (connect) rig.Client.Connect();
+        else rig.Client.Disconnect();
+
         await Assert.That(rig.Api.Calls).IsEqualTo(1);
     }
 

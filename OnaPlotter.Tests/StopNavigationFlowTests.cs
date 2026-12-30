@@ -789,15 +789,6 @@ public class StopNavigationFlowTests
     }
 
     [Test]
-    public async Task Stop_Superseded_Rejects_A_Null_Command()
-    {
-        using var rig = new Rig();
-
-        await Assert.That(async () => await rig.Flow.SupersedeWithAsync(null!))
-            .Throws<ArgumentNullException>();
-    }
-
-    [Test]
     public async Task Undo_Restores_The_Leg_The_Route_Was_On_When_The_Clear_Landed()
     {
         // The server advanced a leg between the tap and the clear: Undo
@@ -878,6 +869,51 @@ public class StopNavigationFlowTests
         await rig.Flow.UndoAsync();
         rig.Advance(10);
         rig.Point(54.6, 11.3);
+
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
+        await Assert.That(rig.Warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Stop_Without_A_Course_Leaves_Nothing_To_Bring_Back()
+    {
+        using var rig = new Rig();
+
+        var stopped = await rig.Flow.RequestStopAsync();
+
+        await Assert.That(stopped).IsEqualTo(new StopNavigationResult(StopNavigationOutcome.Stopped, CanUndo: false));
+        await Assert.That(rig.Flow.StopInProgress).IsFalse();
+    }
+
+    [Test]
+    public async Task Stop_Is_Put_Back_With_Nobody_Listening()
+    {
+        var client = new FakeSignalkClient();
+        client.Connect();
+        var api = new FakeCourseApi { Command = FakeCourseApi.Accepting("clear") };
+        using var flow = Plotter.StopOf(api, client, _ => { }, new FakeTimeProvider());
+        client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
+        await flow.RequestStopAsync();
+
+        await flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Fail("no")));
+
+        await Assert.That(flow.StopInProgress).IsTrue();
+    }
+
+    /// <summary>The settle window ran out while the app slept, and the link
+    /// tells before the timer does.</summary>
+    [Test]
+    public async Task Stop_Whose_Settle_Window_Passed_Unseen_Ends_At_Once()
+    {
+        using var rig = await StoppedPointAsync();
+        rig.None();
+        rig.Time.AdjustTime(rig.Time.GetUtcNow() + StopNavigationFlow.ClearSettle * 3);
+
+        rig.Client.Disconnect();
+        rig.Time.Advance(TimeSpan.Zero);
+        rig.Client.Data.ClearCourse();
+        rig.Client.Connect();
+        rig.Time.Advance(TimeSpan.Zero);
 
         await Assert.That(rig.Flow.StopInProgress).IsFalse();
         await Assert.That(rig.Warnings).IsEmpty();

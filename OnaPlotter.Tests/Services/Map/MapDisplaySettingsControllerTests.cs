@@ -413,4 +413,21 @@ public class MapDisplaySettingsControllerTests
 
         await Assert.That(chart.Calls.Count).IsEqualTo(all);
     }
+
+    [Test]
+    public async Task A_Failed_Preview_During_A_Drag_Has_The_Saved_Filter_Sent_Again()
+    {
+        List<string> told = [];
+        var (sut, _, chart) = New((_, action) => told.Add(action));
+        sut.PushAll();
+        sut.PreviewChartFilter(120, 100, 100);
+        chart.Answers["SetChartFilter"] = () => throw new InvalidOperationException("no chart");
+        sut.PreviewChartFilter(130, 100, 100);
+        chart.Answers.Clear();
+        chart.Calls.Clear();
+
+        sut.PushChanged();
+
+        await Assert.That(Sent(chart)).Contains(Filter(100, 100, 100));
+    }
 }

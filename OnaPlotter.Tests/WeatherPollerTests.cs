@@ -1,6 +1,8 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Weather;
 
 namespace OnaPlotter.Tests;
@@ -41,7 +43,8 @@ public class WeatherPollerTests
         public string Combine(string path) => BaseUrl + path;
     }
 
-    private static Rig Create(bool withPosition = true, FakeTimeProvider? time = null)
+    private static Rig Create(bool withPosition = true, FakeTimeProvider? time = null,
+        ILogger<WeatherPoller>? logger = null)
     {
         time ??= new FakeTimeProvider(TestClock.FixedUtcNow);
         var api = new FakeWeatherApi();
@@ -54,7 +57,7 @@ public class WeatherPollerTests
             time, NullLogger<RouteForecastService>.Instance);
         var server = new SwitchableServer();
         var poller = new WeatherPoller(api, source, store, route, client, server, settings, time,
-            NullLogger<WeatherPoller>.Instance);
+            logger ?? NullLogger<WeatherPoller>.Instance);
         return new Rig(poller, api, store, client, settings, time, server);
     }
 
@@ -439,6 +442,57 @@ public class WeatherPollerTests
 
         await Assert.That(rig.Store.Availability).IsEqualTo(WeatherAvailability.Unknown);
         await Assert.That(rig.Api.ForecastCalls.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("forecast")]
+    [Arguments("warnings")]
+    public async Task Cancellation_DropsALateDataAnswer(string late)
+    {
+        var rig = Create();
+        using var cts = new CancellationTokenSource();
+        var forecast = rig.Api.Forecast;
+        rig.Api.Forecast = (lat, lon, count) =>
+        {
+            if (late == "forecast") cts.Cancel();
+            return forecast(lat, lon, count);
+        };
+        rig.Api.Warnings = (_, _) =>
+        {
+            cts.Cancel();
+            return ApiResult<IReadOnlyList<WeatherWarning>>.Ok([Gale()]);
+        };
+
+        await rig.Poller.TickAsync(cts.Token);
+
+        await Assert.That(rig.Store.OwnForecast is null).IsEqualTo(late == "forecast");
+        await Assert.That(rig.Store.WarningsFetchedUtc).IsNull();
+        await Assert.That(rig.Api.WarningCalls.Count).IsEqualTo(late == "forecast" ? 0 : 1);
+    }
+
+    [Test]
+    public async Task NoDefaultProvider_TheFirstOneCounts()
+    {
+        var rig = Create();
+        rig.Api.Providers = () => ApiResult<IReadOnlyList<WeatherProvider>>.Ok(
+            [new WeatherProvider("OpenWeather", false), new WeatherProvider("OpenMeteo", false)]);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Store.ProviderName).IsEqualTo("OpenWeather");
+    }
+
+    [Test]
+    public async Task WarningsAuthFailure_StopsRequests()
+    {
+        var rig = Create();
+        rig.Api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(401, "Unauthorized");
+
+        await rig.Tick();
+        rig.Advance(WeatherPoller.BackoffMax);
+        await rig.Tick();
+
+        await Assert.That((rig.Api.ProviderCalls, rig.Api.ForecastCalls.Count, rig.Api.WarningCalls.Count)).IsEqualTo((1, 1, 1));
     }
 
     // --- Warnings -------------------------------------------------------
@@ -978,6 +1032,26 @@ public class WeatherPollerTests
 
         await Assert.That(rig.Api.ProviderCalls).IsEqualTo(2);
         rig.Poller.Dispose();
+    }
+
+    [Test]
+    public async Task Loop_AStopDuringARequest_IsNoFault()
+    {
+        var logger = new RecordingLogger<WeatherPoller>();
+        var rig = Create(logger: logger);
+        using var cts = new CancellationTokenSource();
+        rig.Api.Providers = () =>
+        {
+            cts.Cancel();
+            throw new OperationCanceledException(cts.Token);
+        };
+
+        await rig.Poller.RunAsync(cts.Token);
+        // And a loop that is stopped before it starts asks nothing.
+        await rig.Poller.RunAsync(cts.Token);
+
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(1);
+        await Assert.That(logger.Entries).IsEmpty();
     }
 
     [Test]

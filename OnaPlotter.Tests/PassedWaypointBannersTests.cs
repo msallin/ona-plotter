@@ -1,3 +1,4 @@
+using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
@@ -164,6 +165,30 @@ public class PassedWaypointBannersTests
         await f.Alarms.DismissAsync(f.Alarms.ActiveAlarm!);
         Evaluate(f, 600);
         await Assert.That(f.Alarms.ActiveAlarm).IsNull();
+    }
+
+    private sealed class DepthRule : SingleAlarmRule
+    {
+        public override AlarmRuleId Id => AlarmRuleId.Shallow;
+        public override int Priority => 1;
+        public override bool AutoClear => false;
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx) =>
+            new(Id, "SHALLOW", "1 m", AlarmSeverity.Warn, TargetKey: "depth");
+    }
+
+    [Test]
+    public async Task OnlyApproachBannersGoWithAPassedWaypoint()
+    {
+        var f = await OnLeg3();
+        var alarms = AlarmManagerFactory.Create([new ApproachRule(), new DepthRule()], f.Time, f.Settings);
+        using var banners = new PassedWaypointBanners(f.Signalk, alarms, f.Time);
+        alarms.Evaluate(f.Data, []);
+
+        await banners.ClearAfterMoveAsync(passed: null, heldKey: null);
+        ActiveLeg(f.Data, index: 4, total: 9);
+        await banners.ClearAfterMoveAsync(passed: null, heldKey: null);
+
+        await Assert.That(alarms.AllActiveAlarms.Select(a => a.RuleId)).IsEquivalentTo([AlarmRuleId.Shallow]);
     }
 
     [Test]

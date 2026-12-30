@@ -152,6 +152,18 @@ public class RadarStateStoreTests
     }
 
     [Test]
+    public async Task Forgetting_A_Radar_Never_Named_Leaves_The_Others()
+    {
+        var (store, _) = NewStore();
+        store.ApplyRange("r1", 1852);
+        var held = store.Entries;
+
+        store.Forget("r2");
+
+        await Assert.That(store.Entries).IsSameReferenceAs(held);
+    }
+
+    [Test]
     public async Task Coverage_PerRadar_UntilTheConnectionDrops()
     {
         // Any value names the radar on this connection, a replay of an

@@ -129,12 +129,12 @@ public sealed class ServerTrackController
         string initialResolution,
         bool initialWithinBounds)
     {
-        _map = map ?? throw new ArgumentNullException(nameof(map));
-        _trackApi = trackApi ?? throw new ArgumentNullException(nameof(trackApi));
-        _store = store ?? throw new ArgumentNullException(nameof(store));
-        _ageOf = ageOf ?? throw new ArgumentNullException(nameof(ageOf));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
-        _tellHelm = tellHelm ?? throw new ArgumentNullException(nameof(tellHelm));
+        _map = map;
+        _trackApi = trackApi;
+        _store = store;
+        _ageOf = ageOf;
+        _time = time;
+        _tellHelm = tellHelm;
         _duration = initialDuration;
         _resolution = initialResolution;
         _withinBounds = initialWithinBounds;

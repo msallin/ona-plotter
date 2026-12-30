@@ -56,6 +56,10 @@ public class RouteStepBackTests
     public async Task The_Stored_Route_Itself_Goes_Back_Anywhere() =>
         await Assert.That(Refusal(0, id: "r1")).IsNull();
 
+    [Test]
+    public async Task A_Route_That_Is_Not_Stored_Refuses_Nothing() =>
+        await Assert.That(Refusal(1, id: "gone")).IsNull();
+
     /// <summary>The number would be another place, or lead another way.</summary>
     [Test]
     [Arguments("removed", "")]
