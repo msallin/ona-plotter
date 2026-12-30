@@ -3,23 +3,14 @@
 @page "/settings"
 @implements IDisposable
 @using OnaPlotter.Models
-@using OnaPlotter.Services.Api
 @using OnaPlotter.Services.Settings
 @inject IAppSettings AppSettings
-@inject IPolarService Polar
 @inject IToastService Toasts
 @inject IConfirmationService Confirmations
 @inject OnaPlotter.Services.SignalkClient SignalkClient
-@inject IJSRuntime JS
-@inject ClientErrorRelay ErrorRelay
-@inject INotificationsApi NotificationsApi
 @inject NavigationManager Nav
 @inject IAlarmManager Alarms
-@inject ISignalKBaseUrl SignalKBaseUrl
-@inject OnaPlotter.Services.Auth.AuthSession AuthSession
-@inject OnaPlotter.Services.Auth.ITokenStore Tokens
 @inject TimeProvider Time
-@inject ILogger<Settings> Logger
 @inject OnaPlotter.Services.AppUpdateService AppUpdates
 
 <PageTitle>Settings</PageTitle>
@@ -61,1347 +52,960 @@
 
     @* Master switch. Server notifications ignore it; the Collision
        Alerts plugin follows the CPA card (AlarmRuleId.CollisionAlerts). *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="All alarms from this plotter">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   id="alarms-master-switch"
-                                   checked="@AllAlarmsEnabled"
-                                   @onchange="OnAllAlarmsToggleChanged" />
-                            <label class="form-check-label fw-bold" for="alarms-master-switch">
-                                All alarms from this plotter: @AlarmsOnText
-                            </label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Alarms from the server still sound.
-                    </Hint>
-                    <More>
-                        Those come from server plugins, for example depth, MOB, anchor and Collision Alerts.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="alarms-master-switch" Name="All alarms from this plotter"
+                       Label="@($"All alarms from this plotter: {AlarmsOnText}")" Bold="true"
+                       Value="AllAlarmsEnabled" OnChange="SetAllAlarmsAsync">
+            <Hint>
+                Alarms from the server still sound.
+            </Hint>
+            <More>
+                Those come from server plugins, for example depth, MOB, anchor and Collision Alerts.
+            </More>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="SHALLOW">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Shallow" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Shallow" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the water is too shallow.
-                    </Hint>
-                    <More>
-                        <p>Uses the depth below the keel; without it, below the depth sensor; without that, from the surface. The last two read more water than you have under the keel.</p>
-                        <p><code>environment.depth.belowKeel</code><br /><code>environment.depth.belowTransducer</code><br /><code>environment.depth.belowSurface</code></p>
-                        <p>After you dismiss it, it stays quiet until the depth has been clear for 5 minutes, or falls below half of what it was.</p>
-                    </More>
-                </SettingField>
-                <SettingField Name="Depth less than" For="depth-alarm">
-                    <ChildContent>
-                        <div class="input-group">
-                            <UnitInput Id="depth-alarm" Label="Depth alarm threshold"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.5" Max="@SettingDefaults.DepthAlarmThresholdM.Max"
-                                       Value="AppSettings.DepthAlarmThreshold"
-                                       OnChange="AppSettings.SetDepthAlarmThresholdAsync" />
-                        </div>
-                    </ChildContent>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="SHALLOW">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Shallow" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.Shallow" />
+            </ChildContent>
+            <Hint>
+                Sounds when the water is too shallow.
+            </Hint>
+            <More>
+                <p>Uses the depth below the keel; without it, below the depth sensor; without that, from the surface. The last two read more water than you have under the keel.</p>
+                <p><code>environment.depth.belowKeel</code><br /><code>environment.depth.belowTransducer</code><br /><code>environment.depth.belowSurface</code></p>
+                <p>After you dismiss it, it stays quiet until the depth has been clear for 5 minutes, or falls below half of what it was.</p>
+            </More>
+        </SettingField>
+        <SettingField Name="Depth less than" For="depth-alarm">
+            <ChildContent>
+                <div class="input-group">
+                    <UnitInput Id="depth-alarm" Label="Depth alarm threshold"
+                               StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.5" Max="@SettingDefaults.DepthAlarmThresholdM.Max"
+                               Value="AppSettings.DepthAlarmThreshold"
+                               OnChange="AppSettings.SetDepthAlarmThresholdAsync" />
+                </div>
+            </ChildContent>
+        </SettingField>
+    </SettingsCard>
 
     @* CPA alarm: sailing area, the two tiers, warning sound, plugin source. *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <CpaAlarmCard />
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <CpaAlarmCard />
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="APPROACH">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Approach" />
-                    </Head>
-                    <Hint>
-                        Sounds on arrival at a waypoint. The distance is set under Course.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="APPROACH">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Approach" />
+            </Head>
+            <Hint>
+                Sounds on arrival at a waypoint. The distance is set under Course.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="POSITION LOST">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.PositionLost" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.PositionLost" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when GPS position, speed or course stops for 30 s. CPA and HAZARD can't warn until they are back.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="POSITION LOST">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.PositionLost" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.PositionLost" />
+            </ChildContent>
+            <Hint>
+                Sounds when GPS position, speed or course stops for 30 s. CPA and HAZARD can't warn until they are back.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="DEPTH LOST">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.DepthLost" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.DepthLost" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the depth stops for 30 s. SHALLOW can't warn until it is back.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="DEPTH LOST">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.DepthLost" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.DepthLost" />
+            </ChildContent>
+            <Hint>
+                Sounds when the depth stops for 30 s. SHALLOW can't warn until it is back.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="DEADMAN">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Deadman" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Deadman" />
-                    </ChildContent>
-                    <Hint>
-                        Watch alarm: sounds if nobody touches the app for the set time.
-                    </Hint>
-                    <More>
-                        More urgent after twice this time.
-                    </More>
-                </SettingField>
-                <SettingField Name="By day" For="deadman-day">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="deadman-day" Label="Deadman watch timer in minutes, 0 disables" UnitText="min"
-                                         Range="SettingDefaults.DeadmanTimeoutMinutes"
-                                         Value="AppSettings.DeadmanTimeoutMinutes" OnChange="AppSettings.SetDeadmanTimeoutMinutesAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        0 = off.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="In Night Mode" For="deadman-night">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="deadman-night" Label="Night-mode deadman timer in minutes, 0 uses day value" UnitText="min"
-                                         Range="SettingDefaults.DeadmanNightMinutes"
-                                         Value="AppSettings.DeadmanNightMinutes" OnChange="AppSettings.SetDeadmanNightMinutesAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        0 = same as by day.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="DEADMAN">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Deadman" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.Deadman" />
+            </ChildContent>
+            <Hint>
+                Watch alarm: sounds if nobody touches the app for the set time.
+            </Hint>
+            <More>
+                More urgent after twice this time.
+            </More>
+        </SettingField>
+        <SettingField Name="By day" For="deadman-day">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="deadman-day" Label="Deadman watch timer in minutes, 0 disables" UnitText="min"
+                                 Range="SettingDefaults.DeadmanTimeoutMinutes"
+                                 Value="AppSettings.DeadmanTimeoutMinutes" OnChange="AppSettings.SetDeadmanTimeoutMinutesAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                0 = off.
+            </Hint>
+        </SettingField>
+        <SettingField Name="In Night Mode" For="deadman-night">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="deadman-night" Label="Night-mode deadman timer in minutes, 0 uses day value" UnitText="min"
+                                 Range="SettingDefaults.DeadmanNightMinutes"
+                                 Value="AppSettings.DeadmanNightMinutes" OnChange="AppSettings.SetDeadmanNightMinutesAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                0 = same as by day.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="WIND SHIFT">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.WindShift" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.WindShift" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the true wind changes direction by more than the set angle.
-                    </Hint>
-                    <More>
-                        Averages the true wind direction over each tenth of the period, and compares it with all the others of the last period. A shift sounds once it has lasted for two or three tenths; a gust does not.
-                    </More>
-                </SettingField>
-                <SettingField Name="Change of more than" For="wind-shift-angle">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="wind-shift-angle" Label="Wind shift alarm threshold in degrees" UnitText="deg" Step="5"
-                                         Range="SettingDefaults.WindShiftAlarmThresholdDeg"
-                                         Value="AppSettings.WindShiftAlarmThreshold" OnChange="AppSettings.SetWindShiftAlarmThresholdAsync" />
-                        </div>
-                    </ChildContent>
-                </SettingField>
-                <SettingField Name="Compared over" For="wind-shift-lookback">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="wind-shift-lookback" Label="Wind shift lookback window in minutes" UnitText="min"
-                                         Range="SettingDefaults.WindShiftLookbackMinutes"
-                                         Value="AppSettings.WindShiftLookbackMinutes" OnChange="AppSettings.SetWindShiftLookbackMinutesAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Shorter reacts faster, longer is steadier.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="Minimum true wind" For="wind-shift-min">
-                    <ChildContent>
-                        <div class="input-group">
-                            <UnitInput Id="wind-shift-min" Label="Wind shift minimum true wind speed"
-                                       StoredIn="Unit.Knots" Quantity="u => u.Speed" Step="0.5" Max="@SettingDefaults.WindShiftMinTrueWindKn.Max"
-                                       Value="AppSettings.WindShiftMinTrueWindSpeed"
-                                       OnChange="AppSettings.SetWindShiftMinTrueWindSpeedAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        No alarm in less wind than this. 0 = always on.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="WIND SHIFT">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.WindShift" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.WindShift" />
+            </ChildContent>
+            <Hint>
+                Sounds when the true wind changes direction by more than the set angle.
+            </Hint>
+            <More>
+                Averages the true wind direction over each tenth of the period, and compares it with all the others of the last period. A shift sounds once it has lasted for two or three tenths; a gust does not.
+            </More>
+        </SettingField>
+        <SettingField Name="Change of more than" For="wind-shift-angle">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="wind-shift-angle" Label="Wind shift alarm threshold in degrees" UnitText="deg" Step="5"
+                                 Range="SettingDefaults.WindShiftAlarmThresholdDeg"
+                                 Value="AppSettings.WindShiftAlarmThreshold" OnChange="AppSettings.SetWindShiftAlarmThresholdAsync" />
+                </div>
+            </ChildContent>
+        </SettingField>
+        <SettingField Name="Compared over" For="wind-shift-lookback">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="wind-shift-lookback" Label="Wind shift lookback window in minutes" UnitText="min"
+                                 Range="SettingDefaults.WindShiftLookbackMinutes"
+                                 Value="AppSettings.WindShiftLookbackMinutes" OnChange="AppSettings.SetWindShiftLookbackMinutesAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Shorter reacts faster, longer is steadier.
+            </Hint>
+        </SettingField>
+        <SettingField Name="Minimum true wind" For="wind-shift-min">
+            <ChildContent>
+                <div class="input-group">
+                    <UnitInput Id="wind-shift-min" Label="Wind shift minimum true wind speed"
+                               StoredIn="Unit.Knots" Quantity="u => u.Speed" Step="0.5" Max="@SettingDefaults.WindShiftMinTrueWindKn.Max"
+                               Value="AppSettings.WindShiftMinTrueWindSpeed"
+                               OnChange="AppSettings.SetWindShiftMinTrueWindSpeedAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                No alarm in less wind than this. 0 = always on.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="WEATHER">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Weather" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Weather" />
-                    </ChildContent>
-                    <Hint>
-                        Weather warnings for your position.
-                    </Hint>
-                    <More>
-                        Needs a weather plugin that passes on warnings: signalk-openweather-provider does, open-meteo doesn't.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="WEATHER">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Weather" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.Weather" />
+            </ChildContent>
+            <Hint>
+                Weather warnings for your position.
+            </Hint>
+            <More>
+                Needs a weather plugin that passes on warnings: signalk-openweather-provider does, open-meteo doesn't.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="SART">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Sart" />
-                    </Head>
-                    <Hint>
-                        Sounds when an emergency beacon (SART, MOB, EPIRB) appears on AIS.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="SART">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Sart" />
+            </Head>
+            <Hint>
+                Sounds when an emergency beacon (SART, MOB, EPIRB) appears on AIS.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="HAZARD">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Hazard" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Hazard" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds inside an area you marked as a hazard. Doesn't know charted rocks.
-                    </Hint>
-                    <More>
-                        Mark and manage hazard areas under Resources.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="HAZARD">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.Hazard" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.Hazard" />
+            </ChildContent>
+            <Hint>
+                Sounds inside an area you marked as a hazard. Doesn't know charted rocks.
+            </Hint>
+            <More>
+                Mark and manage hazard areas under Resources.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Snooze duration" For="snooze-duration">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="snooze-duration" Label="Snooze duration in minutes" UnitText="min" Whole="true"
-                                         Range="SettingDefaults.SnoozeDurationMinutes"
-                                         Value="AppSettings.SnoozeDurationMinutes"
-                                         OnChange="v => AppSettings.SetSnoozeDurationMinutesAsync((int)v)" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Silences one target for this long, even if it gets closer.
-                    </Hint>
-                    <More>
-                        Short in harbours, longer for a distant ship that stays in range for hours. Emergencies (distress beacons, a MOB or fire alarm from the server) can't be snoozed.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Snooze duration" For="snooze-duration">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="snooze-duration" Label="Snooze duration in minutes" UnitText="min" Whole="true"
+                                 Range="SettingDefaults.SnoozeDurationMinutes"
+                                 Value="AppSettings.SnoozeDurationMinutes"
+                                 OnChange="v => AppSettings.SetSnoozeDurationMinutesAsync((int)v)" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Silences one target for this long, even if it gets closer.
+            </Hint>
+            <More>
+                Short in harbours, longer for a distant ship that stays in range for hours. Emergencies (distress beacons, a MOB or fire alarm from the server) can't be snoozed.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Anchor</h5>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="ANCHOR DRAG">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorDrag" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorDrag" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the boat leaves the circle you set when anchoring. No circle, no alarm.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="ANCHOR DRAG">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorDrag" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.AnchorDrag" />
+            </ChildContent>
+            <Hint>
+                Sounds when the boat leaves the circle you set when anchoring. No circle, no alarm.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
     @* Anchor dropped without an alarm radius. *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="ANCHOR NOT ARMED">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorIncomplete" />
-                    </Head>
-                    <ChildContent>
-                        <div class="input-group">
-                            <span class="input-group-text">After</span>
-                            <NumberInput Id="anchor-incomplete-minutes" UnitText="min" Whole="true"
-                                         Label="Minutes after dropping without a radius before the anchor-not-armed alarm"
-                                         Range="SettingDefaults.AnchorIncompleteAlarmMinutes"
-                                         Value="AppSettings.AnchorIncompleteAlarmMinutes"
-                                         OnChange="AppSettings.SetAnchorIncompleteAlarmMinutesAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the anchor is down this long with no circle set. Until then nothing checks for dragging.
-                    </Hint>
-                    <More>
-                        Sounds until you set the circle or raise the anchor, more urgently after twice this time. Stays quiet while the anchor plugin's own Incomplete Anchor Alarm shows, or after you silenced or acknowledged that one.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="ANCHOR NOT ARMED">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorIncomplete" />
+            </Head>
+            <ChildContent>
+                <div class="input-group">
+                    <span class="input-group-text">After</span>
+                    <NumberInput Id="anchor-incomplete-minutes" UnitText="min" Whole="true"
+                                 Label="Minutes after dropping without a radius before the anchor-not-armed alarm"
+                                 Range="SettingDefaults.AnchorIncompleteAlarmMinutes"
+                                 Value="AppSettings.AnchorIncompleteAlarmMinutes"
+                                 OnChange="AppSettings.SetAnchorIncompleteAlarmMinutesAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Sounds when the anchor is down this long with no circle set. Until then nothing checks for dragging.
+            </Hint>
+            <More>
+                Sounds until you set the circle or raise the anchor, more urgently after twice this time. Stays quiet while the anchor plugin's own Incomplete Anchor Alarm shows, or after you silenced or acknowledged that one.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="ANCHOR TIDE">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorTide" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorTide" />
-                    </ChildContent>
-                    <Hint>
-                        Warns when low tide will leave too little water under the keel.
-                    </Hint>
-                    <More>
-                        <p>Needs tide data (signalk-tides or signalk-tides-api plugin) and a depth. A depth below the keel is enough by itself; a depth below the sensor also needs the boat's draft, <code>design.draft</code> in the server's vessel settings.</p>
-                    </More>
-                </SettingField>
-                <SettingField Name="Water under the keel at low tide" For="anchor-tide-margin">
-                    <ChildContent>
-                        <div class="input-group">
-                            <UnitInput Id="anchor-tide-margin" Label="Anchor tide safety margin"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.1" Max="@SettingDefaults.AnchorTideSafetyMarginM.Max"
-                                       Value="AppSettings.AnchorTideSafetyMargin"
-                                       OnChange="AppSettings.SetAnchorTideSafetyMarginAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Add more for soft mud.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="Look-ahead" For="anchor-tide-horizon">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="anchor-tide-horizon" Label="Anchor tide look-ahead in hours" UnitText="h" Whole="true"
-                                         Range="SettingDefaults.AnchorTideHorizonHours"
-                                         Value="AppSettings.AnchorTideHorizonHours" OnChange="AppSettings.SetAnchorTideHorizonHoursAsync" />
-                        </div>
-                        <div class="anchor-tide-check small">
-                            @if (SignalkClient.Data.TideHeightNow is not null)
+    <SettingsCard>
+        <SettingField Name="ANCHOR TIDE">
+            <Head>
+                <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorTide" />
+            </Head>
+            <ChildContent>
+                <AlarmReadinessNote Rule="AlarmRuleId.AnchorTide" />
+            </ChildContent>
+            <Hint>
+                Warns when low tide will leave too little water under the keel.
+            </Hint>
+            <More>
+                <p>Needs tide data (signalk-tides or signalk-tides-api plugin) and a depth. A depth below the keel is enough by itself; a depth below the sensor also needs the boat's draft, <code>design.draft</code> in the server's vessel settings.</p>
+            </More>
+        </SettingField>
+        <SettingField Name="Water under the keel at low tide" For="anchor-tide-margin">
+            <ChildContent>
+                <div class="input-group">
+                    <UnitInput Id="anchor-tide-margin" Label="Anchor tide safety margin"
+                               StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.1" Max="@SettingDefaults.AnchorTideSafetyMarginM.Max"
+                               Value="AppSettings.AnchorTideSafetyMargin"
+                               OnChange="AppSettings.SetAnchorTideSafetyMarginAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Add more for soft mud.
+            </Hint>
+        </SettingField>
+        <SettingField Name="Look-ahead" For="anchor-tide-horizon">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="anchor-tide-horizon" Label="Anchor tide look-ahead in hours" UnitText="h" Whole="true"
+                                 Range="SettingDefaults.AnchorTideHorizonHours"
+                                 Value="AppSettings.AnchorTideHorizonHours" OnChange="AppSettings.SetAnchorTideHorizonHoursAsync" />
+                </div>
+                <div class="anchor-tide-check small">
+                    @if (SignalkClient.Data.TideHeightNow is not null)
+                    {
+                        var tideData = SignalkClient.Data;
+                        @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
+                        {
+                            <span class="tide-station-far d-block">
+                                Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters, Units) away: the prediction may differ from the tide here.
+                            </span>
+                        }
+                        <span class="text-muted d-block">
+                            @(TideCoverageNow() switch
                             {
-                                var tideData = SignalkClient.Data;
-                                @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
-                                {
-                                    <span class="tide-station-far d-block">
-                                        Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters, Units) away: the prediction may differ from the tide here.
-                                    </span>
-                                }
-                                <span class="text-muted d-block">
-                                    @(TideCoverageNow() switch
-                                    {
-                                        TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
-                                        TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
-                                        _ => "Next low only (no tides resource on the server)",
-                                    })
-                                </span>
-                            }
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Checks the low tides it knows of in this time. 24 h covers one night.
-                    </Hint>
-                    <More>
-                        A night can hold two unequal lows. Seeing past the next one needs the tide plugin's <code>tides</code> resource.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+                                TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
+                                TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
+                                _ => "Next low only (no tides resource on the server)",
+                            })
+                        </span>
+                    }
+                </div>
+            </ChildContent>
+            <Hint>
+                Checks the low tides it knows of in this time. 24 h covers one night.
+            </Hint>
+            <More>
+                A night can hold two unequal lows. Seeing past the next one needs the tide plugin's <code>tides</code> resource.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="@($"Extra {(Units.Length == Unit.Meters ? "metres" : Units.Length.Name)} on the Auto circle")" For="anchor-auto-margin">
-                    <ChildContent>
-                        <div class="input-group">
-                            <UnitInput Id="anchor-auto-margin" Label="Anchor auto radius safety margin"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="0.5" Max="@SettingDefaults.AnchorAutoRadiusSafetyMarginM.Max"
-                                       Value="AppSettings.AnchorAutoRadiusSafetyMargin"
-                                       OnChange="AppSettings.SetAnchorAutoRadiusSafetyMarginAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Added when you tap Auto on the anchor panel. Enter your chain length there, or tap Auto after the boat has swung.
-                    </Hint>
-                    <More>
-                        <p>Default @Length(SettingDefaults.AnchorAutoRadiusSafetyMarginM.Default); raise it in windy anchorages. Auto circle = swing + fall of tide + this margin, rounded up to @Length(AnchorRadiusHeuristic.AutoStepMeters) and at least @Length(AnchorRadiusHeuristic.AutoFloorMeters).</p>
-                        <ul class="mb-0 ps-3">
-                            <li>Swing: the furthest the boat has been from the anchor since the drop, or what the chain length allows if that is more.</li>
-                            <li>Fall of tide: from now to the lowest low tide within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h). 0 without tide data.</li>
-                        </ul>
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="@($"Extra {(Units.Length == Unit.Meters ? "metres" : Units.Length.Name)} on the Auto circle")" For="anchor-auto-margin">
+            <ChildContent>
+                <div class="input-group">
+                    <UnitInput Id="anchor-auto-margin" Label="Anchor auto radius safety margin"
+                               StoredIn="Unit.Meters" Quantity="u => u.Length" Step="0.5" Max="@SettingDefaults.AnchorAutoRadiusSafetyMarginM.Max"
+                               Value="AppSettings.AnchorAutoRadiusSafetyMargin"
+                               OnChange="AppSettings.SetAnchorAutoRadiusSafetyMarginAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Added when you tap Auto on the anchor panel. Enter your chain length there, or tap Auto after the boat has swung.
+            </Hint>
+            <More>
+                <p>Default @Length(SettingDefaults.AnchorAutoRadiusSafetyMarginM.Default); raise it in windy anchorages. Auto circle = swing + fall of tide + this margin, rounded up to @Length(AnchorRadiusHeuristic.AutoStepMeters) and at least @Length(AnchorRadiusHeuristic.AutoFloorMeters).</p>
+                <ul class="mb-0 ps-3">
+                    <li>Swing: the furthest the boat has been from the anchor since the drop, or what the chain length allows if that is more.</li>
+                    <li>Fall of tide: from now to the lowest low tide within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h). 0 without tide data.</li>
+                </ul>
+            </More>
+        </SettingField>
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Display</h5>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Theme">
-                    <ChildContent>
-                        <div class="btn-group w-100" role="group" aria-label="Theme">
-                            @foreach (var (val, label) in new[] { ("system", "Same as device"), ("light", "Light"), ("dark", "Dark"), ("high-contrast", "High contrast") })
-                            {
-                                <input type="radio" class="btn-check" id="@($"theme-{val}")" name="theme"
-                                       checked="@(AppSettings.Theme == val)"
-                                       @onchange="() => OnThemeChanged(val)" />
-                                <label class="btn btn-outline-secondary btn-sm" for="@($"theme-{val}")">@label</label>
-                            }
-                        </div>
-                    </ChildContent>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Theme">
+            <ChildContent>
+                <div class="btn-group w-100" role="group" aria-label="Theme">
+                    @foreach (var (val, label) in new[] { ("system", "Same as device"), ("light", "Light"), ("dark", "Dark"), ("high-contrast", "High contrast") })
+                    {
+                        <input type="radio" class="btn-check" id="@($"theme-{val}")" name="theme"
+                               checked="@(AppSettings.Theme == val)"
+                               @onchange="() => AppSettings.SetThemeAsync(val)" />
+                        <label class="btn btn-outline-secondary btn-sm" for="@($"theme-{val}")">@label</label>
+                    }
+                </div>
+            </ChildContent>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Night Mode">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   id="night-mode-switch"
-                                   checked="@AppSettings.NightMode"
-                                   @onchange="OnNightModeChanged" />
-                            <label class="form-check-label" for="night-mode-switch">Night Mode</label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Red screen to protect your night vision.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="Night Mode at dusk">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   id="night-auto-switch"
-                                   checked="@AppSettings.NightModeAuto"
-                                   @onchange="OnNightAutoChanged" />
-                            <label class="form-check-label" for="night-auto-switch">Night Mode at dusk</label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Switches at dusk and dawn while the chart is open. Needs sun times from the server.
-                    </Hint>
-                    <More>
-                        Switching Night Mode yourself holds until the next dusk or dawn. Reads <code>environment.sun</code>, from a solar-position plugin.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="night-mode-switch" Name="Night Mode"
+                       Value="AppSettings.NightMode" OnChange="SetNightModeAsync">
+            <Hint>
+                Red screen to protect your night vision.
+            </Hint>
+        </SettingSwitch>
+        <SettingSwitch Id="night-auto-switch" Name="Night Mode at dusk"
+                       Value="AppSettings.NightModeAuto" OnChange="AppSettings.SetNightModeAutoAsync">
+            <Hint>
+                Switches at dusk and dawn while the chart is open. Needs sun times from the server.
+            </Hint>
+            <More>
+                Switching Night Mode yourself holds until the next dusk or dawn. Reads <code>environment.sun</code>, from a solar-position plugin.
+            </More>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Big screen mode">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.BigType"
-                                   @onchange="OnBigTypeChanged" />
-                            <span class="form-check-label">Big screen mode</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Larger text and buttons, to read from 1-2 m.
-                    </Hint>
-                    <More>
-                        Also scales AIS icons, labels and alarm banners. Turns on by itself the first time the app opens on a large touch screen.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="big-screen-switch" Name="Big screen mode"
+                       Value="AppSettings.BigType" OnChange="AppSettings.SetBigTypeAsync">
+            <Hint>
+                Larger text and buttons, to read from 1-2 m.
+            </Hint>
+            <More>
+                Also scales AIS icons, labels and alarm banners. Turns on by itself the first time the app opens on a large touch screen.
+            </More>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <UnitsCard />
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <UnitsCard />
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Position format" For="position-format">
-                    <ChildContent>
-                        <select class="form-select form-select-sm" id="position-format"
-                                value="@CoordinateFormats.ToSetting(AppSettings.PositionFormat)"
-                                @onchange="OnPositionFormatChanged">
-                            @foreach (var format in CoordinateFormats.All)
-                            {
-                                <option value="@CoordinateFormats.ToSetting(format)">@format.Label() - @CoordinateText.Position(47.6375, -3.5, format)</option>
-                            }
-                        </select>
-                    </ChildContent>
-                    <Hint>
-                        For every position on screen. You can type and paste positions in any of them.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Position format" For="position-format">
+            <ChildContent>
+                <select class="form-select form-select-sm" id="position-format"
+                        value="@CoordinateFormats.ToSetting(AppSettings.PositionFormat)"
+                        @onchange="e => SetTextAsync(e, v => AppSettings.SetPositionFormatAsync(CoordinateFormats.Parse(v)))">
+                    @foreach (var format in CoordinateFormats.All)
+                    {
+                        <option value="@CoordinateFormats.ToSetting(format)">@format.Label() - @CoordinateText.Position(47.6375, -3.5, format)</option>
+                    }
+                </select>
+            </ChildContent>
+            <Hint>
+                For every position on screen. You can type and paste positions in any of them.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Keep screen awake">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.KeepScreenAwake"
-                                   @onchange="OnKeepScreenAwakeChanged" />
-                            <span class="form-check-label">Keep screen awake</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Uses more battery. Not every browser can do this.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="keep-awake-switch" Name="Keep screen awake"
+                       Value="AppSettings.KeepScreenAwake" OnChange="AppSettings.SetKeepScreenAwakeAsync">
+            <Hint>
+                Uses more battery. Not every browser can do this.
+            </Hint>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Keyboard shortcut hints">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.ShowKeyboardHints"
-                                   @onchange="OnShowKeyboardHintsChanged" />
-                            <span class="form-check-label">Show keyboard shortcut hints</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        For use with a keyboard. Press <kbd>?</kbd> on the map for the list.
-                    </Hint>
-                </SettingField>
-                @* Re-open the welcome card via map?welcome=1; the Map
-                   page consumes the query and strips it on apply. *@
-                <button type="button" class="btn btn-link p-0 mt-2"
-                        style="font-size:0.85rem;"
-                        @onclick="@(() => Nav.NavigateTo("map?welcome=1"))">
-                    Show welcome card again on the Map page
-                </button>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="keyboard-hints-switch" Name="Keyboard shortcut hints"
+                       Label="Show keyboard shortcut hints"
+                       Value="AppSettings.ShowKeyboardHints" OnChange="AppSettings.SetShowKeyboardHintsAsync">
+            <Hint>
+                For use with a keyboard. Press <kbd>?</kbd> on the map for the list.
+            </Hint>
+        </SettingSwitch>
+        @* Re-open the welcome card via map?welcome=1; the Map
+           page consumes the query and strips it on apply. *@
+        <button type="button" class="btn btn-link p-0 mt-2"
+                style="font-size:0.85rem;"
+                @onclick="@(() => Nav.NavigateTo("map?welcome=1"))">
+            Show welcome card again on the Map page
+        </button>
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Mode</h5>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Sailing Mode">
-                    <ChildContent>
-                        <div class="btn-group w-100" role="group" aria-label="Sailing mode">
-                            @foreach (var (val, label, tip) in SailingModes)
-                            {
-                                <input type="radio" class="btn-check" name="sailing-mode"
-                                       id="@($"mode-{val}")" autocomplete="off"
-                                       checked="@(AppSettings.SailingMode == val)"
-                                       @onchange="() => OnSailingModeChanged(val)" />
-                                <label class="btn btn-outline-secondary btn-sm" for="@($"mode-{val}")"
-                                       title="@tip">@label</label>
-                            }
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Race adds the race timer and, with a polar loaded, target speed and best wind angle.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Sailing Mode">
+            <ChildContent>
+                <div class="btn-group w-100" role="group" aria-label="Sailing mode">
+                    @foreach (var (val, label, tip) in SailingModes)
+                    {
+                        <input type="radio" class="btn-check" name="sailing-mode"
+                               id="@($"mode-{val}")" autocomplete="off"
+                               checked="@(AppSettings.SailingMode == val)"
+                               @onchange="() => AppSettings.SetSailingModeAsync(val)" />
+                        <label class="btn btn-outline-secondary btn-sm" for="@($"mode-{val}")"
+                               title="@tip">@label</label>
+                    }
+                </div>
+            </ChildContent>
+            <Hint>
+                Race adds the race timer and, with a polar loaded, target speed and best wind angle.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Own vessel type">
-                    <ChildContent>
-                        <div class="btn-group w-100" role="group" aria-label="Own vessel type">
-                            <input type="radio" class="btn-check" name="own-vessel-type"
-                                   id="vessel-power" autocomplete="off"
-                                   checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Power)"
-                                   @onchange="@(() => OnOwnVesselTypeChanged(Colregs.VesselType.Power))" />
-                            <label class="btn btn-outline-secondary btn-sm" for="vessel-power"
-                                   title="Power-driven vessel under way">Power</label>
+    <SettingsCard>
+        <SettingField Name="Own vessel type">
+            <ChildContent>
+                <div class="btn-group w-100" role="group" aria-label="Own vessel type">
+                    <input type="radio" class="btn-check" name="own-vessel-type"
+                           id="vessel-power" autocomplete="off"
+                           checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Power)"
+                           @onchange="@(() => AppSettings.SetOwnVesselTypeAsync(Colregs.VesselType.Power))" />
+                    <label class="btn btn-outline-secondary btn-sm" for="vessel-power"
+                           title="Power-driven vessel under way">Power</label>
 
-                            <input type="radio" class="btn-check" name="own-vessel-type"
-                                   id="vessel-sail" autocomplete="off"
-                                   checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Sail)"
-                                   @onchange="@(() => OnOwnVesselTypeChanged(Colregs.VesselType.Sail))" />
-                            <label class="btn btn-outline-secondary btn-sm" for="vessel-sail"
-                                   title="Sailing vessel under way">Sail</label>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Used to work out who gives way. Set Power when motoring, even with sails up.
-                    </Hint>
-                    <More>
-                        Sets your side of COLREGS Rule 18 (power gives way to sail). Two boats of the same type go by Rules 13-15.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+                    <input type="radio" class="btn-check" name="own-vessel-type"
+                           id="vessel-sail" autocomplete="off"
+                           checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Sail)"
+                           @onchange="@(() => AppSettings.SetOwnVesselTypeAsync(Colregs.VesselType.Sail))" />
+                    <label class="btn btn-outline-secondary btn-sm" for="vessel-sail"
+                           title="Sailing vessel under way">Sail</label>
+                </div>
+            </ChildContent>
+            <Hint>
+                Used to work out who gives way. Set Power when motoring, even with sails up.
+            </Hint>
+            <More>
+                Sets your side of COLREGS Rule 18 (power gives way to sail). Two boats of the same type go by Rules 13-15.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">HUD</h5>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Autopilot control HUD">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.ShowAutopilotHud"
-                                   @onchange="OnShowAutopilotHudChanged" />
-                            <span class="form-check-label">Show autopilot control HUD</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Adds buttons that steer the boat. Easy to tap by accident.
-                    </Hint>
-                    <More>
-                        Stby, Auto, Wind, Route and heading nudges.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="autopilot-hud-switch" Name="Autopilot control HUD"
+                       Label="Show autopilot control HUD"
+                       Value="AppSettings.ShowAutopilotHud" OnChange="AppSettings.SetShowAutopilotHudAsync">
+            <Hint>
+                Adds buttons that steer the boat. Easy to tap by accident.
+            </Hint>
+            <More>
+                Stby, Auto, Wind, Route and heading nudges.
+            </More>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Radar control HUD">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.ShowRadarHud"
-                                   @onchange="OnShowRadarHudChanged" />
-                            <span class="form-check-label">Show radar control HUD</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Range, Standby and Transmit. Appears only when the server has a radar.
-                    </Hint>
-                    <More>
-                        NO DATA: the overlay is on but no picture arrives. NO HDG: no heading, so the picture can't be turned to the chart.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="radar-hud-switch" Name="Radar control HUD"
+                       Label="Show radar control HUD"
+                       Value="AppSettings.ShowRadarHud" OnChange="AppSettings.SetShowRadarHudAsync">
+            <Hint>
+                Range, Standby and Transmit. Appears only when the server has a radar.
+            </Hint>
+            <More>
+                NO DATA: the overlay is on but no picture arrives. NO HDG: no heading, so the picture can't be turned to the chart.
+            </More>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Weather forecast card">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.ShowWeatherHud"
-                                   @onchange="OnShowWeatherHudChanged" />
-                            <span class="form-check-label">Show weather forecast card</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Wind, gusts, pressure and waves for the next hours. Appears only when the server has a weather source.
-                    </Hint>
-                    <More>
-                        Needs a weather provider plugin, e.g. <code>@@signalk/open-meteo-provider</code>.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="weather-hud-switch" Name="Weather forecast card"
+                       Label="Show weather forecast card"
+                       Value="AppSettings.ShowWeatherHud" OnChange="AppSettings.SetShowWeatherHudAsync">
+            <Hint>
+                Wind, gusts, pressure and waves for the next hours. Appears only when the server has a weather source.
+            </Hint>
+            <More>
+                Needs a weather provider plugin, e.g. <code>@@signalk/open-meteo-provider</code>.
+            </More>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Show tide">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.TideVisible"
-                                   @onchange="OnTideVisibleChanged" />
-                            <span class="form-check-label">Show tide</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Tide with the depth and on the Dashboard.
-                    </Hint>
-                    <More>
-                        Needs a tide plugin on the server, e.g. signalk-tides.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="tide-switch" Name="Show tide"
+                       Value="AppSettings.TideVisible" OnChange="AppSettings.SetTideVisibleAsync">
+            <Hint>
+                Tide with the depth and on the Dashboard.
+            </Hint>
+            <More>
+                Needs a tide plugin on the server, e.g. signalk-tides.
+            </More>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Expand all HUD panels">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.ExpandAllHud"
-                                   @onchange="OnExpandAllHudChanged" />
-                            <span class="form-check-label">Expand all HUD panels</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Always shows every detail, without tapping.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="expand-hud-switch" Name="Expand all HUD panels"
+                       Value="AppSettings.ExpandAllHud" OnChange="AppSettings.SetExpandAllHudAsync">
+            <Hint>
+                Always shows every detail, without tapping.
+            </Hint>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Zoom past chart detail">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.ChartUpscaleEnabled"
-                                   @onchange="OnChartUpscaleEnabledChanged" />
-                            <span class="form-check-label">Zoom past the chart's detail (upscale)</span>
-                        </label>
-                    </Head>
-                    <ChildContent>
-                        <div class="mt-2 d-flex align-items-center gap-2"
-                             style="@(AppSettings.ChartUpscaleEnabled ? "" : "opacity:0.5;")">
-                            <label class="form-label mb-0" for="chart-upscale-levels">Levels:</label>
-                            <NumberInput Id="chart-upscale-levels" Whole="true" CssClass="form-control form-control-sm" Style="width:5rem;"
-                                         Range="SettingDefaults.ChartUpscaleLevels" Disabled="@(!AppSettings.ChartUpscaleEnabled)"
-                                         Value="AppSettings.ChartUpscaleLevels"
-                                         OnChange="v => AppSettings.SetChartUpscaleLevelsAsync((int)v)" />
-                            <small class="text-muted">
-                                @(AppSettings.ChartUpscaleLevels switch
-                                {
-                                    0 => "0 = off",
-                                    1 => "1 = 2x",
-                                    2 => "2 = 4x (recommended)",
-                                    3 => "3 = 8x",
-                                    4 => "4 = 16x",
-                                    5 => "5 = 32x",
-                                    _ => ""
-                                })
-                            </small>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        The picture gets bigger and blurry. It shows no extra detail or depths.
-                    </Hint>
-                    <More>
-                        Each level doubles the size of the chart's own closest view. Beyond the last one, OpenStreetMap shows through.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    @if (AppUpdates.KeepsTiles)
-    {
-        <div class="col-sm-6">
-            <div class="card">
-                <div class="card-body">
-                    <SettingField Name="Stored chart tiles">
-                        <ChildContent>
-                            <button type="button" class="btn btn-sm btn-outline-danger"
-                                    @onclick="ClearStoredTiles">Clear stored chart tiles</button>
-                        </ChildContent>
-                        <Hint>
-                            For a chart that still shows its old edition. Until you look at an area again, it is not there offline.
-                        </Hint>
-                        <More>
-                            This device keeps the parts of the server's charts you have looked at, to show them without the server. One older than a day is still shown at once, and replaced for the next time.
-                        </More>
-                    </SettingField>
+    <SettingsCard>
+        <SettingSwitch Id="chart-upscale-switch" Name="Zoom past chart detail"
+                       Label="Zoom past the chart's detail (upscale)"
+                       Value="AppSettings.ChartUpscaleEnabled" OnChange="AppSettings.SetChartUpscaleEnabledAsync">
+            <ChildContent>
+                <div class="mt-2 d-flex align-items-center gap-2"
+                     style="@(AppSettings.ChartUpscaleEnabled ? "" : "opacity:0.5;")">
+                    <label class="form-label mb-0" for="chart-upscale-levels">Levels:</label>
+                    <NumberInput Id="chart-upscale-levels" Whole="true" CssClass="form-control form-control-sm" Style="width:5rem;"
+                                 Range="SettingDefaults.ChartUpscaleLevels" Disabled="@(!AppSettings.ChartUpscaleEnabled)"
+                                 Value="AppSettings.ChartUpscaleLevels"
+                                 OnChange="v => AppSettings.SetChartUpscaleLevelsAsync((int)v)" />
+                    <small class="text-muted">
+                        @(AppSettings.ChartUpscaleLevels switch
+                        {
+                            0 => "0 = off",
+                            1 => "1 = 2x",
+                            2 => "2 = 4x (recommended)",
+                            3 => "3 = 8x",
+                            4 => "4 = 16x",
+                            5 => "5 = 32x",
+                            _ => ""
+                        })
+                    </small>
                 </div>
-            </div>
-        </div>
-    }
+            </ChildContent>
+            <Hint>
+                The picture gets bigger and blurry. It shows no extra detail or depths.
+            </Hint>
+            <More>
+                Each level doubles the size of the chart's own closest view. Beyond the last one, OpenStreetMap shows through.
+            </More>
+        </SettingSwitch>
+        @if (AppUpdates.KeepsTiles)
+        {
+            <SettingField Name="Stored chart tiles">
+                <ChildContent>
+                    <button type="button" class="btn btn-sm btn-outline-danger"
+                            @onclick="ClearStoredTiles">Clear stored chart tiles</button>
+                </ChildContent>
+                <Hint>
+                    For a chart that still shows its old edition. Until you look at an area again, it is not there offline.
+                </Hint>
+                <More>
+                    This device keeps the parts of the server's charts you have looked at, to show them without the server. One older than a day is still shown at once, and replaced for the next time.
+                </More>
+            </SettingField>
+        }
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Navigation</h5>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Heading source">
-                    <ChildContent>
-                        <div class="btn-group w-100" role="group" aria-label="Heading reference">
-                            <input type="radio" class="btn-check" id="hdg-true" name="hdg-ref"
-                                   checked="@(!AppSettings.PreferMagneticHeading)"
-                                   @onchange="() => OnHeadingPrefChanged(false)" />
-                            <label class="btn btn-outline-secondary btn-sm" for="hdg-true">True</label>
-                            <input type="radio" class="btn-check" id="hdg-mag" name="hdg-ref"
-                                   checked="@AppSettings.PreferMagneticHeading"
-                                   @onchange="() => OnHeadingPrefChanged(true)" />
-                            <label class="btn btn-outline-secondary btn-sm" for="hdg-mag">Magnetic</label>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        If one is missing, the other is used.
-                        <LiveDirections TrueReading="d => d.HeadingTrue"
-                                        MagneticReading="d => d.HeadingMagnetic" />
-                    </Hint>
-                    <More>
-                        <code>navigation.headingTrue</code><br />
-                        <code>navigation.headingMagnetic</code>
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Heading source">
+            <ChildContent>
+                <div class="btn-group w-100" role="group" aria-label="Heading reference">
+                    <input type="radio" class="btn-check" id="hdg-true" name="hdg-ref"
+                           checked="@(!AppSettings.PreferMagneticHeading)"
+                           @onchange="() => AppSettings.SetPreferMagneticHeadingAsync(false)" />
+                    <label class="btn btn-outline-secondary btn-sm" for="hdg-true">True</label>
+                    <input type="radio" class="btn-check" id="hdg-mag" name="hdg-ref"
+                           checked="@AppSettings.PreferMagneticHeading"
+                           @onchange="() => AppSettings.SetPreferMagneticHeadingAsync(true)" />
+                    <label class="btn btn-outline-secondary btn-sm" for="hdg-mag">Magnetic</label>
+                </div>
+            </ChildContent>
+            <Hint>
+                If one is missing, the other is used.
+                <LiveDirections TrueReading="d => d.HeadingTrue"
+                                MagneticReading="d => d.HeadingMagnetic" />
+            </Hint>
+            <More>
+                <code>navigation.headingTrue</code><br />
+                <code>navigation.headingMagnetic</code>
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Course over ground (COG) source" For="cog-readout-source">
-                    <ChildContent>
-                        <select class="form-select form-select-sm" id="cog-readout-source"
-                                value="@AppSettings.CogReadoutSource"
-                                @onchange="OnCogReadoutSourceChanged">
-                            <option value="trueSmoothed">COG (True) - smoothed</option>
-                            <option value="trueRealtime">COG (True) - realtime</option>
-                            <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
-                            <option value="magneticRealtime">COG (Magnetic) - realtime</option>
-                        </select>
-                    </ChildContent>
-                    <Hint>
-                        For the number on screen. Smoothed is steady but lags in a turn; realtime is immediate but jumpy.
-                        <LiveDirections TrueReading="d => d.CourseOverGroundTrue"
-                                        MagneticReading="d => d.CourseOverGroundMagnetic" />
-                    </Hint>
-                    <More>
-                        Smoothed is a 30 s rolling mean weighted by motion. Reads <code>navigation.courseOverGroundTrue</code> and <code>navigation.courseOverGroundMagnetic</code>.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Course over ground (COG) source" For="cog-readout-source">
+            <ChildContent>
+                <select class="form-select form-select-sm" id="cog-readout-source"
+                        value="@AppSettings.CogReadoutSource"
+                        @onchange="e => SetTextAsync(e, AppSettings.SetCogReadoutSourceAsync)">
+                    <option value="trueSmoothed">COG (True) - smoothed</option>
+                    <option value="trueRealtime">COG (True) - realtime</option>
+                    <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
+                    <option value="magneticRealtime">COG (Magnetic) - realtime</option>
+                </select>
+            </ChildContent>
+            <Hint>
+                For the number on screen. Smoothed is steady but lags in a turn; realtime is immediate but jumpy.
+                <LiveDirections TrueReading="d => d.CourseOverGroundTrue"
+                                MagneticReading="d => d.CourseOverGroundMagnetic" />
+            </Hint>
+            <More>
+                Smoothed is a 30 s rolling mean weighted by motion. Reads <code>navigation.courseOverGroundTrue</code> and <code>navigation.courseOverGroundMagnetic</code>.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Own COG vector source" For="own-cog-vector-source">
-                    <ChildContent>
-                        <select class="form-select form-select-sm" id="own-cog-vector-source"
-                                value="@AppSettings.OwnCogVectorSource"
-                                @onchange="OnOwnCogVectorSourceChanged">
-                            <option value="trueSmoothed">COG (True) - smoothed</option>
-                            <option value="trueRealtime">COG (True) - realtime</option>
-                            <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
-                            <option value="magneticRealtime">COG (Magnetic) - realtime</option>
-                        </select>
-                    </ChildContent>
-                    <Hint>
-                        For the line ahead of your boat, and for course-up. Magnetic needs a variation, or no line is drawn.
-                    </Hint>
-                    <More>
-                        Separate from the COG number, so the line can react at once while the number stays steady. The chart is true north: a magnetic COG is corrected by <code>navigation.magneticVariation</code>.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Own COG vector source" For="own-cog-vector-source">
+            <ChildContent>
+                <select class="form-select form-select-sm" id="own-cog-vector-source"
+                        value="@AppSettings.OwnCogVectorSource"
+                        @onchange="e => SetTextAsync(e, AppSettings.SetOwnCogVectorSourceAsync)">
+                    <option value="trueSmoothed">COG (True) - smoothed</option>
+                    <option value="trueRealtime">COG (True) - realtime</option>
+                    <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
+                    <option value="magneticRealtime">COG (Magnetic) - realtime</option>
+                </select>
+            </ChildContent>
+            <Hint>
+                For the line ahead of your boat, and for course-up. Magnetic needs a variation, or no line is drawn.
+            </Hint>
+            <More>
+                Separate from the COG number, so the line can react at once while the number stays steady. The chart is true north: a magnetic COG is corrected by <code>navigation.magneticVariation</code>.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Ship orientation source" For="ship-orientation">
-                    <ChildContent>
-                        <select class="form-select form-select-sm" id="ship-orientation"
-                                value="@AppSettings.ShipOrientationSource"
-                                @onchange="OnShipOrientationSourceChanged">
-                            <option value="headingTrue">Heading (True)</option>
-                            <option value="headingMagnetic">Heading (Magnetic)</option>
-                            <option value="cogTrue">COG (True)</option>
-                            <option value="cogMagnetic">COG (Magnetic)</option>
-                        </select>
-                    </ChildContent>
-                    <Hint>
-                        Which way the boat icon points. COG is where the boat moves, not where the bow points.
-                    </Hint>
-                    <More>
-                        Default: Heading (True). If the chosen source is missing, the other three are tried. Magnetic sources are corrected by <code>navigation.magneticVariation</code> and skipped without it. Head-up always turns by the true heading.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Ship orientation source" For="ship-orientation">
+            <ChildContent>
+                <select class="form-select form-select-sm" id="ship-orientation"
+                        value="@AppSettings.ShipOrientationSource"
+                        @onchange="e => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync)">
+                    <option value="headingTrue">Heading (True)</option>
+                    <option value="headingMagnetic">Heading (Magnetic)</option>
+                    <option value="cogTrue">COG (True)</option>
+                    <option value="cogMagnetic">COG (Magnetic)</option>
+                </select>
+            </ChildContent>
+            <Hint>
+                Which way the boat icon points. COG is where the boat moves, not where the bow points.
+            </Hint>
+            <More>
+                Default: Heading (True). If the chosen source is missing, the other three are tried. Magnetic sources are corrected by <code>navigation.magneticVariation</code> and skipped without it. Head-up always turns by the true heading.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Map elements</h5>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Look ahead" For="follow-look-ahead">
-                    <ChildContent>
-                        <select class="form-select form-select-sm" id="follow-look-ahead"
-                                value="@AppSettings.FollowLookAheadPercent"
-                                @onchange="OnFollowLookAheadChanged">
-                            @foreach (int percent in FollowChoices.LookAheadPercents)
-                            {
-                                <option value="@percent">@(percent == 0 ? "Off, boat in the middle" : $"{percent} %")</option>
-                            }
-                        </select>
-                    </ChildContent>
-                    <Hint>
-                        While the chart follows the boat, shows more of what is ahead than astern.
-                    </Hint>
-                    <More>
-                        How far the boat is moved back from the middle of the free chart. A boat that lies still or has no course stays in the middle.
-                    </More>
-                </SettingField>
-                <SettingField Name="Follow again after a pan" For="follow-resume">
-                    <ChildContent>
-                        <select class="form-select form-select-sm" id="follow-resume"
-                                value="@AppSettings.FollowResumeSeconds"
-                                @onchange="OnFollowResumeChanged">
-                            @foreach (int seconds in FollowChoices.ResumeSeconds)
-                            {
-                                <option value="@seconds">@(seconds == 0 ? "Never" : seconds < 60 ? $"{seconds} s" : $"{seconds / 60} min")</option>
-                            }
-                        </select>
-                    </ChildContent>
-                    <Hint>
-                        Takes the chart back to the boat this long after your last touch.
-                    </Hint>
-                    <More>
-                        Only after you moved the chart by hand: a search result or a route you look at stays until then. Not after you tapped Follow off or left the chart page. It waits while you edit, measure, read a popup or have a menu open. A dot on Free shows that it will come back.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Look ahead" For="follow-look-ahead">
+            <ChildContent>
+                <select class="form-select form-select-sm" id="follow-look-ahead"
+                        value="@AppSettings.FollowLookAheadPercent"
+                        @onchange="e => SetIntAsync(e, AppSettings.SetFollowLookAheadPercentAsync)">
+                    @foreach (int percent in FollowChoices.LookAheadPercents)
+                    {
+                        <option value="@percent">@(percent == 0 ? "Off, boat in the middle" : $"{percent} %")</option>
+                    }
+                </select>
+            </ChildContent>
+            <Hint>
+                While the chart follows the boat, shows more of what is ahead than astern.
+            </Hint>
+            <More>
+                How far the boat is moved back from the middle of the free chart. A boat that lies still or has no course stays in the middle.
+            </More>
+        </SettingField>
+        <SettingField Name="Follow again after a pan" For="follow-resume">
+            <ChildContent>
+                <select class="form-select form-select-sm" id="follow-resume"
+                        value="@AppSettings.FollowResumeSeconds"
+                        @onchange="e => SetIntAsync(e, AppSettings.SetFollowResumeSecondsAsync)">
+                    @foreach (int seconds in FollowChoices.ResumeSeconds)
+                    {
+                        <option value="@seconds">@(seconds == 0 ? "Never" : seconds < 60 ? $"{seconds} s" : $"{seconds / 60} min")</option>
+                    }
+                </select>
+            </ChildContent>
+            <Hint>
+                Takes the chart back to the boat this long after your last touch.
+            </Hint>
+            <More>
+                Only after you moved the chart by hand: a search result or a route you look at stays until then. Not after you tapped Follow off or left the chart page. It waits while you edit, measure, read a popup or have a menu open. A dot on Free shows that it will come back.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Own COG vector length" For="own-cog-vector">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="own-cog-vector" Label="Own-vessel COG vector look-ahead in minutes" UnitText="min"
-                                         Range="SettingDefaults.OwnCogVectorMinutes"
-                                         Value="AppSettings.OwnCogVectorMinutes" OnChange="AppSettings.SetOwnCogVectorMinutesAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Where your boat will be after this time. 5 for harbour, 20-30 for passages.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Own COG vector length" For="own-cog-vector">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="own-cog-vector" Label="Own-vessel COG vector look-ahead in minutes" UnitText="min"
+                                 Range="SettingDefaults.OwnCogVectorMinutes"
+                                 Value="AppSettings.OwnCogVectorMinutes" OnChange="AppSettings.SetOwnCogVectorMinutesAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Where your boat will be after this time. 5 for harbour, 20-30 for passages.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="AIS COG vector length" For="ais-cog-vector">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="ais-cog-vector" Label="AIS target COG vector look-ahead in minutes" UnitText="min"
-                                         Range="SettingDefaults.AisCogVectorMinutes"
-                                         Value="AppSettings.AisCogVectorMinutes" OnChange="AppSettings.SetAisCogVectorMinutesAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        The same line for other boats.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="AIS COG vector length" For="ais-cog-vector">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="ais-cog-vector" Label="AIS target COG vector look-ahead in minutes" UnitText="min"
+                                 Range="SettingDefaults.AisCogVectorMinutes"
+                                 Value="AppSettings.AisCogVectorMinutes" OnChange="AppSettings.SetAisCogVectorMinutesAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                The same line for other boats.
+            </Hint>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="AIS targets that stop sending">
-                    <ChildContent>
-                        <div class="input-group mb-2">
-                            <span class="input-group-text">Fade after</span>
-                            <NumberInput Id="ais-inactive" Label="AIS inactive threshold in minutes" UnitText="min"
-                                         Range="SettingDefaults.AisInactiveMinutes"
-                                         Value="AppSettings.AisInactiveMinutes" OnChange="AppSettings.SetAisInactiveMinutesAsync" />
-                        </div>
-                        <div class="input-group">
-                            <span class="input-group-text">Remove after</span>
-                            <NumberInput Id="ais-remove" Label="AIS remove threshold in minutes" UnitText="min"
-                                         Range="SettingDefaults.AisRemoveMinutes"
-                                         Value="AppSettings.AisRemoveMinutes" OnChange="AppSettings.SetAisRemoveMinutesAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        A boat removed from the chart may still be there.
-                    </Hint>
-                    <More>
-                        Counts from the last AIS message. A faded target also loses its name. Remove is never shorter than Fade.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="AIS targets that stop sending">
+            <ChildContent>
+                <div class="input-group mb-2">
+                    <span class="input-group-text">Fade after</span>
+                    <NumberInput Id="ais-inactive" Label="AIS inactive threshold in minutes" UnitText="min"
+                                 Range="SettingDefaults.AisInactiveMinutes"
+                                 Value="AppSettings.AisInactiveMinutes" OnChange="AppSettings.SetAisInactiveMinutesAsync" />
+                </div>
+                <div class="input-group">
+                    <span class="input-group-text">Remove after</span>
+                    <NumberInput Id="ais-remove" Label="AIS remove threshold in minutes" UnitText="min"
+                                 Range="SettingDefaults.AisRemoveMinutes"
+                                 Value="AppSettings.AisRemoveMinutes" OnChange="AppSettings.SetAisRemoveMinutesAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                A boat removed from the chart may still be there.
+            </Hint>
+            <More>
+                Counts from the last AIS message. A faded target also loses its name. Remove is never shorter than Fade.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Distance rings">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input type="checkbox" class="form-check-input" role="switch"
-                                   id="distance-rings-enabled"
-                                   checked="@AppSettings.DistanceRingsEnabled"
-                                   @onchange="OnDistanceRingsEnabledChanged" />
-                            <label class="form-check-label" for="distance-rings-enabled">
-                                Distance rings around your boat
-                            </label>
-                        </div>
-                    </Head>
-                    <ChildContent>
-                        <div class="input-group mb-2">
-                            <span class="input-group-text">Spacing</span>
-                            <UnitInput Id="distance-ring-spacing" Label="Distance ring spacing"
-                                       StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.1" Min="@SettingDefaults.DistanceRingsBaseNm.Min"
-                                       Max="@SettingDefaults.DistanceRingsBaseNm.Max"
-                                       Disabled="@(!AppSettings.DistanceRingsEnabled)"
-                                       Value="AppSettings.DistanceRingsBaseNm"
-                                       OnChange="AppSettings.SetDistanceRingsBaseNmAsync" />
-                        </div>
-                        <div class="input-group">
-                            <span class="input-group-text">Rings</span>
-                            <NumberInput Id="distance-rings-count" Label="Number of distance rings" Whole="true"
-                                         Range="SettingDefaults.DistanceRingsCount" Disabled="@(!AppSettings.DistanceRingsEnabled)"
-                                         Value="AppSettings.DistanceRingsCount"
-                                         OnChange="v => AppSettings.SetDistanceRingsCountAsync((int)v)" />
-                        </div>
-                    </ChildContent>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="distance-rings-enabled" Name="Distance rings"
+                       Label="Distance rings around your boat"
+                       Value="AppSettings.DistanceRingsEnabled" OnChange="AppSettings.SetDistanceRingsEnabledAsync">
+            <ChildContent>
+                <div class="input-group mb-2">
+                    <span class="input-group-text">Spacing</span>
+                    <UnitInput Id="distance-ring-spacing" Label="Distance ring spacing"
+                               StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.1" Min="@SettingDefaults.DistanceRingsBaseNm.Min"
+                               Max="@SettingDefaults.DistanceRingsBaseNm.Max"
+                               Disabled="@(!AppSettings.DistanceRingsEnabled)"
+                               Value="AppSettings.DistanceRingsBaseNm"
+                               OnChange="AppSettings.SetDistanceRingsBaseNmAsync" />
+                </div>
+                <div class="input-group">
+                    <span class="input-group-text">Rings</span>
+                    <NumberInput Id="distance-rings-count" Label="Number of distance rings" Whole="true"
+                                 Range="SettingDefaults.DistanceRingsCount" Disabled="@(!AppSettings.DistanceRingsEnabled)"
+                                 Value="AppSettings.DistanceRingsCount"
+                                 OnChange="v => AppSettings.SetDistanceRingsCountAsync((int)v)" />
+                </div>
+            </ChildContent>
+        </SettingSwitch>
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Radar range rings">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input type="checkbox" class="form-check-input" role="switch"
-                                   id="radar-range-rings-enabled"
-                                   checked="@AppSettings.RadarRangeRingsEnabled"
-                                   @onchange="OnRadarRangeRingsEnabledChanged" />
-                            <label class="form-check-label" for="radar-range-rings-enabled">
-                                Radar range rings
-                            </label>
-                        </div>
-                    </Head>
-                    <ChildContent>
-                        <div class="input-group">
-                            <span class="input-group-text">Rings</span>
-                            <NumberInput Id="radar-range-rings-count" Label="Number of radar range rings" Whole="true"
-                                         Range="SettingDefaults.RadarRangeRingsCount" Disabled="@(!AppSettings.RadarRangeRingsEnabled)"
-                                         Value="AppSettings.RadarRangeRingsCount"
-                                         OnChange="v => AppSettings.SetRadarRangeRingsCountAsync((int)v)" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        4 rings = every quarter of the radar range.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="Hide weak radar returns">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input type="checkbox" class="form-check-input" role="switch"
-                                   id="radar-clutter-filter"
-                                   checked="@AppSettings.RadarClutterFilter"
-                                   @onchange="OnRadarClutterFilterChanged" />
-                            <label class="form-check-label" for="radar-clutter-filter">
-                                Hide weak radar returns
-                            </label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Can also hide small boats and buoys.
-                    </Hint>
-                    <More>
-                        Hides echoes below the medium level of the radar's colour legend (sea clutter). No effect on a radar whose legend has no such level.
-                    </More>
-                </SettingField>
-                <SettingField Name="Radar bearing source">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input type="checkbox" class="form-check-input" role="switch"
-                                   id="radar-use-wire-bearing"
-                                   checked="@AppSettings.RadarUseWireBearing"
-                                   @onchange="OnRadarUseWireBearingChanged" />
-                            <label class="form-check-label" for="radar-use-wire-bearing">
-                                Use the radar's own bearing (advanced)
-                            </label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Leave off unless the radar has its own true heading input.
-                    </Hint>
-                    <More>
-                        <p>The overlay needs a true heading: <code>navigation.headingTrue</code>, or <code>navigation.headingMagnetic</code> plus <code>navigation.magneticVariation</code>.</p>
-                        <p>Off: the picture is turned by that heading; the radar's <code>bearing</code> field is used only while there is none. On: <code>bearing</code> wins.</p>
-                        <p>Mayara fills <code>bearing</code> from the heading wired to the radar, which may be magnetic. With neither, no picture is drawn and the radar card shows NO HDG.</p>
-                    </More>
-                </SettingField>
-                <SettingField Name="Radar bearing trim" For="radar-bearing-correction">
-                    <ChildContent>
-                        <div class="input-group">
-                            <NumberInput Id="radar-bearing-correction" Label="Radar bearing correction in degrees" UnitText="°" Step="0.5"
-                                         Range="SettingDefaults.RadarBearingCorrectionDeg"
-                                         Value="AppSettings.RadarBearingCorrectionDeg" OnChange="AppSettings.SetRadarBearingCorrectionDegAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Normally 0. Set the radar's own alignment first; trim only what is left.
-                    </Hint>
-                    <More>
-                        Added to every radar bearing. Adjust until echoes line up with the chart. The radar's own alignment (<code>bearingAlignment</code>, in Mayara's settings) is already applied before the picture arrives.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="radar-range-rings-enabled" Name="Radar range rings"
+                       Value="AppSettings.RadarRangeRingsEnabled" OnChange="AppSettings.SetRadarRangeRingsEnabledAsync">
+            <ChildContent>
+                <div class="input-group">
+                    <span class="input-group-text">Rings</span>
+                    <NumberInput Id="radar-range-rings-count" Label="Number of radar range rings" Whole="true"
+                                 Range="SettingDefaults.RadarRangeRingsCount" Disabled="@(!AppSettings.RadarRangeRingsEnabled)"
+                                 Value="AppSettings.RadarRangeRingsCount"
+                                 OnChange="v => AppSettings.SetRadarRangeRingsCountAsync((int)v)" />
+                </div>
+            </ChildContent>
+            <Hint>
+                4 rings = every quarter of the radar range.
+            </Hint>
+        </SettingSwitch>
+        <SettingSwitch Id="radar-clutter-filter" Name="Hide weak radar returns"
+                       Value="AppSettings.RadarClutterFilter" OnChange="AppSettings.SetRadarClutterFilterAsync">
+            <Hint>
+                Can also hide small boats and buoys.
+            </Hint>
+            <More>
+                Hides echoes below the medium level of the radar's colour legend (sea clutter). No effect on a radar whose legend has no such level.
+            </More>
+        </SettingSwitch>
+        <SettingSwitch Id="radar-use-wire-bearing" Name="Radar bearing source"
+                       Label="Use the radar's own bearing (advanced)"
+                       Value="AppSettings.RadarUseWireBearing" OnChange="AppSettings.SetRadarUseWireBearingAsync">
+            <Hint>
+                Leave off unless the radar has its own true heading input.
+            </Hint>
+            <More>
+                <p>The overlay needs a true heading: <code>navigation.headingTrue</code>, or <code>navigation.headingMagnetic</code> plus <code>navigation.magneticVariation</code>.</p>
+                <p>Off: the picture is turned by that heading; the radar's <code>bearing</code> field is used only while there is none. On: <code>bearing</code> wins.</p>
+                <p>Mayara fills <code>bearing</code> from the heading wired to the radar, which may be magnetic. With neither, no picture is drawn and the radar card shows NO HDG.</p>
+            </More>
+        </SettingSwitch>
+        <SettingField Name="Radar bearing trim" For="radar-bearing-correction">
+            <ChildContent>
+                <div class="input-group">
+                    <NumberInput Id="radar-bearing-correction" Label="Radar bearing correction in degrees" UnitText="°" Step="0.5"
+                                 Range="SettingDefaults.RadarBearingCorrectionDeg"
+                                 Value="AppSettings.RadarBearingCorrectionDeg" OnChange="AppSettings.SetRadarBearingCorrectionDegAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Normally 0. Set the radar's own alignment first; trim only what is left.
+            </Hint>
+            <More>
+                Added to every radar bearing. Adjust until echoes line up with the chart. The radar's own alignment (<code>bearingAlignment</code>, in Mayara's settings) is already applied before the picture arrives.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Course</h5>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Server-side approach alarms">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   id="server-approach-switch"
-                                   checked="@AppSettings.ServerSideApproachAlarms"
-                                   @onchange="OnServerSideApproachAlarmsChanged" />
-                            <label class="form-check-label" for="server-approach-switch">
-                                Server decides when you arrive
-                            </label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Normally on. Off: this plotter compares the distance itself, with no alarm if the server sends no arrival circle.
-                    </Hint>
-                    <More>
-                        <p>On: APPROACH sounds when the server reports <code>arrivalCircleEntered</code> or <code>perpendicularPassed</code>, the same moment auto-advance uses, or moves the route on by itself. After an auto-advance the banner goes away after about @((int)OnaPlotter.Services.Alarms.WaypointApproachAlarmRule.PassedHold.TotalSeconds) seconds.</p>
-                        <p>Off: compares with <code>navigation.course.arrivalCircle</code>.</p>
-                    </More>
-                </SettingField>
-                <RouteAdvanceCard />
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingSwitch Id="server-approach-switch" Name="Server-side approach alarms"
+                       Label="Server decides when you arrive"
+                       Value="AppSettings.ServerSideApproachAlarms" OnChange="AppSettings.SetServerSideApproachAlarmsAsync">
+            <Hint>
+                Normally on. Off: this plotter compares the distance itself, with no alarm if the server sends no arrival circle.
+            </Hint>
+            <More>
+                <p>On: APPROACH sounds when the server reports <code>arrivalCircleEntered</code> or <code>perpendicularPassed</code>, the same moment auto-advance uses, or moves the route on by itself. After an auto-advance the banner goes away after about @((int)OnaPlotter.Services.Alarms.WaypointApproachAlarmRule.PassedHold.TotalSeconds) seconds.</p>
+                <p>Off: compares with <code>navigation.course.arrivalCircle</code>.</p>
+            </More>
+        </SettingSwitch>
+        <RouteAdvanceCard />
+    </SettingsCard>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Arrival circle" For="arrival-circle-input">
-                    <ChildContent>
-                        <div class="input-group">
-                            <UnitInput Id="arrival-circle-input" Label="Arrival circle"
-                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Min="@SettingDefaults.ArrivalCircleMeters.Min"
-                                       Max="@SettingDefaults.ArrivalCircleMeters.Max"
-                                       Value="AppSettings.ArrivalCircleMeters"
-                                       OnChange="AppSettings.SetArrivalCircleMetersAsync" />
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Counts as arrived within this distance. Applies from the next destination or route, on every plotter.
-                    </Hint>
-                    <More>
-                        Default @Length(SettingDefaults.ArrivalCircleMeters.Default), range @Units.Length.Brief(SettingDefaults.ArrivalCircleMeters.Min)-@Length(SettingDefaults.ArrivalCircleMeters.Max). Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
+    <SettingsCard>
+        <SettingField Name="Arrival circle" For="arrival-circle-input">
+            <ChildContent>
+                <div class="input-group">
+                    <UnitInput Id="arrival-circle-input" Label="Arrival circle"
+                               StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Min="@SettingDefaults.ArrivalCircleMeters.Min"
+                               Max="@SettingDefaults.ArrivalCircleMeters.Max"
+                               Value="AppSettings.ArrivalCircleMeters"
+                               OnChange="AppSettings.SetArrivalCircleMetersAsync" />
+                </div>
+            </ChildContent>
+            <Hint>
+                Counts as arrived within this distance. Applies from the next destination or route, on every plotter.
+            </Hint>
+            <More>
+                Default @Length(SettingDefaults.ArrivalCircleMeters.Default), range @Units.Length.Brief(SettingDefaults.ArrivalCircleMeters.Min)-@Length(SettingDefaults.ArrivalCircleMeters.Max). Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
+            </More>
+        </SettingField>
+    </SettingsCard>
 
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Performance</h5>
     </div>
 
-    <div class="col-12">
-        <div class="card">
-            <div class="card-body">
-                <label class="form-label">Boat Polars</label>
-                @if (Polar.HasPolar)
-                {
-                    <p class="polar-status polar-status-ok">
-                        <span class="polar-status-icon">&#10003;</span>
-                        Loaded: @Polar.TwaValues.Length TWA rows &times; @Polar.TwsValues.Length TWS columns
-                        (TWS @Polar.TwsValues[0]&ndash;@Polar.TwsValues[^1] kn)
-                    </p>
-                    @RenderPolarPlot()
-                    <button class="btn btn-sm btn-outline-danger mt-2" @onclick="ClearPolar">Remove Polar</button>
-                }
-                else if (polarError is null)
-                {
-                    <p class="text-muted" style="font-size:0.8rem;">
-                        Your boat's target speeds, from a CSV file.
-                    </p>
-                }
-                @if (polarError is not null)
-                {
-                    <p class="polar-status polar-status-error">
-                        <span class="polar-status-icon">&#9888;</span>
-                        Import failed: @polarError
-                        @if (Polar.HasPolar)
-                        {
-                            <br />
-                            <text>The loaded polar is kept.</text>
-                        }
-                    </p>
-                    <p class="text-muted" style="font-size:0.8rem;">
-                        Format: first column = TWA (degrees), header row = TWS (knots), cells = target speed (knots).
-                        The header row's separator (tab, semicolon or comma) holds for every row. Decimals must use '.'.
-                    </p>
-                }
-                @* The <details> `open` attribute is boolean-present: any
-                   value (even "False") keeps it open. Render the attribute
-                   conditionally so false actually collapses it. ontoggle
-                   doesn't bubble but fires on the element itself, which
-                   is enough for Blazor to catch. *@
-                <details class="mt-2" style="font-size:0.78rem; color:var(--sk-text-muted);"
-                         open="@(polarHelpOpen ? "open" : null)"
-                         @ontoggle="OnPolarHelpToggle">
-                    <summary style="cursor:pointer; user-select:none;">What's a polar &mdash; and a sample</summary>
-                    <div style="padding-top:6px; line-height:1.5;">
-                        A polar is a table of your boat's target boat speed (BSP)
-                        at each combination of true wind angle (TWA) and true
-                        wind speed (TWS). Used by the race-mode optimal-TWA
-                        overlay and the Dashboard performance %. Typical
-                        sources: ORC / IRC certificate, builder-published polars,
-                        race-software exports, or your own log-crunch.
-                        <br />
-                        <br />
-                        Minimal 5 kn / 10 kn / 15 kn example (commas shown; tabs
-                        and semicolons also work; decimals must use &quot;.&quot;):
-                        <pre style="background:rgba(255,255,255,0.04); padding:6px 8px; border-radius:4px; margin-top:4px; font-size:0.75rem; overflow-x:auto;">TWA,5,10,15
-32,3.2,5.4,6.2
-45,4.1,6.3,7.0
-60,4.6,6.8,7.4
-90,4.4,6.5,7.2
-120,3.8,5.9,6.7
-150,3.1,5.0,5.9</pre>
-                        First column TWA, 0-180 deg. Header row TWS in knots.
-                        Cells in knots, none left empty. Rows for dead-upwind
-                        (under 30) and dead-downwind (over 170) are optional.
-                        Best angles are looked for only between the first and
-                        last row.
-                    </div>
-                </details>
-                <div class="mt-2">
-                    <label class="btn btn-sm btn-outline-secondary" style="cursor:pointer;">
-                        Upload Polar CSV
-                        <InputFile OnChange="HandlePolarUpload" Accept=".csv,.txt,.pol" style="display:none;" />
-                    </label>
-                </div>
-            </div>
-        </div>
-    </div>
+    <PolarCard />
 
     @* === Advanced / developer tools ========================
        Out of the helm's daily flow; collapsed by default so the
@@ -1423,237 +1027,8 @@
 
     @if (advancedOpen)
     {
-        @* Standalone mode: lets OnaPlotter run from a different
-           origin than the SignalK server (any static host - GitHub
-           Pages, file://, a personal domain - rather than the
-           bundled webapp mount). The helm types the SK server's
-           origin once, OnaPlotter remembers it, and every REST +
-           WS call routes through that origin instead of
-           NavigationManager.BaseUri.
-
-           Two-card layout (col-sm-12) so the URL field has room to
-           breathe at any width and the helm sees the full origin
-           inline. CORS must be enabled on the SK server side -
-           the description spells it out so a "tried it, doesn't
-           work" lands on the right config knob.
-
-           The text field is bound to a local edit buffer
-           (standaloneUrlEdit) so a partial type doesn't fan out
-           OnSettingsChanged on every keystroke; commit on blur or
-           Enter via OnStandaloneServerUrlCommit. *@
-        <div class="col-12">
-            <div class="card">
-                <div class="card-body">
-                    <SettingField Name="Standalone mode">
-                        <Head>
-                            <label class="form-check form-switch m-0">
-                                <input class="form-check-input" type="checkbox" role="switch"
-                                       checked="@AppSettings.StandaloneMode"
-                                       @onchange="OnStandaloneModeChanged" />
-                                <span class="form-check-label">Standalone mode</span>
-                            </label>
-                        </Head>
-                        <Hint>
-                            Only if this page isn't served by your Signal K server. Needs CORS on that server.
-                        </Hint>
-                        <More>
-                            Add this page's origin, <code>@PageOriginForDisplay</code>, to <code>security.allowedCorsOrigins</code> in the server's settings, or sign-in and live data fail.
-                        </More>
-                    </SettingField>
-                    @if (AppSettings.StandaloneMode)
-                    {
-                        <div class="mt-2">
-                            <label class="form-label small mb-1" for="standaloneUrlInput">
-                                SignalK server URL
-                            </label>
-                            <input id="standaloneUrlInput"
-                                   class="form-control form-control-sm @(StandaloneUrlInvalid ? "is-invalid" : "")"
-                                   type="url" inputmode="url" autocomplete="off"
-                                   placeholder="http://openplotter.local:3000"
-                                   value="@standaloneUrlEdit"
-                                   @oninput="OnStandaloneServerUrlInput"
-                                   @onblur="OnStandaloneServerUrlCommit"
-                                   @onkeydown="OnStandaloneServerUrlKey" />
-                            @if (StandaloneUrlInvalid)
-                            {
-                                <div class="invalid-feedback d-block">
-                                    Need an absolute http(s) URL with a host (path / query / fragment are stripped on save).
-                                </div>
-                            }
-                            else
-                            {
-                                <small class="text-muted d-block mt-1">
-                                    Currently connecting to:
-                                    <code>@SignalKBaseUrl.BaseUrl</code>.
-                                    Saving the URL forces the WebSocket to reconnect.
-                                </small>
-                            }
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
-
-        @* Sign-in card: username + password, paired with two persistence
-           checkboxes. Only visible when Standalone mode is on - the
-           bundled-webapp install uses the SK admin UI's cookie auth and
-           doesn't need an inline login. Three states:
-             1. Tokens.IsValid - "Signed in as ..." + Sign out button.
-             2. Tokens not valid + login in flight - the form fields
-                are disabled and the button shows a spinner.
-             3. Default - editable form with Sign in button.
-           Password is stored in plain text when the helm opts in;
-           the warning text spells that out so the trade-off is
-           visible at the click-site, not buried in docs. *@
-        @if (AppSettings.StandaloneMode)
-        {
-            <div class="col-12">
-                <div class="card">
-                    <div class="card-body">
-                        <strong class="d-block mb-2">SignalK sign-in</strong>
-                        @if (Tokens is { IsValid: true, ExpiresAtUtc: { } expiresAt })
-                        {
-                            <small class="text-muted d-block mb-2">
-                                Signed in as
-                                <code>@(string.IsNullOrEmpty(AppSettings.StoredUsername)
-                                          ? "(unknown)"
-                                          : AppSettings.StoredUsername)</code>.
-                                Token expires
-                                <code>@ExpiryText(expiresAt)</code>.
-                            </small>
-                            <button class="btn btn-sm btn-outline-secondary"
-                                    disabled="@authInFlight"
-                                    @onclick="OnSignOutClicked">
-                                @(authInFlight ? "Signing out..." : "Sign out")
-                            </button>
-                        }
-                        else
-                        {
-                            <div class="row g-2 align-items-end">
-                                <div class="col-sm-6">
-                                    <label class="form-label small mb-1" for="standaloneUsernameInput">
-                                        Username
-                                    </label>
-                                    <input id="standaloneUsernameInput"
-                                           class="form-control form-control-sm"
-                                           type="text" autocomplete="username"
-                                           value="@loginUsername"
-                                           disabled="@authInFlight"
-                                           @oninput="OnLoginUsernameInput"
-                                           @onkeydown="OnLoginKey" />
-                                </div>
-                                <div class="col-sm-6">
-                                    <label class="form-label small mb-1" for="standalonePasswordInput">
-                                        Password
-                                    </label>
-                                    <input id="standalonePasswordInput"
-                                           class="form-control form-control-sm"
-                                           type="password" autocomplete="current-password"
-                                           value="@loginPassword"
-                                           disabled="@authInFlight"
-                                           @oninput="OnLoginPasswordInput"
-                                           @onkeydown="OnLoginKey" />
-                                </div>
-                            </div>
-                            @if (loginError is not null)
-                            {
-                                <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small">
-                                    @loginError
-                                </div>
-                            }
-                            <div class="mt-2 d-flex flex-wrap align-items-center" style="gap:8px 16px;">
-                                <button class="btn btn-sm btn-primary"
-                                        disabled="@(authInFlight
-                                                   || string.IsNullOrEmpty(loginUsername)
-                                                   || string.IsNullOrEmpty(loginPassword))"
-                                        @onclick="OnSignInClicked">
-                                    @(authInFlight ? "Signing in..." : "Sign in")
-                                </button>
-                                <label class="form-check m-0">
-                                    <input class="form-check-input" type="checkbox"
-                                           checked="@AppSettings.RememberSession"
-                                           @onchange="OnRememberSessionChanged" />
-                                    <span class="form-check-label small">Remember session</span>
-                                </label>
-                                <label class="form-check m-0"
-                                       title="Stores the password in plain text in browser localStorage. Anyone with access to this device can read it.">
-                                    <input class="form-check-input" type="checkbox"
-                                           checked="@loginRememberPassword"
-                                           @onchange="OnLoginRememberPasswordChanged" />
-                                    <span class="form-check-label small">
-                                        Remember password
-                                        <span class="text-warning" aria-hidden="true">⚠</span>
-                                    </span>
-                                </label>
-                            </div>
-                            <small class="text-muted d-block mt-2">
-                                <strong>Remember session</strong> keeps you signed in until the server ends
-                                the session, typically days. <strong>Remember password</strong> stores it
-                                unencrypted: anyone using this device can read it.
-                            </small>
-                        }
-                    </div>
-                </div>
-            </div>
-        }
-
-        <div class="col-sm-6">
-            <div class="card">
-                <div class="card-body">
-                    <a href="raw" class="stretched-link text-decoration-none">
-                        <strong class="d-block">Data stream</strong>
-                    </a>
-                    <small class="text-muted">Everything the server sends, live.</small>
-                </div>
-            </div>
-        </div>
-
-        <div class="col-sm-6">
-            <div class="card">
-                <div class="card-body">
-                    <a href="paths" class="stretched-link text-decoration-none">
-                        <strong class="d-block">Paths</strong>
-                    </a>
-                    <small class="text-muted">
-                        Which SignalK path powers each HUD / alarm. Handy when a field reads "--".
-                    </small>
-                </div>
-            </div>
-        </div>
-
-        @* Error-relay self-test. Sends a synthetic "client-error"
-           POST through ClientErrorRelay to the SignalK plugin's
-           /log endpoint. Diagnostic for "is the hook plumbed?". *@
-        <div class="col-sm-6">
-            <div class="card">
-                <div class="card-body">
-                    <strong class="d-block">Send test log entry</strong>
-                    <small class="text-muted d-block mb-2">For support. Look for <code>[onaplotter]</code> in the server log.</small>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            disabled="@testLogInFlight"
-                            @onclick="SendTestLog">
-                        @(testLogInFlight ? "Sending..." : "Send test log")
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        @* Notification self-test. Raises a synthetic alarm via SK
-           v2 Notifications. Useful for verifying publish + cross-
-           plotter sync after a deploy. *@
-        <div class="col-sm-6">
-            <div class="card">
-                <div class="card-body">
-                    <strong class="d-block">Send test notification</strong>
-                    <small class="text-muted d-block mb-2">Shows a test warning, with sound, on every plotter on board, until someone dismisses it.</small>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            disabled="@testNotificationInFlight"
-                            @onclick="SendTestNotification">
-                        @(testNotificationInFlight ? "Sending..." : "Send test notification")
-                    </button>
-                </div>
-            </div>
-        </div>
+        <ServerCard />
+        <DiagnosticsCard />
     }
 </div>
 
@@ -1664,185 +1039,7 @@
 
     private string Length(double meters) => $"{Units.Length.Brief(meters)} {Units.Length.Symbol}";
 
-    // Advanced section starts collapsed: the four cards inside it
-    // (Data stream, Paths, test-log, test-notification) are
-    // diagnostic affordances most helms never need. Field stays
-    // in-memory only; a page reload re-collapses, which matches
-    // "I tweaked one setting and want a clean page next time".
-    private bool advancedOpen = false;
-
-    // Track the polar-help <details> open state ourselves so a parent
-    // re-render (SignalkClient data change, polar upload complete, etc.)
-    // doesn't collapse the block the user just opened. <details> with a
-    // bound `open` attribute keeps the DOM in sync with Blazor.
-    private bool polarHelpOpen = false;
-
-    // In-flight guard for the "Send test log" button so a double-tap
-    // during a slow network round-trip doesn't queue a second POST.
-    private bool testLogInFlight;
-    private bool testNotificationInFlight;
-
-    // Edit buffer for the Standalone-mode SK server URL field. We
-    // don't fan out OnSettingsChanged on every keystroke (each fan-out
-    // re-resolves SignalKBaseUrl + abort-and-reconnects the WS); the
-    // buffer commits on blur or Enter via OnStandaloneServerUrlCommit.
-    // Seeded from the persisted value on first render so a fresh
-    // Settings visit shows the saved URL.
-    private string standaloneUrlEdit = "";
-    private bool StandaloneUrlInvalid =>
-        !string.IsNullOrWhiteSpace(standaloneUrlEdit)
-        && OnaPlotter.Services.AppSettingsService.NormalizeStandaloneUrl(standaloneUrlEdit) == "";
-
-    /// <summary>Page origin shown in the Standalone-mode card body so
-    /// the helm sees the exact string they need to add to the SK
-    /// server's <c>security.allowedCorsOrigins</c>. Falls back to a
-    /// readable placeholder if NavigationManager hasn't rendered the
-    /// page URL into a parseable Uri yet.</summary>
-    private string PageOriginForDisplay
-    {
-        get
-        {
-            try
-            {
-                var uri = new Uri(Nav.BaseUri);
-                return $"{uri.Scheme}://{uri.Host}{(uri.IsDefaultPort ? "" : $":{uri.Port}")}";
-            }
-            catch
-            {
-                return "this page's origin";
-            }
-        }
-    }
-
-    private Task OnStandaloneModeChanged(ChangeEventArgs e)
-        => AppSettings.SetStandaloneModeAsync(IsOn(e));
-
-    private void OnStandaloneServerUrlInput(ChangeEventArgs e) =>
-        standaloneUrlEdit = e.Value as string ?? "";
-
-    private async Task OnStandaloneServerUrlCommit()
-    {
-        // Persist on blur; an empty field clears the setting. An invalid
-        // address is not stored: it stays in the field with its message.
-        if (StandaloneUrlInvalid) return;
-        var normalised = standaloneUrlEdit.Trim();
-        if (string.Equals(normalised, AppSettings.StandaloneServerUrl, StringComparison.Ordinal))
-            return;
-        await AppSettings.SetStandaloneServerUrlAsync(normalised);
-        // Re-bind the buffer to the canonical form so a "/path"
-        // suffix the helm typed gets stripped on blur.
-        standaloneUrlEdit = AppSettings.StandaloneServerUrl;
-    }
-
-    private async Task OnStandaloneServerUrlKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter") await OnStandaloneServerUrlCommit();
-    }
-
-    // === Standalone-mode sign-in form state ===
-    // Local-to-the-form fields. We DON'T bind directly to
-    // AppSettings.StoredUsername / StoredPassword while typing because
-    // (a) every keystroke would Save() to localStorage and (b) the
-    // password should only land in storage on Sign-in success when the
-    // helm has opted in. AuthSession.LoginAsync owns the persistence
-    // decision; the form just collects the inputs.
-    private string loginUsername = "";
-    private string loginPassword = "";
-    private bool loginRememberPassword;
-    private bool authInFlight;
-    private string? loginError;
-
-    private async Task OnSignInClicked()
-    {
-        if (authInFlight) return;
-        loginError = null;
-        authInFlight = true;
-        var server = SignalKBaseUrl.BaseUrl;
-        try
-        {
-            var ok = await AuthSession.LoginAsync(loginUsername, loginPassword,
-                rememberPassword: loginRememberPassword);
-            if (ok)
-            {
-                // Clear the form on success - no point keeping the
-                // password sitting in a Razor field after the JWT
-                // has been stashed.
-                loginPassword = "";
-                loginError = null;
-                Toasts.Success("Signed in to SignalK");
-            }
-            else if (server == SignalKBaseUrl.BaseUrl)
-            {
-                loginError = "Sign-in failed. Check the username / password and that the SK server is reachable + CORS-enabled for this origin.";
-            }
-        }
-        catch (Exception ex)
-        {
-            loginError = $"Sign-in error: {ex.Message}";
-        }
-        finally
-        {
-            authInFlight = false;
-        }
-    }
-
-    private async Task OnSignOutClicked()
-    {
-        if (authInFlight) return;
-        authInFlight = true;
-        try
-        {
-            await AuthSession.LogoutAsync();
-            // Reset the form so the helm can sign back in as a
-            // different user without seeing the previous values.
-            loginPassword = "";
-            loginRememberPassword = false;
-            Toasts.Info("Signed out of SignalK");
-        }
-        finally
-        {
-            authInFlight = false;
-        }
-    }
-
-    private async Task OnLoginKey(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter"
-            && !string.IsNullOrEmpty(loginUsername)
-            && !string.IsNullOrEmpty(loginPassword))
-        {
-            await OnSignInClicked();
-        }
-    }
-
-    // Named handlers (vs. inline lambdas) so the markup stays clean
-    // and Razor's parser doesn't trip on string-literal escapes.
-    private void OnLoginUsernameInput(ChangeEventArgs e) =>
-        loginUsername = e.Value as string ?? "";
-
-    private void OnLoginPasswordInput(ChangeEventArgs e) =>
-        loginPassword = e.Value as string ?? "";
-
-    private void OnLoginRememberPasswordChanged(ChangeEventArgs e) =>
-        loginRememberPassword = IsOn(e);
-
-    private async Task OnRememberSessionChanged(ChangeEventArgs e)
-    {
-        await AppSettings.SetRememberSessionAsync(IsOn(e));
-        // Note: we don't currently re-persist or wipe the existing
-        // token on flag-flip. The next login decides; this is intentional.
-    }
-
-    /// <summary>When the login's token expires: relative within the next hour
-    /// ("in 47 min"), else the UTC date and time.</summary>
-    private string ExpiryText(DateTime expiresAt)
-    {
-        if (expiresAt == DateTime.MaxValue) return "never";
-        var remaining = expiresAt - Time.GetUtcNow().UtcDateTime;
-        return remaining < TimeSpan.FromHours(1)
-            ? $"in {Math.Max(1, (int)remaining.TotalMinutes)} min"
-            : expiresAt.ToString("yyyy-MM-dd HH:mm 'UTC'");
-    }
+    private bool advancedOpen;
 
     private async Task ClearStoredTiles()
     {
@@ -1857,74 +1054,6 @@
             Toasts.Error("The stored chart tiles could not be cleared. Reload the app and try again.");
     }
 
-    private async Task SendTestLog()
-    {
-        if (testLogInFlight) return;
-        testLogInFlight = true;
-        try
-        {
-            // Synthetic payload: includes build info so the log line
-            // identifies WHICH build sent it - useful when you've
-            // rebuilt multiple times and want to confirm the latest
-            // landed on the Pi. ReportAsync returns false if the JS
-            // bootstrap isn't reachable, so the toast tells the truth
-            // about whether anything actually went out.
-            bool ok = await ErrorRelay.ReportAsync(
-                $"test log from Settings @ build {OnaPlotter.BuildInfo.CommitHash} ({OnaPlotter.BuildInfo.BuildUtc} UTC)");
-            if (ok) Toasts.Success("Test log sent. Check the SignalK server log for [onaplotter].");
-            else    Toasts.Error("Test log relay unavailable - is the SignalK plugin loaded?");
-        }
-        finally
-        {
-            testLogInFlight = false;
-        }
-    }
-
-    /// <summary>Raises a synthetic alarm at
-    /// <c>notifications.onaplotter.test</c> via the SK v2 Notifications
-    /// API. Verifies the publish + dismiss path end-to-end - the alarm
-    /// appears on every connected plotter and stays until it is dismissed,
-    /// through the same v2 endpoint local rules use.</summary>
-    private async Task SendTestNotification()
-    {
-        if (testNotificationInFlight) return;
-        testNotificationInFlight = true;
-        try
-        {
-            // Path scoped under "onaplotter" so it can never collide
-            // with a real SK alarm path that some rule cares about.
-            // Warn-level chosen over alarm/emergency so an accidental
-            // tap on the helm doesn't pull crew attention as hard as
-            // a real safety alarm would. visual+sound covers both
-            // banner + audio paths so the helm verifies both.
-            const string testPath = "notifications.onaplotter.test";
-            var payload = new NotificationPayload(
-                State: "warn",
-                Method: ["visual", "sound"],
-                Message: $"OnaPlotter test alarm @ build {OnaPlotter.BuildInfo.CommitHash}. Tap Dismiss to clear it.");
-            var result = await NotificationsApi.RaiseAsync(testPath, payload);
-            if (result.Success)
-            {
-                Toasts.Success("Test notification sent. Watch the banner here + on other plotters; tap Dismiss to clear it.");
-            }
-            else
-            {
-                Toasts.Error($"Test notification failed: {result.Error ?? "unknown error"}");
-            }
-        }
-        finally
-        {
-            testNotificationInFlight = false;
-        }
-    }
-
-    private void OnPolarHelpToggle(EventArgs _)
-    {
-        polarHelpOpen = !polarHelpOpen;
-    }
-
-    private static bool IsOn(ChangeEventArgs e) => e.Value is bool b && b;
-
     // The service maps an unknown value to a known one, so a dropdown
     // passes its value through unchecked. InvariantGlobalization is on, so
     // the culture is fixed.
@@ -1935,31 +1064,7 @@
     private static Task SetTextAsync(ChangeEventArgs e, Func<string, Task> set)
         => set(e.Value?.ToString() ?? "");
 
-    private async Task OnHeadingPrefChanged(bool magnetic)
-        => await AppSettings.SetPreferMagneticHeadingAsync(magnetic);
-
-    private Task OnCogReadoutSourceChanged(ChangeEventArgs e)
-        => SetTextAsync(e, AppSettings.SetCogReadoutSourceAsync);
-
-    private Task OnOwnCogVectorSourceChanged(ChangeEventArgs e)
-        => SetTextAsync(e, AppSettings.SetOwnCogVectorSourceAsync);
-
-    private Task OnFollowLookAheadChanged(ChangeEventArgs e)
-        => SetIntAsync(e, AppSettings.SetFollowLookAheadPercentAsync);
-
-    private Task OnFollowResumeChanged(ChangeEventArgs e)
-        => SetIntAsync(e, AppSettings.SetFollowResumeSecondsAsync);
-
-    private Task OnShipOrientationSourceChanged(ChangeEventArgs e)
-        => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync);
-
-    private Task OnServerSideApproachAlarmsChanged(ChangeEventArgs e)
-        => AppSettings.SetServerSideApproachAlarmsAsync(IsOn(e));
-
-    /// <summary>True when no rule is in <c>DisabledAlarmRules</c>;
-    /// drives the master "All on" / "All off" switch label and
-    /// checkbox state. Computed each render so a per-rule toggle
-    /// keeps the master in sync without a manual sync step.</summary>
+    // Read at each render, so a rule's own switch moves the master switch too.
     private bool AllAlarmsEnabled => AppSettings.DisabledAlarmRules.Count == 0;
 
     private string AlarmsOnText =>
@@ -1967,53 +1072,12 @@
         : AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds).All(AppSettings.DisabledAlarmRules.Contains) ? "off"
         : "some are off";
 
-    private async Task OnAllAlarmsToggleChanged(ChangeEventArgs e)
-    {
-        // ON = enable every rule (clear the disabled set);
-        // OFF = disable every registered rule. Server alarms (the
-        // Collision Alerts plugin's) stay on: this switch is for the
-        // plotter's own rules.
-        await (IsOn(e)
-            ? AppSettings.SetAlarmRulesDisabledAsync([.. AppSettings.DisabledAlarmRules], disabled: false)
-            : AppSettings.SetAlarmRulesDisabledAsync(
-                [.. AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds)], disabled: true));
-    }
-
-    private Task OnRadarRangeRingsEnabledChanged(ChangeEventArgs e)
-        => AppSettings.SetRadarRangeRingsEnabledAsync(IsOn(e));
-
-    private Task OnDistanceRingsEnabledChanged(ChangeEventArgs e)
-        => AppSettings.SetDistanceRingsEnabledAsync(IsOn(e));
-
-    private Task OnRadarUseWireBearingChanged(ChangeEventArgs e)
-        => AppSettings.SetRadarUseWireBearingAsync(IsOn(e));
-
-    private Task OnRadarClutterFilterChanged(ChangeEventArgs e)
-        => AppSettings.SetRadarClutterFilterAsync(IsOn(e));
-
-    private async Task OnOwnVesselTypeChanged(Colregs.VesselType value)
-        => await AppSettings.SetOwnVesselTypeAsync(value);
-
-    private async Task OnSailingModeChanged(string value)
-        => await AppSettings.SetSailingModeAsync(value);
-
-    private Task OnKeepScreenAwakeChanged(ChangeEventArgs e)
-        => AppSettings.SetKeepScreenAwakeAsync(IsOn(e));
-
-    private Task OnShowKeyboardHintsChanged(ChangeEventArgs e)
-        => AppSettings.SetShowKeyboardHintsAsync(IsOn(e));
-
-    private Task OnShowAutopilotHudChanged(ChangeEventArgs e)
-        => AppSettings.SetShowAutopilotHudAsync(IsOn(e));
-
-    private Task OnShowRadarHudChanged(ChangeEventArgs e)
-        => AppSettings.SetShowRadarHudAsync(IsOn(e));
-
-    private Task OnShowWeatherHudChanged(ChangeEventArgs e)
-        => AppSettings.SetShowWeatherHudAsync(IsOn(e));
-
-    private Task OnChartUpscaleEnabledChanged(ChangeEventArgs e)
-        => AppSettings.SetChartUpscaleEnabledAsync(IsOn(e));
+    // Off disables this plotter's own rules; the server's alarms, the
+    // Collision Alerts plugin's among them, stay on.
+    private Task SetAllAlarmsAsync(bool on) => on
+        ? AppSettings.SetAlarmRulesDisabledAsync([.. AppSettings.DisabledAlarmRules], disabled: false)
+        : AppSettings.SetAlarmRulesDisabledAsync(
+            [.. AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds)], disabled: true);
 
     private static readonly (string val, string label, string tip)[] SailingModes =
     [
@@ -2023,219 +1087,18 @@
 
     // Through NightToggle: a deliberate switch holds against "Night Mode at
     // dusk" until the next dusk or dawn, as from the topbar.
-    private Task OnNightModeChanged(ChangeEventArgs e)
-        => IsOn(e) == AppSettings.NightMode
+    private Task SetNightModeAsync(bool on)
+        => on == AppSettings.NightMode
             ? Task.CompletedTask
             : NightToggle.ToggleAsync(AppSettings, SignalkClient.Data.SunState);
-
-    private Task OnNightAutoChanged(ChangeEventArgs e)
-        => AppSettings.SetNightModeAutoAsync(IsOn(e));
-
-    private Task OnExpandAllHudChanged(ChangeEventArgs e)
-        => AppSettings.SetExpandAllHudAsync(IsOn(e));
-
-    private Task OnTideVisibleChanged(ChangeEventArgs e)
-        => AppSettings.SetTideVisibleAsync(IsOn(e));
-
-    private Task OnPositionFormatChanged(ChangeEventArgs e)
-        => SetTextAsync(e, v => AppSettings.SetPositionFormatAsync(CoordinateFormats.Parse(v)));
-
-    private Task OnBigTypeChanged(ChangeEventArgs e)
-        => AppSettings.SetBigTypeAsync(IsOn(e));
-
-    private async Task OnThemeChanged(string value) => await AppSettings.SetThemeAsync(value);
-
-    private string? polarError;
-
-    private async Task HandlePolarUpload(InputFileChangeEventArgs e)
-    {
-        polarError = null;
-        try
-        {
-            using var reader = new System.IO.StreamReader(e.File.OpenReadStream(maxAllowedSize: 1024 * 1024));
-            string csv = await reader.ReadToEndAsync();
-            await Polar.ImportAsync(csv);
-            Toasts.Success($"Polar loaded: {Polar.TwaValues.Length} TWA rows");
-        }
-        catch (Exception ex)
-        {
-            // Surface the exact parse error on the Settings page (not
-            // a transient toast) so the user can read the message
-            // while inspecting their CSV. The inline polar-status-error
-            // card already renders polarError; a transient toast on
-            // top duplicates the same string. Devs still see the trace
-            // in the console and the SignalK server log - helpful when
-            // the parse path itself throws unexpectedly.
-            polarError = ex.Message;
-            Logger.LogHandledError("OnaPlotter: Polar import failed", ex);
-        }
-    }
-
-    private async Task ClearPolar()
-    {
-        // Confirmation gate: polar uploads can take a while to prepare
-        // (ORC certificate, race-software export, hand-tuned numbers)
-        // and a stray tap on a touchscreen shouldn't discard it.
-        bool ok = await Confirmations.ConfirmAsync(
-            "Remove the loaded polar? You'll need to re-upload the CSV to get performance % back on the Dashboard and the race-mode optimal-TWA overlay.");
-        if (!ok) return;
-
-        try
-        {
-            await Polar.ClearAsync();
-            polarError = null;
-            Toasts.Success("Polar cleared");
-        }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            Toasts.LogException(ex, "Remove polar");
-        }
-    }
-
-    // ---- Polar plot ---------------------------------------------------
-    // Renders the loaded polar as a classic radial diagram: 0 deg TWA at
-    // top (upwind), 180 deg at bottom (downwind); one curve per TWS
-    // bucket, port-starboard mirrored. The plot gives serious sailors a
-    // "does this polar look right?" sanity check that the bare "23 TWA x
-    // 7 TWS" text couldn't (Jonas's UX-round ask).
-
-    private const double PlotRadius = 150;       // SVG units
-    private const double PlotPadding = 30;
-    private const double PlotViewHalf = PlotRadius + PlotPadding;
-
-    // Up to 5 TWS buckets evenly spaced across the loaded range. Colours
-    // are a cool-to-warm gradient chosen from the same earth palette as
-    // the AIS ship-type colours so the plot reads as part of the app.
-    private static readonly string[] PlotColors =
-    [
-        "#4a7ca1", // muted blue     - lightest wind
-        "#5a9aa8", // teal
-        "#7ea888", // sage
-        "#c08e4f", // amber
-        "#b05b45", // terracotta     - strongest wind
-    ];
-
-    private (int index, double tws, string color)[] SelectedBuckets()
-    {
-        var all = Polar.TwsValues;
-        if (all.Length == 0) return [];
-        int n = Math.Min(all.Length, PlotColors.Length);
-        var result = new (int, double, string)[n];
-        for (int i = 0; i < n; i++)
-        {
-            // Evenly spaced indices; always include first and last TWS.
-            int idx = n == 1 ? 0 : (int)Math.Round(i * (all.Length - 1) / (double)(n - 1));
-            result[i] = (idx, all[idx], PlotColors[i]);
-        }
-        return result;
-    }
-
-    private double MaxPolarSpeed()
-    {
-        double max = 0;
-        foreach (var tws in Polar.TwsValues)
-        foreach (var p in Polar.GetPolarCurve(tws))
-            if (p.Speed > max) max = p.Speed;
-        // Round up to the next even knot for clean ring labels.
-        return Math.Max(2, Math.Ceiling(max / 2.0) * 2.0);
-    }
-
-    // Polar (twa, boat-speed) -> SVG (x, y) about the plot's centre.
-    private static (double X, double Y) ToSvg(double twaDeg, double speed, double maxSpeed) =>
-        Dial.Point(0, 0, twaDeg, (speed / maxSpeed) * PlotRadius);
-
-    private static string F(double v) => v.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
-
-    private RenderFragment RenderPolarPlot() => __builder =>
-    {
-        double maxSpeed = MaxPolarSpeed();
-        var buckets = SelectedBuckets();
-        if (buckets.Length == 0) return;
-
-        int view = (int)(PlotViewHalf * 2);
-        int half = (int)PlotViewHalf;
-
-        <div class="polar-plot">
-            <svg viewBox="@(-half) @(-half) @view @view" role="img" aria-label="Boat polar diagram">
-                @* Concentric rings every 2 kn + labels on the right spoke. *@
-                @for (int s = 2; s <= maxSpeed; s += 2)
-                {
-                    double r = (s / maxSpeed) * PlotRadius;
-                    <circle cx="0" cy="0" r="@F(r)" fill="none"
-                            stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
-                    @SvgLabel(r + 3, 3, $"{s}", "rgba(255,255,255,0.35)", 8, "start")
-                }
-
-                @* Radial spokes every 30 deg. Labels only on 0/30/60/.../180. *@
-                @for (int a = 0; a < 360; a += 30)
-                {
-                    var (x, y) = ToSvg(a, maxSpeed, maxSpeed);
-                    <line x1="0" y1="0" x2="@F(x)" y2="@F(y)"
-                          stroke="rgba(255,255,255,0.08)" stroke-width="1"/>
-                }
-                @for (int a = 0; a <= 180; a += 30)
-                {
-                    var (x, y) = ToSvg(a, maxSpeed * 1.12, maxSpeed);
-                    @SvgLabel(x, y + 3, $"{a}\u00B0", "rgba(255,255,255,0.5)", 9, "middle")
-                }
-
-                @* One curve per TWS bucket, mirrored port + starboard. *@
-                @foreach (var (_, tws, color) in buckets)
-                {
-                    var curve = Polar.GetPolarCurve(tws);
-                    if (curve.Length < 2) continue;
-                    string starboard = BuildPolyline(curve, maxSpeed, mirror: false);
-                    string port      = BuildPolyline(curve, maxSpeed, mirror: true);
-                    <polyline points="@starboard" fill="none" stroke="@color" stroke-width="1.6"
-                              stroke-linejoin="round" stroke-linecap="round" opacity="0.9"/>
-                    <polyline points="@port" fill="none" stroke="@color" stroke-width="1.6"
-                              stroke-linejoin="round" stroke-linecap="round" opacity="0.9"/>
-                }
-
-                @* Centre dot. *@
-                <circle cx="0" cy="0" r="1.5" fill="rgba(255,255,255,0.5)"/>
-            </svg>
-
-            <div class="polar-plot-legend">
-                @foreach (var (_, tws, color) in buckets)
-                {
-                    <span class="polar-legend-item">
-                        <span class="polar-legend-swatch" style="background:@color"></span>
-                        @F(tws)kn
-                    </span>
-                }
-            </div>
-        </div>
-    };
-
-    private static string BuildPolyline((double Twa, double Speed)[] curve, double maxSpeed, bool mirror)
-    {
-        var sb = new System.Text.StringBuilder();
-        foreach (var (twa, speed) in curve)
-        {
-            double a = mirror ? -twa : twa;
-            var (x, y) = ToSvg(a, speed, maxSpeed);
-            if (sb.Length > 0) sb.Append(' ');
-            sb.Append(F(x)).Append(',').Append(F(y));
-        }
-        return sb.ToString();
-    }
-
-    private static MarkupString SvgLabel(double x, double y, string content, string fill, int fontSize, string anchor)
-        => new(SvgText.Element(x, y, content, fillAttr: fill, fontSize: fontSize, anchor: anchor, centralBaseline: false));
 
     protected override async Task OnInitializedAsync()
     {
         // Subscribe before the first await: a page left while the
         // settings load is disposed mid-await, and Dispose can only
         // unsubscribe what is already subscribed.
-        // Token state (login from another tab, auto-login completing,
-        // expiry timeout) re-renders the "Signed in as" / form-fields
-        // swap without waiting for an unrelated render.
-        Tokens.OnTokenChanged += Rerender;
         // What the app's worker does is only known after the first render.
         AppUpdates.OnChanged += Rerender;
-        SignalKBaseUrl.OnBaseUrlChanged += HandleServerChanged;
         // The top bar, auto night and other pages change settings too.
         AppSettings.OnSettingsChanged += Rerender;
         _renderedTideCoverage = TideCoverageNow();
@@ -2251,31 +1114,7 @@
         // defaults and the input values only became correct after a
         // user interaction that caused another render pass.
         await AppSettings.InitializeAsync();
-
-        // Seed the standalone-URL edit buffer from the persisted value
-        // so a Settings page reload shows the saved URL inside the
-        // text field.
-        standaloneUrlEdit = AppSettings.StandaloneServerUrl;
-
-        // Seed the sign-in form. Username always; password only when
-        // "Remember password" was opted in. The checkbox starts
-        // matching the persisted RememberPassword so the helm sees a
-        // consistent state on revisit.
-        loginUsername = AppSettings.StoredUsername;
-        if (AppSettings.RememberPassword)
-        {
-            loginPassword = AppSettings.StoredPasswordFor(SignalKBaseUrl.BaseUrl);
-            loginRememberPassword = true;
-        }
     }
-
-    // The form may hold the last server's password, typed or stored.
-    private void HandleServerChanged() => InvokeAsync(() =>
-    {
-        loginPassword = AppSettings.StoredPasswordFor(SignalKBaseUrl.BaseUrl);
-        loginError = null;
-        StateHasChanged();
-    });
 
     private async void Rerender()
     {
@@ -2304,19 +1143,9 @@
 
     public void Dispose()
     {
-        Tokens.OnTokenChanged -= Rerender;
         AppUpdates.OnChanged -= Rerender;
-        SignalKBaseUrl.OnBaseUrlChanged -= HandleServerChanged;
         AppSettings.OnSettingsChanged -= Rerender;
         SignalkClient.OnDataChanged -= HandleDataChanged;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-        await Polar.InitializeAsync();
-        // Nothing else renders the page again for a polar that was stored.
-        if (Polar.HasPolar) StateHasChanged();
     }
 
     // GPX import / export lives on /resources with the per-tab

@@ -111,11 +111,8 @@ public sealed class UpdateChecker : IHostedService, IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>Manual trigger - used by tests + the "check now"
-    /// path if we ever surface one. Same hash-extract parser as the
-    /// timer path; safe to call concurrently (the timer's tick is
-    /// also fire-and-forget so a manual call interleaving with the
-    /// timer just produces two parallel requests, which is harmless).</summary>
+    /// <summary>One check, called by the timer and by the tests. Calls may
+    /// overlap: two parallel requests do no harm.</summary>
     public async Task CheckAsync()
     {
         if (_disposed) return;
@@ -143,11 +140,7 @@ public sealed class UpdateChecker : IHostedService, IDisposable
             if (serverHash is null) return; // malformed payload; try again next tick
             if (serverHash == LatestHash && LatestHash is not null) return;
             LatestHash = serverHash;
-            // Flip the latch only when the embedded hash is known
-            // (a "?" / "unknown" build means we can't compare). The
-            // StampBuildInfo target falls back to "unknown" only on
-            // a CI machine without git; on a real build the hash is
-            // always set.
+            // A build "unknown", made without git, cannot be compared.
             if (!string.IsNullOrEmpty(_embeddedHash)
                 && _embeddedHash != "unknown"
                 && serverHash != _embeddedHash)

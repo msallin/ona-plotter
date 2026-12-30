@@ -124,7 +124,7 @@ public static class SettingKeys
     public const string Login = "auth.login.v2";
     public const string Polar = "polar.v1";
 
-    // The password without its server. Never read, only removed: it may be
-    // the password of a server used before the current one.
+    // The password without its server. Read at start-up only to remove it: it
+    // may be the password of a server used before the current one.
     public const string LegacyStandalonePassword = "standalonePassword.v1";
 }

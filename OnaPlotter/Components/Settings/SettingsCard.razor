@@ -1,0 +1,21 @@
+@* A card of the Settings page: half of a wide screen's row, or all of it. *@
+
+<div class="@(Wide ? "col-12" : "col-sm-6")">
+    <div class="card">
+        <div class="card-body">
+            @if (Title is not null)
+            {
+                <strong class="d-block">@Title</strong>
+            }
+            @ChildContent
+        </div>
+    </div>
+</div>
+
+@code {
+    /// <summary>A heading, for a card whose content does not name itself.</summary>
+    [Parameter] public string? Title { get; set; }
+
+    [Parameter] public bool Wide { get; set; }
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

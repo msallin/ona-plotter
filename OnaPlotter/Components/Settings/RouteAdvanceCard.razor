@@ -45,25 +45,15 @@
 }
 else
 {
-    <SettingField Name="Auto-advance to next waypoint">
-        <Head>
-            <div class="form-check form-switch">
-                <input class="form-check-input" type="checkbox"
-                       id="auto-advance-switch"
-                       checked="@AppSettings.AutoAdvanceWaypoints"
-                       @onchange="e => AppSettings.SetAutoAdvanceWaypointsAsync(e.Value is true)" />
-                <label class="form-check-label" for="auto-advance-switch">
-                    Auto-advance to next waypoint
-                </label>
-            </div>
-        </Head>
+    <SettingSwitch Id="auto-advance-switch" Name="Auto-advance to next waypoint"
+                   Value="AppSettings.AutoAdvanceWaypoints" OnChange="AppSettings.SetAutoAdvanceWaypointsAsync">
         <Hint>
             Off: tap "Next WP" on the alarm banner.
             <span class="d-block">@(_shown.Advance is null
                 ? "Whether the server moves routes on by itself is read when connected."
                 : "This server does not move routes on by itself.")</span>
         </Hint>
-    </SettingField>
+    </SettingSwitch>
 }
 
 @code {

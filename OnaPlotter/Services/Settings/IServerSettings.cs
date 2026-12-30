@@ -14,10 +14,9 @@ namespace OnaPlotter.Services.Settings;
 /// the URL-resolver doesn't have to know about night-mode or chart
 /// filters.</para>
 ///
-/// <para>WS auth-token + login state intentionally do NOT live here -
-/// the next PR will add a separate <c>ITokenStore</c> for those so
-/// "where do I point at?" stays distinct from "how do I authenticate?".
-/// </para>
+/// <para>The login state and its token live in
+/// <see cref="Auth.ITokenStore"/>, so that "where do I point at?" stays
+/// distinct from "how do I authenticate?".</para>
 /// </summary>
 public interface IServerSettings
 {
@@ -34,9 +33,8 @@ public interface IServerSettings
     /// server when <see cref="StandaloneMode"/> is on. Empty string
     /// when unset. Set via the Advanced > Standalone mode card on
     /// the Settings page; persisted in localStorage so a reload
-    /// re-uses it. Validated at write-time: parses as an absolute Uri,
-    /// http(s) scheme only, path stripped to origin. A bad value is
-    /// rejected (the setter throws); the UI guards before calling.</summary>
+    /// re-uses it. An address that cannot be read as an absolute http(s)
+    /// one is stored as empty, which means the detected origin.</summary>
     string StandaloneServerUrl { get; }
 
     /// <summary>Toggle the standalone-mode flag. Persists + fires
@@ -45,10 +43,9 @@ public interface IServerSettings
     /// <c>SignalkClient</c> can drop + reopen its WebSocket.</summary>
     Task SetStandaloneModeAsync(bool value);
 
-    /// <summary>Set the standalone server URL. Caller is responsible
-    /// for validating the input; this setter normalises (strips path /
-    /// query / fragment, lower-cases the host) and persists. Empty
-    /// string is allowed (clears the field).</summary>
+    /// <summary>Set the standalone server URL, normalised (path, query
+    /// and fragment stripped, host lower-cased). Empty string clears
+    /// it.</summary>
     Task SetStandaloneServerUrlAsync(string value);
 
     /// <summary>"Remember me" preference: persist the JWT returned by
@@ -72,29 +69,24 @@ public interface IServerSettings
 
     /// <summary>Last-used username from the standalone-mode login
     /// dialog. Persisted unconditionally (it's not a credential on its
-    /// own) so the helm doesn't re-type it on every visit. Cleared on
-    /// explicit logout.</summary>
+    /// own) so the helm doesn't re-type it on every visit; a logout keeps
+    /// it.</summary>
     string StoredUsername { get; }
 
     /// <summary>Helm-supplied password used for the auto-login flow, if it
     /// was stored for <paramref name="server"/> (an
     /// <see cref="Api.ISignalKBaseUrl.BaseUrl"/>): one server's password must
-    /// never reach another. Persists IF AND ONLY IF
-    /// <see cref="RememberPassword"/> is true. Empty string when none is
-    /// stored for that server. Caller (the login dialog) is
-    /// responsible for matching the persist-or-not flag to the
-    /// "Remember password" checkbox state.</summary>
+    /// never reach another. Empty string when none is stored for that
+    /// server.</summary>
     string StoredPasswordFor(string server);
 
     Task SetRememberSessionAsync(bool value);
     Task SetRememberPasswordAsync(bool value);
     Task SetStoredUsernameAsync(string value);
     /// <summary>Persist the helm's password for <paramref name="server"/>,
-    /// in place of any other server's. Caller MUST gate on
-    /// <see cref="RememberPassword"/>; passing a non-empty password
-    /// while the flag is off writes the value to storage. The setter
-    /// itself doesn't check the flag - it's the helm's choice via the
-    /// UI's "Remember password" checkbox.</summary>
+    /// in place of any other server's. The caller checks
+    /// <see cref="RememberPassword"/>; the setter writes what it is
+    /// given.</summary>
     Task SetStoredPasswordAsync(string server, string password);
     /// <summary>Forget the stored password (explicit logout).</summary>
     Task ClearStoredPasswordAsync();

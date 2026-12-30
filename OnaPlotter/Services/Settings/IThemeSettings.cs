@@ -53,9 +53,7 @@ public interface IThemeSettings
     /// <summary>Record a manual Night-mode toggle. <paramref name="sunCluster"/>
     /// should be "day" or "night" (the cluster of the current
     /// <c>environment.sun</c> value at toggle time), or null when
-    /// the path is unknown. Cluster-suppression is the primary
-    /// auto-night-override mechanism; the timestamp is the
-    /// redundancy backstop.</summary>
+    /// the path is unknown.</summary>
     Task MarkManualNightToggleAsync(string? sunCluster);
 
     /// <summary>Drop the manual-override cluster - called when the

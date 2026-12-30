@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using Bunit;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +33,45 @@ public sealed class SettingsPageTests
 
         await toggle.ChangeAsync(new() { Value = false });
         await Assert.That(settings.NightMode).IsFalse();
+    }
+
+    [Test]
+    public async Task EverySwitch_SetsItsOwnSetting()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        (string Label, Func<bool> Stored)[] switches =
+        [
+            ("Big screen mode", () => settings.BigType),
+            ("Keep screen awake", () => settings.KeepScreenAwake),
+            ("Show keyboard shortcut hints", () => settings.ShowKeyboardHints),
+            ("Show autopilot control HUD", () => settings.ShowAutopilotHud),
+            ("Show radar control HUD", () => settings.ShowRadarHud),
+            ("Show weather forecast card", () => settings.ShowWeatherHud),
+            ("Show tide", () => settings.TideVisible),
+            ("Expand all HUD panels", () => settings.ExpandAllHud),
+            ("Zoom past the chart's detail (upscale)", () => settings.ChartUpscaleEnabled),
+            ("Night Mode at dusk", () => settings.NightModeAuto),
+            ("Distance rings around your boat", () => settings.DistanceRingsEnabled),
+            ("Radar range rings", () => settings.RadarRangeRingsEnabled),
+            ("Hide weak radar returns", () => settings.RadarClutterFilter),
+            ("Use the radar's own bearing (advanced)", () => settings.RadarUseWireBearing),
+            ("Server decides when you arrive", () => settings.ServerSideApproachAlarms),
+            ("Standalone mode", () => settings.StandaloneMode),
+        ];
+        await OpenAdvanced(page);
+
+        foreach (var (label, stored) in switches)
+        {
+            bool before = stored();
+            await Assert.That(SwitchNamed(page, label).HasAttribute("checked")).IsEqualTo(before).Because(label);
+
+            await SwitchNamed(page, label).ChangeAsync(new() { Value = !before });
+
+            await Assert.That(stored()).IsEqualTo(!before).Because(label);
+            await Assert.That(SwitchNamed(page, label).HasAttribute("checked")).IsEqualTo(!before).Because(label);
+        }
     }
 
     // What a screen reader calls it, and what a tap on the text reaches.
@@ -197,7 +238,7 @@ public sealed class SettingsPageTests
         var tokens = ctx.Services.GetRequiredService<ITokenStore>();
         await tokens.SetAsync(server, "jwt", DateTime.UtcNow.AddHours(1), persist: false);
         var page = ctx.Render<Settings>();
-        await page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+        await OpenAdvanced(page);
         await Assert.That(page.Markup).Contains("Signed in as");
 
         var address = page.Find("#standaloneUrlInput");
@@ -226,7 +267,7 @@ public sealed class SettingsPageTests
             ctx.Services.GetRequiredService<ISignalKBaseUrl>().BaseUrl, "jwt",
             secondsLeft is { } left ? TestClock.FixedUtcNow.AddSeconds(left) : DateTime.MaxValue, persist: false);
         var page = ctx.Render<Settings>();
-        await page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+        await OpenAdvanced(page);
 
         var expires = page.FindAll("small").SingleOrDefault(s => s.TextContent.Contains("Token expires"));
 
@@ -332,7 +373,7 @@ public sealed class SettingsPageTests
         await settings.SetStandaloneModeAsync(true);
         await settings.SetStandaloneServerUrlAsync("http://boat.local:3000");
         var page = ctx.Render<Settings>();
-        await page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+        await OpenAdvanced(page);
         await page.Find("#standaloneUrlInput").InputAsync(new() { Value = "boat local" });
         await page.Find("#standaloneUrlInput").BlurAsync(new());
 
@@ -445,6 +486,92 @@ public sealed class SettingsPageTests
 
         await Assert.That(ClearTilesButton(page)).IsNull();
     }
+
+    // White lines and labels would vanish on the light themes and dazzle at night.
+    [Test]
+    public async Task ThePolarsGrid_IsDrawnInTheThemesInk()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(PolarCsv, "good.csv"));
+
+        await page.WaitForAssertionAsync(async () =>
+            await Assert.That(page.Find(".polar-plot svg").InnerHtml).Contains("currentColor"));
+        await Assert.That(page.Find(".polar-plot svg").InnerHtml).DoesNotContain("255,255,255");
+    }
+
+    [Test]
+    public async Task ARemovedPolar_TakesItsDiagramWithIt()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(PolarCsv, "good.csv"));
+        await page.WaitForAssertionAsync(async () => await Assert.That(page.FindAll(".polar-plot polyline").Count).IsEqualTo(4));
+
+        await page.FindAll("button").Single(b => b.TextContent.Contains("Remove Polar")).ClickAsync(new());
+
+        await Assert.That(page.FindAll(".polar-plot")).IsEmpty();
+        await Assert.That(page.FindAll(".polar-status-ok")).IsEmpty();
+    }
+
+    [Test]
+    public async Task SigningInAndOut_GoesThroughTheServer()
+    {
+        const string server = "http://boat.local:3000";
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var toasts = new FakeToastService();
+        ctx.Services.AddSingleton<IToastService>(toasts);
+        var status = HttpStatusCode.Unauthorized;
+        ctx.Services.AddSingleton(ApiTestHelpers.MockClient(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent("""{"token":"jwt","timeToLive":3600}""", Encoding.UTF8, "application/json"),
+        }));
+        await settings.SetStandaloneModeAsync(true);
+        await settings.SetStandaloneServerUrlAsync(server);
+        var page = ctx.Render<Settings>();
+        await OpenAdvanced(page);
+        await page.Find("#standaloneUsernameInput").InputAsync(new() { Value = "ona" });
+        await page.Find("#standalonePasswordInput").InputAsync(new() { Value = "pwd" });
+
+        await page.Find("#standalonePasswordInput").KeyDownAsync(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Enter" });
+        await Assert.That(page.Find(".alert-warning").TextContent).Contains("Sign-in failed");
+
+        status = HttpStatusCode.OK;
+        await Button(page, "Sign in").ClickAsync(new());
+        await Assert.That(page.Markup).Contains("Signed in as");
+
+        await Button(page, "Sign out").ClickAsync(new());
+        await Assert.That(page.Find("#standalonePasswordInput").GetAttribute("value") ?? "").IsEqualTo("");
+        await Assert.That(string.Join(" ", toasts.Shown.Select(t => t.Level))).IsEqualTo("Success Info");
+    }
+
+    [Test]
+    public async Task TheSelfTests_TellWhatBecameOfThem()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var toasts = new FakeToastService();
+        ctx.Services.AddSingleton<IToastService>(toasts);
+        var page = ctx.Render<Settings>();
+        await OpenAdvanced(page);
+
+        await Button(page, "Send test log").ClickAsync(new());
+        ctx.JSInterop.SetupVoid("__onaErrorRelay.report", _ => true).SetException(new JSException("gone"));
+        await Button(page, "Send test log").ClickAsync(new());
+        await Button(page, "Send test notification").ClickAsync(new());
+
+        await Assert.That(string.Join(" ", toasts.Shown.Select(t => t.Level))).IsEqualTo("Success Error Success");
+    }
+
+    private static Task OpenAdvanced(IRenderedComponent<Settings> page) =>
+        page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<Settings> page, string text) =>
+        page.FindAll("button").Single(b => b.TextContent.Trim() == text);
 
     private static AngleSharp.Dom.IElement? ClearTilesButton(IRenderedComponent<Settings> page) =>
         page.FindAll("button").SingleOrDefault(b => b.TextContent.Trim() == "Clear stored chart tiles");

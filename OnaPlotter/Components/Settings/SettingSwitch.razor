@@ -1,0 +1,33 @@
+@* A setting that is on or off: a SettingField with its switch in place of the
+   name. The label wraps the switch, so its text is tapped as well. *@
+
+<SettingField Name="@Name" Hint="@Hint" More="@More" ChildContent="@ChildContent">
+    <Head>
+        <label class="form-check form-switch m-0" for="@Id">
+            <input class="form-check-input" type="checkbox" role="switch" id="@Id"
+                   checked="@Value"
+                   @onchange="e => OnChange.InvokeAsync(e.Value is true)" />
+            <span class="form-check-label @(Bold ? "fw-bold" : null)">@(Label ?? Name)</span>
+        </label>
+    </Head>
+</SettingField>
+
+@code {
+    /// <summary>Id of the switch.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+
+    /// <inheritdoc cref="SettingField.Name"/>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>The text beside the switch, where it says more than
+    /// <see cref="Name"/>.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public bool Bold { get; set; }
+    [Parameter, EditorRequired] public bool Value { get; set; }
+    [Parameter] public EventCallback<bool> OnChange { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Hint { get; set; }
+    [Parameter] public RenderFragment? More { get; set; }
+}
