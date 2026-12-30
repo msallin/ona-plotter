@@ -513,11 +513,9 @@ public class AisVesselTests
     }
 
     [Test]
-    public async Task EmptyPath_DeepNestedObject_FlattensUpToDepthCap()
+    public async Task EmptyPath_DeepNestedObject_ReachesTheApplySwitch()
     {
         // Future / unusual AIS payloads may nest more than one level.
-        // The flatten recurses up to MaxIdentityFlattenDepth; verify
-        // that a 2-level nested path still reaches the Apply switch.
         var v = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:222");
         var nested = JsonSerializer.SerializeToElement(new
         {
@@ -650,5 +648,30 @@ public class AisVesselTests
         var ret = v.Apply("buddy", JsonSerializer.SerializeToElement(false));
         await Assert.That(ret).IsFalse();
         await Assert.That(v.IsBuddy).IsTrue();
+    }
+
+    [Test]
+    [Arguments("navigation.state", "\"moored\"", "true")]
+    [Arguments("mmsi", "\"211234567\"", "\" \"")]
+    [Arguments("communication.callsignVhf", "\"DA1234\"", "\"\"")]
+    [Arguments("design.aisShipType", "\"Sailing\"", "36")]
+    [Arguments("design.aisShipType", "\"Sailing\"", """{"id":36}""")]
+    [Arguments("design.length", "12.5", """{"maximum":12.5}""")]
+    [Arguments("design.length.overall", "12.5", "\"long\"")]
+    [Arguments("design.beam", "4.1", "true")]
+    public async Task AValueThatCannotBeRead_LeavesTheOneHeld(string path, string good, string unusable)
+    {
+        var v = TestAis.Vessel("radar.1.7");
+        var nothing = Told();
+
+        await Assert.That(v.Apply(path, JsonDocument.Parse(good).RootElement)).IsTrue();
+        var held = Told();
+        await Assert.That(held).IsNotEqualTo(nothing);
+
+        await Assert.That(v.Apply(path, JsonDocument.Parse(unusable).RootElement)).IsFalse();
+        await Assert.That(Told()).IsEqualTo(held);
+
+        (string?, string?, string?, string?, double?, double?) Told() =>
+            (v.NavigationState, v.Mmsi, v.Callsign, v.ShipType, v.LengthOverallMeters, v.BeamMeters);
     }
 }

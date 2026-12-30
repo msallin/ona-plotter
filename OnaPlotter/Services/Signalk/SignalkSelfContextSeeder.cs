@@ -59,7 +59,7 @@ public sealed class SignalkSelfContextSeeder
             }
             // Server returns the URN as a JSON-encoded string; strip the
             // surrounding quotes so callers see the raw URN.
-            var raw = (result.Value ?? "").Trim().Trim('"');
+            var raw = result.Value!.Trim().Trim('"');
             if (!string.IsNullOrWhiteSpace(raw)) _setSelfContext(raw);
         }
         catch (OperationCanceledException) { }

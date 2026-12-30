@@ -61,9 +61,9 @@ public sealed class SignalkTideForecastSeeder
         // When the server last answered.
         ClockMoment? fetchedAt = null;
         string? fetchedForStation = null;
-        while (!ct.IsCancellationRequested)
+        try
         {
-            try
+            while (true)
             {
                 string? station = _data.TideStationName;
                 TimeSpan sinceFetch = fetchedAt is { } at ? ClockMoment.Now(_time).Since(at, _time) : TimeSpan.Zero;
@@ -74,26 +74,12 @@ public sealed class SignalkTideForecastSeeder
                     fetchedAt = ClockMoment.Now(_time);
                     fetchedForStation = station;
                 }
-            }
-            catch (OperationCanceledException)
-            {
-                // Reconnect or dispose; a new loop starts on the next connect.
-                return;
-            }
-            catch (Exception ex)
-            {
-                // A bug in one refresh must not end them for the session.
-                _logger.LogWarning(ex, "Tide forecast refresh failed; will retry on next interval");
-            }
-
-            try
-            {
                 await Task.Delay(CheckInterval, _time, ct);
             }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Reconnect or dispose; a new loop starts on the next connect.
         }
     }
 
@@ -120,14 +106,13 @@ public sealed class SignalkTideForecastSeeder
     /// </summary>
     /// <returns>Whether the server answered; false as well for a timeout,
     /// too many requests and a server error, which pass.</returns>
+    /// <exception cref="OperationCanceledException">The connection ended while
+    /// the request was out. A newer one's loop owns the forecast now, and this
+    /// answer (a 404 from the old server, say) must not overwrite it.</exception>
     public async Task<bool> SeedAsync(CancellationToken ct)
     {
         var url = _baseUrl.Combine(SignalKUrls.TidesPath);
         var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => Parse(root), ct);
-        // The connection ended while the request was out: a newer
-        // connection's loop owns the forecast now, and this answer (a
-        // 404 from the old server, say) must not overwrite it.
-        if (ct.IsCancellationRequested) return false;
         if (!result.Success)
         {
             _logger.LogDebug("Tides resource {Url} failed: {Status} {Error}",

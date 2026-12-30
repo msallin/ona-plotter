@@ -441,20 +441,9 @@ internal sealed class SelfDeltaHandler
     // from downstream edge / cooldown logic.
     private Outcome OnCourseNotification(string path, DeltaValue value)
     {
-        bool armed;
-        if (value.IsObject)
-        {
-            armed = true;
-            if (value.TryGetElement(out var ne) && ne.TextOf("state") is { } state)
-            {
-                armed = !string.Equals(state, "normal", StringComparison.Ordinal)
-                     && !string.Equals(state, "cleared", StringComparison.Ordinal);
-            }
-        }
-        else
-        {
-            armed = value.TryGetBool(out var bare) && bare;
-        }
+        bool armed = value.IsObject
+            ? value.ToJsonElement().TextOf("state") is not ("normal" or "cleared")
+            : value.TryGetBool(out var bare) && bare;
         _logger.LogInformation("CourseNotification {Path} armed={Armed}", path, armed);
         _data.ApplyBool(path, armed);
         return Outcome.Changed;

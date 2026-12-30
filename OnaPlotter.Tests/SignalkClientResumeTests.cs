@@ -604,6 +604,103 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    public async Task A_Link_That_Cannot_Be_Asked_After_A_Resume_Is_Made_Again()
+    {
+        await using var server = StreamServer.Started();
+        var links = new List<FaultySocket>();
+        await using var rig = await Rig.StartAsync(server, FaultySocket.Connect(links));
+        await rig.HearsAsync(server, connection: 1);
+
+        links[0].FailsToSend = true;
+        rig.Client.OnResumed();
+        await Assert.That(rig.Logged("Query of the SignalK link after a resume failed: the send failed")).IsTrue();
+        rig.Clock.Advance(StreamWatchdog.ResumeLimit);
+
+        await rig.HearsAsync(server, connection: 2);
+    }
+
+    [Test]
+    public async Task A_Socket_That_Closes_Before_The_Subscribe_Is_No_Link_And_Made_Again_After_The_Backoff()
+    {
+        await using var server = StreamServer.Started();
+        var links = new List<FaultySocket>();
+        await using var rig = await Rig.StartAsync(server, FaultySocket.Connect(links, firstFailsToSend: true));
+
+        await rig.BacksOffAsync(FirstBackoff);
+        await Assert.That(rig.Client.IsConnected).IsFalse();
+        rig.Clock.Advance(FirstBackoff);
+
+        await rig.HearsAsync(server, connection: 2);
+        await Assert.That(rig.Client.IsConnected).IsTrue();
+    }
+
+    [Test]
+    public async Task A_New_Address_Is_Connected_To_Though_The_Old_Socket_Fails_To_Abort()
+    {
+        await using var server = StreamServer.Started();
+        var links = new List<FaultySocket>();
+        await using var rig = await Rig.StartAsync(server, FaultySocket.Connect(links));
+        await rig.HearsAsync(server, connection: 1);
+
+        links[0].FailsToAbort = true;
+        server.ChangeBaseUrl("/other");
+
+        await rig.HearsAsync(server, connection: 2);
+        await Assert.That(rig.Logged("Abort of the SignalK socket failed")).IsTrue();
+    }
+
+    [Test]
+    public async Task Connecting_Again_After_The_End_Does_Nothing()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        await rig.DisposeAsync();
+        rig.Client.ReconnectNow();
+
+        await Assert.That(rig.Client.IsConnected).IsFalse();
+        await Assert.That(server.Count).IsEqualTo(1);
+    }
+
+    /// <summary>A real connection of which one thing fails.</summary>
+    private sealed class FaultySocket(WebSocket link) : WebSocket
+    {
+        public bool FailsToSend { get; set; }
+        public bool FailsToAbort { get; set; }
+
+        /// <summary>The client's own handshake, with each socket of it in
+        /// <paramref name="made"/>.</summary>
+        public static Func<Uri, CancellationToken, Task<WebSocket>> Connect(List<FaultySocket> made, bool firstFailsToSend = false) =>
+            async (url, ct) =>
+            {
+                var socket = new FaultySocket(await WebSocketCancellation.ConnectClientAsync(url, ct))
+                {
+                    FailsToSend = firstFailsToSend && made.Count == 0,
+                };
+                made.Add(socket);
+                return socket;
+            };
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType type, bool end, CancellationToken ct) =>
+            FailsToSend ? throw new WebSocketException("the send failed") : link.SendAsync(buffer, type, end, ct);
+
+        public override void Abort()
+        {
+            link.Abort();
+            if (FailsToAbort) throw new InvalidOperationException("the abort failed");
+        }
+
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken ct) => link.ReceiveAsync(buffer, ct);
+        public override WebSocketState State => link.State;
+        public override WebSocketCloseStatus? CloseStatus => link.CloseStatus;
+        public override string? CloseStatusDescription => link.CloseStatusDescription;
+        public override string? SubProtocol => link.SubProtocol;
+        public override void Dispose() => link.Dispose();
+        public override Task CloseAsync(WebSocketCloseStatus status, string? description, CancellationToken ct) => link.CloseAsync(status, description, ct);
+        public override Task CloseOutputAsync(WebSocketCloseStatus status, string? description, CancellationToken ct) => link.CloseOutputAsync(status, description, ct);
+    }
+
+    [Test]
     public async Task What_Waited_In_The_Browser_Does_Not_Read_Live()
     {
         await using var server = StreamServer.Started();

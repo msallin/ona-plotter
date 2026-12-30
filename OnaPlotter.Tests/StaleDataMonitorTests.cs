@@ -167,4 +167,24 @@ public class StaleDataMonitorTests
 
         await Assert.That(raised.Count).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task A_Flip_Nobody_Listened_To_Is_Not_Told_Later()
+    {
+        var client = new FakeSignalkClient();
+        var time = new FakeTimeProvider();
+        using var sut = new StaleDataMonitor(client, time);
+        await sut.StartAsync(CancellationToken.None);
+        client.IsDataStale = true;
+        time.Advance(Tick);
+        int raised = 0;
+        sut.OnChanged += () => raised++;
+
+        time.Advance(Tick);
+        await Assert.That(raised).IsEqualTo(0);
+
+        client.IsDataStale = false;
+        time.Advance(Tick);
+        await Assert.That(raised).IsEqualTo(1);
+    }
 }

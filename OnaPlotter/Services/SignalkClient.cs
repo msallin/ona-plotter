@@ -114,10 +114,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     // The current attempt's, from its connect to its drop; null in the
     // backoff between two.
     private StreamWatchdog? _watchdog;
-    // The id, quoted, of the query that OnResumed sent and that this
-    // connection has not answered: until then what arrives may have waited
+    // The id, quoted, of the query that OnResumed sent and that its
+    // link has not answered: until then what arrives may have waited
     // in the browser since before the sleep. Null otherwise.
-    private byte[]? _awaitedReply;
+    private (byte[] Id, StreamWatchdog Link)? _awaitedReply;
     private int _resumes;
 
     // The texts logged so far; a server that numbers them would never end.
@@ -231,7 +231,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         if (_watchdog is { } link)
         {
             link.Suspected();
-            if (_ws is not null) _ = QueryLinkAsync();
+            if (_ws is { } ws) _ = QueryLinkAsync(ws, link);
         }
         else
         {
@@ -240,18 +240,18 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         RaiseDataChanged();
     }
 
-    private async Task QueryLinkAsync()
+    private async Task QueryLinkAsync(WebSocket ws, StreamWatchdog link)
     {
         // No request has this id, which the server answers with a 404. A
         // number of its own per resume: an answer to an earlier resume
         // proves nothing about this one.
         string id = $"ona-resume-{++_resumes}";
-        _awaitedReply = Encoding.UTF8.GetBytes($"\"{id}\"");
+        _awaitedReply = (Encoding.UTF8.GetBytes($"\"{id}\""), link);
         _data.BeginBacklog();
         try
         {
-            await SendRawAsync(JsonSerializer.Serialize(
-                new SignalkRequestQuery(id, Query: true), OnaJsonContext.Default.SignalkRequestQuery));
+            await SendRawAsync(ws, JsonSerializer.Serialize(
+                new SignalkRequestQuery(id, Query: true), OnaJsonContext.Default.SignalkRequestQuery), link.Token);
         }
         catch (Exception ex)
         {
@@ -301,7 +301,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 retryNow.Token.ThrowIfCancellationRequested();
                 watchdog.Proved();
                 Opened(ws, stream);
-                await SubscribeAndSeedAsync(connectionCts.Token);
+                await SubscribeAndSeedAsync(ws, watchdog.Token, connectionCts.Token);
                 await PumpAsync(ws, watchdog, retryNow.Token);
             }
             // Whatever the exception: a cancelled connect or receive throws
@@ -328,8 +328,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             }
             finally
             {
-                // Before the next await, so that no SendRawAsync (the query of
-                // a resume) finds the socket that failed.
+                // Before the next await, so that no resume queries the socket
+                // that failed.
                 _ws = null;
                 _watchdog = null;
                 EndBacklog(linkLives: false);
@@ -366,14 +366,14 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         RaiseConnectionChanged();
     }
 
-    private async Task SubscribeAndSeedAsync(CancellationToken connection)
+    private async Task SubscribeAndSeedAsync(WebSocket ws, CancellationToken link, CancellationToken connection)
     {
         // The server answers each subscribe with its cached values, so every
         // source's first reading from here on is provisional.
         _data.BeginSubscription();
         foreach (var tier in SignalkSubscriptions.Tiers)
-            await SendRawAsync(JsonSerializer.Serialize(
-                SignalkSubscribeRequest.For(tier.Context, tier.Paths), OnaJsonContext.Default.SignalkSubscribeRequest));
+            await SendRawAsync(ws, JsonSerializer.Serialize(
+                SignalkSubscribeRequest.For(tier.Context, tier.Paths), OnaJsonContext.Default.SignalkSubscribeRequest), link);
 
         _seeding.StartOnConnect(connection);
     }
@@ -539,10 +539,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     internal void ProcessMessageBytes(ReadOnlySpan<byte> utf8Bytes)
     {
         _freshness.LookForSleep();
-        if (_awaitedReply is { } id && utf8Bytes.IndexOf(id) >= 0)
+        if (_awaitedReply is { } awaited && utf8Bytes.IndexOf(awaited.Id) >= 0)
         {
             EndBacklog(linkLives: true);
-            _watchdog?.Proved();
+            awaited.Link.Proved();
         }
         if (_awaitedReply is null)
             _lastMessageTicks = _time.GetUtcNow().UtcTicks;
@@ -613,17 +613,14 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// a mock HttpClient instead of opening a socket.</summary>
     internal Task SeedSelfCourseFromRestAsync(CancellationToken ct) => _seeding.SeedCourseAsync(ct);
 
-    private async Task SendRawAsync(string json)
+    /// <summary>Sends one text. One that hangs on a dead link ends with it,
+    /// and frees the lock for the next one.</summary>
+    private async Task SendRawAsync(WebSocket ws, string json, CancellationToken link)
     {
-        await _sendLock.WaitAsync();
+        await _sendLock.WaitAsync(link);
         try
         {
-            if (_ws is null || _ws.State != WebSocketState.Open) return;
-            var bytes = Encoding.UTF8.GetBytes(json);
-            // A send that hangs on a dead link ends with it, and frees the
-            // lock for the next one.
-            var ct = _watchdog?.Token ?? CancellationToken.None;
-            await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+            await ws.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, link);
         }
         finally
         {
@@ -646,11 +643,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             _cts.Dispose();
         }
 
-        if (_receiveLoop is not null)
-        {
-            try { await _receiveLoop; }
-            catch (OperationCanceledException) { }
-        }
+        if (_receiveLoop is not null) await _receiveLoop;
 
         _sendLock.Dispose();
     }

@@ -40,7 +40,7 @@ internal sealed class OwnTrackRecorder
     public void OnSelfDataChanged()
     {
         if (_data.IsPositionStale) return;
-        if (_data.Latitude is not double lat || _data.Longitude is not double lon) return;
+        if (_data.Position is not { } at) return;
 
         var now = _time.GetUtcNow();
         long sinceLast = now.UtcTicks - _lastSampleTicks;
@@ -49,8 +49,8 @@ internal sealed class OwnTrackRecorder
 
         _track.Add(new TrackPoint(
             now.UtcDateTime,
-            lat,
-            lon,
+            at.Lat,
+            at.Lon,
             _data.SpeedOverGround,
             // Recorded true north whatever the helm reads: the History
             // page draws and GPX exports (<course>, degrees true) this.

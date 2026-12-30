@@ -275,7 +275,7 @@ public sealed class AisVessel
         if (path.Length == 0 && rawValue.TryGetElement(out var identityEl)
             && identityEl.ValueKind == JsonValueKind.Object)
         {
-            return FlattenAndApply("", identityEl, depth: 0, seen);
+            return FlattenAndApply("", identityEl, seen);
         }
 
         switch (path)
@@ -593,12 +593,9 @@ public sealed class AisVessel
     };
 
     // Identity payloads nest one level (communication.callsignVhf), now and
-    // then two; deeper is malformed.
-    private const int MaxIdentityFlattenDepth = 4;
-
-    private bool FlattenAndApply(string prefix, JsonElement obj, int depth, in Observation seen)
+    // then two. The JSON reader bounds how deep a malformed one goes.
+    private bool FlattenAndApply(string prefix, JsonElement obj, in Observation seen)
     {
-        if (depth > MaxIdentityFlattenDepth) return false;
         bool anyChange = false;
         foreach (var prop in obj.EnumerateObject())
         {
@@ -612,7 +609,7 @@ public sealed class AisVessel
                 // Then recurse so deeper-nested scalars (rare but possible)
                 // also get dispatched.
                 anyChange |= Apply(fullPath, prop.Value, seen);
-                anyChange |= FlattenAndApply(fullPath, prop.Value, depth + 1, seen);
+                anyChange |= FlattenAndApply(fullPath, prop.Value, seen);
             }
             else
             {

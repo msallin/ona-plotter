@@ -256,4 +256,95 @@ public class SignalkVesselsSeederTests
             e.Level == Microsoft.Extensions.Logging.LogLevel.Warning
             && e.Message.Contains("/signalk/v1/api/vessels"))).IsTrue();
     }
+
+    private const string At = "\"timestamp\":\"2025-01-01T11:59:00Z\"";
+
+    [Test]
+    // One without the text a server should send, beside a position.
+    [Arguments("""{"name":{"value":42},"navigation":{"position":POS}}""", null)]
+    [Arguments("""{"communication":"VHF","design":"steel","navigation":{"position":POS}}""", null)]
+    [Arguments("""{"design":{"length":12},"navigation":{"position":POS}}""", null)]
+    [Arguments("""{"design":{"aisShipType":{"value":null}},"navigation":{"position":POS}}""", null)]
+    [Arguments("""{"design":{"aisShipType":{"value":{"id":36,"name":"Sailing"}}},"navigation":{"position":POS}}""", "Sailing")]
+    [Arguments("""{"design":{"aisShipType":"Sailing"},"navigation":{"position":POS}}""", "Sailing")]
+    public async Task ATarget_IsSeededWithoutWhatCannotBeRead(string vessel, string? shipType)
+    {
+        string position = $$$"""{"value":{"latitude":50.0,"longitude":1.0},{{{At}}}}""";
+        var (seeder, ais) = Build(HttpStatusCode.OK,
+            $$"""{"urn:mrn:imo:mmsi:111111111":{{vessel.Replace("POS", position)}}}""");
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        var v = ais.GetVessels().Single();
+        await Assert.That((v.Latitude, v.Name, v.Callsign, v.ShipType)).IsEqualTo((50.0, (string?)null, (string?)null, shipType));
+    }
+
+    [Test]
+    [Arguments("42")]
+    [Arguments("{}")]
+    [Arguments("""{"navigation":"moored"}""")]
+    [Arguments("""{"navigation":{"position":{"value":"here","timestamp":"2025-01-01T11:59:00Z"}}}""")]
+    [Arguments("""{"navigation":{"position":{"value":{"latitude":50.0,"longitude":1.0}}}}""")] // of unknown age
+    public async Task ATarget_WithNothingToRead_IsLeftOut_AndTheNextOneSeeded(string vessel)
+    {
+        var (seeder, ais) = Build(HttpStatusCode.OK, $$$"""
+            {"urn:mrn:imo:mmsi:111111111":{{{vessel}}},
+             "urn:mrn:imo:mmsi:222222222":{"name":{"value":"Bravo",{{{At}}} } } }
+            """);
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(ais.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("11:59:00", "11:00:00")]
+    [Arguments("11:00:00", "11:59:00")]
+    public async Task ATarget_IsAsYoungAsItsNewestValue(string name, string callsign)
+    {
+        var (seeder, ais) = Build(HttpStatusCode.OK, $$$"""
+            {"urn:mrn:imo:mmsi:111111111":{
+              "name":{"value":"Alpha","timestamp":"2025-01-01T{{{name}}}Z"},
+              "communication":{"callsignVhf":{"value":"ALPHA1","timestamp":"2025-01-01T{{{callsign}}}Z"} } } }
+            """);
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(ais.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("sar")]
+    [Arguments("vessels")]
+    public async Task ATreeThatNamesATarget_SaysSo_WhicheverItIs(string root)
+    {
+        const string mmsi = "urn:mrn:imo:mmsi:972611234";
+        var ais = TestAis.Store();
+        ais.Apply("vessels." + mmsi, "sensors.ais.class", "A");
+        var seeder = new SignalkVesselsSeeder(
+            ApiTestHelpers.JsonClient(req => req.RequestUri!.AbsolutePath.EndsWith("/" + root, StringComparison.Ordinal)
+                ? $$$"""{"{{{mmsi}}}":{"name":{"value":"MOB 1",{{{At}}} } } }"""
+                : "{}"),
+            new FakeBaseUrl(), ais, NullLogger<SignalkVesselsSeeder>.Instance);
+
+        await Assert.That(await seeder.SeedAsync(CancellationToken.None)).IsTrue();
+        await Assert.That(await seeder.SeedAsync(CancellationToken.None)).IsFalse();
+    }
+
+    [Test]
+    public async Task SeedAsync_ConnectionEndedDuringTheRequest_LeavesTheTargetsAlone()
+    {
+        using var cts = new CancellationTokenSource();
+        var ais = TestAis.Store();
+        var seeder = new SignalkVesselsSeeder(
+            ApiTestHelpers.JsonClient(_ =>
+            {
+                cts.Cancel();
+                return $$$"""{"urn:mrn:imo:mmsi:111111111":{"name":{"value":"Alpha",{{{At}}} } } }""";
+            }),
+            new FakeBaseUrl(), ais, NullLogger<SignalkVesselsSeeder>.Instance);
+
+        await Assert.That(await seeder.SeedAsync(cts.Token)).IsNull();
+        await Assert.That(ais.Count).IsEqualTo(0);
+    }
 }

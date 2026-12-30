@@ -35,7 +35,6 @@ public class SignalkConnectSeedingTests
             new NavigationData(), TestAis.Store(),
             setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), factory, TestClock.New());
 
-        await Assert.That(factory.Categories).Contains(typeof(SignalkConnectSeeding).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkDraftSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkSelfContextSeeder).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkVesselsSeeder).FullName!);

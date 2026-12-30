@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
@@ -37,7 +38,7 @@ public enum DeltaValueKind
 /// is classified exactly like the wire converter would.</para>
 /// </summary>
 [JsonConverter(typeof(DeltaValueConverter))]
-public readonly struct DeltaValue : IEquatable<DeltaValue>
+public readonly struct DeltaValue
 {
     // Number: _a. Position: _a = latitude, _b = longitude. Bool: _a = 0/1.
     private readonly double _a;
@@ -163,20 +164,13 @@ public readonly struct DeltaValue : IEquatable<DeltaValue>
     }
 
     /// <summary>The value as a <see cref="JsonElement"/>, for consumers
-    /// that hand the raw JSON on (resource documents). Free for
-    /// <see cref="DeltaValueKind.Element"/>; parses a small document
+    /// that hand the raw JSON on (resources and their fields). Free for
+    /// <see cref="DeltaValueKind.Element"/>; makes a small document
     /// for every other kind.</summary>
-    public JsonElement ToJsonElement()
-    {
-        if (Kind == DeltaValueKind.Element) return _element;
-        var buffer = new System.Buffers.ArrayBufferWriter<byte>(32);
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            DeltaValueConverter.WriteValue(writer, this);
-        }
-        using var doc = JsonDocument.Parse(buffer.WrittenMemory);
-        return doc.RootElement.Clone();
-    }
+    public JsonElement ToJsonElement() =>
+        Kind == DeltaValueKind.Element
+            ? _element
+            : JsonSerializer.SerializeToElement(this, OnaJsonContext.Default.DeltaValue);
 
     /// <summary>Text form, matching <see cref="JsonElement.ToString"/>
     /// for the same JSON: numbers in round-trip invariant form, booleans
@@ -191,19 +185,6 @@ public readonly struct DeltaValue : IEquatable<DeltaValue>
             $"{{\"latitude\":{_a:R},\"longitude\":{_b:R}}}"),
         _ => _element.GetRawText(),
     };
-
-    public bool Equals(DeltaValue other) => Kind == other.Kind && Kind switch
-    {
-        DeltaValueKind.Null => true,
-        DeltaValueKind.Number or DeltaValueKind.Bool => _a.Equals(other._a),
-        DeltaValueKind.Position => _a.Equals(other._a) && _b.Equals(other._b),
-        DeltaValueKind.String => string.Equals(_string, other._string, StringComparison.Ordinal),
-        _ => _element.GetRawText() == other._element.GetRawText(),
-    };
-
-    public override bool Equals(object? obj) => obj is DeltaValue other && Equals(other);
-
-    public override int GetHashCode() => HashCode.Combine(Kind, _a, _b, _string);
 
     /// <summary>True when every property is a number or null, i.e. the
     /// object could be a position and nothing structured is lost by
@@ -281,39 +262,32 @@ public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
     /// <summary>Scans an object from its StartObject token to its
     /// EndObject. Succeeds only for a flat object whose values are all
     /// numbers or nulls and which carries a place on the chart.
-    /// On success the reader sits on the EndObject token.</summary>
+    /// On success the reader sits on the EndObject token. The serializer
+    /// hands a converter the whole value, so no read runs out.</summary>
     private static bool TryReadFlatPosition(ref Utf8JsonReader reader, out double latitude, out double longitude)
     {
         latitude = 0;
         longitude = 0;
         bool hasLat = false, hasLon = false;
-        while (reader.Read())
+        reader.Read();
+        while (reader.TokenType == JsonTokenType.PropertyName)
         {
-            if (reader.TokenType == JsonTokenType.EndObject)
-                return hasLat && hasLon && ChartPosition.IsValid(latitude, longitude);
-            if (reader.TokenType != JsonTokenType.PropertyName)
-                return false;
             bool isLat = reader.ValueTextEquals("latitude"u8);
             bool isLon = !isLat && reader.ValueTextEquals("longitude"u8);
-            if (!reader.Read()) return false;
+            reader.Read();
             if (reader.TokenType == JsonTokenType.Null)
             {
                 if (isLat || isLon) return false;
-                continue;
             }
-            if (reader.TokenType != JsonTokenType.Number) return false;
-            if (!isLat && !isLon) continue;
-            if (!reader.TryGetDouble(out var v)) return false;
-            if (isLat) { latitude = v; hasLat = true; }
-            else { longitude = v; hasLon = true; }
+            else if (reader.TokenType != JsonTokenType.Number) return false;
+            else if (isLat) { latitude = reader.GetDouble(); hasLat = true; }
+            else if (isLon) { longitude = reader.GetDouble(); hasLon = true; }
+            reader.Read();
         }
-        return false;
+        return hasLat && hasLon && ChartPosition.IsValid(latitude, longitude);
     }
 
-    public override void Write(Utf8JsonWriter writer, DeltaValue value, JsonSerializerOptions options) =>
-        WriteValue(writer, value);
-
-    internal static void WriteValue(Utf8JsonWriter writer, DeltaValue value)
+    public override void Write(Utf8JsonWriter writer, DeltaValue value, JsonSerializerOptions options)
     {
         switch (value.Kind)
         {

@@ -235,8 +235,10 @@ public class DeltaValueTests
     [Arguments("3.5", "3.5")]
     [Arguments("211234567", "211234567")]
     [Arguments("true", "True")]
+    [Arguments("false", "False")]
     [Arguments("\"abc\"", "abc")]
     [Arguments("null", "")]
+    [Arguments("""{"latitude":1.5,"longitude":2.5}""", """{"latitude":1.5,"longitude":2.5}""")]
     [Arguments("""{"a":1}""", """{"a":1}""")]
     public async Task ToString_MatchesJsonElementText(string json, string expected)
     {
@@ -250,11 +252,9 @@ public class DeltaValueTests
     [Arguments("null")]
     [Arguments("""{"latitude":1.5,"longitude":2.5}""")]
     [Arguments("""{"name":"x","position":{"latitude":1,"longitude":2}}""")]
-    public async Task ToJsonElement_RoundTripsEveryKind(string json)
+    public async Task ToJsonElement_HandsEveryKindOnAsItWasSent(string json)
     {
-        var v = Wire(json);
-        var el = v.ToJsonElement();
-        await Assert.That(DeltaValue.FromElement(el)).IsEqualTo(v);
+        await Assert.That(Wire(json).ToJsonElement().GetRawText()).IsEqualTo(json);
     }
 
     [Test]
@@ -265,7 +265,7 @@ public class DeltaValueTests
             DeltaValue.FromNumber(1.5), DeltaValue.FromBool(false), DeltaValue.FromString("s"),
             DeltaValue.FromPosition(1, 2), DeltaValue.Null, FromParsed("[1]"),
         };
-        var json = JsonSerializer.Serialize(values.Select(v => v.ToJsonElement()).ToArray());
-        await Assert.That(json).IsEqualTo("""[1.5,false,"s",{"latitude":1,"longitude":2},null,[1]]""");
+        var json = string.Join(",", values.Select(v => JsonSerializer.Serialize(v, OnaJsonContext.Default.DeltaValue)));
+        await Assert.That(json).IsEqualTo("""1.5,false,"s",{"latitude":1,"longitude":2},null,[1]""");
     }
 }

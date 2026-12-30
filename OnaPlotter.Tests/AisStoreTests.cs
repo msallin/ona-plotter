@@ -380,6 +380,23 @@ public class AisStoreTests
     }
 
     [Test]
+    public async Task ARadarTargetLostBeforeItWasEverSeen_IsNotBroughtUpByWhatIsOlder()
+    {
+        // A reconnect replays the cached paths in any order.
+        const string target = "radar.42.t7";
+        var store = TestAis.Store();
+        var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+        var lost = TestClock.FixedUtcNow.AddSeconds(-5);
+
+        store.RemoveContext(target, lost);
+        store.Apply(target, "position", pos, lost.AddSeconds(-1));
+        await Assert.That(store.Count).IsEqualTo(0);
+
+        store.Apply(target, "position", pos, lost.AddSeconds(1));
+        await Assert.That(store.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task RemoveContext_OnUnknownContext_NoOp()
     {
         // Defensive: a stray cleanup call on a context that was never

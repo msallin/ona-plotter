@@ -32,6 +32,7 @@ public class SignalkDraftSeederTests
     // signalk-server's shape
     [Arguments("""{"meta":{},"value":{"current":1.5,"maximum":2.0},"timestamp":"..."}""", 1.5)]
     [Arguments("""{"value":{"maximum":2.0}}""", 2.0)] // some servers send only the maximum
+    [Arguments("""{"value":{"current":"1.2","maximum":2.0}}""", 2.0)] // a current draft that is no number
     // the leaves at the root, without the value envelope
     [Arguments("""{"current":{"value":1.2,"timestamp":"..."},"maximum":{"value":1.8,"timestamp":"..."}}""", 1.2)]
     public async Task SeedAsync_ReadsTheDraft(string body, double draft)

@@ -709,6 +709,19 @@ public class InstrumentFreshnessTests
     }
 
     [Test]
+    public async Task CogLost_OfABoatThatNeverHadASpeed_IsNotMotionLost()
+    {
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundTrue, 0.8);
+        nav.Apply(SkPaths.Navigation.CourseOverGroundTrue, DeltaValue.Null);
+        clock.Advance(InstrumentFreshness.LostAfter);
+
+        await Assert.That(nav.CourseOverGroundTrueResolved).IsNull();
+        await Assert.That(nav.IsMotionLost).IsFalse();
+    }
+
+    [Test]
     public async Task CogLost_AtRest_IsNotMotionLost()
     {
         // Moored: the GPS sends SOG 0.1 kn and an empty track (RMC). No
@@ -811,4 +824,45 @@ public class InstrumentFreshnessTests
         nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 40.0, 5, "anchoralarm");
         await Assert.That(nav.AnchorPeakRadius).IsEqualTo(8.0);
     }
+
+    [Test]
+    public async Task WhileAPilotIsLive_WhatTheServerKeptOfAnother_DoesNotCount()
+    {
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        Pilot(nav, "auto", clock);
+        nav.BeginSubscription();
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        Pilot(nav, "standby", clock, "another");
+
+        await Assert.That(nav.AutopilotState).IsEqualTo("auto");
+    }
+
+    [Test]
+    public async Task APilotThatLeavesOutItsTimestampForAWhile_IsNotTakenForARepeater()
+    {
+        // Its word came six times within 5 s, too short to tell.
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        Pilot(nav, "auto", clock);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        for (int i = 0; i < 4; i++)
+        {
+            nav.ApplyString(SkPaths.Steering.Autopilot.State, "auto", 0, "pilot");
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        Pilot(nav, "auto", clock);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        nav.RefreshFreshness();
+
+        await Assert.That(nav.AutopilotState).IsNull();
+        await Assert.That(nav.AutopilotStateReported).IsEqualTo("auto");
+    }
+
+    /// <summary>A pilot's state, stamped by a server whose clock is not the
+    /// tablet's.</summary>
+    private static void Pilot(NavigationData nav, string state, TimeProvider clock, string source = "pilot") =>
+        nav.ApplyString(SkPaths.Steering.Autopilot.State, state, clock.GetUtcNow().AddHours(1).UtcTicks, source);
 }

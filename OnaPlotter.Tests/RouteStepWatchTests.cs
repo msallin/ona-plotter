@@ -395,4 +395,20 @@ public class RouteStepWatchTests
         await Assert.That(b.HasArrived).IsTrue();
         await Assert.That(b.Nav.LastArrival).IsNotSameReferenceAs(earlier);
     }
+
+    [Test]
+    public async Task ADistanceBeforeTheWaypointIsKnown_TellsNoArrival()
+    {
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var nav = new NavigationData(time);
+        nav.ApplyString(Course + "autoAdvance", "either");
+        nav.ApplyString(Course + "activeRoute.href", "/resources/routes/a");
+        nav.Apply(Course + "activeRoute.pointIndex", 1);
+
+        nav.Apply(Course + "calcValues.distance", 5);
+        nav.Apply(Course + "activeRoute.pointIndex", 2);
+        nav.ApplyCourseNextPointPosition(NextLat, Lon);
+
+        await Assert.That(nav.LastArrival).IsNull();
+    }
 }

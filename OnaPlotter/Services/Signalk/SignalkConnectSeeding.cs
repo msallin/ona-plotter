@@ -36,7 +36,6 @@ internal sealed class SignalkConnectSeeding
 
     private readonly AisStore _ais;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
     private readonly SignalkDraftSeeder _draft;
     private readonly SignalkIdentitySeeder _identity;
     private readonly SignalkSelfContextSeeder _selfContext;
@@ -56,7 +55,6 @@ internal sealed class SignalkConnectSeeding
         _notifications = notifications;
         _ais = ais;
         _time = time;
-        _logger = loggerFactory.CreateLogger<SignalkConnectSeeding>();
         _draft = new SignalkDraftSeeder(http, baseUrl, data,
             loggerFactory.CreateLogger<SignalkDraftSeeder>(), onDataChanged);
         _identity = new SignalkIdentitySeeder(http, baseUrl,
@@ -137,9 +135,9 @@ internal sealed class SignalkConnectSeeding
     private async Task PeriodicVesselNamesReseedAsync(CancellationToken ct)
     {
         var wait = VesselNamesFirstWait;
-        while (!ct.IsCancellationRequested)
+        try
         {
-            try
+            while (true)
             {
                 await Task.Delay(wait, _time, ct);
                 bool? isWorthReadingSoon = !_ais.HasUnnamedAisVessels() ? true : await _vessels.SeedAsync(ct);
@@ -147,18 +145,10 @@ internal sealed class SignalkConnectSeeding
                 // server has: the wait stays.
                 if (isWorthReadingSoon is { } soon) wait = soon ? VesselNamesFirstWait : Longer(wait);
             }
-            catch (OperationCanceledException)
-            {
-                // Reconnect or dispose; a new loop starts on the next connect.
-                return;
-            }
-            catch (Exception ex)
-            {
-                // A transient failure (network blip, REST 5xx) must not
-                // end the re-seed for the rest of the session.
-                _logger.LogWarning(ex,
-                    "Periodic AIS-name re-seed failed; will retry on next interval");
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Reconnect or dispose; a new loop starts on the next connect.
         }
     }
 

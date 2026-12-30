@@ -42,6 +42,7 @@ public class SignalkClientRadarParseTests
     [Arguments("radars..targets.t1.position")]
     [Arguments("radars.r1.targets.t1.")] // an empty field
     [Arguments("radars.r1.targets.")]
+    [Arguments("radars.r1.targets..position")]
     public async Task Parse_RejectsMalformedPaths(string path)
     {
         await Assert.That(OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath(path).HasValue).IsFalse();

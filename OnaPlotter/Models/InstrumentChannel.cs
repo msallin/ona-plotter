@@ -13,7 +13,7 @@ namespace OnaPlotter.Models;
 /// <item>Add the value here (at most 32: the stale and lost sets are
 /// <c>int</c> bit masks).</item>
 /// <item>Give it a threshold in <see cref="InstrumentFreshness.StaleAfter"/>
-/// (<c>InstrumentFreshnessTests</c> fails for a channel without one).</item>
+/// (it does not compile without one).</item>
 /// <item>Add its path to <c>NavigationData.ChannelOf</c>, and expose its
 /// getter through <c>NavigationData.Live</c>.</item>
 /// <item>Badge it where it is shown (<c>StaleBadges</c>).</item>
@@ -190,7 +190,6 @@ public static class InstrumentFreshness
             or InstrumentChannel.AutopilotTargetWindAngle
             or InstrumentChannel.RudderAngle
             or InstrumentChannel.AutopilotRudderAngle => SteeringStaleAfter,
-        _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, "No stale threshold for this channel"),
     };
 
     /// <summary>The bit of <paramref name="channel"/> in the stale and lost
