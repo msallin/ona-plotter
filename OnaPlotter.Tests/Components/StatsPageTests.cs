@@ -34,15 +34,16 @@ public sealed class StatsPageTests
     private readonly HistoryApi _api = new();
 
     private readonly FakeToastService _toasts = new();
+    private BunitJSModuleInterop _files = null!;
 
     private BunitContext NewContext()
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        var toasts = _toasts;
+        _files = ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
         ctx.Services.AddSingleton<ITrackApi>(_api);
-        ctx.Services.AddSingleton<IToastService>(toasts);
-        ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, toasts));
+        ctx.Services.AddSingleton<IToastService>(_toasts);
+        ctx.Services.AddSingleton(new ShareService(ctx.JSInterop.JSRuntime, _toasts));
         ctx.Services.AddSingleton(new StatsPageState(_time));
         ctx.Services.AddSingleton<TimeProvider>(_time);
         return ctx;
@@ -251,6 +252,45 @@ public sealed class StatsPageTests
         await ComputeAsync(cut);
 
         await Assert.That(cut.Find(".alert-info code").TextContent).IsEqualTo("0.5 kn");
+    }
+
+    [Test]
+    [Arguments(true, false, new[] { "Avg TWS", "Max TWS" })]
+    [Arguments(false, true, new[] { "Avg AWS", "Max AWS" })]
+    [Arguments(false, false, new string[0])]
+    public async Task The_Wind_Is_Shown_As_Far_As_The_Server_Has_It(bool trueWind, bool apparentWind, string[] cards)
+    {
+        await using var ctx = NewContext();
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok([.. Sailed().Select(p => p with
+        {
+            WindSpeedTrue = trueWind ? 5 : null,
+            WindSpeedApparent = apparentWind ? 5 : null,
+            Extremes = new(WindSpeedTrueMax: trueWind ? 5 : null, WindSpeedApparentMax: apparentWind ? 5 : null),
+        })]));
+        var cut = ctx.Render<Stats>();
+
+        await ComputeAsync(cut);
+
+        await Assert.That(cut.FindAll(".page-section-header").Select(h => h.TextContent)
+            .Where(title => title.EndsWith("WS", StringComparison.Ordinal))).IsEquivalentTo(cards);
+        foreach (string card in cards) await Assert.That(Tile(cut, card)).StartsWith("9.7");
+    }
+
+    [Test]
+    public async Task Share_Hands_Over_The_Totals_On_Screen()
+    {
+        await using var ctx = NewContext();
+        _files.Setup<string>("shareOrCopy", _ => true).SetResult("shared");
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok(Sailed()));
+        var cut = ctx.Render<Stats>();
+        await ComputeAsync(cut);
+
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Share").ClickAsync(new());
+
+        var totals = ctx.Services.GetRequiredService<StatsPageState>().Totals!;
+        await Assert.That(_files.Invocations["shareOrCopy"].Single().Arguments[1])
+            .IsEqualTo(StatsSummary.Build(totals, UnitSystem.NauticalMetric));
+        await Assert.That(_toasts.Shown.Single().Message).IsEqualTo("Shared");
     }
 
     private static string Tile(IRenderedComponent<Stats> cut, string title) =>

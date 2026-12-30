@@ -16,13 +16,13 @@ public class AisDeadReckoningTests
 
     private static AisVessel Target(double? sogMs = 5.0, double? cogRad = 0.0, TimeSpan? age = null)
     {
-        var v = new AisVessel("vessels.x")
+        var v = TestAis.Vessel("vessels.x").With(v =>
         {
-            Latitude = 47.0,
-            Longitude = 8.0,
-            SpeedOverGround = sogMs,
-            CourseOverGround = cogRad,
-        };
+            v.Latitude = 47.0;
+            v.Longitude = 8.0;
+            v.SpeedOverGround = sogMs;
+            v.CourseOverGround = cogRad;
+        });
         if (age is TimeSpan a) v.PositionUpdatedUtc = Now - a;
         return v;
     }
@@ -83,21 +83,19 @@ public class AisDeadReckoningTests
     [Test]
     public async Task NoPosition_ReturnsNull()
     {
-        var v = new AisVessel("vessels.x") { PositionUpdatedUtc = Now };
+        var v = TestAis.Vessel("vessels.x").With(v => v.PositionUpdatedUtc = Now);
         await Assert.That(AisDeadReckoning.PositionAt(v, Now)).IsNull();
     }
 
     [Test]
     public async Task ApplyPosition_StampsFixTime_OtherPathsDoNot()
     {
-        var v = new AisVessel("vessels.x");
+        var v = TestAis.Vessel("vessels.x");
         v.Apply("navigation.speedOverGround", 3.0);
         await Assert.That(v.PositionUpdatedUtc).IsNull();
 
-        var before = DateTime.UtcNow;
         v.Apply("navigation.position",
             JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 }));
-        await Assert.That(v.PositionUpdatedUtc).IsNotNull();
-        await Assert.That(v.PositionUpdatedUtc!.Value).IsGreaterThanOrEqualTo(before);
+        await Assert.That(v.PositionUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow);
     }
 }

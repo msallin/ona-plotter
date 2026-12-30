@@ -23,14 +23,14 @@ public class CpaThreatEvaluatorTests
 
     private static AisVessel Target(double northM, double eastM, double cogDeg, double sogMs,
         DateTime fix, string ctx = "vessels.urn:mrn:imo:mmsi:211000001")
-        => new(ctx)
+        => TestAis.Vessel(ctx).With(v =>
         {
-            Latitude = OwnLat + northM / 111_320.0,
-            Longitude = OwnLon + eastM / MPerDegLon,
-            CourseOverGround = cogDeg * Math.PI / 180,
-            SpeedOverGround = sogMs,
-            PositionUpdatedUtc = fix,
-        };
+            v.Latitude = OwnLat + northM / 111_320.0;
+            v.Longitude = OwnLon + eastM / MPerDegLon;
+            v.CourseOverGround = cogDeg * Math.PI / 180;
+            v.SpeedOverGround = sogMs;
+            v.PositionUpdatedUtc = fix;
+        });
 
     /// <summary>A crosser heading west at 5 m/s (own north at 5 m/s) that
     /// crosses own course line <paramref name="aheadM"/> ahead in

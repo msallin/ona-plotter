@@ -45,7 +45,7 @@ public sealed class TargetScene
     public TargetScene(double north, double east, double sog, double? cog, string target = "vessels.urn:mrn:imo:mmsi:111")
     {
         Own = new NavigationData(Time);
-        Ais = new AisStore(Time);
+        Ais = TestAis.Store(Time);
         Notifications = new ServerNotificationStore(Time);
         Threats = TestTargetThreats.Create(source: Source, notifications: Notifications, snoozes: Snoozes);
         Chart = new AisLayerController(Layer.Chart, Ais, new MooredVesselTracker(), Threats, Settings, Units,

@@ -46,7 +46,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task Empty_Store_Pushes_Empty_Array()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         var chart = new FakeAtonLayer();
         var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
@@ -59,7 +59,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task Atons_Without_Position_Are_Filtered_Out()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         store.Apply("atons.urn:mrn:imo:mmsi:1", "name", Parse("\"NO_POS\""));
         SeedAton(store, "atons.urn:mrn:imo:mmsi:2", 47.0, 8.0);
         var chart = new FakeAtonLayer();
@@ -73,7 +73,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task Payload_Resolves_Symbol_Side_And_Popup_Text()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:111", 47.0, 8.0);
         store.Apply("atons.urn:mrn:imo:mmsi:111", "atonType",
             Parse("{\"id\":1,\"name\":\"Reference\"}"));
@@ -112,7 +112,7 @@ public class AtonLayerControllerTests
     [Arguments("BASE", "true", false, "AtoN 1")]
     public async Task AMarkIsVirtual_OnlyWhenItSaysSo(string aisClass, string? flag, bool isVirtual, string title)
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         const string mark = "atons.urn:mrn:imo:mmsi:1";
         SeedAton(store, mark, 47.0, 8.0);
         store.Apply(mark, "name", Parse("\"AtoN 1\""));
@@ -141,7 +141,7 @@ public class AtonLayerControllerTests
     [Arguments("-1", "true", "Red 3")]
     public async Task AFloatingMarkOffItsPosition_SaysSo_InThePopupAndOnTheChart(string type, string flag, string expected)
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         const string mark = "atons.urn:mrn:imo:mmsi:1";
         SeedAton(store, mark, 47.0, 8.0);
         store.Apply(mark, "name", Parse("\"Red 3\""));
@@ -157,7 +157,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task AMarkThatDriftsOff_IsPushed_AndLabelledWithoutAName()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         const string mark = "atons.urn:mrn:imo:mmsi:1";
         SeedAton(store, mark, 47.0, 8.0);
         var chart = new FakeAtonLayer();
@@ -173,7 +173,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task Detail_ShowsMmsiOnlyWhenTitleIsTheName()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         store.Apply("atons.urn:mrn:imo:mmsi:1", "name", Parse("\"Buoy\""));
         store.Apply("atons.urn:mrn:imo:mmsi:1", "mmsi", Parse("\"992000001\""));
@@ -191,7 +191,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task A_ChangedMark_IsBuiltAnew_BesideTheUnchangedOnes()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         const string renamed = "atons.urn:mrn:imo:mmsi:1";
         SeedAton(store, renamed, 47.0, 8.0);
         SeedAton(store, "atons.urn:mrn:imo:mmsi:2", 47.1, 8.1);
@@ -211,7 +211,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task AReconnectBurst_IsOnePush_AndAnUnchangedStoreNone()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         var chart = new FakeAtonLayer();
         var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
@@ -228,7 +228,7 @@ public class AtonLayerControllerTests
     public async Task AMarkThatWasPruned_LeavesTheChartWithTheNextTick()
     {
         var time = TestClock.New();
-        var store = new AtonStore(time);
+        var store = TestAis.Atons(time);
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         var chart = new FakeAtonLayer();
         var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
@@ -243,7 +243,7 @@ public class AtonLayerControllerTests
     [Test]
     public async Task FailedPush_IsTriedAgain()
     {
-        var store = new AtonStore();
+        var store = TestAis.Atons();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         var chart = new FakeAtonLayer { ThrowNext = true };
         var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);

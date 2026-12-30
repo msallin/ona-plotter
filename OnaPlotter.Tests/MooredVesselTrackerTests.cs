@@ -7,7 +7,7 @@ public class MooredVesselTrackerTests
 {
     private static AisVessel Vessel(string context, double? sogMs)
     {
-        var v = new AisVessel(context);
+        var v = TestAis.Vessel(context);
         v.SpeedOverGround = sogMs;
         v.Latitude = 47;
         v.Longitude = 8;
@@ -22,7 +22,7 @@ public class MooredVesselTrackerTests
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: sogMs);
 
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsFalse();
+        await Assert.That(t.IsMoored(v, TestClock.FixedUtcNow)).IsFalse();
         await Assert.That(t.TrackedCount).IsEqualTo(0);
     }
 
@@ -33,7 +33,7 @@ public class MooredVesselTrackerTests
         // 61 s in flips to true.
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: 0.1);
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
 
         await Assert.That(t.IsMoored(v, t0)).IsFalse();
         await Assert.That(t.TrackedCount).IsEqualTo(1);
@@ -47,7 +47,7 @@ public class MooredVesselTrackerTests
     {
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: 0.1);
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
         t.IsMoored(v, t0);
         t.IsMoored(v, t0.AddSeconds(30));
 
@@ -63,7 +63,7 @@ public class MooredVesselTrackerTests
         // 0.514 m/s ~ 1 kn is the cutoff. Strictly below = tracked as
         // slow, at-or-above = not tracked (clock never starts).
         var t = new MooredVesselTracker();
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
 
         var justBelow = Vessel("below", sogMs: 0.513);
         await Assert.That(t.IsMoored(justBelow, t0)).IsFalse();          // tracked, not yet moored
@@ -78,8 +78,8 @@ public class MooredVesselTrackerTests
     public async Task Cleanup_EmptyActiveSet_ClearsAll()
     {
         var t = new MooredVesselTracker();
-        t.IsMoored(Vessel("ctx1", 0.1), DateTime.UtcNow);
-        t.IsMoored(Vessel("ctx2", 0.1), DateTime.UtcNow);
+        t.IsMoored(Vessel("ctx1", 0.1), TestClock.FixedUtcNow);
+        t.IsMoored(Vessel("ctx2", 0.1), TestClock.FixedUtcNow);
 
         t.Cleanup([]);
 
@@ -90,9 +90,9 @@ public class MooredVesselTrackerTests
     public async Task Cleanup_DropsTheVesselsThatAreGone()
     {
         var t = new MooredVesselTracker();
-        t.IsMoored(Vessel("ctx1", 0.1), DateTime.UtcNow);
-        t.IsMoored(Vessel("ctx2", 0.1), DateTime.UtcNow);
-        t.IsMoored(Vessel("ctx3", 0.1), DateTime.UtcNow);
+        t.IsMoored(Vessel("ctx1", 0.1), TestClock.FixedUtcNow);
+        t.IsMoored(Vessel("ctx2", 0.1), TestClock.FixedUtcNow);
+        t.IsMoored(Vessel("ctx3", 0.1), TestClock.FixedUtcNow);
         await Assert.That(t.TrackedCount).IsEqualTo(3);
 
         // Active set carries only ctx2 and a fresh ctx4.
@@ -113,7 +113,7 @@ public class MooredVesselTrackerTests
         var v = Vessel(context, sogMs: sogMs);
         v.NavigationState = state;
 
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsTrue();
+        await Assert.That(t.IsMoored(v, TestClock.FixedUtcNow)).IsTrue();
     }
 
     [Test]
@@ -127,8 +127,8 @@ public class MooredVesselTrackerTests
         var v = Vessel("ctx1", sogMs: 2.0);
         v.NavigationState = state;
 
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsFalse();
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow.AddSeconds(120))).IsFalse();
+        await Assert.That(t.IsMoored(v, TestClock.FixedUtcNow)).IsFalse();
+        await Assert.That(t.IsMoored(v, TestClock.FixedUtcNow.AddSeconds(120))).IsFalse();
     }
 
     [Test]
@@ -137,11 +137,11 @@ public class MooredVesselTrackerTests
         var t = new MooredVesselTracker();
         var atCap = Vessel("at-cap", sogMs: MooredVesselTracker.MooredNavStateMaxSogMs);
         atCap.NavigationState = "moored";
-        await Assert.That(t.IsMoored(atCap, DateTime.UtcNow)).IsTrue();
+        await Assert.That(t.IsMoored(atCap, TestClock.FixedUtcNow)).IsTrue();
 
         var aboveCap = Vessel("above", sogMs: MooredVesselTracker.MooredNavStateMaxSogMs + 0.001);
         aboveCap.NavigationState = "moored";
-        await Assert.That(t.IsMoored(aboveCap, DateTime.UtcNow)).IsFalse();
+        await Assert.That(t.IsMoored(aboveCap, TestClock.FixedUtcNow)).IsFalse();
     }
 
     /// <summary>Slow enough for the heuristic, but a sailboat ghosting in
@@ -158,7 +158,7 @@ public class MooredVesselTrackerTests
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: sogMs);
         v.NavigationState = state;
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
 
         await Assert.That(t.IsMoored(v, t0)).IsFalse();
         await Assert.That(t.IsMoored(v, t0.AddSeconds(120))).IsFalse();
@@ -174,7 +174,7 @@ public class MooredVesselTrackerTests
         // doesn't carry stale state.
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: 0.1);
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
         t.IsMoored(v, t0);
         await Assert.That(t.TrackedCount).IsEqualTo(1);
 
@@ -189,7 +189,7 @@ public class MooredVesselTrackerTests
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: 0.1);
         v.NavigationState = "running silent running deep";
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
 
         await Assert.That(t.IsMoored(v, t0)).IsFalse();
         await Assert.That(t.IsMoored(v, t0.AddSeconds(61))).IsTrue();
@@ -202,10 +202,10 @@ public class MooredVesselTrackerTests
         // server payloads ("Anchored", "AT ANCHOR") still match. Pin
         // both ends together via the Apply path.
         var t = new MooredVesselTracker();
-        var v = new AisVessel("ctx1") { SpeedOverGround = 0.3 };
+        var v = TestAis.Vessel("ctx1").With(v => v.SpeedOverGround = 0.3);
         v.Apply("navigation.state", System.Text.Json.JsonSerializer.SerializeToElement("Anchored"));
 
         await Assert.That(v.NavigationState).IsEqualTo("anchored");
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsTrue();
+        await Assert.That(t.IsMoored(v, TestClock.FixedUtcNow)).IsTrue();
     }
 }

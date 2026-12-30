@@ -26,20 +26,15 @@ public sealed class StatsPageState
     /// <see cref="Totals"/>, the window was empty.</summary>
     public bool Answered { get; set; }
 
-    /// <summary>Whether the daily-breakdown table was expanded the
-    /// last time the helm looked. Liveaboards/voyagers leave it
-    /// open; daysailors close it; we round-trip the choice.</summary>
+    /// <summary>The table of the days is open.</summary>
     public bool ShowDaily { get; set; }
 
     /// <summary>Why the last compute got no track from the server; null
     /// when it answered.</summary>
     public ApiResult? Failure { get; set; }
 
-    /// <summary>The last computed totals, or null if no compute has
-    /// run yet. Cached as the actual record, not just the inputs -
-    /// the helm sees the SAME numbers they saw, even if the
-    /// underlying server data has shifted while they were on
-    /// /map.</summary>
+    /// <summary>The totals of the last compute that had points. The figures
+    /// themselves, so that the helm finds those they left.</summary>
     public StatsTotals? Totals { get; set; }
 
     /// <summary>The resolution <see cref="Totals"/> were computed at.</summary>

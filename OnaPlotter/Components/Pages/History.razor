@@ -1,4 +1,5 @@
-@* History playback: replay past track data on the map. *@
+@* Where the boat went: the track of a window on a map with playback, and its
+   trips as a table. *@
 
 @page "/history"
 @using OnaPlotter.Components.History
@@ -9,14 +10,10 @@
 @implements OnaPlotter.Services.Map.IHistoryMapCallbacks
 @using OnaPlotter.Services.Api
 @inject ITrackApi TrackApi
-@inject IChartApi ChartApi
-@inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject SignalkClient SignalkClient
 @inject NavigationManager Nav
 @inject IToastService Toasts
-@inject IConfirmationService Confirmations
-@inject OnaPlotter.Services.ShareService ShareService
-@inject OnaPlotter.Services.FileDownload Downloads
+@inject TripActions Trips
 @using OnaPlotter.Services.State
 @inject HistoryPageState State
 @inject ILogger<History> Logger
@@ -29,12 +26,7 @@
 <PageTitle>History</PageTitle>
 
 <div class="history-page">
-    @* Top toolbar: view-mode + filters + Load. Lives at the top so
-       the helm sees what window they're looking at AND can pick the
-       map/table view without scrolling past the playback strip. The
-       same filters drive both views (segments are computed from the
-       same fetched points whichever mode is active), so changing the
-       timespan / resolution refreshes both at once. *@
+    @* On top, as the window and the resolution are those of both views. *@
     <div class="history-top-bar">
         <div class="d-flex align-items-center gap-2 flex-wrap history-filters">
             <div class="btn-group btn-group-sm" role="group" aria-label="View mode">
@@ -53,14 +45,7 @@
                     <option value="@value">@label</option>
                 }
             </select>
-            @* Loading-aware Load button. While a fetch is in flight
-               the same button doubles as Cancel: helm tap signals
-               the in-flight CTS so a slow sat-link fetch can be
-               aborted without waiting it out. The button STAYS
-               enabled while loading (we want the cancel tap), the
-               spinner conveys "still working", and the title text
-               shifts to "tap to cancel" so the helm doesn't think
-               the second tap will racetrack a duplicate request. *@
+            @* Cancels a load that is out: over a satellite link one takes long. *@
             <button class="map-btn @(loading ? "loading-cancel" : "")"
                     @onclick="LoadOrCancel"
                     disabled="@(!loading && State.Window.Problem is not null)"
@@ -75,18 +60,11 @@
                     <span>Load</span>
                 }
             </button>
-            @* Stationary-as-dot toggle. Default ON: each stationary
-               segment collapses to a single dot at its
-               centroid so a 7-day window of swing-at-anchor doesn't
-               drown the moving passages in dashed grey. OFF brings
-               back the full polyline. Reuses the cached points +
-               segments - no refetch on flip, just a redraw.
-               Lives in the top toolbar alongside resolution because
-               both knobs control "what the helm sees for this data
-               window", not "what data we fetch". *@
+            @* On at first: a week at anchor would hide the passages under its
+               swinging. *@
             <label class="d-inline-flex align-items-center gap-1"
                    style="font-size:0.85rem; color:var(--sk-text-muted);"
-                   title="Stationary segments collapse to a single dot at their centroid; uncheck for the full dashed-grey track">
+                   title="Each stay is a single dot at its middle fix; uncheck for the full dashed-grey track">
                 <input type="checkbox" @bind="mapStationaryAsDot" @bind:after="RerenderMapSegments" />
                 Stationary as dot
             </label>
@@ -94,13 +72,9 @@
     </div>
 
     <div class="history-body">
-        @* Map div stays mounted in both views so the
-           map's state (tiles, layers, viewport) survives flips
-           between Map and Table views. We just hide it visually when
-           the table is on top. *@
-        @* data-map-ready: the readiness hook the UI tests wait on
-           (MapReadyHook; UiTests README "DOM hooks"). A
-           hidden map draws no frame, so it carries no data-map-ready. *@
+        @* Mounted under the table too, for its tiles and its viewport. A hidden
+           map draws no frame, so it has no data-map-ready, the hook the UI
+           tests wait on (MapReadyHook; UiTests README "DOM hooks"). *@
         <div id="historyMapDiv"
              class="@(State.View == HistoryView.Table ? "history-map-hidden" : "")"
              data-map-ready="@(State.View == HistoryView.Table ? null : _mapReady.Ready)"></div>
@@ -138,109 +112,12 @@
 
         @if (State.View == HistoryView.Table && segments.Length > 0)
         {
-            <div class="history-table-view">
-                <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
-                    <h3 class="mb-0 history-trips-title">Trips</h3>
-                    <span class="history-muted-sm">
-                        @VisibleSegments(segments).Count() of @segments.Length segments
-                    </span>
-                    <label class="d-inline-flex align-items-center gap-1 ms-auto history-text-sm">
-                        <input type="checkbox" @bind="tableShowStationary" />
-                        Show stationary
-                    </label>
-                </div>
-                <div class="history-table-scroll">
-                    <table class="table table-sm table-hover history-trip-table">
-                        <thead>
-                            <tr>
-                                <th>From</th>
-                                <th>To</th>
-                                <th class="text-end">Duration</th>
-                                <th class="text-end">Distance</th>
-                                <th class="text-end">SOG avg</th>
-                                <th class="text-end">SOG max</th>
-                                <th class="text-end">TWS avg</th>
-                                <th>Type</th>
-                                <th class="text-end">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @{
-                                int row = 0;
-                                foreach (var s in segments)
-                                {
-                                    int idx = row++;
-                                    if (s.IsStationary && !tableShowStationary) continue;
-                                    @* Click a row to open the trip detail
-                                       panel (rich stats + per-trip action
-                                       row). The "Open map" / "Save route" /
-                                       "Export" / "Share" buttons in the
-                                       Actions column stop propagation so
-                                       a tap on them doesn't ALSO open the
-                                       detail. The Open button carries the
-                                       "fly to map" intent explicitly so
-                                       the row click stays
-                                       reserved for "tell me more about
-                                       this trip". *@
-                                    <tr class="history-trip-row" @onclick="@(() => OpenTripDetail(idx))"
-                                        title="Click for trip detail">
-                                        <td data-label="From">@s.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)</td>
-                                        <td data-label="To">@Format.EndTime(s.StartUtc.ToLocalTime(), s.EndUtc.ToLocalTime())</td>
-                                        <td class="text-end" data-label="Duration">@Format.TimeToGo(s.Duration.TotalSeconds)</td>
-                                        <td class="text-end" data-label="Distance">@Format.WithUnit(s.DistanceMetres, Units.Distance)</td>
-                                        <td class="text-end" data-label="SOG avg">@Format.WithUnit(s.SogAvgMs, Units.Speed)</td>
-                                        <td class="text-end" data-label="SOG max">@Format.WithUnit(s.SogMaxMs, Units.Speed)</td>
-                                        <td class="text-end" data-label="TWS avg">@Format.WithUnit(s.WindSpeedAvgMs, Units.Speed)</td>
-                                        <td data-label="Type">@(s.IsStationary ? "Stationary" : "Moving")</td>
-                                        <td class="text-end history-trip-actions">
-                                            @* Action buttons. stopPropagation
-                                               on each click handler so the
-                                               row's open-detail handler
-                                               doesn't fire twice. Save /
-                                               Export / Share are only
-                                               offered on moving segments
-                                               (a stationary dwell isn't a
-                                               trip a friend would want).
-                                               Open map is fine on either
-                                               so the helm can fly to a
-                                               long anchor sit too. *@
-                                            <div class="d-inline-flex gap-1 flex-nowrap">
-                                                <button class="btn btn-sm btn-outline-secondary trip-action-btn"
-                                                        @onclick="() => OpenSegmentOnMap(idx)"
-                                                        @onclick:stopPropagation="true"
-                                                        title="Show this trip on the map">Open</button>
-                                                @if (!s.IsStationary)
-                                                {
-                                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
-                                                            @onclick="() => SaveSegmentAsRouteAsync(s)"
-                                                            @onclick:stopPropagation="true"
-                                                            title="Save this trip as a route on the SignalK server">Save</button>
-                                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
-                                                            @onclick="() => ExportSegmentAsync(s)"
-                                                            @onclick:stopPropagation="true"
-                                                            title="Download this trip as GPX or GeoJSON">Export</button>
-                                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
-                                                            @onclick="() => ShareSegmentAsync(s)"
-                                                            @onclick:stopPropagation="true"
-                                                            title="Share this trip via system share sheet or clipboard">Share</button>
-                                                }
-                                            </div>
-                                        </td>
-                                    </tr>
-                                }
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            <TripTable Segments="segments" @bind-ShowStationary="tableShowStationary"
+                       OnOpenDetail="OpenTripDetail" OnOpenOnMap="OpenSegmentOnMap"
+                       OnSave="SaveAsRoute" OnExport="Export" OnShare="Trips.ShareAsync" />
         }
 
-        @* Trip detail panel. Renders as an overlay above the table /
-           map when the helm clicks a row. Closes via the X button or
-           the Esc key (both the panel's own). Built as an
-           in-page panel rather than a Bootstrap modal so it inherits
-           the page's theme tokens cleanly without the modal-backdrop
-           opacity logic getting in the way. *@
+        @* Over the table and the map. *@
         @if (tripDetailIdx is int detailIdx
              && points is not null
              && detailIdx >= 0 && detailIdx < segments.Length)
@@ -250,87 +127,26 @@
                              PositionFormat="Settings.PositionFormat"
                              OnClose="CloseTripDetail"
                              OnOpenOnMap="@(() => OpenSegmentOnMap(detailIdx))"
-                             OnSave="@(() => SaveSegmentAsRouteAsync(segments[detailIdx]))"
-                             OnExport="@(() => ExportSegmentAsync(segments[detailIdx]))"
-                             OnShare="@(() => ShareSegmentAsync(segments[detailIdx]))" />
+                             OnSave="@(() => SaveAsRoute(segments[detailIdx]))"
+                             OnExport="@(() => Export(segments[detailIdx]))"
+                             OnShare="@(() => Trips.ShareAsync(segments[detailIdx]))" />
         }
     </div>
 
-    @* Bottom strip: playback + locate-boat + charts. ONLY rendered
-       in the map view - on the table the playback isn't
-       meaningful (no marker on screen) and the chart toggle
-       reorganises the underlying map which the helm can't see
-       anyway. *@
-    @if (State.View == HistoryView.Map)
-    {
-        var visibleCharts = VisibleCharts().ToList();
-        <div class="history-controls">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <button class="map-btn" @onclick="GoToBoat" title="Center on current boat position">
-                    @((MarkupString)Icons.Follow) Boat
-                </button>
-                @* Charts toggle. Minimal version of the Map page's
-                   LayersPanel: just a flat list of available charts
-                   with a checkbox each. The list holds those in view
-                   and those switched on, so the picker doesn't drown
-                   the helm in irrelevant chart entries on a passage
-                   review (a 10-NM Solent zoom doesn't need to list
-                   the helm's Med-coast offline tiles).
-                   No quick-bar, no drag-reorder, no persistence -
-                   chart selection is per-session here so opening
-                   History to review a passage doesn't clobber the
-                   helm's chart preferences on the live Map page. *@
-                @if (visibleCharts.Count > 0 || enabledChartIds.Count > 0)
-                {
-                    <button class="map-btn" @onclick="ToggleChartsPanel"
-                            title="Show / hide chart layers (filtered to map viewport)">
-                        Charts (@enabledChartIds.Count / @visibleCharts.Count)
-                    </button>
-                }
-            </div>
-
-            @if (chartsPanelOpen)
-            {
-                <div class="history-charts-panel">
-                    @foreach (var chart in visibleCharts)
-                    {
-                        @* Same gate as the Map page's Layers panel: a chart
-                           Ona cannot draw is listed greyed with its format
-                           badge and cannot be ticked. *@
-                        var kind = chart.RenderKind;
-                        bool renderable = chart.IsRenderable;
-                        string? badge = OnaPlotter.Models.ChartRenderKindText.Badge(chart, kind);
-                        string? refusal = OnaPlotter.Models.ChartRenderKindText.Refusal(chart);
-                        <label @key="chart.Identifier"
-                               class="@(renderable ? "d-flex align-items-center gap-2 history-charts-item" : "d-flex align-items-center gap-2 history-charts-item chart-item-unsupported")"
-                               title="@refusal">
-                            <input type="checkbox"
-                                   checked="@enabledChartIds.Contains(chart.Identifier)"
-                                   disabled="@(!renderable)"
-                                   @onchange="e => ToggleChart(chart, e)" />
-                            <span>@(string.IsNullOrEmpty(chart.Name) ? chart.Identifier : chart.Name)</span>
-                            @if (badge is not null)
-                            {
-                                <span class="chart-format-badge" aria-label="@($"{badge}: {refusal}")">@badge</span>
-                            }
-                        </label>
-                    }
-                    @if (visibleCharts.Count == 0)
-                    {
-                        <div class="history-empty-msg">
-                            No charts cover the current viewport.
-                        </div>
-                    }
-                </div>
-            }
-
-            @if (points is { Length: > 0 })
-            {
-                <HistoryPlayback Points="points" StartIndex="playbackIndex" OnShow="ShowPlayback"
-                                 @bind-Speed="playbackSpeed" />
-            }
-        </div>
-    }
+    @* The controls of the map. Like the map they stay mounted under the table,
+       for the charts that are switched on; playback rests there. *@
+    <div class="history-controls" hidden="@(State.View == HistoryView.Table)">
+        <HistoryCharts @ref="_charts">
+            <button class="map-btn" @onclick="GoToBoat" title="Center on current boat position">
+                @((MarkupString)Icons.Follow) Boat
+            </button>
+        </HistoryCharts>
+        @if (State.View == HistoryView.Map && points is { Length: > 0 })
+        {
+            <HistoryPlayback Points="points" StartIndex="playbackIndex" OnShow="ShowPlayback"
+                             @bind-Speed="playbackSpeed" />
+        }
+    </div>
 </div>
 
 @code {
@@ -347,10 +163,7 @@
     // The map and its module; disposed with the page.
     private IHistoryMap? _map;
     private readonly MapReadyHook _mapReady = new();
-    // Rich points (lat/lon + timestamp + sog/cog/wind) drive both the
-    // playback (its marker moves through this list, indices stable)
-    // and the segmenter (stationary vs moving classification + per-
-    // segment stats).
+    // The track, null before the first answer, and its stays and trips.
     private TrackPoint[]? points;
     private TrackSegment[] segments = [];
     // Where playback stands and how fast it goes, for when its strip comes back
@@ -361,51 +174,16 @@
     // is only for a page that has none.
     private bool loadAsked;
     private ApiResult? loadFailure;
-    /// <summary>True while a LoadTrack fetch is in flight. Drives the
-    /// Load button's spinner and Cancel label so a slow History API
-    /// (sat-link, large window) doesn't have helms tapping Load
-    /// repeatedly thinking the page froze.</summary>
     private bool loading;
-    /// <summary>Cancellation source for the in-flight LoadTrack fetch.
-    /// Tapping the Loading… button (which doubles as Cancel while a
-    /// fetch is in flight) signals this CTS, the History API call
-    /// throws OperationCanceledException, and we drop back to the
-    /// idle state without applying a partial result. Helm-initiated
-    /// cancel is silent (no error toast); a server / network failure
-    /// is still surfaced by the underlying API layer's toast.</summary>
+    // The load in flight, for Cancel and Dispose.
     private CancellationTokenSource? _loadCts;
-    /// <summary>True when the helm tapped the Cancel button to abort
-    /// the in-flight fetch (vs the timeout firing on its own).
-    /// Used in the OperationCanceledException catch to decide whether
-    /// to surface a "fetch timed out" toast: helm-tap gets silence
-    /// because they know they tapped; timeout gets explained.</summary>
+    // The helm cancelled the load: nothing to tell, unlike after a timeout.
     private bool _userInitiatedCancel;
     private bool tableShowStationary;
-    /// <summary>Map-side stationary render mode. <c>true</c> (default)
-    /// collapses each stationary segment to a single dot at
-    /// its centroid - visually quiet, the eye walks moving-trip
-    /// passages without getting tangled in dwell jitter. <c>false</c>
-    /// brings back the full dashed-grey polyline so the helm can see
-    /// where the boat actually swung at anchor. Independent of
-    /// <see cref="tableShowStationary"/> (table-row filter) so the
-    /// two views can be tuned separately for the same data.</summary>
     private bool mapStationaryAsDot = true;
-    // Chart-layer state. Loaded once from IChartApi after the map
-    // initialises. enabledChartIds holds the per-session set; no
-    // persistence (the Map page's IChartSettings is not shared with
-    // this page on purpose, so opening History to review yesterday
-    // doesn't clobber the helm's live-Map chart preferences).
-    private List<OnaPlotter.Models.SignalkChart>? availableCharts;
-    private readonly HashSet<string> enabledChartIds = new(StringComparer.Ordinal);
-    private bool chartsPanelOpen;
-    /// <summary>Open trip-detail target. Index into the FULL
-    /// <c>segments</c> array (not the visible-segments filter).
-    /// Null when no detail panel is open.</summary>
+    private HistoryCharts _charts = null!;
+    // The trip whose detail is open, by its index in segments.
     private int? tripDetailIdx;
-    /// <summary>Last-seen viewport bounds, updated when the map settles so
-    /// the chart-picker can re-filter without asking the map every render.
-    /// Null until known.</summary>
-    private GeoBounds? viewportBounds;
 
     protected override void OnInitialized()
     {
@@ -464,14 +242,11 @@
             _map = map;
             _mapReady.Attach(map.Health, () => _ = InvokeAsync(StateHasChanged));
 
-            // Initialize map. Default center on the boat's current position if available,
-            // otherwise a generic fallback.
+            // Without a fix somewhere in the middle of Europe, zoomed out.
             double lat = SignalkClient.Data.Latitude ?? 47.4;
             double lon = SignalkClient.Data.Longitude ?? 8.5;
             int zoom = SignalkClient.Data.Latitude is not null ? 13 : 8;
 
-            // The page is the map's callback target: viewport changes refresh
-            // the bbox-filtered chart picker, segment taps open the trip.
             _map.Init("historyMapDiv", lat, lon, zoom,
                 HistoryBaseLayer.For(VectorBase.Chart.GetTileUrl()), this);
             TellChartTheme(_map);
@@ -493,7 +268,7 @@
             DrawBoatMarker();
             SignalkClient.OnDataChanged += HandleDataChanged;
 
-            await Task.WhenAll(FirstLoadAsync(), ListChartsAsync());
+            await Task.WhenAll(FirstLoadAsync(), _charts.StartAsync(_map));
         }
         catch (Exception ex)
         {
@@ -517,20 +292,6 @@
         // The trip is drawn and fitted: with the first frame, the UI tests'
         // data-map-ready.
         _mapReady.MarkPageReady();
-        StateHasChanged();
-    }
-
-    // Once: the chart toggle is per session, with no saved set to keep in
-    // step. A server without charts gives none, and no Charts button.
-    private async Task ListChartsAsync()
-    {
-        try
-        {
-            // The vector base map is this map's base layer already, and S-57
-            // charts are not drawn here.
-            availableCharts = [.. (await ChartApi.GetAllAsync()).Where(c => c.VectorStyleId is null)];
-        }
-        catch (HttpRequestException) { availableCharts = []; }
         StateHasChanged();
     }
 
@@ -574,20 +335,10 @@
         DrawBoatMarker();
     }
 
-    /// <summary>Parse <c>?from=&amp;to=&amp;resolution=&amp;view=table</c> from the
-    /// current URL and apply to the page state. Used for the Stats
-    /// page's "View these trips" drill-down: the link encodes the
-    /// helm's chosen window + a request for table view, History
-    /// reads it, switches to custom mode + table mode, then
-    /// LoadTrack picks up the values.
-    /// <para>
-    /// Robust to malformed input: any unparseable timestamp is
-    /// silently ignored and the page falls back to its preset
-    /// default. Same posture as the Map page's
-    /// <c>?focus=</c> / <c>?edit=</c> handlers; the helm shouldn't
-    /// see a stack trace because someone hand-edited the URL.
-    /// </para>
-    /// </summary>
+    /// <summary>Takes over the window, the resolution and the view of a link
+    /// (<c>?from=&amp;to=&amp;resolution=&amp;view=table</c>), as Stats gives one
+    /// for its trips. What cannot be read is left out: a link typed by hand
+    /// must not end the page.</summary>
     private void ApplyQueryParams()
     {
         try
@@ -609,263 +360,27 @@
                 State.Window = linked;
             }
 
-            // View: only "table" is meaningful as a deep-link target;
-            // "map" is the default. Falls through silently for
-            // anything else.
             if (view == "table") State.View = HistoryView.Table;
         }
-        catch (UriFormatException) { /* unparseable URI; keep defaults */ }
+        catch (UriFormatException) { }
     }
 
-    private void ToggleChartsPanel()
-    {
-        chartsPanelOpen = !chartsPanelOpen;
-        if (chartsPanelOpen)
-        {
-            // Refresh the cached viewport bounds when the panel opens
-            // so a freshly-rendered list reflects the current map
-            // view - otherwise the helm sees stale entries from the
-            // last move until the next pan.
-            RefreshViewportBounds();
-        }
-    }
+    // Segments come with the points they were made of.
+    private Task SaveAsRoute(TrackSegment trip) => Trips.SaveAsRouteAsync(trip, trip.PointsIn(points!));
 
-    /// <summary>Pull the current viewport bounds and stash on
-    /// <see cref="viewportBounds"/>. Used by the chart picker's bbox filter.
-    /// Silently no-ops while the page tears down or the map is not ready, so
-    /// a load-time invocation can't crash the page.</summary>
-    private void RefreshViewportBounds()
-    {
-        if (_map is null) return;
-        if (_map.GetViewportBounds() is [var south, var west, var north, var east])
-            viewportBounds = new(south, west, north, east);
-    }
+    private Task Export(TrackSegment trip) => Trips.ExportAsync(trip, trip.PointsIn(points!));
 
-    /// <summary>The charts to offer: those in view, and those switched on
-    /// wherever they are, or nothing could switch them off.</summary>
-    private IEnumerable<SignalkChart> VisibleCharts() => (availableCharts ?? [])
-        .Where(c => enabledChartIds.Contains(c.Identifier) || LayerLists.IsInView(c, viewportBounds));
-
-    /// <summary>Filter segments according to the table's current
-    /// stationary toggle. Used by both the row count and the table
-    /// body iteration so they stay in sync.</summary>
-    private IEnumerable<TrackSegment> VisibleSegments(TrackSegment[] all) =>
-        tableShowStationary ? all : all.Where(s => !s.IsStationary);
-
-    // The ids of the routes whose save did not go through, by the start of the
-    // trip: the server may have one all the same, and the next try writes over
-    // it.
-    private readonly Dictionary<DateTime, string> _unsavedRouteIds = [];
-
-    // The trip starts whose save is under way: a second one of the same trip
-    // would write a route under the first one's id, or one more.
-    private readonly HashSet<DateTime> _routeSaves = [];
-
-    /// <summary>Promote a moving segment to a saved SignalK route.
-    /// Helm wants this when an unplanned passage turned out useful
-    /// ("we found a nice anchorage; do that again next time"); the
-    /// existing route picker is then a one-click "Activate" away
-    /// from re-running it.
-    /// <para>
-    /// Default name = "Trip yyyy-MM-dd HH:mm" so saved trips list
-    /// naturally; the helm can rename later via the Resources page or the
-    /// Layers panel.
-    /// </para>
-    /// </summary>
-    private async Task SaveSegmentAsRouteAsync(TrackSegment s)
-    {
-        if (points is null) return;
-        // Read now: a load may bring another track while the helm types a name.
-        var track = s.PointsIn(points);
-
-        // Suggest a name, let the helm tweak before commit. Cancel
-        // = abort. Whitespace-only = use the suggestion.
-        string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
-        var chosen = await Confirmations.PromptAsync(
-            $"Save this trip ({Format.TimeToGo(s.Duration.TotalSeconds)}, "
-            + $"{Units.Distance.Text(s.DistanceMetres)} {Units.Distance.Symbol}) as a route. Name:",
-            initialValue: suggested,
-            confirmLabel: "Save");
-        if (chosen is null) return;
-        string name = string.IsNullOrWhiteSpace(chosen) ? suggested : chosen;
-
-        // Thin the dense GPS sample stream down to a waypoint set that
-        // preserves the leg's shape but is sane to push to a chart-
-        // plotter or replay later. 10 m perpendicular tolerance keeps
-        // headland turns and channel kinks while collapsing GPS-noise
-        // wiggle on straight runs. Endpoints always survive so the
-        // saved route still starts / ends where the trip did.
-        var coords = RouteSimplify.Rdp([.. track.Select(p => new[] { p.Latitude, p.Longitude })], RouteSimplify.TrackToRouteToleranceMeters);
-
-        if (!_routeSaves.Add(s.StartUtc))
-        {
-            Toasts.Warning("This trip is being saved already");
-            return;
-        }
-        ResourceWriteResult<SignalkRoute> r;
-        if (!_unsavedRouteIds.TryGetValue(s.StartUtc, out var id))
-            _unsavedRouteIds[s.StartUtc] = id = ResourceId.New();
-        try { r = await ResourceStore.CreateRouteAsync(id, name, [.. coords]); }
-        catch (Exception ex) { Toasts.LogException(ex, "Save route"); return; }
-        finally { _routeSaves.Remove(s.StartUtc); }
-        if (!r.Success)
-        {
-            string next = r.Outcome == WriteOutcome.Unknown ? ". Saving again writes over it" : "";
-            Toasts.Error($"Save route failed: {r.Error ?? "server rejected"}{next}");
-            return;
-        }
-        _unsavedRouteIds.Remove(s.StartUtc);
-        Toasts.Success($"Saved as route '{name}'");
-    }
-
-    /// <summary>Row "Open" button: switch to map view and ask the map
-    /// to fit the segment's bounds. Index is into the full
-    /// <c>segments</c> array (NOT the filtered one) so the map can
-    /// look up the matching layer. Closes the trip-detail panel if it
-    /// was open over the table.</summary>
-    private async Task OpenSegmentOnMap(int segmentIndex)
+    // Leaves the trip's detail, which would cover the map.
+    private void OpenSegmentOnMap(int segmentIndex)
     {
         tripDetailIdx = null;
         State.View = HistoryView.Map;
-        // Let the page re-render with the map visible before we ask
-        // it to fit bounds. Without the StateHasChanged + small
-        // yield, fitBounds runs while the map is still display:none
-        // and the map has zero dimensions for the viewport (next
-        // tile fetch then misses the visible area entirely).
-        StateHasChanged();
-        await Task.Yield();
         _map?.FitSegment(segmentIndex);
     }
 
-    /// <summary>Row click: open the trip detail panel for the segment
-    /// at <paramref name="segmentIndex"/>. The detail view shows
-    /// rich stats (avg / max / min SOG, TWS, dwell breakdown,
-    /// heading distribution) and the same per-trip action buttons
-    /// the table row carries - so the helm can drive everything
-    /// from the detail panel without going back to the table.</summary>
-    private void OpenTripDetail(int segmentIndex)
-    {
-        tripDetailIdx = segmentIndex;
-    }
+    private void OpenTripDetail(int segmentIndex) => tripDetailIdx = segmentIndex;
 
-    private void CloseTripDetail()
-    {
-        tripDetailIdx = null;
-    }
-
-    /// <summary>GPX or GeoJSON download of the trip. The format
-    /// chooser uses the shared confirmation modal so the helm sees
-    /// the same dialog they use for waypoints / routes / regions on
-    /// the Resources page; cancel = abort.</summary>
-    private async Task ExportSegmentAsync(TrackSegment s)
-    {
-        if (points is null) return;
-        // Read now: a load may bring another track while the helm picks a format.
-        var track = s.PointsIn(points);
-
-        const string FormatGpx = "GPX";
-        const string FormatGeoJson = "GeoJSON";
-        var picked = await Confirmations.ChooseAsync(
-            "Export this trip as which format?",
-            [FormatGpx, FormatGeoJson]);
-        if (picked is null) return;
-
-        // Two-step flow for GPX: after the format pick, ask which
-        // optional per-trkpt extensions to include. The three fields
-        // (speed / course / depth) all sit under the Garmin
-        // TrackPointExtension v2 namespace which OpenCPN, SeaPilot,
-        // Navionics, B&G and Garmin devices all read by convention.
-        // GeoJSON skips this step - its per-feature properties bag
-        // already carries the segment-level aggregates, and per-point
-        // extras would bloat the trip Feature without standard
-        // consumers reading them.
-        GpxTrackPointOptions gpxOptions = GpxTrackPointOptions.None;
-        if (picked == FormatGpx)
-        {
-            const string OptSpeed = "Speed";
-            const string OptCourse = "Course";
-            const string OptDepth = "Depth";
-            var fields = await Confirmations.MultiChooseAsync(
-                "Include which per-point fields in the GPX?",
-                [OptSpeed, OptCourse, OptDepth],
-                defaults: [OptSpeed, OptCourse, OptDepth]);
-            if (fields is null) return;
-            gpxOptions = new GpxTrackPointOptions(
-                Speed: fields.Contains(OptSpeed),
-                Course: fields.Contains(OptCourse),
-                Depth: fields.Contains(OptDepth));
-        }
-
-        string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH-mm}";
-        string? content = picked == FormatGpx
-            ? ResourceExporter.TripGpx(suggested, track, gpxOptions)
-            : ResourceExporter.TripGeoJson(suggested, s, track);
-        if (content is null)
-        {
-            Toasts.Error("Couldn't build export - trip has no usable geometry.");
-            return;
-        }
-
-        string ext = picked == FormatGpx ? "gpx" : "geojson";
-        try
-        {
-            if (await Downloads.SaveAsync(suggested, ext, content) is { } filename)
-                Toasts.Success($"Exported {filename}");
-        }
-        catch (JSException ex) { Toasts.LogException(ex, "Export"); }
-    }
-
-    /// <summary>Web Share API (system share sheet on iPad / Android
-    /// Chrome) with a clipboard fallback when the API isn't
-    /// available. Shares a human-readable recap (from / to / distance
-    /// / duration / SOG / min depth) rather than GeoJSON: the share
-    /// sheet's typical target is a chat message to a friend, where a
-    /// few readable lines beat a wall of coordinates. Helms who want
-    /// the raw geometry use the Export button alongside.</summary>
-    private async Task ShareSegmentAsync(TrackSegment s)
-    {
-        string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
-        string content = TripSummary.Build(suggested, s, Settings.PositionFormat, Units);
-        await ShareService.ShareTextAsync(suggested, content);
-    }
-
-    private void ToggleChart(OnaPlotter.Models.SignalkChart chart, ChangeEventArgs e)
-    {
-        bool turningOn = e.Value is bool b && b;
-        var tileUrl = chart.GetTileUrl();
-        if (string.IsNullOrEmpty(tileUrl)) return;
-        if (turningOn)
-        {
-            // The picker disables the checkbox; this keeps a non-raster
-            // chart off the raster tile layer, where it would draw blank.
-            if (!chart.IsRenderable) return;
-            enabledChartIds.Add(chart.Identifier);
-            AddHistoryChartLayer(chart, tileUrl);
-        }
-        else
-        {
-            enabledChartIds.Remove(chart.Identifier);
-            RemoveHistoryChartLayer(chart.Identifier);
-        }
-    }
-
-    /// <summary>Adds a bounds-clipped chart tile layer to the History
-    /// map at the standard 0.85 opacity. The Map page's chart stack
-    /// (opacity ramp, z-ordering, upscale) is not reused: the helm rarely
-    /// stacks charts on History (one passage = one chart series).</summary>
-    private void AddHistoryChartLayer(
-        OnaPlotter.Models.SignalkChart chart, string tileUrl)
-    {
-        if (_map is null) return;
-        _map.AddChartLayer(chart.Identifier, tileUrl,
-            chart.MinZoom ?? 0, chart.MaxZoom ?? 0, 0.85,
-            chart.Bounds);
-    }
-
-    private void RemoveHistoryChartLayer(string id)
-    {
-        _map?.RemoveChartLayer(id);
-    }
+    private void CloseTripDetail() => tripDetailIdx = null;
 
     // The Load button, which is Cancel while a fetch is in flight.
     private Task LoadOrCancel()
@@ -883,10 +398,7 @@
         loadAsked = true;
         loading = true;
         _userInitiatedCancel = false;
-        // New CTS per fetch - one-shot CTS objects are simpler than
-        // resetting state on a reused instance, and cheap (no
-        // unmanaged handles in the cancel path here).
-        var cts = new CancellationTokenSource(HistoryWindow.AnswerTimeout, Time);
+        using var cts = new CancellationTokenSource(HistoryWindow.AnswerTimeout, Time);
         _loadCts = cts;
         try
         {
@@ -894,13 +406,8 @@
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            // Three paths feed this: a helm tap, the page leaving, or the
-            // timeout. The first two set a flag; with neither set
-            // the timeout expired and we owe the
-            // helm a toast explaining why the fetch dropped without
-            // their tap. Either way, leave the previous map / segments
-            // on screen - a half-applied fetch result wouldn't have
-            // made it past the throwing await.
+            // The former track stays, whether the helm cancelled, the page left
+            // or the server took too long.
             if (!_userInitiatedCancel && !_disposed)
             {
                 double waited = HistoryWindow.AnswerTimeout.TotalSeconds;
@@ -911,10 +418,7 @@
         finally
         {
             loading = false;
-            // Defensive: if a sibling tap ran the cancel path and
-            // assigned a new CTS in between, don't clobber that one.
-            if (ReferenceEquals(_loadCts, cts)) _loadCts = null;
-            cts.Dispose();
+            _loadCts = null;
         }
     }
 
@@ -923,17 +427,8 @@
         var window = State.Window;
         var (from, to) = window.Resolve(Time.GetUtcNow(), Time.LocalTimeZone);
 
-        // No viewport bbox is sent. The helm wants the full track for
-        // the chosen time window regardless of where they happen to
-        // have zoomed; bbox-filtering would show only the marina of
-        // yesterday's passage when the map is zoomed in on it. Time-
-        // window + resolution are the only filters.
-        //
-        // Rich fetch: timestamps + sog + wind in one round-trip.
-        // Segmenter splits into stationary/moving runs which the map
-        // draws with distinct styling + per-segment hover tooltips.
-        // CT lets the helm cancel a slow sat-link fetch via the
-        // Loading…/Cancel button.
+        // The whole window, wherever it was sailed: the view may show no more
+        // than yesterday's marina.
         var samplingStep = TrackChoices.SpanOf(State.Resolution, fallback: TimeSpan.FromMinutes(5));
         var answer = await TrackApi.GetServerTrackPointsAsync(
             from: window.IsCustom ? from : null, to: window.IsCustom ? to : null, window: window.Length, resolution: samplingStep, ct: ct);
@@ -959,19 +454,13 @@
         DrawBoatMarker();
     }
 
-    /// <summary>Re-render the cached points + segments onto the map
-    /// without re-fetching. Called after a fresh fetch or a new map (with
-    /// <paramref name="fitBounds"/> true so the
-    /// viewport snaps to the loaded data) and from
-    /// <see cref="RerenderMapSegments"/> when the helm flips the
-    /// stationary-as-dot toggle (without fitBounds so the helm's
-    /// chosen pan / zoom survives the re-render).</summary>
+    /// <summary>Draws the loaded track. Only one that is new on the map is
+    /// fitted: else the view stays as the helm chose it.</summary>
     private void RenderMapSegments(bool fitBounds)
     {
         if (points is null || _map is null) return;
         _mapUnits = Units;
-        // Style, colour and tooltip are all decided by HistorySegmentRender;
-        // the map only draws the payload. An empty one clears the track.
+        // An empty payload clears the track.
         var segPayload = HistorySegmentRender.BuildSegmentPayload(
             points, segments, Units, stationaryAsDot: mapStationaryAsDot);
         _map.RenderSegments(segPayload, fitBounds);
@@ -984,21 +473,9 @@
         _map.SetPlaybackMarker(pt.Latitude, pt.Longitude, HistorySegmentRender.PlaybackColor);
     }
 
-    /// <summary>Bound to the "Stationary as dot" checkbox via
-    /// <c>@bind:after</c> so flipping the toggle re-renders the
-    /// cached segments without a fresh API fetch. Cheap because
-    /// every per-segment polyline / dot is rebuilt from the same
-    /// coord arrays we already have in memory.</summary>
-    private void RerenderMapSegments()
-    {
-        RenderMapSegments(fitBounds: false);
-    }
+    private void RerenderMapSegments() => RenderMapSegments(fitBounds: false);
 
-    /// <summary>Map-side polyline / dot click handler. Mirrors the
-    /// table-row click: opens the trip detail panel for the segment
-    /// the helm picked. Index is into the FULL <c>segments</c> array
-    /// (matches the order the map got via <c>BuildSegmentPayload</c>) so
-    /// stationary toggle changes don't shift the indexing.</summary>
+    // The callback runs outside an event of the page.
     public async Task OpenTripDetailFromMap(int idx)
     {
         if (idx < 0 || idx >= segments.Length) return;
@@ -1014,18 +491,8 @@
         _map?.MovePlaybackMarker(pt.Latitude, pt.Longitude);
     }
 
-    /// <summary>The map's viewport-settled callback, after a move or a zoom,
-    /// carrying the new viewport bounds. Re-renders so the chart-picker's
-    /// bbox filter shows the charts that actually cover the map area in front
-    /// of the helm. Cheap; doesn't refetch chart metadata.</summary>
-    public void OnHistoryViewportChanged(double south, double west, double north, double east)
-    {
-        viewportBounds = new(south, west, north, east);
-        // Only fire StateHasChanged when the chart panel is actually
-        // visible - otherwise every pan would re-render the page
-        // for no UX win.
-        if (chartsPanelOpen) StateHasChanged();
-    }
+    public void OnHistoryViewportChanged(double south, double west, double north, double east) =>
+        _charts.ShowView(new(south, west, north, east));
 
     // Set first in Dispose, so a map still importing when the page
     // leaves is released by OnAfterRenderAsync instead of leaking.
@@ -1040,11 +507,7 @@
         PageTheme.Applied -= RefreshPalette;
         SignalkClient.OnDataChanged -= HandleDataChanged;
         _vectorHold?.Dispose();
-        // Abort any in-flight LoadTrack so the API call doesn't
-        // continue past the page being torn down (would StateHasChanged
-        // on a disposed component and surface as a noisy log line).
-        try { _loadCts?.Cancel(); _loadCts?.Dispose(); _loadCts = null; }
-        catch (ObjectDisposedException) { /* already disposed */ }
+        _loadCts?.Cancel();
         // Removes the map (a teardown error is logged, never thrown),
         // and releases its renderer.
         _mapReady.Dispose();

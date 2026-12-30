@@ -189,22 +189,13 @@ describe('revealInElement', () => {
 });
 
 describe('scrollElementToBottom', () => {
-    it('glides to the end unless told not to', () => {
-        const { scrollElementToBottom } = boot();
-        const calls = [];
-        const el = { scrollHeight: 500, scrollTo: (to) => calls.push({ ...to }) };
-        scrollElementToBottom(el);
-        scrollElementToBottom(el, 'instant');
-        assert.deepEqual(calls, [{ top: 500, behavior: 'smooth' }, { top: 500, behavior: 'instant' }]);
-    });
-
-    it('sets the position without scrollTo and takes an element that is gone', () => {
+    it('sets the position to the end and takes an element that is gone', () => {
         const { scrollElementToBottom } = boot();
         const el = { scrollHeight: 500, scrollTop: 0 };
         scrollElementToBottom(el);
         assert.equal(el.scrollTop, 500);
         assert.doesNotThrow(() => scrollElementToBottom(null));
-        assert.doesNotThrow(() => scrollElementToBottom({ scrollTo() { throw new Error('detached'); } }));
+        assert.doesNotThrow(() => scrollElementToBottom({ get scrollHeight() { throw new Error('detached'); } }));
     });
 });
 

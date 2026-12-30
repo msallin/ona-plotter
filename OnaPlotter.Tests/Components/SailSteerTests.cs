@@ -40,17 +40,17 @@ public class SailSteerTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: data,
-            track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            track: new TrackBuffer(TestClock.New()),
+            ais: TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            atons: TestAis.Atons(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
+            time: TestClock.New());
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new NoPolar());
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
         return ctx.Render<SailSteer>();
     }
 

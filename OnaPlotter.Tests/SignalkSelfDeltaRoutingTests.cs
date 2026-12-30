@@ -61,7 +61,7 @@ public class SignalkSelfDeltaRoutingTests
     private static Rig NewRig()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
-        var ais = new AisStore(time);
+        var ais = TestAis.Store(time);
         var track = new TrackBuffer(time);
         var notifs = new ServerNotificationStore();
         var radar = new RadarStateStore(time, new FakeBaseUrl());
@@ -74,7 +74,7 @@ public class SignalkSelfDeltaRoutingTests
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: notifs,
-            atons: new AtonStore(),
+            atons: TestAis.Atons(time),
             radarState: radar,
             time: time);
         var rig = new Rig { Client = client, Ais = ais, Track = track, Notifications = notifs, Radar = radar, Time = time };

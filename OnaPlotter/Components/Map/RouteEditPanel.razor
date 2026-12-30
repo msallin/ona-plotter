@@ -1,3 +1,5 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
 @* Route-edit overlay: hint banner at the top, a numbered waypoint list
    anchored top-right, and the control bar above the bottom controls.
    Visible only while the parent is in edit mode.
@@ -29,7 +31,9 @@
 {
     @* .collapsible: only the route list toggles, so only it gets the
        taller expanded sheet on compact maps (app.css). *@
-    <div class="route-edit-list collapsible @(IsCollapsed ? "collapsed" : "")"
+    @* .labelled: of a virtual list only the rows in view set the width, which
+       would change while scrolling past names of other lengths. *@
+    <div class="route-edit-list collapsible @(IsCollapsed ? "collapsed" : "") @(PointLabels is null ? "" : "labelled")"
          aria-label="Route waypoints">
         <button type="button"
                 class="route-edit-list-header"
@@ -43,19 +47,18 @@
         </button>
         @if (!IsCollapsed)
         {
-            @* @ref grabs the <ol> so OnAfterRenderAsync can scroll the
-               newest entry into view after an Add. JS-side scrollIntoView
-               on the LAST <li> isn't a thing in Blazor without ref, and
-               scrollTop = scrollHeight is more direct anyway. *@
+            @* @ref is what OnAfterRenderAsync scrolls after an Add. Only the
+               rows in view are drawn: an imported route is long, and the page
+               renders this panel several times a second during a drag. *@
             <ol class="route-edit-list-items"
                 id="route-edit-list-items"
                 @ref="_itemsRef">
-                @for (int i = 0; i < Coords.Length; i++)
-                {
-                    var idx = i;
-                    var c = Coords[idx];
-                    var label = PointLabels is not null && idx < PointLabels.Length ? PointLabels[idx] : null;
-                    <li class="route-edit-wp-row">
+                <Virtualize Items="_indices" ItemSize="RowHeight" SpacerElement="li" Context="idx">
+                    @{
+                        var c = Coords[idx];
+                        var label = PointLabels is not null && idx < PointLabels.Length ? PointLabels[idx] : null;
+                    }
+                    <li class="route-edit-wp-row" @key="idx">
                         <span class="route-edit-wp-badge">@(idx + 1)</span>
                         @if (string.IsNullOrEmpty(label))
                         {
@@ -79,7 +82,7 @@
                             ×
                         </button>
                     </li>
-                }
+                </Virtualize>
             </ol>
         }
     </div>
@@ -90,8 +93,7 @@
            value="@Name" @oninput="OnNameInput" />
     <span class="route-edit-stats">@Stats</span>
     @{
-        bool enoughPoints = (Coords?.Length ?? 0) >= 2;
-        bool canSave = enoughPoints && !Saving;
+        bool canSave = HasEnoughPoints && !Saving;
     }
     @* Undo: takes the last change back, a removed waypoint as well as a drag
        that slipped. A glyph on a compact map, as Reverse. *@
@@ -108,9 +110,9 @@
        the glyph instead of the word so the name input keeps its room;
        the aria-label names the button either way. *@
     <button class="map-btn route-edit-glyph-btn route-edit-reverse" @onclick="OnReverse"
-            disabled="@(!enoughPoints || Saving)"
+            disabled="@(!HasEnoughPoints || Saving)"
             aria-label="Reverse waypoint order"
-            title="@(!enoughPoints ? "Need at least 2 waypoints" : "Reverse waypoint order")">
+            title="@(!HasEnoughPoints ? "Need at least 2 waypoints" : "Reverse waypoint order")">
         <span class="route-edit-glyph" aria-hidden="true">&#8644;</span>
         <span class="route-edit-word">Reverse</span>
     </button>
@@ -122,7 +124,7 @@
              removes the "wait, which button do I want?" pause. *@
     <button class="map-btn active" @onclick="OnSave"
             disabled="@(!canSave)"
-            title="@(Saving ? "Saving..." : !enoughPoints ? "Need at least 2 waypoints" : "Save route")">
+            title="@SaveTitle("Save route")">
         @(Saving ? "Saving..." : "Save")
     </button>
     @* Save as copy: only meaningful when editing an existing route
@@ -134,21 +136,17 @@
     {
         <button class="map-btn" @onclick="OnSaveAsCopy"
                 disabled="@(!canSave)"
-                title="@(Saving ? "Saving..." : !enoughPoints ? "Need at least 2 waypoints" : "Save as a new route, leave the original unchanged")">
+                title="@SaveTitle("Save as a new route, leave the original unchanged")">
             Save copy
         </button>
     }
-    @* Save & Go: only useful when the route is NOT already active -
-       saves AND sets it as the active course in one tap. Hidden when
-       the route is already active because Save and Save & Go would
-       then perform identical operations and the duplicated button
-       just adds confusion. The Saving gate stops a double-tap from
-       posting two identical routes. *@
+    @* Save & Go: saves and sets the route as the active course in one
+       tap. *@
     @if (!IsEditingActiveRoute)
     {
         <button class="map-btn" @onclick="OnSaveAndGo"
                 disabled="@(!canSave)"
-                title="@(Saving ? "Saving..." : !enoughPoints ? "Need at least 2 waypoints" : "Save and start navigating")">
+                title="@SaveTitle("Save and start navigating")">
             @(Saving ? "Starting..." : "Save & Go")
         </button>
     }
@@ -170,28 +168,31 @@
     /// the tier: collapsed on a compact map, expanded elsewhere. A
     /// helm toggle sticks for the lifetime of the edit session (the
     /// panel unmounts on Cancel / Save, so a fresh edit starts from
-    /// the tier default again).</summary>
+    /// the tier default again).
+    /// <para>Collapsed while the tier is unknown: on an asynchronous
+    /// runtime a list that opens a frame late on a wide map costs less
+    /// than one covering a phone's chart for a frame. WebAssembly reads
+    /// the tier in the same frame.</para></summary>
     private bool? _collapsed;
 
-    /// <summary>Collapsed while the tier is still unknown. In the app
-    /// (WebAssembly) the tier is read synchronously right after the
-    /// first render, in the same frame, so this default is not seen.
-    /// On an asynchronous runtime a list that opens a frame late on a
-    /// wide map costs less than one covering a phone's chart for a
-    /// frame.</summary>
     private bool IsCollapsed => _collapsed ?? true;
 
     /// <summary>Ref to the edit bar, always rendered, so the tier can be
     /// read from an element inside the map container.</summary>
     private ElementReference _barRef;
 
-    /// <summary>Ref to the &lt;ol&gt; so we can auto-scroll the latest
-    /// waypoint into view when the parent appends a new entry. Without
-    /// this the helm tapping the map to add waypoint #15 doesn't see
-    /// it in the panel (the ol stays scrolled at the top) - they'd
-    /// have to manually scroll every time the list overflows.</summary>
+    /// <summary>The &lt;ol&gt;, scrolled to the newest waypoint after an
+    /// Add.</summary>
     private ElementReference _itemsRef;
     private int _lastSeenCount;
+
+    // The rows' indices, what the virtual list runs over.
+    private int[] _indices = [];
+
+    // As in app.css (#route-edit-list-items): a row, and the list's padding
+    // above and below them.
+    private const int RowHeight = 44;
+    private const int ListPadding = 4;
 
     [Parameter] public string Name { get; set; } = "";
     [Parameter] public EventCallback<string> NameChanged { get; set; }
@@ -226,8 +227,7 @@
     /// <summary>True when the existing route is the currently-active
     /// course. In that case Save &amp; Go is hidden because saving
     /// already keeps the route active - the two operations would be
-    /// identical. Also influences future deactivate / re-activate
-    /// affordances if added.</summary>
+    /// identical.</summary>
     [Parameter] public bool IsEditingActiveRoute { get; set; }
     /// <summary>Whether the drawing has a change to take back.</summary>
     [Parameter] public bool CanUndo { get; set; }
@@ -238,6 +238,17 @@
     [Parameter] public EventCallback OnSaveAndGo { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
     [Parameter] public EventCallback<int> OnRemoveWaypoint { get; set; }
+
+    private bool HasEnoughPoints => Coords is { Length: >= 2 };
+
+    private string SaveTitle(string action) =>
+        Saving ? "Saving..." : HasEnoughPoints ? action : "Need at least 2 waypoints";
+
+    protected override void OnParametersSet()
+    {
+        int count = Coords?.Length ?? 0;
+        if (_indices.Length != count) _indices = [.. Enumerable.Range(0, count)];
+    }
 
     private async Task OnNameInput(ChangeEventArgs e)
     {
@@ -254,8 +265,8 @@
     /// <summary>On the first render, reads the map's layout tier to pick
     /// the list's default: synchronously on WebAssembly's in-process
     /// runtime, so the default lands in the same frame, else through
-    /// an interop round trip. After that, scrolls the &lt;ol&gt; to the
-    /// bottom after an Add so the newest waypoint stays visible.
+    /// an interop round trip. After that, scrolls the &lt;ol&gt; to its
+    /// end after an Add so the newest waypoint stays visible.
     /// Triggered when the parent re-renders with a higher Coords.Length
     /// than last seen; skipped when the list is collapsed (the ref
     /// isn't rendered) and on equal-or-smaller counts (e.g. a Remove
@@ -276,17 +287,20 @@
         }
         if (_collapsed is null) return;
 
-        int count = Coords?.Length ?? 0;
-        if (!IsCollapsed && count > _lastSeenCount)
+        // Recorded before the call is awaited: a render can come meanwhile.
+        int count = _indices.Length;
+        bool added = count > _lastSeenCount;
+        _lastSeenCount = count;
+        if (added && !IsCollapsed)
         {
             try
             {
-                await JS.InvokeVoidAsync("scrollElementToBottom", _itemsRef);
+                // The last row and the padding under it: the end of the list.
+                await JS.InvokeVoidAsync("revealInElement", _itemsRef, (count - 1) * RowHeight, RowHeight + 2 * ListPadding);
             }
             catch (Microsoft.JSInterop.JSDisconnectedException) { }
             catch (Microsoft.JSInterop.JSException) { /* helper not loaded yet; harmless */ }
         }
-        _lastSeenCount = count;
     }
 
     /// <summary>True when the map this panel sits in is on the compact

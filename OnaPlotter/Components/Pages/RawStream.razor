@@ -182,7 +182,7 @@
         needsScroll = false;
         try
         {
-            await JS.InvokeVoidAsync("scrollElementToBottom", logBox, "instant");
+            await JS.InvokeVoidAsync("scrollElementToBottom", logBox);
         }
         catch (JSDisconnectedException) { }
         catch (ObjectDisposedException) { }

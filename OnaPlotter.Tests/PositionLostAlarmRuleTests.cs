@@ -90,10 +90,13 @@ public class PositionLostAlarmRuleTests
         data.ApplyPosition(47.0, 8.0);
         data.Apply("navigation.courseOverGroundTrue", 0.0);
         data.Apply("navigation.speedOverGround", 3.0);
-        var target = new AisVessel("vessels.urn:mrn:imo:mmsi:211000001", clock)
+        var target = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211000001", clock).With(v =>
         {
-            Latitude = 47.01, Longitude = 8.0, CourseOverGround = Math.PI, SpeedOverGround = 3.0,
-        };
+            v.Latitude = 47.01;
+            v.Longitude = 8.0;
+            v.CourseOverGround = Math.PI;
+            v.SpeedOverGround = 3.0;
+        });
         target.Apply("navigation.position",
             System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 47.01, longitude = 8.0 }));
         var cpa = TestCpaRule.Create();

@@ -1,11 +1,10 @@
-using System.Collections.Concurrent;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Services;
 
 /// <summary>
 /// Singleton store for AIS Aids to Navigation. Mirrors
-/// <see cref="AisStore"/>'s shape (concurrent dictionary keyed by full
+/// <see cref="AisStore"/>'s shape (dictionary keyed by full
 /// SignalK context, snapshot cache rebuilt on version bump) so the
 /// rendering and alarm pipelines can treat AtoNs uniformly with
 /// vessels.
@@ -18,7 +17,7 @@ namespace OnaPlotter.Services;
 /// </summary>
 public sealed class AtonStore
 {
-    private readonly ConcurrentDictionary<string, Aton> _atons = new();
+    private readonly Dictionary<string, Aton> _atons = new(StringComparer.Ordinal);
     // AtoN broadcasts are roughly every 3 min per AIS standard; 24 h is
     // ~480 missed transmissions, well past any normal gap. Keeps the
     // store clean across multi-day passages where a buoy was visible
@@ -28,11 +27,8 @@ public sealed class AtonStore
 
     private Aton[]? _cachedSnapshot;
     private DateTime _lastPruneTime;
-    private int _version;
     private int _snapshotVersion = -1;
     private readonly TimeProvider _time;
-
-    public AtonStore() : this(TimeProvider.System) { }
 
     public AtonStore(TimeProvider time)
     {
@@ -55,10 +51,10 @@ public sealed class AtonStore
         if (!_atons.TryGetValue(context, out var aton))
         {
             if (seen < now - StaleThreshold) return;
-            aton = _atons.GetOrAdd(context, static ctx => new Aton(ctx));
+            _atons.Add(context, aton = new Aton(context));
         }
         if (aton.Apply(path, value, seen))
-            Interlocked.Increment(ref _version);
+            Version++;
     }
 
     /// <summary>Returns a cached snapshot of AtoNs that have a position.
@@ -70,7 +66,7 @@ public sealed class AtonStore
         if (now < _lastPruneTime)
         {
             _lastPruneTime = now;
-            foreach (var kv in _atons) kv.Value.ClockSetBackTo(now);
+            foreach (var aton in _atons.Values) aton.ClockSetBackTo(now);
         }
         else if (now - _lastPruneTime > PruneInterval)
         {
@@ -78,14 +74,13 @@ public sealed class AtonStore
             PruneStale(now);
         }
 
-        int currentVersion = Volatile.Read(ref _version);
-        if (_cachedSnapshot is not null && _snapshotVersion == currentVersion)
+        if (_cachedSnapshot is not null && _snapshotVersion == Version)
             return _cachedSnapshot;
 
         _cachedSnapshot = _atons.Values
             .Where(a => a.Latitude is not null && a.Longitude is not null)
             .ToArray();
-        _snapshotVersion = currentVersion;
+        _snapshotVersion = Version;
         return _cachedSnapshot;
     }
 
@@ -94,7 +89,7 @@ public sealed class AtonStore
     /// <summary>Monotonic change counter; bumps on every apply that
     /// changed an AtoN, on prune and on reset. Lets a consumer skip a
     /// push when nothing changed since the last one.</summary>
-    public int Version => Volatile.Read(ref _version);
+    public int Version { get; private set; }
 
     /// <summary>Drop everything. Called from SignalkClient on a websocket
     /// drop so a stale AtoN from before the disconnect doesn't haunt
@@ -104,10 +99,10 @@ public sealed class AtonStore
     /// store.</summary>
     public void Reset()
     {
-        if (_atons.IsEmpty) return;
+        if (_atons.Count == 0) return;
         _atons.Clear();
         _lastPruneTime = default;
-        Interlocked.Increment(ref _version);
+        Version++;
     }
 
     private void PruneStale(DateTime now)
@@ -118,11 +113,11 @@ public sealed class AtonStore
         {
             if (kvp.Value.LastSeen < cutoff)
             {
-                _atons.TryRemove(kvp.Key, out _);
+                _atons.Remove(kvp.Key);
                 changed = true;
             }
         }
         if (changed)
-            Interlocked.Increment(ref _version);
+            Version++;
     }
 }

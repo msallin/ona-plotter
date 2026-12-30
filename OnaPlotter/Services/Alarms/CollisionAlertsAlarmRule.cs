@@ -71,7 +71,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             ?? (NameFromMessage(n.Message) is { } fromMessage
                 ? NotificationText.SanitiseUrnMmsi(fromMessage)
                 : null)
-            ?? (AisVessel.ExtractMmsi(targetKey) is { } mmsi ? $"MMSI {mmsi}" : null)
+            ?? (Mmsi.Of(targetKey) is { } mmsi ? $"MMSI {mmsi}" : null)
             ?? "vessel";
 
         string message;

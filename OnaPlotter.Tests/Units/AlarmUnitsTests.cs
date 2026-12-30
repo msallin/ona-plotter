@@ -23,7 +23,7 @@ public class AlarmUnitsTests
 
     private static AisVessel Vessel(string context, string? name, double lat, double lon, double cogDeg, double sogMs)
     {
-        var v = new AisVessel(context) { Name = name };
+        var v = TestAis.Vessel(context).With(v => v.Name = name);
         v.Latitude = lat;
         v.Longitude = lon;
         v.CourseOverGround = cogDeg * GeoMath.DegToRad;

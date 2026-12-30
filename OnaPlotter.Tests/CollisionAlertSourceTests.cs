@@ -37,7 +37,7 @@ public class CollisionAlertSourceTests
         {
             Data = new NavigationData(Time);
             Store = new ServerNotificationStore(Time);
-            Ais = new AisStore(Time);
+            Ais = TestAis.Store(Time);
             Source = new CollisionAlertSource(Settings, Data, Ais, Store, Client, Time);
             Client.Connect();
             // The plugin showed itself on this connection (its pause flag

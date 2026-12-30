@@ -96,6 +96,7 @@ public class ServiceClockTests
         // Program.cs does.
         var clock = TestClock.New();
         var services = new ServiceCollection();
+        services.AddLogging();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(new FakeSettings());
         services.AddSingleton<NavigationData>();

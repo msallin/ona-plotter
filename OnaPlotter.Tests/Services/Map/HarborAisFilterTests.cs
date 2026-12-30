@@ -11,7 +11,13 @@ namespace OnaPlotter.Tests.Services.Map;
 public class HarborAisFilterTests
 {
     private static AisVessel V(string ctx, double? sogMs = null, string? navState = null) =>
-        new(ctx) { SpeedOverGround = sogMs, NavigationState = navState, Latitude = 47.0, Longitude = 8.0 };
+        TestAis.Vessel(ctx).With(v =>
+        {
+            v.SpeedOverGround = sogMs;
+            v.NavigationState = navState;
+            v.Latitude = 47.0;
+            v.Longitude = 8.0;
+        });
 
     [Test]
     public async Task HarborOff_ReturnsAllVessels()
@@ -24,7 +30,7 @@ public class HarborAisFilterTests
         };
         var tracker = new MooredVesselTracker();
 
-        var kept = HarborAisFilter.Apply(vessels, tracker, harbor: false, DateTime.UtcNow);
+        var kept = HarborAisFilter.Apply(vessels, tracker, harbor: false, TestClock.FixedUtcNow);
 
         await Assert.That(kept.Select(v => v.Context).ToList())
             .IsEquivalentTo(new[] { "a", "b", "c" });
@@ -38,7 +44,7 @@ public class HarborAisFilterTests
         var moored = V("anchor", sogMs: 0.1);
         var active = V("under-way", sogMs: 4.5);
         var tracker = new MooredVesselTracker();
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
 
         // First call seeds dwell; both vessels still visible.
         var first = HarborAisFilter.Apply(new[] { moored, active }, tracker, harbor: true, t0);
@@ -60,7 +66,7 @@ public class HarborAisFilterTests
         var quiet = V("a2", sogMs: 0.0, navState: "anchored");
         var tracker = new MooredVesselTracker();
 
-        var kept = HarborAisFilter.Apply(new[] { alarming, quiet }, tracker, harbor: true, DateTime.UtcNow,
+        var kept = HarborAisFilter.Apply(new[] { alarming, quiet }, tracker, harbor: true, TestClock.FixedUtcNow,
             alwaysShow: v => v.Context == "a1");
 
         await Assert.That(kept.Select(v => v.Context).ToList()).IsEquivalentTo(new[] { "a1" });
@@ -127,7 +133,7 @@ public class HarborAisFilterTests
         var sailing  = V("s1", sogMs: 4.0, navState: "sailing");
         var tracker = new MooredVesselTracker();
 
-        var kept = HarborAisFilter.Apply(new[] { anchored, sailing }, tracker, harbor: true, DateTime.UtcNow);
+        var kept = HarborAisFilter.Apply(new[] { anchored, sailing }, tracker, harbor: true, TestClock.FixedUtcNow);
 
         await Assert.That(kept.Select(v => v.Context).ToList())
             .IsEquivalentTo(new[] { "s1" });
@@ -140,7 +146,7 @@ public class HarborAisFilterTests
         // filter twice - the second call's vessels list excludes the
         // first call's contexts, so Cleanup must drop them.
         var tracker = new MooredVesselTracker();
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
         HarborAisFilter.Apply(new[]
         {
             V("a", sogMs: 0.1), V("b", sogMs: 0.1), V("c", sogMs: 0.1)
@@ -161,7 +167,7 @@ public class HarborAisFilterTests
         // shouldn't tick Cleanup either. The tracker's existing state
         // must remain untouched.
         var tracker = new MooredVesselTracker();
-        var t0 = DateTime.UtcNow;
+        var t0 = TestClock.FixedUtcNow;
         // Seed dwell via the tracker directly.
         tracker.IsMoored(V("ghost", sogMs: 0.1), t0);
         await Assert.That(tracker.TrackedCount).IsEqualTo(1);

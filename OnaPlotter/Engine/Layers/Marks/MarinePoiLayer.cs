@@ -39,9 +39,10 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IHarbourNames,
     /// <param name="glyphs">The label atlas attached to it.</param>
     public MarinePoiLayer(GlEngineHost host, GlyphAtlas glyphs)
     {
-        Span<SpriteSpec> sprites = stackalloc SpriteSpec[MarinePoiCategory.PumpOut - MarinePoiCategory.Fuel + 1];
-        for (var category = MarinePoiCategory.Fuel; category <= MarinePoiCategory.PumpOut; category++)
-            sprites[category - MarinePoiCategory.Fuel] = new MarkLook(ShapeOf(category), SizeOf(category), false, "", false).Sprite;
+        var categories = Enum.GetValues<MarinePoiCategory>();
+        Span<SpriteSpec> sprites = stackalloc SpriteSpec[categories.Length];
+        for (int i = 0; i < categories.Length; i++)
+            sprites[i] = new MarkLook(ShapeOf(categories[i]), SizeOf(categories[i]), false, "", false).Sprite;
         _set = new MarkSet<MarinePoiPayload>(host, glyphs, Reader.Instance, sprites, Order, LabelPriority.Poi, visible: false);
     }
 
@@ -112,7 +113,7 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IHarbourNames,
         {
             look = default;
             if (string.IsNullOrEmpty(p.Id) || !double.IsFinite(p.Lat)
-                || !double.IsFinite(p.Lon) || p.Category is < MarinePoiCategory.Fuel or > MarinePoiCategory.PumpOut)
+                || !double.IsFinite(p.Lon) || !Enum.IsDefined(p.Category))
             {
                 id = "";
                 lat = lon = 0;

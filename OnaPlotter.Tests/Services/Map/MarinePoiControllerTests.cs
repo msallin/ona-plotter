@@ -64,7 +64,7 @@ public class MarinePoiControllerTests
         // to the chart without waiting for the Overpass debounce - the
         // cache is the source of truth for instant paint.
         var ctx = NewContext();
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         await ctx.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina));
 
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
@@ -81,8 +81,8 @@ public class MarinePoiControllerTests
         bool marinas, bool harbours, MarinePoiCategory drawn)
     {
         var ctx = NewContext();
-        ctx.Settings.MarinePoiMarinaEnabled = marinas;
-        ctx.Settings.MarinePoiHarbourEnabled = harbours;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, marinas);
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Harbour, harbours);
         await ctx.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina, MarinePoiCategory.Harbour));
 
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
@@ -97,7 +97,7 @@ public class MarinePoiControllerTests
         // page reload. The controller must not fire a useless fetch
         // or stamp its viewport state.
         var ctx = NewContext();
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         await ctx.Controller.OnBoundsChangedAsync(7.0, 43.5, 7.0, 43.5, 14);
 
         await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(0);
@@ -111,7 +111,7 @@ public class MarinePoiControllerTests
         // the map hasn't reported its first viewport yet (fresh page
         // mount, helm flips a category before the map settles).
         var ctx = NewContext();
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         await ctx.Controller.OnSettingsChangedAsync();
 
         await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(0);
@@ -129,7 +129,7 @@ public class MarinePoiControllerTests
         var pushesBefore = ctx.Layer.PushedSets.Count;
         var visibilityCallsBefore = ctx.Layer.VisibilityCalls.Count;
 
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         await ctx.Controller.OnSettingsChangedAsync();
 
         // Visibility gate flipped to true (any-category-enabled).
@@ -149,7 +149,7 @@ public class MarinePoiControllerTests
         await ctx.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina));
         await ctx.ShowAsync(west: -75);
 
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         var failure = new InvalidOperationException("no chart");
         if (failsOnTheSet) ctx.Layer.SetFailure = failure;
         else ctx.Layer.VisibilityFailure = failure;
@@ -176,16 +176,16 @@ public class MarinePoiControllerTests
         await ctx.ShowAsync(west: -75);
 
         // Waits for the stored POIs.
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         var on = ctx.Controller.OnSettingsChangedAsync();
-        ctx.Settings.MarinePoiMarinaEnabled = false;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, false);
         await ctx.Controller.OnSettingsChangedAsync();
         await Assert.That(ctx.Layer.VisibilityCalls[^1]).IsFalse();
 
         // The first one ends last: the chart shows what the second one sent.
         storage.Read.SetResult(null);
         await on;
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         await ctx.Controller.OnSettingsChangedAsync();
         await Assert.That(ctx.Layer.VisibilityCalls[^1]).IsTrue();
     }
@@ -193,7 +193,8 @@ public class MarinePoiControllerTests
     private static TestContext WithMarinas()
     {
         var ctx = NewContext();
-        ctx.Settings.MarinePoiMarinaEnabled = true;
+        // The double's setter is done when it returns.
+        _ = ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         return ctx;
     }
 
@@ -230,9 +231,9 @@ public class MarinePoiControllerTests
     {
         var ctx = WithMarinas();
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
-        ctx.Settings.MarinePoiFuelEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Fuel, true);
         await ctx.Controller.OnSettingsChangedAsync();
-        ctx.Settings.MarinePoiPierEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Pier, true);
         await ctx.Controller.OnSettingsChangedAsync();
 
         ctx.Clock.Advance(MarinePoiController.FetchDebounce);
@@ -296,12 +297,12 @@ public class MarinePoiControllerTests
         var ctx = WithMarinas();
         await ctx.ShowAsync(west: -75);
 
-        ctx.Settings.MarinePoiFuelEnabled = true;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Fuel, true);
         await ctx.Controller.OnSettingsChangedAsync();
         ctx.Clock.Advance(MarinePoiController.FetchDebounce);
         await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(2);
 
-        ctx.Settings.MarinePoiMarinaEnabled = false;
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, false);
         await ctx.Controller.OnSettingsChangedAsync();
         ctx.Clock.Advance(MarinePoiController.FetchDebounce);
         await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(2);

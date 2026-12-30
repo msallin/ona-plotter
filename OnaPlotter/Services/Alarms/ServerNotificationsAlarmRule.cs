@@ -2,6 +2,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
@@ -162,7 +163,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         string targetKey = OtherServerCpaTargetKey(n);
         var vessel = ctx.VesselAt(targetKey);
         string name = AisVesselPresentation.NameOf(vessel)
-            ?? (AisVessel.ExtractMmsi(targetKey) is { } mmsi ? $"MMSI {mmsi}" : null)
+            ?? (Mmsi.Of(targetKey) is { } mmsi ? $"MMSI {mmsi}" : null)
             ?? "vessel";
         // Led by the publisher: the numbers are its own, not this
         // plotter's or the Collision Alerts plugin's.

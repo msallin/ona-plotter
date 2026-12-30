@@ -85,6 +85,23 @@ public class RouteStepBackTests
         await Assert.That(Refusal(1)).IsEqualTo("this shortened route does not go back to WP 2" + advice);
     }
 
+    /// <summary>Such a place is no waypoint to go back to.</summary>
+    [Test]
+    [Arguments(false, 2)]
+    [Arguments(true, 3)]
+    public async Task Of_Two_Places_Where_A_Leg_Began_The_Later_One_Followed_Counts(bool reverse, int start)
+    {
+        const string Began = """{"onaPlotter":{"legStart":true}}""";
+        _stored["mine"] = Read("mine", $$$$"""
+            {"feature":{"type":"Feature","geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1],[8,47.2],[8,47.3],[8,47.4]]},
+             "properties":{"coordinatesMeta":[{},{{{{Began}}}},{{{{Began}}}},{},{}]}}}
+            """);
+
+        var refused = Enumerable.Range(0, 5).Where(to => Refusal(to, "mine", reverse) == RouteLegMoves.LegStart);
+
+        await Assert.That(refused).IsEquivalentTo([start]);
+    }
+
     /// <summary>It is an ordinary route then, which may well be started at its
     /// first waypoint.</summary>
     [Test]

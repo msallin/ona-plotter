@@ -39,7 +39,7 @@ public class AlarmEvaluationDriverTests
         var time = new FakeTimeProvider(new DateTimeOffset(deadman.LastInteractionUtc));
         var settings = new FakeSettings();
         var notifications = new ServerNotificationStore();
-        var ais = new AisStore();
+        var ais = TestAis.Store(time);
         IAlarmRule[] rules =
         [
             new DeadmanAlarmRule(deadman),
@@ -55,7 +55,7 @@ public class AlarmEvaluationDriverTests
             http: new HttpClient(),
             settings: settings,
             serverNotifs: notifications,
-            atons: new AtonStore(),
+            atons: TestAis.Atons(time),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
             time: time);
         var driver = new AlarmEvaluationDriver(manager, signalk, ais, notifications, time,

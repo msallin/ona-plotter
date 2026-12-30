@@ -91,6 +91,8 @@ builder.Services.AddSingleton<AisStore>();
 builder.Services.AddSingleton<IToastService, ToastService>();
 builder.Services.AddSingleton<ShareService>();
 builder.Services.AddSingleton<FileDownload>();
+// One for each visit of the History page.
+builder.Services.AddTransient<TripActions>();
 builder.Services.AddSingleton<OnaPlotter.Services.Js.ClipboardReader>();
 builder.Services.AddSingleton<ConfirmationService>();
 builder.Services.AddSingleton<IConfirmationService>(sp => sp.GetRequiredService<ConfirmationService>());

@@ -8,12 +8,13 @@ import { layoutWired, waitForMapReady, watchNetwork } from './helpers.js';
 // (e.g. https://openplotter.local/signalk-onaplotter/). Mirrors every
 // @page in OnaPlotter/Components/Pages - when a page is added or
 // renamed, this list updates so the smoke test exercises it.
-const ROUTES = ['', 'map', 'sailsteer', 'wind', 'history', 'resources', 'paths', 'raw', 'settings'];
+const ROUTES = ['', 'map', 'sailsteer', 'wind', 'history', 'stats', 'resources', 'paths', 'raw', 'settings',
+    'help/colregs'];
 
 test('every top-level page renders without crashing', async ({ page, pageErrors }) => {
-    // Nine routes, each waited out until its network is quiet; WebKit
-    // needs more than the 60 s default.
-    test.setTimeout(150_000);
+    // Each route is waited out until its network is quiet; WebKit needs
+    // more than the 60 s default.
+    test.setTimeout(180_000);
 
     // Blazor's <NotFound> template (App.razor) renders this exact phrase
     // inside a [role=alert] paragraph for any path with no @page binding.

@@ -13,7 +13,7 @@ public class AlarmManagerTests
     private static AisVessel Vessel(string ctx, double lat, double lon,
         double? cogRad = 0, double? sogMs = 5.0, bool buddy = false)
     {
-        var v = new AisVessel(ctx);
+        var v = TestAis.Vessel(ctx);
         v.Latitude = lat; v.Longitude = lon;
         v.CourseOverGround = cogRad; v.SpeedOverGround = sogMs;
         v.IsBuddy = buddy;
@@ -1060,7 +1060,7 @@ public class AlarmManagerTests
     [Test]
     public async Task SecondBeacon_StaysUpAndSounds_WhenTheFirstIsDismissed()
     {
-        static AisVessel Beacon(string mmsi) => new($"vessels.urn:mrn:imo:mmsi:{mmsi}") { Mmsi = mmsi };
+        static AisVessel Beacon(string mmsi) => TestAis.Vessel($"vessels.urn:mrn:imo:mmsi:{mmsi}").With(v => v.Mmsi = mmsi);
         AisVessel sart = Beacon("970000001"), mob = Beacon("972000002");
         var (mgr, clock, _) = NewMgrWith(new AisSartAlarmRule());
         AlarmInfo? sounding = null;

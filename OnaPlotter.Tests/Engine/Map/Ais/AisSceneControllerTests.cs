@@ -36,7 +36,7 @@ public class AisSceneControllerTests
 
         public Rig()
         {
-            Store = new AisStore(Time);
+            Store = TestAis.Store(Time);
             var tracker = new MooredVesselTracker();
             var chart = new FakeAisLayer
             {

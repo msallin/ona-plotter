@@ -1,4 +1,5 @@
 using System.Reflection;
+using OnaPlotter.Models;
 using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests;
@@ -41,12 +42,24 @@ public class AppSettingsContractTests
         typeof(AppSettingsService).GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(m => (m.Name.StartsWith("Set") || m.Name.StartsWith("Mark") || m.Name.StartsWith("Clear"))
                 && m.Name.EndsWith("Async"))
-            .Where(m => m.GetParameters().Length <= 1 && typeof(Task).IsAssignableFrom(m.ReturnType));
+            .Where(m => (m.GetParameters().Length <= 1 || m.Name == nameof(AppSettingsService.SetMarinePoiAsync))
+                && typeof(Task).IsAssignableFrom(m.ReturnType));
+
+    // The arguments of each call the golden file pins.
+    private static IEnumerable<object[]> Calls(MethodInfo m) => m.GetParameters() switch
+    {
+        [] => [[]],
+        [var only] => Samples(only.ParameterType).Select(sample => new[] { sample }),
+        _ => from category in Enum.GetValues<MarinePoiCategory>()
+             from enabled in new[] { true, false }
+             select new object[] { category, enabled },
+    };
 
     private static object Sample(Type t) =>
         t == typeof(bool) ? true
         : t == typeof(double) ? 12.5
         : t == typeof(int) ? 3
+        : t == typeof(MarinePoiCategory) ? MarinePoiCategory.Fuel
         : t == typeof(string) ? "x"
         : t == typeof(IEnumerable<string>) ? new[] { "a" }
         : t == typeof(OnaPlotter.Utilities.CpaSailingArea) ? OnaPlotter.Utilities.CpaSailingArea.Harbour
@@ -66,7 +79,7 @@ public class AppSettingsContractTests
             await svc.InitializeAsync();
             int fired = 0;
             svc.OnSettingsChanged += () => fired++;
-            var args = m.GetParameters().Length == 0 ? [] : new[] { Sample(m.GetParameters()[0].ParameterType) };
+            object[] args = [.. m.GetParameters().Select(p => Sample(p.ParameterType))];
 
             await (Task)m.Invoke(svc, args)!;
 
@@ -192,15 +205,16 @@ public class AppSettingsContractTests
         var sb = new System.Text.StringBuilder();
         foreach (var m in AllSetters().OrderBy(m => m.Name, StringComparer.Ordinal))
         {
-            var ps = m.GetParameters();
-            foreach (var arg in ps.Length == 0 ? [null!] : Samples(ps[0].ParameterType))
+            foreach (var args in Calls(m))
             {
                 var kv = new RecordingKv();
                 var svc = SettingsServiceFactory.Create(kv);
                 await svc.InitializeAsync();
                 kv.Writes.Clear();
-                await (Task)m.Invoke(svc, ps.Length == 0 ? [] : [arg])!;
-                sb.Append(m.Name).Append('(').Append(arg is IEnumerable<string> e ? string.Join("|", e) : arg).Append(") =>");
+                await (Task)m.Invoke(svc, args)!;
+                sb.Append(m.Name).Append('(')
+                    .AppendJoin(", ", args.Select(a => a is IEnumerable<string> e ? string.Join("|", e) : a))
+                    .Append(") =>");
                 foreach (var w in kv.Writes.OrderBy(w => w.Key, StringComparer.Ordinal))
                     sb.Append(' ').Append(w.Key).Append('=').Append(w.Value).Append(';');
                 sb.Append('\n');

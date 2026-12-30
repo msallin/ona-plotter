@@ -1,16 +1,5 @@
-@* Stats: voyage-aggregate page. Helm picks a from/to window (or a
-   relative shorthand), the page fetches the
-   TrackPoint stream of that window, runs it through the
-   shared TrackSegmenter, and feeds the segments to StatsAggregator
-   for the totals grid. No map, no playback - just the numbers the
-   helm wants for "how was the season / week / day?".
-
-   Why this lives next to History rather than inside it: the helm-
-   facing question is different. History is "show me where I went";
-   Stats is "give me the totals". Squeezing both into one page would
-   demand a view switch with completely different chrome on each
-   side. Two routes keeps each page's affordances tight and lets the
-   sidebar surface the use-cases independently. *@
+@* The totals of a window of the track: how much was sailed. Where it went is
+   the History page's, which the link to the trips opens. *@
 
 @page "/stats"
 @using OnaPlotter.Components.History
@@ -58,11 +47,8 @@
         </div>
     </div>
 
-    @* Coarser resolutions for long windows. Sampling at 30 s over a
-       year is silly (millions of rows); the helm only wants totals.
-       The dropdown surfaces the choice so they can dial it for a
-       specific question (e.g. "what's my season nm?" → 5 m is fine;
-       "what was today's actual time underway?" → 30 s). *@
+    @* A year at 30 s is a million rows, and its totals need no more than a
+       point every few minutes. *@
     <div class="card mb-3">
         <div class="card-body py-2 history-filters">
             <label class="form-label mb-1" style="font-size:0.85rem;" for="stats-resolution">Sampling resolution</label>
@@ -87,19 +73,8 @@
 
     @if (State.Totals is { } t)
     {
-        @* Drill-down: take this window into History's table view.
-           Hands the helm a list of the individual trips behind the
-           "Trips: 8" headline + a click-to-fly-to-segment row. /stats
-           answers "how much"; /history answers "where + which". The
-           link round-trips the resolved window so the helm doesn't
-           have to re-pick. Hidden when there are no trips since
-           the table would be empty. *@
         <div class="d-flex justify-content-end gap-2 mb-2 flex-wrap">
-            @* Share: opens the system share sheet on iOS / Android /
-               Win10+ (WhatsApp, iMessage, Mail, ...) and falls back
-               to clipboard copy on Firefox / desktop Safari. Always
-               available, even with zero trips - a "0 trips this week"
-               summary is itself a useful thing to share with crew. *@
+            @* Without a trip too: a week in port is worth a message. *@
             <button class="btn btn-outline-secondary btn-sm"
                     @onclick="() => ShareSummary(t)"
                     title="Share via WhatsApp / iMessage / Mail / clipboard">
@@ -197,17 +172,8 @@
             </div>
         </div>
 
-        @* Coverage hint. The helm asked for X hours, the segments
-           covered Y. The gap is unaccounted-for time (no fix, server
-           gap, plotter offline). Surfacing the coverage % keeps the
-           helm honest about totals - "12 nm in 7 days at 30 % coverage"
-           reads very differently from "12 nm at 95 % coverage". *@
-        @* Three-bucket breakdown - moving + stationary + unknown.
-           A single "X of Y had position fixes" figure lumps underway
-           and dwell time together against an opaque gap and leaves
-           ocean voyagers asking "but what was the GAP?". Splitting
-           it out keeps the helm honest about what 95% (or 30%)
-           coverage actually means. *@
+        @* What the totals are worth: 12 nm in a week of which a third is known is
+           not 12 nm in a week. *@
         <div class="text-muted" style="font-size:0.85rem;">
             Data coverage: @t.CoveragePercent.ToString("F0", CultureInfo.InvariantCulture) %
             &mdash;
@@ -234,16 +200,8 @@
             </div>
         }
 
-        @* Per-day breakdown. Hidden by default - the totals answer
-           the common question; the daily table is for liveaboards /
-           ocean voyagers who want the log entry per day. Toggle keeps
-           the page from looking dense on a quick "last 7 days" check.
-           Sorted descending (most recent first) by StatsAggregator.
-           -
-           The toggle is an outline-secondary card-spanning button
-           rather than a link-style one so it reads as a real
-           affordance and helms don't miss the daily view. Chevron + count + clear "Show daily / Hide
-           daily" verb. *@
+        @* Closed at first: the totals answer the common question. A button of
+           full width, as a link is overlooked. *@
         @if (State.Daily.Count > 0)
         {
             <button type="button"
@@ -307,13 +265,9 @@
     // The page is what its state holds: a visit elsewhere finds it again as it
     // was left.
     private bool loading;
-    /// <summary>Build a deep link into <c>/history</c> with the same
-    /// from/to window, the resolution the trips were cut at, and table view
-    /// pre-selected. UTC ISO-8601 in
-    /// the URL (DateTimeKind.Utc with "o" format) so the History
-    /// page parses unambiguously regardless of helm timezone. View
-    /// = table because the helm clicked "view trips" - they want
-    /// the list, not the playback map.</summary>
+
+    // The same window in UTC, and the resolution the trips were cut at: another
+    // one would cut others.
     private string DrillDownHref(StatsTotals t)
     {
         string from = DateTime.SpecifyKind(t.From, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture);

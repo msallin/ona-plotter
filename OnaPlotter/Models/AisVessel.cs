@@ -148,12 +148,11 @@ public sealed class AisVessel
     public TimeSpan? ServerCpaRefreshGap => _serverCpaGaps?.Shortest;
     private RefreshGapHistory? _serverCpaGaps;
 
-    /// <summary>Client-clock instant this entry was created. Lets the
-    /// store's prune sweep skip a vessel whose first delta is still
-    /// being applied.</summary>
+    /// <summary>Client-clock instant this entry was created: what ages a
+    /// vessel without any AIS evidence.</summary>
     public DateTime CreatedUtc { get; private set; }
 
-    private readonly ILogger? _logger;
+    private readonly ILogger _logger;
 
     // So that a vessel that keeps claiming it doesn't flood the log.
     private bool _buddyClaimLogged;
@@ -215,10 +214,7 @@ public sealed class AisVessel
     /// <summary>Its time is <see cref="PositionUpdatedUtc"/>.</summary>
     private Held _position;
 
-    /// <summary>System clock; <see cref="OnaPlotter.Services.AisStore"/> passes its own.</summary>
-    public AisVessel(string context) : this(context, TimeProvider.System) { }
-
-    public AisVessel(string context, TimeProvider time, ILogger? logger = null)
+    public AisVessel(string context, TimeProvider time, ILogger logger)
     {
         _logger = logger;
         Context = context;
@@ -477,7 +473,7 @@ public sealed class AisVessel
                 if (claimed && !_buddyClaimLogged)
                 {
                     _buddyClaimLogged = true;
-                    _logger?.LogWarning(
+                    _logger.LogWarning(
                         "[ais] {Context} calls itself a buddy; ignored, only the buddy list counts (said once per vessel)", Context);
                 }
                 return false;
@@ -519,18 +515,6 @@ public sealed class AisVessel
     }
 
     private static DateTime Earlier(DateTime a, DateTime b) => a < b ? a : b;
-
-    /// <summary>
-    /// Extracts MMSI from a context string like "vessels.urn:mrn:imo:mmsi:211234567".
-    /// </summary>
-    public static string? ExtractMmsi(string context)
-    {
-        // Example: "vessels.urn:mrn:imo:mmsi:211234567"
-        const string prefix = "mmsi:";
-        int idx = context.IndexOf(prefix, StringComparison.Ordinal);
-        if (idx < 0) return null;
-        return context[(idx + prefix.Length)..];
-    }
 
     /// <summary>True when a value may replace the one <paramref name="held"/>,
     /// which then takes its time. False for an older one: a REST snapshot, a

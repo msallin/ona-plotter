@@ -96,11 +96,11 @@ public class AutoAdvanceServiceTests
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(time),
             track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            ais: TestAis.Store(time),
             http: new HttpClient(),
             settings: settings,
             serverNotifs: notifications,
-            atons: new AtonStore(),
+            atons: TestAis.Atons(time),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
             time: time);
         var course = new FakeCourseApi { Data = signalk.Data };

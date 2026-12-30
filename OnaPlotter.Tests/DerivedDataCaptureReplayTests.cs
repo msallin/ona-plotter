@@ -29,10 +29,10 @@ public class DerivedDataCaptureReplayTests
     {
         var time = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var data = new NavigationData(time);
-        var ais = new AisStore(time);
+        var ais = TestAis.Store(time);
         var store = new ServerNotificationStore(time);
         var client = new SignalkClient(ApiTestHelpers.FixedBaseUrl(), NullLoggerFactory.Instance, data,
-            new TrackBuffer(time), ais, new HttpClient(), new FakeSettings(), store, new AtonStore(),
+            new TrackBuffer(time), ais, new HttpClient(), new FakeSettings(), store, TestAis.Atons(time),
             new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()), time);
         var connection = new FakeSignalkClient();
         connection.Connect();

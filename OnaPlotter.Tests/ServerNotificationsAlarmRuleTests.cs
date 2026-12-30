@@ -544,7 +544,7 @@ public class ServerNotificationsAlarmRuleTests
 
     private static AlarmEvaluationContext CtxWithAlpha(Func<string, bool>? snoozed = null)
     {
-        var ais = new AisStore();
+        var ais = TestAis.Store();
         ais.Apply("vessels.urn:mrn:imo:mmsi:211234567", "navigation.position",
             System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 1.0, longitude = 2.0 }));
         ais.Apply("vessels.urn:mrn:imo:mmsi:211234567", "name", "ALPHA");
@@ -576,7 +576,11 @@ public class ServerNotificationsAlarmRuleTests
     {
         var store = new ServerNotificationStore(TestClock.New());
         store.Apply(DerivedDataKey, "warn", null, source: "derived-data");
-        var boat = new AisVessel("vessels.urn:mrn:imo:mmsi:211234567") { Callsign = "PD1234", Mmsi = "211234567" };
+        var boat = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567").With(v =>
+        {
+            v.Callsign = "PD1234";
+            v.Mmsi = "211234567";
+        });
 
         var a = NewRule(store).CheckMany(CtxWith() with { Vessels = [boat] }).Single();
 

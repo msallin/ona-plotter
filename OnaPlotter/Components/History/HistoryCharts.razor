@@ -1,0 +1,115 @@
+@* The chart picker of the History map: a button in the first row of the
+   controls, behind the row's other ones, and under the row the list it opens.
+   The choice is of this visit alone, so that a look at an old passage leaves
+   the charts of the Map page as they are. *@
+
+@using OnaPlotter.Engine
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Api
+@inject IChartApi ChartApi
+
+@{
+    var offered = Offered();
+}
+<div class="d-flex align-items-center gap-2 flex-wrap">
+    @ChildContent
+    @if (offered.Count > 0 || _open)
+    {
+        <button class="map-btn" @onclick="ToggleList"
+                title="Show / hide chart layers (filtered to map viewport)">
+            Charts (@_enabled.Count / @offered.Count)
+        </button>
+    }
+</div>
+@if (_open)
+{
+    <div class="history-charts-panel">
+        @foreach (var chart in offered)
+        {
+            @* A chart that Ona cannot draw is listed with the reason, and
+               cannot be ticked, as in the Layers panel of the Map page. *@
+            bool renderable = chart.IsRenderable;
+            string? badge = ChartRenderKindText.Badge(chart, chart.RenderKind);
+            string? refusal = ChartRenderKindText.Refusal(chart);
+            <label @key="chart.Identifier"
+                   class="d-flex align-items-center gap-2 history-charts-item @(renderable ? "" : "chart-item-unsupported")"
+                   title="@refusal">
+                <input type="checkbox"
+                       checked="@_enabled.Contains(chart.Identifier)"
+                       disabled="@(!renderable)"
+                       @onchange="e => Toggle(chart, e.Value is true)" />
+                <span>@(string.IsNullOrEmpty(chart.Name) ? chart.Identifier : chart.Name)</span>
+                @if (badge is not null)
+                {
+                    <span class="chart-format-badge" aria-label="@($"{badge}: {refusal}")">@badge</span>
+                }
+            </label>
+        }
+        @if (offered.Count == 0)
+        {
+            <div class="history-empty-msg">
+                No charts cover the current viewport.
+            </div>
+        }
+    </div>
+}
+
+@code {
+    // The base map shows through a little.
+    private const double Opacity = 0.85;
+
+    /// <summary>What the row starts with.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private IHistoryMap? _map;
+    private IReadOnlyList<SignalkChart> _charts = [];
+    private readonly HashSet<string> _enabled = new(StringComparer.Ordinal);
+    private GeoBounds? _view;
+    private bool _open;
+
+    /// <summary>Lists the server's charts for <paramref name="map"/>. Nothing
+    /// is offered before that.</summary>
+    public async Task StartAsync(IHistoryMap map)
+    {
+        _map = map;
+        // The vector base map is under this map already, and S-57 charts are
+        // not drawn here.
+        _charts = [.. (await ChartApi.GetAllAsync()).Where(c => c.VectorStyleId is null)];
+        StateHasChanged();
+    }
+
+    /// <summary>The map shows another area.</summary>
+    public void ShowView(GeoBounds view)
+    {
+        _view = view;
+        if (_open) StateHasChanged();
+    }
+
+    // The charts in view, and those switched on wherever they are, or nothing
+    // could switch them off.
+    private List<SignalkChart> Offered() =>
+        [.. _charts.Where(c => _enabled.Contains(c.Identifier) || LayerLists.IsInView(c, _view))];
+
+    private void ToggleList()
+    {
+        _open = !_open;
+        // The map tells its view only once it has moved.
+        if (_open && _map!.GetViewportBounds() is [var south, var west, var north, var east])
+            _view = new(south, west, north, east);
+    }
+
+    private void Toggle(SignalkChart chart, bool on)
+    {
+        if (on)
+        {
+            _enabled.Add(chart.Identifier);
+            // A listed chart has an address.
+            _map!.AddChartLayer(chart.Identifier, chart.GetTileUrl()!, chart.MinZoom ?? 0, chart.MaxZoom ?? 0, Opacity, chart.Bounds);
+        }
+        else
+        {
+            _enabled.Remove(chart.Identifier);
+            _map!.RemoveChartLayer(chart.Identifier);
+        }
+    }
+}

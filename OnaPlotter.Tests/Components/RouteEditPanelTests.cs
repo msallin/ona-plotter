@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests.Components;
 /// bUnit tests for RouteEditPanel: a parameter-in, event-out component
 /// whose only JS calls are the layout-tier read on its first render
 /// (mapLayoutTier, picks the list's default) and the scroll-to-newest
-/// after an Add (scrollElementToBottom).
+/// after an Add (revealInElement).
 /// </summary>
 public class RouteEditPanelTests
 {
@@ -20,7 +20,7 @@ public class RouteEditPanelTests
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetResult(tier);
-        ctx.JSInterop.SetupVoid("scrollElementToBottom", _ => true);
+        ctx.JSInterop.SetupVoid("revealInElement", _ => true);
         return ctx;
     }
 
@@ -61,6 +61,23 @@ public class RouteEditPanelTests
         foreach (var button in cut.FindAll("button.map-btn").Where(b => !b.HasAttribute("disabled"))) button.Click();
 
         await Assert.That(raised).IsEquivalentTo(isSlow ? ["Cancel", "Stop waiting"] : (string[])["Cancel"]);
+    }
+
+    [Test]
+    [Arguments(false, 1, "Need at least 2 waypoints")]
+    [Arguments(true, 3, "Saving...")]
+    public async Task Save_Buttons_Say_Why_They_Are_Not_Offered(bool saving, int points, string why)
+    {
+        using var ctx = NewContext();
+        var cut = ctx.Render<RouteEditPanel>(p => p
+            .Add(x => x.Saving, saving)
+            .Add(x => x.IsEditingExisting, true)
+            .Add(x => x.Coords, ThreeWaypoints[..points]));
+
+        var titles = cut.FindAll("button.map-btn")
+            .Where(b => b.TextContent.Trim() is "Save" or "Saving..." or "Save copy" or "Save & Go" or "Starting...")
+            .Select(b => b.GetAttribute("title")!);
+        await Assert.That(titles).IsEquivalentTo([why, why, why]);
     }
 
     [Test]
@@ -188,6 +205,19 @@ public class RouteEditPanelTests
 
         // The panel count badge echoes the length.
         await Assert.That(cut.Find(".route-edit-list-count").TextContent.Trim()).IsEqualTo("3");
+    }
+
+    [Test]
+    public async Task A_Points_Name_Stands_Under_Its_Position_And_The_List_Keeps_One_Width()
+    {
+        using var ctx = NewContext();
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
+        await Assert.That(cut.Find(".route-edit-list").ClassList.Contains("labelled")).IsFalse();
+
+        cut.Render(p => p.Add(x => x.PointLabels, ["Mole head", null]));
+
+        await Assert.That(cut.FindAll(".route-edit-wp-label").Select(l => l.TextContent)).IsEquivalentTo(["Mole head"]);
+        await Assert.That(cut.Find(".route-edit-list").ClassList.Contains("labelled")).IsTrue();
     }
 
     [Test]
@@ -346,8 +376,16 @@ public class RouteEditPanelTests
         await Assert.That(list.ClassList.Contains("collapsible")).IsTrue();
         await Assert.That(cut.Find(".route-edit-list-header").GetAttribute("aria-expanded"))
             .IsEqualTo("true");
-        // The route opened for editing scrolls to its last waypoint.
-        await Assert.That(ctx.JSInterop.Invocations["scrollElementToBottom"].Count).IsEqualTo(1);
+        // The route opened for editing scrolls to its end: the last of the
+        // 44 px rows and the padding under it.
+        var reveal = ctx.JSInterop.Invocations["revealInElement"].Single();
+        await Assert.That(reveal.Arguments.Skip(1)).IsEquivalentTo(new object?[] { 88, 52 });
+
+        // So does an added point, but not a removed one.
+        cut.Render(p => p.Add(x => x.Coords, ThreeWaypoints.Append(new[] { 48.5, 11.8 }).ToArray()));
+        cut.Render(p => p.Add(x => x.Coords, ThreeWaypoints));
+        await Assert.That(ctx.JSInterop.Invocations["revealInElement"].Select(i => i.Arguments[1]))
+            .IsEquivalentTo(new object?[] { 88, 132 });
     }
 
     [Test]
@@ -357,7 +395,7 @@ public class RouteEditPanelTests
         // reach Blazor's error UI; the list falls back to expanded.
         using var ctx = new BunitContext();
         ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetException(new Microsoft.JSInterop.JSException("not a function"));
-        ctx.JSInterop.SetupVoid("scrollElementToBottom", _ => true);
+        ctx.JSInterop.SetupVoid("revealInElement", _ => true);
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
 
         cut.WaitForState(() => cut.FindAll(".route-edit-wp-row").Count == 3);
@@ -386,7 +424,8 @@ public class RouteEditPanelTests
         // Off WebAssembly the read is a round trip: collapsed until it
         // answers, then the tier's default.
         using var ctx = new BunitContext();
-        var js = new AsyncOnlyJsRuntime();
+        ctx.JSInterop.SetupVoid("revealInElement", _ => true);
+        var js = new AsyncOnlyJsRuntime(ctx.JSInterop.JSRuntime);
         ctx.Services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(js);
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
         await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(0);
@@ -401,7 +440,8 @@ public class RouteEditPanelTests
     public async Task Async_Runtime_Failure_Reads_As_Wide()
     {
         using var ctx = new BunitContext();
-        var js = new AsyncOnlyJsRuntime();
+        ctx.JSInterop.SetupVoid("revealInElement", _ => true);
+        var js = new AsyncOnlyJsRuntime(ctx.JSInterop.JSRuntime);
         ctx.Services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(js);
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
 
@@ -418,7 +458,8 @@ public class RouteEditPanelTests
         // read is in flight is the helm's choice; the late tier must not
         // undo it.
         using var ctx = new BunitContext();
-        var js = new AsyncOnlyJsRuntime();
+        ctx.JSInterop.SetupVoid("revealInElement", _ => true);
+        var js = new AsyncOnlyJsRuntime(ctx.JSInterop.JSRuntime);
         ctx.Services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(js);
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
 
@@ -450,8 +491,9 @@ public class RouteEditPanelTests
 
     /// <summary>An IJSRuntime that is not in-process (as on a server or
     /// a test host): mapLayoutTier answers when <see cref="Tier"/> is
-    /// completed; every other call completes at once.</summary>
-    private sealed class AsyncOnlyJsRuntime : Microsoft.JSInterop.IJSRuntime
+    /// completed; every other call goes to <paramref name="others"/>, bUnit's,
+    /// which also serves the virtual list.</summary>
+    private sealed class AsyncOnlyJsRuntime(Microsoft.JSInterop.IJSRuntime others) : Microsoft.JSInterop.IJSRuntime
     {
         // The answers live on a separate non-interop type: the Blazor
         // BL0016 analyzer treats every call on an IJSRuntime
@@ -460,19 +502,21 @@ public class RouteEditPanelTests
 
         public TaskCompletionSource<string?> Tier => _answers.Tier;
 
+        // What is forwarded is the caller's to guard.
+#pragma warning disable BL0016
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
-            => _answers.Answer<TValue>(identifier);
+            => identifier == "mapLayoutTier" ? _answers.Answer<TValue>() : others.InvokeAsync<TValue>(identifier, args);
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
-            => _answers.Answer<TValue>(identifier);
+            => identifier == "mapLayoutTier" ? _answers.Answer<TValue>() : others.InvokeAsync<TValue>(identifier, cancellationToken, args);
+#pragma warning restore BL0016
 
         private sealed class TierAnswers
         {
             public TaskCompletionSource<string?> Tier { get; } = new();
 
-            public async ValueTask<TValue> Answer<TValue>(string identifier)
+            public async ValueTask<TValue> Answer<TValue>()
             {
-                if (identifier != "mapLayoutTier") return default!;
                 object? tier = await Tier.Task;
                 return (TValue)tier!;
             }

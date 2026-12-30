@@ -1,4 +1,7 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using System.Globalization;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
@@ -470,24 +473,25 @@ public sealed class AppSettingsService : IAppSettings
     // trigger Overpass round-trips on first chart load; each is opt-in from
     // Layers > Marine services. The overlay is implicitly visible whenever
     // at least one category is enabled - no separate master flag.
-    public bool MarinePoiFuelEnabled => Of(s_marinePoiFuelEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiFuelEnabled = Setting.Bool(SettingKeys.MarinePoiFuel, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiMarinaEnabled => Of(s_marinePoiMarinaEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiMarinaEnabled = Setting.Bool(SettingKeys.MarinePoiMarina, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiHarbourEnabled => Of(s_marinePoiHarbourEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiHarbourEnabled = Setting.Bool(SettingKeys.MarinePoiHarbour, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiMooringEnabled => Of(s_marinePoiMooringEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiMooringEnabled = Setting.Bool(SettingKeys.MarinePoiMooring, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiSlipwayEnabled => Of(s_marinePoiSlipwayEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiSlipwayEnabled = Setting.Bool(SettingKeys.MarinePoiSlipway, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiPierEnabled => Of(s_marinePoiPierEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiPierEnabled = Setting.Bool(SettingKeys.MarinePoiPier, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiChandleryEnabled => Of(s_marinePoiChandleryEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiChandleryEnabled = Setting.Bool(SettingKeys.MarinePoiChandlery, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiDrinkingWaterEnabled => Of(s_marinePoiDrinkingWaterEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiDrinkingWaterEnabled = Setting.Bool(SettingKeys.MarinePoiDrinkingWater, SettingDefaults.MarinePoiEnabled);
-    public bool MarinePoiPumpOutEnabled => Of(s_marinePoiPumpOutEnabled).Value;
-    private static readonly Declaration<bool> s_marinePoiPumpOutEnabled = Setting.Bool(SettingKeys.MarinePoiPumpOut, SettingDefaults.MarinePoiEnabled);
+    private static readonly FrozenDictionary<MarinePoiCategory, Declaration<bool>> s_marinePois =
+        new Dictionary<MarinePoiCategory, string>
+        {
+            [MarinePoiCategory.Fuel] = SettingKeys.MarinePoiFuel,
+            [MarinePoiCategory.Marina] = SettingKeys.MarinePoiMarina,
+            [MarinePoiCategory.Harbour] = SettingKeys.MarinePoiHarbour,
+            [MarinePoiCategory.Mooring] = SettingKeys.MarinePoiMooring,
+            [MarinePoiCategory.Slipway] = SettingKeys.MarinePoiSlipway,
+            [MarinePoiCategory.Pier] = SettingKeys.MarinePoiPier,
+            [MarinePoiCategory.Chandlery] = SettingKeys.MarinePoiChandlery,
+            [MarinePoiCategory.DrinkingWater] = SettingKeys.MarinePoiDrinkingWater,
+            [MarinePoiCategory.PumpOut] = SettingKeys.MarinePoiPumpOut,
+        }.ToFrozenDictionary(pair => pair.Key, pair => Setting.Bool(pair.Value, SettingDefaults.MarinePoiEnabled));
+
+    private ImmutableHashSet<MarinePoiCategory> _enabledMarinePois;
+    public IReadOnlySet<MarinePoiCategory> EnabledMarinePois => _enabledMarinePois;
+
+    private ImmutableHashSet<MarinePoiCategory> StoredMarinePois()
+        => [.. s_marinePois.Where(pair => Of(pair.Value).Value).Select(pair => pair.Key)];
 
     private readonly HashSet<string> _enabledChartIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enabledRouteIds = new(StringComparer.Ordinal);
@@ -566,6 +570,7 @@ public sealed class AppSettingsService : IAppSettings
     {
         _store = store;
         _logger = logger;
+        _enabledMarinePois = StoredMarinePois();
     }
 
     private readonly ILogger<AppSettingsService> _logger;
@@ -621,6 +626,7 @@ public sealed class AppSettingsService : IAppSettings
             _readTogether = await ReadTogetherAsync();
             foreach (var setting in _settings)
                 setting.Load(await LoadString(setting.Key));
+            _enabledMarinePois = StoredMarinePois();
             if (await LoadString(SettingKeys.LegacyStandalonePassword) is not null)
                 await RemoveKey(SettingKeys.LegacyStandalonePassword);
             LastManualNightOverrideSunCluster = NormalizeSunCluster(
@@ -1028,20 +1034,13 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetArrivalCircleMetersAsync(double value) => SetAsync(s_arrivalCircleMeters, value);
 
-    // Marine POI category toggles. Same shape across all categories:
-    // write the bool, persist under the canonical "marinePoi.<cat>.v1"
-    // key, fan out OnSettingsChanged so MarinePoiController can
-    // re-render. The overlay visibility is implicit: enabled iff at
-    // least one category is on.
-    public Task SetMarinePoiFuelEnabledAsync(bool value) => SetAsync(s_marinePoiFuelEnabled, value);
-    public Task SetMarinePoiMarinaEnabledAsync(bool value) => SetAsync(s_marinePoiMarinaEnabled, value);
-    public Task SetMarinePoiHarbourEnabledAsync(bool value) => SetAsync(s_marinePoiHarbourEnabled, value);
-    public Task SetMarinePoiMooringEnabledAsync(bool value) => SetAsync(s_marinePoiMooringEnabled, value);
-    public Task SetMarinePoiSlipwayEnabledAsync(bool value) => SetAsync(s_marinePoiSlipwayEnabled, value);
-    public Task SetMarinePoiPierEnabledAsync(bool value) => SetAsync(s_marinePoiPierEnabled, value);
-    public Task SetMarinePoiChandleryEnabledAsync(bool value) => SetAsync(s_marinePoiChandleryEnabled, value);
-    public Task SetMarinePoiDrinkingWaterEnabledAsync(bool value) => SetAsync(s_marinePoiDrinkingWaterEnabled, value);
-    public Task SetMarinePoiPumpOutEnabledAsync(bool value) => SetAsync(s_marinePoiPumpOutEnabled, value);
+    public Task SetMarinePoiAsync(MarinePoiCategory category, bool enabled)
+    {
+        var declared = s_marinePois[category];
+        // The same set again where nothing changes (IMarinePoiSettings).
+        _enabledMarinePois = enabled ? _enabledMarinePois.Add(category) : _enabledMarinePois.Remove(category);
+        return SetAsync(declared, enabled);
+    }
 
     public Task SetAnchorChainLengthMetersAsync(double value) => SetAsync(s_anchorChainLengthMeters, value);
 

@@ -25,14 +25,14 @@ public class SignalkClientByteParseTests
             baseUrl: new FakeBaseUrl(),
             loggerFactory: log ?? NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
-            ais: store ?? new AisStore(),
+            track: new TrackBuffer(TestClock.New()),
+            ais: store ?? TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new OnaPlotter.Services.AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
-            time: TimeProvider.System);
+            atons: TestAis.Atons(),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
+            time: TestClock.New());
 
     [Test]
     public async Task ProcessMessageBytes_Hello_Resolves_SelfContext()
@@ -83,10 +83,10 @@ public class SignalkClientByteParseTests
              }]}
             """;
 
-        var storeA = new AisStore();
+        var storeA = TestAis.Store();
         NewClient(storeA).ProcessMessage(delta);
 
-        var storeB = new AisStore();
+        var storeB = TestAis.Store();
         NewClient(storeB).ProcessMessageBytes(Encoding.UTF8.GetBytes(delta));
 
         await Assert.That(storeA.Count).IsEqualTo(storeB.Count);

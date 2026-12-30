@@ -14,19 +14,22 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkClientStaleTests
 {
-    private static SignalkClient NewClient(TimeProvider? time = null)
-        => new(
+    private static SignalkClient NewClient()
+    {
+        var time = TestClock.New();
+        return new(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(),
-            track: new TrackBuffer(TimeProvider.System),
-            ais: new AisStore(),
+            track: new TrackBuffer(time),
+            ais: TestAis.Store(time),
             http: new HttpClient(),
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            atons: new OnaPlotter.Services.AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time ?? TimeProvider.System, new FakeBaseUrl()),
-            time: time ?? TimeProvider.System);
+            atons: TestAis.Atons(time),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
+            time: time);
+    }
 
     [Test]
     public async Task IsDataStale_BeforeConnect_IsFalse()

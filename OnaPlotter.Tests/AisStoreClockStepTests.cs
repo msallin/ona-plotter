@@ -15,13 +15,15 @@ public class AisStoreClockStepTests
     private const string Ship = "vessels.urn:mrn:imo:mmsi:222222222";
     private const string Blip = "radar.1.7";
 
+    private static FakeSettings TenMinutes() => new() { AisRemoveMinutes = 10 };
+
     private sealed class Rig
     {
         private TimeSpan _server;
 
         public Rig()
         {
-            Store = new AisStore(Clock);
+            Store = TestAis.Store(Clock, TenMinutes());
             Connects();
         }
 
@@ -217,7 +219,7 @@ public class AisStoreClockStepTests
     public async Task AStepBackWhileTheDeviceSlept_IsKnownToo()
     {
         var clock = new SleepingTimeProvider();
-        var store = new AisStore(clock);
+        var store = TestAis.Store(clock, TenMinutes());
         var server = clock.GetUtcNow().UtcDateTime;
         store.ObserveServerTime(server);
         var fix = Rig.Json("""{"latitude":54.1,"longitude":11}""");
@@ -234,7 +236,7 @@ public class AisStoreClockStepTests
     public async Task ADeviceClockSetBack_LeavesNoFixInTheFuture_AfterTheReplay()
     {
         var clock = new SleepingTimeProvider();
-        var store = new AisStore(clock);
+        var store = TestAis.Store(clock, TenMinutes());
         var server = clock.GetUtcNow().UtcDateTime;
         store.ObserveServerTime(server);
         var fix = Rig.Json("""{"latitude":54.1,"longitude":11}""");
@@ -254,7 +256,7 @@ public class AisStoreClockStepTests
     {
         const string silent = "vessels.urn:mrn:imo:mmsi:333333333";
         var clock = new SleepingTimeProvider();
-        var store = new AisStore(clock);
+        var store = TestAis.Store(clock, TenMinutes());
         var server = clock.GetUtcNow().UtcDateTime;
         store.ObserveServerTime(server);
         AisVessel? Find(string context) => store.GetVessels().SingleOrDefault(v => v.Context == context);
@@ -287,7 +289,7 @@ public class AisStoreClockStepTests
     public async Task WhenTheDevicesClockIsSetBack_ATargetWithoutAisEvidenceGoesToo()
     {
         var clock = new SleepingTimeProvider();
-        var store = new AisStore(clock);
+        var store = TestAis.Store(clock, TenMinutes());
         store.Apply(Ship, "sensors.ais.fromBow", 3.0);
         store.GetVessels();
 

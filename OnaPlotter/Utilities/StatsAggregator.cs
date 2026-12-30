@@ -7,13 +7,8 @@ namespace OnaPlotter.Utilities;
 /// <see cref="StatsTotals"/> and the days of the <c>/stats</c> page. Pure
 /// function: no clock, no IO, deterministic given the same inputs.
 /// <para>
-/// Stats discipline: only MOVING segments contribute to distance and
-/// trip counts. A stationary segment's distance field captures GPS-
-/// jitter accumulation and would inflate the helm's "this season's
-/// nautical miles" total; a stationary segment is also not a "trip"
-/// in helm-speak ("how many passages did I take?"). Stationary time
-/// is summed separately so the helm can read it as
-/// "time at anchor / berth".
+/// Only trips count for the distance and the averages: a stay has the jitter of
+/// the GPS for a distance, and its wind is not the one the helm sailed in.
 /// </para>
 /// </summary>
 public static class StatsAggregator
@@ -46,7 +41,7 @@ public static class StatsAggregator
         double? maxTws = null;
         double? maxAws = null;
         // Weighted by time: a passage of six hours counts six times more than a
-        // hop of one. Only under way: the wind the helm sailed in.
+        // hop of one.
         RunningMean tws = default, aws = default;
 
         foreach (var s in segments)
@@ -72,16 +67,11 @@ public static class StatsAggregator
             maxAws = Readings.MaxOf(maxAws, s.WindSpeedApparentMaxMs);
         }
 
-        // Total wall-clock duration is the helm's QUERY window, not
-        // the bounds of returned data. A query for "1 May - 7 May"
-        // returns 7 days of total even when only Tuesday had data.
+        // The window asked for, not the part of it that has data.
         double totalSec = (to - from).TotalSeconds;
         if (totalSec < 0) totalSec = 0;
 
-        // Avg underway speed = total moving distance / total moving
-        // time. Null when there's no underway time - avg-of-zero is
-        // undefined, not 0; rendering "0.0 kn" would mislead the
-        // helm into thinking they crawled along at zero knots.
+        // Without time under way there is no speed, rather than one of 0.
         double? avgSogMs = movingSec > 0 ? totalDist / movingSec : (double?)null;
 
         double? best24h = tripCount > 0 ? Best24Hours(points, log) : null;

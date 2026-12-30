@@ -202,8 +202,7 @@ public sealed class RouteEdit
             if (r.Outcome is not WriteOutcome.Gone) return r;
         }
         var original = await readOriginal();
-        // OK is an answer that no route can be read from.
-        IsOriginalLost = original is { Success: false, StatusCode: (int)HttpStatusCode.NotFound or (int)HttpStatusCode.OK };
+        IsOriginalLost = original is { Success: false, StatusCode: (int)HttpStatusCode.NotFound } or { IsUnreadable: true };
         if (IsOriginalLost) await keepDraft();
         else if (original is { Success: false })
             return ResourceWriteResult<SignalkRoute>.Refused(

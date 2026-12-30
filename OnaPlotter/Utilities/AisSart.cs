@@ -50,7 +50,7 @@ public static class AisSart
     public static string? TrackedContext(string context)
     {
         if (!context.StartsWith(SarContextPrefix, StringComparison.Ordinal)) return context;
-        return IsBeaconRange(OnaPlotter.Models.AisVessel.ExtractMmsi(context))
+        return IsBeaconRange(Mmsi.Of(context))
             ? string.Concat(VesselContextPrefix, context.AsSpan(SarContextPrefix.Length))
             : null;
     }
@@ -103,7 +103,7 @@ public static class AisSart
     /// extracting the MMSI from a SignalK <c>vessels.urn:mrn:imo:mmsi:NNN</c>
     /// context when the bare MMSI field isn't populated yet.
     /// <para>Per-vessel hot path on the AIS push (200+ vessels at
-    /// ~3 Hz). The fallback's <see cref="OnaPlotter.Models.AisVessel.ExtractMmsi"/>
+    /// ~3 Hz). The fallback's <see cref="Mmsi.Of"/>
     /// allocates a substring on every call - even when the context
     /// belongs to a regular MMSI (~99% of vessels). The "mmsi:9"
     /// fast-path skips the allocation when no 97x SART/MOB/EPIRB
@@ -116,9 +116,9 @@ public static class AisSart
         // with "97" (970, 972, 974), so the context substring after
         // the "mmsi:" anchor must start with '9'. The full prefix
         // "mmsi:9" is what we look for; if absent, no SART can be
-        // hiding here and we skip the allocation that ExtractMmsi
+        // hiding here and we skip the allocation that Mmsi.Of
         // would do.
         if (context.IndexOf("mmsi:9", StringComparison.Ordinal) < 0) return BeaconKind.None;
-        return Category(OnaPlotter.Models.AisVessel.ExtractMmsi(context));
+        return Category(Mmsi.Of(context));
     }
 }

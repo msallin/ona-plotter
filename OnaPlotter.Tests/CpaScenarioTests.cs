@@ -69,7 +69,7 @@ public class CpaScenarioTests
             _ownKn = ownKn;
             _ownCogDeg = ownCogDeg;
             Own = new NavigationData(Time);
-            Ais = new AisStore(Time);
+            Ais = TestAis.Store(Time);
             (Manager, Chart) = Build();
         }
 

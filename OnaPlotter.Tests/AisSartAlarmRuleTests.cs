@@ -79,7 +79,7 @@ public class AisSartAlarmRuleTests
 
     private static AisVessel MakeVessel(string context, string? mmsi, double? lat = null, double? lon = null)
     {
-        var v = new AisVessel(context);
+        var v = TestAis.Vessel(context);
         v.Mmsi = mmsi;
         if (lat is not null) v.Latitude = lat;
         if (lon is not null) v.Longitude = lon;

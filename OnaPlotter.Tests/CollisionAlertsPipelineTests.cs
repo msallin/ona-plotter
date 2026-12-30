@@ -40,7 +40,7 @@ public class CollisionAlertsPipelineTests
             Own.ApplyPosition(25.0, -77.0);
             Own.Apply("navigation.courseOverGroundTrue", 0.0);
             Own.Apply("navigation.speedOverGround", 5.0);
-            Ais = new AisStore(Time);
+            Ais = TestAis.Store(Time);
             Store = new ServerNotificationStore(Time);
             var source = new CollisionAlertSource(Settings, Own, Ais, Store, Client, Time);
             var monitor = TestNotificationMonitor.Create();

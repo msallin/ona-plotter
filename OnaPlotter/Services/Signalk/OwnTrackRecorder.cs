@@ -3,13 +3,10 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Signalk;
 
 /// <summary>
-/// Samples the own-boat trail into <see cref="TrackBuffer"/> as self
-/// data changes. TrackBuffer holds 1000 points; one per delta (1 Hz
-/// typical, bursting to 3-5 Hz under heavy wind / depth traffic) would
-/// fill it in 15-30 minutes of sailing. One point every 5 s stretches
-/// it to ~83 minutes, enough to follow a typical day-sail. The live
-/// position indicator still updates on every delta; only the persisted
-/// trail is throttled.
+/// Samples the own-boat trail into <see cref="TrackBuffer"/> as self data
+/// changes. The buffer holds 1000 points: one per delta would fill it in about
+/// 17 minutes at 1 Hz, and in 3 to 6 at the 3 to 5 Hz of a busy bus. One every
+/// 5 s makes it about 83 minutes. The boat's own symbol follows every delta.
 /// </summary>
 internal sealed class OwnTrackRecorder
 {

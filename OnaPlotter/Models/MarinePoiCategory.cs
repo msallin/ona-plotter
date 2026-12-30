@@ -16,12 +16,12 @@ namespace OnaPlotter.Models;
 ///   <item><description>Add the enum value here.</description></item>
 ///   <item><description>Add its tags in
 ///     <see cref="OnaPlotter.Services.Pois.MarinePoiTagRules"/>.</description></item>
-///   <item><description>Add its <c>SpriteShape</c> and draw it in
-///     <c>wwwroot/js/gl/glMarkSprites.js</c>.</description></item>
-///   <item><description>Add the per-category toggle row in
+///   <item><description>Add its <c>SpriteShape</c>, draw it in
+///     <c>wwwroot/js/gl/glMarkSprites.js</c> and give it its symbol and box in
+///     <c>MarinePoiLayer</c>.</description></item>
+///   <item><description>Add its row in
 ///     <c>Components/Map/Layers/MarineServicesSection.razor</c>.</description></item>
-///   <item><description>Add the persisted-bool field in
-///     <see cref="OnaPlotter.Services.Settings.IMarinePoiSettings"/> +
+///   <item><description>Add its key to <c>SettingKeys</c> and to the table in
 ///     <see cref="OnaPlotter.Services.AppSettingsService"/>.</description></item>
 /// </list>
 /// </summary>

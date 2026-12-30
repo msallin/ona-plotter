@@ -39,7 +39,7 @@ public class DerivedDataCpaTests
         public Rig()
         {
             Own = new NavigationData(Time);
-            Ais = new AisStore(Time);
+            Ais = TestAis.Store(Time);
             Store = new ServerNotificationStore(Time);
             Wire = new SignalkClient(
                 baseUrl: ApiTestHelpers.FixedBaseUrl(),
@@ -50,7 +50,7 @@ public class DerivedDataCpaTests
                 http: new HttpClient(),
                 settings: Settings,
                 serverNotifs: Store,
-                atons: new AtonStore(),
+                atons: TestAis.Atons(Time),
                 radarState: new OnaPlotter.Services.Radar.RadarStateStore(Time, new FakeBaseUrl()),
                 time: Time);
             // The source only asks whether the connection is up.

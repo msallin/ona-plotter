@@ -1,5 +1,7 @@
 using Bunit;
+using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
+using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -12,6 +14,7 @@ public class MiscSectionTests
         // Labels off hides vessel names but never a SART, AIS-MOB or
         // EPIRB name; the row tells the helm so.
         using var ctx = new Bunit.BunitContext();
+        ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
         var cut = ctx.Render<MiscSection>();
         cut.Find(".section-toggle").Click();
         var row = cut.FindAll(".chart-item").Single(r => r.TextContent.Contains("AIS labels"));

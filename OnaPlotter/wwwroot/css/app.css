@@ -9165,6 +9165,7 @@ div.chart-notice-chip { cursor: default; }
     font-size: 0.85rem;
     line-height: 1;
 }
+.route-edit-list.labelled:not(.collapsed) { width: 290px; }
 .route-edit-list.collapsed .route-edit-list-header {
     /* Drop the bottom border when collapsed - no list below, so the
        divider would float orphaned at the chip's bottom edge. */
@@ -9204,6 +9205,12 @@ div.chart-notice-chip { cursor: default; }
     font-variant-numeric: tabular-nums;
 }
 .route-edit-wp-row:hover { background: var(--route-edit-row-hover); }
+/* The route's list draws only the rows in view, so each is exactly this high,
+   as RowHeight in RouteEditPanel.razor. */
+#route-edit-list-items .route-edit-wp-row {
+    box-sizing: border-box;
+    height: 44px;
+}
 
 .route-edit-wp-badge {
     flex: 0 0 auto;

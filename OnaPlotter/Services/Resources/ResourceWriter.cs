@@ -21,7 +21,6 @@ internal sealed class ResourceWriter<T>(
     TimeProvider time) where T : class, IStoredResource
 {
     private const int NotFound = (int)System.Net.HttpStatusCode.NotFound;
-    private const int Ok = (int)System.Net.HttpStatusCode.OK;
     private const int MaxReads = 3;
     private static readonly TimeSpan s_readAfterWriteLimit = TimeSpan.FromSeconds(5);
 
@@ -104,7 +103,7 @@ internal sealed class ResourceWriter<T>(
     private static ResourceWriteResult<T> NotRead(ApiResult<T> read)
     {
         string error = $"{read.Error ?? "the server did not send it"}; this time nothing was written";
-        return read.StatusCode == Ok ? ResourceWriteResult<T>.Changed(error) : ResourceWriteResult<T>.Refused(error);
+        return read.IsUnreadable ? ResourceWriteResult<T>.Changed(error) : ResourceWriteResult<T>.Refused(error);
     }
 
     /// <summary>Runs <paramref name="write"/> and puts what it stored in the

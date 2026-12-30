@@ -234,12 +234,9 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
         Require(watch, id, IsAsSeen, whyChanged);
         var read = await routes.GetAsync(id);
         if (read.Value is not { } stored)
-            return (null, Refusal.Other(read.StatusCode switch
-            {
-                (int)HttpStatusCode.NotFound => "the route is not on the server any more",
-                (int)HttpStatusCode.OK => whyChanged,
-                _ => NotRead(read),
-            }));
+            return (null, Refusal.Other(read.IsUnreadable ? whyChanged
+                : read.StatusCode == (int)HttpStatusCode.NotFound ? "the route is not on the server any more"
+                : NotRead(read)));
         return IsAsSeen(stored) ? (stored, null) : (null, Refusal.Other(whyChanged));
 
         bool IsAsSeen(SignalkRoute route) => RouteGeometry.Of(route).Value is { } geometry

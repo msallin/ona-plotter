@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
@@ -22,9 +21,9 @@ public interface IRouteApi
     /// <summary>
     /// The route's points, in stored order, together with their names /
     /// descriptions (coordinatesMeta), lined up with the points. A failure
-    /// with status 404 means the server does not have the route; one with
-    /// status 200 that it has no points, or one that cannot be read, without
-    /// which every later point would be miscounted.
+    /// with status 404 means the server does not have the route; an unreadable
+    /// one that it has no points, or one that cannot be read, without which
+    /// every later point would be miscounted.
     /// </summary>
     Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default);
     /// <summary>
@@ -87,13 +86,13 @@ public sealed record RouteChanges(double[][]? Coords, IReadOnlyList<RoutePointMe
 /// route carries none).</summary>
 public sealed record RouteGeometry(double[][] Coords, RoutePointMeta?[]? PointMeta)
 {
-    /// <summary>The geometry of a route the server has. A failure with status
-    /// 200 for one without points, or with one that cannot be read: every
-    /// later point would be miscounted.</summary>
+    /// <summary>The geometry of a route the server has. Unreadable for one
+    /// without points, or with one that cannot be read: every later point would
+    /// be miscounted.</summary>
     public static ApiResult<RouteGeometry> Of(SignalkRoute? route) =>
         route?.Feature?.Geometry?.Coordinates.ToLineString() is { } coords && IsWhole(route, coords)
             ? ApiResult<RouteGeometry>.Ok(new(coords, RoutePointMetaMerge.ForParsedRoute(route)))
-            : ApiResult<RouteGeometry>.Fail("route without readable points", (int)HttpStatusCode.OK);
+            : ApiResult<RouteGeometry>.Unreadable("route without readable points");
 
     /// <summary>Whether <paramref name="coords"/>, the readable points of the
     /// route, are all it has: a line that leaves one out shows a leg nobody

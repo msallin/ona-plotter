@@ -51,16 +51,16 @@ public class CpaAlarmRuleTests
     private static AisVessel ThreatNorthOf(double metresNorth, double speedMs = 5.0, string? name = null, bool buddy = false)
     {
         double dLat = metresNorth / 111_320.0;
-        var v = new AisVessel($"vessels.urn:mrn:imo:mmsi:{Guid.NewGuid():N}".Substring(0, 36))
+        var v = TestAis.Vessel($"vessels.urn:mrn:imo:mmsi:{Guid.NewGuid():N}".Substring(0, 36)).With(v =>
         {
-            Name = name ?? "THREAT",
-            Mmsi = "111111111",
-            Latitude = OwnLat + dLat,
-            Longitude = OwnLon,
-            CourseOverGround = NorthCogRad,
-            SpeedOverGround = speedMs,
-            IsBuddy = buddy,
-        };
+            v.Name = name ?? "THREAT";
+            v.Mmsi = "111111111";
+            v.Latitude = OwnLat + dLat;
+            v.Longitude = OwnLon;
+            v.CourseOverGround = NorthCogRad;
+            v.SpeedOverGround = speedMs;
+            v.IsBuddy = buddy;
+        });
         return v;
     }
 
@@ -154,12 +154,12 @@ public class CpaAlarmRuleTests
     public async Task Silent_WhenVesselLacksMotion()
     {
         var rule = TestCpaRule.Create();
-        var threat = new AisVessel("vessels.x")
+        var threat = TestAis.Vessel("vessels.x").With(v =>
         {
-            Latitude = OwnLat + 0.01,
-            Longitude = OwnLon,
+            v.Latitude = OwnLat + 0.01;
+            v.Longitude = OwnLon;
             // No COG / SOG.
-        };
+        });
         await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings()))).IsNull();
     }
 
@@ -333,14 +333,14 @@ public class CpaAlarmRuleTests
             // It reaches our track after (1000 - aheadM) / 5 s; it starts
             // that far east.
             double east = 1000 - aheadM;
-            return new AisVessel(ctx)
+            return TestAis.Vessel(ctx).With(v =>
             {
-                Name = ctx,
-                Latitude = OwnLat + 1000 / 111_320.0,
-                Longitude = OwnLon + east / metresPerDegLon,
-                CourseOverGround = 1.5 * Math.PI,
-                SpeedOverGround = 5,
-            };
+                v.Name = ctx;
+                v.Latitude = OwnLat + 1000 / 111_320.0;
+                v.Longitude = OwnLon + east / metresPerDegLon;
+                v.CourseOverGround = 1.5 * Math.PI;
+                v.SpeedOverGround = 5;
+            });
         }
 
         await Assert.That(rule.Only(Ctx(nav, [Crosser("vessels.outside", 0.25 * 1.1 * 1852)], settings))).IsNull();
@@ -515,16 +515,16 @@ public class CpaAlarmRuleTests
 
         // Vessel 200 m east of own, heading north (parallel pass).
         double dLon = 200.0 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180));
-        var passing = new AisVessel($"vessels.urn:mrn:imo:mmsi:{Guid.NewGuid():N}".Substring(0, 36))
+        var passing = TestAis.Vessel($"vessels.urn:mrn:imo:mmsi:{Guid.NewGuid():N}".Substring(0, 36)).With(v =>
         {
-            Name = "MV Passing",
-            Mmsi = "111111111",
-            Latitude = OwnLat,
-            Longitude = OwnLon + dLon,
-            CourseOverGround = 0.0,    // due north
-            SpeedOverGround = 5.0,
-            IsBuddy = false,
-        };
+            v.Name = "MV Passing";
+            v.Mmsi = "111111111";
+            v.Latitude = OwnLat;
+            v.Longitude = OwnLon + dLon;
+            v.CourseOverGround = 0.0;    // due north
+            v.SpeedOverGround = 5.0;
+            v.IsBuddy = false;
+        });
 
         // A 10 kn boat keeps the chosen limits even toward an anchored
         // yacht: inside the warning distance it warns, but with no bow to

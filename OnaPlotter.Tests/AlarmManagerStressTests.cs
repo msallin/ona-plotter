@@ -76,7 +76,7 @@ public class AlarmManagerStressTests
         // own boat, random courses, mostly slow.
         for (int i = 0; i < count - includeColliders; i++)
         {
-            var v = new AisVessel($"vessels.urn:mrn:imo:mmsi:21000{i:D4}");
+            var v = TestAis.Vessel($"vessels.urn:mrn:imo:mmsi:21000{i:D4}");
             // ~4 NM per degree at the equator so 0.06 deg ~= 4 NM.
             v.Latitude = (rng.NextDouble() - 0.5) * 0.06;
             v.Longitude = (rng.NextDouble() - 0.5) * 0.06;
@@ -91,7 +91,7 @@ public class AlarmManagerStressTests
         // well inside the default guard zone.
         for (int i = 0; i < includeColliders; i++)
         {
-            var v = new AisVessel($"vessels.urn:mrn:imo:mmsi:99000{i:D4}");
+            var v = TestAis.Vessel($"vessels.urn:mrn:imo:mmsi:99000{i:D4}");
             v.Latitude = 0.005 + i * 0.001;        // ahead, north of own
             v.Longitude = 0.0;
             v.CourseOverGround = Math.PI;          // heading south

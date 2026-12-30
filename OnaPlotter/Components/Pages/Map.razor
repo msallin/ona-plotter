@@ -507,17 +507,9 @@
                      RainRadarVisible="@(_rainRadar?.Visible ?? false)"
                      RainRadarStatus="@_rainRadar?.Status"
                      RainRadarOpacityPercent="RainRadarOpacity.FractionToPercent(Settings.RainRadarOpacity)"
-                     AtonsVisible="Settings.AtonsVisible"
-                     AisLabelsVisible="Settings.AisLabelsVisible"
                      WindForecastVisible="@(_forecasts?.Wind.Enabled ?? false)"
                      TidalCurrentVisible="@(_forecasts?.Current.Enabled ?? false)"
                      RouteForecastLabels="Settings.RouteForecastLabels"
-                     ShowDefaultHud="Settings.ShowDefaultHud"
-                     ShowAutopilotHud="Settings.ShowAutopilotHud"
-                     ShowRadarHud="Settings.ShowRadarHud"
-                     ShowWeatherHud="Settings.ShowWeatherHud"
-                     BigType="Settings.BigType"
-                     ExpandAllHud="Settings.ExpandAllHud"
                      LayerFilter="@layerFilter"
                      LayerFilterChanged="OnLayerFilterChanged"
                      OnToggleChartQuickBar="OnToggleChartQuickBarCallback"
@@ -545,33 +537,7 @@
                      OnRainRadarOpacityCommit="@(p => _rainRadar?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
                      OnToggleWindForecast="ToggleWindForecast"
                      OnToggleTidalCurrent="ToggleTidalCurrent"
-                     OnToggleAtonsVisible="Settings.SetAtonsVisibleAsync"
-                     OnToggleAisLabelsVisible="Settings.SetAisLabelsVisibleAsync"
                      OnToggleRouteForecastLabels="ToggleRouteForecastLabels"
-                     MarinePoiFuelEnabled="Settings.MarinePoiFuelEnabled"
-                     MarinePoiMarinaEnabled="Settings.MarinePoiMarinaEnabled"
-                     MarinePoiHarbourEnabled="Settings.MarinePoiHarbourEnabled"
-                     MarinePoiMooringEnabled="Settings.MarinePoiMooringEnabled"
-                     MarinePoiSlipwayEnabled="Settings.MarinePoiSlipwayEnabled"
-                     MarinePoiPierEnabled="Settings.MarinePoiPierEnabled"
-                     MarinePoiChandleryEnabled="Settings.MarinePoiChandleryEnabled"
-                     MarinePoiDrinkingWaterEnabled="Settings.MarinePoiDrinkingWaterEnabled"
-                     MarinePoiPumpOutEnabled="Settings.MarinePoiPumpOutEnabled"
-                     OnToggleMarinePoiFuel="@(v => Settings.SetMarinePoiFuelEnabledAsync(v))"
-                     OnToggleMarinePoiMarina="@(v => Settings.SetMarinePoiMarinaEnabledAsync(v))"
-                     OnToggleMarinePoiHarbour="@(v => Settings.SetMarinePoiHarbourEnabledAsync(v))"
-                     OnToggleMarinePoiMooring="@(v => Settings.SetMarinePoiMooringEnabledAsync(v))"
-                     OnToggleMarinePoiSlipway="@(v => Settings.SetMarinePoiSlipwayEnabledAsync(v))"
-                     OnToggleMarinePoiPier="@(v => Settings.SetMarinePoiPierEnabledAsync(v))"
-                     OnToggleMarinePoiChandlery="@(v => Settings.SetMarinePoiChandleryEnabledAsync(v))"
-                     OnToggleMarinePoiDrinkingWater="@(v => Settings.SetMarinePoiDrinkingWaterEnabledAsync(v))"
-                     OnToggleMarinePoiPumpOut="@(v => Settings.SetMarinePoiPumpOutEnabledAsync(v))"
-                     OnToggleShowDefaultHud="@(v => Settings.SetShowDefaultHudAsync(v))"
-                     OnToggleShowAutopilotHud="@(v => Settings.SetShowAutopilotHudAsync(v))"
-                     OnToggleShowRadarHud="@(v => Settings.SetShowRadarHudAsync(v))"
-                     OnToggleShowWeatherHud="@(v => Settings.SetShowWeatherHudAsync(v))"
-                     OnToggleBigType="@(v => Settings.SetBigTypeAsync(v))"
-                     OnToggleExpandAllHud="@(v => Settings.SetExpandAllHudAsync(v))"
                      ChartFilter="MapDisplaySettingsController.FilterOf(Settings)"
                      OnChartFilterPreview="PreviewChartFilter"
                      OnChartFilterCommit="CommitChartFilterAsync"
@@ -670,6 +636,9 @@
             ChartApi, SignalkClient, Settings, Time, ChartCatalogLogger);
         _ = _catalog.StartAsync();
         ChartHold.Changed += HoldChart;
+        // The Layers panel's sections write settings the page's markup
+        // reads, also while the chart is still starting.
+        Settings.OnSettingsChanged += Refresh;
         // Before the chart, which may take long: the MOB button is there
         // from the first render.
         NotificationStore.OnPathChanged += OnNotificationChanged;
@@ -1547,7 +1516,7 @@
         // Marine-POI controller has its own internal diff-cache (see
         // OnSettingsChangedAsync); calling unconditionally here is
         // cheap because the controller skips the re-render+fetch when
-        // none of its consumed flags changed.
+        // no category changed.
         _ = _marinePoi?.OnSettingsChangedAsync();
     }
 
@@ -2719,6 +2688,7 @@
         ResourceStore.OnRegionChanged -= _regions.Changed;
         ResourceStore.OnRegionRemoved -= _regions.Removed;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
+        Settings.OnSettingsChanged -= Refresh;
         PageTheme.Applied -= RefreshMapPalette;
         RadarOverlay.OnChanged -= Refresh;
         // Cancelled, not disposed: a scheduled radar refresh may still

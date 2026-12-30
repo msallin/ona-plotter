@@ -37,12 +37,12 @@ public class PathsCollisionAlertsTests
     [Test]
     public async Task ReportedTargetsValue_CountsTargetsWithAnApproach()
     {
-        var none = new AisVessel("vessels.urn:mrn:imo:mmsi:1");
-        var one = new AisVessel("vessels.urn:mrn:imo:mmsi:2");
+        var none = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:1");
+        var one = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:2");
         one.Apply("navigation.closestApproach",
             System.Text.Json.JsonSerializer.SerializeToElement(new { distance = 500.0, timeTo = 300.0 }),
             TestClock.FixedUtcNow);
-        var two = new AisVessel("vessels.urn:mrn:imo:mmsi:3");
+        var two = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:3");
         two.Apply("navigation.closestApproach",
             System.Text.Json.JsonSerializer.SerializeToElement(new { distance = 100.0, timeTo = 60.0 }),
             TestClock.FixedUtcNow);

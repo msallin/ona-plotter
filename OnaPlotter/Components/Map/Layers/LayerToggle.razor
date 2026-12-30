@@ -1,0 +1,22 @@
+@* A checkbox row of the Layers panel: what it switches and what that does.
+   ChildContent adds lines below the description. *@
+
+<label class="chart-item">
+    @* Bound, so that a tick nothing followed, as before the chart is there,
+       goes back to what holds: with a plain value Blazor doesn't know the
+       browser changed the box. *@
+    <input type="checkbox" @bind:get="Value" @bind:set="(bool on) => ValueChanged.InvokeAsync(on)" />
+    <div class="chart-item-body">
+        <div class="chart-name">@Name</div>
+        <div class="chart-desc">@Description</div>
+        @ChildContent
+    </div>
+</label>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Description { get; set; } = "";
+    [Parameter] public bool Value { get; set; }
+    [Parameter] public EventCallback<bool> ValueChanged { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}
