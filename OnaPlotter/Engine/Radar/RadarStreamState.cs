@@ -3,8 +3,7 @@ namespace OnaPlotter.Engine.Radar;
 /// <summary>
 /// A spoke stream's state, as <see cref="RadarStreamStateMachine"/> tracks
 /// it and the overlay host reports it to the radar overlay manager.
-/// <para>When adding a state: teach <c>RadarStreamChip</c> and the manager
-/// what it means.</para>
+/// <para>When adding a state: teach the manager what it means.</para>
 /// </summary>
 public enum RadarStreamState
 {

@@ -1,3 +1,4 @@
+@using System.Runtime.CompilerServices
 @using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Radar
@@ -23,14 +24,14 @@
     </div>
     @foreach (var r in Radars)
     {
-        bool enabled = Enabled.Contains(r.Id);
+        bool enabled = Shown(_ticking, r.Id, Enabled.Contains(r.Id));
         bool transmitting = RadarStatus.IsTransmitting(r.Status);
         <label @key="r.Id" class="chart-item">
             @* Bound, so that a refused tick or range goes back to what
                holds: with a plain value and @onchange Blazor doesn't know
                the browser changed the control. *@
             <input type="checkbox" @bind:get="enabled"
-                   @bind:set="(bool ticked) => OnToggle.InvokeAsync((r, ticked))" />
+                   @bind:set="(bool ticked) => SendAsync(_ticking, r.Id, ticked, () => OnToggle.InvokeAsync((r, ticked)))" />
             <div class="chart-item-body">
                 <div class="chart-name">
                     @r.DisplayName
@@ -54,8 +55,8 @@
                     {
                         <span class="radar-range-label">Range</span>
                         <select class="map-btn radar-range-select"
-                                @bind:get="rangeM"
-                                @bind:set="(int meters) => OnSetRange.InvokeAsync((r, meters))">
+                                @bind:get="Shown(_ranging, r.Id, rangeM)"
+                                @bind:set="(int meters) => SendAsync(_ranging, r.Id, meters, () => OnSetRange.InvokeAsync((r, meters)))">
                             @foreach (var v in RadarRangeOptions.For(r, Capabilities.GetValueOrDefault(r.Id)))
                             {
                                 <option value="@v">@FormatRangeFor(r, v)</option>
@@ -88,5 +89,25 @@
     private string FormatRangeFor(RadarInfo r, int meters) => Format.RadarRange(r, meters, Capabilities, Units);
 
     private bool expanded = false;
+
+    // What the helm chose per radar while its callback runs, shown until then:
+    // the old value would look like a refusal and be chosen again. Boxed, so
+    // that each choice is told from a later one of the same value.
+    private readonly Dictionary<string, StrongBox<bool>> _ticking = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, StrongBox<int>> _ranging = new(StringComparer.Ordinal);
+
+    private static T Shown<T>(Dictionary<string, StrongBox<T>> pending, string radarId, T held) =>
+        pending.TryGetValue(radarId, out var choice) ? choice.Value! : held;
+
+    private static async Task SendAsync<T>(
+        Dictionary<string, StrongBox<T>> pending, string radarId, T value, Func<Task> send)
+    {
+        var choice = pending[radarId] = new StrongBox<T>(value);
+        try { await send(); }
+        finally
+        {
+            if (pending.GetValueOrDefault(radarId) == choice) pending.Remove(radarId);
+        }
+    }
 
 }

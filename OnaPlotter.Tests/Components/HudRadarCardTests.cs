@@ -301,6 +301,21 @@ public class HudRadarCardTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task After_Every_Radar_Was_Off_The_One_That_Starts_Is_Taken(bool picked)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("aft", status: "standby"), Radar("bow", status: "standby")]);
+        if (picked) cut.Find(".radar-hud-picker").Change("aft");
+
+        Update(cut, Radar("aft", status: "off"), Radar("bow", status: "off"));
+        Update(cut, Radar("aft", status: "off"), Radar("bow"));
+
+        await Assert.That(Shown(cut)).IsEqualTo("bow");
+    }
+
+    [Test]
     [Arguments(".radar-hud-power .ap-mode-btn")]
     [Arguments(".radar-hud-range-step")]
     public async Task A_Command_Keeps_The_Card_On_A_Radar_Of_Unknown_Status(string button)

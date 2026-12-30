@@ -14,10 +14,11 @@ public class CachingPlaceSearchServiceTests
     {
         public int CallCount { get; private set; }
         public IReadOnlyList<PlaceResult> NextResults { get; set; } = [];
+        public Exception? Fail { get; set; }
         public Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)
         {
             CallCount++;
-            return Task.FromResult(NextResults);
+            return Fail is null ? Task.FromResult(NextResults) : Task.FromException<IReadOnlyList<PlaceResult>>(Fail);
         }
     }
 
@@ -135,5 +136,63 @@ public class CachingPlaceSearchServiceTests
 
         await Assert.That(again.Single().Name).IsEqualTo("the new coast's");
         await Assert.That(inner.CallCount).IsEqualTo(2);
+    }
+
+    // Offline, the online services find nothing.
+    [Test]
+    public async Task AnAnswerFromFarAway_StandsWhenNothingElseIsFound()
+    {
+        double lat = 40;
+        var (svc, inner, cache) = New(() => (lat, 3.0));
+        inner.NextResults = [Pl("Mindelo")];
+        await svc.SearchAsync("Mindelo");
+        lat = 42.5;
+        inner.NextResults = [];
+
+        var found = await svc.SearchAsync("Mindelo");
+
+        await Assert.That(found.Single().Name).IsEqualTo("Mindelo");
+        await Assert.That(inner.CallCount).IsEqualTo(2);
+        await Assert.That((await cache.TryGetAsync("Mindelo", null))!.Value.Results.Single().Name).IsEqualTo("Mindelo");
+    }
+
+    [Test]
+    public async Task AnAnswerFromFarAway_StandsWhenTheSearchFaults_AndTheFaultIsLogged()
+    {
+        double lat = 40;
+        var log = new RecordingLogger<PlaceSearchCache>();
+        var inner = new CountingInner { NextResults = [Pl("Mindelo")] };
+        var svc = new CachingPlaceSearchService(inner, new PlaceSearchCache(new InMemoryKv(), log), () => (lat, 3.0));
+        await svc.SearchAsync("Mindelo");
+        lat = 42.5;
+        inner.Fail = new InvalidOperationException("boom");
+
+        var found = await svc.SearchAsync("Mindelo");
+
+        await Assert.That(found.Single().Name).IsEqualTo("Mindelo");
+        await Assert.That(log.Entries.Single().Exception).IsSameReferenceAs(inner.Fail);
+    }
+
+    [Test]
+    public async Task ACancel_EndsTheSearch_ThoughAnAnswerFromFarAwayIsStored()
+    {
+        double lat = 40;
+        var (svc, inner, _) = New(() => (lat, 3.0));
+        inner.NextResults = [Pl("Mindelo")];
+        await svc.SearchAsync("Mindelo");
+        lat = 42.5;
+        inner.Fail = new OperationCanceledException();
+
+        await Assert.That(async () => await svc.SearchAsync("Mindelo", new CancellationToken(canceled: true)))
+            .Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task AFaultWithNothingStored_IsTheCallersToHandle()
+    {
+        var (svc, inner, _) = New();
+        inner.Fail = new InvalidOperationException("boom");
+
+        await Assert.That(async () => await svc.SearchAsync("Mindelo")).Throws<InvalidOperationException>();
     }
 }

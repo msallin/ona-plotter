@@ -36,9 +36,10 @@ public class PlaceSearchCacheTests
 
         var hit = await cache.TryGetAsync("Berlin", null);
         await Assert.That(hit).IsNotNull();
-        await Assert.That(hit!.Count).IsEqualTo(1);
-        await Assert.That(hit[0].Name).IsEqualTo("Berlin");
-        await Assert.That(hit[0].Lat).IsEqualTo(52.5);
+        var results = hit!.Value.Results;
+        await Assert.That(results.Count).IsEqualTo(1);
+        await Assert.That(results[0].Name).IsEqualTo("Berlin");
+        await Assert.That(results[0].Lat).IsEqualTo(52.5);
     }
 
     [Test]
@@ -73,8 +74,7 @@ public class PlaceSearchCacheTests
         await cache.PutAsync("Berlin", new[] { Pl("Berlin v2") }, null);
 
         var hit = await cache.TryGetAsync("Berlin", null);
-        await Assert.That(hit!.Count).IsEqualTo(1);
-        await Assert.That(hit[0].Name).IsEqualTo("Berlin v2");
+        await Assert.That(hit!.Value.Results.Single().Name).IsEqualTo("Berlin v2");
     }
 
     [Test]
@@ -108,7 +108,7 @@ public class PlaceSearchCacheTests
             """[{"Query":"hanko","Results":[{"Name":"Nowhere","DisplayLabel":"Nowhere","Lat":91,"Lon":22.9,"Source":"Photon"},{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"Photon"}]}]""";
         var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
 
-        await Assert.That((await cache.TryGetAsync("Hanko", null))!.Single().Name).IsEqualTo("Hanko");
+        await Assert.That((await cache.TryGetAsync("Hanko", null))!.Value.Results.Single().Name).IsEqualTo("Hanko");
     }
 
     [Test]
@@ -137,9 +137,9 @@ public class PlaceSearchCacheTests
         var cache2 = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
         var hit = await cache2.TryGetAsync("Marathon", null);
         await Assert.That(hit).IsNotNull();
-        await Assert.That(hit![0].Lat).IsEqualTo(24.7);
+        await Assert.That(hit!.Value.Results[0].Lat).IsEqualTo(24.7);
         // ... and where it was searched from.
-        await Assert.That(await cache2.TryGetAsync("Marathon", (60.0, 25.0))).IsNull();
+        await Assert.That((await cache2.TryGetAsync("Marathon", (60.0, 25.0)))!.Value.IsFromFarAway).IsTrue();
     }
 
     [Test]
@@ -154,7 +154,7 @@ public class PlaceSearchCacheTests
 
         var hit = await cache.TryGetAsync("Hanko", null);
 
-        await Assert.That(hit!.Single().Source).IsEqualTo(Enum.Parse<PlaceSource>(stored, ignoreCase: true));
+        await Assert.That(hit!.Value.Results.Single().Source).IsEqualTo(Enum.Parse<PlaceSource>(stored, ignoreCase: true));
     }
 
     [Test]
@@ -186,7 +186,7 @@ public class PlaceSearchCacheTests
 
         var hit = await cache.TryGetAsync("hanko", null);
 
-        await Assert.That(hit?.Single().Name).IsEqualTo(hasHanko ? "Hanko" : null);
+        await Assert.That(hit?.Results.Single().Name).IsEqualTo(hasHanko ? "Hanko" : null);
     }
 
     private sealed class BrokenKv(bool reads, bool writes) : InMemoryKv

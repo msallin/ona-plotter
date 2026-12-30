@@ -27,7 +27,7 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 ///   <item><c>NoGpu</c>: NO OVERLAY (warning ink). Spokes arrive but the
 ///   chart's engine cannot draw the picture on this device's GPU; the
 ///   tooltip says so.</item>
-///   <item><c>Connecting</c>, <c>Live</c>, unknown or none: the status
+///   <item><c>Connecting</c>, <c>Live</c> or no stream: the status
 ///   chip (TRANSMIT, STANDBY, ...). A first connect is brief; the manager
 ///   keeps a reconnect after a dead stream as stale / closed.</item>
 /// </list>
@@ -83,7 +83,7 @@ public static class RadarStreamChip
         RadarStreamState.NoHeading => NoHeading,
         RadarStreamState.NoFix => NoFix,
         RadarStreamState.NoGpu => NoGpu,
-        _ => null,
+        RadarStreamState.Connecting or RadarStreamState.Live => null,
     };
 
     /// <summary>CSS suffix for a power status, whitelisted to the spec's

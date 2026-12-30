@@ -3,7 +3,9 @@ namespace OnaPlotter.Services.Places;
 /// <summary>
 /// Decorator: consult <see cref="PlaceSearchCache"/> before calling
 /// the inner <see cref="IPlaceSearchService"/>; populate the cache
-/// on a fresh hit. Wired in <c>AddOnaServices</c> as the online half of
+/// on a fresh hit. An answer from far away is searched for again and
+/// returned only when that finds nothing, as offline, or faults. Wired
+/// in <c>AddOnaServices</c> as the online half of
 /// <see cref="MergedPlaceSearchService"/>; the inner is
 /// <see cref="FallbackPlaceSearchService"/> (Photon, then Nominatim).
 ///
@@ -29,14 +31,19 @@ public sealed class CachingPlaceSearchService : IPlaceSearchService
     {
         if (string.IsNullOrWhiteSpace(query)) return [];
 
-        // Cache hit returns immediately; no debounce / network.
         // Read once: the answer is stored under the position it was asked from.
         var position = _selfPosition();
-        var cached = await _cache.TryGetAsync(query, position, ct);
-        if (cached is not null) return cached;
+        var stored = await _cache.TryGetAsync(query, position, ct);
+        if (stored is { IsFromFarAway: false } near) return near.Results;
 
-        // Miss: ask the live provider, populate, return.
-        var fresh = await _inner.SearchAsync(query, ct);
+        IReadOnlyList<PlaceResult> fresh;
+        try { fresh = await _inner.SearchAsync(query, ct); }
+        catch (Exception ex) when (stored is not null && !ct.IsCancellationRequested)
+        {
+            return _cache.StandIn(stored.Value.Results, ex);
+        }
+        if (fresh.Count == 0 && stored is { } far) return far.Results;
+
         // The result is in hand: a cancel now must not fail the call, so the
         // cache write takes no token.
         try { await _cache.PutAsync(query, fresh, position, CancellationToken.None); }

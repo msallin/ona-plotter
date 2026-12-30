@@ -336,6 +336,28 @@ public class SearchBoxTests
     }
 
     [Test]
+    public async Task After_A_Tap_On_An_Older_Row_Enter_Picks_Again()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var search = new StubSearch { NextResults = [Pl("Berlin"), Pl("Bern")] };
+        PlaceResult? picked = null;
+        var cut = Render(ctx, search, EventCallback.Factory.Create<PlaceResult>(new object(), r => picked = r));
+        await TypeAsync(cut, "ber");
+        await cut.Find(".topbar-search-input").KeyDownAsync(new KeyboardEventArgs { Key = "ArrowDown" });
+        search.Gate = new TaskCompletionSource();
+        var typing = await StartSearchAsync(cut, "berl");
+
+        await cut.Find(".topbar-search-row").MouseDownAsync(new());
+        search.Gate.SetResult();
+        await typing.WaitAsync(Bound);
+        await cut.Find(".topbar-search").FocusOutAsync(new());
+        await cut.Find(".topbar-search-input").FocusInAsync(new());
+        await cut.Find(".topbar-search-input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        await Assert.That(picked!.Name).IsEqualTo("Bern");
+    }
+
+    [Test]
     public async Task After_A_Pick_The_Next_Blur_Closes_The_List()
     {
         using var ctx = new Bunit.BunitContext();

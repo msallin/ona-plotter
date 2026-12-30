@@ -8,6 +8,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Pages;
@@ -394,13 +395,61 @@ public class ResourcesPageTests
         regions.Regions.Add(new SignalkRegion
         {
             Id = "g1", Name = "Shoal", UnreadOutlines = ["[]"],
-            OuterRings = nothingRead ? [] : [[[47, 8], [47.1, 8], [47, 8]]],
+            OuterRings = nothingRead ? [] : [[[47, 8], [47.1, 8], [47.1, 8.1], [47, 8]]],
         });
         using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", regions: regions);
         var cut = await f.RenderAsync();
         OpenTab(cut, "Regions");
 
         await Assert.That(cut.FindAll("tbody td")[1].TextContent).IsEqualTo(vertices);
+    }
+
+    [Test]
+    public async Task ARegionsVertices_AreCounted_WithoutTheClosingPoint()
+    {
+        var regions = new FakeRegionApi();
+        regions.Regions.Add(new SignalkRegion
+        {
+            Id = "g1", Name = "Shoal", OuterRings = [[[47, 8], [47.1, 8], [47.1, 8.1], [47, 8.1], [47, 8]]],
+        });
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", regions: regions);
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Regions");
+
+        await Assert.That(cut.FindAll("tbody td")[1].TextContent).IsEqualTo("4");
+    }
+
+    // The store logs the start of a read: a logger that throws is a store that does.
+    private sealed class BreakingLog : ILogger<ResourceStore>
+    {
+        public bool Broken { get; set; }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (Broken) throw new InvalidOperationException("broken");
+        }
+    }
+
+    [Test]
+    public async Task AStoreThatThrows_IsTold_AndThePageStaysUsable()
+    {
+        var log = new BreakingLog { Broken = true };
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", storeLog: log);
+        var cut = f.RenderAtOnce();
+        var refresh = () => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Refresh");
+
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("Load resources failed");
+        await Assert.That(cut.Find(".resources-body").TextContent).DoesNotContain("Loading");
+
+        refresh().Click();
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("Load resources failed");
+        await Assert.That(refresh().HasAttribute("disabled")).IsFalse();
+
+        log.Broken = false;
+        refresh().Click();
+        await Assert.That(f.Toasts.Active.Select(t => t.Message)).Contains("Resources refreshed.");
     }
 
     [Test]
@@ -441,7 +490,7 @@ public class ResourcesPageTests
         var regions = new FakeRegionApi();
         regions.Regions.Add(new SignalkRegion
         {
-            Id = "g1", Name = "Shoal", Description = "Rocks", OuterRings = [[[47, 8], [47.1, 8], [47, 8]]],
+            Id = "g1", Name = "Shoal", Description = "Rocks", OuterRings = [[[47, 8], [47.1, 8], [47.1, 8.1], [47, 8]]],
         });
         return new Fixture(waypoints, notes, "", routes, regions);
     }
@@ -820,7 +869,8 @@ public class ResourcesPageTests
         public IEnumerable<string> StoredWaypoints => _store.Waypoints.Select(w => w.Name ?? "");
 
         public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, IRouteApi? routes = null,
-            FakeRegionApi? regions = null, ICourseApi? course = null, IAppSettings? settings = null)
+            FakeRegionApi? regions = null, ICourseApi? course = null, IAppSettings? settings = null,
+            ILogger<ResourceStore>? storeLog = null)
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             Files = _ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
@@ -835,7 +885,8 @@ public class ResourcesPageTests
                 },
             };
             regions ??= new FakeRegionApi();
-            _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance,
+            _store = new ResourceStore(routes, waypoints, notes, regions, client,
+                storeLog ?? NullLogger<ResourceStore>.Instance,
                 Time);
             _ctx.Services.AddSingleton(Plotter.StopOf(new FakeCourseApi(), client, _ => { }, Time));
             _ctx.Services.AddSingleton(new RouteRequests(new CourseQueue(course ?? new FakeCourseApi(), client), routes, _store, client));
