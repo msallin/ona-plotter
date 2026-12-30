@@ -12,8 +12,8 @@ namespace OnaPlotter.Services.Signalk;
 /// again, ever less often, while any target is unnamed, and the tide
 /// forecast is refreshed while a tide plugin publishes.
 /// Every call is fire-and-forget and best-effort: a failure leaves the
-/// value to arrive through live deltas. Only the course is asked for until the
-/// server answers.
+/// value to arrive through live deltas. Only the course and the standing alarms
+/// are asked for until the server answers.
 /// </summary>
 internal sealed class SignalkConnectSeeding
 {
@@ -31,8 +31,8 @@ internal sealed class SignalkConnectSeeding
     private static readonly TimeSpan VesselNamesFirstWait = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan VesselNamesLongestWait = TimeSpan.FromMinutes(16);
 
-    /// <summary>Wait before the course is asked for again.</summary>
-    internal static readonly TimeSpan CourseRetryWait = TimeSpan.FromSeconds(10);
+    /// <summary>Wait before what got no answer is asked for again.</summary>
+    internal static readonly TimeSpan RetryWait = TimeSpan.FromSeconds(10);
 
     private readonly AisStore _ais;
     private readonly TimeProvider _time;
@@ -44,14 +44,16 @@ internal sealed class SignalkConnectSeeding
     private readonly SignalkCourseSeeder _course;
     private readonly SignalkCollisionAlertsSeeder _collisionAlerts;
     private readonly SignalkTideForecastSeeder _tideForecast;
+    private readonly SignalkNotificationsSeeder _notifications;
 
-    // The seeders are constructed here rather than registered in DI
+    // The other seeders are constructed here rather than registered in DI
     // because their callbacks bind to this connection's client; each
     // still gets its own category logger from the factory.
     public SignalkConnectSeeding(HttpClient http, ISignalKBaseUrl baseUrl, NavigationData data,
-        AisStore ais, Action<string?> setSelfContext, Action<VesselIdentity> seedIdentity, Action onDataChanged, ILoggerFactory loggerFactory,
-        TimeProvider time)
+        AisStore ais, Action<string?> setSelfContext, Action<VesselIdentity> seedIdentity, Action onDataChanged,
+        SignalkNotificationsSeeder notifications, ILoggerFactory loggerFactory, TimeProvider time)
     {
+        _notifications = notifications;
         _ais = ais;
         _time = time;
         _logger = loggerFactory.CreateLogger<SignalkConnectSeeding>();
@@ -95,7 +97,14 @@ internal sealed class SignalkConnectSeeding
 
         // A route activated before our socket opened (another plotter, a
         // previous session) never arrives on the delta stream.
-        _ = SeedCourseUntilAnsweredAsync(ct);
+        // Until the answer an earlier connection's word counts for whether the
+        // server moves routes on (NavigationData.ServerAutoAdvance). If this is
+        // another version of the server by now, nobody does.
+        _ = SeedUntilAnsweredAsync(_course.SeedAsync, ct);
+
+        // An alarm behind a cleared one at the same path is not on the
+        // stream.
+        _ = SeedUntilAnsweredAsync(_notifications.SeedAsync, ct);
 
         _ = _draft.SeedAsync(ct);
 
@@ -116,14 +125,11 @@ internal sealed class SignalkConnectSeeding
     /// drive it with a mock HttpClient.</summary>
     internal Task SeedCourseAsync(CancellationToken ct) => _course.SeedAsync(ct);
 
-    /// <summary>Until the answer an earlier connection's word counts for whether
-    /// the server moves routes on (<see cref="NavigationData.ServerAutoAdvance"/>).
-    /// If this is another version of the server by now, nobody does.</summary>
-    private async Task SeedCourseUntilAnsweredAsync(CancellationToken ct)
+    private async Task SeedUntilAnsweredAsync(Func<CancellationToken, Task<bool>> seed, CancellationToken ct)
     {
         try
         {
-            while (!await _course.SeedAsync(ct)) await Task.Delay(CourseRetryWait, _time, ct);
+            while (!await seed(ct)) await Task.Delay(RetryWait, _time, ct);
         }
         catch (OperationCanceledException) { }
     }

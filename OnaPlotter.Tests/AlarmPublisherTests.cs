@@ -166,6 +166,7 @@ public class AlarmPublisherTests
         public Task<ApiResult> ClearAsync(string id, CancellationToken ct = default)
         {
             Cleared.Add(id);
+            Active.Remove(id);
             Sent($"clear {id}");
             return AsyncClearHandler?.Invoke(id) ?? Task.FromResult(ApiResult.Ok);
         }
@@ -178,8 +179,30 @@ public class AlarmPublisherTests
         public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<string>.Fail("not found", 404));
 
-        public Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>?>(null);
+        /// <summary>What the server lists. A raise is in it only with
+        /// <see cref="Land"/>.</summary>
+        public Dictionary<string, ServerNotificationEnvelope> Active { get; } = [];
+
+        /// <summary>The server takes the raise, as <c>landed-1</c> and on, and
+        /// its answer is lost.</summary>
+        public ApiResult<string> Land(string path, NotificationPayload body)
+        {
+            Active[$"landed-{Raised.Count}"] = new(null, path, new ServerNotificationDto(null, body.State, body.Message,
+                null, null, null, JsonSerializer.SerializeToElement(new { tag = body.Tag })));
+            return ApiResult<string>.Fail("timed out");
+        }
+
+        /// <summary>How often the list was asked for.</summary>
+        public int Listed { get; private set; }
+
+        /// <summary>Answers instead of <see cref="Active"/>.</summary>
+        public Func<Task<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>>>? ListHandler { get; set; }
+
+        public Task<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>> ListActiveAsync(CancellationToken ct = default)
+        {
+            Listed++;
+            return ListHandler?.Invoke() ?? Task.FromResult(ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Ok(Active));
+        }
     }
 
     /// <summary>Stub acknowledger used to mark an AlarmInfo as
@@ -447,7 +470,7 @@ public class AlarmPublisherTests
     [Test]
     [Arguments(null)] // no answer
     [Arguments(500)]
-    public async Task AFailedRaise_IsTriedAgainUntilItLands(int? status)
+    public async Task AFailedRaise_IsTriedAgainUntilItIsAnswered(int? status)
     {
         // WIND SHIFT keeps its text: no change of an alarm would bring
         // another try.
@@ -457,7 +480,9 @@ public class AlarmPublisherTests
         var tracker = new PublishedAlarmTracker(time);
         await using var pub = NewPublisher(mgr, api, tracker, time: time);
         mgr.Set(WindShift());
-        await Assert.That(tracker.IsOwnedPath(WindShiftPath)).IsFalse();
+        // Without an answer it may have landed, and its echo is not another
+        // plotter's.
+        await Assert.That(tracker.IsOwnedPath(WindShiftPath)).IsEqualTo(status is null);
 
         // 5, then 10 seconds; a new text does not hurry it.
         time.Advance(TimeSpan.FromSeconds(4.9));
@@ -475,6 +500,8 @@ public class AlarmPublisherTests
         await Assert.That(tracker.IsOwnedPath(WindShiftPath)).IsTrue();
         time.Advance(TimeSpan.FromHours(1));
         await Assert.That(api.Requests).IsEqualTo("raise warn, raise warn, raise warn");
+        // Only a raise without an answer is looked for.
+        await Assert.That(api.Listed).IsEqualTo(status is null ? 2 : 0);
     }
 
     [Test]
@@ -621,10 +648,207 @@ public class AlarmPublisherTests
         await Assert.That(api.Cleared.Count).IsEqualTo(2);
     }
 
+    // --- A raise whose answer was lost ----------------------------------
+
+    [Test]
+    public async Task ARaiseWhoseAnswerWasLost_IsFoundOnTheServer_AndNotMadeTwice()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        api.RaiseHandler = api.Land;
+        // Another plotter's at the same path, and an entry that says nothing.
+        api.Active["theirs"] = new(null, ShallowPath, new ServerNotificationDto(null, "alarm", "Depth 1.8m", null, null, null));
+        api.Active["empty"] = new(null, null, null);
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        var storage = new InMemoryKv();
+        var store = new ServerNotificationStore(time);
+        await using var pub = NewPublisher(mgr, api, tracker, store, time: time, storage: storage);
+        mgr.Set(Shallow());
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "landed-1");
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        await Assert.That(storage.Values[AlarmPublisher.StorageKey]).IsEqualTo(Record(ShallowPath, "landed-1"));
+        time.Advance(TimeSpan.FromHours(1));
+        await Assert.That(api.Requests).IsEqualTo("raise alarm");
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsTrue();
+
+        mgr.Set();
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, clear landed-1");
+    }
+
+    [Test]
+    [Arguments(false, "raise warn, clear landed-1")]
+    [Arguments(true, "raise warn, clear landed-1, raise alarm")]
+    public async Task ARaiseWhoseAnswerWasLost_IsClearedOnceTheAlarmIsOverOrWorse(bool isWorse, string requests)
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        api.RaiseHandler = api.Land;
+        await using var pub = NewPublisher(mgr, api);
+        mgr.Set(Shallow(AlarmSeverity.Warn));
+
+        api.RaiseHandler = null;
+        mgr.Set(isWorse ? [Shallow(AlarmSeverity.Danger)] : []);
+
+        await Assert.That(api.Requests).IsEqualTo(requests);
+        await Assert.That(api.Active).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false, "raise alarm, clear landed-1")]
+    [Arguments(true, "raise alarm, clear landed-1, raise alarm")]
+    public async Task ARaiseThatWasOutWhenThePageClosed_IsClearedWhenItOpensAgain(bool isStillOn, string requests)
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        var storage = new InMemoryKv();
+        api.AsyncRaiseHandler = (path, body) =>
+        {
+            api.Land(path, body);
+            return new TaskCompletionSource<ApiResult<string>>().Task;
+        };
+        // Never disposed, as a page that is closed.
+        _ = NewPublisher(mgr, api, storage: storage);
+        mgr.Set(Shallow());
+        api.AsyncRaiseHandler = null;
+
+        var next = new StubAlarmManager();
+        if (isStillOn) next.Set(Shallow());
+        await using var pub = NewPublisher(next, api, storage: storage);
+
+        await Assert.That(api.Requests).IsEqualTo(requests);
+        await Assert.That(api.Active).IsEmpty();
+        await Assert.That(storage.Values.Count).IsEqualTo(isStillOn ? 1 : 0);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task WhileTheServersListFails_ThePathWaits(bool throws)
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi
+        {
+            ListHandler = () => throws
+                ? throw new InvalidOperationException("boom")
+                : Task.FromResult(ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Fail("timed out")),
+        };
+        api.RaiseHandler = api.Land;
+        var time = TestClock.New();
+        await using var pub = NewPublisher(mgr, api, time: time);
+        mgr.Set(Shallow());
+
+        time.Advance(TimeSpan.FromSeconds(5));
+        await Assert.That(api.Listed).IsEqualTo(1);
+        api.ListHandler = null;
+        time.Advance(TimeSpan.FromSeconds(9.9));
+        await Assert.That(api.Listed).IsEqualTo(1);
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        await Assert.That(api.Listed).IsEqualTo(2);
+
+        mgr.Set();
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, clear landed-1");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)] // left by the last session
+    public async Task ALostRaiseThatCannotBeLookedFor_HidesAnotherPlottersAlarmForAMinuteOnly(bool isLeft)
+    {
+        var mgr = new StubAlarmManager();
+        var list = new TaskCompletionSource<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>>();
+        var api = new FakeApi { ListHandler = () => list.Task };
+        var time = TestClock.New();
+        var tracker = new PublishedAlarmTracker(time);
+        var storage = new InMemoryKv();
+        if (isLeft) storage.Values[AlarmPublisher.StorageKey] = JsonSerializer.Serialize(new[] { new { Path = ShallowPath, Tag = "t-1" } });
+        await using var pub = NewPublisher(mgr, api, tracker, time: time, storage: storage);
+        if (!isLeft)
+        {
+            var raise = new TaskCompletionSource<ApiResult<string>>();
+            api.AsyncRaiseHandler = (_, _) => raise.Task;
+            mgr.Set(Shallow());
+            // Over before its answer is given up.
+            mgr.Set();
+            raise.SetResult(ApiResult<string>.Fail("timed out"));
+        }
+        await Assert.That(api.Listed).IsEqualTo(1);
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsTrue();
+
+        list.SetResult(ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Fail("timed out"));
+        time.Advance(TimeSpan.FromSeconds(59));
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsTrue();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(tracker.IsOwnedPath(ShallowPath)).IsFalse();
+    }
+
+    [Test]
+    public async Task AListFromTheLinkBefore_IsAskedForAgain()
+    {
+        // The server may have restarted since, and lost the alarm.
+        var mgr = new StubAlarmManager();
+        var answer = new TaskCompletionSource<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>>();
+        var api = new FakeApi { ListHandler = () => answer.Task };
+        api.RaiseHandler = api.Land;
+        var time = TestClock.New();
+        var client = new FakeSignalkClient();
+        client.Connect();
+        await using var pub = NewPublisher(mgr, api, client: client, time: time);
+        mgr.Set(Shallow());
+        time.Advance(TimeSpan.FromSeconds(5));
+        var before = api.Active.ToDictionary();
+
+        client.Disconnect();
+        client.Connect();
+        api.Active.Clear();
+        api.ListHandler = null;
+        api.RaiseHandler = null;
+        answer.SetResult(ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Ok(before));
+
+        await Assert.That(api.Listed).IsEqualTo(2);
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, raise alarm");
+    }
+
+    [Test]
+    public async Task ARaiseThatLandedAndWasCleared_IsMadeAgain()
+    {
+        // The server lists a cleared notification as normal for a while.
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        api.RaiseHandler = (path, body) => api.Land(path, body with { State = "normal" });
+        var time = TestClock.New();
+        await using var pub = NewPublisher(mgr, api, time: time);
+        mgr.Set(Shallow());
+
+        api.RaiseHandler = null;
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        await Assert.That(api.Requests).IsEqualTo("raise alarm, raise alarm");
+    }
+
+    [Test]
+    public async Task ARaiseSilencedElsewhereBeforeItIsFound_MutesTheAlarmHere()
+    {
+        var mgr = new StubAlarmManager();
+        var api = new FakeApi();
+        api.RaiseHandler = api.Land;
+        var time = TestClock.New();
+        var store = new ServerNotificationStore(time);
+        await using var pub = NewPublisher(mgr, api, store: store, time: time);
+        mgr.Set(Shallow());
+        store.Apply(ShallowPath, "alarm", "Depth 1.8m", id: "landed-1", status: SilencedStatus());
+        await Assert.That(mgr.Muted).IsEmpty();
+
+        time.Advance(TimeSpan.FromSeconds(5));
+
+        await Assert.That(mgr.Muted.Count).IsEqualTo(1);
+    }
+
     // --- A page that was closed ----------------------------------------
 
     private static string Record(params string[] pathsAndIds) => JsonSerializer.Serialize(
-        pathsAndIds.Chunk(2).Select(x => new { Path = x[0], Id = x[1] }));
+        pathsAndIds.Chunk(2).Select(x => new { Path = x[0], Id = x[1], Tag = (string?)null }));
 
     [Test]
     public async Task WhatThisPlotterHasOnTheServer_IsRecorded()
@@ -663,7 +887,7 @@ public class AlarmPublisherTests
     [Test]
     [Arguments("{")]
     [Arguments("null")]
-    [Arguments("""[null, {"Id":"x"}, {"Path":"notifications.a","Id":""}]""")]
+    [Arguments("""[null, {"Id":"x"}, {"Path":"notifications.a","Id":"","Tag":""}, {"Path":"notifications.b"}]""")]
     public async Task AnUnreadableRecord_HoldsNoAlarmBack(string record)
     {
         var mgr = new StubAlarmManager();

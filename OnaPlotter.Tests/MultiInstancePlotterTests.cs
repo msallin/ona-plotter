@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests;
 
@@ -60,6 +62,7 @@ public class MultiInstancePlotterTests
         public PublishedAlarmTracker Tracker { get; }
         public AlarmPublisher Publisher { get; }
         public FakeSignalkClient Client { get; } = new();
+        public SignalkNotificationsSeeder Seeder { get; }
 
         public Plotter(string name, FakeServer server,
             params IAlarmRule[] localRules)
@@ -73,6 +76,8 @@ public class MultiInstancePlotterTests
             // which plotter originated a call (for the "concurrent acks"
             // test) without inferring it from caller stack.
             var api = new ServerBackedApi(server, this);
+            Seeder = new SignalkNotificationsSeeder(api, Store, new ServerNotificationDeltaHandler(Store, Time),
+                Client.IsOwnVessel, () => { });
             // Bridge rule wires the API (so each emitted AlarmInfo carries
             // an IAlarmAcknowledger that points back at the FakeServer)
             // and the tracker (so it can suppress echoes of our own
@@ -173,7 +178,11 @@ public class MultiInstancePlotterTests
         /// plotter that joins hears of it.</summary>
         private readonly Dictionary<string, ServerNotification> _lastByPath = new(StringComparer.Ordinal);
         private readonly List<Plotter> _plotters = new();
+        /// <summary>The <c>data</c> each was raised with.</summary>
+        private readonly Dictionary<string, JsonElement> _dataById = new(StringComparer.Ordinal);
         private int _idSeq;
+        /// <summary>The answer to the next raise is lost on its way.</summary>
+        public bool LosesNextAnswer { get; set; }
         public int AcknowledgeCallCount { get; private set; }
         public int RaiseCallCount { get; private set; }
         public int ClearCallCount { get; private set; }
@@ -205,6 +214,7 @@ public class MultiInstancePlotterTests
         {
             RaiseCallCount++;
             var id = $"server-{++_idSeq}";
+            _dataById[id] = JsonSerializer.SerializeToElement(new { tag = payload.Tag });
             Raise(path, payload.State, payload.Message, id, FullPermissions);
             return id;
         }
@@ -230,6 +240,16 @@ public class MultiInstancePlotterTests
             ClearCallCount++;
             if (_byId.TryGetValue(id, out var entry)) State(entry with { State = "normal" });
         }
+
+        /// <summary>GET /notifications.</summary>
+        public IReadOnlyDictionary<string, ServerNotificationEnvelope> List() =>
+            _byId.ToDictionary(n => n.Key, n => new ServerNotificationEnvelope("", n.Value.Path,
+                new ServerNotificationDto(n.Key, n.Value.State, n.Value.Message, null, null, null,
+                    _dataById.TryGetValue(n.Key, out var data) ? data : null))
+            {
+                RawValue = JsonSerializer.SerializeToElement(
+                    new { id = n.Key, state = n.Value.State, message = n.Value.Message }),
+            });
 
         private void State(ServerNotification n)
         {
@@ -266,7 +286,9 @@ public class MultiInstancePlotterTests
         public Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default)
         {
             var id = _server.RaiseFromPlotter(path, body);
-            return Task.FromResult(ApiResult<string>.Ok(id));
+            bool isLost = _server.LosesNextAnswer;
+            _server.LosesNextAnswer = false;
+            return Task.FromResult(isLost ? ApiResult<string>.Fail("timed out") : ApiResult<string>.Ok(id));
         }
 
         public Task<ApiResult> ClearAsync(string id, CancellationToken ct = default)
@@ -284,8 +306,8 @@ public class MultiInstancePlotterTests
         public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
             Task.FromResult(ApiResult<string>.Fail("not found", 404));
 
-        public Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>?>(null);
+        public Task<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>> ListActiveAsync(CancellationToken ct = default)
+            => Task.FromResult(ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Ok(_server.List()));
     }
 
     private static NotificationStatus FullPermissions =>
@@ -677,6 +699,29 @@ public class MultiInstancePlotterTests
     }
 
     [Test]
+    public async Task AnAlarmWhoseRaiseGotNoAnswer_StandsOnceOnB_AndEndsThereWithItsCause()
+    {
+        var server = new FakeServer { LosesNextAnswer = true };
+        var rule = new LocalStubRule("SHALLOW", 100, AlarmSeverity.Danger);
+        var a = new Plotter("PlotterA", server, rule);
+        var b = new Plotter("PlotterB", server);
+        server.Connect(a); server.Connect(b);
+
+        a.Tick(); b.Tick();
+        a.Time.Advance(TimeSpan.FromSeconds(5));
+        a.Tick(); b.Tick();
+        await Assert.That(server.RaiseCallCount).IsEqualTo(1);
+        // Its own echo is no second alarm on A.
+        await Assert.That(a.Manager.ActiveAlarms.Select(x => x.Title)).IsEquivalentTo(["SHALLOW"]);
+        await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(1);
+
+        rule.ShouldFire = false;
+        a.Tick(); b.Tick();
+        await Assert.That(a.Manager.ActiveAlarms).IsEmpty();
+        await Assert.That(b.Manager.ActiveAlarms).IsEmpty();
+    }
+
+    [Test]
     public async Task PublishedAlarm_AckOnB_ClearsBridgeViewOnAButLocalRulePersists()
     {
         // PlotterB's helm acks A's published alarm. Server emits ack
@@ -781,6 +826,32 @@ public class MultiInstancePlotterTests
 
         await Assert.That(c.Store.Count).IsEqualTo(1);
         await Assert.That(c.Manager.ActiveAlarms.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task APlotterThatConnects_ShowsTheAlarmBehindAClearedOne_UntilItEnds()
+    {
+        var server = new FakeServer();
+        var older = new LocalStubRule("DEADMAN", 100, AlarmSeverity.Danger);
+        var newer = new LocalStubRule("DEADMAN", 100, AlarmSeverity.Danger);
+        var a = new Plotter("PlotterA", server, older);
+        var b = new Plotter("PlotterB", server, newer);
+        server.Connect(a); server.Connect(b);
+        a.Tick(); b.Tick();
+        older.ShouldFire = false;
+        a.Tick();
+
+        var c = new Plotter("PlotterC", server);
+        server.Connect(c);
+        // The stream tells it of the clear only.
+        await Assert.That(c.Store.Count).IsEqualTo(0);
+        await c.Seeder.SeedAsync(CancellationToken.None);
+        c.Tick();
+        await Assert.That(c.Manager.ActiveAlarms.Count).IsEqualTo(1);
+
+        newer.ShouldFire = false;
+        b.Tick(); c.Tick();
+        await Assert.That(c.Manager.ActiveAlarms).IsEmpty();
     }
 
     [Test]

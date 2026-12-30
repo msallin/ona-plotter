@@ -10,9 +10,9 @@ namespace OnaPlotter.Tests.Services.Mob;
 /// can't go missing on a deserialisation gap.</summary>
 public class MobNotificationDeserializationTest
 {
-    private static Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListAsync(string json) =>
-        new NotificationsApi(ApiTestHelpers.JsonClient(_ => json), ApiTestHelpers.FixedBaseUrl(),
-            NullLogger<NotificationsApi>.Instance).ListActiveAsync();
+    private static async Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListAsync(string json) =>
+        (await new NotificationsApi(ApiTestHelpers.JsonClient(_ => json), ApiTestHelpers.FixedBaseUrl(),
+            NullLogger<NotificationsApi>.Instance).ListActiveAsync()).Value;
 
     [Test]
     public async Task LiveSignalkResponse_DeserializesMobWithPositionAndCreatedAt()

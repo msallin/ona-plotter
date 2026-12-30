@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests.Services.Signalk;
@@ -12,10 +13,19 @@ namespace OnaPlotter.Tests.Services.Signalk;
 /// Pins that the connect-time seeders log through real category
 /// loggers from the injected factory, so a failing REST seed is visible
 /// in diagnostics under its own class name, how often the vessel
-/// names are read again, and that the course is asked for until answered.
+/// names are read again, and that the course and the standing alarms are asked
+/// for until answered.
 /// </summary>
 public class SignalkConnectSeedingTests
 {
+    private static SignalkNotificationsSeeder Notifications(HttpClient? http = null, ServerNotificationStore? store = null)
+    {
+        store ??= new();
+        return new(http is null ? NoopNotificationsApi.Instance
+                : new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance),
+            store, new ServerNotificationDeltaHandler(store, TestClock.New()), _ => true, () => { });
+    }
+
     [Test]
     public async Task Ctor_CreatesOneCategoryLoggerPerSeeder()
     {
@@ -23,7 +33,7 @@ public class SignalkConnectSeedingTests
 
         _ = new SignalkConnectSeeding(new HttpClient(), ApiTestHelpers.FixedBaseUrl(),
             new NavigationData(), TestAis.Store(),
-            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TestClock.New());
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), factory, TestClock.New());
 
         await Assert.That(factory.Categories).Contains(typeof(SignalkConnectSeeding).FullName!);
         await Assert.That(factory.Categories).Contains(typeof(SignalkDraftSeeder).FullName!);
@@ -42,7 +52,7 @@ public class SignalkConnectSeedingTests
         var http = ApiTestHelpers.MockClient(_ => throw new HttpRequestException("unreachable"));
         var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(),
             new NavigationData(), TestAis.Store(),
-            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, factory, TestClock.New());
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), factory, TestClock.New());
 
         await seeding.SeedCourseAsync(CancellationToken.None);
 
@@ -69,18 +79,51 @@ public class SignalkConnectSeedingTests
             : ++asked < 3 ? new(HttpStatusCode.GatewayTimeout)
             : new(HttpStatusCode.OK) { Content = new StringContent("{}") });
         var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), data, TestAis.Store(clock),
-            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => answered.TrySetResult(), NullLoggerFactory.Instance, clock);
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => answered.TrySetResult(), Notifications(), NullLoggerFactory.Instance, clock);
 
         seeding.StartOnConnect(cts.Token);
         for (int wait = 1; wait <= 2; wait++)
         {
-            await clock.WaitForTimerAsync(SignalkConnectSeeding.CourseRetryWait, wait);
+            await clock.WaitForTimerAsync(SignalkConnectSeeding.RetryWait, wait);
             await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
-            clock.Advance(SignalkConnectSeeding.CourseRetryWait);
+            clock.Advance(SignalkConnectSeeding.RetryWait);
         }
 
         await answered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(data.ServerAutoAdvance).IsEqualTo(ServerAutoAdvance.Absent);
+        await Assert.That(asked).IsEqualTo(3);
+        await cts.CancelAsync();
+    }
+
+    [Test]
+    public async Task StandingAlarms_AreAskedForUntilTheServerAnswers()
+    {
+        using var cts = new CancellationTokenSource();
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var store = new ServerNotificationStore();
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        store.OnPathChanged += _ => shown.TrySetResult();
+        int asked = 0;
+        var http = ApiTestHelpers.MockClient(_ => ++asked < 3
+            ? new(HttpStatusCode.GatewayTimeout)
+            : new(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"b1":{"path":"notifications.bilge","value":{"state":"alarm","id":"b1"}}}"""),
+            });
+        // Everything else has its answer at once.
+        var seeding = new SignalkConnectSeeding(ApiTestHelpers.MockClient(_ => new(HttpStatusCode.NotFound)),
+            ApiTestHelpers.FixedBaseUrl(), new NavigationData(clock), TestAis.Store(clock),
+            setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(http, store),
+            NullLoggerFactory.Instance, clock);
+
+        seeding.StartOnConnect(cts.Token);
+        for (int wait = 1; wait <= 2; wait++)
+        {
+            await clock.WaitForTimerAsync(SignalkConnectSeeding.RetryWait, wait);
+            clock.Advance(SignalkConnectSeeding.RetryWait);
+        }
+
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(asked).IsEqualTo(3);
         await cts.CancelAsync();
     }
@@ -231,7 +274,7 @@ public class SignalkConnectSeedingTests
                 return Answer;
             });
             Seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), new NavigationData(), Ais,
-                setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, NullLoggerFactory.Instance, Clock);
+                setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), NullLoggerFactory.Instance, Clock);
         }
 
         public void Track(string context) =>

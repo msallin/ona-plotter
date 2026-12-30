@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Utilities;
+using ListResult = OnaPlotter.Services.Api.ApiResult<
+    System.Collections.Generic.IReadOnlyDictionary<string, OnaPlotter.Services.Api.ServerNotificationEnvelope>>;
 
 namespace OnaPlotter.Services.Api;
 
@@ -70,13 +73,11 @@ public sealed class NotificationsApi : INotificationsApi
             ["method"] = new JsonArray([.. body.Method]),
             ["message"] = body.Message,
         };
+        var data = new JsonObject();
         if (body.Position is { } position)
-        {
-            envelope["data"] = new JsonObject
-            {
-                ["position"] = new JsonObject { ["latitude"] = position.Latitude, ["longitude"] = position.Longitude },
-            };
-        }
+            data["position"] = new JsonObject { ["latitude"] = position.Latitude, ["longitude"] = position.Longitude };
+        if (body.Tag is { } tag) data["tag"] = tag;
+        if (data.Count > 0) envelope["data"] = data;
         return ResourceHttp.PostCreateAsync(_http, _baseUrl.Combine(SignalKUrls.NotificationsPath), envelope, ct, CallTimeout);
     }
 
@@ -107,18 +108,19 @@ public sealed class NotificationsApi : INotificationsApi
             ct, CallTimeout);
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default)
+    public async Task<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>> ListActiveAsync(CancellationToken ct = default)
     {
-        Dictionary<string, JsonElement>? entries;
+        ApiResult<Dictionary<string, JsonElement>> answer;
         try
         {
-            entries = await ResourceHttp.GetDictAsync(
+            answer = await ResourceHttp.GetJsonAsync(
                 _http, _baseUrl.Combine(SignalKUrls.NotificationsPath), _logger,
                 SignalkJsonContext.Default.DictionaryStringJsonElement, ct, CallTimeout);
         }
         // A caller that gave up has no list either.
-        catch (OperationCanceledException) { return null; }
-        if (entries is null) return null;
+        catch (OperationCanceledException) { return ListResult.Fail("given up"); }
+        if (!answer.Success) return ListResult.Fail(answer.Error, answer.StatusCode);
+        if (answer.Value is not { } entries) return ListResult.Unreadable("no list");
 
         // One by one: any plugin may have an entry in it that cannot be read.
         var active = new Dictionary<string, ServerNotificationEnvelope>(entries.Count);
@@ -126,13 +128,14 @@ public sealed class NotificationsApi : INotificationsApi
         {
             try
             {
-                if (json.Deserialize(SignalkJsonContext.Default.ServerNotificationEnvelope) is { } entry) active[id] = entry;
+                if (json.Deserialize(SignalkJsonContext.Default.ServerNotificationEnvelope) is { } entry)
+                    active[id] = entry with { RawValue = json.Field("value") };
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
                 _logger.LogWarning("Notification {Id} cannot be read: {Message}", id, ex.Message);
             }
         }
-        return active;
+        return ListResult.Ok(active);
     }
 }

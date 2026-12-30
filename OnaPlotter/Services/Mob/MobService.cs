@@ -544,7 +544,7 @@ public sealed class MobService : IMobService, IDisposable
         int asked = _changeCount;
         // The list holds every active notification, not only the MOBs.
         IReadOnlyDictionary<string, ServerNotificationEnvelope>? active = null;
-        try { active = await _api.ListActiveAsync(ct).ConfigureAwait(false); }
+        try { active = (await _api.ListActiveAsync(ct).ConfigureAwait(false)).Value; }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "[mob] asking for the server's MOBs failed");

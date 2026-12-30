@@ -87,6 +87,10 @@ internal sealed class SignalkDeltaDispatcher
     /// </summary>
     public event Action<string, string, JsonElement>? OnResourceDelta;
 
+    /// <summary>What takes own vessel's notifications, for those that are read
+    /// over REST.</summary>
+    public ServerNotificationDeltaHandler Notifications => _notifications;
+
     /// <inheritdoc cref="ISignalkClient.OwnIdentity"/>
     public VesselIdentity OwnIdentity => new(_self.OwnName, OwnMmsi ?? _self.ToldMmsi, _self.OwnCallsign);
 

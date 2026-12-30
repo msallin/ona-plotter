@@ -110,9 +110,11 @@ public class NotificationsApiTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task Raise_SendsThePositionInData(bool hasPosition)
+    [Arguments(true, false, """{"position":{"latitude":54.5,"longitude":10.2}}""")]
+    [Arguments(false, true, """{"tag":"t-1"}""")]
+    [Arguments(true, true, """{"position":{"latitude":54.5,"longitude":10.2},"tag":"t-1"}""")]
+    [Arguments(false, false, null)]
+    public async Task Raise_SendsThePositionAndTheTagInData(bool hasPosition, bool hasTag, string? expected)
     {
         // The server overwrites a top-level position with the boat's own.
         string? capturedBody = null;
@@ -124,14 +126,11 @@ public class NotificationsApiTests
         var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
 
         await api.RaiseAsync("mob.a", new NotificationPayload("emergency", ["sound"], "MOB",
-            hasPosition ? new(54.5, 10.2) : null));
+            hasPosition ? new(54.5, 10.2) : null, hasTag ? "t-1" : null));
 
         using var json = System.Text.Json.JsonDocument.Parse(capturedBody!);
         await Assert.That(json.RootElement.TryGetProperty("position", out _)).IsFalse();
-        await Assert.That(json.RootElement.TryGetProperty("data", out var data)).IsEqualTo(hasPosition);
-        if (!hasPosition) return;
-        await Assert.That(data.GetProperty("position").GetProperty("latitude").GetDouble()).IsEqualTo(54.5);
-        await Assert.That(data.GetProperty("position").GetProperty("longitude").GetDouble()).IsEqualTo(10.2);
+        await Assert.That(json.RootElement.TryGetProperty("data", out var data) ? data.GetRawText() : null).IsEqualTo(expected);
     }
 
     // The list is the MOB recovery path: other casing reads alike, and a field
@@ -151,10 +150,38 @@ public class NotificationsApiTests
             """);
         var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
 
-        var active = (await api.ListActiveAsync())!;
+        var active = (await api.ListActiveAsync()).Value!;
 
         await Assert.That(active.Keys).IsEquivalentTo(["mob"]);
         await Assert.That(active["mob"].Value!.State).IsEqualTo("emergency");
+    }
+
+    [Test]
+    [Arguments("""{ "tag": "t-1" }""", "t-1")]
+    [Arguments("""{ "position": {} }""", null)]
+    [Arguments("\"text\"", null)]
+    [Arguments("null", null)]
+    public async Task ListActive_ReadsTheTagOfARaise(string data, string? tag)
+    {
+        var http = ApiTestHelpers.JsonClient(_ => $$"""
+            { "n1": { "path": "notifications.x", "value": { "state": "alarm", "data": {{data}} } } }
+            """);
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        await Assert.That((await api.ListActiveAsync()).Value!["n1"].Value!.Tag).IsEqualTo(tag);
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.NotFound, "Cannot GET", 404)]
+    [Arguments(HttpStatusCode.OK, "null", 200)]
+    public async Task ListActive_TellsAnAnswerWithoutAListFromNone(HttpStatusCode status, string body, int expected)
+    {
+        var http = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(status) { Content = new StringContent(body) });
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        var list = await api.ListActiveAsync();
+
+        await Assert.That((list.Success, list.StatusCode)).IsEqualTo((false, (int?)expected));
     }
 
     [Test]
@@ -167,11 +194,12 @@ public class NotificationsApiTests
             """);
         var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
 
-        var entry = (await api.ListActiveAsync())!["n1"];
+        var entry = (await api.ListActiveAsync()).Value!["n1"];
 
         await Assert.That((entry.Path, entry.Value!.State, entry.Value.Message))
             .IsEqualTo(("notifications.mob.a", "emergency", "MOB"));
         await Assert.That(entry.Value.Position).IsEqualTo(new NotificationPositionDto(54.5, 10.2));
+        await Assert.That(entry.RawValue.GetProperty("State").GetString()).IsEqualTo("emergency");
         await Assert.That((entry.Value.CreatedAt, entry.Value.Location)).IsEqualTo(((DateTime?)null, (string?)null));
     }
 

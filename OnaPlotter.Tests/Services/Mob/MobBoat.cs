@@ -451,8 +451,9 @@ internal sealed class MobBoat : IDisposable
         public Task<ApiResult> ClearAsync(string notificationId, CancellationToken ct = default) =>
             boat.Send("DELETE", notificationId, () => boat.ServerClear(notificationId), Failed, ct);
 
-        public Task<IReadOnlyDictionary<string, ServerNotificationEnvelope>?> ListActiveAsync(CancellationToken ct = default) =>
-            boat.Send<IReadOnlyDictionary<string, ServerNotificationEnvelope>?>("LIST", "", boat.List, _ => null, ct);
+        public Task<ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>> ListActiveAsync(CancellationToken ct = default) =>
+            boat.Send("LIST", "",
+                () => ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Ok(boat.List()), status => ApiResult<IReadOnlyDictionary<string, ServerNotificationEnvelope>>.Fail("network", status), ct);
 
         public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
             boat.Send("STATE", path["mob.".Length..], () => boat.LastAt(path["mob.".Length..]) is { } last

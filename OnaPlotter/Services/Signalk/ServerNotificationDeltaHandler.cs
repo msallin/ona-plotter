@@ -95,6 +95,24 @@ internal sealed class ServerNotificationDeltaHandler
             : _store.Apply(sourceKey, value);
     }
 
+    /// <summary>Applies an alarm of the server's list, whose
+    /// <paramref name="value"/> is that of its delta. It counts as raised
+    /// through the Notifications API: only of those can the stream leave one
+    /// out. The list does not name the <c>$source</c>, so what has it in its
+    /// store key is left to the stream, which would show it a second time: an
+    /// NMEA 2000 alert and another plugin's CPA alarm.</summary>
+    public bool RouteListed(string path, JsonElement value)
+    {
+        bool hasSourceInKey = NmeaAlerts.Is(path)
+            || (CollisionAlertPaths.Owns(path) && !(value.TryGetProperty("data", out var data) && IsPluginData(data)));
+        return !hasSourceInKey && Route(path, value, ClosestApproachPublishers.NotificationsApiSource, stampedUtc: null);
+    }
+
+    /// <summary>The Collision Alerts plugin's data block names its target even
+    /// when its numbers are unusable:
+    /// <c>{"targetRef":"vessels.urn:...", ...}</c>.</summary>
+    private static bool IsPluginData(JsonElement data) => data.TextOf("targetRef") is { Length: > 0 };
+
     /// <summary>Reads the object form. Every part is optional; SignalK 2.21
     /// added <c>id</c> and <c>status</c>.</summary>
     private static NotificationValue Parse(JsonElement el, bool isMob)
@@ -165,15 +183,12 @@ internal sealed class ServerNotificationDeltaHandler
     private bool ApplyClosestApproach(string path, JsonElement el, NotificationValue value)
     {
         el.TryGetProperty("data", out var data);
-        // The plugin's data block names its target even when its numbers are
-        // unusable: {"data":{"targetRef":"vessels.urn:...", ...}}.
-        bool hasPluginData = data.TextOf("targetRef") is { Length: > 0 };
         bool matchesPluginEntry = value.Id is not null
             && _store.TryGet(path, out var held)
             && string.Equals(held.Id, value.Id, StringComparison.Ordinal);
         string key = path;
         CollisionAlertData? collision = null;
-        if (ClosestApproachPublishers.IsCollisionAlertsNotification(value.Source, hasPluginData, matchesPluginEntry))
+        if (ClosestApproachPublishers.IsCollisionAlertsNotification(value.Source, IsPluginData(data), matchesPluginEntry))
             CollisionAlertData.TryParse(data, out collision);
         else
             key = ClosestApproachPublishers.OtherPublisherKey(path, value.Source);
