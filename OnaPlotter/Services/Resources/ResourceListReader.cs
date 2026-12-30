@@ -26,7 +26,8 @@ internal enum ListAge
 /// <paramref name="failedLoads"/>. Must not throw.</param>
 /// <param name="linkAttempt"><see cref="ISignalkClient.LinkAttempt"/> now.</param>
 /// <param name="onReRead">Called after each read that
-/// <see cref="RequestReRead"/> asked for, also one that failed.</param>
+/// <see cref="RequestReRead"/> asked for, also one that failed. Must not
+/// throw.</param>
 internal sealed class ResourceListReader<T>(
     string label,
     ResourceTypeCache<T> cache,
@@ -175,10 +176,6 @@ internal sealed class ResourceListReader<T>(
             }
         }
         catch (OperationCanceledException) when (_disposed.IsCancellationRequested) { }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "[resources] {Label} could not be read again", label);
-        }
         finally { _isReReading = false; }
     }
 

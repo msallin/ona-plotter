@@ -90,7 +90,7 @@ public sealed class TrackApi : ITrackApi
         TrackFetchPathSet.MapTrack => MapTrackPaths,
         TrackFetchPathSet.WindSeed => WindSeedPaths,
         TrackFetchPathSet.Stats => StatsPaths,
-        _ => RichPaths,
+        TrackFetchPathSet.Rich => RichPaths,
     };
 
     public TrackApi(HttpClient http, ISignalKBaseUrl baseUrl, TimeProvider time, ILogger<TrackApi> logger)

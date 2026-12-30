@@ -46,6 +46,18 @@ public class PredictWindRoutePointTests
     [Arguments("20261215-1600-TWS1,2,3-TWD208-TWA65S-Pres1009")] // two separators
     [Arguments("20261215-1600-tws13,9-TWD208-TWA65S-Pres1009")] // lower-case tag
     [Arguments("20261215-1600-TWS13,9-TWD208-TWA65S-Pres10090")] // 5-digit pressure
+    [Arguments("20261215-160-TWS13,9-TWD208-TWA65S-Pres1009")]   // 3-digit time
+    [Arguments("20261215-1600-TWSx-TWD208-TWA65S-Pres1009")]     // no digits
+    [Arguments("20261215-1600-TWS13,9-XYZ208-TWA65S-Pres1009")]  // other tag for TWD
+    [Arguments("20261215-1600-TWS13,9-TWD2x8-TWA65S-Pres1009")]  // no digits
+    [Arguments("20261215-1600-TWS13,9-TWD208-TWAS-Pres1009")]    // side only
+    [Arguments("20261215-1600-TWS13,9-TWD208-XYZ65S-Pres1009")]  // other tag for TWA
+    [Arguments("20261215-1600-TWS13,9-TWD208-TWAxS-Pres1009")]   // no digits
+    [Arguments("20261215-1600-TWS13,9-TWD208-TWA65S-hPa1009")]   // other tag for pressure
+    [Arguments("20261215-1600-TWS13,9-TWD208-TWA65S-Pres99")]    // 2-digit pressure
+    [Arguments("20261215-1600-TWS13,999-TWD208-TWA65S-Pres1009")] // 3 decimals
+    [Arguments("20261215-1600-TWS1234-TWD208-TWA65S-Pres1009")]  // 4-digit speed
+    [Arguments("20261215-1600-TWSx,5-TWD208-TWA65S-Pres1009")]   // no digits before the separator
     public async Task TryDescribe_OtherNames_AreRejected(string? name)
     {
         var ok = PredictWindRoutePoint.TryDescribe(name, out var description);

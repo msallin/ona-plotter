@@ -73,8 +73,9 @@ public class PhotonPlaceSearchServiceTests
     // the state stands in for a missing city
     [Arguments("Berlin", null, "Berlin", "Germany", "Berlin - Berlin, Germany")]
     [Arguments("Greenland Sea", null, null, "International", "Greenland Sea - International")]
+    [Arguments("Cala d'Or", "Santanyi", null, null, "Cala d'Or - Santanyi")]
     public async Task BuildDisplayLabel_JoinsWhatIsThere(
-        string name, string? city, string? state, string country, string expected)
+        string name, string? city, string? state, string? country, string expected)
     {
         var props = new PhotonProperties(
             Name: name,
@@ -171,6 +172,8 @@ public class PhotonPlaceSearchServiceTests
               {"geometry":{"type":"Point","coordinates":[3.0,39.4]},
                "properties":{"name":"Marina de Cala d'Or","city":"Santanyi","country":"Spain","osm_id":1}},
               null,
+              {"properties":{"name":"Nowhere"}},
+              {"geometry":{"type":"Point","coordinates":[3.0,39.4]}},
               {"geometry":{"type":"Point","coordinates":[3.0,39.4]},"properties":{}}
             ]}
             """;

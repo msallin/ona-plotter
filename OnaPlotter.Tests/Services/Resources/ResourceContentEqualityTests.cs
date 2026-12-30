@@ -117,6 +117,15 @@ public class ResourceContentEqualityTests
     }
 
     [Test]
+    public async Task AnOwnPinWithoutATime_IsTheSameAsItsLike()
+    {
+        var (a, b) = (OwnPin(), OwnPin());
+        a.CreatedAt = b.CreatedAt = null;
+
+        await Assert.That(ResourceContentEquality.SameWaypoint(a, b)).IsTrue();
+    }
+
+    [Test]
     public async Task TheServersVersionOfAnOwnPin_IsAChange()
     {
         // It carries the JSON that an edit needs.

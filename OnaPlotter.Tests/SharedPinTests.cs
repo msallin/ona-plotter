@@ -156,6 +156,8 @@ public class SharedPinTests
     [Arguments("""{"name":"Bad\r\nBoat\u0007\u202e  x","mmsi":"12 34","callSign":5}""", "From Bad Boat x")]
     [Arguments("""{"name":"0123456789012345678901234567890123456789TOOLONG","mmsi":"1234567890"}""", "From 0123456789012345678901234567890123456789")]
     [Arguments("""{"name":"\n\t"}""", null)]
+    [Arguments("""{"name":"\u200e\u200f"}""", null)]
+    [Arguments("""{"name":"\u200e  Ona  \n  two"}""", "From Ona two")]
     [Arguments("\"Ona\"", null)]
     public async Task What_A_Sender_Says_Of_Itself_Is_Cut_To_Size(string sharedBy, string? line)
     {

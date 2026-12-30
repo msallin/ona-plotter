@@ -157,4 +157,17 @@ public class SignalKBaseUrlTests
         settings.InvokeOnSettingsChanged();
         await Assert.That(fired).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task The_Url_Changes_Also_With_Nobody_Listening()
+    {
+        var settings = new FakeSettings();
+        var url = OnPage("http://boat.local:3000/", settings);
+
+        settings.StandaloneMode = true;
+        settings.StandaloneServerUrl = "http://other.local:3000";
+        settings.InvokeOnSettingsChanged();
+
+        await Assert.That(url.BaseUrl).IsEqualTo("http://other.local:3000");
+    }
 }

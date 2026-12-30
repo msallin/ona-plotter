@@ -165,6 +165,20 @@ public class RegionFlawNoticesTests
     }
 
     [Test]
+    public async Task AnotherListThatFails_RaisesNoNoticeOfHazards()
+    {
+        var server = new ResourceServer();
+        await using var store = server.Store;
+        using var notices = new RegionFlawNotices(store, _toasts, _log);
+        server.Down.Add("routes");
+
+        await store.RefreshAllAsync();
+
+        await Assert.That(store.FailedLoads).Contains("routes");
+        await Assert.That(_toasts.Active.Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task ADeltaWithABadCorner_TakesTheHazardOutOfTheAlarm_AndTellsTheHelm()
     {
         using var notices = Start();

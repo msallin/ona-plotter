@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
+using System.Text.Json;
+using OnaPlotter.Utilities;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
@@ -7,6 +9,98 @@ namespace OnaPlotter.Tests;
 
 public class RouteApiTests
 {
+    // A client that answers every request with a success, and counts them.
+    private static (RouteApi Api, Func<int> Requests) Counting(string answer = "{}")
+    {
+        int requests = 0;
+        var http = ApiTestHelpers.JsonClient(_ => { requests++; return answer; });
+        return (new RouteApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance), () => requests);
+    }
+
+    private static SignalkRoute Stored(string json) =>
+        ResourceNormalizer.Route("r1", ResourceNormalizer.ReadRoute(JsonElement.Parse(json))!)!;
+
+    [Test]
+    public async Task ARouteTheServerAnswersWithNull_IsUnreadable()
+    {
+        var (api, _) = Counting("null");
+
+        await Assert.That((await api.GetAsync("r1")).IsUnreadable).IsTrue();
+        await Assert.That((await api.GetGeometryAsync("/resources/routes/r1")).IsUnreadable).IsTrue();
+    }
+
+    [Test]
+    [Arguments("{}")]
+    [Arguments("""{ "feature": {} }""")]
+    public async Task ARouteWithoutALine_HasNoGeometry(string body)
+    {
+        var (api, _) = Counting(body);
+
+        await Assert.That((await api.GetGeometryAsync("/resources/routes/r1")).IsUnreadable).IsTrue();
+    }
+
+    [Test]
+    public async Task ARouteOfOnePoint_IsNeitherCreatedNorSaved()
+    {
+        var (api, requests) = Counting();
+        var stored = Stored("""{ "feature": { "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }""");
+
+        var created = await api.CreateAsync("r2", "One", [[47, 8]]);
+        var saved = await api.UpdateAsync(stored, new([[47, 8]], null, [[[47, 8], [48, 9]]]));
+
+        await Assert.That((created.Outcome, saved.Outcome, requests()))
+            .IsEqualTo((WriteOutcome.Refused, WriteOutcome.Refused, 0));
+    }
+
+    [Test]
+    public async Task ARouteWithoutAnId_IsNotWritten()
+    {
+        var (api, requests) = Counting();
+        var stored = Stored("""{ "feature": { "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }""");
+        stored.Id = "";
+
+        var saved = await api.UpdateAsync(stored, new(null, null, [], Name: "New"));
+
+        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Refused, 0));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ARouteThatLostItsLine_IsNotWrittenOver(bool hasFeature)
+    {
+        var (api, requests) = Counting();
+        var stored = new SignalkRoute { Id = "r1", Feature = hasFeature ? new() : null };
+
+        var saved = await api.UpdateAsync(stored, new([[47, 8], [48, 9]], null, [[[47, 8], [48, 9]]]));
+
+        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Changed, 0));
+    }
+
+    [Test]
+    public async Task ARouteWhoseNameWasTakenAway_IsNotRenamed()
+    {
+        var (api, requests) = Counting();
+        var stored = Stored("""{ "feature": { "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }""");
+
+        var saved = await api.UpdateAsync(stored, new(null, null, [], Name: "New", KnownNames: ["Old"]));
+
+        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Changed, 0));
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ACopyOfARouteWithoutALine_IsMadeOfTheNewPoints(bool hasFeature)
+    {
+        var (api, _) = Counting();
+        var original = new SignalkRoute { Id = "r1", Feature = hasFeature ? new() : null };
+
+        var copy = await api.CreateAsync("r2", "Copy", [[47, 8], [48, 9]], copyOf: original);
+
+        await Assert.That(copy.Value!.Feature!.Geometry!.Coordinates.ToLineString()!.Length).IsEqualTo(2);
+    }
+
     [Test]
     public async Task GetAll_EmptyDictReturnsEmptyList()
     {

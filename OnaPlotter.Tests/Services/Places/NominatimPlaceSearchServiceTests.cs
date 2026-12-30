@@ -73,6 +73,23 @@ public class NominatimPlaceSearchServiceTests
     }
 
     [Test]
+    public async Task SearchAsync_LeavesOutTheRowsItCannotShow()
+    {
+        const string body = """
+            [null,
+             {"lat":"47.0","lon":"east","name":"Nowhere"},
+             {"lat":"47.0","lon":"8.0","name":"Hanko"}]
+            """;
+        var svc = new NominatimPlaceSearchService(
+            ApiTestHelpers.JsonClient(_ => body), NullLogger<NominatimPlaceSearchService>.Instance, TimeProvider.System);
+
+        var results = await svc.SearchAsync("hanko");
+
+        // Without a display name the name is the label.
+        await Assert.That(results).IsEquivalentTo([new PlaceResult("Hanko", "Hanko", 47, 8, PlaceSource.Nominatim)]);
+    }
+
+    [Test]
     public async Task TryMapResult_Null_When_Coords_Out_Of_Range()
     {
         var badLat = new NominatimResult(

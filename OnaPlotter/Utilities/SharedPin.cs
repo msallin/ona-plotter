@@ -128,24 +128,16 @@ public sealed record SharedPin(string? Name, string? Description, double Lat, do
     private static bool IsPointFeature(JsonElement feature) =>
         Read(feature, "type") == "Feature" && Read(feature.Field("geometry"), "type") == "Point";
 
-    // Null without a position on the chart, or with a key that cannot be read.
+    // Null without a position on the chart.
     private static SharedPin? Pin(JsonElement feature)
     {
-        try
-        {
-            var geometry = feature.Field("geometry");
-            if (geometry.Field("coordinates").ToLatLonPoint() is not { } at
-                || !ChartPosition.IsValid(at.Latitude, at.Longitude) || Math.Abs(at.Longitude) > 360) return null;
-            var properties = feature.Field("properties");
-            return new SharedPin(OneLine(Read(properties, "name") ?? Read(properties, "title"), MaxName),
-                Read(properties, "description"), at.Latitude, ChartPosition.WithinHalfTurn(at.Longitude),
-                Sender(properties));
-        }
-        // A key with half a surrogate pair.
-        catch (InvalidOperationException)
-        {
-            return null;
-        }
+        var geometry = feature.Field("geometry");
+        if (geometry.Field("coordinates").ToLatLonPoint() is not { } at
+            || !ChartPosition.IsValid(at.Latitude, at.Longitude) || Math.Abs(at.Longitude) > 360) return null;
+        var properties = feature.Field("properties");
+        return new SharedPin(OneLine(Read(properties, "name") ?? Read(properties, "title"), MaxName),
+            Read(properties, "description"), at.Latitude, ChartPosition.WithinHalfTurn(at.Longitude),
+            Sender(properties));
     }
 
     // Example: "From Ona (MMSI 269123456, call sign HE1234), shared 2026-12-26 14:05 UTC",
@@ -191,7 +183,8 @@ public sealed record SharedPin(string? Name, string? Description, double Lat, do
             if (isSpace) line.Append(' ');
             else line.Append(rune.ToString());
         }
-        return line.ToString().TrimEnd() is { Length: > 0 } result ? result : null;
+        var result = line.ToString().TrimEnd();
+        return result.Length > 0 ? result : null;
     }
 
     private static string? Read(JsonElement of, string key) =>

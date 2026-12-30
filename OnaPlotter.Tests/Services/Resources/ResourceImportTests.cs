@@ -171,6 +171,8 @@ public class ResourceImportTests
             $"{Nothing}; no answer for 1 waypoint, which may have been saved.{NotDoubled}"
             + " 4 failed: too short (route 'Home'); not logged in (note 'Fuel', region 'Reef'); changed since (region 'Kelp')",
             ToastLevel.Error);
+        yield return (Outcome([Sent(ResourceKind.Note, WriteOutcome.Refused, name: "Fuel")]),
+            $"{Nothing}. 1 failed: server rejected (note 'Fuel')", ToastLevel.Error);
         yield return (Outcome([.. Enumerable.Range(1, 6).Select(i => Sent(ResourceKind.Note, WriteOutcome.Refused, $"E{i}", "N"))]),
             $"{Nothing}. 6 failed: E1 (note 'N'); E2 (note 'N'); E3 (note 'N'); E4 (note 'N'); E5 (note 'N'); ...", ToastLevel.Error);
     }

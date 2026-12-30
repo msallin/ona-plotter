@@ -43,6 +43,7 @@ public class OverpassPoiServiceTests
     [Arguments("malformed")]
     [Arguments("no elements")]
     [Arguments("null")]
+    [Arguments("empty")]
     public async Task AFailedRequest_ReturnsNull(string failure)
     {
         // Null, not an exception: the controller falls back to the cache.
@@ -52,6 +53,7 @@ public class OverpassPoiServiceTests
             "status" => new StatusHandler(HttpStatusCode.TooManyRequests, "rate limited"),
             "no elements" => new StatusHandler(HttpStatusCode.OK, "{}"),
             "null" => new StatusHandler(HttpStatusCode.OK, "null"),
+            "empty" => new StatusHandler(HttpStatusCode.OK, ""),
             _ => new StatusHandler(HttpStatusCode.OK, "not json {{{"),
         };
 
@@ -97,6 +99,20 @@ public class OverpassPoiServiceTests
         await Assert.That(pois.Pois[0].Name).IsEqualTo("Test Marina");
         await Assert.That(pois.Pois[1].Id).IsEqualTo("w200");
         await Assert.That(pois.Pois[1].Categories).IsEquivalentTo([MarinePoiCategory.Fuel]);
+    }
+
+    [Test]
+    public async Task AnAnswerWithACharsetNobodyKnows_IsReadAsTheUtf8ItIs()
+    {
+        // A proxy's header must not throw into the controller.
+        var content = new ByteArrayContent(
+            """{"elements":[{"type":"node","id":1,"lat":40.5,"lon":-74.5,"tags":{"leisure":"marina"}}]}"""u8.ToArray());
+        content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=nobody-knows");
+        var held = new HeldHandler();
+        var fetch = NewService(held).FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
+        held.Answer(content);
+
+        await Assert.That((await fetch.WaitAsync(Bound))!.Pois.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -196,7 +212,9 @@ public class OverpassPoiServiceTests
     {
         private readonly TaskCompletionSource<HttpResponseMessage> _answer = new();
 
-        public void Answer(string body) => _answer.SetResult(new(HttpStatusCode.OK) { Content = new StringContent(body) });
+        public void Answer(string body) => Answer(new StringContent(body));
+
+        public void Answer(HttpContent content) => _answer.SetResult(new(HttpStatusCode.OK) { Content = content });
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
             => _answer.Task.WaitAsync(ct);

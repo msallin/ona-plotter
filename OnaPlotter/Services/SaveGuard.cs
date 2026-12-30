@@ -37,7 +37,7 @@ public sealed class SaveGuard(TimeProvider time, ILogger logger, Action givenUp,
     /// it does not take back what was sent.</summary>
     public void GiveUp()
     {
-        if (InFlight) _limit?.Cancel();
+        if (InFlight) _limit!.Cancel();
     }
 
     /// <summary>Runs <paramref name="save"/>, unless one is under way.</summary>

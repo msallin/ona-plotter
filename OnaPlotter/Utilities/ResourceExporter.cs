@@ -217,7 +217,7 @@ public static class ResourceExporter
     public static string? TripGpx(string name, IReadOnlyList<TrackPoint> points,
         GpxTrackPointOptions? options = null)
     {
-        if (points is null || points.Count < 2) return null;
+        if (points.Count < 2) return null;
         options ??= GpxTrackPointOptions.None;
         using var gpx = new GpxWriter(GpxCreator, withTrackPointExtension: options.Any);
         gpx.Start("trk");
@@ -282,7 +282,7 @@ public static class ResourceExporter
     public static string? TripGeoJson(
         string name, TrackSegment segment, IReadOnlyList<TrackPoint> points)
     {
-        if (points is null || points.Count < 2) return null;
+        if (points.Count < 2) return null;
         var coords = new double[points.Count][];
         for (int i = 0; i < points.Count; i++)
             coords[i] = [points[i].Longitude, points[i].Latitude];
@@ -290,7 +290,7 @@ public static class ResourceExporter
         var feature = new GeoJsonTripFeature(
             "Feature",
             new GeoJsonTripProperties(
-                Name: name ?? "",
+                Name: name,
                 // ISO-8601 in UTC. Same convention as the GPX <time>
                 // elements above so downstream tooling sees one format.
                 StartUtc: segment.StartUtc.ToString("o", Inv),
@@ -372,7 +372,6 @@ public static class ResourceExporter
     /// to verify defensively.</summary>
     private static double[][] CloseRing(double[][] ring)
     {
-        if (ring.Length < 1) return ring;
         var first = ring[0];
         var last = ring[^1];
         if (first[0] == last[0] && first[1] == last[1]) return ring;

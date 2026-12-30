@@ -91,6 +91,35 @@ public class TokenStoreTests
         await Assert.That(events).IsEqualTo(0);
     }
 
+    // A storage that is slow to answer holds no later caller up.
+    [Test]
+    public async Task A_Load_After_A_Sign_In_Does_Not_Wait_For_The_Storage()
+    {
+        var kv = new SlowKv();
+        var time = TestClock.New();
+        var store = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        var first = store.LoadAsync();
+        await store.SetAsync(Server, "jwt-new", InHours(time, 1), persist: false);
+
+        var second = store.LoadAsync();
+
+        await Assert.That(second.IsCompletedSuccessfully).IsTrue();
+        kv.Read.SetResult(null);
+        await first;
+    }
+
+    [Test]
+    public async Task LoadAsync_Of_An_Empty_Storage_Is_No_Login()
+    {
+        var (store, _, _) = Build();
+        int events = 0;
+        store.OnTokenChanged += () => events++;
+
+        await store.LoadAsync();
+
+        await Assert.That((store.Token, store.IsValid, events)).IsEqualTo(((string?)null, false, 0));
+    }
+
     [Test]
     public async Task LoadAsync_Restores_Persisted_Token()
     {
@@ -133,6 +162,7 @@ public class TokenStoreTests
     [Arguments("http://boat.local:3000")]
     [Arguments("")]
     [Arguments("http://boat.local:3000 2099-01-01T00:00:00.0000000Z ")]
+    [Arguments(" 2099-01-01T00:00:00.0000000Z jwt-x")]
     public async Task LoadAsync_Drops_What_It_Cannot_Read(string value)
     {
         var (store, kv, _) = Build();

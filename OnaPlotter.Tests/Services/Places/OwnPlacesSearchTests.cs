@@ -168,7 +168,8 @@ public class OwnPlacesSearchTests
     [Arguments("   ", new string[0])]
     public async Task Finds_Every_Kind_By_A_Part_Of_The_Name(string query, string[] found)
     {
-        _waypoints.Waypoints.AddRange([Waypoint("w1", "Bay of Pigs"), Waypoint("w2", "Marathon Marina")]);
+        _waypoints.Waypoints.AddRange([Waypoint("w1", "Bay of Pigs"), Waypoint("w2", "Marathon Marina"),
+            new SignalkWaypoint { Id = "w3", Latitude = 24.7, Longitude = -81.1 }]);
         _notes.Notes.Add(new SignalkNote
             { Id = "n1", Title = "Shoal in the bay", Position = new NotePosition { Latitude = 47.4, Longitude = 8.5 } });
         _regions.Regions.Add(Region("Tampa Bay"));

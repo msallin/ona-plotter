@@ -34,6 +34,7 @@ public class RadarModelRulesTests
     [Arguments("3.4.0.1")]
     [Arguments("v3.4.0")]
     [Arguments("3.x.0")]
+    [Arguments("3.4.x")]
     [Arguments("-3.4.0")]
     public async Task Version_OlderOrUnparseable_IsNotSupported(string? version)
     {

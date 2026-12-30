@@ -155,4 +155,14 @@ public class ResourceNormalizerTests
 
         await Assert.That((region.Name, region.IsHazard, region.OuterRings.Count)).IsEqualTo(("Reef", true, 1));
     }
+
+    // A peer may write anything where the first polygon should be.
+    [Test]
+    public async Task AMultiPolygonThatHoldsNoPolygon_HasNoSecondRing()
+    {
+        var region = ResourceNormalizer.ReadRegion(System.Text.Json.JsonElement.Parse(
+            """{ "feature": { "geometry": { "type": "MultiPolygon", "coordinates": [5] } } }"""));
+
+        await Assert.That(region.HasMoreThanOneRing).IsFalse();
+    }
 }

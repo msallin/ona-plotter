@@ -342,4 +342,22 @@ public class NotificationsApiTests
         await Assert.That(r.Error).IsEqualTo("Alarm already acknowledged!");
         await Assert.That(r.StatusCode).IsEqualTo(400);
     }
+
+    [Test]
+    [Arguments(null, "{}")]
+    [Arguments("Jon", """{"message":"Jon"}""")]
+    public async Task RaiseMob_SendsTheMessage_WhenThereIsOne(string? message, string body)
+    {
+        string? sent = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            sent = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"m1"}""") };
+        });
+        var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
+
+        var raised = await api.RaiseMobAsync(message);
+
+        await Assert.That((raised.Value, sent)).IsEqualTo(("m1", body));
+    }
 }

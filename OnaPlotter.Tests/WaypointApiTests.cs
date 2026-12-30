@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
@@ -161,5 +162,110 @@ public class WaypointApiTests
         await api.DeleteAsync("id with space");
 
         await Assert.That(capturedUrl).EndsWith("/waypoints/id%20with%20space");
+    }
+
+    private static (WaypointApi Api, Func<int> Requests) Counting(string answer = "{}")
+    {
+        int requests = 0;
+        var http = ApiTestHelpers.JsonClient(_ => { requests++; return answer; });
+        return (new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance),
+            () => requests);
+    }
+
+    [Test]
+    public async Task AWaypointTheServerAnswersWithNull_IsUnreadable()
+    {
+        var (api, _) = Counting("null");
+
+        await Assert.That((await api.GetAsync("wp1")).IsUnreadable).IsTrue();
+    }
+
+    [Test]
+    public async Task AWaypointWithoutAnId_IsNeitherReadNorWritten()
+    {
+        var (api, requests) = Counting();
+        var nameless = new SignalkWaypoint { Latitude = 47, Longitude = 8 };
+
+        var read = await api.GetAsync("");
+        var put = await api.PutWithIdAsync("", "MOB", 47, 8, null, true, true, null, null);
+        var saved = await api.UpdateAsync(nameless, "New", null);
+        var mob = await api.UpdateMobAsync(nameless, "MOB", null, false, null);
+
+        await Assert.That((read.Success, put.Success, saved.Success, mob.Success, requests()))
+            .IsEqualTo((false, false, false, false, 0));
+    }
+
+    [Test]
+    [Arguments(null, 8.0)]
+    [Arguments(47.0, null)]
+    public async Task AWaypointWithoutAPosition_IsNotWritten(double? lat, double? lon)
+    {
+        var (api, requests) = Counting();
+        var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = lat, Longitude = lon };
+
+        var saved = await api.UpdateAsync(waypoint, "New", null);
+        var mob = await api.UpdateMobAsync(waypoint, "MOB", null, false, null);
+
+        await Assert.That((saved.Outcome, mob.Success, requests())).IsEqualTo((WriteOutcome.Refused, false, 0));
+    }
+
+    [Test]
+    public async Task AWaypointThatIsWhereTheHelmKnowsIt_IsMoved()
+    {
+        var (api, requests) = Counting();
+        var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = 47, Longitude = 8 };
+
+        await api.UpdateAsync(waypoint, null, null, new WaypointMove(48, 9, [(47, 8)]));
+
+        await Assert.That(requests()).IsEqualTo(1);
+    }
+
+    // Moved there already, by this plotter's lost save or by another.
+    [Test]
+    public async Task AMoveToWhereTheWaypointIs_IsWritten()
+    {
+        var (api, requests) = Counting();
+        var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = 48, Longitude = 9 };
+
+        await api.UpdateAsync(waypoint, null, null, new WaypointMove(48, 9, [(47, 8)]));
+
+        await Assert.That(requests()).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(48.0, 8.0)]
+    [Arguments(47.0, 9.0)]
+    public async Task AWaypointThatIsElsewhereByOneFigure_IsNotMoved(double lat, double lon)
+    {
+        var (api, requests) = Counting();
+        var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = lat, Longitude = lon };
+
+        var saved = await api.UpdateAsync(waypoint, null, null, new WaypointMove(48, 9, [(47, 8)]));
+
+        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Changed, 0));
+    }
+
+    [Test]
+    public async Task AMoveOffTheChart_IsNotWritten()
+    {
+        var (api, requests) = Counting();
+        var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = 47, Longitude = 8 };
+
+        var saved = await api.UpdateAsync(waypoint, null, null, new WaypointMove(91, 8, [(47, 8)]));
+
+        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Refused, 0));
+    }
+
+    [Test]
+    [Arguments(null, 8.0)]
+    [Arguments(47.0, null)]
+    public async Task AWaypointThatLostItsPosition_IsNotMoved(double? lat, double? lon)
+    {
+        var (api, requests) = Counting();
+        var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = lat, Longitude = lon };
+
+        var saved = await api.UpdateAsync(waypoint, null, null, new WaypointMove(48, 9, [(47, 8)]));
+
+        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Changed, 0));
     }
 }

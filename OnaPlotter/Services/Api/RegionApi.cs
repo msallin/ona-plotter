@@ -37,7 +37,7 @@ public sealed class RegionApi : IRegionApi
 
     public Task<ApiResult<SignalkRegion>> GetAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.GetResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Region(id)), _logger,
-            json => ResourceNormalizer.ReadRegion(json) is { } region ? ResourceNormalizer.Region(id, region) : null, ct);
+            json => ResourceNormalizer.Region(id, ResourceNormalizer.ReadRegion(json)), ct);
 
     public Task<ResourceWriteResult<SignalkRegion>> CreateCircleAsync(NewRegion region,
         double lat, double lon, double radiusMeters, CancellationToken ct = default)

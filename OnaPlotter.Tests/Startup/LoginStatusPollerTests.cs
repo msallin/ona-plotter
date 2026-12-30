@@ -226,4 +226,16 @@ public class LoginStatusPollerTests
 
         await Assert.That(api.Calls).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task A_Change_With_Nobody_Listening_Is_Kept()
+    {
+        var api = new FakeAuthApi { Next = LoggedOut() };
+        using var sut = new LoginStatusPoller(api, new FakeBaseUrl(), new FakeTimeProvider(),
+            NullLogger<LoginStatusPoller>.Instance);
+
+        await sut.RefreshAsync();
+
+        await Assert.That(sut.Current).IsSameReferenceAs(api.Next);
+    }
 }

@@ -198,6 +198,20 @@ public class RadarApiTests
         await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
     }
 
+    // Its address would be that of the list.
+    [Test]
+    public async Task ARadarWithoutAnId_IsNeitherAskedNorSet()
+    {
+        var (api, log) = NewApi([]);
+
+        var state = await api.GetStateAsync("");
+        var capabilities = await api.GetCapabilitiesAsync("");
+        var set = await api.SetControlAsync("", "range", ControlValue.ForRange(1852));
+
+        await Assert.That((state, capabilities, set.Success)).IsEqualTo(((RadarLiveState?)null, (RadarCapabilities?)null, false));
+        await Assert.That(log).IsEmpty();
+    }
+
     [Test]
     public async Task ListNotFound_ReturnsEmptyList_WithoutStateCalls()
     {

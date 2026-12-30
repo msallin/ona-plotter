@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
 using OnaPlotter.Services.Places;
 
 namespace OnaPlotter.Tests.Services.Places;
@@ -165,6 +166,50 @@ public class PlaceSearchCacheTests
 
         await Assert.That(await cache.TryGetAsync("Hanko", null)).IsNull();
         await Assert.That(kv.Values).IsEmpty();
+    }
+
+    private const string Hanko = """{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"Photon"}""";
+
+    [Test]
+    [Arguments("null", false)]
+    [Arguments("[null]", false)]
+    [Arguments("""[{"Query":" ","Results":[HANKO]}]""", false)]
+    [Arguments("""[{"Query":"hanko","Results":null}]""", false)]
+    [Arguments("""[{"Query":"hanko","Results":[]}]""", false)]
+    [Arguments("""[{"Query":"hanko","Results":[null,HANKO]}]""", true)]
+    [Arguments("""[{"Query":"hanko","Results":[{"Name":" ","DisplayLabel":"x","Lat":1,"Lon":1,"Source":"Photon"},HANKO]}]""", true)]
+    public async Task WhatIsBrokenInTheStoredList_IsLeftOut(string stored, bool hasHanko)
+    {
+        var kv = new InMemoryKv();
+        kv.Values[PlaceSearchCache.StorageKey] = stored.Replace("HANKO", Hanko);
+        var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
+
+        var hit = await cache.TryGetAsync("hanko", null);
+
+        await Assert.That(hit?.Single().Name).IsEqualTo(hasHanko ? "Hanko" : null);
+    }
+
+    private sealed class BrokenKv(bool reads, bool writes) : InMemoryKv
+    {
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) =>
+            reads ? throw new JSException("SecurityError") : base.GetAsync(key, ct);
+
+        public override Task SetAsync(string key, string value, CancellationToken ct = default) =>
+            writes ? throw new JSException("QuotaExceededError") : base.SetAsync(key, value, ct);
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task AStorageThatFails_LeavesTheCacheWorkingForThisVisit(bool reads, bool writes)
+    {
+        var log = new RecordingLogger<PlaceSearchCache>();
+        var cache = new PlaceSearchCache(new BrokenKv(reads, writes), log);
+
+        await cache.PutAsync("Berlin", [Pl("Berlin")], null);
+
+        await Assert.That(await cache.TryGetAsync("Berlin", null)).IsNotNull();
+        await Assert.That(log.Entries.Single().Exception).IsTypeOf<JSException>();
     }
 
     [Test]

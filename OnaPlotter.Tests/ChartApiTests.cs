@@ -376,4 +376,32 @@ public class ChartApiTests
             .IsEqualTo(("c", "c", (string?)null, (double[]?)null));
         await Assert.That(chart.Layers!).IsEquivalentTo(["SOUNDG"]);
     }
+
+    [Test]
+    public async Task A_Server_That_Answers_Null_Leaves_The_Built_Ins()
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => "null"));
+
+        var charts = await api.GetAllAsync();
+
+        await Assert.That(charts.Select(c => c.Identifier)).IsEquivalentTo(api.BuiltIns.Select(c => c.Identifier));
+    }
+
+    [Test]
+    public async Task A_Listener_For_The_Built_Ins_Hears_Of_A_Change_Until_It_Leaves()
+    {
+        var internet = ApiTestHelpers.JsonClient(_ => """{ "tiles": ["https://tiles.example/{z}/{x}/{y}.pbf"] }""");
+        var vectorBase = ApiTestHelpers.VectorBase(new FakeSettings(), internet);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => "{}"), vectorBase);
+        int stayed = 0, left = 0;
+        void Stay() => stayed++;
+        void Leave() => left++;
+        api.BuiltInsChanged += Stay;
+        api.BuiltInsChanged += Leave;
+        api.BuiltInsChanged -= Leave;
+
+        using var held = vectorBase.Hold();
+
+        await Assert.That((stayed, left)).IsEqualTo((1, 0));
+    }
 }

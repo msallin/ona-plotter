@@ -107,13 +107,5 @@ public sealed record WeatherPointForecast(
         && FetchedUtc == other.FetchedUtc
         && Points.SequenceEqual(other.Points);
 
-    public override int GetHashCode()
-    {
-        var hash = new HashCode();
-        hash.Add(Latitude);
-        hash.Add(Longitude);
-        hash.Add(FetchedUtc);
-        foreach (var p in Points) hash.Add(p);
-        return hash.ToHashCode();
-    }
+    public override int GetHashCode() => HashCode.Combine(Latitude, Longitude, FetchedUtc, Points.Count);
 }

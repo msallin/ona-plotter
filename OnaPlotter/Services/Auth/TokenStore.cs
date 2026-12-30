@@ -123,7 +123,6 @@ public sealed class TokenStore : ITokenStore
     public async Task SetAsync(string server, string token, DateTime expiresAtUtc, bool persist,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrEmpty(token)) throw new ArgumentException("Token must be non-empty.", nameof(token));
         if (expiresAtUtc.Kind != DateTimeKind.Utc)
             expiresAtUtc = DateTime.SpecifyKind(expiresAtUtc, DateTimeKind.Utc);
 

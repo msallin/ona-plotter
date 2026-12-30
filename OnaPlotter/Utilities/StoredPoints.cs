@@ -72,7 +72,7 @@ internal static class StoredPoints
         for (int k = 0; k < edited.Length; k++)
         {
             var p = edited[k];
-            if (p.Length < 2 || !visits.TryGetValue((p[0], p[1]), out var list))
+            if (!visits.TryGetValue((p[0], p[1]), out var list))
             {
                 result[k] = -1;
                 continue;

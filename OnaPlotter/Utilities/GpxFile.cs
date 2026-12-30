@@ -134,7 +134,8 @@ internal sealed class GpxFile
         string text = "";
         // Only for text in several pieces: almost every name is one.
         StringBuilder? pieces = null;
-        while (reader.Read() && reader.Depth > depth)
+        // An element that does not end makes Read throw.
+        for (reader.Read(); reader.Depth > depth; reader.Read())
         {
             if (reader.NodeType is not (XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace))
                 continue;

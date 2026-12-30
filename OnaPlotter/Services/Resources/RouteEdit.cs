@@ -196,6 +196,9 @@ public sealed class RouteEdit
         Func<Task<ApiResult<SignalkRoute>?>> readOriginal, Func<Task> keepDraft, CancellationToken ct = default)
     {
         string id = NewId;
+        // A new route writes all of it.
+        string name = route.Name!;
+        double[][] coords = route.Coords!;
         if (_sentNew.Count > 0)
         {
             var r = await SendAsync(() => store.UpdateRouteAsync(id, route, ct));
@@ -210,13 +213,13 @@ public sealed class RouteEdit
                 + (original.Error is null ? "" : $" ({original.Error})")
                 + ". Nothing was saved and the drawing is kept: save again once the route can be read");
         return await SendAsync(() => store.CreateRouteAsync(
-            id, route.Name ?? "", route.Coords ?? [], route.PointMeta, Description, original?.Value, ct));
+            id, name, coords, route.PointMeta, Description, original?.Value, ct));
 
         async Task<ResourceWriteResult<SignalkRoute>> SendAsync(Func<Task<ResourceWriteResult<SignalkRoute>>> send)
         {
             // From here on the server may have it, also when the save is given
             // up.
-            var sent = new SentRoute(route.Name ?? "", route.Coords ?? []);
+            var sent = new SentRoute(name, coords);
             _sentNew.Add(sent);
             var r = await send();
             if (!MayBeStored(r.Outcome)) _sentNew.Remove(sent);
@@ -311,7 +314,7 @@ public sealed class RouteEdit
     public bool StoredLate(RouteDraft draft, string routeId, bool isCopy)
     {
         // Every save has read the drawing into points of its own.
-        bool isLatest = ReferenceEquals(draft.Coords, _latest?.Coords);
+        bool isLatest = ReferenceEquals(draft.Coords, _latest!.Coords);
         if (isCopy)
         {
             // Else a later copy may be on its way to the same place.
@@ -325,7 +328,7 @@ public sealed class RouteEdit
         }
         if (isLatest)
         {
-            Stored(routeId, draft.Name ?? "", draft.Coords);
+            Stored(routeId, draft.Name!, draft.Coords);
             return true;
         }
         if (RouteId is null && routeId == NewId)

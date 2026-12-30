@@ -154,4 +154,12 @@ public class BuddyListApiTests
 
         await Assert.That(result!.Select(b => b.Name)).IsEquivalentTo(["urn:mrn:imo:mmsi:1", "Sea Swallow"]);
     }
+
+    [Test]
+    public async Task GetAllAsync_NullBody_IsNoBuddies()
+    {
+        var api = NewApi(ApiTestHelpers.JsonClient(_ => "null"));
+
+        await Assert.That((await api.GetAllAsync())!).IsEmpty();
+    }
 }
