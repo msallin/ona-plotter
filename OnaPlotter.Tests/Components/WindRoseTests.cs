@@ -57,6 +57,20 @@ public sealed class WindRoseTests
 
         public Task LeaveAsync() => _ctx.DisposeComponentsAsync();
 
+        public void Disconnect()
+        {
+            _client.MarkConnectionClosed();
+            _client.RaiseConnectionChanged();
+        }
+
+        public void Reconnect()
+        {
+            _client.MarkConnectionOpened();
+            _client.RaiseConnectionChanged();
+        }
+
+        public int ApparentAngles => _ctx.Services.GetRequiredService<INavigationAverages>().Awa.Count;
+
         private void Receive(string path, double value) => _client.ProcessMessage(
             $$"""{"context":"vessels.self","updates":[{"$source":"mast","timestamp":"{{Clock.GetUtcNow():O}}","values":[{"path":"{{path}}","value":{{value.ToString(CultureInfo.InvariantCulture)}} }]}]}""");
 
@@ -269,6 +283,87 @@ public sealed class WindRoseTests
 
         await Assert.That(rig.Track.Requests.Select(r => r.Window)
             .SequenceEqual([TimeSpan.FromHours(1), TimeSpan.FromHours(4)])).IsTrue();
+    }
+
+    /// <summary>A history of apparent wind, a sample at each of the given
+    /// ages.</summary>
+    private static TrackPoint[] WindAt(Rig rig, params int[] minutesAgo) =>
+        [.. minutesAgo.Select(minutes => new TrackPoint(rig.Clock.GetUtcNow().UtcDateTime.AddMinutes(-minutes), 47.4, 8.5, null, null, null,
+            WindAngleApparent: 1, WindSpeedApparent: 5, WindSpeedTrue: null))];
+
+    [Test]
+    public async Task AReconnect_FillsTheHoleOfTheOutage()
+    {
+        await using var rig = new Rig();
+        rig.Track.Points = WindAt(rig, 30);
+        var page = rig.Open();
+        rig.Disconnect();
+        rig.Clock.Advance(TimeSpan.FromMinutes(20));
+        rig.Track.Points = WindAt(rig, 10);
+        await Assert.That(rig.Track.Requests.Count).IsEqualTo(1);
+
+        rig.Reconnect();
+
+        // Behind the page's own work on its dispatcher.
+        await page.InvokeAsync(() => { });
+        await Assert.That(Dots(page)).IsEqualTo(2);
+        await Assert.That(rig.Track.Requests.Select(r => r.Window)).IsEquivalentTo(
+            new TimeSpan?[] { TimeSpan.FromHours(1), TimeSpan.FromHours(1) });
+    }
+
+    [Test]
+    public async Task AReconnect_AsksForTheLongestWindowRead_NotTheOneShown()
+    {
+        await using var rig = new Rig();
+        rig.Track.Points = WindAt(rig, 30);
+        var page = rig.Open();
+        Show(page, 240);
+        Show(page, 10);
+
+        rig.Reconnect();
+
+        await Assert.That(rig.Track.Requests.Select(r => r.Window)).IsEquivalentTo(
+            new TimeSpan?[] { TimeSpan.FromHours(1), TimeSpan.FromHours(4), TimeSpan.FromHours(4) });
+    }
+
+    [Test]
+    public async Task APageLeftDuringARead_TakesNothingOfItAndAsksNoMore()
+    {
+        await using var rig = new Rig();
+        rig.Open();
+        var gate = new TaskCompletionSource();
+        rig.Track.Gate = gate.Task;
+        rig.Track.Points = WindAt(rig, 10);
+        rig.Reconnect();
+        await Assert.That(rig.Track.Requests.Count).IsEqualTo(2);
+
+        await rig.LeaveAsync();
+        gate.SetResult();
+        rig.Reconnect();
+
+        await Assert.That(rig.ApparentAngles).IsEqualTo(0);
+        await Assert.That(rig.Track.Requests.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ASecondReconnect_DropsTheReadOfTheFirst()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        var gate = new TaskCompletionSource();
+        rig.Track.Gate = gate.Task;
+        rig.Track.Points = WindAt(rig, 30, 20);
+        rig.Reconnect();
+        rig.Disconnect();
+        rig.Track.Points = WindAt(rig, 10);
+        rig.Reconnect();
+
+        gate.SetResult();
+
+        // Behind the page's own work on its dispatcher.
+        await page.InvokeAsync(() => { });
+        await Assert.That(Dots(page)).IsEqualTo(1);
+        await Assert.That(rig.ApparentAngles).IsEqualTo(1);
     }
 
     /// <summary>Where the line of the apparent wind speed chart ends, in the

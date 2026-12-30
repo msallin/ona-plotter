@@ -48,7 +48,7 @@ public sealed class ServerTrackController
     private readonly ServerTrackStore _store;
     private readonly TimeProvider _time;
     private readonly Func<DateTime, TimeSpan> _ageOf;
-    private readonly Action<string> _emptyResultInfo;
+    private readonly Action<string> _tellHelm;
 
     private bool _visible;
     // Helm-picked history window. Settings-seeded; the chart draws the
@@ -113,8 +113,8 @@ public sealed class ServerTrackController
     /// <param name="time">This device's clock.</param>
     /// <param name="ageOf">The age of a time by the server's clock
     /// (<see cref="ServerTime.AgeOf"/>).</param>
-    /// <param name="emptyResultInfo">Tells the helm that a window has no
-    /// points.</param>
+    /// <param name="tellHelm">Tells the helm that a window has no points,
+    /// or why it could not be read.</param>
     /// <param name="initialDuration">See <see cref="Duration"/>.</param>
     /// <param name="initialResolution">See <see cref="Resolution"/>.</param>
     /// <param name="initialWithinBounds">See <see cref="WithinBounds"/>.</param>
@@ -124,7 +124,7 @@ public sealed class ServerTrackController
         ServerTrackStore store,
         TimeProvider time,
         Func<DateTime, TimeSpan> ageOf,
-        Action<string> emptyResultInfo,
+        Action<string> tellHelm,
         string initialDuration,
         string initialResolution,
         bool initialWithinBounds)
@@ -134,7 +134,7 @@ public sealed class ServerTrackController
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _ageOf = ageOf ?? throw new ArgumentNullException(nameof(ageOf));
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        _emptyResultInfo = emptyResultInfo ?? throw new ArgumentNullException(nameof(emptyResultInfo));
+        _tellHelm = tellHelm ?? throw new ArgumentNullException(nameof(tellHelm));
         _duration = initialDuration;
         _resolution = initialResolution;
         _withinBounds = initialWithinBounds;
@@ -229,17 +229,19 @@ public sealed class ServerTrackController
         var step = Step;
         var key = _store.KeyOf(_duration, _resolution);
         var kept = Kept(key, Window);
-        var (points, endStep) = await FetchAsync(key, kept, Window, step);
+        var (answer, endStep) = await FetchAsync(key, kept, Window, step);
         if (load != _load) return false;
 
-        if (points.Length == 0)
+        if (answer.Value is not { Length: > 0 } points)
         {
             // Nothing recorded, or a failed request. _visible stays true,
             // so the helm's checkbox stays checked and the next refresh
             // tries again.
             if (!askedByHelm || kept.Length > 0) return false;
             Clear();
-            _emptyResultInfo("No history points returned for the selected duration.");
+            _tellHelm(answer.Success
+                ? "No history points returned for the selected duration."
+                : $"The ship track could not be read: {answer.Error ?? "no reason given"}");
             return false;
         }
 
@@ -261,8 +263,8 @@ public sealed class ServerTrackController
     }
 
     /// <summary>
-    /// The window's points, empty when there are none or the request
-    /// failed, and the time between two of them at the end. The last two
+    /// The window's points, or why they could not be read, and the time
+    /// between two of them at the end. The last two
     /// steps of a coarse track come at <see cref="RecentResolution"/>
     /// instead, so it ends at the boat:
     /// <code>
@@ -273,22 +275,22 @@ public sealed class ServerTrackController
     /// on its own clock, which may be off this device's. Without points from
     /// the fine one the coarse track stands alone.
     /// </summary>
-    private async Task<(TrackPoint[] Points, TimeSpan EndStep)> FetchAsync(
+    private async Task<(ApiResult<TrackPoint[]> Answer, TimeSpan EndStep)> FetchAsync(
         ServerTrackKey key, TrackPoint[] kept, TimeSpan window, TimeSpan step)
     {
         var coarse = FetchStepsAsync(key, kept, window, step);
         var recent = step > CoarseFrom
             ? GetAsync(Shorter(2 * step, window), RecentResolution)
             : NothingAsked;
-        var points = await coarse;
-        return (await recent).Value is { Length: > 0 } end && points.Length > 0
-            ? (Joined(points, end), RecentResolution)
-            : (points, step);
+        var answer = await coarse;
+        return (await recent).Value is { Length: > 0 } end && answer.Value is { Length: > 0 } points
+            ? (ApiResult<TrackPoint[]>.Ok(Joined(points, end)), RecentResolution)
+            : (answer, step);
     }
 
     /// <summary>
-    /// The window's points at the chosen resolution, empty when there are
-    /// none or the request failed. After <paramref name="kept"/> points only
+    /// The window's points at the chosen resolution, or why they could not be
+    /// read. After <paramref name="kept"/> points only
     /// the time since the last one is asked for, and two steps before it: the
     /// step it stands for was not over when it came.
     /// <code>
@@ -296,7 +298,7 @@ public sealed class ServerTrackController
     /// asked:                |     |     |     |  now
     /// </code>
     /// </summary>
-    private async Task<TrackPoint[]> FetchStepsAsync(
+    private async Task<ApiResult<TrackPoint[]>> FetchStepsAsync(
         ServerTrackKey key, TrackPoint[] kept, TimeSpan window, TimeSpan step)
     {
         // An end in the future: the server's clock was set back, and the time
@@ -304,18 +306,18 @@ public sealed class ServerTrackController
         var asked = kept.Length > 0 && WholeSeconds(_ageOf(kept[^1].Timestamp)) is var age && age >= -step
             ? Shorter(age + 2 * step, window)
             : window;
-        var points = (await GetAsync(asked, step)).Value ?? [];
-        if (asked < window && points.Length > 0)
+        var answer = await GetAsync(asked, step);
+        if (asked < window && answer.Value is { Length: > 0 } added)
         {
             // It holds the last kept point again, unless the server's clock
             // was set or its history lost: then nothing tells what is missing
             // in between.
-            points = points[0].Timestamp <= kept[^1].Timestamp
-                ? Joined(kept, points)
-                : (await GetAsync(window, step)).Value ?? [];
+            answer = added[0].Timestamp <= kept[^1].Timestamp
+                ? ApiResult<TrackPoint[]>.Ok(Joined(kept, added))
+                : await GetAsync(window, step);
         }
-        if (points.Length > 0) _store.Keep(key, points);
-        return points;
+        if (answer.Value is { Length: > 0 } points) _store.Keep(key, points);
+        return answer;
     }
 
     /// <summary>The kept points that are still in the window.</summary>

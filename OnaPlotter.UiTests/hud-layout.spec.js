@@ -110,8 +110,8 @@ async function stubSignalk(page, delta) {
     // crosses below it and the depth card renders its alarm
     // variant. Sidebar collapsed by default so the map
     // gets the full viewport width. The server track overlay stays off:
-    // without a history provider it toasts "No history points", and on
-    // a phone that toast lands on the chart the tests tap.
+    // without a history provider it toasts that the track could not be
+    // read, and on a phone that toast lands on the chart the tests tap.
     await page.addInitScript(() => {
         localStorage.setItem('ona.depthAlarmThreshold.v1', '3.0');
         localStorage.setItem('ona.sidebarCollapsed.v1', 'true');

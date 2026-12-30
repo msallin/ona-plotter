@@ -12,8 +12,8 @@ namespace OnaPlotter.Tests.Services.Map;
 /// Pins the server-track contract: fetch + push on enable
 /// or duration change, only the new end on a refresh and a later visit,
 /// no re-fetch on within-bounds toggle, "all" asks for a hundred years,
-/// empty / null result clears the drawn track + surfaces the "no history"
-/// hint but keeps the helm's toggle ON.
+/// an empty or failed result clears the drawn track and tells the helm which
+/// of the two it was, but keeps the toggle ON.
 /// </summary>
 public class ServerTrackControllerTests
 {
@@ -62,8 +62,11 @@ public class ServerTrackControllerTests
             return Answer(Pending is { } held ? await held.Task : Result);
         }
 
-        private static ApiResult<TrackPoint[]> Answer(TrackPoint[]? points) =>
-            points is null ? ApiResult<TrackPoint[]>.Fail() : ApiResult<TrackPoint[]>.Ok(points);
+        private ApiResult<TrackPoint[]> Answer(TrackPoint[]? points) =>
+            points is null ? ApiResult<TrackPoint[]>.Fail(Error) : ApiResult<TrackPoint[]>.Ok(points);
+
+        /// <summary>Why a failing request says it failed.</summary>
+        public string? Error { get; set; } = "HTTP 501";
 
         /// <summary>The requests for the recent end of a coarse track, and
         /// their answer.</summary>
@@ -186,9 +189,9 @@ public class ServerTrackControllerTests
 
     /// <summary>The checkbox does not flip back behind the helm's back.</summary>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task A_First_Load_Without_Points_Tells_The_Helm_And_Keeps_The_Toggle_On(bool failed)
+    [Arguments(true, "The ship track could not be read: HTTP 501")]
+    [Arguments(false, "No history points returned for the selected duration.")]
+    public async Task A_First_Load_Without_Points_Tells_The_Helm_And_Keeps_The_Toggle_On(bool failed, string told)
     {
         var (ctrl, layer, api, infos) = New();
         api.Result = failed ? null : [];
@@ -197,8 +200,19 @@ public class ServerTrackControllerTests
 
         await Assert.That(ctrl.Visible).IsTrue();
         await Assert.That(layer.Clears).IsEqualTo(1);
-        await Assert.That(infos.Count).IsEqualTo(1);
-        await Assert.That(infos[0]).Contains("No history points");
+        await Assert.That(infos).IsEquivalentTo([told]);
+    }
+
+    [Test]
+    public async Task A_Failure_Without_A_Reason_Says_So()
+    {
+        var (ctrl, _, api, infos) = New();
+        api.Result = null;
+        api.Error = null;
+
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(infos).IsEquivalentTo(["The ship track could not be read: no reason given"]);
     }
 
     [Test]

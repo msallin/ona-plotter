@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
@@ -43,6 +44,31 @@ public class AutopilotApiTests
         await Assert.That((await api.AdjustHeadingAsync(10)).Success).IsFalse();
     }
 
+    // Only an answer that lists no pilot says that there is none.
+    [Test]
+    [Arguments(HttpStatusCode.OK, "{}", true)]
+    [Arguments(HttpStatusCode.OK, """{"pypilot":{"provider":"pypilot-plugin","isDefault":true}}""", false)]
+    [Arguments(HttpStatusCode.OK, "null", false)]
+    [Arguments(HttpStatusCode.OK, "<html>", false)]
+    [Arguments(HttpStatusCode.NotFound, "{}", false)]
+    public async Task AutopilotApi_Asks_The_Server_Whether_It_Has_A_Pilot(HttpStatusCode status, string body, bool none)
+    {
+        var asked = new List<(HttpMethod, string)>();
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            asked.Add((req.Method, req.RequestUri!.AbsolutePath));
+            return new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+        });
+
+        var result = await Api(http).HasNoProviderAsync();
+
+        await Assert.That(result).IsEqualTo(none);
+        await Assert.That(asked).IsEquivalentTo([(HttpMethod.Get, "/signalk/v2/api/vessels/self/autopilots")]);
+    }
+
+    private static AutopilotApi Api(HttpClient http) =>
+        new(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<AutopilotApi>.Instance);
+
     private static (AutopilotApi Api, List<(HttpMethod Method, string Path, JsonNode? Body)> Sent) Autopilot(HttpStatusCode answer)
     {
         var sent = new List<(HttpMethod, string, JsonNode?)>();
@@ -51,6 +77,6 @@ public class AutopilotApiTests
             sent.Add((req.Method, req.RequestUri!.AbsolutePath, JsonNode.Parse(req.Content!.ReadAsStringAsync().Result)));
             return new HttpResponseMessage(answer);
         });
-        return (new AutopilotApi(http, ApiTestHelpers.FixedBaseUrl()), sent);
+        return (Api(http), sent);
     }
 }

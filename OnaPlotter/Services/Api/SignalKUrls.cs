@@ -114,8 +114,12 @@ public static class SignalKUrls
     /// minutes, <c>{value: 0}</c> resumes; any other value is a 400.</summary>
     public const string CollisionAlertsPausedPath = "/signalk/v1/api/vessels/self/navigation/collisionAlerts/paused";
 
+    /// <summary>The pilots a provider plugin has told the server of, by id;
+    /// <c>{}</c> without one.</summary>
+    public const string AutopilotsPath = "/signalk/v2/api/vessels/self/autopilots";
+
     // The pilot the server takes for the default one, whichever plugin has it.
-    private const string DefaultAutopilotPath = "/signalk/v2/api/vessels/self/autopilots/_default";
+    private const string DefaultAutopilotPath = AutopilotsPath + "/_default";
     /// <summary>PUT <c>{"value": state}</c>, with a state the pilot's plugin
     /// names.</summary>
     public const string AutopilotStatePath = DefaultAutopilotPath + "/state";

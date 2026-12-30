@@ -106,7 +106,7 @@
     private ElementReference _panelRef;
     private ElementReference _inputRef;
     private ElementReference _cancelRef;
-    private IJSObjectReference? _viewport;
+    private JsModule _viewport = null!;
     // The question the focus was last moved to.
     private Question? _focused;
 
@@ -115,6 +115,7 @@
 
     protected override void OnInitialized()
     {
+        _viewport = new JsModule(JS, "./js/platform/viewport.js");
         _page = PageOf(Navigation.Uri);
         Questions.OnChanged += OnStateChanged;
         Navigation.LocationChanged += OnLocationChanged;
@@ -124,7 +125,7 @@
     {
         Questions.OnChanged -= OnStateChanged;
         Navigation.LocationChanged -= OnLocationChanged;
-        await _viewport.DisposeQuietlyAsync();
+        await _viewport.DisposeAsync();
     }
 
     private static string PageOf(string uri) => new Uri(uri).AbsolutePath;
@@ -148,10 +149,12 @@
         try
         {
             await (question is TextQuestion ? _inputRef : _cancelRef).FocusAsync();
-            _viewport ??= await JS.ImportModuleAsync("./js/platform/viewport.js");
-            await _viewport.InvokeVoidAsync("attachFocusTrap", _panelRef);
+            var viewport = await _viewport.GetAsync();
+            await viewport.InvokeVoidAsync("attachFocusTrap", _panelRef);
         }
         catch (JSDisconnectedException) { }
+        // The dialog left while its script loaded.
+        catch (ObjectDisposedException) { }
         catch (JSException ex) { Logger.LogWarning(ex, "[dialog] moving the focus into the question failed"); }
     }
 

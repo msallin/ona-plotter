@@ -465,6 +465,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             page.Answer?.Invoke(request)?.WaitAsync(ct)
             ?? page._kept.Values.FirstOrDefault(k => k.Has(request))?.AnswerAsync(request, ct)
+            // A pilot plugin is installed.
+            ?? (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == SignalKUrls.AutopilotsPath
+                ? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("""{"pilot":{"provider":"pilot-plugin","isDefault":true}}""") }) : null)
             // No course is set.
             ?? (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.EndsWith("/navigation/course")
                 ? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("{}") }) : null)

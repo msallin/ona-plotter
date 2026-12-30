@@ -32,7 +32,8 @@ const ENGINE_FAILED = 'the chart engine failed to load';
 const RANGE_SCALE_FAILED = 'the range-scale chip failed to start';
 const HUD_LAYOUT_FAILED = 'the HUD layout failed';
 const TAB_HOLDS_FAILED = 'the other tabs could not be asked or told';
-const DEADMAN_FAILED = 'Deadman tracking unavailable';
+const DEADMAN_FAILED = 'no deadman tracking';
+const BANNER_HEIGHT_FAILED = "the banner's height is not known";
 
 /** Fails every request for `/js/<name>` with a network error, until the
  * function it returns is called. `message` is the error the app logs then;
@@ -86,15 +87,13 @@ test('a handled module import failure leaves the error UI hidden', async ({ page
     await abortModule(page, pageErrors, 'alarmBannerLayout.js');
     const deadman = moduleLoaded(page, 'deadman.js');
     const wakeLock = moduleLoaded(page, 'platform/wakeLock.js');
-    // The layout imports alarmBannerLayout.js last, after the deadman
-    // and wake-lock wiring; its catch logging is the end of the chain.
-    const bannerWiringFailed = logged(page, 'Alarm banner layout unavailable');
+    const bannerHeightFailed = logged(page, BANNER_HEIGHT_FAILED);
     const visibilityFailed = logged(page, VISIBILITY_FAILED);
 
     await page.goto('map');
     await Promise.all([deadman, wakeLock, visibilityFailed]);
     // Benign wiring stays out of the server log: a warning, not an error.
-    expect((await bannerWiringFailed).type()).toBe('warning');
+    expect((await bannerHeightFailed).type()).toBe('warning');
     await waitForMapReady(page);
 
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
@@ -236,7 +235,7 @@ test('without deadman.js a pinned card offers Retry, which loads it once it can 
     });
     const deadmanListeners = () => page.evaluate(() => window.__deadmanListeners);
     await expectRelayed(page, relayed, DEADMAN_FAILED, () => page.goto('map'));
-    const card = page.locator('.toast-error', { hasText: DEADMAN_FAILED });
+    const card = page.locator('.toast-error', { hasText: 'Deadman tracking unavailable' });
     const retry = card.getByRole('button', { name: 'Retry' });
     await expect(retry).toBeVisible();
     await expect(page.locator('#blazor-error-ui')).toBeHidden();

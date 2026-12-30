@@ -108,22 +108,25 @@
     {
         if (!Steering) return;   // it may have stopped since the last repaint
         string change = $"{(deltaDeg >= 0 ? "+" : "")}{deltaDeg}°";
-        if (TellFailure(await Autopilot.AdjustHeadingAsync(deltaDeg), change)) return;
+        if (await TellFailureAsync(await Autopilot.AdjustHeadingAsync(deltaDeg), change)) return;
         Toasts.Show($"Autopilot {change}", ToastLevel.Info, durationSec: 2);
     }
 
     private Task StandbyAsync() => SetStateAsync(AutopilotStates.Standby);
 
-    private async Task SetStateAsync(string state) => TellFailure(await Autopilot.SetStateAsync(state), state);
+    private async Task SetStateAsync(string state) => await TellFailureAsync(await Autopilot.SetStateAsync(state), state);
 
     /// <summary>Tells the helm that the pilot did not take a command, or may
     /// not have: the card goes on showing what the pilot reports, which looks
-    /// like a slow answer. True when it told.</summary>
-    private bool TellFailure(ApiResult result, string command)
+    /// like a slow answer. True when it told.
+    /// <para>A server without an autopilot plugin refuses with words that
+    /// sound like a fault of the pilot, so it is asked about one. Not after an
+    /// unknown outcome, whose warning must not wait.</para></summary>
+    private async Task<bool> TellFailureAsync(ApiResult result, string command)
     {
         if (result.Success) return false;
-        Toasts.Error(result.IsOutcomeUnknown
-            ? $"Autopilot: no answer to {command}. Check the pilot"
+        Toasts.Error(result.IsOutcomeUnknown ? $"Autopilot: no answer to {command}. Check the pilot"
+            : await Autopilot.HasNoProviderAsync() ? "The server has no autopilot plugin"
             : $"Autopilot refused {command}: {result.Error}");
         return true;
     }

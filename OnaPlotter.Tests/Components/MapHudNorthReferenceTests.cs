@@ -21,6 +21,7 @@ public class MapHudNorthReferenceTests
     {
         public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
+        public Task<bool> HasNoProviderAsync(CancellationToken ct = default) => Task.FromResult(false);
     }
 
     private static IRenderedComponent<MapHud> Render(
