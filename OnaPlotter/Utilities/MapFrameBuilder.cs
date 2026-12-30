@@ -255,6 +255,10 @@ public readonly record struct FrameTrack(TrackFix Fix, double PrevLat, double Pr
 /// turned by the course is wrong by the leeway.</param>
 /// <param name="Readout">What the own-boat popup prints, in the helm's
 /// reference.</param>
+/// <param name="PositionStale">The fix is stale
+/// (<see cref="NavigationData.IsPositionStale"/>): the boat is dimmed at its last
+/// position, the radar gets no position (NO FIX) and the popup is marked; COG /
+/// SOG are null so no vector is drawn from it.</param>
 public readonly record struct FramePos(
     double Lat, double Lon,
     double? IconTrueRad,
@@ -262,10 +266,6 @@ public readonly record struct FramePos(
     double? SogMs,
     double? HeadingTrueRad,
     FrameReadout Readout,
-    /// <summary>The fix is stale (<see cref="NavigationData.IsPositionStale"/>):
-    /// the boat is dimmed at its last position, the radar gets no position
-    /// (NO FIX) and the popup is marked; COG / SOG are null so no vector is
-    /// drawn from it.</summary>
     bool PositionStale = false);
 
 /// <summary>
@@ -314,16 +314,19 @@ public readonly record struct FrameSources(
     bool SuppressLocalTrack = false,
     bool LaylinesVisible = false);
 
+/// <summary>The line to the next waypoint.</summary>
+/// <param name="WpLat">The waypoint.</param>
+/// <param name="WpLon">The waypoint.</param>
+/// <param name="ArrivalRadiusMeters">The server's arrival circle in metres.
+/// Drives the circle around the destination so the helm sees what distance
+/// counts as "arrived". 0 (or negative) when the server publishes none: no ring,
+/// and the route HUD says so.</param>
+/// <param name="Stopping">A Stop Navigation is pending: every part of the course
+/// line is drawn dimmed until the server clears the course or the watchdog gives
+/// up.</param>
 public readonly record struct FrameCourseLine(
     double WpLat, double WpLon,
-    /// <summary>The server's arrival circle in metres. Drives
-    /// the visible circle around the destination so the helm sees what
-    /// distance counts as "arrived". 0 (or negative) when the server
-    /// publishes none: no ring, and the route HUD says so.</summary>
     double ArrivalRadiusMeters,
-    /// <summary>A Stop Navigation is pending: every part of the course
-    /// line is drawn dimmed until the server clears the course or the
-    /// watchdog gives up.</summary>
     bool Stopping);
 
 public readonly record struct FrameCurrentArrow(

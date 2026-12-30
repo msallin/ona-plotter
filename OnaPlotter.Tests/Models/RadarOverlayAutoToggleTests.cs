@@ -3,16 +3,15 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Tests.Models;
 
 /// <summary>
-/// Unit tests for the auto-toggle decision rule. The rule is the
-/// only behaviour Map.razor relies on, so pinning every cell of the
-/// (status, overlayOn, userDisabled) truth table here lets the
-/// callsite stay a thin loop with no test scaffolding required.
+/// Unit tests for the auto-toggle decision rule, pinning every cell of the
+/// (status, overlayOn, userDisabled) truth table, so that
+/// RadarOverlayManager, its caller, needs none of them.
 ///
 /// Behaviour summary the rule implements:
 ///   - Transmit + overlay-off + not-user-disabled  -> Enable (auto-tick)
 ///   - Transmit + overlay-off + user-disabled       -> NoOp   (sticky off honoured)
 ///   - Transmit + overlay-on                        -> NoOp   (already painting)
-///   - Standby  + overlay-on                        -> Disable (tear down empty canvas)
+///   - Standby  + overlay-on                        -> Disable (tear down the empty overlay)
 ///   - Standby  + overlay-off                       -> NoOp   (nothing to do)
 ///   - Null status (live state unreadable)            -> NoOp   (never toggles)
 ///   - Warming / preparing                          -> NoOp   (open overlay waits for spokes)
@@ -94,7 +93,7 @@ public class RadarOverlayAutoToggleTests
     public async Task Warming_Keeps_An_Open_Overlay(string status)
     {
         // The helm hit Transmit on another MFD: the radar passes through
-        // warm-up. An overlay that is open stays open (the canvas fills
+        // warm-up. An overlay that is open stays open (the picture fills
         // once spokes arrive), and none is opened before transmit.
         await Assert.That(RadarOverlayAutoToggle.Decide(status, true, false))
             .IsEqualTo(RadarOverlayAction.NoOp);

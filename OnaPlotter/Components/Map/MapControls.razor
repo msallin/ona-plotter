@@ -4,15 +4,11 @@
 
 @* Bottom control bar.
 
-   Layout: More (overflow) is leftmost, then navigation grouping
-   (Follow / Centre), safety (Anchor / MOB), view (Fit), create
-   (Add / Measure / Race), and finally Layers. "Less-essential" toggles
-   (Legend / Night / Orient) live inside the More menu; the More
-   button shows a dot when any of its contents are active so an "on"
-   state doesn't hide behind a closed menu. Laylines live in the
-   Layers panel "Own ship" section next to the master "Show ship
-   lines" toggle so the helm has one place for all own-ship
-   informational chart lines. *@
+   Layout: More (overflow) is leftmost, then navigation (Follow / Centre),
+   safety (Anchor / Stop / MOB), view (Fit), create (Add / Measure / Race) and
+   finally Layers. Toggles used less (Legend / Night / Harbor / Orient) live in
+   the More menu; its button shows a dot while one of them is on, so an "on"
+   state doesn't hide behind a closed menu. *@
 
 @{
     var anchorState = AnchorState;
@@ -43,30 +39,18 @@
                    the bar hides every secondary control; the same actions
                    land here instead. CSS-only visibility split: a wider map
                    shows them in the bar and hides them here.
-                   Ordering follows bar-left-to-right so a helm trained
-                   on the desktop layout finds the same items in the
-                   same logical groups (navigation -> safety -> view ->
-                   create -> layers). *@
-                @* Follow / Free is a one-tap-recovery affordance
-                   ("snap chart back to the boat") that doesn't
-                   deserve a menu indirection on a phone, so it sits
-                   in the always-visible bar; the
-                   .ctrl-more-follow class suppresses this
-                   menu row wherever the bar is folded so the bar version isn't
-                   duplicated. Desktop / iPad still show this row in
-                   the menu via the desktop overflow path. *@
+                   Grouped by task: navigation, add, view, safety, tools. *@
+                @* The bar keeps Follow / Free also where it is folded, so
+                   app.css hides this row there (.ctrl-more-follow). *@
                 <button class="ctrl-more-item ctrl-more-overflow ctrl-more-mobile-hide ctrl-more-follow @(Follow ? "ctrl-more-active" : "")"
                         @onclick="() => Select(OnToggleFollow)"
                         title="Follow boat (F)">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Follow)</span>
                     <span>@(Follow ? "Follow" : "Free")</span>
                 </button>
-                @* Centre / Fit Track are second-tier on mobile - the
-                   helm pinch-zooms / pans by default, and the chevron
-                   buttons in the route HUD plus Follow give the
-                   one-tap "back to the boat" path. Hidden on phone to
-                   keep the More menu short enough to fit on a 390-
-                   wide viewport without scrolling. *@
+                @* Centre and Fit Track are left out on a compact map: a pinch,
+                   a pan and Follow do their work, and the menu fits a phone
+                   without scrolling. *@
                 <button class="ctrl-more-item ctrl-more-overflow ctrl-more-mobile-hide"
                         @onclick="() => Select(OnCentreOnBoat)"
                         title="Centre on boat">
@@ -139,11 +123,7 @@
                         <span>@(RaceTimerActive ? RaceTimerLabel : "Race")</span>
                     </button>
                 }
-                @* Layers intentionally NOT in the More menu's
-                   phone-overflow list - the helm flagged it as
-                   the most-used button so it stays in the bar
-                   alongside More (the only two visible buttons on
-                   phone). *@
+                @* No Layers row: the bar keeps that button on every map. *@
                 <div class="ctrl-more-sep ctrl-more-overflow"></div>
 
                 @* Legend + Tips/Shortcuts hidden on mobile - both are
@@ -208,12 +188,8 @@
 
     <div class="ctrl-sep"></div>
 
-    @* Follow / Free stays in the bar on every viewport (no
-       .ctrl-btn-overflow). On a phone, the helm wants
-       a one-tap "snap back to the boat" affordance without diving
-       into the More menu first. The compact bar therefore renders
-       [More, Free/Follow, MOB, Layers] -- the controls that earn a
-       permanent slot. *@
+    @* Follow / Free never folds: a one-tap way back to the boat. A compact bar
+       is More, Follow, MOB and Layers. *@
     <button class="ctrl-btn @(Follow ? "active" : "") @(FollowWaiting ? "ctrl-btn-waiting" : "")" @onclick="OnToggleFollow"
             title="@(FollowWaiting ? "Follow boat (F). Comes back by itself." : "Follow boat (F)")">
         <span class="ctrl-ico">@((MarkupString)Icons.Follow)</span>
@@ -234,22 +210,13 @@
             @onclick="OnAnchorClicked"
             title="@(anchorState is AnchorButtonState.Idle or AnchorButtonState.Anchored ? anchor.Title + " (A)" : anchor.Title)">
         <span class="ctrl-ico">@((MarkupString)Icons.Anchor)</span>
-        @* "Anchored" reads as state ("an anchor IS down"); "Set"
-           field-tested as ambiguous ("set what?"). The button is a state
-           indicator + toggle. Dropped without an alarm radius it says "Not
-           armed" in amber and never lights as active: the plugin does no
-           drag check yet, and a lit "Anchored" is what made helms believe
-           the watch was on. Tapping still raises (two-tap), so the button
-           keeps one meaning; the radius is set from the amber HUD card. *@
+        @* Dropped without an alarm radius: "Not armed" in amber, never lit as
+           active; a tap still raises (two taps). *@
         @* No (A) hint while confirming: the helm is mid-action. *@
         <span class="ctrl-lbl">@anchor.Label@(ShowKeyboardHints && anchorState != AnchorButtonState.Confirming ? " (A)" : "")</span>
     </button>
-    @* Stop Navigation lives next to Anchor because the two are the
-       "end the current safety state" grouping: a route and a manual
-       anchor are already mutually exclusive in the code, so rendering
-       their kill-switches together mirrors that pairing. The button
-       only appears while a route is active - no visual dead weight
-       when there's nothing to stop. *@
+    @* Stop sits next to Anchor, both ending a state the boat is in. Only while
+       a route or destination is active. *@
     @if (RouteNavigating)
     {
         @* Two-step confirm: an accidental tap on the red button in a
@@ -282,16 +249,9 @@
 
     <div class="ctrl-sep"></div>
 
-    @* Add button + its flyout menu. Menu lives inside the wrap so
-       position: absolute anchors above the button, same pattern as More.
-       A fixed left offset in Map.razor would put it under More on the
-       left edge of the bar rather than above the Add button.
-
-       Route lives inside this menu rather than as its own top-level
-       button - the bar was getting crowded and "add a new thing to
-       the map" is the shared conceptual bucket. The route icon on the
-       Add button gets an `.active` modifier during edit so the user
-       sees the in-progress state without opening the menu. *@
+    @* Add button and its flyout menu, inside one wrap so the menu anchors above
+       the button. Route is in it: it adds something to the map too. The button
+       is lit during a route edit, which shows without opening the menu. *@
     <div class="ctrl-more-wrap ctrl-btn-overflow">
         <button class="ctrl-btn @(FabMenuOpen || RouteEditMode ? "active" : "")" @onclick="OnToggleFab"
                 title="@(RouteEditMode ? "Editing a route - see the panel above" : "Add waypoint / note / region / route at map centre")">
@@ -326,11 +286,7 @@
             </div>
         }
     </div>
-    @* Measure sits immediately right of Add, next to the
-       create-bucket, since both are "shape work I'm doing on the
-       chart"; between Follow and Centre it would interrupt the
-       navigation grouping. On a narrow map it folds into the
-       More menu like the other .ctrl-btn-overflow buttons. *@
+    @* Measure sits right of Add: both are shape work on the chart. *@
     <button class="ctrl-btn ctrl-btn-overflow @(MeasureActive ? "active" : "")"
             @onclick="OnToggleMeasure"
             title="Measure distance + bearing (D)">
@@ -350,17 +306,9 @@
 
     <div class="ctrl-sep"></div>
 
-    @* Layers stays visible in the bar on every viewport (no
-       .ctrl-btn-overflow). Layers is the most-used
-       toggle on a phone (chart picker, AIS visibility, depth
-       overlays). The phone bar therefore renders [More] + [Layers]
-       even though every other control collapses into More. The
-       More menu still carries a Layers row for the desktop overflow
-       but it's gated by .ctrl-more-overflow which only shows on
-       phone - on phone the bar version is enough so the duplicate
-       is suppressed below in the @media block.
-       ctrl-btn-layers is the hook hudLayout.js measures so the panel
-       opens from this button. *@
+    @* Layers never folds: it is the most used button on a phone.
+       ctrl-btn-layers is the hook hudLayout.js measures so the panel opens from
+       this button. *@
     <button class="ctrl-btn ctrl-btn-layers @(LayersPanelOpen ? "active" : "")" @onclick="OnToggleLayers"
             title="Layers panel">
         <span class="ctrl-ico">@((MarkupString)Icons.Layers)</span>
@@ -514,9 +462,7 @@
 
     // Dot indicator on the More button when any of its contents is on,
     // so Night / Harbor being active is visible without opening the
-    // menu. Measure is not in this list: it lives on the bar (right of
-    // Add) on every viewport size and the bar button itself shows the
-    // active state, so the More dot would be misleading.
+    // menu. Measure is not counted: what it draws shows on the chart.
     // Harbor mode IS in the list - the helm needs to see at a glance
     // "alarms are suppressed" so a forgotten Harbor mode doesn't ride
     // into open water.

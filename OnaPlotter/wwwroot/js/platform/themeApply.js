@@ -48,9 +48,8 @@ export function setTheme(theme) {
     const bs = safe === 'dark' || (safe === 'system' && osIsDark()) ? 'dark' : 'light';
     html.setAttribute('data-bs-theme', bs);
     // True for every light palette, whichever theme name led to it: CSS
-    // rules use one `:where(.theme-effective-light) X` selector instead of
-    // one per theme name plus a media query for the system theme, which
-    // keeps app.css overrides single-source and their specificity calm.
+    // rules use one `.theme-effective-light X` selector instead of one per
+    // theme name plus a media query for the system theme.
     //
     // An OS flip is not handled here: MainLayout hears it through
     // observeSystemScheme and calls setTheme again.

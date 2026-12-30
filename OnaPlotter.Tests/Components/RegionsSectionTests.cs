@@ -130,7 +130,7 @@ public class RegionsSectionTests
                 .Add(x => x.Regions, new[] { Region("r1", "Bay"), partial, new SignalkRegion { Id = "r3", Name = "Rocks" } }));
             Expand(cut);
 
-            await Assert.That(string.Join(",", cut.FindAll(".radar-status-nodata").Select(c => c.TextContent.Trim())))
+            await Assert.That(string.Join(",", cut.FindAll(".status-chip-warn").Select(c => c.TextContent.Trim())))
                 .IsEqualTo("PARTIAL,NO OUTLINE");
         }
     }

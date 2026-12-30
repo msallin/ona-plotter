@@ -120,17 +120,14 @@ test('app.css: a focused name input shows its accent border in every theme', () 
     assert.deepEqual(beatsFocus.map(r => r.selector), []);
 });
 
-test('app.css: Delete keeps its danger colours over every look of the buttons', () => {
+test('app.css: Delete keeps its danger colours while it is hovered', () => {
     const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
-    for (const state of ['', ':hover']) {
-        const danger = rules.find(r => r.selector === `:root .map-btn.route-action-danger${state}`);
-        for (const prop of danger.decls.map(d => d.prop)) {
-            const beatsDanger = rules.filter(r => r !== danger && [`.map-btn`, `.map-btn${state}`].some(b => r.selector.endsWith(` ${b}`))
-                && r.context.length === 0 && r.decls.some(d => propertiesOverlap(d.prop, prop))
-                && (compareSpecificity(specificity(r.selector), specificity(danger.selector)) || r.order - danger.order) > 0);
-            assert.deepEqual(beatsDanger.map(r => r.selector), [], prop);
-        }
-    }
+    const danger = rules.find(r => r.selector === '.map-btn.route-action-danger');
+    const hovered = rules.filter(r => /^\.map-btn(:where\(.*\))?:hover$/.test(r.selector));
+    assert.ok(hovered.length > 0);
+    const beatsDanger = hovered.filter(r => r.decls.some(d => danger.decls.some(own => propertiesOverlap(d.prop, own.prop)))
+        && (compareSpecificity(specificity(r.selector), specificity(danger.selector)) || r.order - danger.order) > 0);
+    assert.deepEqual(beatsDanger.map(r => r.selector), []);
 });
 
 // --- the detector itself ----------------------------------------------

@@ -16,7 +16,7 @@ public static class RadarSpokeMath
     /// <summary>
     /// Convert the boat's heading (radians from true north) into the
     /// spoke-index offset that aligns a bow-relative <c>angle</c> field
-    /// onto the canvas's north-up grid, in <c>0..spokesPerRevolution-1</c>.
+    /// onto the picture's north-up grid, in <c>0..spokesPerRevolution-1</c>.
     /// <paramref name="spokesPerRevolution"/> sets the discretisation
     /// (typical recreational radar: 2048 or 4096). The rounded offset is
     /// wrapped while still a double, so any finite heading (-π/2, or a
@@ -135,8 +135,8 @@ public static class RadarSpokeMath
     }
 
     /// <summary>
-    /// Rank of a legend entry when several range cells share one canvas
-    /// pixel along a spoke; the highest wins. Target borders and doppler
+    /// Rank of a legend entry when several range cells share one picture
+    /// cell along a spoke; the highest wins. Target borders and doppler
     /// always beat plain returns, a stronger normal return beats a
     /// weaker one, and history trails and doppler rain lose to any live
     /// return. Byte 0 ("no echo") ranks 0; unknown types rank as normal

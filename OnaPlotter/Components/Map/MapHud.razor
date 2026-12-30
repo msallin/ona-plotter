@@ -244,8 +244,8 @@
     [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> RadarCapabilities { get; set; } =
         new Dictionary<string, RadarCapabilities?>();
 
-    /// <summary>Spoke-stream state per open radar overlay; the radar
-    /// card's NO DATA / NO HDG chip.</summary>
+    /// <summary>Spoke-stream state per open radar overlay, for the radar
+    /// card's chip (<see cref="OnaPlotter.Services.Radar.RadarStreamChip"/>).</summary>
     [Parameter] public IReadOnlyDictionary<string, RadarStreamState> RadarStreamStates { get; set; } =
         new Dictionary<string, RadarStreamState>();
 

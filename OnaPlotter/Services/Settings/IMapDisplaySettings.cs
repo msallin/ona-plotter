@@ -274,7 +274,7 @@ public interface IMapDisplaySettings
     int RadarRangeRingsCount { get; }
 
     /// <summary>Helm-tunable trim in degrees, added to every spoke's
-    /// canvas index on top of the radar's own <c>bearingAlignment</c>
+    /// angle on top of the radar's own <c>bearingAlignment</c>
     /// control. Default 0. It corrects a misalignment the helm sees
     /// against the chart. Clamped to -180..180; persisted as
     /// <c>radarBearingCorrection.v1</c>.</summary>

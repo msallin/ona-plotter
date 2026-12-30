@@ -91,6 +91,15 @@ public class AppCssTokenTests
     }
 
     [Test]
+    public async Task SafeAreaInsets_AreReadByTheirTokensOnly()
+    {
+        // --app-height counts on the same tokens: an inset read beside them is a second truth.
+        string outsideTokens = Regex.Replace(AppCss.Text, @"--safe-[\w-]+\s*:[^;}]*", "");
+
+        await Assert.That(outsideTokens).DoesNotContain("env(safe-area-inset-");
+    }
+
+    [Test]
     public async Task LightTokenBlock_AppliesToSystemThemeOnlyOnALightOs()
     {
         // A bare ":root.theme-system" would paint the light palette onto

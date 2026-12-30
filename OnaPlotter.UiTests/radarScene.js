@@ -15,7 +15,7 @@ export const SPOKES = /\/radars\/[^/]+\/spokes/;
 
 /** The radar HUD card, and the chip on it that says how the stream is. */
 const PANEL = '.radar-hud-panel';
-export const CHIP = `${PANEL} .radar-status-chip`;
+export const CHIP = `${PANEL} .status-chip`;
 
 /** One canvas screenshot can take 10 s on a loaded machine. */
 export const LOOK_TIMEOUT = 30_000;
@@ -121,7 +121,7 @@ export async function recordChip(page) {
     const texts = await page.locator(PANEL).evaluateHandle((panel) => {
         const seen = [];
         const note = () => {
-            const text = panel.querySelector('.radar-status-chip')?.textContent.trim() ?? '';
+            const text = panel.querySelector('.status-chip')?.textContent.trim() ?? '';
             if (seen.at(-1) !== text) seen.push(text);
         };
         note();

@@ -403,12 +403,8 @@ public partial class Map
     }
 
     /// <summary>
-    /// Turns off follow-boat mode when the user explicitly pans to
-    /// something on the map (vessel, note, region, waypoint). Without
-    /// this the next position update re-centres on own boat and the
-    /// user sees a flash of the target, then a snap back - the
-    /// field-reported "goes to wrong location" bug. Shared helper so
-    /// every Focus* path uses the same logic.
+    /// Turns follow off for a pan to something on the chart (vessel, note,
+    /// region, waypoint), which the next fix would otherwise undo.
     /// </summary>
     private async Task DisableFollowAsync()
     {

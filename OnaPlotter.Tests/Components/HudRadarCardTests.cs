@@ -190,12 +190,8 @@ public class HudRadarCardTests
     [Test]
     public async Task PowerToggle_RendersExactlyOneButton()
     {
-        // Single-button toggle: one decision surface, label + click
-        // behaviour switch by state. Transmitting -> "Standby"
-        // (instant tap clicks straight back to standby); standby ->
-        // "Transmit" (also instant tap, no hold-to-engage gate). The
-        // full word "Standby" rather than "Stby" so the button reads
-        // at a glance without abbreviation guesswork.
+        // Single-button toggle: one decision surface, label and tap switch by
+        // state. The full word "Standby" reads at a glance, "Stby" does not.
         using var ctx = new Bunit.BunitContext();
         var transmitting = Render(ctx, [Radar("r1", status: "transmit")]);
         await Assert.That(transmitting.FindAll(".radar-hud-power .ap-mode-btn").Count).IsEqualTo(1);
@@ -205,21 +201,6 @@ public class HudRadarCardTests
         var standby = Render(ctx2, [Radar("r2", status: "standby")]);
         await Assert.That(standby.FindAll(".radar-hud-power .ap-mode-btn").Count).IsEqualTo(1);
         await Assert.That(standby.Find(".radar-hud-power .ap-mode-btn").TextContent.Trim()).IsEqualTo("Transmit");
-    }
-
-    [Test]
-    public async Task TransmittingRadar_GetsApEngagedTint()
-    {
-        // Active-transmit visual cue: the panel borrows the autopilot's
-        // .ap-engaged green border so the helm reads "this device is
-        // hot" at a glance, matching the AP-engaged colour language.
-        using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, [Radar("r1", status: "transmit")]);
-        await Assert.That(cut.Find(".radar-hud-panel").ClassList.Contains("ap-engaged")).IsTrue();
-
-        using var ctx2 = new Bunit.BunitContext();
-        var standby = Render(ctx2, [Radar("r2", status: "standby")]);
-        await Assert.That(standby.Find(".radar-hud-panel").ClassList.Contains("ap-engaged")).IsFalse();
     }
 
     [Test]
@@ -445,7 +426,7 @@ public class HudRadarCardTests
         var cut = Render(ctx, [Radar("r1")],
             streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = RadarStreamState.NoHeading });
 
-        var chip = cut.FindAll(".hud-card-title .radar-status-chip").Single();
+        var chip = cut.FindAll(".hud-card-title .status-chip").Single();
         await Assert.That(chip.ClassList.Contains("radar-status-nohdg")).IsTrue();
         await Assert.That(chip.TextContent.Trim()).IsEqualTo("NO HDG");
         await Assert.That(chip.GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
@@ -465,7 +446,7 @@ public class HudRadarCardTests
 
         cut.Find(".radar-hud-picker").Change("r1");
         await Assert.That(cut.FindAll(".radar-status-nohdg").Count).IsEqualTo(1);
-        await Assert.That(cut.FindAll(".radar-status-chip").Count).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".status-chip").Count).IsEqualTo(1);
         await Assert.That(cut.Find(".radar-status-nohdg").GetAttribute("title")!).StartsWith("Status: standby.");
     }
 

@@ -244,7 +244,7 @@ public class RadarOverlayManagerTests
     public async Task Standby_Tears_Down_Active_Overlay_On_Next_Poll()
     {
         // Symmetric: a radar that was transmitting goes to standby; the
-        // empty-canvas overlay gets torn down so we don't reconnect-
+        // empty overlay gets torn down so we don't reconnect-
         // loop on a no-data WebSocket.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
@@ -382,7 +382,7 @@ public class RadarOverlayManagerTests
 
         await Assert.That(r.Host.Offsets).IsEquivalentTo([("nav1", new RadarAntennaOffset(4, 5))]);
         // An overlay opened now has it all too.
-        r.Mgr.OnHostModuleReplaced();
+        r.Mgr.OnEngineReplaced();
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
         await Assert.That(r.Host.Started[^1].AntennaOffset).IsEqualTo(new RadarAntennaOffset(4, 5));
         page.Cancel();
@@ -798,10 +798,10 @@ public class RadarOverlayManagerTests
         page.Cancel();
     }
 
-    // --- nav-away / nav-back: host module replaced ------------------
+    // --- nav-away / nav-back: engine replaced ------------------
 
     [Test]
-    public async Task OnHostModuleReplaced_Clears_Enabled_So_Next_Poll_Restarts_Overlay()
+    public async Task OnEngineReplaced_Clears_Enabled_So_Next_Poll_Restarts_Overlay()
     {
         // Guards against a blank radar overlay: navigate Map -> SailSteer ->
         // Map. The page closes its chart engine and opens a new one,
@@ -816,7 +816,7 @@ public class RadarOverlayManagerTests
         await Assert.That(host.Started.Count).IsEqualTo(1);
 
         // Simulate Map.razor closing and opening with a new engine.
-        mgr.OnHostModuleReplaced();
+        mgr.OnEngineReplaced();
         await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsFalse();
         await Assert.That(host.Stopped).IsEmpty()
             .Because("the old engine is closed and the new one does not know the overlay");
@@ -828,7 +828,7 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task OnHostModuleReplaced_Preserves_UserDisabled_Sticky()
+    public async Task OnEngineReplaced_Preserves_UserDisabled_Sticky()
     {
         // The sticky-off preference is the user's deliberate choice
         // for the session. A page nav must not silently re-enable an
@@ -838,7 +838,7 @@ public class RadarOverlayManagerTests
         await mgr.OnUserToggleAsync(Radar("r1", "transmit"), enabled: false);
         await Assert.That(mgr.IsUserDisabled("r1")).IsTrue();
 
-        mgr.OnHostModuleReplaced();
+        mgr.OnEngineReplaced();
 
         await Assert.That(mgr.IsUserDisabled("r1")).IsTrue();
         // Next poll must NOT re-enable.
@@ -849,16 +849,16 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task OnHostModuleReplaced_Preserves_Capabilities_Cache()
+    public async Task OnEngineReplaced_Preserves_Capabilities_Cache()
     {
         // Capabilities are spec-stable per radar. A page nav doesn't
         // invalidate them; the reset should keep the cache to avoid
-        // a needless re-fetch on the new module's first poll.
+        // a needless re-fetch on the new engine's first poll.
         var (mgr, _, api) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
         await Assert.That(api.CapabilityFetches).IsEqualTo(1);
 
-        mgr.OnHostModuleReplaced();
+        mgr.OnEngineReplaced();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
 
         await Assert.That(api.CapabilityFetches).IsEqualTo(1);
@@ -866,16 +866,16 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task OnHostModuleReplaced_Resets_Range_Cache_So_Range_Repushed()
+    public async Task OnEngineReplaced_Resets_Range_Cache_So_Range_Repushed()
     {
         // PushUpdatesAsync skips ids whose range matches _lastRange;
-        // after a reset the new module knows no ranges, so the
+        // after a reset the new engine knows no ranges, so the
         // diff cache must clear too or the first post-reset range
         // change would be suppressed.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit", range: 1852)));
 
-        mgr.OnHostModuleReplaced();
+        mgr.OnEngineReplaced();
         // Re-enable via the next poll (same range).
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit", range: 1852)));
         // The Start call seeds the new last-range to 1852; assert by
@@ -1057,7 +1057,7 @@ public class RadarOverlayManagerTests
 
         await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: true);
         r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
-        r.Mgr.OnHostModuleReplaced();
+        r.Mgr.OnEngineReplaced();
         await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
         page.Cancel();
     }
@@ -1329,7 +1329,7 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task Unknown_Range_Starts_With_The_Default_Canvas_Range()
+    public async Task Unknown_Range_Starts_With_The_Default_Range()
     {
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", range: null)));
@@ -1740,7 +1740,7 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task Failed_Js_Start_Toasts_Once_Across_Passes()
+    public async Task Failed_Start_Toasts_Once_Across_Passes()
     {
         var r = NewRig();
         r.Host.NextStartError = new RadarOverlayException("boom");
@@ -1881,7 +1881,7 @@ public class RadarOverlayManagerTests
     // page is left and opened again, or the radar goes to standby.
     private static async Task TakeOverlaysDown(Rig r, bool newPage)
     {
-        if (newPage) r.Mgr.OnHostModuleReplaced();
+        if (newPage) r.Mgr.OnEngineReplaced();
         else await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1A", "standby"), Radar("nav1B", "standby")));
         await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
     }
@@ -2226,7 +2226,7 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task Js_Not_Ready_For_A_Covered_Radar_Is_Retried_By_The_Poll()
+    public async Task Engine_Not_Ready_For_A_Covered_Radar_Is_Retried_By_The_Poll()
     {
         var r = NewRig();
         r.Store.ApplyPower("nav1", 2);
@@ -2566,7 +2566,7 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task Range_The_Js_Layer_Did_Not_Take_Is_Pushed_Again()
+    public async Task Range_The_Engine_Did_Not_Take_Is_Pushed_Again()
     {
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", range: 1852)));

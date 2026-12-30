@@ -28,7 +28,7 @@ public sealed class RadarOverlayHost : IRadarOverlayHost
     /// <summary>Route calls and stream states to <paramref name="inner"/>
     /// instead of the host before it, if any. Overlays that one opened are
     /// not stopped here: the Map page tells the manager to forget them
-    /// (<see cref="RadarOverlayManager.OnHostModuleReplaced"/>) and the
+    /// (<see cref="RadarOverlayManager.OnEngineReplaced"/>) and the
     /// old engine tears its overlays down with its map.</summary>
     public void Attach(IRadarOverlayHost inner)
     {

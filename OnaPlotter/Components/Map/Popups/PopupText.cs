@@ -11,15 +11,15 @@ namespace OnaPlotter.Components.Map.Popups;
 /// </summary>
 public static class PopupText
 {
-    /// <summary>The dash of a missing number (<c>'--'</c>).</summary>
+    /// <summary>The dash of a missing number.</summary>
     public const string Missing = "--";
 
-    /// <summary>The dash of a missing date (<c>'—'</c>).</summary>
+    /// <summary>The dash of a missing date.</summary>
     public const string MissingDate = "—";
 
     private static readonly string[] Days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-    /// <summary><c>n.toFixed(d)</c>, or <see cref="Missing"/> for none.
+    /// <summary>The number with so many decimals, or <see cref="Missing"/> for none.
     /// Example: (12.345, 1) gives "12.3"; (null, 2) gives "--".</summary>
     public static string Fixed(double? n, int digits) =>
         n is double v ? v.ToString("F" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : Missing;
@@ -114,7 +114,7 @@ public static class PopupText
         text.Length <= length ? text : text[..length] + "...";
 
     /// <summary>The OSM tags a marine POI popup shows first, in order, with
-    /// their labels (<c>POPUP_TAG_LABELS</c>).</summary>
+    /// their labels.</summary>
     public static readonly IReadOnlyList<(string Key, string Label)> PoiTagLabels =
     [
         ("operator", "Operator"),

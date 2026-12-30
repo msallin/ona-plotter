@@ -416,7 +416,7 @@ public sealed class AppSettingsService : IAppSettings
     public bool RadarClutterFilter => Of(s_radarClutterFilter).Value;
     private static readonly Declaration<bool> s_radarClutterFilter = Setting.Bool(SettingKeys.RadarClutterFilter, SettingDefaults.RadarClutterFilter);
     /// <summary>Helm-side bearing trim in degrees, added to every spoke's
-    /// canvas index on top of the radar's installation
+    /// angle on top of the radar's installation
     /// <c>bearingAlignment</c>. See
     /// <see cref="Settings.IMapDisplaySettings.RadarBearingCorrectionDeg"/>.</summary>
     public double RadarBearingCorrectionDeg => Of(s_radarBearingCorrectionDeg).Value;
