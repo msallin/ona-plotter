@@ -1,0 +1,73 @@
+@using OnaPlotter.Models
+@inject INavigationAverages Avg
+
+@* Speed, course and position. Speed and course are smoothed over 30 s, which
+   is what the helm steers and trims to, and live until there is a mean. *@
+<div class="hud-label">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</div>
+<div class="hud-value hud-primary"
+     title="@(Avg.SogMean30Sec is not null ? "30s mean SOG" : "Live SOG (smoothed value pending)")">
+    @Units.Speed.Text(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">@Units.Speed.Symbol</span>
+</div>
+<div class="hud-label" style="margin-top:4px;">COG @StaleBadges.Cog(Data, Cog?.Rad)</div>
+<div class="hud-value" title="@CogTooltip"><DirectionValue Reading="Cog" /></div>
+@* Latitude over longitude, so the position does not widen the card over
+   the chart. A stale fix stays readable (a radio call, MOB), but struck
+   through and badged. *@
+<div class="hud-position @(Data.IsPositionStale ? "hud-value-dead" : "")">@CoordinateText.Position(Data.Latitude, Data.Longitude, PositionFormat)</div>
+@if (Data.IsPositionStale)
+{
+    <div class="hud-label">@StaleBadges.Position(Data)</div>
+}
+@if (Expanded)
+{
+    <div class="hud-extra">
+        @if (Data.SpeedThroughWater is not null || Data.IsStale(InstrumentChannel.SpeedThroughWater))
+        {
+            <div class="hud-extra-row" title="Speed through water (paddlewheel / sonic log). SOG-STW =~ current along track.">
+                <span class="hud-extra-k">STW</span>
+                <span class="hud-extra-v">@Units.Speed.Text(Data.SpeedThroughWater)<span class="hud-unit">@Units.Speed.Symbol</span>@StaleBadges.For(Data, InstrumentChannel.SpeedThroughWater)</span>
+            </div>
+        }
+        @{ var nextFormat = PositionFormat.Next().Label(); }
+        <button type="button" class="hud-extra-row hud-position-format"
+                title="@($"Show positions as {nextFormat}")"
+                aria-label="@($"Positions are shown as {PositionFormat.Label()}. Show them as {nextFormat}")"
+                @onclick="OnNextPositionFormat" @onclick:stopPropagation @onkeydown:stopPropagation>
+            <span class="hud-extra-k">Position as</span>
+            <span class="hud-extra-v">@PositionFormat.Label() &#8250; @nextFormat</span>
+        </button>
+    </div>
+}
+
+@code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
+    [Parameter] public bool Expanded { get; set; }
+
+    /// <summary>The COG the HUD shows, resolved from <see cref="CogSource"/>.</summary>
+    [Parameter] public DirectionReading? Cog { get; set; }
+
+    /// <summary>The helm's pick, for the tooltip of <see cref="Cog"/>.</summary>
+    [Parameter, EditorRequired] public CogSource CogSource { get; set; }
+
+    [Parameter] public CoordinateFormat PositionFormat { get; set; }
+
+    /// <summary>The helm asks for the next position format.</summary>
+    [Parameter] public EventCallback OnNextPositionFormat { get; set; }
+
+    // Describes the value shown, not the pick: a smoothed magnetic pick
+    // on a true-only server shows the true mean (or the live true COG).
+    private string CogTooltip
+    {
+        get
+        {
+            if (Cog is not { } cog) return "COG not published";
+            bool magnetic = cog.Reference == NorthReference.Magnetic;
+            bool smoothed = CogSourceResolver.IsSmoothed(CogSource)
+                && (magnetic ? Avg.CogMagneticMean30Sec : Avg.CogTrueMean30Sec) is not null;
+            string axis = magnetic ? "magnetic" : "true";
+            return smoothed ? $"30 s mean COG ({axis})" : $"Live COG ({axis})";
+        }
+    }
+}

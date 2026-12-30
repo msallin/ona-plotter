@@ -1,0 +1,156 @@
+@using OnaPlotter.Models
+@inject TimeProvider Time
+
+@* The water under the boat now, and where it is heading: the depth, its alarm
+   threshold and the next turn of the tide when a plugin sends it. *@
+@{
+    var freshness = Data.DepthFreshness;
+    double? depth = Data.ShownDepth;
+    var turn = NextTurn;
+    bool stationFar = TidePrediction.IsStationFar(Data.TideStationDistance);
+}
+<div class="hud-label">Depth <DepthFreshnessBadge Freshness="freshness" /></div>
+<div class="hud-value @Format.DepthClass(depth) @(freshness == FieldFreshness.Dead ? "hud-value-dead" : "")"><DepthFigure Meters="depth" />@if (Expanded && ShownTrend is double trend)
+    {
+        // The arrow, not the colour, says which way: a colour-blind helm reads it too.
+        <span class="depth-trend @(trend <= FastShoaling ? "depth-trend-warn" : "")"
+              title="1-minute average change"><span class="depth-trend-arrow">@(trend < 0 ? "\u2193" : "\u2191")</span>&thinsp;@Units.Depth.Text(Math.Abs(trend))<span class="hud-unit">@Units.Depth.Symbol/min</span></span>
+    }</div>
+@if (AlarmThresholdMeters > 0)
+{
+    <div class="hud-threshold @(Data.FreshGroundingDepth < AlarmThresholdMeters ? "threshold-active" : "")"
+         title="Depth alarm threshold (from Settings)">
+        alarm &lt;@Units.Depth.Text(AlarmThresholdMeters)@Units.Depth.Symbol
+    </div>
+}
+@if (turn is { } next)
+{
+    <div class="depth-tide-row @(stationFar ? "tide-far" : "")" title="@TideTitle(stationFar)">
+        <span class="depth-tide-arrow" aria-label="@next.Phase">@(next.IsHigh ? "\u25B2" : "\u25BC")</span>
+        <span class="depth-tide-label">@(next.IsHigh ? "HW" : "LW")</span>
+        <span class="depth-tide-time">@Format.Interval(next.TimeUtc, Time.GetUtcNow().UtcDateTime)</span>
+        @if (stationFar)
+        {
+            @* Another place's tide: marked, not hidden, for it is still the
+               best estimate on board. *@
+            <span class="depth-tide-far" aria-label="Tide station far away, prediction less reliable">~</span>
+        }
+        <span class="depth-tide-height">
+            @Units.Height.Text(next.Height)@Units.Height.Symbol
+        </span>
+    </div>
+}
+@if (Expanded)
+{
+    <div class="hud-extra">
+        @if (TideVisible)
+        {
+            @if (Data.TideHeightNow is double tideNow)
+            {
+                <div class="hud-extra-row">
+                    <span class="hud-extra-k">Tide now</span>
+                    <span class="hud-extra-v">@Units.Height.Text(tideNow)<span class="hud-unit">@Units.Height.Symbol</span></span>
+                </div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Data.TideStationName))
+            {
+                <div class="hud-extra-row @(stationFar ? "tide-far" : "")" title="@TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units)">
+                    <span class="hud-extra-k">Station</span>
+                    <span class="hud-extra-v">@Shortened(Data.TideStationName)</span>
+                </div>
+            }
+            @if (TidePrediction.FormatDistance(Data.TideStationDistance, Units) is { } stationDistance)
+            {
+                <div class="hud-extra-row @(stationFar ? "tide-far" : "")"
+                     title="@(stationFar ? "Tide station far away: prediction less reliable" : "Distance to the tide station")">
+                    <span class="hud-extra-k">Station dist</span>
+                    <span class="hud-extra-v">@stationDistance</span>
+                </div>
+            }
+        }
+        @if (StaleBadges.AnyCurrent(Data) is { } currentBadge)
+        {
+            <div class="hud-extra-row" title="Tidal-current set (direction) and drift (speed)">
+                <span class="hud-extra-k">Current</span>
+                <span class="hud-extra-v">--@currentBadge</span>
+            </div>
+        }
+        else if (Data.CurrentDrift is double drift && Data.CurrentSet is double set)
+        {
+            <div class="hud-extra-row" title="Tidal-current set (direction) and drift (speed)">
+                <span class="hud-extra-k">Current</span>
+                <span class="hud-extra-v">
+                    @Units.Speed.Text(drift)<span class="hud-unit">@Units.Speed.Symbol</span>
+                    &nbsp;<DirectionValue Reading="Directions.AsTrue(set)" />
+                </span>
+            </div>
+        }
+        @if (turn is { } ahead)
+        {
+            <div class="hud-extra-row">
+                <span class="hud-extra-k">Phase</span>
+                <span class="hud-extra-v">@ahead.Phase</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Metres a minute; a slower change is the transducer's jitter.</summary>
+    private const double SlowestTrend = 0.05;
+
+    /// <summary>Metres a minute from which shoaling is worth the helm's eye.</summary>
+    private const double FastShoaling = -0.3;
+
+    /// <summary>A tide station's name often has 40 characters or more, and
+    /// would push its row off the card. The row's title has all of it.</summary>
+    private const int StationNameMaxChars = 18;
+
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
+    [Parameter] public bool Expanded { get; set; }
+
+    /// <summary>Below this depth the alarm sounds; 0 hides the line.</summary>
+    [Parameter] public double AlarmThresholdMeters { get; set; }
+
+    /// <summary><see cref="HudLiveInputs.DepthTrendMetersPerMinute"/>.</summary>
+    [Parameter] public double? TrendMetersPerMinute { get; set; }
+
+    /// <summary>The helm's "Show tide".</summary>
+    [Parameter] public bool TideVisible { get; set; } = true;
+
+    private double? ShownTrend =>
+        TrendMetersPerMinute is double trend && double.IsFinite(trend) && Math.Abs(trend) >= SlowestTrend ? trend : null;
+
+    private readonly record struct TideTurn(bool IsHigh, double? Height, DateTime TimeUtc)
+    {
+        // The water rises to a high water and falls to a low one.
+        public string Phase => IsHigh ? "flooding" : "ebbing";
+    }
+
+    /// <summary>The next high or low water, whichever comes first; null when
+    /// the helm hides the tide, or no turn ahead is published.</summary>
+    private TideTurn? NextTurn
+    {
+        get
+        {
+            if (!TideVisible) return null;
+            var now = Time.GetUtcNow().UtcDateTime;
+            DateTime? high = Data.TideTimeHigh > now ? Data.TideTimeHigh : null;
+            DateTime? low = Data.TideTimeLow > now ? Data.TideTimeLow : null;
+            if (high is { } h && !(low <= h)) return new(true, Data.TideHeightHigh, h);
+            return low is { } l ? new(false, Data.TideHeightLow, l) : null;
+        }
+    }
+
+    private string TideTitle(bool stationFar)
+    {
+        var station = TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units);
+        var title = station is null ? "Tide" : $"Tide - {station}";
+        return stationFar ? title + " (far station, less reliable)" : title;
+    }
+
+    private static string Shortened(string name) =>
+        name.Length <= StationNameMaxChars ? name : name[..StationNameMaxChars] + "...";
+}

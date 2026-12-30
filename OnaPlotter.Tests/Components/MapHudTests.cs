@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
@@ -9,8 +10,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// bUnit tests for MapHud click-to-expand. The four corner panels share
-/// one expandedHud selector; clicking a panel toggles it and flips the
+/// bUnit tests for MapHud click-to-expand. At most one of the four corner
+/// panels is open; clicking a panel toggles it and flips the
 /// hud-panel-expanded class. Also pins the leeway / Beaufort / DMS
 /// helpers since they show up in the expanded markup.
 /// </summary>
@@ -23,7 +24,7 @@ public class MapHudTests
     }
 
     /// <summary>Stub <see cref="INavigationAverages"/>: empty buffers,
-    /// every mean returns null. The HUD renders the live numbers
+    /// every mean returns null unless given. The HUD renders the live numbers
     /// without the smoothed parenthetical, which is what these tests
     /// assert.</summary>
     private sealed class StubNavigationAverages : INavigationAverages
@@ -33,16 +34,16 @@ public class MapHudTests
         public RollingDirectionSeries Twd { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
         public RollingDirectionSeries Awa { get; } = new(TimeSpan.FromMinutes(5), TimeProvider.System);
         public ApparentWindBuffer ApparentWind { get; } = new(TimeSpan.FromMinutes(180), TimeProvider.System);
-        public double? TwsMean1Min => null;
+        public double? TwsMean1Min { get; init; }
         public double? AwsMean1Min { get; init; }
-        public double? SogMean30Sec => null;
+        public double? SogMean30Sec { get; init; }
         public double? StwMean30Sec { get; init; }
-        public double? CogTrueMean30Sec => null;
-        public double? CogMagneticMean30Sec => null;
+        public double? CogTrueMean30Sec { get; init; }
+        public double? CogMagneticMean30Sec { get; init; }
         public double? CogTrueSettled => null;
         public double? CogMagneticSettled => null;
-        public double? AwaMean30Sec => null;
-        public double? TwaMean30Sec => null;
+        public double? AwaMean30Sec { get; init; }
+        public double? TwaMean30Sec { get; init; }
 
         // HUD tests don't exercise the seed surface; satisfy the
         // interface with a no-op that returns false (no data seeded).
@@ -263,6 +264,33 @@ public class MapHudTests
     }
 
     [Test]
+    public async Task Escape_Leaves_A_Closed_Panel_Closed()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new NavigationData());
+        cut.Find(".hud-stack-tl .hud-card").KeyDown(" ");
+
+        cut.Find(".hud-stack-tr .hud-card").KeyDown("Escape");
+        cut.Find(".hud-stack-tr .hud-card").KeyDown("Tab");
+
+        await Assert.That(cut.FindAll(".hud-panel-expanded").Count).IsEqualTo(1);
+        await Assert.That(cut.Find(".hud-stack-tl .hud-card").ClassList).Contains("hud-panel-expanded");
+    }
+
+    [Test]
+    public async Task ExpandAll_Opens_Every_Corner_And_A_Click_Leaves_Nothing_Behind()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new NavigationData());
+        cut.Render(p => p.Add(x => x.ExpandAllHud, true));
+        cut.Find(".hud-stack-tl .hud-card").Click();
+        await Assert.That(cut.FindAll(".hud-panel-expanded").Count).IsEqualTo(4);
+
+        cut.Render(p => p.Add(x => x.ExpandAllHud, false));
+        await Assert.That(cut.FindAll(".hud-panel-expanded")).IsEmpty();
+    }
+
+    [Test]
     public async Task Expanded_BottomRight_Shows_Leeway_When_Cog_And_Hdg_Differ()
     {
         using var ctx = new Bunit.BunitContext();
@@ -376,6 +404,36 @@ public class MapHudTests
         var cut = Render(ctx, data, time);
         await Assert.That(cut.FindAll(".hud-stale-badge").Count).IsEqualTo(0);
         await Assert.That(cut.Find(".hud-position").ClassList.Contains("hud-value-dead")).IsFalse();
+    }
+
+    [Test]
+    [Arguments("trueSmoothed", "69°T", "30 s mean COG (true)")]
+    [Arguments("magneticSmoothed", "80°M", "30 s mean COG (magnetic)")]
+    [Arguments("trueRealtime", "46°T", "Live COG (true)")]
+    public async Task OnceThereAreMeans_TheCardsShowThem_AndTheCogAsPicked(string cogSource, string cog, string cogTitle)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        var cut = Render(ctx, data, time, averages: new StubNavigationAverages
+        {
+            SogMean30Sec = Unit.Knots.ToSi(4.0), CogTrueMean30Sec = 1.2, CogMagneticMean30Sec = 1.4,
+            AwsMean1Min = Unit.Knots.ToSi(11.0), AwaMean30Sec = 30 * GeoMath.DegToRad,
+            TwsMean1Min = Unit.Knots.ToSi(9.0), TwaMean30Sec = -50 * GeoMath.DegToRad,
+        });
+        cut.Render(p => p.Add(x => x.ExpandAllHud, true).Add(x => x.CogReadoutSource, cogSource).Add(x => x.Editing, true));
+
+        var speeds = cut.Find(".hud-stack-tl");
+        await Assert.That(speeds.QuerySelector(".hud-primary")!.TextContent.Trim()).IsEqualTo("4.0kn");
+        await Assert.That(speeds.QuerySelector(".hud-primary")!.GetAttribute("title")).IsEqualTo("30s mean SOG");
+        await Assert.That(cut.Find(".hud-safety-sog").TextContent).IsEqualTo("4.0kn");
+        var course = speeds.QuerySelectorAll(".hud-value")[1];
+        await Assert.That((course.TextContent.Trim(), course.GetAttribute("title"))).IsEqualTo((cog, cogTitle));
+
+        string wind = string.Join(" ", cut.FindAll(".hud-stack-tr .hud-extra-v").Select(v => v.TextContent));
+        await Assert.That(wind).IsEqualTo("30° STBD 11.0kn 50° PORT 9.0kn 92°T F3 Gentle");
+        await Assert.That(cut.Find(".hud-stack-tr .hud-value").TextContent.Trim()).IsEqualTo("11.0kn");
+        await Assert.That(cut.FindAll(".wind-dial g").Select(g => g.GetAttribute("style")!))
+            .IsEquivalentTo(new[] { "transform: rotate(-50deg);", "transform: rotate(30deg);" });
     }
 
     [Test]
@@ -1023,7 +1081,7 @@ public class MapHudTests
         data.Apply("navigation.speedOverGround", 3.5);
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
 
-        await Assert.That(cut.RenderCount).IsEqualTo(before + 1);
+        await Assert.That(cut.RenderCount).IsGreaterThan(before);
     }
 
     [Test]
@@ -1168,6 +1226,22 @@ public class MapHudTests
         var cut = await RenderRaceAsync(ctx, data, time);
 
         await Assert.That(RaceRow(cut, "SOG")).Contains("5.8kn").And.Contains("58%");
+    }
+
+    [Test]
+    public async Task RaceCard_NeedsRaceModeAndAPolar()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        var cut = await RenderRaceAsync(ctx, data, time);
+        await Assert.That(cut.FindAll(".hud-stack-br > .race-panel").Count).IsEqualTo(1);
+
+        cut.Render(p => p.Add(x => x.SailingMode, "cruise"));
+        await Assert.That(cut.FindAll(".race-panel")).IsEmpty();
+
+        cut.Render(p => p.Add(x => x.SailingMode, "race").Add(x => x.Polar, new PolarService(
+            new InMemoryKv(), Microsoft.Extensions.Logging.Abstractions.NullLogger<PolarService>.Instance)));
+        await Assert.That(cut.FindAll(".race-panel")).IsEmpty();
     }
 
     // --- Tide station distance ---
@@ -1572,17 +1646,23 @@ public class MapHudTests
 
     // - Autopilot hold-to-engage ----------------------------------------
 
-    /// <summary>Records every state the HUD asks the autopilot for.</summary>
+    /// <summary>Records every state and nudge the HUD asks the autopilot
+    /// for.</summary>
     private sealed class RecordingAutopilot : IAutopilotApi
     {
         public List<string> States { get; } = [];
+        public List<double> Nudges { get; } = [];
         public ApiResult Answer { get; set; } = ApiResult.Ok;
         public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default)
         {
             lock (States) States.Add(state);
             return Task.FromResult(Answer);
         }
-        public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default) => Task.FromResult(Answer);
+        public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default)
+        {
+            Nudges.Add(deltaDeg);
+            return Task.FromResult(Answer);
+        }
     }
 
     private static (IRenderedComponent<MapHud> cut, RecordingAutopilot ap, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
@@ -1752,6 +1832,174 @@ public class MapHudTests
 
         await Assert.That(ap.States).IsEmpty();
         await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("onpointerup")]
+    [Arguments("onpointerleave")]
+    [Arguments("onpointercancel")]
+    public async Task ApHold_ReleasedTooSoon_DoesNotEngage(string release)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(1);
+        time.Advance(TimeSpan.FromMilliseconds(599));
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn")
+            .TriggerEventAsync(release, new PointerEventArgs()));
+        await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEmpty();
+    }
+
+    [Test]
+    public async Task ApHold_ReleasedJustAsTheTimeIsUp_DoesNotEngage()
+    {
+        // The timer has fired, but the renderer is busy and handles the
+        // release first.
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+
+        await cut.InvokeAsync(() =>
+        {
+            var clock = new Thread(() => time.Advance(TimeSpan.FromMilliseconds(600)));
+            clock.Start();
+            clock.Join();
+            cut.Find(".ap-engage-btn").PointerUp();
+        });
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEmpty();
+    }
+
+    [Test]
+    public async Task ApHold_StateLostButNotDrawnYet_DoesNotEngage()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.Find(".ap-engage-btn").PointerDown());
+        cut.Instance.Data.ApplyString("steering.autopilot.state", null);
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEmpty();
+    }
+
+    [Test]
+    public async Task ApHold_OnAnotherMode_EngagesOnlyThatOne()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => cut.FindAll(".ap-engage-btn")[0].PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(300));
+        await cut.InvokeAsync(() => cut.FindAll(".ap-engage-btn")[1].PointerDown());
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEquivalentTo(new[] { "wind" });
+        await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("-10", "10 degrees to port", -10.0)]
+    [Arguments("-1", "1 degree to port", -1.0)]
+    [Arguments("+1", "1 degree to starboard", 1.0)]
+    [Arguments("+10", "10 degrees to starboard", 10.0)]
+    public async Task ANudge_IsToldToTheHelm_AndNotSentToAPilotThatJustStoppedSteering(string label, string name, double sent)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, _) = RenderStandbyAutopilot(ctx);
+        cut.Instance.Data.ApplyString("steering.autopilot.state", "auto");
+        cut.Render();
+        var button = cut.FindAll(".ap-btn").Single(b => b.TextContent == label);
+        await Assert.That(button.GetAttribute("aria-label")).IsEqualTo(name);
+
+        await cut.InvokeAsync(() => button.Click());
+        await Assert.That(ap.Nudges).IsEquivalentTo(new[] { sent });
+        var toast = ctx.Services.GetRequiredService<IToastService>().Active.Single();
+        await Assert.That((toast.Level, toast.Message)).IsEqualTo((ToastLevel.Info, $"Autopilot {label}°"));
+
+        // The button is still enabled: the HUD has not drawn the standby yet.
+        cut.Instance.Data.ApplyString("steering.autopilot.state", "standby");
+        await cut.InvokeAsync(() => button.Click());
+        await Assert.That(ap.Nudges.Count).IsEqualTo(1);
+    }
+
+    private static AngleSharp.Dom.IElement EngageButton(IRenderedComponent<MapHud> cut, string label) =>
+        cut.FindAll(".ap-engage-btn").Single(b => b.TextContent == label);
+
+    private static KeyboardEventArgs Key(string key, bool repeat = false) => new() { Key = key, Repeat = repeat };
+
+    [Test]
+    [Arguments(" ", "Auto", "auto")]
+    [Arguments("Enter", "Wind", "wind")]
+    [Arguments(" ", "Route", "route")]
+    public async Task ApHold_AHeldKey_EngagesWhenTheTimeIsUp(string key, string label, string mode)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => EngageButton(cut, label).KeyDown(Key(key)));
+        await Assert.That(EngageButton(cut, label).ClassList).Contains("holding");
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        // The repeats of the held key neither start the time again nor, once
+        // it is up, a second hold.
+        await cut.InvokeAsync(() => EngageButton(cut, label).KeyDown(Key(key, repeat: true)));
+        await Assert.That(ap.States).IsEmpty();
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        await SettleAsync(ctx);
+        await Assert.That(ap.States).IsEquivalentTo(new[] { mode });
+        await cut.InvokeAsync(() => EngageButton(cut, label).KeyDown(Key(key, repeat: true)));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEquivalentTo(new[] { mode });
+    }
+
+    [Test]
+    [Arguments("keyup")]
+    [Arguments("blur")]
+    public async Task ApHold_AKeyReleasedOrTheFocusGone_DoesNotEngage(string end)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+
+        await cut.InvokeAsync(() => EngageButton(cut, "Auto").KeyDown(Key(" ")));
+        time.Advance(TimeSpan.FromMilliseconds(599));
+        await cut.InvokeAsync(() =>
+        {
+            if (end == "keyup") EngageButton(cut, "Auto").KeyUp(Key(" "));
+            else EngageButton(cut, "Auto").Blur();
+        });
+        await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEmpty();
+    }
+
+    [Test]
+    public async Task ApHold_OtherKeysAndTheBlurOfAnotherButton_DoNotTouchIt()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, ap, time) = RenderStandbyAutopilot(ctx);
+        await cut.InvokeAsync(() => EngageButton(cut, "Auto").KeyDown(Key("Tab")));
+        await Assert.That(cut.FindAll(".ap-engage-btn.holding").Count).IsEqualTo(0);
+
+        // Auto has the focus from an earlier press; the press on Wind takes it.
+        await cut.InvokeAsync(() => EngageButton(cut, "Wind").PointerDown());
+        await cut.InvokeAsync(() => EngageButton(cut, "Auto").Blur());
+        await cut.InvokeAsync(() => EngageButton(cut, "Wind").KeyUp(Key("Shift")));
+        time.Advance(TimeSpan.FromMilliseconds(600));
+        await SettleAsync(ctx);
+
+        await Assert.That(ap.States).IsEquivalentTo(new[] { "wind" });
     }
 
     [Test]

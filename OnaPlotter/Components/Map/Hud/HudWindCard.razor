@@ -1,0 +1,115 @@
+@using OnaPlotter.Models
+@using OnaPlotter.Components.Weather
+@inject INavigationAverages Avg
+
+@* The wind, apparent and true. Smoothed, so that dial and numbers agree and do
+   not twitch with every wave and gust, and live until there is a mean. *@
+@{
+    double? awa = Avg.AwaMean30Sec ?? Data.WindAngleApparent;
+    double? aws = Avg.AwsMean1Min ?? Data.WindSpeedApparent;
+    double? twa = Avg.TwaMean30Sec ?? Data.WindAngleTrue;
+    double? tws = Avg.TwsMean1Min ?? Data.WindSpeedTrue;
+}
+@* The angle between the two arrows is the lift or header. A compact map hides
+   the dial, and the label then names the number: "AWS" for "AW/TW" (app.css,
+   Compact HUD). *@
+<div class="hud-label" title="Apparent + True wind: AW arrow (blue) is what you feel; TW arrow (green) is what a stationary observer would measure. The angle between them is the lift/header."><span class="wind-label-dial">AW/TW</span><span class="wind-label-aws">AWS</span> @StaleBadges.AnyWind(Data)</div>
+@* As big as the compass dial below it. *@
+<svg width="52" height="52" viewBox="-26 -26 52 52" class="wind-dial"
+     role="img" aria-label="Wind: apparent and true">
+    <circle cx="0" cy="0" r="24" fill="none"
+            class="hud-dial-rim" stroke-width="1"/>
+    <line x1="0" y1="-24" x2="0" y2="-20" class="hud-dial-tick-major" stroke-width="1"/>
+    <line x1="0" y1="20"  x2="0" y2="24"  class="hud-dial-tick-minor" stroke-width="1"/>
+    <line x1="-24" y1="0" x2="-20" y2="0" class="hud-dial-tick-minor" stroke-width="1"/>
+    <line x1="20" y1="0"  x2="24" y2="0"  class="hud-dial-tick-minor" stroke-width="1"/>
+    @* The apparent wind lies over the true one. An arrow needs a live angle
+       besides a live speed: it would point at the bow, a head wind nobody
+       measured. *@
+    @if (Data.WindSpeedTrue is not null && Data.WindAngleTrue is not null)
+    {
+        <g style="transform: rotate(@Rotation(twa));">
+            <polygon points="0,-20 4,-7 0,-11 -4,-7" fill="#22c55e" opacity="0.85"/>
+        </g>
+    }
+    @if (Data.WindSpeedApparent is not null && Data.WindAngleApparent is not null)
+    {
+        <g style="transform: rotate(@Rotation(awa));">
+            <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#3b82f6"/>
+        </g>
+    }
+    <circle cx="0" cy="0" r="2" class="hud-dial-center"/>
+</svg>
+@if (Data.WindSpeedApparent is not null || Data.IsStale(InstrumentChannel.WindSpeedApparent))
+{
+    <div class="hud-value"
+         title="@(Avg.AwsMean1Min is not null ? "1 min mean AWS" : "Live AWS (smoothed value pending)")">
+        @Units.Speed.Text(aws)<span class="hud-unit">@Units.Speed.Symbol</span>
+    </div>
+}
+@if (Expanded)
+{
+    <div class="hud-extra">
+        @if (awa is not null || Data.IsStale(InstrumentChannel.WindAngleApparent))
+        {
+            <div class="hud-extra-row">
+                <span class="hud-extra-k" title="Apparent Wind Angle: angle off the bow (P/S) of the wind you feel underway.">AWA</span>
+                <span class="hud-extra-v">@Signed(awa)</span>
+            </div>
+        }
+        @if (Data.WindSpeedApparent is not null || Data.IsStale(InstrumentChannel.WindSpeedApparent))
+        {
+            <div class="hud-extra-row">
+                <span class="hud-extra-k" title="Apparent Wind Speed: wind you feel underway (vector sum of true wind + boat motion).">AWS</span>
+                <span class="hud-extra-v">@Units.Speed.Text(aws)<span class="hud-unit">@Units.Speed.Symbol</span></span>
+            </div>
+        }
+        @if (twa is not null || Data.IsStale(InstrumentChannel.WindAngleTrue))
+        {
+            <div class="hud-extra-row">
+                <span class="hud-extra-k" title="True Wind Angle: angle off the bow (P/S) of the wind a stationary observer would measure.">TWA</span>
+                <span class="hud-extra-v">@Signed(twa)</span>
+            </div>
+        }
+        @if (Data.WindSpeedTrue is not null || Data.IsStale(InstrumentChannel.WindSpeedTrue))
+        {
+            <div class="hud-extra-row">
+                <span class="hud-extra-k" title="True Wind Speed: wind speed independent of boat motion.">TWS</span>
+                <span class="hud-extra-v">@Units.Speed.Text(tws)<span class="hud-unit">@Units.Speed.Symbol</span></span>
+            </div>
+        }
+        @if (Data.WindDirectionTrue is not null || Data.IsStale(InstrumentChannel.WindDirectionTrue))
+        {
+            <div class="hud-extra-row" title="True wind direction (compass, from)">
+                <span class="hud-extra-k" title="True Wind Direction: compass bearing the true wind is coming FROM.">TWD</span>
+                <span class="hud-extra-v"><DirectionValue Reading="Directions.AsTrue(Data.WindDirectionTrue)" /></span>
+            </div>
+        }
+        @* Beaufort is a scale of the true wind: the apparent one reads a force
+           or more high upwind. *@
+        @if (WeatherFormat.Beaufort(tws) is string bf)
+        {
+            <div class="hud-extra-row" title="Beaufort scale (true wind)">
+                <span class="hud-extra-k">Bft</span>
+                <span class="hud-extra-v">@bf</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
+    [Parameter] public bool Expanded { get; set; }
+
+    private static string Rotation(double? rad) => $"{rad * GeoMath.RadToDeg:F0}deg";
+
+    /// <summary>An angle off the bow with its side: "35\u00B0 STBD".</summary>
+    private static string Signed(double? rad)
+    {
+        if (rad is not double angle) return "--";
+        double deg = angle * GeoMath.RadToDeg;
+        return $"{(int)Math.Round(Math.Abs(deg))}\u00B0 {(deg >= 0 ? "STBD" : "PORT")}";
+    }
+}

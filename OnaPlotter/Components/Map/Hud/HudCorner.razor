@@ -1,0 +1,28 @@
+@* The card of a corner: a click, Enter or Space opens and closes its details,
+   Escape closes them. Which corner is open is the parent's to know. *@
+<div class="hud-card @(Expanded ? "hud-panel-expanded" : "")"
+     role="button" tabindex="0"
+     aria-expanded="@(Expanded ? "true" : "false")"
+     aria-label="@($"{Label} - click for more detail")"
+     @onclick="ToggleAsync" @onclick:stopPropagation
+     @onkeydown="OnKeyDownAsync"
+     title="Click for more detail">
+    @ChildContent(Expanded)
+</div>
+
+@code {
+    public enum Place { TopLeft, TopRight, BottomLeft, BottomRight }
+
+    [Parameter, EditorRequired] public Place Corner { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool Expanded { get; set; }
+    [Parameter] public EventCallback<Place> OnToggle { get; set; }
+
+    /// <summary>The card, told whether to show its details.</summary>
+    [Parameter, EditorRequired] public RenderFragment<bool> ChildContent { get; set; } = null!;
+
+    private Task ToggleAsync() => OnToggle.InvokeAsync(Corner);
+
+    private Task OnKeyDownAsync(KeyboardEventArgs e) =>
+        e.Key is "Enter" or " " || (e.Key == "Escape" && Expanded) ? ToggleAsync() : Task.CompletedTask;
+}

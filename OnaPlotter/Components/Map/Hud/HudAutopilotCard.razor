@@ -1,0 +1,195 @@
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Api
+@inject IToastService Toasts
+@inject TimeProvider Time
+@implements IDisposable
+
+@* What the pilot does, with the buttons that command it. Once a pilot
+   reported a state the card stays, with Stby: a pilot that fell silent may
+   still be steering. *@
+@if (!Data.HasReading(InstrumentChannel.AutopilotState)) return;
+
+<div class="hud-card autopilot-panel @StateClass @(Editing ? "ap-compact" : "")">
+    <div class="hud-label">Autopilot</div>
+    <div class="ap-state">@(Data.AutopilotStateReported?.ToUpperInvariant() ?? "--")</div>
+    @StaleBadges.Autopilot(Data)
+    @if (AutopilotTarget.Heading(Data) is { } target)
+    {
+        <div class="hud-value route-value @AutopilotTarget.HeadingCssClass(Data)" style="font-size:1.1rem;">
+            <DirectionValue Reading="target" />
+        </div>
+    }
+    @StaleBadges.AutopilotTarget(Data)
+    @if (Editing)
+    {
+        @* The card is lifted over the chart the helm taps to place
+           waypoints: a stray tap must not land on a nudge or a mode. *@
+        <div class="ap-modes">
+            <button class="ap-mode-btn" @onclick="StandbyAsync">Stby</button>
+        </div>
+    }
+    else
+    {
+        @* Port on the left, starboard on the right, split by a wide gap and
+           colour-coded, so a lurch can't turn a +1 into a -1. In standby a
+           nudge does nothing, and the helm would take it for applied. *@
+        <div class="ap-controls">
+            <button class="ap-btn ap-btn-port" disabled="@(!Steering)"
+                    aria-label="10 degrees to port"
+                    @onclick="() => NudgeAsync(-10)">-10</button>
+            <button class="ap-btn ap-btn-port" disabled="@(!Steering)"
+                    aria-label="1 degree to port"
+                    @onclick="() => NudgeAsync(-1)">-1</button>
+            <span class="ap-controls-gap" aria-hidden="true"></span>
+            <button class="ap-btn ap-btn-stbd" disabled="@(!Steering)"
+                    aria-label="1 degree to starboard"
+                    @onclick="() => NudgeAsync(1)">+1</button>
+            <button class="ap-btn ap-btn-stbd" disabled="@(!Steering)"
+                    aria-label="10 degrees to starboard"
+                    @onclick="() => NudgeAsync(10)">+10</button>
+        </div>
+        @* Standby is the safe direction and takes a tap. A mode that steers
+           the boat takes a hold: crew can knock a button in passing. *@
+        <div class="ap-modes">
+            <button class="ap-mode-btn @(AutopilotStates.IsStandby(Data.AutopilotState) ? "active" : "")"
+                    @onclick="StandbyAsync">Stby</button>
+            @if (EngageButtonsShown)
+            {
+                @foreach (var (mode, label) in EngageModes)
+                {
+                    <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.Is(Data.AutopilotState, mode) ? "active" : "") @(_holding == mode ? "holding" : "")"
+                            style="@HoldToConfirm.Style"
+                            @onpointerdown="() => StartHold(mode)"
+                            @onpointerup="EndHold" @onpointerleave="EndHold"
+                            @onpointercancel="EndHold"
+                            @onkeydown="e => OnHoldKeyDown(e, mode)" @onkeyup="OnHoldKeyUp"
+                            @onblur="() => OnBlur(mode)"
+                            title="@($"Hold (or hold Space) to engage {label}")">@label</button>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly (string Mode, string Label)[] EngageModes =
+        [("auto", "Auto"), ("wind", "Wind"), ("route", "Route")];
+
+    [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
+    [Parameter, EditorRequired] public IAutopilotApi Autopilot { get; set; } = null!;
+
+    /// <summary>A route or region is being edited: only state, target and
+    /// Stby.</summary>
+    [Parameter] public bool Editing { get; set; }
+
+    // The mode whose button is held; app.css fills its bar meanwhile.
+    private string? _holding;
+    private CancellationTokenSource? _hold;
+
+    /// <summary>The pilot steers by its live or last reported word.</summary>
+    private bool Steering => AutopilotStates.IsSteering(Data.AutopilotStateReported);
+
+    /// <summary>Only for a pilot whose state is known, live or last
+    /// reported.</summary>
+    private bool EngageButtonsShown => !Editing && Data.AutopilotStateReported is not null;
+
+    /// <summary>Green only for a pilot that says live that it steers. One
+    /// that is neither that nor idle (silent, off-line, or its last word
+    /// was that it steers) is "ap-unconfirmed"; app.css keeps both on
+    /// screen while a route is edited.</summary>
+    private string StateClass =>
+        AutopilotStates.IsSteering(Data.AutopilotState) ? "ap-engaged"
+        : AutopilotStates.IsIdle(Data.AutopilotStateReported) ? ""
+        : "ap-unconfirmed";
+
+    // The toast says what the boat was just told to do, so that a glove
+    // brushing a button does not turn her unnoticed.
+    private async Task NudgeAsync(int deltaDeg)
+    {
+        if (!Steering) return;   // it may have stopped since the last repaint
+        string change = $"{(deltaDeg >= 0 ? "+" : "")}{deltaDeg}°";
+        if (TellFailure(await Autopilot.AdjustHeadingAsync(deltaDeg), change)) return;
+        Toasts.Show($"Autopilot {change}", ToastLevel.Info, durationSec: 2);
+    }
+
+    private Task StandbyAsync() => SetStateAsync(AutopilotStates.Standby);
+
+    private async Task SetStateAsync(string state) => TellFailure(await Autopilot.SetStateAsync(state), state);
+
+    /// <summary>Tells the helm that the pilot did not take a command, or may
+    /// not have: the card goes on showing what the pilot reports, which looks
+    /// like a slow answer. True when it told.</summary>
+    private bool TellFailure(ApiResult result, string command)
+    {
+        if (result.Success) return false;
+        Toasts.Error(result.IsOutcomeUnknown
+            ? $"Autopilot: no answer to {command}. Check the pilot"
+            : $"Autopilot refused {command}: {result.Error}");
+        return true;
+    }
+
+    private void StartHold(string mode)
+    {
+        EndHold();
+        _hold = new CancellationTokenSource();
+        _holding = mode;
+        _ = EngageAfterHoldAsync(mode, _hold.Token);
+    }
+
+    // A held key repeats its keydown: only the first starts the time.
+    private void OnHoldKeyDown(KeyboardEventArgs e, string mode)
+    {
+        if (!e.Repeat && IsHoldKey(e)) StartHold(mode);
+    }
+
+    private void OnHoldKeyUp(KeyboardEventArgs e)
+    {
+        if (IsHoldKey(e)) EndHold();
+    }
+
+    private static bool IsHoldKey(KeyboardEventArgs e) => e.Key is " " or "Enter";
+
+    /// <summary>The key's release no longer reaches a button that lost the
+    /// focus. A press on another button takes the focus from this one, and
+    /// must not end the hold it has just started.</summary>
+    private void OnBlur(string mode)
+    {
+        if (_holding == mode) EndHold();
+    }
+
+    private async Task EngageAfterHoldAsync(string mode, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(HoldToConfirm.Ms), Time, ct);
+        }
+        catch (OperationCanceledException) { return; }   // released too soon
+        // A release can come between the timer and this line, and the data can
+        // have taken the buttons away since the last repaint.
+        if (ct.IsCancellationRequested || !EngageButtonsShown) return;
+        _holding = null;
+        StateHasChanged();
+        await SetStateAsync(mode);
+    }
+
+    private void EndHold()
+    {
+        _hold?.Cancel();
+        _hold = null;
+        _holding = null;
+    }
+
+    /// <summary>Drops a pending hold once a render has taken the engage
+    /// buttons away (editing started, the pilot's state dropped out): the
+    /// release can no longer reach them, and a press that is over must not
+    /// engage the pilot, even if the buttons come back before the time is
+    /// up.</summary>
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!EngageButtonsShown) EndHold();
+    }
+
+    /// <summary>The card was switched off, or the helm left the chart: a hold
+    /// still pending must not engage the pilot.</summary>
+    public void Dispose() => EndHold();
+}

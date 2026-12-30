@@ -1,0 +1,191 @@
+@using OnaPlotter.Models
+
+@* The heading, on a dial and as a number. Expanded: the heading in the other
+   reference, the drift, and what the pilot does. *@
+<div class="hud-label">HDG @StaleBadges.AnyHeading(Data)</div>
+@* A silent compass dims the needle: it holds the last heading
+   so the helm sees where it pointed, not a live reading. *@
+<svg width="52" height="52" viewBox="-26 -26 52 52" class="compass-dial @(Data.IsHeadingStale ? "hud-value-dead" : "")">
+    <circle cx="0" cy="0" r="24" fill="none" class="hud-dial-rim" stroke-width="1"/>
+    @CompassNorth
+    @CompassEast
+    @CompassSouth
+    @CompassWest
+    @* No heading, no needle: one at 000 would read as a heading. *@
+    @if (LastHeading is { } needle)
+    {
+        <g class="compass-rose" style="transform: rotate(@Rotation(needle));">
+            <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#60a5fa" stroke="none"/>
+            <polygon points="0,12 3,4 0,6 -3,4" fill="rgba(96,165,250,0.5)" stroke="none"/>
+        </g>
+    }
+    @* The hollow arrow drifting off the needle shows leeway and set at a
+       glance. *@
+    @if (CogOnTheDial is { } cog)
+    {
+        <g class="compass-cog-ghost" style="transform: rotate(@Rotation(cog));">
+            <polygon points="0,-20 4.5,-7 0,-9 -4.5,-7"
+                     fill="none" stroke="#7CC4FF" stroke-width="1.2"/>
+        </g>
+    }
+    @* Needle and hub keep their blue in every theme: it means the heading. *@
+    <circle cx="0" cy="0" r="2.5" fill="#60a5fa"/>
+</svg>
+<div class="hud-value"><DirectionValue Reading="Data.HeadingReading" /></div>
+@if (Expanded)
+{
+    <div class="hud-extra">
+        @* What the boat does, how she tracks, then what the pilot tries to make
+           her do. *@
+        @if (AlternateHeading is { } alt)
+        {
+            <div class="hud-extra-row" title="@(alt.Reference == NorthReference.True ? "True heading - companion to the primary magnetic reading." : "Magnetic heading - companion to the primary true reading.")">
+                <span class="hud-extra-k">HDG</span>
+                <span class="hud-extra-v"><DirectionValue Reading="alt" /></span>
+            </div>
+        }
+        @if (LeewayDeg is int lw)
+        {
+            <div class="hud-extra-row" title="Signed delta between COG and HDG; rough leeway indicator.">
+                <span class="hud-extra-k">Drift</span>
+                <span class="hud-extra-v">@(lw > 0 ? "+" : "")@lw&deg;</span>
+            </div>
+        }
+        @if (Data.HasReading(InstrumentChannel.AutopilotState))
+        {
+            string? ap = Data.AutopilotStateReported;
+            <div class="hud-extra-row">
+                <span class="hud-extra-k">AP</span>
+                <span class="hud-extra-v @AutopilotTarget.CssClass(Data.AutopilotState is not null)">@(ap?.ToUpperInvariant() ?? "--")</span>
+                @StaleBadges.Autopilot(Data)
+            </div>
+            @* In wind mode the pilot holds a wind angle, and a heading target is
+               left over from an earlier leg. *@
+            @if (AutopilotStates.IsWind(ap) && Data.Reported(InstrumentChannel.AutopilotTargetWindAngle) is double twa)
+            {
+                <div class="hud-extra-row" title="Target apparent wind angle">
+                    <span class="hud-extra-k">AP TWA</span>
+                    <span class="hud-extra-v @AutopilotTarget.CssClass(Data.IsLive(InstrumentChannel.AutopilotTargetWindAngle))">@Signed(twa, "+0;-0;0")&deg;</span>
+                </div>
+            }
+            else
+            {
+                @if (AutopilotTarget.Rad(Data, InstrumentChannel.AutopilotTargetHeadingTrue) is double targetTrue)
+                {
+                    <div class="hud-extra-row" title="Autopilot target heading (true).">
+                        <span class="hud-extra-k">AP tgt</span>
+                        <span class="hud-extra-v @AutopilotTarget.CssClass(Data.IsLive(InstrumentChannel.AutopilotTargetHeadingTrue))"><DirectionValue Reading="Directions.Reading(targetTrue, NorthReference.True)" /></span>
+                    </div>
+                }
+                @if (AutopilotTarget.Rad(Data, InstrumentChannel.AutopilotTargetHeadingMagnetic) is double targetMagnetic)
+                {
+                    <div class="hud-extra-row" title="Autopilot target heading (magnetic).">
+                        <span class="hud-extra-k">AP tgt</span>
+                        <span class="hud-extra-v @AutopilotTarget.CssClass(Data.IsLive(InstrumentChannel.AutopilotTargetHeadingMagnetic))"><DirectionValue Reading="Directions.Reading(targetMagnetic, NorthReference.Magnetic)" /></span>
+                    </div>
+                }
+            }
+            @if (StaleBadges.AutopilotTarget(Data) is { } noTarget)
+            {
+                <div class="hud-extra-row">
+                    <span class="hud-extra-k">AP tgt</span>
+                    <span class="hud-extra-v">--</span>
+                    @noTarget
+                </div>
+            }
+            @if (HeadingErrorDeg is int err)
+            {
+                <div class="hud-extra-row" title="Target heading minus current heading (shortest way round)">
+                    <span class="hud-extra-k">HDG err</span>
+                    <span class="hud-extra-v @AutopilotTarget.HeadingCssClass(Data)">@(err > 0 ? "+" : "")@err&deg;</span>
+                </div>
+            }
+            @if (Data.RudderAngle is double rud)
+            {
+                <div class="hud-extra-row" title="Rudder angle, negative = port">
+                    <span class="hud-extra-k">Rudder</span>
+                    <span class="hud-extra-v">@Signed(rud, "+0.0;-0.0;0")&deg;</span>
+                </div>
+            }
+            else if (StaleBadges.Rudder(Data) is { } noRudder)
+            {
+                <div class="hud-extra-row">
+                    <span class="hud-extra-k">Rudder</span>
+                    <span class="hud-extra-v">--</span>
+                    @noRudder
+                </div>
+            }
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
+    [Parameter] public bool Expanded { get; set; }
+
+    /// <summary>The COG the HUD shows.</summary>
+    [Parameter] public DirectionReading? Cog { get; set; }
+
+    /// <summary><see cref="HudLiveInputs.LastHeading"/>: where the needle
+    /// points.</summary>
+    [Parameter] public DirectionReading? LastHeading { get; set; }
+
+    /// <summary>The COG in the needle's reference: the dial's north is the
+    /// heading's. Null when there is no needle to compare it with, or the
+    /// references differ and no variation is known.</summary>
+    private DirectionReading? CogOnTheDial =>
+        Cog is { } cog && LastHeading is { } hdg
+            ? Directions.Convert(cog, hdg.Reference, Data.MagneticVariation)
+            : null;
+
+    private static string Rotation(DirectionReading reading) => $"{reading.Rad * GeoMath.RadToDeg:F0}deg";
+
+    /// <summary>COG minus heading, positive when the boat is set to starboard.
+    /// Wind and current both do that, so it only hints at the leeway. Shown at
+    /// 0 too: the row would come and go as the value swings through it.</summary>
+    private int? LeewayDeg =>
+        Cog is { } cog && Data.HeadingReading is { } hdg
+        && Directions.SignedDifference(cog, hdg, Data.MagneticVariation) is double d
+            ? (int)Math.Round(d * GeoMath.RadToDeg, MidpointRounding.AwayFromZero)
+            : null;
+
+    /// <summary>The pilot's target minus the heading, the shortest way round.
+    /// Null in wind mode, whose target is no heading, and under a degree, which
+    /// is noise.</summary>
+    private int? HeadingErrorDeg
+    {
+        get
+        {
+            if (Data.AutopilotStateReported is not { } state || AutopilotStates.IsWind(state)) return null;
+            if (AutopilotTarget.Heading(Data) is not { } target || Data.HeadingReading is not { } hdg) return null;
+            if (Directions.SignedDifference(target, hdg, Data.MagneticVariation) is not double d) return null;
+            int rounded = (int)Math.Round(d * GeoMath.RadToDeg);
+            return rounded == 0 ? null : rounded;
+        }
+    }
+
+    /// <summary>An angle of the rudder or the wind, in degrees: negative to
+    /// port, as the helm says it.</summary>
+    private static string Signed(double rad, string format) =>
+        (rad * GeoMath.RadToDeg).ToString(format, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The heading in the reference the card's number is not in, which
+    /// may itself be the fallback; null when that path isn't published.</summary>
+    private DirectionReading? AlternateHeading => Data.HeadingReading?.Reference switch
+    {
+        NorthReference.Magnetic when Data.HeadingTrue is double t => new(t, NorthReference.True),
+        NorthReference.True when Data.HeadingMagnetic is double m => new(m, NorthReference.Magnetic),
+        _ => null,
+    };
+
+    // The compass letters never change, so they are formatted once.
+    private static readonly MarkupString CompassNorth = CompassLetter(0, -18, "N", "hud-dial-cardinal-major");
+    private static readonly MarkupString CompassEast = CompassLetter(18, 0, "E", "hud-dial-cardinal-minor");
+    private static readonly MarkupString CompassSouth = CompassLetter(0, 19, "S", "hud-dial-cardinal-minor");
+    private static readonly MarkupString CompassWest = CompassLetter(-18, 0, "W", "hud-dial-cardinal-minor");
+
+    // Class-routed so the colour follows --hud-ink-dim / --hud-ink-stale
+    // and flips with theme; a hard-coded fill is invisible on the light card.
+    private static MarkupString CompassLetter(double x, double y, string letter, string cls)
+        => new(SvgText.Element(x, y, letter, cssClass: cls, fontSize: 7, coordFormat: null));
+}

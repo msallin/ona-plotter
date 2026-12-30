@@ -7685,7 +7685,7 @@ button.hud-card-progress {
    gap + flex column handle vertical positioning automatically - no
    sibling pixel offsets to keep in sync. */
 .autopilot-panel { min-width: 140px; text-align: center; }
-/* Editing (MapHud.Editing): state, target and Stby only; see MapHud. */
+/* Editing: state, target and Stby only; see HudAutopilotCard. */
 .autopilot-panel.ap-compact { min-width: 0; }
 
 .ap-engaged { border: 1px solid rgba(var(--sev-ok-rgb), 0.5); }
