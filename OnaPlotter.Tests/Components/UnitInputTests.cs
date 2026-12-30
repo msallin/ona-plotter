@@ -26,14 +26,14 @@ public class UnitInputTests
     }
 
     internal static readonly Limit Depth = new("depth alarm", SettingKeys.DepthAlarmThreshold, Unit.Meters, u => u.Depth,
-        0.5, 0, 50, s => s.DepthAlarmThreshold, (s, v) => s.SetDepthAlarmThresholdAsync(v));
+        0.5, 0, 200, s => s.DepthAlarmThreshold, (s, v) => s.SetDepthAlarmThresholdAsync(v));
 
     internal static readonly Limit[] Limits =
     [
         Depth,
         new("wind shift minimum", SettingKeys.WindShiftMinTrueWindSpeed, Unit.Knots, u => u.Speed, 0.5, 0, 20,
             s => s.WindShiftMinTrueWindSpeed, (s, v) => s.SetWindShiftMinTrueWindSpeedAsync(v)),
-        new("tide margin", SettingKeys.AnchorTideSafetyMargin, Unit.Meters, u => u.Depth, 0.1, 0, 5,
+        new("tide margin", SettingKeys.AnchorTideSafetyMargin, Unit.Meters, u => u.Depth, 0.1, 0, 20,
             s => s.AnchorTideSafetyMargin, (s, v) => s.SetAnchorTideSafetyMarginAsync(v)),
         new("anchor margin", SettingKeys.AnchorAutoRadiusSafetyMargin, Unit.Meters, u => u.Length, 0.5, 0, 20,
             s => s.AnchorAutoRadiusSafetyMargin, (s, v) => s.SetAnchorAutoRadiusSafetyMarginAsync(v)),
@@ -41,9 +41,9 @@ public class UnitInputTests
             s => s.DistanceRingsBaseNm, (s, v) => s.SetDistanceRingsBaseNmAsync(v)),
         new("arrival circle", SettingKeys.ArrivalCircleMeters, Unit.Meters, u => u.Length, 5, 5, 1000,
             s => s.ArrivalCircleMeters, (s, v) => s.SetArrivalCircleMetersAsync(v)),
-        new("CPA alarm", SettingKeys.CpaAlarmNm, Unit.NauticalMiles, u => u.Distance, 0.01, 0.01, 5,
+        new("CPA alarm", SettingKeys.CpaAlarmNm, Unit.NauticalMiles, u => u.Distance, 0.01, 0.01, 20,
             s => s.CpaAlarmNm, (s, v) => s.SetCpaAlarmNmAsync(v)),
-        new("CPA warning", SettingKeys.CpaWarnNm, Unit.NauticalMiles, u => u.Distance, 0.01, 0.01, 10,
+        new("CPA warning", SettingKeys.CpaWarnNm, Unit.NauticalMiles, u => u.Distance, 0.01, 0.01, 20,
             s => s.CpaWarnNm, (s, v) => s.SetCpaWarnNmAsync(v)),
         new("chain", SettingKeys.AnchorChainLengthMeters, Unit.Meters, u => u.Length, 5, 0, 300,
             s => s.AnchorChainLengthMeters, (s, v) => s.SetAnchorChainLengthMetersAsync(v), IsZeroEmpty: true),

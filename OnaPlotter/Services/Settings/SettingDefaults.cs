@@ -99,12 +99,13 @@ public static class SettingDefaults
     // 3 m of water would trip on every chop of a 4 to 5 m anchorage, 1 m over
     // low water hours before any risk, and a 15 degree wind shift is normal
     // sailing oscillation. The averaging time and the minimum wind keep gusts
-    // and light air out of it.
-    public static readonly NumberRange DepthAlarmThresholdM = new(2, 0, 50);
+    // and light air out of it. The maxima of depth, tide margin, CPA and TCPA
+    // are far above any use: to lower such a limit is to warn later.
+    public static readonly NumberRange DepthAlarmThresholdM = new(2, 0, 200);
     public static readonly NumberRange WindShiftAlarmThresholdDeg = new(30, 5, 90);
     public static readonly NumberRange WindShiftLookbackMinutes = new(10, 1, 30);
     public static readonly NumberRange WindShiftMinTrueWindKn = new(5, 0, 20);
-    public static readonly NumberRange AnchorTideSafetyMarginM = new(0.5, 0, 5);
+    public static readonly NumberRange AnchorTideSafetyMarginM = new(0.5, 0, 20);
 
     // Whole hours: below one the alarm would miss a low it is about to reach,
     // and the tides resource holds 7 days.
@@ -128,10 +129,10 @@ public static class SettingDefaults
     // The CPA limits start from the preset of the default sailing area.
     private static readonly (double WarnNm, double WarnMin, double AlarmNm, double AlarmMin) Preset =
         CpaZones.PresetNumbers(SailingArea)!.Value;
-    public static readonly NumberRange CpaAlarmNm = new(Preset.AlarmNm, CpaZones.MinCpaNm, 5);
-    public static readonly NumberRange CpaWarnNm = new(Preset.WarnNm, CpaZones.MinCpaNm, 10);
-    public static readonly NumberRange TcpaAlarmMin = new(Preset.AlarmMin, CpaZones.MinTcpaMin, 120);
-    public static readonly NumberRange TcpaWarnMin = new(Preset.WarnMin, CpaZones.MinTcpaMin, 120);
+    public static readonly NumberRange CpaAlarmNm = new(Preset.AlarmNm, CpaZones.MinCpaNm, 20);
+    public static readonly NumberRange CpaWarnNm = new(Preset.WarnNm, CpaZones.MinCpaNm, 20);
+    public static readonly NumberRange TcpaAlarmMin = new(Preset.AlarmMin, CpaZones.MinTcpaMin, 240);
+    public static readonly NumberRange TcpaWarnMin = new(Preset.WarnMin, CpaZones.MinTcpaMin, 240);
 
     public static readonly NumberRange OwnCogVectorMinutes = new(10, 1, 60);
     public static readonly NumberRange AisCogVectorMinutes = new(10, 1, 60);

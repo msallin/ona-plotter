@@ -496,8 +496,8 @@ public sealed class SettingsPageTests
             ("distance-rings-count", "12", "8", () => settings.DistanceRingsCount),
             ("radar-range-rings-count", "2", "2", () => settings.RadarRangeRingsCount),
             ("radar-bearing-correction", "-200", "-180", () => settings.RadarBearingCorrectionDeg),
-            ("cpa-alarm-min", "500", "120", () => settings.TcpaAlarmMin),
-            ("cpa-warn-min", "500", "120", () => settings.TcpaWarnMin),
+            ("cpa-alarm-min", "500", "240", () => settings.TcpaAlarmMin),
+            ("cpa-warn-min", "500", "240", () => settings.TcpaWarnMin),
         ];
 
         foreach (var (id, typed, shown, stored) in fields)

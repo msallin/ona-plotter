@@ -92,11 +92,12 @@ told to stand on for one constrained by her draught. Under power you give way to
 one that sails, by her AIS ship type or her reported state. An overtaking stays one
 until past and clear. A crossing is named by the side the boat bears on when it
 first becomes a risk, close to the bow too, and keeps that side while the
-bearing wanders over the bow and until the boat has passed. It changes only when
-the two come to meet head-on, one overtakes the other, or the boat turns back
-from the other side. Where OnaPlotter's own CPA judgement sees no risk (Harbor
-mode, its CPA alarm switched off, a boat only the plugin warns of), the hint goes
-by the bearing of the moment. There is no hint
+bearing wanders over the bow and until the boat has passed. It does not become an
+overtaking when a turn or an unsteady course takes one boat abaft the other's
+beam: who had to give way still has to. It changes only when the two come to meet
+head-on, or the boat turns back from the other side. Where OnaPlotter's own CPA
+judgement sees no risk (Harbor mode, its CPA alarm switched off, a boat only the
+plugin warns of), the hint goes by the bearing of the moment. There is no hint
 while either boat is stopped or moored, while own position or motion is lost,
 or where no rule fits; Rules 9, 10, 12 and 19 are not covered.
 
