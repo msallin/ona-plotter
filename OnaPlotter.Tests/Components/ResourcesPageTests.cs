@@ -20,7 +20,7 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// The Resources page: its lists tell a failed load from an empty server, an
-/// import says what was refused and can be repeated, and a rename (a row's
+/// import can be cancelled and repeated, and a rename (a row's
 /// Edit button) and a delete reach the server and the list.
 /// </summary>
 public class ResourcesPageTests
@@ -345,97 +345,43 @@ public class ResourcesPageTests
     }
 
     [Test]
-    public async Task Import_ThatTheServerRefusesInPart_SaysWhatAndWhy()
+    public async Task AnImportedRoute_GetsTheNameTheHelmGivesIt_AndShowsOnTheChartWithTheOthers()
     {
-        var waypoints = new FakeWaypointApi
-        {
-            CreateHook = wp => wp.Name == "Buoy" ? ResourceWriteResult<SignalkWaypoint>.Stored(new() { Id = wp.Id })
-                : wp.Name == "Wreck" ? throw new InvalidOperationException("no JSON")
-                : ResourceWriteResult<SignalkWaypoint>.Refused("not logged in"),
-        };
-        using var f = new Fixture(waypoints, new FakeNoteApi(), "");
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "Home");
+        f.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
         var cut = await f.RenderAsync();
 
-        await ImportAsync(cut, ("""
-            <gpx xmlns="http://www.topografix.com/GPX/1/1">
-              <wpt lat="47.1" lon="8.1"><name>Rock</name></wpt>
-              <wpt lat="47.2" lon="8.2"><name>Buoy</name></wpt>
-              <wpt lat="47.3" lon="8.3"><name>Wreck</name></wpt>
-              <wpt lat="47.4" lon="8.4"><name>Pier</name></wpt>
-              <wpt lat="147.4" lon="8.4"><name>Star</name></wpt>
-            </gpx>
-            """, "marks.gpx"));
+        await ImportAsync(cut, ("<?xml version='1.0' encoding='ISO-8859-1'?>" + GpxRoutes("Sète"), "route.gpx"), Encoding.Latin1);
 
-        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(
-            "Imported 0 routes, 1 waypoint, 0 notes, 0 regions. 4 failed: "
-            + "its position is missing or not on the chart (waypoint 'Star'); not logged in (waypoint 'Rock', waypoint 'Pier'); no JSON (waypoint 'Wreck')");
+        await Assert.That(f.Confirmations.LastMessage).IsEqualTo("Route name (from file: 'Sète')");
+        await Assert.That(f.CreatedRoutes.Select(r => r.Name)).IsEquivalentTo(["Home"]);
+        await Assert.That(f.Settings.EnabledRouteIds).IsEquivalentTo(["r1", f.CreatedRoutes.Single().Id]);
+        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("Imported 1 route, 0 waypoints, 0 notes, 0 regions.");
     }
 
     [Test]
-    public async Task Import_TellsWhatWasRefusedFromWhatGotNoAnswer_AndKeepsTheHazardMark()
+    [Arguments("Import all", 1, "The file has 2 routes.", "Out Back", "Imported 2 routes")]
+    [Arguments("Name each", 3, "Route name (from file: 'Back')", "Home Home", "Imported 2 routes")]
+    [Arguments(null, 1, "The file has 2 routes.", "", "Import cancelled.")]
+    public async Task AFileWithManyRoutes_AsksFirstWhetherToNameEach(
+        string? choice, int questions, string lastQuestion, string created, string told)
     {
-        var sent = new List<string>();
-        var regions = new FakeRegionApi
-        {
-            CreateHook = region =>
-            {
-                sent.Add($"{region.Name}:{region.IsHazard}");
-                var stored = new SignalkRegion { Id = region.Id, Name = region.Name };
-                return region.Name switch
-                {
-                    "Reef" => ResourceWriteResult<SignalkRegion>.Refused("disk full"),
-                    "Bank" => ResourceWriteResult<SignalkRegion>.Failed(stored, "timeout", null),
-                    _ => ResourceWriteResult<SignalkRegion>.Stored(stored),
-                };
-            },
-        };
-        var waypoints = new FakeWaypointApi { CreateHook = wp => ResourceWriteResult<SignalkWaypoint>.Failed(new() { Id = wp.Id }, "HTTP 504", 504) };
-        using var f = new Fixture(waypoints, new FakeNoteApi(), "", regions: regions);
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "Home");
+        f.Confirmations.AutoChooseValue = choice;
         var cut = await f.RenderAsync();
-        const string Buoy = """
-            { "type": "Feature", "properties": { "name": "Buoy" }, "geometry": { "type": "Point", "coordinates": [8.5,47.4] } }
-            """;
-        string Region(string name, bool isHazard) => $$"""
-            { "type": "Feature", "properties": { "name": "{{name}}", "isHazard": {{(isHazard ? "true" : "false")}} },
-              "geometry": { "type": "Polygon", "coordinates": [[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]] } }
-            """;
 
-        await ImportAsync(cut, (
-            $$"""{ "type": "FeatureCollection", "features": [{{Buoy}}, {{Region("Reef", true)}}, {{Region("Bank", false)}}, {{Region("Bay", true)}}] }""",
-            "regions.geojson"));
+        await ImportAsync(cut, (GpxRoutes("Out", "Back"), "routes.gpx"));
 
-        await Assert.That(string.Join(" ", sent)).IsEqualTo("Reef:True Bank:False Bay:True");
-        var told = f.Toasts.Active.Single().Message;
-        await Assert.That(told).Contains("no answer for 1 waypoint, 1 region, which may have been saved");
-        await Assert.That(told).Contains("Importing the file again from this page does not double them. 1 failed: disk full (");
+        await Assert.That((f.Confirmations.CallCount, f.Confirmations.LastMessage)).IsEqualTo((questions, lastQuestion));
+        await Assert.That(string.Join(" ", f.CreatedRoutes.Select(r => r.Name))).IsEqualTo(created);
+        await Assert.That(f.Toasts.Active.Single().Message).StartsWith(told);
     }
 
     [Test]
-    public async Task Import_CancelledInAnItem_SaysThatItMayHaveBeenSaved_AndReadsTheLists()
+    public async Task ACancelledImport_ListsWhatTheServerTook_AndTheFileAgainDoesNotDoubleIt()
     {
-        var waypoints = new FakeWaypointApi { CreateHook = _ => throw new OperationCanceledException() };
-        var regions = new FakeRegionApi();
-        using var f = new Fixture(waypoints, new FakeNoteApi(), "", regions: regions);
-        var cut = await f.RenderAsync();
-        waypoints.Waypoints.Add(new SignalkWaypoint { Id = "w1", Name = "Rock from the server" });
-
-        await ImportAsync(cut, ("""
-            <gpx xmlns="http://www.topografix.com/GPX/1/1">
-              <wpt lat="47.1" lon="8.1"><name>Rock</name></wpt>
-              <wpt lat="47.2" lon="8.2"><name>Buoy</name></wpt>
-            </gpx>
-            """, "marks.gpx"));
-
-        await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(
-            "Imported 0 routes, 0 waypoints, 0 notes, 0 regions; no answer for 1 waypoint, which may have been saved"
-            + " (cancelled at 0 of 2). Importing the file again from this page does not double them.");
-        await Assert.That(f.StoredWaypoints).IsEquivalentTo(["Rock from the server"]);
-    }
-
-    [Test]
-    public async Task AnImportRepeated_AfterALostAnswer_LeavesEachItemOnce()
-    {
-        var server = new FakeResourceServer("waypoints") { BeforeAnswer = () => throw new HttpRequestException("reset") };
+        var held = new TaskCompletionSource();
+        var server = new FakeResourceServer("waypoints") { Gate = held.Task };
         using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
         var cut = await f.RenderAsync();
         var file = ("""
@@ -445,16 +391,17 @@ public class ResourcesPageTests
             </gpx>
             """, "marks.gpx");
 
-        await ImportAsync(cut, file);
-        await Assert.That(f.Toasts.Active.Single().Message).Contains("no answer for 2 waypoints");
-        server.BeforeAnswer = null;
-        await ImportAsync(cut, file);
-        await Assert.That(f.Toasts.Active.Any(t => t.Message.Contains("Imported 0 routes, 2 waypoints"))).IsTrue();
+        var import = ImportAsync(cut, file);
+        cut.WaitForState(() => server.Server.Count == 1 && cut.FindAll("button").Any(b => b.TextContent.Trim() == "Cancel"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").Click());
+        await import;
 
-        await Assert.That(server.Server.Count).IsEqualTo(2);
-        // Once all of it is stored, the file imported again is a new import.
+        await Assert.That(f.Toasts.Active.Single().Message).Contains("(cancelled at 0 of 2)");
+        await Assert.That(f.StoredWaypoints).IsEquivalentTo(["Rock"]);
+
+        held.SetResult();
         await ImportAsync(cut, file);
-        await Assert.That(server.Server.Count).IsEqualTo(4);
+        await Assert.That(server.Server.Count).IsEqualTo(2);
     }
 
     // The framework's texts are bare resource keys in the published app, so the
@@ -473,19 +420,22 @@ public class ResourcesPageTests
         await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo(told);
     }
 
-    /// <summary>Picks a file and waits until the page is done with it.</summary>
-    private static Task ImportAsync(IRenderedComponent<Resources> cut, (string Text, string Name) file) =>
-        cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
-            new InputFileChangeEventArgs([new TextFile(file.Text, file.Name)])));
+    private static string GpxRoutes(params string[] names) =>
+        $"<gpx xmlns='http://www.topografix.com/GPX/1/1'>{string.Concat(names.Select(n =>
+            $"<rte><name>{n}</name><rtept lat='47' lon='8'/><rtept lat='47.1' lon='8'/></rte>"))}</gpx>";
 
-    private sealed class TextFile(string text, string name) : IBrowserFile
+    /// <summary>Picks a file and waits until the page is done with it.</summary>
+    private static Task ImportAsync(IRenderedComponent<Resources> cut, (string Text, string Name) file, Encoding? encoding = null) =>
+        cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
+            new InputFileChangeEventArgs([new TextFile((encoding ?? Encoding.UTF8).GetBytes(file.Text), file.Name)])));
+
+    private sealed class TextFile(byte[] content, string name) : IBrowserFile
     {
-        private readonly byte[] _content = Encoding.UTF8.GetBytes(text);
         public string Name => name;
         public DateTimeOffset LastModified => default;
-        public long Size => _content.Length;
+        public long Size => content.Length;
         public string ContentType => "";
-        public Stream OpenReadStream(long maxAllowedSize, CancellationToken cancellationToken = default) => new MemoryStream(_content);
+        public Stream OpenReadStream(long maxAllowedSize, CancellationToken cancellationToken = default) => new MemoryStream(content);
     }
 
     private static WaypointApi WaypointsOf(FakeResourceServer server) =>
@@ -512,15 +462,25 @@ public class ResourcesPageTests
         public FakeSignalkClient Client { get; } = new();
         public ResourceStore Store => _store;
         public ServerNotificationStore Notifications { get; } = new();
+        public FakeSettings Settings { get; } = new();
+        /// <summary>The routes sent as new, unless a test brings its own
+        /// server.</summary>
+        public List<(string Id, string Name)> CreatedRoutes { get; } = [];
         public IEnumerable<string> StoredWaypoints => _store.Waypoints.Select(w => w.Name ?? "");
 
         public Fixture(IWaypointApi waypoints, INoteApi notes, string promptAnswer, IRouteApi? routes = null,
             FakeRegionApi? regions = null, ICourseApi? course = null)
         {
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-            var settings = new FakeSettings();
             var client = Client;
-            routes ??= new FakeRouteApi();
+            routes ??= new FakeRouteApi
+            {
+                CreateHook = (id, name) =>
+                {
+                    CreatedRoutes.Add((id, name));
+                    return ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = id, Name = name });
+                },
+            };
             regions ??= new FakeRegionApi();
             _store = new ResourceStore(routes, waypoints, notes, regions, client, NullLogger<ResourceStore>.Instance,
                 TimeProvider.System);
@@ -533,7 +493,7 @@ public class ResourcesPageTests
             _ctx.Services.AddSingleton<TimeProvider>(Time);
             _ctx.Services.AddSingleton(_store);
             _ctx.Services.AddSingleton(Notifications);
-            _ctx.Services.AddSingleton<IAppSettings>(settings);
+            _ctx.Services.AddSingleton<IAppSettings>(Settings);
             _ctx.Services.AddSingleton<IConfirmationService>(Confirmations);
             Confirmations.AutoPromptValue = promptAnswer;
         }

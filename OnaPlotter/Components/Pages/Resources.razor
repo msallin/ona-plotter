@@ -60,10 +60,10 @@
                route, GPX wpt -> waypoint. Per-row Export already lives
                on every row above; the matching Import rounds the data-
                management flow into one place. *@
-            <label class="btn btn-outline-primary @(importing ? "disabled" : "")"
+            <label class="btn btn-outline-primary @(IsImporting ? "disabled" : "")"
                    style="white-space:nowrap;"
                    title="Drop in a GPX or GeoJSON file - format auto-detected">
-                @if (importing)
+                @if (IsImporting)
                 {
                     <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
                     <span>@(_importProgressTotal > 0 ? $"Importing {_importProgressDone}/{_importProgressTotal}..." : "Importing...")</span>
@@ -73,9 +73,9 @@
                     <span>Import...</span>
                 }
                 <InputFile OnChange="HandleImport" Accept=".gpx,.geojson,.json,.xml"
-                           style="display:none;" disabled="@importing" />
+                           style="display:none;" disabled="@IsImporting" />
             </label>
-            @if (importing)
+            @if (IsImporting)
             {
                 <button type="button" class="btn btn-sm btn-outline-secondary"
                         @onclick="CancelImport"
@@ -299,33 +299,18 @@
     private string activeTab = "routes";
     private bool loading = true;
 
-    /// <summary>True while a page-level Import is in flight. Drives
-    /// the Import button's spinner + disabled state so a slow
-    /// SignalK server (per-feature POST round-trips) doesn't tempt
-    /// the helm into picking the file twice.</summary>
-    private bool importing;
+    private ResourceImport _import = default!;
 
-    /// <summary>Per-feature progress for the import spinner ("Importing
-    /// 5/42..."). Reset to 0/0 between imports. Updated by
-    /// <see cref="HandleImport"/> after each per-feature await
-    /// so the helm sees forward motion on a long import without
-    /// guessing whether the network is hung.</summary>
+    /// <summary>Cancels the import under way; null without one.</summary>
+    private CancellationTokenSource? _importCts;
+    private bool IsImporting => _importCts is not null;
+
+    // Items done and in all, for the button: a long import is seen to move.
     private int _importProgressDone;
     private int _importProgressTotal;
 
-    /// <summary>Driver for the Cancel button on the import spinner row.
-    /// Null when no import is in flight; created on entry to
-    /// <see cref="HandleImport"/> and disposed in the finally. The
-    /// helm tap fires <see cref="CancelImport"/> which signals; the
-    /// per-feature loop checks the token between items so already-
-    /// saved features stay on the server.</summary>
-    private CancellationTokenSource? _importCts;
+    private void CancelImport() => _importCts?.Cancel();
 
-    private void CancelImport()
-    {
-        try { _importCts?.Cancel(); }
-        catch (ObjectDisposedException) { /* already finishing */ }
-    }
     /// <summary>Filesystem cap on the import payload. A typical
     /// season's GPX or GeoJSON dump is under 1 MB, so 8 MB leaves
     /// ample headroom.</summary>
@@ -376,6 +361,8 @@
             new("notes",     "Notes",     () => notes.Count),
             new("regions",   "Regions",   () => regions.Count),
         ];
+
+        _import = new ResourceImport(ResourceStore, Logger);
 
         // Changes made on another plotter, or by the app elsewhere, show up
         // here without a refresh.
@@ -546,236 +533,37 @@
 
     // ---------------- Import -------------------------------------
 
-    // The last import that did not store all of its file: the text, and the ids
-    // its items were sent with, by kind and place in the file. The same file
-    // imported again writes them at the same ids, so what the server did take
-    // is not there twice.
-    private (string Content, Dictionary<(string Kind, int Index), string> Ids)? _unfinishedImport;
-
-    // A parser's own text is no good to the helm: the published app has no
-    // framework messages, only their resource names (UseSystemResourceKeys).
-    private static string Damaged(string format, string place) =>
-        $"Import failed: the {format} file is damaged{place}.";
-
-    /// <summary>Handle a page-level file pick: read text, sniff
-    /// format (GPX vs GeoJSON), parse, and create each feature through
-    /// the ResourceStore. Toasts the count breakdown, and what of the
-    /// file could not be used, so the helm can verify against what they
-    /// expected.</summary>
+    /// <summary>Imports the file the helm picked and tells what became of it,
+    /// and what of it could not be used.</summary>
     private async Task HandleImport(InputFileChangeEventArgs e)
     {
-        if (importing) return;
-        importing = true;
-        _importProgressDone = 0;
-        _importProgressTotal = 0;
-        _importCts = new CancellationTokenSource();
-        var ct = _importCts.Token;
+        if (IsImporting) return;
+        using var cts = _importCts = new CancellationTokenSource();
         try
         {
-            string content;
-            using (var reader = new System.IO.StreamReader(
-                e.File.OpenReadStream(maxAllowedSize: MaxImportBytes)))
-            {
-                content = await reader.ReadToEndAsync(ct);
-            }
-
-            ImportResult parsed;
-            try { parsed = ResourceImporter.Parse(content); }
-            catch (FormatException fx) { Toasts.Error($"Import failed: {fx.Message}"); return; }
-            catch (System.Xml.XmlException xx)
-            {
-                // Line 0: the parser names no place.
-                Toasts.Error(Damaged("GPX", xx.LineNumber > 0 ? $" at line {xx.LineNumber}, position {xx.LinePosition}" : ""));
-                return;
-            }
-            catch (System.Text.Json.JsonException jx)
-            {
-                // Its lines count from 0, and its position in a line is in
-                // bytes, which no editor shows.
-                Toasts.Error(Damaged("GeoJSON", jx.LineNumber is { } line ? $" at line {line + 1}" : ""));
-                return;
-            }
-            // JsonElement accessors throw this on a value of the wrong
-            // kind; the importer reads leniently, this is the safety net.
-            catch (InvalidOperationException ix)
-            {
-                Logger.LogWarning(ix, "Import: a value of an unexpected kind");
-                Toasts.Error("Import failed: the file holds something unexpected.");
-                return;
-            }
-
-            if (parsed.TotalCount == 0 && parsed.Unusable.Count == 0)
+            string text;
+            await using (var stream = e.File.OpenReadStream(MaxImportBytes, cts.Token))
+                text = await ImportText.ReadAsync(stream, cts.Token);
+            if (ParseImport(text) is not { } file) return;
+            if (file.TotalCount == 0 && file.Unusable.Count == 0)
             {
                 Toasts.Info("No routes / waypoints / notes / regions found in the file.");
                 return;
             }
 
-            var ids = _unfinishedImport is { } last && last.Content == content ? last.Ids : [];
-            _unfinishedImport = (content, ids);
-
-            // Per-feature creates. Fire sequentially to keep server
-            // load gentle (typical pi-class SK server) and so a
-            // mid-flight failure surfaces with an accurate count.
-            // The token check between items lets the helm cancel a
-            // slow import (sat link / 4G blip) without losing the
-            // already-saved entries on the server.
-            _importProgressTotal = parsed.TotalCount;
-            int skipped = 0;
-            var done = new List<(string Kind, WriteOutcome Outcome)>();
-            var refused = new List<UnusableItem>(parsed.Unusable);
-            bool cancelled = false;
-            // Capture the route ids so the imported routes
-            // can be flipped on in the Map layer set after the loop -
-            // helm expects to see what they just imported on the chart
-            // without an extra trip through Layers > Routes.
-            var newRouteIds = new List<string>();
-            foreach (var (index, route) in parsed.Routes.Index())
+            _importProgressTotal = file.TotalCount;
+            if (await AskRouteNamesAsync(file.Routes) is not { } names)
             {
-                if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
-                // Per-route rename prompt. Default is the GPX <name>
-                // (or the GeoJSON properties.name) the importer pulled
-                // out. Helm hits Enter to accept; Cancel skips just
-                // this route so the rest of the import continues.
-                // Empty-after-trim is treated the same as Cancel - a
-                // route with no usable name is degenerate data.
-                var chosen = await Confirmations.PromptAsync(
-                    $"Route name (from file: '{route.Name}')",
-                    initialValue: route.Name,
-                    confirmLabel: "Import");
-                if (chosen is null) { skipped++; _importProgressDone++; _storeThrottle?.Request(); continue; }
-                var name = chosen.Trim();
-                if (string.IsNullOrEmpty(name)) { skipped++; _importProgressDone++; _storeThrottle?.Request(); continue; }
-                await TryCreate("route", index, name, async id =>
-                {
-                    var r = await ResourceStore.CreateRouteAsync(
-                        id, name, route.CoordsLatLon, route.PointMeta, route.Description, ct: ct);
-                    if (r.Success) newRouteIds.Add(id);
-                    return (r.Outcome, r.Error);
-                });
+                Toasts.Warning("Import cancelled.");
+                return;
             }
-            foreach (var (index, wp) in parsed.Waypoints.Index())
-            {
-                if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
-                await TryCreate("waypoint", index, wp.Name, async id =>
-                {
-                    var r = await ResourceStore.CreateWaypointAsync(new(id, wp.Name, wp.Lat, wp.Lon, wp.Description), ct);
-                    return (r.Outcome, r.Error);
-                });
-            }
-            foreach (var (index, note) in parsed.Notes.Index())
-            {
-                if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
-                await TryCreate("note", index, note.Title, async id =>
-                {
-                    var r = await ResourceStore.CreateNoteAsync(
-                        new(id, note.Title, note.Description ?? "", note.Lat, note.Lon), ct);
-                    return (r.Outcome, r.Error);
-                });
-            }
-            foreach (var (index, region) in parsed.Regions.Index())
-            {
-                if (cancelled || ct.IsCancellationRequested) { cancelled = true; break; }
-                await TryCreate("region", index, region.Name, async id =>
-                {
-                    var r = await ResourceStore.CreatePolygonRegionAsync(
-                        new NewRegion(id, region.Name, region.Description ?? "", region.IsHazard), region.RingLatLon, ct);
-                    return (r.Outcome, r.Error);
-                });
-            }
-            if (done.Count(d => d.Outcome == WriteOutcome.Stored) == parsed.TotalCount) _unfinishedImport = null;
-
-            // Enable imported routes on the Map view by default. The
-            // helm just brought them in deliberately; expecting them
-            // to also re-open Layers > Routes to tick each one would
-            // be a foot-gun. Merge with the existing enabled set so
-            // routes that were already on stay on.
-            if (newRouteIds.Count > 0)
-            {
-                var merged = new HashSet<string>(Settings.EnabledRouteIds, StringComparer.Ordinal);
-                foreach (var id in newRouteIds) merged.Add(id);
-                try { await Settings.SetEnabledRoutesAsync(merged); }
-                catch (Exception ex) { Toasts.LogException(ex, "Enable imported routes"); }
-            }
-
+            var outcome = await _import.StoreAsync(text, file, names, ShowImportProgress, cts.Token);
+            await EnableRoutesAsync([.. outcome.StoredRouteIds]);
             // So the new entries appear in their tabs, and of those without
             // an answer the ones that the server has.
-            if (done.Count > 0) await ResourceStore.RefreshAllAnewAsync(cause: "import");
-
-            string[] kinds = ["route", "waypoint", "note", "region"];
-            string summary = "Imported " + string.Join(", ", kinds.Select(k => Tally(k, WriteOutcome.Stored)));
-            var unanswered = kinds.Where(k => done.Contains((k, WriteOutcome.Unknown)))
-                .Select(k => Tally(k, WriteOutcome.Unknown)).ToList();
-            if (parsed.IgnoredTracks > 0)
-                summary += $" ({parsed.IgnoredTracks} track{Plural(parsed.IgnoredTracks)} ignored: the file already has routes)";
-            if (parsed.LostTrackFixes > 0)
-                summary += $" ({parsed.LostTrackFixes} track point{Plural(parsed.LostTrackFixes)} left out: not on the chart)";
-            if (unanswered.Count > 0)
-                summary += $"; no answer for {string.Join(", ", unanswered)}, which may have been saved";
-            if (cancelled)
-                summary += $" (cancelled at {_importProgressDone} of {_importProgressTotal})";
-            summary += ".";
-            if (unanswered.Count > 0)
-                summary += " Importing the file again from this page does not double them.";
-            if (refused.Count > 0)
-            {
-                Toasts.Show($"{summary} {refused.Count} failed: {Refusals()}", ToastLevel.Error, durationSec: 15);
-            }
-            else if (unanswered.Count > 0 || cancelled || parsed.LostTrackFixes > 0)
-            {
-                Toasts.Warning(summary);
-            }
-            else if (skipped > 0)
-            {
-                Toasts.Info($"{summary} {skipped} route{Plural(skipped)} skipped by helm.");
-            }
-            else
-            {
-                Toasts.Success(summary);
-            }
-
-            string Tally(string kind, WriteOutcome outcome)
-            {
-                int count = done.Count(d => d == (kind, outcome));
-                return $"{count} {kind}{Plural(count)}";
-            }
-
-            // Creates one item of the file and notes what became of it.
-            async Task TryCreate(string kind, int index, string name,
-                Func<string, Task<(WriteOutcome Outcome, string? Error)>> create)
-            {
-                if (!ids.TryGetValue((kind, index), out var id)) ids[(kind, index)] = id = ResourceId.New();
-                try
-                {
-                    var (outcome, error) = await create(id);
-                    done.Add((kind, outcome));
-                    if (outcome is not (WriteOutcome.Stored or WriteOutcome.Unknown))
-                        refused.Add(new($"{kind} '{name}'", error ?? "server rejected"));
-                }
-                catch (OperationCanceledException)
-                {
-                    // It was on its way.
-                    done.Add((kind, WriteOutcome.Unknown));
-                    cancelled = true;
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogHandledError("Import of a resource failed", ex);
-                    refused.Add(new($"{kind} '{name}'", ex.Message));
-                }
-                _importProgressDone++;
-                // Throttled like the store's events: the tables are long.
-                _storeThrottle?.Request();
-            }
-
-            // "not logged in (route 'Home', note 'Fuel'); HTTP 500 (region 'Kelp')"
-            string Refusals()
-            {
-                var reasons = refused.GroupBy(r => r.Reason, r => r.Item).ToList();
-                return string.Join("; ", reasons.Take(StandingNotice.MaxNames)
-                        .Select(g => $"{g.Key} ({StandingNotice.List(g.ToList())})"))
-                    + (reasons.Count > StandingNotice.MaxNames ? "; ..." : "");
-            }
+            if (outcome.Sent.Count > 0) await ResourceStore.RefreshAllAnewAsync(cause: "import");
+            var (told, level) = outcome.Summary();
+            Toasts.Show(told, level, durationSec: level == ToastLevel.Error ? 15 : 4);
         }
         catch (OperationCanceledException)
         {
@@ -787,14 +575,78 @@
         }
         finally
         {
-            importing = false;
+            _importCts = null;
             _importProgressDone = 0;
             _importProgressTotal = 0;
-            _importCts?.Dispose();
-            _importCts = null;
         }
+    }
 
-        static string Plural(int n) => n == 1 ? "" : "s";
+    // Null, and the helm is told, when the text cannot be read.
+    private ImportResult? ParseImport(string text)
+    {
+        try { return ResourceImporter.Parse(text); }
+        catch (FormatException fx) { Toasts.Error($"Import failed: {fx.Message}"); }
+        catch (System.Xml.XmlException xx)
+        {
+            // Line 0: the parser names no place.
+            Toasts.Error(Damaged("GPX", xx.LineNumber > 0 ? $" at line {xx.LineNumber}, position {xx.LinePosition}" : ""));
+        }
+        catch (System.Text.Json.JsonException jx)
+        {
+            // Its lines count from 0, and its position in a line is in
+            // bytes, which no editor shows.
+            Toasts.Error(Damaged("GeoJSON", jx.LineNumber is { } line ? $" at line {line + 1}" : ""));
+        }
+        // JsonElement accessors throw this on a value of the wrong
+        // kind; the importer reads leniently, this is the safety net.
+        catch (InvalidOperationException ix)
+        {
+            Logger.LogWarning(ix, "Import: a value of an unexpected kind");
+            Toasts.Error("Import failed: the file holds something unexpected.");
+        }
+        return null;
+    }
+
+    // A parser's own text is no good to the helm: the published app has no
+    // framework messages, only their resource names (UseSystemResourceKeys).
+    private static string Damaged(string format, string place) =>
+        $"Import failed: the {format} file is damaged{place}.";
+
+    private const string ImportAll = "Import all";
+    private static readonly string[] s_importChoices = [ImportAll, "Name each"];
+
+    // The names in the order of the routes, null for one the helm leaves out;
+    // null for all when the helm cancels the import. A season's file would
+    // else ask once for every route, with no way out but to answer each.
+    private async Task<IReadOnlyList<string?>?> AskRouteNamesAsync(IReadOnlyList<ImportedRoute> routes)
+    {
+        if (routes.Count > 1)
+        {
+            var choice = await Confirmations.ChooseAsync($"The file has {routes.Count} routes.", s_importChoices);
+            if (choice is null) return null;
+            if (choice == ImportAll) return [.. routes.Select(r => r.Name)];
+        }
+        var names = new string?[routes.Count];
+        foreach (var (i, route) in routes.Index())
+            names[i] = await Confirmations.PromptAsync($"Route name (from file: '{route.Name}')",
+                initialValue: route.Name, confirmLabel: "Import");
+        return names;
+    }
+
+    // Throttled like the store's events: the tables are long.
+    private void ShowImportProgress(int done)
+    {
+        _importProgressDone = done;
+        _storeThrottle?.Request();
+    }
+
+    // The helm expects to see what was just imported on the chart, without
+    // ticking each route in Layers. Those that were on stay on.
+    private async Task EnableRoutesAsync(IReadOnlyCollection<string> ids)
+    {
+        if (ids.Count == 0) return;
+        try { await Settings.SetEnabledRoutesAsync([.. Settings.EnabledRouteIds.Union(ids)]); }
+        catch (Exception ex) { Toasts.LogException(ex, "Enable imported routes"); }
     }
 
     // ---------------- Export -------------------------------------
