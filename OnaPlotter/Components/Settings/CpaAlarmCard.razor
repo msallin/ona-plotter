@@ -87,22 +87,14 @@
     </More>
 </SettingField>
 
-<SettingField Name="Sound the warning">
-    <Head>
-        <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" role="switch"
-                   id="cpa-warn-audible"
-                   checked="@AppSettings.CpaWarnAudible"
-                   @onchange="e => AppSettings.SetCpaWarnAudibleAsync(e.Value is bool b && b)" />
-            <label class="form-check-label" for="cpa-warn-audible">Sound the warning (soft pulse)</label>
-        </div>
-    </Head>
+<SettingSwitch Id="cpa-warn-audible" Name="Sound the warning" Label="Sound the warning (soft pulse)"
+               Value="AppSettings.CpaWarnAudible" OnChange="AppSettings.SetCpaWarnAudibleAsync">
     <Hint>
         <span class="cpa-warn-audible-note">@(AppSettings.CpaWarnAudible
             ? $"The warning beeps every {AlarmAudioPolicy.WarnCadenceMs / 1000} s; the alarm keeps its klaxon."
             : "The warning shows without sound. The alarm still sounds.")</span>
     </Hint>
-</SettingField>
+</SettingSwitch>
 
 <CollisionAlertsSourceToggle />
 

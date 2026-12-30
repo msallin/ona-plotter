@@ -275,11 +275,8 @@ public interface IMapDisplaySettings
 
     /// <summary>Helm-tunable trim in degrees, added to every spoke's
     /// canvas index on top of the radar's own <c>bearingAlignment</c>
-    /// control. Default 0. Use to dial in any residual misalignment
-    /// the helm sees against the chart - e.g. when Mayara hasn't yet
-    /// shipped a fix for a known compensation gap, the helm can
-    /// compensate from the plotter side without poking the radar's
-    /// installation calibration. Clamped to -180..180; persisted as
+    /// control. Default 0. It corrects a misalignment the helm sees
+    /// against the chart. Clamped to -180..180; persisted as
     /// <c>radarBearingCorrection.v1</c>.</summary>
     double RadarBearingCorrectionDeg { get; }
 

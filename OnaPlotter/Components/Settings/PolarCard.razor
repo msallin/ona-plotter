@@ -1,0 +1,197 @@
+@* The boat's polar on the Settings page: upload, what is loaded, and its
+   diagram, by which a wrong file shows where the counts alone would not. *@
+
+@using System.Globalization
+@using OnaPlotter.Services.Settings
+@inject IPolarService Polar
+@inject IToastService Toasts
+@inject IConfirmationService Confirmations
+@inject ILogger<PolarCard> Logger
+
+<SettingsCard Wide="true">
+    <label class="form-label">Boat Polars</label>
+    @if (Polar.HasPolar)
+    {
+        <p class="polar-status polar-status-ok">
+            <span class="polar-status-icon">&#10003;</span>
+            Loaded: @Polar.TwaValues.Length TWA rows &times; @Polar.TwsValues.Length TWS columns
+            (TWS @Polar.TwsValues[0]&ndash;@Polar.TwsValues[^1] kn)
+        </p>
+        @if (_plot is { } plot)
+        {
+            @Diagram(plot)
+        }
+        <button class="btn btn-sm btn-outline-danger mt-2" @onclick="ClearPolar">Remove Polar</button>
+    }
+    else if (_error is null)
+    {
+        <p class="text-muted" style="font-size:0.8rem;">
+            Your boat's target speeds, from a CSV file.
+        </p>
+    }
+    @if (_error is not null)
+    {
+        <p class="polar-status polar-status-error">
+            <span class="polar-status-icon">&#9888;</span>
+            Import failed: @_error
+            @if (Polar.HasPolar)
+            {
+                <br />
+                <text>The loaded polar is kept.</text>
+            }
+        </p>
+        <p class="text-muted" style="font-size:0.8rem;">
+            Format: first column = TWA (degrees), header row = TWS (knots), cells = target speed (knots).
+            The header row's separator (tab, semicolon or comma) holds for every row. Decimals must use '.'.
+        </p>
+    }
+    @* Bound, so that a render does not close what the helm opened. Any value
+       of `open`, "False" too, keeps it open: null drops the attribute. *@
+    <details class="mt-2" style="font-size:0.78rem; color:var(--sk-text-muted);"
+             open="@(_helpOpen ? "open" : null)"
+             @ontoggle="() => _helpOpen = !_helpOpen">
+        <summary style="cursor:pointer; user-select:none;">What's a polar &mdash; and a sample</summary>
+        <div style="padding-top:6px; line-height:1.5;">
+            A polar is a table of your boat's target boat speed (BSP)
+            at each combination of true wind angle (TWA) and true
+            wind speed (TWS). Used by the race-mode optimal-TWA
+            overlay and the Dashboard performance %. Typical
+            sources: ORC / IRC certificate, builder-published polars,
+            race-software exports, or your own log-crunch.
+            <br />
+            <br />
+            Minimal 5 kn / 10 kn / 15 kn example (commas shown; tabs
+            and semicolons also work; decimals must use &quot;.&quot;):
+            <pre style="background:rgba(255,255,255,0.04); padding:6px 8px; border-radius:4px; margin-top:4px; font-size:0.75rem; overflow-x:auto;">TWA,5,10,15
+32,3.2,5.4,6.2
+45,4.1,6.3,7.0
+60,4.6,6.8,7.4
+90,4.4,6.5,7.2
+120,3.8,5.9,6.7
+150,3.1,5.0,5.9</pre>
+            First column TWA, 0-180 deg. Header row TWS in knots.
+            Cells in knots, none left empty. Rows for dead-upwind
+            (under 30) and dead-downwind (over 170) are optional.
+            Best angles are looked for only between the first and
+            last row.
+        </div>
+    </details>
+    <div class="mt-2">
+        <label class="btn btn-sm btn-outline-secondary" style="cursor:pointer;">
+            Upload Polar CSV
+            <InputFile OnChange="Upload" accept=".csv,.txt,.pol" style="display:none;" />
+        </label>
+    </div>
+</SettingsCard>
+
+@code {
+    private PolarPlot? _plot;
+    private string? _error;
+    private bool _helpOpen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Polar.InitializeAsync();
+        Plot();
+    }
+
+    // Only here: the polar changes through this card alone.
+    private void Plot() => _plot = PolarPlot.From(Polar.TwsValues, Polar.GetPolarCurve);
+
+    private async Task Upload(InputFileChangeEventArgs e)
+    {
+        _error = null;
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(maxAllowedSize: 1024 * 1024));
+            await Polar.ImportAsync(await reader.ReadToEndAsync());
+            Plot();
+            Toasts.Success($"Polar loaded: {Polar.TwaValues.Length} TWA rows");
+        }
+        catch (Exception ex)
+        {
+            // On the card, not in a toast: it stays while the helm looks at the file.
+            _error = ex.Message;
+            Logger.LogHandledError("OnaPlotter: Polar import failed", ex);
+        }
+    }
+
+    private async Task ClearPolar()
+    {
+        // A polar takes work to prepare: a stray tap must not discard it.
+        if (!await Confirmations.ConfirmAsync(
+            "Remove the loaded polar? You'll need to re-upload the CSV to get performance % back on the Dashboard and the race-mode optimal-TWA overlay.")) return;
+
+        try
+        {
+            await Polar.ClearAsync();
+            Plot();
+            _error = null;
+            Toasts.Success("Polar cleared");
+        }
+        catch (JSException ex)
+        {
+            Toasts.LogException(ex, "Remove polar");
+        }
+    }
+
+    private static string F(double v) => v.ToString("F1", CultureInfo.InvariantCulture);
+
+    private static MarkupString SvgLabel(double x, double y, string content, int fontSize, string anchor)
+        => new(SvgText.Element(x, y, content, fontSize: fontSize, anchor: anchor, centralBaseline: false));
+
+    private RenderFragment Diagram(PolarPlot plot) => __builder =>
+    {
+        const int half = (int)PolarPlot.Radius + 30;
+
+        <div class="polar-plot">
+            <svg viewBox="@(-half) @(-half) @(2 * half) @(2 * half)" role="img" aria-label="Boat polar diagram">
+                @* The grid in the card's text colour: it reads on every theme.
+                   A ring every 2 kn, a spoke every 30 degrees. *@
+                <g fill="none" stroke="currentColor" stroke-opacity="0.15" stroke-width="1">
+                    @for (int s = 2; s <= plot.MaxKn; s += 2)
+                    {
+                        <circle cx="0" cy="0" r="@F(plot.RadiusOf(s))"/>
+                    }
+                    @for (int a = 0; a < 360; a += 30)
+                    {
+                        var (x, y) = plot.Point(a, plot.MaxKn);
+                        <line x1="0" y1="0" x2="@F(x)" y2="@F(y)"/>
+                    }
+                </g>
+                @* Speeds on the right of the rings, angles on the starboard side. *@
+                <g fill="currentColor" fill-opacity="0.65">
+                    @for (int s = 2; s <= plot.MaxKn; s += 2)
+                    {
+                        @SvgLabel(plot.RadiusOf(s) + 3, 3, $"{s}", 8, "start")
+                    }
+                    @for (int a = 0; a <= 180; a += 30)
+                    {
+                        var (x, y) = plot.Point(a, plot.MaxKn * 1.12);
+                        @SvgLabel(x, y + 3, $"{a}\u00B0", 9, "middle")
+                    }
+                </g>
+
+                @foreach (var curve in plot.Curves)
+                {
+                    <polyline points="@curve.Starboard" fill="none" stroke="@curve.Color" stroke-width="1.6"
+                              stroke-linejoin="round" stroke-linecap="round" opacity="0.9"/>
+                    <polyline points="@curve.Port" fill="none" stroke="@curve.Color" stroke-width="1.6"
+                              stroke-linejoin="round" stroke-linecap="round" opacity="0.9"/>
+                }
+
+                <circle cx="0" cy="0" r="1.5" fill="currentColor" fill-opacity="0.5"/>
+            </svg>
+
+            <div class="polar-plot-legend">
+                @foreach (var curve in plot.Curves)
+                {
+                    <span class="polar-legend-item">
+                        <span class="polar-legend-swatch" style="background:@curve.Color"></span>
+                        @F(curve.TwsKn)kn
+                    </span>
+                }
+            </div>
+        </div>
+    };
+}

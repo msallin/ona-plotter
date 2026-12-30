@@ -1,0 +1,275 @@
+@* Which Signal K server the app talks to, and signing in to it: for a page the
+   server itself does not serve ("Standalone mode"). A bundled install uses the
+   sign-in of the server's admin UI. *@
+
+@using OnaPlotter.Services.Api
+@using OnaPlotter.Services.Auth
+@using OnaPlotter.Services.Settings
+@implements IDisposable
+@inject IAppSettings AppSettings
+@inject IToastService Toasts
+@inject ISignalKBaseUrl SignalKBaseUrl
+@inject AuthSession AuthSession
+@inject ITokenStore Tokens
+@inject NavigationManager Nav
+@inject TimeProvider Time
+
+<SettingsCard Wide="true">
+    <SettingSwitch Id="standalone-mode-switch" Name="Standalone mode"
+                   Value="AppSettings.StandaloneMode" OnChange="AppSettings.SetStandaloneModeAsync">
+        <Hint>
+            Only if this page isn't served by your Signal K server. Needs CORS on that server.
+        </Hint>
+        <More>
+            Add this page's origin, <code>@PageOrigin</code>, to <code>security.allowedCorsOrigins</code> in the server's settings, or sign-in and live data fail.
+        </More>
+    </SettingSwitch>
+    @if (AppSettings.StandaloneMode)
+    {
+        <div class="mt-2">
+            <label class="form-label small mb-1" for="standaloneUrlInput">
+                SignalK server URL
+            </label>
+            <input id="standaloneUrlInput"
+                   class="form-control form-control-sm @(UrlInvalid ? "is-invalid" : "")"
+                   type="url" inputmode="url" autocomplete="off"
+                   placeholder="http://openplotter.local:3000"
+                   value="@_url"
+                   @oninput="e => _url = Text(e)"
+                   @onblur="CommitUrl"
+                   @onkeydown="OnUrlKey" />
+            @if (UrlInvalid)
+            {
+                <div class="invalid-feedback d-block">
+                    Need an absolute http(s) URL with a host (path / query / fragment are stripped on save).
+                </div>
+            }
+            else
+            {
+                <small class="text-muted d-block mt-1">
+                    Currently connecting to:
+                    <code>@SignalKBaseUrl.BaseUrl</code>.
+                    Saving the URL forces the WebSocket to reconnect.
+                </small>
+            }
+        </div>
+    }
+</SettingsCard>
+
+@if (AppSettings.StandaloneMode)
+{
+    <SettingsCard Wide="true" Title="SignalK sign-in">
+        <div class="mt-2">
+            @if (Tokens is { IsValid: true, ExpiresAtUtc: { } expiresAt })
+            {
+                <small class="text-muted d-block mb-2">
+                    Signed in as
+                    <code>@(string.IsNullOrEmpty(AppSettings.StoredUsername) ? "(unknown)" : AppSettings.StoredUsername)</code>.
+                    Token expires
+                    <code>@ExpiryText(expiresAt)</code>.
+                </small>
+                <button class="btn btn-sm btn-outline-secondary" disabled="@_authInFlight" @onclick="SignOut">
+                    @(_authInFlight ? "Signing out..." : "Sign out")
+                </button>
+            }
+            else
+            {
+                <div class="row g-2 align-items-end">
+                    <div class="col-sm-6">
+                        <label class="form-label small mb-1" for="standaloneUsernameInput">
+                            Username
+                        </label>
+                        <input id="standaloneUsernameInput"
+                               class="form-control form-control-sm"
+                               type="text" autocomplete="username"
+                               value="@_username"
+                               disabled="@_authInFlight"
+                               @oninput="e => _username = Text(e)"
+                               @onkeydown="OnLoginKey" />
+                    </div>
+                    <div class="col-sm-6">
+                        <label class="form-label small mb-1" for="standalonePasswordInput">
+                            Password
+                        </label>
+                        <input id="standalonePasswordInput"
+                               class="form-control form-control-sm"
+                               type="password" autocomplete="current-password"
+                               value="@_password"
+                               disabled="@_authInFlight"
+                               @oninput="e => _password = Text(e)"
+                               @onkeydown="OnLoginKey" />
+                    </div>
+                </div>
+                @if (_loginError is not null)
+                {
+                    <div class="alert alert-warning py-1 px-2 mt-2 mb-0 small">
+                        @_loginError
+                    </div>
+                }
+                <div class="mt-2 d-flex flex-wrap align-items-center" style="gap:8px 16px;">
+                    <button class="btn btn-sm btn-primary" disabled="@(_authInFlight || !CanSignIn)" @onclick="SignIn">
+                        @(_authInFlight ? "Signing in..." : "Sign in")
+                    </button>
+                    <label class="form-check m-0">
+                        <input class="form-check-input" type="checkbox"
+                               checked="@AppSettings.RememberSession"
+                               @onchange="e => AppSettings.SetRememberSessionAsync(e.Value is true)" />
+                        <span class="form-check-label small">Remember session</span>
+                    </label>
+                    <label class="form-check m-0"
+                           title="Stores the password in plain text in browser localStorage. Anyone with access to this device can read it.">
+                        <input class="form-check-input" type="checkbox"
+                               checked="@_rememberPassword"
+                               @onchange="e => _rememberPassword = e.Value is true" />
+                        <span class="form-check-label small">
+                            Remember password
+                            <span class="text-warning" aria-hidden="true">⚠</span>
+                        </span>
+                    </label>
+                </div>
+                <small class="text-muted d-block mt-2">
+                    <strong>Remember session</strong> keeps you signed in until the server ends
+                    the session, typically days. <strong>Remember password</strong> stores it
+                    unencrypted: anyone using this device can read it.
+                </small>
+            }
+        </div>
+    </SettingsCard>
+}
+
+@code {
+    // The address as typed. Stored on leaving the field or Enter only: each
+    // stored change reconnects.
+    private string _url = "";
+
+    // Held here while typed: a password reaches storage only through a sign-in
+    // that the server accepted with "Remember password" on.
+    private string _username = "";
+    private string _password = "";
+    private bool _rememberPassword;
+    private bool _authInFlight;
+    private string? _loginError;
+
+    private bool UrlInvalid =>
+        !string.IsNullOrWhiteSpace(_url) && AppSettingsService.NormalizeStandaloneUrl(_url) == "";
+
+    private bool CanSignIn => _username.Length > 0 && _password.Length > 0;
+
+    // What the server has to allow: the page's origin.
+    private string PageOrigin => new Uri(Nav.BaseUri).GetLeftPart(UriPartial.Authority);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Before the first await, so that Dispose finds them all.
+        Tokens.OnTokenChanged += Draw;
+        AppSettings.OnSettingsChanged += Draw;
+        SignalKBaseUrl.OnBaseUrlChanged += OnServerChanged;
+        await AppSettings.InitializeAsync();
+        _url = AppSettings.StandaloneServerUrl;
+        _username = AppSettings.StoredUsername;
+        if (AppSettings.RememberPassword)
+        {
+            _password = AppSettings.StoredPasswordFor(SignalKBaseUrl.BaseUrl);
+            _rememberPassword = true;
+        }
+    }
+
+    public void Dispose()
+    {
+        Tokens.OnTokenChanged -= Draw;
+        AppSettings.OnSettingsChanged -= Draw;
+        SignalKBaseUrl.OnBaseUrlChanged -= OnServerChanged;
+    }
+
+    private void Draw() => _ = InvokeAsync(StateHasChanged);
+
+    // The form may hold the last server's password, typed or stored.
+    private void OnServerChanged() => _ = InvokeAsync(() =>
+    {
+        _password = AppSettings.StoredPasswordFor(SignalKBaseUrl.BaseUrl);
+        _loginError = null;
+        StateHasChanged();
+    });
+
+    private static string Text(ChangeEventArgs e) => e.Value as string ?? "";
+
+    // An address that is none stays in the field, with its message; an empty
+    // field clears the setting.
+    private async Task CommitUrl()
+    {
+        if (UrlInvalid) return;
+        var url = _url.Trim();
+        if (url == AppSettings.StandaloneServerUrl) return;
+        await AppSettings.SetStandaloneServerUrlAsync(url);
+        // As stored: without a path the helm typed.
+        _url = AppSettings.StandaloneServerUrl;
+    }
+
+    private async Task OnUrlKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await CommitUrl();
+    }
+
+    private async Task OnLoginKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && CanSignIn) await SignIn();
+    }
+
+    private async Task SignIn()
+    {
+        if (_authInFlight) return;
+        _loginError = null;
+        _authInFlight = true;
+        var server = SignalKBaseUrl.BaseUrl;
+        try
+        {
+            if (await AuthSession.LoginAsync(_username, _password, _rememberPassword))
+            {
+                _password = "";
+                _loginError = null;
+                Toasts.Success("Signed in to SignalK");
+            }
+            else if (server == SignalKBaseUrl.BaseUrl)
+            {
+                _loginError = "Sign-in failed. Check the username / password and that the SK server is reachable + CORS-enabled for this origin.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _loginError = $"Sign-in error: {ex.Message}";
+        }
+        finally
+        {
+            _authInFlight = false;
+        }
+    }
+
+    private async Task SignOut()
+    {
+        if (_authInFlight) return;
+        _authInFlight = true;
+        try
+        {
+            await AuthSession.LogoutAsync();
+            // Another user may sign in next.
+            _password = "";
+            _rememberPassword = false;
+            Toasts.Info("Signed out of SignalK");
+        }
+        finally
+        {
+            _authInFlight = false;
+        }
+    }
+
+    /// <summary>Relative within the next hour ("in 47 min"), else the UTC date
+    /// and time.</summary>
+    private string ExpiryText(DateTime expiresAt)
+    {
+        if (expiresAt == DateTime.MaxValue) return "never";
+        var remaining = expiresAt - Time.GetUtcNow().UtcDateTime;
+        return remaining < TimeSpan.FromHours(1)
+            ? $"in {Math.Max(1, (int)remaining.TotalMinutes)} min"
+            : expiresAt.ToString("yyyy-MM-dd HH:mm 'UTC'");
+    }
+}

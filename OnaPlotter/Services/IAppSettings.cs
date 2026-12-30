@@ -8,8 +8,8 @@ namespace OnaPlotter.Services;
 ///
 /// <para>Composed from the narrow settings interfaces in
 /// <c>Services/Settings/</c> (interface segregation, so no consumer
-/// depends on the whole 43-property surface by default). Consumers can
-/// still inject <c>IAppSettings</c> for the full surface; new ones should
+/// depends on the whole surface by default). Consumers can still
+/// inject <c>IAppSettings</c> for the full surface; new ones should
 /// inject only the narrow interface they actually depend on so test
 /// doubles stay small and the change-amplification radius stays
 /// scoped.</para>
@@ -40,6 +40,6 @@ public interface IAppSettings :
 
     /// <summary>One-shot bootstrap. Loads every persisted value
     /// from <see cref="IKeyValueStore"/>. Safe to call multiple
-    /// times - subsequent calls re-read storage.</summary>
+    /// times: once loaded, later calls return at once.</summary>
     Task InitializeAsync();
 }

@@ -1,0 +1,87 @@
+@* The Settings page's tools for support: the raw views and two self-tests. *@
+
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Api
+@inject IToastService Toasts
+@inject ClientErrorRelay ErrorRelay
+@inject INotificationsApi NotificationsApi
+
+<SettingsCard>
+    <a href="raw" class="stretched-link text-decoration-none">
+        <strong class="d-block">Data stream</strong>
+    </a>
+    <small class="text-muted">Everything the server sends, live.</small>
+</SettingsCard>
+
+<SettingsCard>
+    <a href="paths" class="stretched-link text-decoration-none">
+        <strong class="d-block">Paths</strong>
+    </a>
+    <small class="text-muted">
+        Which SignalK path powers each HUD / alarm. Handy when a field reads "--".
+    </small>
+</SettingsCard>
+
+<SettingsCard Title="Send test log entry">
+    <small class="text-muted d-block mb-2">For support. Look for <code>[onaplotter]</code> in the server log.</small>
+    <button class="btn btn-sm btn-outline-secondary" disabled="@_sendingLog" @onclick="SendTestLog">
+        @(_sendingLog ? "Sending..." : "Send test log")
+    </button>
+</SettingsCard>
+
+<SettingsCard Title="Send test notification">
+    <small class="text-muted d-block mb-2">Shows a test warning, with sound, on every plotter on board, until someone dismisses it.</small>
+    <button class="btn btn-sm btn-outline-secondary" disabled="@_sendingNotification" @onclick="SendTestNotification">
+        @(_sendingNotification ? "Sending..." : "Send test notification")
+    </button>
+</SettingsCard>
+
+@code {
+    // A second tap during a slow round trip must not send twice.
+    private bool _sendingLog;
+    private bool _sendingNotification;
+
+    private static string Build => $"{OnaPlotter.BuildInfo.CommitHash} ({OnaPlotter.BuildInfo.BuildUtc} UTC)";
+
+    private async Task SendTestLog()
+    {
+        if (_sendingLog) return;
+        _sendingLog = true;
+        try
+        {
+            // The build tells the line of this bundle from one sent before an update.
+            if (await ErrorRelay.ReportAsync($"test log from Settings @ build {Build}"))
+                Toasts.Success("Test log sent. Check the SignalK server log for [onaplotter].");
+            else
+                Toasts.Error("Test log relay unavailable - is the SignalK plugin loaded?");
+        }
+        finally
+        {
+            _sendingLog = false;
+        }
+    }
+
+    // Through the same API the alarm rules publish with. "warn", so that a
+    // stray tap does not sound like a real alarm; under its own path, which no
+    // rule watches.
+    private async Task SendTestNotification()
+    {
+        if (_sendingNotification) return;
+        _sendingNotification = true;
+        try
+        {
+            var result = await NotificationsApi.RaiseAsync("notifications.onaplotter.test", new NotificationPayload(
+                State: "warn",
+                Method: ["visual", "sound"],
+                Message: $"OnaPlotter test alarm @ build {OnaPlotter.BuildInfo.CommitHash}. Tap Dismiss to clear it."));
+            if (result.Success)
+                Toasts.Success("Test notification sent. Watch the banner here + on other plotters; tap Dismiss to clear it.");
+            else
+                Toasts.Error($"Test notification failed: {result.Error ?? "unknown error"}");
+        }
+        finally
+        {
+            _sendingNotification = false;
+        }
+    }
+}
