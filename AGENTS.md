@@ -418,7 +418,7 @@ GPS fix; the chart and the lists read `GetVessels()`. AIS base stations go to
   list. It is stateful: call `Assess` for snoozed and plugin-covered targets
   too. Its gates apply to raising, never to holding.
 - `EncounterColregs` alone names the COLREGS duty, for the same three. It needs the
-  evaluator: only that remembers an overtaking.
+  evaluator: only that remembers an overtaking, and the side a crossing began on.
 - `TargetThreats` alone turns that band and the server's alarms into the one the
   chart and the vessel list show. It mirrors `CpaAlarmRule`'s split with the
   plugin: they change together.

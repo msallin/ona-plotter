@@ -110,7 +110,7 @@ public class DistressBeaconPipelineTests
 
     [Test]
     [Arguments("970611234", "SART")]
-    [Arguments("972611234", "MOB")]
+    [Arguments("972611234", "AIS-MOB")]
     [Arguments("974611234", "EPIRB")]
     public async Task ABeacon_RaisesTheSameAlarmAndLooksTheSame_UnderEitherContext(string mmsi, string category)
     {
@@ -127,7 +127,7 @@ public class DistressBeaconPipelineTests
         await Assert.That(alarms).IsEquivalentTo(old.Alarms());
 
         var drawn = now.Drawn().Single();
-        await Assert.That(AisSart.Name(drawn.Static!.Beacon)).IsEqualTo(category);
+        await Assert.That(AisSart.BeaconText(drawn.Static!.Beacon)).IsEqualTo(category);
         await Assert.That(drawn.Label).IsEqualTo(AisLabel.Always);
         await Assert.That(JsonSerializer.Serialize(drawn)).IsEqualTo(JsonSerializer.Serialize(old.Drawn().Single()));
     }
@@ -211,8 +211,8 @@ public class DistressBeaconPipelineTests
 
     [Test]
     [Arguments(Vessels, "970611234", "SART")]
-    [Arguments(Vessels, "972611234", "MOB")]
-    [Arguments(Sar, "972611234", "MOB")]
+    [Arguments(Vessels, "972611234", "AIS-MOB")]
+    [Arguments(Sar, "972611234", "AIS-MOB")]
     [Arguments(Sar, "974611234", "EPIRB")]
     public async Task ABeaconWithoutAFix_RaisesTheAlarmAtOnce_AndKeepsItWhenTheFixComes(
         string root, string mmsi, string category)
@@ -244,7 +244,7 @@ public class DistressBeaconPipelineTests
               {"path":"navigation.speedOverGround","value":null}]}]}
             """);
 
-        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("MOB");
+        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("AIS-MOB");
     }
 
     [Test]
@@ -269,7 +269,7 @@ public class DistressBeaconPipelineTests
         rig.HearsWithoutFix(Sar + "972611234");
         rig.Hears(Sar + "970611234", latitude: 47.5);
 
-        await Assert.That(rig.Alarms().Select(a => a.Title)).IsEquivalentTo(["MOB", "SART"]);
+        await Assert.That(rig.Alarms().Select(a => a.Title)).IsEquivalentTo(["AIS-MOB", "SART"]);
     }
 
     [Test]
@@ -310,7 +310,7 @@ public class DistressBeaconPipelineTests
               {"path":"","value":{"mmsi":"972611234"} },{"path":"navigation.state","value":"ais-sart"}]}]}
             """);
 
-        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("MOB");
+        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("AIS-MOB");
     }
 
     [Test]

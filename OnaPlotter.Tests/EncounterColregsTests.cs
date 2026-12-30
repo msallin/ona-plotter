@@ -104,11 +104,19 @@ public class EncounterColregsTests
     }
 
     [Test]
-    public async Task ASailingTarget_HasPriorityOverPower()
+    [Arguments("Pleasure", "sailing", "GiveWay")]
+    [Arguments("Pleasure", "under way sailing", "GiveWay")]
+    [Arguments("Pleasure", "motoring", "StandOn")]
+    [Arguments("Pleasure", null, "StandOn")]
+    [Arguments("Sailing", null, "GiveWay")]
+    // Many never change the state.
+    [Arguments("Sailing", "motoring", "GiveWay")]
+    public async Task ATargetThatSails_ByItsTypeOrItsState_HasPriorityOverPower(
+        string shipType, string? state, string role)
     {
-        var sailing = Target(1000, -1000, 90, 5);
-        sailing.ShipType = "Sailing";
-        await Assert.That(Read(Own(), sailing)).IsEqualTo("CrossingFromPort GiveWay");
+        var target = Target(1000, -1000, 90, 5, state);
+        target.ShipType = shipType;
+        await Assert.That(Read(Own(), target)).IsEqualTo($"CrossingFromPort {role}");
     }
 
     [Test]
@@ -201,6 +209,99 @@ public class EncounterColregsTests
     {
         await Assert.That(LabelsOfAPass(weAreFaster, ownType, NewEvaluator())).IsEquivalentTo([expected]);
         await Assert.That(LabelsOfAPass(weAreFaster, ownType, null)).Contains(byBearingAlone);
+    }
+
+    // --- a crossing keeps its side -------------------------------------------
+
+    [Test]
+    [Arguments(150, 270, null, "CrossingFromStarboard GiveWay")]
+    [Arguments(-150, 90, null, "CrossingFromPort StandOn")]
+    [Arguments(-150, 90, "fishing", "CrossingFromPort GiveWay")]
+    [Arguments(-150, 90, "not under command", "CrossingFromPort GiveWay")]
+    public async Task ACrossingCloseToTheBow_HasItsDuty(double eastM, double cogDeg, string? state, string expected)
+        => await Assert.That(Read(Own(), Target(1000, eastM, cogDeg, 5, state))).IsEqualTo(expected);
+
+    private static readonly CpaOwnState JudgedOwn = CpaOwnState.From(Own(), CpaZones.Coastal)!.Value;
+
+    /// <summary>The label of a target that the CPA judges at the same time.</summary>
+    private static string Judge(CpaThreatEvaluator evaluator, AisVessel target, double seconds)
+    {
+        evaluator.Assess(Reported(target, seconds), JudgedOwn, T0.AddSeconds(seconds));
+        return Read(Own(), target, evaluator: evaluator, seconds: seconds);
+    }
+
+    /// <summary>A slow boat nearly on a collision course whose bearing wanders
+    /// from one side of the bow to the other as it comes nearer.</summary>
+    /// <param name="side">1 for a boat from starboard, -1 from port.</param>
+    /// <param name="report">The number of the report, 10 s apart.</param>
+    private static AisVessel WandersOverTheBow(int side, int report)
+    {
+        double bearing = new[] { 4, -2, 3, -3, -4, 2 }[report] * side * Math.PI / 180;
+        double range = 600 - 60 * report;
+        return Target(range * Math.Cos(bearing), range * Math.Sin(bearing), 180 + 30 * side, 1);
+    }
+
+    [Test]
+    [Arguments(1, "CrossingFromStarboard GiveWay", "CrossingFromPort StandOn")]
+    [Arguments(-1, "CrossingFromPort StandOn", "CrossingFromStarboard GiveWay")]
+    public async Task ACrossing_KeepsItsSide_WhileTheBearingWandersOverTheBow(
+        int side, string expected, string byBearingAlone)
+    {
+        var evaluator = NewEvaluator();
+        var held = Enumerable.Range(0, 6).Select(i => Judge(evaluator, WandersOverTheBow(side, i), i * 10));
+        await Assert.That(held.Distinct()).IsEquivalentTo([expected]);
+        await Assert.That(Read(Own(), WandersOverTheBow(side, 1))).IsEqualTo(byBearingAlone);
+    }
+
+    [Test]
+    public async Task ACrossing_KeepsItsSide_AfterThePassAhead()
+    {
+        // From 45 degrees to starboard, 70 m ahead over the bow, and away to
+        // port. The course of 290 makes the last part look like an overtaking.
+        var evaluator = NewEvaluator();
+        var labels = new HashSet<string>();
+        double drift = 5 * Math.Sin(290 * Math.PI / 180), closing = 5 * Math.Cos(290 * Math.PI / 180) - 5;
+        for (int s = -80; s <= 25; s += 5)
+            labels.Add(Judge(evaluator, Target(70 + closing * s, drift * s, 290, 5), s));
+        await Assert.That(labels).IsEquivalentTo(["CrossingFromStarboard GiveWay"]);
+    }
+
+    [Test]
+    public async Task ACrossing_KeepsItsSide_OverAGapInTheData()
+    {
+        var evaluator = NewEvaluator();
+        Judge(evaluator, WandersOverTheBow(1, 0), 0);
+        var withoutCourse = WandersOverTheBow(1, 0);
+        withoutCourse.CourseOverGround = null;
+        Judge(evaluator, withoutCourse, 5);
+        await Assert.That(Judge(evaluator, WandersOverTheBow(1, 1), 10)).IsEqualTo("CrossingFromStarboard GiveWay");
+    }
+
+    [Test]
+    public async Task ACrossing_TakesANewSide_WhenTheEncounterWasOver()
+    {
+        var evaluator = NewEvaluator();
+        Judge(evaluator, WandersOverTheBow(1, 0), 0);
+        // Judged without a break, but far from any danger.
+        for (int s = 5; s <= 35; s += 5) evaluator.Assess(Reported(Target(5000, 5000, 90, 5), s), JudgedOwn, T0.AddSeconds(s));
+        await Assert.That(Judge(evaluator, WandersOverTheBow(1, 1), 40)).IsEqualTo("CrossingFromPort StandOn");
+    }
+
+    [Test]
+    public async Task ACrossing_TakesANewSide_WhenTheTargetComesBackFromTheOther()
+    {
+        var evaluator = NewEvaluator();
+        await Assert.That(Judge(evaluator, Target(300, -200, 90, 5), 0)).IsEqualTo("CrossingFromPort StandOn");
+        await Assert.That(Judge(evaluator, Target(100, 30, 90, 5), 10)).IsEqualTo("CrossingFromPort StandOn");
+        await Assert.That(Judge(evaluator, Target(120, 80, 270, 5), 20)).IsEqualTo("CrossingFromStarboard GiveWay");
+    }
+
+    [Test]
+    public async Task ACrossing_ThatTurnsIntoAMeetingHeadOn_IsHeadOn()
+    {
+        var evaluator = NewEvaluator();
+        Judge(evaluator, WandersOverTheBow(-1, 0), 0);
+        await Assert.That(Judge(evaluator, Target(400, -10, 180, 5), 10)).IsEqualTo("HeadOn GiveWay");
     }
 
     [Test]

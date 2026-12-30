@@ -9,7 +9,7 @@ public class NavigationStatesTests
     [Arguments("not under command", NavigationStateClass.Restricted)]
     [Arguments("anchored", NavigationStateClass.AtRest)]
     [Arguments("moored", NavigationStateClass.AtRest)]
-    [Arguments("sailing", NavigationStateClass.UnderWay)]
+    [Arguments("sailing", NavigationStateClass.Sailing)]
     [Arguments("motoring", NavigationStateClass.UnderWay)]
     [Arguments("towing < 200m", NavigationStateClass.UnderWay)]
     [Arguments("towing > 200m", NavigationStateClass.UnderWay)]
@@ -38,7 +38,7 @@ public class NavigationStatesTests
     [Arguments("drifting", NavigationStateClass.UnderWay)]
     [Arguments("under way", NavigationStateClass.UnderWay)]
     [Arguments("under way using engine", NavigationStateClass.UnderWay)]
-    [Arguments("under way sailing", NavigationStateClass.UnderWay)]
+    [Arguments("under way sailing", NavigationStateClass.Sailing)]
     [Arguments("engaged in fishing", NavigationStateClass.Fishing)]
     [Arguments(null, NavigationStateClass.Unknown)]
     public async Task EveryStateHasItsClass(string? state, NavigationStateClass expected)

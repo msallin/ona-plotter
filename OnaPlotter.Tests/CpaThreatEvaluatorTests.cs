@@ -193,6 +193,18 @@ public class CpaThreatEvaluatorTests
     }
 
     [Test]
+    public async Task Cleanup_DropsTheEncounterOfAVanishedTarget()
+    {
+        var ev = New();
+        var crosser = Crosser(100, 60, T0);
+        ev.Assess(crosser, Own(), T0);
+        ev.Cleanup([crosser]);
+        await Assert.That(ev.EncounterOf(Ctx, T0)).IsEqualTo(Colregs.Category.CrossingFromStarboard);
+        ev.Cleanup([]);
+        await Assert.That(ev.EncounterOf(Ctx, T0)).IsEqualTo(Colregs.Category.Indeterminate);
+    }
+
+    [Test]
     public async Task ReportsLimitSetAndStartPosition()
     {
         var ev = New();
@@ -373,7 +385,7 @@ public class CpaThreatEvaluatorTests
     {
         var ev = New();
         ev.Assess(Slower(T0), Own(), T0);
-        await Assert.That(ev.OvertakingOf(Ctx, T0)).IsEqualTo(Colregs.Overtaking.WeOvertake);
+        await Assert.That(ev.EncounterOf(Ctx, T0)).IsEqualTo(Colregs.Category.Overtaking);
         return ev;
     }
 
@@ -383,18 +395,20 @@ public class CpaThreatEvaluatorTests
         var ev = await Overtaking();
         var t1 = T0.AddSeconds(1);
         ev.Assess(SlowerAbeam(t1), Own(), t1);
-        await Assert.That(ev.OvertakingOf(Ctx, t1)).IsEqualTo(Colregs.Overtaking.WeOvertake);
+        await Assert.That(ev.EncounterOf(Ctx, t1)).IsEqualTo(Colregs.Category.Overtaking);
     }
 
     [Test]
-    [Arguments(20, -100, 30, 2)] // slower, but abeam from the start
-    [Arguments(500, 500, 270, 5)] // crossing ahead
-    [Arguments(500, 0, 180, 5)] // head-on
-    public async Task AnEncounterThatBeganOtherwise_IsNoOvertaking(int northM, int eastM, int cogDeg, int sogMs)
+    [Arguments(20, -100, 30, 2, Colregs.Category.Indeterminate)] // slower, but abeam from the start, and passed
+    [Arguments(500, 500, 270, 5, Colregs.Category.CrossingFromStarboard)] // crossing ahead
+    [Arguments(500, 0, 180, 5, Colregs.Category.Indeterminate)] // head-on
+    [Arguments(5000, 5000, 270, 5, Colregs.Category.Indeterminate)] // in no band yet
+    public async Task AnEncounterThatBeganOtherwise_IsNoOvertaking(
+        int northM, int eastM, int cogDeg, int sogMs, Colregs.Category expected)
     {
         var ev = New();
         ev.Assess(Target(northM, eastM, cogDeg, sogMs, T0), Own(), T0);
-        await Assert.That(ev.OvertakingOf(Ctx, T0)).IsEqualTo(Colregs.Overtaking.None);
+        await Assert.That(ev.EncounterOf(Ctx, T0)).IsEqualTo(expected);
     }
 
     [Test]
@@ -409,7 +423,7 @@ public class CpaThreatEvaluatorTests
             ? (Own(300, 8), Target(300, 500, 0, 2, T0))
             : (Own(0, 2), Target(-300, -500, 300, 8, T0));
         ev.Assess(target, own, T0);
-        await Assert.That(ev.OvertakingOf(Ctx, T0)).IsEqualTo(Colregs.Overtaking.None);
+        await Assert.That(ev.EncounterOf(Ctx, T0)).IsEqualTo(Colregs.Category.Indeterminate);
     }
 
     [Test]
@@ -419,10 +433,10 @@ public class CpaThreatEvaluatorTests
         var ev = await Overtaking();
         var t1 = T0.AddSeconds(1);
         ev.Assess(Target(20, -100, 30, 9, t1), Own(), t1);
-        await Assert.That(ev.OvertakingOf(Ctx, t1)).IsEqualTo(Colregs.Overtaking.None);
+        await Assert.That(ev.EncounterOf(Ctx, t1)).IsEqualTo(Colregs.Category.CrossingFromPort);
         var t2 = T0.AddSeconds(2);
         ev.Assess(Target(-300, 0, 0, 9, t2), Own(), t2);
-        await Assert.That(ev.OvertakingOf(Ctx, t2)).IsEqualTo(Colregs.Overtaking.TheyOvertake);
+        await Assert.That(ev.EncounterOf(Ctx, t2)).IsEqualTo(Colregs.Category.BeingOvertaken);
     }
 
     [Test]
@@ -431,7 +445,7 @@ public class CpaThreatEvaluatorTests
         var ev = await Overtaking();
         var t1 = T0.AddSeconds(1);
         ev.Assess(Target(300, 0, 0, 5, t1), Own(), t1);
-        await Assert.That(ev.OvertakingOf(Ctx, t1)).IsEqualTo(Colregs.Overtaking.None);
+        await Assert.That(ev.EncounterOf(Ctx, t1)).IsEqualTo(Colregs.Category.Indeterminate);
     }
 
     [Test]
@@ -441,9 +455,9 @@ public class CpaThreatEvaluatorTests
     {
         var ev = await Overtaking();
         var later = T0.AddSeconds(seconds);
-        await Assert.That(ev.OvertakingOf(Ctx, later)).IsEqualTo(Colregs.Overtaking.None);
+        await Assert.That(ev.EncounterOf(Ctx, later)).IsEqualTo(Colregs.Category.Indeterminate);
         ev.Assess(SlowerAbeam(later), Own(), later);
-        await Assert.That(ev.OvertakingOf(Ctx, later)).IsEqualTo(Colregs.Overtaking.None);
+        await Assert.That(ev.EncounterOf(Ctx, later)).IsEqualTo(Colregs.Category.Indeterminate);
     }
 
     // --- raising gates ----------------------------------------------------

@@ -79,7 +79,7 @@ public readonly record struct CpaAssessment(
 /// the chart chip and the vessel list alike. Stateful: the band a target
 /// holds feeds the hysteresis (<see cref="CpaZones.Assess"/>), and the
 /// limit selector remembers whether a target was slow or being overtaken. It
-/// also holds which boat overtakes the other, for the COLREGS duty.
+/// also holds how the two boats met, for the COLREGS duty.
 /// A second classifier anywhere else would let chip and banner disagree.
 /// </summary>
 public interface ICpaThreatEvaluator
@@ -90,10 +90,11 @@ public interface ICpaThreatEvaluator
     /// the chart (its push rate) can both ask.</summary>
     CpaAssessment Assess(AisVessel v, in CpaOwnState own, DateTime now);
 
-    /// <summary>Which boat is overtaking the other, as of the last
-    /// <see cref="Assess"/>; none once nothing has judged the target for a
-    /// while.</summary>
-    Colregs.Overtaking OvertakingOf(string context, DateTime now);
+    /// <summary>The encounter under way with the target, which stands whatever
+    /// the bearing becomes: an overtaking, or a crossing by the side it began
+    /// on. <see cref="Colregs.Category.Indeterminate"/> when there is none, or
+    /// once nothing has judged the target for a while.</summary>
+    Colregs.Category EncounterOf(string context, DateTime now);
 
     /// <summary>Drops state for targets no longer in <paramref name="vessels"/>.</summary>
     void Cleanup(IReadOnlyCollection<AisVessel> vessels);
@@ -133,7 +134,8 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         public Cpa.Threat Level;
         public bool WasSlow;
         public bool WasOvertaken;
-        public Colregs.Overtaking Overtaking;
+        /// <summary>Which boat overtakes; Indeterminate for neither.</summary>
+        public Colregs.Category Overtaking;
         /// <summary>Since when both boats are under 3 kn; null when not.</summary>
         public DateTime? BothSlowSince;
         /// <summary>The zones <see cref="Level"/> was last judged on: a
@@ -146,6 +148,11 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
     }
 
     private readonly Dictionary<string, State> _states = new(StringComparer.Ordinal);
+    /// <summary>The side each crossing began on, and when the target was last
+    /// in a band. Apart from <see cref="State"/>, which goes with the first
+    /// report that lacks a course: a crossing doesn't end with a gap in the
+    /// data, nor while noise takes the target out of its band for a moment.</summary>
+    private readonly Dictionary<string, (Colregs.Category Side, DateTime At)> _crossings = new(StringComparer.Ordinal);
     private readonly IMooredVesselTracker _moored;
 
     public CpaThreatEvaluator(IMooredVesselTracker moored)
@@ -216,7 +223,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
             // Stale, or the clock stepped back for good: start fresh.
             st.Level = Cpa.Threat.None;
             st.WasSlow = st.WasOvertaken = false;
-            st.Overtaking = Colregs.Overtaking.None;
+            st.Overtaking = Colregs.Category.Indeterminate;
             st.BothSlowSince = null;
             st.Zones = null;
         }
@@ -226,7 +233,20 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         st.At = now;
         st.Own = own;
         st.Last = result;
+        if (result.Threat != Cpa.Threat.None) HoldCrossing(v.Context, own.Snap, pos, cog, sog, now);
         return result;
+    }
+
+    /// <summary>Remembers the side of a crossing for as long as the target is
+    /// in a band: before that there is no risk of collision, and either boat
+    /// may still turn without a duty.</summary>
+    private void HoldCrossing(string context, in Cpa.OwnSnapshot own, AisDeadReckoning.Position at,
+        double cog, double sog, DateTime now)
+    {
+        var category = Colregs.CategoryOf(own.Lat, own.Lon, Math.Atan2(own.Vx, own.Vy), own.SogMs,
+            at.Latitude, at.Longitude, cog, sog, EncounterOf(context, now));
+        if (category is Colregs.Category.CrossingFromPort or Colregs.Category.CrossingFromStarboard)
+            _crossings[context] = (category, now);
     }
 
     private CpaAssessment Evaluate(AisVessel v, in CpaOwnState own, DateTime now,
@@ -237,7 +257,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         if (Cpa.ComputePassage(own.Snap, pos.Latitude, pos.Longitude, cog, sog) is not { } p)
         {
             st.WasSlow = st.WasOvertaken = false;
-            st.Overtaking = Colregs.Overtaking.None;
+            st.Overtaking = Colregs.Category.Indeterminate;
             return new CpaAssessment(Cpa.Threat.None, null, CpaLimitSet.Normal, pos);
         }
 
@@ -285,23 +305,23 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
     /// until the two are a mile apart, or the overtaking boat no longer makes
     /// more way along the other's course.
     /// </summary>
-    private static Colregs.Overtaking OvertakingNow(in Cpa.OwnSnapshot own, in Cpa.Passage p,
-        double cog, double sog, Colregs.Overtaking held)
+    private static Colregs.Category OvertakingNow(in Cpa.OwnSnapshot own, in Cpa.Passage p,
+        double cog, double sog, Colregs.Category held)
     {
         bool ahead = p.TcpaMin > 0;
-        bool weDid = held == Colregs.Overtaking.WeOvertake;
+        bool weDid = held == Colregs.Category.Overtaking;
         if ((weDid || ahead)
             && CpaLimitSelector.IsOvertaken(own, p.TargetEastM, p.TargetNorthM, cog, sog, weDid))
-            return Colregs.Overtaking.WeOvertake;
+            return Colregs.Category.Overtaking;
 
         // The same with the boats swapped; the rule reads the velocity only.
-        bool theyDid = held == Colregs.Overtaking.TheyOvertake;
-        if (!theyDid && !ahead) return Colregs.Overtaking.None;
+        bool theyDid = held == Colregs.Category.BeingOvertaken;
+        if (!theyDid && !ahead) return Colregs.Category.Indeterminate;
         var target = new Cpa.OwnSnapshot(0, 0, Math.Sin(cog) * sog, Math.Cos(cog) * sog, sog);
         return CpaLimitSelector.IsOvertaken(target, -p.TargetEastM, -p.TargetNorthM,
                 Math.Atan2(own.Vx, own.Vy), own.SogMs, theyDid)
-            ? Colregs.Overtaking.TheyOvertake
-            : Colregs.Overtaking.None;
+            ? Colregs.Category.BeingOvertaken
+            : Colregs.Category.Indeterminate;
     }
 
     private static Cpa.Threat GateRaise(AisVessel v, in CpaOwnState own, DateTime now,
@@ -333,20 +353,31 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
     }
 
     /// <inheritdoc/>
-    public Colregs.Overtaking OvertakingOf(string context, DateTime now)
-        => _states.TryGetValue(context, out var st) && (now - st.At).Duration() <= StateExpiry
-            ? st.Overtaking
-            : Colregs.Overtaking.None;
+    public Colregs.Category EncounterOf(string context, DateTime now)
+    {
+        if (_states.TryGetValue(context, out var st) && Lasts(st.At, now)
+            && st.Overtaking != Colregs.Category.Indeterminate)
+            return st.Overtaking;
+        return _crossings.TryGetValue(context, out var crossing) && Lasts(crossing.At, now)
+            ? crossing.Side
+            : Colregs.Category.Indeterminate;
+    }
+
+    private static bool Lasts(DateTime at, DateTime now) => (now - at).Duration() <= StateExpiry;
 
     /// <inheritdoc/>
     public void Cleanup(IReadOnlyCollection<AisVessel> vessels)
     {
-        if (_states.Count == 0) return;
+        if (_states.Count == 0 && _crossings.Count == 0) return;
         _live.Clear();
         foreach (var v in vessels) _live.Add(v.Context);
         foreach (var ctx in _states.Keys)
         {
             if (!_live.Contains(ctx)) _states.Remove(ctx);
+        }
+        foreach (var ctx in _crossings.Keys)
+        {
+            if (!_live.Contains(ctx)) _crossings.Remove(ctx);
         }
     }
 
