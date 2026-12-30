@@ -82,6 +82,15 @@ public class OnaServicesTests
     }
 
     [Test]
+    public async Task TheAppsClock_GuardsItsTimers()
+    {
+        await using var app = new Launch();
+
+        // The last one is the test's.
+        await Assert.That(app.Services.GetServices<TimeProvider>().First()).IsTypeOf<GuardedTimeProvider>();
+    }
+
+    [Test]
     [Arguments(typeof(IMapDisplaySettings), typeof(IAppSettings))]
     [Arguments(typeof(INavPreferences), typeof(IAppSettings))]
     [Arguments(typeof(IChartSettings), typeof(IAppSettings))]

@@ -184,8 +184,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     internal void RaiseConnectionChanged() => Tell(OnConnectionChanged, "a connection change");
 
     /// <summary>Tells each subscriber on its own. One that throws would
-    /// otherwise keep the news from those after it, and end the receive loop
-    /// or the timer that brought it.</summary>
+    /// otherwise keep the news from those after it, and end the receive
+    /// loop.</summary>
     private void Tell(Action? subscribers, string what)
     {
         foreach (var subscriber in Delegate.EnumerateInvocationList(subscribers))

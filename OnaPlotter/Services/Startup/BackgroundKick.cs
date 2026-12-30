@@ -2,8 +2,8 @@ namespace OnaPlotter.Services.Startup;
 
 /// <summary>
 /// Starts work that must not delay its caller, the first render or the
-/// receive loop (network calls, retry loops), and makes sure a failure is
-/// observed instead of vanishing into an unobserved task exception.
+/// receive loop (network calls, retry loops), and logs a failure at once, by
+/// its name, instead of leaving it to <see cref="UnobservedFaultLog"/>.
 /// </summary>
 internal static class BackgroundKick
 {

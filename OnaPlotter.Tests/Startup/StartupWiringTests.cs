@@ -153,5 +153,8 @@ public class StartupWiringTests
         {
             await Assert.That(started.Contains(late)).IsTrue();
         }
+
+        // It listens to an event of the process, which other tests share.
+        await hosted.OfType<UnobservedFaultLog>().Single().StopAsync(CancellationToken.None);
     }
 }

@@ -124,7 +124,10 @@ mixed:
 
 1. **Frame time** (`t` from JS `performance.now()`) for everything the engine's
    frame drives. A parameter, never read from a clock.
-2. **`TimeProvider`** for async I/O: timers, retries, watchdogs.
+2. **`TimeProvider`** for async I/O: timers, retries, watchdogs. The app's own
+   (`GuardedTimeProvider`) catches and logs what a timer's callback throws, so a
+   callback needs no catch to keep the app alive. `TimeProvider.System` has no such
+   net: never take a timer from it.
 3. **UTC** for the age of data: "as of", alarm windows. Instrument readings are
    the exception (Footguns).
 
@@ -233,6 +236,8 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
   `try/catch (ObjectDisposedException)`. One that does more than render also
   catches and logs `Exception`: what leaves it ends the runtime, and the alarms
   with it. The Map page uses `HandleOnRenderer`.
+- **A discarded task that fails is logged, but late**, with a garbage collection
+  (`UnobservedFaultLog`). What the helm waits for catches its own and says so.
 - **One failure stops nothing else.** The Map page and its controllers guard each
   step on its own (`Attempt`, `AttemptAsync`, `ReportFailure`).
 - **JS module calls and dispose** go through `InvokeVoidQuietAsync` /
