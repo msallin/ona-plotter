@@ -109,19 +109,19 @@ function readCoordinate(env, name, fallback, limit) {
  * @param {() => number} io.wallClock                  ms since epoch
  * @param {(fn: Function, ms: number) => unknown} io.setInterval
  * @param {(handle: unknown) => void} io.clearInterval
- * @param {(message: string) => void} [io.log]         one-off operator notes
+ * @param {(message: string) => void} io.log           one-off operator notes
  */
 export function createFakeRadar(cfg, io) {
     const id = cfg.radarId;
     const capture = cfg.capturePath ? parseCapture(io.readFile(cfg.capturePath)) : null;
-    if (capture) io.log?.(describeRecordedPosition(capture.header));
+    if (capture) io.log(describeRecordedPosition(capture.header));
     const capabilities = capture ? capture.header.capabilities : syntheticCapabilities();
     let range = capture ? recordedRange(capture.header, rangesOf(capabilities)) : DEFAULT_RANGE;
     // A replay's frames carry the recorded range; another one would put
     // the overlay's scale and the data out of step.
     const ranges = capture ? [range] : rangesOf(capabilities);
-    let power = cfg.power ?? POWER.transmit;
-    const antenna = capture ? null : cfg.antenna ?? null;
+    let power = cfg.power;
+    const antenna = capture ? null : cfg.antenna;
     let gain = { auto: true, value: 50 };
     let timer = null;
     let startedAt = 0;
@@ -303,7 +303,6 @@ export function createFakeRadar(cfg, io) {
 
     return {
         id,
-        mode: capture ? 'replay' : 'synthetic',
         capture,
         methods,
         start() {
@@ -315,8 +314,6 @@ export function createFakeRadar(cfg, io) {
             if (timer !== null) io.clearInterval(timer);
             timer = null;
         },
-        /** Tests: run one pump pass now. */
-        tick,
     };
 }
 
@@ -326,7 +323,7 @@ export function createFakeRadar(cfg, io) {
  * Example: { position: { latitude: 52.1, longitude: 4.3 } } ->
  *   "replay: capture recorded at 52.1, 4.3; spokes are drawn at the own position"
  */
-export function describeRecordedPosition(header) {
+function describeRecordedPosition(header) {
     const p = header.position;
     const where = p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude)
         ? `recorded at ${p.latitude}, ${p.longitude}`

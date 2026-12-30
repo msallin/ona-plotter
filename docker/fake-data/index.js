@@ -25,12 +25,11 @@ const targets = buildAisTargets(cfg);
 // --- TCP server ---
 // signalk-server's providers/tcp is a CLIENT - it connects to a
 // remote host:port and reads newline-delimited SignalK JSON. We are
-// that remote. Listen on LISTEN_PORT (default 10111); every connected
+// that remote. Listen on FAKE_LISTEN_PORT; every connected
 // client gets each tick's deltas written as a single newline per delta.
 // In practice the only client is the signalk-server container, but
 // the multi-client design lets a dev attach `nc` or `websocat` for
 // debugging.
-const LISTEN_PORT = parseInt(process.env.FAKE_LISTEN_PORT || '10111', 10);
 const clients = new Set();
 
 const server = net.createServer((socket) => {
@@ -41,7 +40,7 @@ const server = net.createServer((socket) => {
     // signalk-server may connect after the first static send.
     for (const d of staticDeltas(targets, new Date().toISOString())) socket.write(toLine(d));
 });
-server.listen(LISTEN_PORT, '0.0.0.0', () => {
+server.listen(cfg.listenPort, '0.0.0.0', () => {
     console.log(`[fake-data] listening on 0.0.0.0:${server.address().port}`);
 });
 
@@ -51,10 +50,7 @@ function toLine(delta) {
 
 function sendDelta(delta) {
     const line = toLine(delta);
-    for (const socket of clients) {
-        try { socket.write(line); }
-        catch { /* socket died; will be removed on close/error */ }
-    }
+    for (const socket of clients) socket.write(line);
 }
 
 // Counts AIS sends from 0, whichever cadence drives them, so static data
@@ -89,3 +85,7 @@ if (cfg.aisRateHz !== null) {
         sendAis(aisTick / cfg.aisRateHz);
     }, 1000 / cfg.aisRateHz);
 }
+
+// As the container's first process node gets no default for SIGTERM, and
+// `docker stop` would wait its ten seconds out before killing the pump.
+process.on('SIGTERM', () => process.exit(0));

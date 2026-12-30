@@ -186,7 +186,7 @@ test('relocateSpokes rewrites only lat and lon, in place', () => {
 test('relocateSpokes skips fields it does not know and stops at a damaged frame', () => {
     // An unknown varint field (9) and a 32-bit field (10) inside the spoke,
     // and an unknown top-level varint field (3), all skipped.
-    const spoke = encodeRadarMessage({ spokes: [{ angle: 1, lat: 1, lon: 2 }] }).subarray(2);
+    const spoke = encodeRadarMessage({ spokes: [{ angle: 1, range: 1, data: [], lat: 1, lon: 2 }] }).subarray(2);
     const extra = [9 << 3, 0x96, 0x01, (10 << 3) | 5, 1, 2, 3, 4];
     const body = [...extra, ...spoke];
     const frame = Uint8Array.from([3 << 3, 5, (2 << 3) | 2, body.length, ...body]);
@@ -195,7 +195,7 @@ test('relocateSpokes skips fields it does not know and stops at a damaged frame'
     assert.equal(tail.getFloat64(1, true), 10);
     assert.equal(tail.getFloat64(10, true), 20);
 
-    const good = encodeRadarMessage({ spokes: [{ angle: 1, lat: 1, lon: 2 }] });
+    const good = encodeRadarMessage({ spokes: [{ angle: 1, range: 1, data: [], lat: 1, lon: 2 }] });
     assert.doesNotThrow(() => relocateSpokes(good.slice(0, good.length - 4), 10, 20));
     assert.equal(relocateSpokes(Uint8Array.from([0xFF]), 0, 0), 0);
     assert.equal(relocateSpokes(new Uint8Array(0), 0, 0), 0);

@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canReadText, readText, replaceOnPaste } from './platform/clipboard.js';
+import { canReadText, readText, replaceOnPaste, focusUnlessMovedOn } from './platform/clipboard.js';
 
 function withClipboard(t, clipboard) {
     const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -31,4 +31,21 @@ test('a paste replaces the whole field', () => {
     replaceOnPaste(input);
     input.dispatchEvent(new Event('paste'));
     assert.equal(input.selected, true);
+});
+
+test('the field gets the focus unless the helm has gone on to another control', t => {
+    const button = {};
+    const body = {};
+    let focused = 0;
+    const input = { focus: () => focused++ };
+    const before = globalThis.document;
+    t.after(() => { globalThis.document = before; });
+    for (const [active, expected] of [[button, 1], [body, 2], [{}, 2]]) {
+        globalThis.document = { activeElement: active, body };
+        focusUnlessMovedOn(input, button);
+        assert.equal(focused, expected);
+    }
+    // A dialog closed meanwhile has no field any more.
+    globalThis.document = { activeElement: button, body };
+    assert.doesNotThrow(() => focusUnlessMovedOn(null, button));
 });

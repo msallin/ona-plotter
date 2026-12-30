@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const SOURCE = readFileSync(new URL('./errorRelayBoot.js', import.meta.url), 'utf8');
+const SCRIPT = new URL('./errorRelayBoot.js', import.meta.url);
+const SOURCE = readFileSync(SCRIPT, 'utf8');
 
 /** `answers` are the statuses of the posts in turn, 'lost' for a post that
  *  gets no answer; 200 once they are used up. */
@@ -36,7 +37,8 @@ function boot({ answers = [] } = {}) {
     context.window = context;
     context.location = { href: 'http://boat/signalk-onaplotter/map', origin: 'http://boat' };
     context.addEventListener = (type, fn) => { listeners[type] = fn; };
-    vm.runInContext(SOURCE, context);
+    // The file name is what makes coverage see the script.
+    vm.runInContext(SOURCE, context, { filename: SCRIPT.href });
     return {
         posts, logged, context, listeners, clock,
         showBanner() { banner.style.display = 'block'; mutated(); },
@@ -62,6 +64,66 @@ test('an unhandled rejection is posted, also one without an Error', () => {
     const app = boot();
     app.listeners.unhandledrejection({ reason: 'gone' });
     assert.deepEqual(onlyPost(app), { message: 'gone', stack: '', ...PAGE });
+});
+
+test('an error without an Error object is posted with its text', () => {
+    // A script of another origin, and an event that names nothing.
+    for (const [message, expected] of [['Script error.', 'Script error.'], ['', 'unknown']]) {
+        const app = boot();
+        app.listeners.error({ error: null, message });
+        assert.deepEqual(onlyPost(app), { message: expected, stack: '', ...PAGE });
+    }
+});
+
+test('a rejection without a reason is posted as such', () => {
+    const app = boot();
+    app.listeners.unhandledrejection({ reason: undefined });
+    assert.deepEqual(onlyPost(app), { message: 'unhandledrejection', stack: '', ...PAGE });
+});
+
+test('console.error with an Error is posted as that error', () => {
+    // Made in the page's realm, which instanceof asks for.
+    for (const [made, message, stack] of [
+        ["Object.assign(new Error('boom'), { stack: 'at z' })", 'boom', 'at z'],
+        ['Object.assign(new TypeError(), { stack: undefined })', 'TypeError', ''],
+    ]) {
+        const app = boot();
+        app.context.console.error('Unhandled', vm.runInContext(made, app.context));
+        assert.deepEqual(onlyPost(app), { message: `console.error: ${message}`, stack, ...PAGE });
+    }
+});
+
+test('console.error takes what is nothing or has no JSON', () => {
+    const app = boot();
+    const loop = {};
+    loop.self = loop;
+    app.context.console.error(null, loop);
+    assert.equal(onlyPost(app).message, 'console.error:  [object Object]');
+});
+
+test('an argument that cannot be written is left out of the log, not out of the console', () => {
+    const app = boot();
+    const bare = Object.create(null);
+    bare.self = bare;
+    assert.doesNotThrow(() => app.context.console.error(bare));
+    assert.equal(app.posts.length, 0);
+    assert.equal(app.logged.length, 1);
+});
+
+test('an error that cannot be posted does not throw from its listener', () => {
+    const app = boot();
+    assert.doesNotThrow(() => app.listeners.error({ error: { message: 1n } }));
+    assert.equal(app.posts.length, 0);
+});
+
+test('every source waits its turn behind a report just sent', () => {
+    const app = boot();
+    app.context.__onaErrorRelay.report({ message: 'first', stack: '' });
+    app.listeners.error({ error: { message: 'second' } });
+    app.listeners.unhandledrejection({ reason: 'third' });
+    app.context.__onaErrorRelay.report({ message: 'fourth', stack: '' });
+    app.showBanner();
+    assert.deepEqual(app.posts.map((p) => p.body.message), ['first']);
 });
 
 test('console.error is posted and still reaches the console', () => {

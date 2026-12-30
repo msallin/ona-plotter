@@ -17,10 +17,8 @@ function isIos() {
 
 function isStandalone() {
     // Installed to the home screen: already full.
-    try {
-        return window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches
-            || window.navigator.standalone === true;
-    } catch { return false; }
+    return window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches
+        || window.navigator.standalone === true;
 }
 
 function apiFullscreen() {

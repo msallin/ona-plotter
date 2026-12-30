@@ -13,14 +13,14 @@
 // A sibling that would not be smaller than the original is not written
 // (or removed if left over), so the server falls back to identity.
 
-import { readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
 import { isEntryPoint } from './cliEntry.mjs';
 import { filesUnder } from './files.mjs';
 
 /** Extensions worth compressing; images and fonts are already compressed. */
-export const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.json', '.svg', '.html', '.map']);
+const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.json', '.svg', '.html', '.map']);
 
 const ENCODERS = [
     ['.br', (buf) => brotliCompressSync(buf, {
@@ -31,7 +31,6 @@ const ENCODERS = [
 
 /** Compresses every compressible file under dir; returns how many were written. */
 export function precompressDir(dir) {
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) return 0;
     let written = 0;
     for (const rel of filesUnder(dir)) {
         if (!COMPRESSIBLE.has(extname(rel).toLowerCase())) continue;

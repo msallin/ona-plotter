@@ -291,7 +291,7 @@ export function drawPlot(ctx, state) {
     const rim = state.frame[FRAME.rim];
     const rangeM = d[LAYOUT.rangeM];
     // Centre and radius in CSS px, and CSS px per metre.
-    const plot = { cx: state.frame[FRAME.cx], cy: state.frame[FRAME.cy], rim, scale: rangeM > 0 ? rim / rangeM : 0 };
+    const plot = { cx: state.frame[FRAME.cx], cy: state.frame[FRAME.cy], rim, scale: rim / rangeM };
 
     drawRings(ctx, p, d, plot);
     if ((d[LAYOUT.flags] & FLAG.ownPosition) === 0) return;
@@ -537,10 +537,9 @@ let updateFailed = false;
  * and draws. Runs from the resize, theme / banner, pixel-ratio and
  * context-restore hooks, never from update. */
 function relayout() {
-    if (!attached) return;
     const { canvas, root, legend, state } = attached;
     const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = window.devicePixelRatio;
     state.cssWidth = rect.width;
     state.cssHeight = rect.height;
     const lr = legend.getBoundingClientRect();
@@ -602,14 +601,12 @@ function onThemeOrBanner() {
 // A device-pixel-ratio change (window dragged to another screen, zoom)
 // fires a resolution query for the old ratio; re-armed for each new one.
 function armDprWatch() {
-    if (!attached || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)');
+    const mq = window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)');
     attached.dprQuery = mq;
     mq.addEventListener('change', onDprChange, { once: true });
 }
 
 function onDprChange() {
-    if (!attached) return;
     relayout();
     armDprWatch();
 }
@@ -671,5 +668,5 @@ export function detach(canvas) {
     a.theme.disconnect();
     a.canvas.removeEventListener('contextrestored', relayout);
     for (const type of SWALLOWED_EVENTS) a.root.removeEventListener(type, swallow, SWALLOW_OPTIONS);
-    if (a.dprQuery) a.dprQuery.removeEventListener('change', onDprChange);
+    a.dprQuery.removeEventListener('change', onDprChange);
 }

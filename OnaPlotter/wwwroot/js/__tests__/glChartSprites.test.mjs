@@ -212,10 +212,36 @@ test('a border goes round the second colour', () => {
     assert.deepEqual(out.map((f) => f[0]), [css(RED), css(WHITE)]);
 });
 
+test('three colours are three bands, whichever way they lie', () => {
+    const colors = { fill: RED, fill2: WHITE, fill3: GREEN };
+    const heights = fills(draw(chart.SHAPE_CHART_BUOY_CAN, 30, colors));
+    assert.deepEqual(heights.map((f) => f[0]), [css(RED), css(WHITE), css(GREEN)]);
+    const upright = fills(draw(chart.SHAPE_CHART_BUOY_CAN, 30, { ...colors, pattern: chart.PATTERN_VERTICAL }));
+    assert.deepEqual(upright.map((f) => f[0]), [css(RED), css(WHITE), css(GREEN)]);
+});
+
+test('squares alternate, from the first colour at the top left', () => {
+    const out = fills(draw(chart.SHAPE_CHART_BUOY_CAN, 30, { fill: RED, fill2: WHITE, pattern: chart.PATTERN_SQUARES }));
+    assert.deepEqual(out, [
+        [css(RED), 'M-5,-12 L0,-12 L0,-7 L-5,-7 Z'], [css(WHITE), 'M0,-12 L5,-12 L5,-7 L0,-7 Z'],
+        [css(WHITE), 'M-5,-7 L0,-7 L0,-2 L-5,-2 Z'], [css(RED), 'M0,-7 L5,-7 L5,-2 L0,-2 Z'],
+    ]);
+});
+
+test('a diagonal parts the outline from its top right to its bottom left', () => {
+    const out = fills(draw(chart.SHAPE_CHART_BUOY_CAN, 30, { fill: RED, fill2: WHITE, pattern: chart.PATTERN_DIAGONAL }));
+    assert.deepEqual(out, [
+        [css(RED), 'M-5,-12 L5,-12 L-5,-2 Z'], [css(WHITE), 'M5,-12 L5,-2 L-5,-2 Z'],
+    ]);
+});
+
 test('squares inside a border', () => {
     const out = fills(draw(chart.SHAPE_CHART_BUOY_CAN, 30,
         { fill: WHITE, fill2: RED, fill3: GREEN, pattern: chart.PATTERN_BORDERED_SQUARES }));
     assert.deepEqual(out.map((f) => f[0]), [css(WHITE), css(RED), css(GREEN), css(GREEN), css(RED)]);
+    // Of two colours the border's is also that of the other squares.
+    const two = fills(draw(chart.SHAPE_CHART_BUOY_CAN, 30, { fill: WHITE, fill2: RED, pattern: chart.PATTERN_BORDERED_SQUARES }));
+    assert.deepEqual(two.map((f) => f[0]), [css(WHITE), css(RED), css(WHITE), css(WHITE), css(RED)]);
 });
 
 test('an unknown pattern or a missing second colour is solid', () => {

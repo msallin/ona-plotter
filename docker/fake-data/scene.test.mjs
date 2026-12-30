@@ -36,7 +36,7 @@ function position(delta) {
 test('parseConfig: defaults reproduce the historical scene', () => {
     assert.deepEqual(parseConfig({}), {
         seed: 42, tickMs: 1000, centreLat: 43.2, centreLon: -7.6,
-        aisCount: 5, aisRateHz: null, trackLoops: 0, atons: true,
+        aisCount: 5, aisRateHz: null, trackLoops: 0, atons: true, listenPort: 10111,
     });
 });
 
@@ -45,6 +45,13 @@ test('parseConfig: FAKE_ATONS is 0 or 1', () => {
     assert.equal(parseConfig({ FAKE_ATONS: '1' }).atons, true);
     assert.throws(() => parseConfig({ FAKE_ATONS: '2' }), /FAKE_ATONS/);
     assert.throws(() => parseConfig({ FAKE_ATONS: 'yes' }), /FAKE_ATONS/);
+});
+
+test('parseConfig: FAKE_LISTEN_PORT is a port, not whatever it starts with', () => {
+    assert.equal(parseConfig({ FAKE_LISTEN_PORT: '0' }).listenPort, 0);
+    for (const value of ['10111x', '-1', '65536']) {
+        assert.throws(() => parseConfig({ FAKE_LISTEN_PORT: value }), /FAKE_LISTEN_PORT/, value);
+    }
 });
 
 test('atonDeltas: one report per AtoN round the centre, each with its identity, type and virtual flag', () => {

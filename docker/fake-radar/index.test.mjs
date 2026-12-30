@@ -6,6 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { encodeCaptureHeader, encodeCaptureRecord } from './captureFile.mjs';
+import { decodeRadarMessage } from './spokeDecoder.mjs';
+import { encodeRadarMessage } from './spokeEncoder.mjs';
 
 const require = createRequire(import.meta.url);
 const fakeRadarPlugin = require('./index.js');
@@ -124,3 +130,80 @@ test('a transmitting radar\'s status says nothing about power', () => withEnv(as
         plugin.stop();
     }
 }));
+
+test('without FAKE_RADAR=1 the server keeps no radar', () => withEnv(async () => {
+    const { app, calls } = fakeApp();
+    const plugin = fakeRadarPlugin(app);
+    plugin.start();
+    await plugin.started;
+    plugin.stop();
+    assert.equal(calls.register, 0);
+    assert.match(calls.status.at(-1), /^Idle: set FAKE_RADAR=1/);
+}, { FAKE_RADAR: undefined }));
+
+test('a radar that is off says so', () => withEnv(async () => {
+    const { app, calls } = fakeApp();
+    const plugin = fakeRadarPlugin(app);
+    try {
+        plugin.start();
+        await plugin.started;
+        assert.match(calls.status.at(-1), /^Radar fake0: synthetic scene, started in off$/);
+    } finally {
+        plugin.stop();
+    }
+}, { FAKE_RADAR_POWER: 'off' }));
+
+test('a running radar reads the own vessel and feeds the server\'s spoke stream and deltas', (t) => withEnv(async () => {
+    t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_766_000_000_000 });
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    const emitted = [];
+    const deltas = [];
+    const { app } = fakeApp();
+    app.getSelfPath = (path) => (path === 'navigation.position' ? { value: { latitude: 43.25, longitude: -7.5 } } : undefined);
+    app.binaryStreamManager.emitData = (stream, data) => emitted.push({ stream, data });
+    app.handleMessage = (id, delta) => deltas.push({ id, delta });
+    const plugin = fakeRadarPlugin(app);
+    plugin.start();
+    await plugin.started;
+    now = 40;
+    t.mock.timers.tick(40);
+    plugin.stop();
+    now = 80;
+    t.mock.timers.tick(40);
+
+    assert.equal(emitted.length, 1, 'stopped: nothing more is sent');
+    assert.equal(emitted[0].stream, 'radars/fake0');
+    const [spoke] = decodeRadarMessage(emitted[0].data).spokes;
+    assert.deepEqual([spoke.lat, spoke.lon], [43.25, -7.5]);
+    assert.equal(deltas[0].id, 'ona-fake-radar');
+    assert.equal(deltas[0].delta.updates[0].values[0].path, 'radars.fake0.controls.power');
+}));
+
+test('a replay names its capture, its frames and a cut tail', async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ona-capture-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const capture = join(dir, 'c.spokes');
+    const frame = encodeRadarMessage({ spokes: [{ angle: 1, range: 1852, data: [3] }] });
+    const whole = Buffer.concat([
+        encodeCaptureHeader({ format: 1, radarId: 'r', capabilities: { spokesPerRevolution: 2048, maxSpokeLength: 512 } }),
+        encodeCaptureRecord(0, frame),
+    ]);
+    // The log line about the recorded position.
+    t.mock.method(console, 'log', () => {});
+    for (const [bytes, note] of [[whole, ''], [Buffer.concat([whole, Buffer.alloc(3)]), ', truncated tail dropped']]) {
+        writeFileSync(capture, bytes);
+        await withEnv(async () => {
+            const { app, calls } = fakeApp();
+            const plugin = fakeRadarPlugin(app);
+            try {
+                plugin.start();
+                await plugin.started;
+                assert.equal(calls.status.at(-1), `Radar fake0: replaying ${capture} (1 frames${note})`);
+            } finally {
+                plugin.stop();
+            }
+        }, { FAKE_RADAR_CAPTURE: capture });
+    }
+    assert.match(console.log.mock.calls[0].arguments[0], /^\[ona-fake-radar\] replay: /);
+});

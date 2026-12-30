@@ -130,7 +130,7 @@ test('without a true heading, magnetic plus variation turns spokes and antenna',
 
 // --- provider + pump ----------------------------------------------------
 
-function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, longitude: -7.6 }, log = undefined, power = undefined, antenna = undefined, magnetic = undefined } = {}) {
+function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, longitude: -7.6 }, log = () => {}, power = POWER.transmit, antenna = null, magnetic = undefined } = {}) {
     let now = 1000;
     const frames = [];
     const deltas = [];
@@ -152,7 +152,7 @@ function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, l
         });
     return {
         radar, frames, deltas,
-        advance(ms) { now += ms; radar.tick(); },
+        advance(ms) { now += ms; interval.fn(); },
         get interval() { return interval; },
     };
 }
@@ -199,6 +199,7 @@ test('the Radar API 3.4 bodies: lean list entry, state, capabilities, unknown id
     assert.equal((await m.getCapabilities('fake0')).spokesPerRevolution, SPOKES_PER_REVOLUTION);
     assert.deepEqual(await m.getControl('fake0', 'range'), { value: DEFAULT_RANGE });
     assert.equal(await m.getControl('fake0', 'nope'), null);
+    assert.equal(await m.getControl('other', 'range'), null);
     for (const call of [m.getRadarInfo, m.getCapabilities, m.getState]) assert.equal(await call('other'), null);
 });
 
@@ -245,6 +246,8 @@ test('without heading or position: no bearing, the scene centre as origin', () =
 test('a late tick caps the frame size; a stall longer than a revolution drops the backlog', () => {
     const h = harness();
     h.radar.start();
+    h.advance(0);
+    assert.equal(h.frames.length, 0, 'nothing is due yet');
     h.advance(1000);
     assert.equal(decodeRadarMessage(h.frames[0]).spokes.length, MAX_SPOKES_PER_FRAME);
     h.frames.length = 0;
@@ -299,14 +302,15 @@ function captureBytes(state) {
 test('replay serves the recorded capabilities and sends the frames verbatim at their cadence', async () => {
     const { bytes, frames, caps } = captureBytes({ status: 'transmit', controls: { range: { value: 5556 } } });
     const h = harness({ capture: bytes });
-    assert.equal(h.radar.mode, 'replay');
     assert.deepEqual(await h.radar.methods.getCapabilities('fake0'), caps);
     assert.equal((await h.radar.methods.getRadarInfo('fake0')).name, 'Replay of HALO A');
     assert.equal((await h.radar.methods.getState('fake0')).controls.range.value, 5556);
     h.radar.start();
     h.advance(0);
     assert.deepEqual(h.frames, [frames[0]]);
-    h.advance(150);
+    h.advance(50);
+    assert.deepEqual(h.frames, [frames[0]], 'nothing is due between two frames');
+    h.advance(100);
     assert.deepEqual(h.frames, [frames[0], frames[1]]);
     h.advance(150); // 300 ms: frame 2 at 200, then the loop (300 ms) restarts
     assert.deepEqual(h.frames, [frames[0], frames[1], frames[2], frames[0]]);
@@ -319,6 +323,20 @@ test('replay keeps its recorded range: another one is refused', async () => {
     assert.equal((await h.radar.methods.getState('fake0')).controls.range.value, 5556);
     assert.equal((await h.radar.methods.setControl('fake0', 'range', 1852)).success, false);
     assert.equal((await h.radar.methods.setControl('fake0', 'range', 5556)).success, true);
+});
+
+test('a capture that lists no supported ranges offers those of its range control, else the default', async () => {
+    const rangeOf = async (controls) => {
+        const bytes = Uint8Array.from(Buffer.concat([
+            encodeCaptureHeader({ format: 1, radarId: 'r', capabilities: { spokesPerRevolution: 4096, maxSpokeLength: 1024, controls } }),
+            encodeCaptureRecord(0, encodeRadarMessage({ spokes: [] })),
+        ]));
+        const h = harness({ capture: bytes });
+        return (await h.radar.methods.getState('fake0')).controls.range.value;
+    };
+    // As mayara lists them.
+    assert.equal(await rangeOf({ range: { validValues: [926, 3704] } }), 3704);
+    assert.equal(await rangeOf(undefined), DEFAULT_RANGE);
 });
 
 test('replay moves spokes recorded elsewhere to the own position, byte for byte otherwise', () => {

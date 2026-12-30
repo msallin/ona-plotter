@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const SOURCE = readFileSync(new URL('./pageHelpers.js', import.meta.url), 'utf8');
+const SCRIPT = new URL('./pageHelpers.js', import.meta.url);
+const SOURCE = readFileSync(SCRIPT, 'utf8');
 
 /** The helpers in a page of `globals`: context.listeners holds what they
  *  listen to on the document. */
@@ -21,7 +22,8 @@ function boot(globals = {}) {
         addEventListener: (type, fn) => { listeners[type] = fn; },
         ...globals.document,
     };
-    vm.runInContext(SOURCE, context);
+    // The file name is what makes coverage see the script.
+    vm.runInContext(SOURCE, context, { filename: SCRIPT.href });
     return context;
 }
 

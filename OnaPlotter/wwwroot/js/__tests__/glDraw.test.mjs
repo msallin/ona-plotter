@@ -38,7 +38,7 @@ function quads(entries) {
 
 const lines = (n = 1) => byteView(new Float32Array(n * LINE_FLOATS));
 
-function rig({ depthBits = 24, maxLayers = 256, casing } = {}) {
+function rig({ depthBits = 24, maxLayers = 256, casing = new Float32Array(4) } = {}) {
     const gl = createFakeGl({ depthBits, maxLayers });
     const programs = createPrograms(gl);
     const pool = createTilePool(gl, maxLayers);
@@ -47,7 +47,7 @@ function rig({ depthBits = 24, maxLayers = 256, casing } = {}) {
     const textures = createTextureStore(gl, 4096);
     const drawer = createDrawer(gl, depthBits, pool, createSlotMatrices(), textures, new Float32Array(3), casing);
     const atlas = gl.createTexture();
-    const draw = (cam = CAM) => drawer.draw(store, programs, cam, atlas);
+    const draw = (cam = CAM) => drawer.draw(store, programs, cam, atlas, null, null);
     const depth = (d) => d.uniforms.get('u_batch')[0];
     const depthHi = (d) => d.uniforms.get('u_batch')[1];
     return { gl, programs, store, pool, textures, drawer, draw, atlas, depth, depthHi };
@@ -152,6 +152,19 @@ test('tiles on two pages draw one call per page run; a tile the pool lacks is sk
     assert.deepEqual(r.gl.draws.map((x) => [x.page.id, x.instances]), [[r.pool.page(1).id, 2], [r.pool.page(2).id, 1]]);
     // Each run's attributes start at its first record.
     assert.deepEqual(r.gl.draws.map(runBase), [0, 3 * QUAD_FLOATS * 4]);
+});
+
+test('a tile let go while its batch is still in the order is skipped, the others are drawn', () => {
+    // One layer a page: each tile's page goes with it.
+    const r = rig({ maxLayers: 1 });
+    r.store.upload(1, BATCH_QUADS, 0, 4, 0, 0, quads([[11, 1], [12, 1]]));
+    r.store.setOrder(memoryView(Int32Array.of(1)));
+    const kept = r.pool.page(2);
+    r.pool.free(11);
+
+    r.draw();
+
+    assert.deepEqual(r.gl.draws.map((d) => d.page), [kept]);
 });
 
 test('coverage groups take descending depth slices; batches of one group share one', () => {
@@ -391,6 +404,20 @@ test('a line over the chart draws again as its casing, where the theme has one; 
     r.gl.draws.length = 0;
     r.draw();
     assert.deepEqual(passes(), [[0, 0], [0, 0]]);
+});
+
+test('in a cased group only its lines get a rim: a fill or an empty batch among them does not', () => {
+    const r = rig({ casing: Float32Array.of(0, 0, 0.25, 0.5) });
+    r.store.upload(1, BATCH_LINES, FIRST_CASED_SLOT, 1, 0.5, 0.5, lines(2));
+    r.store.upload(2, BATCH_LINES, FIRST_CASED_SLOT, 1, 0.5, 0.5, lines(0));
+    r.store.upload(3, BATCH_TRIANGLES, FIRST_CASED_SLOT, 1, 0.5, 0.5, byteView(new Float32Array(3 * TRI_FLOATS)));
+    r.store.setOrder(memoryView(Int32Array.of(1, 2, 3)));
+
+    r.draw();
+
+    const { line, tri } = r.programs;
+    assert.deepEqual(r.gl.draws.map((d) => d.program), [line, tri, line].map((p) => p.program.id));
+    assert.deepEqual(r.gl.draws[2].uniforms.get('u_rim'), [CASING_WIDTH_PX, 1]);
 });
 
 test('the rims of a coverage group draw after all its lines, and before the next group\'s', () => {

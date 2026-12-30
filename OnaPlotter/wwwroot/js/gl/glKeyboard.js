@@ -74,9 +74,8 @@ let lastId = 0;
 /** Listens on `doc` for `keys` and the arrows; `onKey(key, shift)` is C#'s
  *  callback. Returns the id for {@link detach}. */
 export function attach(keys, onKey, doc = globalThis.document) {
-    const bound = Array.from(keys ?? []);
     const handler = (e) => {
-        const action = keyAction(e, bound);
+        const action = keyAction(e, keys);
         if (!action) return;
         e.preventDefault();
         onKey(action.key, action.shift);

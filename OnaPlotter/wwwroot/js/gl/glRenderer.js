@@ -74,10 +74,6 @@ export const CONTEXT_ATTRIBUTES = Object.freeze({
 /** The largest atlas side: 4096, or less where the GPU's textures are smaller. */
 export const ATLAS_MAX_SIZE = 4096;
 
-export function atlasMaxSize(maxTextureSize) {
-    return Math.min(ATLAS_MAX_SIZE, maxTextureSize > 0 ? maxTextureSize : ATLAS_MAX_SIZE);
-}
-
 /** Packs "#rrggbb" / "rgb(a)(...)" (a canvas's normalised fillStyle) as Rgba.Packed. */
 export function packCssColor(normalized) {
     let r = 0, g = 0, b = 0, a = 255;
@@ -123,7 +119,7 @@ export function createGlRenderer(env, net) {
         depthBits = gl.getParameter(gl.DEPTH_BITS);
         if (!(depthBits >= MIN_DEPTH_BITS)) throw new Error(`gl: a ${depthBits}-bit depth buffer, ${MIN_DEPTH_BITS} needed`);
         maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-        atlasMax = atlasMaxSize(maxTextureSize);
+        atlasMax = Math.min(ATLAS_MAX_SIZE, maxTextureSize);
         pool = createTilePool(gl, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS));
         programs = createPrograms(gl);
         store = createBatchStore(gl, programs, pool);
@@ -157,10 +153,9 @@ export function createGlRenderer(env, net) {
     let themeObserver = null;
     let ratioQuery = null;
     // Its matches follows the system.
-    const reducedMotion = env.window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const reducedMotion = env.window.matchMedia('(prefers-reduced-motion: reduce)');
     let targetWidth = 1;
     let targetHeight = 1;
-    let interactive = false;
     const measured = new Float64Array(3);
     let ints = new Int32Array(0);
     const colorCanvas = env.createCanvas(1, 1).getContext('2d');
@@ -171,8 +166,9 @@ export function createGlRenderer(env, net) {
     const loader = createTileLoader({
         fetch: env.fetch,
         decode: (blob) => env.createImageBitmap(blob, { premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none' }),
-        upload: (id, bitmap) => (lost ? null : pool.add(id, bitmap)),
-        release: (id) => { if (!lost) pool.free(id); },
+        // A lost context leaves it nothing to upload or release (reset).
+        upload: (id, bitmap) => pool.add(id, bitmap),
+        release: (id) => pool.free(id),
         onLoaded: (id, w, h, page, t) => net.TileLoaded(id, w, h, page.id, page.layers, t),
         onBytes: (id, length, t) => net.TileBytesReady(id, length, t),
         onFailed: (id, status, t) => net.TileFailed(id, status, t),
@@ -188,7 +184,6 @@ export function createGlRenderer(env, net) {
 
     const onFrame = (t) => {
         rafId = 0;
-        if (lost) return;
         // Before the engine's frame, which then draws them. The next frame
         // takes the rest, also on a chart that is otherwise still.
         if (loader.uploadReady(t)) requestFrame();
@@ -260,11 +255,10 @@ export function createGlRenderer(env, net) {
     canvas.addEventListener('webglcontextrestored', onRestored);
 
     function measure() {
-        if (!host) return;
         // The unrounded CSS box: a fractional width (a 50% column, a
         // zoomed page) gets the backing store it really covers.
         const rect = host.getBoundingClientRect();
-        const dpr = env.devicePixelRatio() || 1;
+        const dpr = env.devicePixelRatio();
         measured[0] = rect.width;
         measured[1] = rect.height;
         measured[2] = dpr;
@@ -350,19 +344,19 @@ export function createGlRenderer(env, net) {
 
     function report() {
         measure();
-        input?.invalidateRect();
+        input.invalidateRect();
         net.Resize(measured[0], measured[1], measured[2]);
     }
 
     function watchRatio() {
         ratioQuery?.removeEventListener('change', onRatio);
-        ratioQuery = env.window.matchMedia?.(`(resolution: ${env.devicePixelRatio()}dppx)`) ?? null;
-        ratioQuery?.addEventListener('change', onRatio);
+        ratioQuery = env.window.matchMedia(`(resolution: ${env.devicePixelRatio()}dppx)`);
+        ratioQuery.addEventListener('change', onRatio);
     }
 
     function onRatio() {
         watchRatio();
-        input?.updateRatio();
+        input.updateRatio();
         report();
     }
 
@@ -394,8 +388,8 @@ export function createGlRenderer(env, net) {
         setView(lat, lon, zoom) { net.CameraJump(lat, lon, zoom); },
         screenPointOf(lat, lon) {
             cameraScreenPoint(hasDrawn ? drawn : camera, lat, lon, point);
-            const box = host?.getBoundingClientRect();
-            return { x: (box?.left ?? 0) + point[0], y: (box?.top ?? 0) + point[1] };
+            const box = host.getBoundingClientRect();
+            return { x: box.left + point[0], y: box.top + point[1] };
         },
         loseContext,
         restoreContext,
@@ -444,7 +438,7 @@ export function createGlRenderer(env, net) {
             observer.observe(host);
             env.window.addEventListener('online', onOnline);
             watchRatio();
-            reducedMotion?.addEventListener('change', onReducedMotion);
+            reducedMotion.addEventListener('change', onReducedMotion);
             measure();
             host.setAttribute(ATTR.map, '');
             installTestHandle(handle);
@@ -461,7 +455,7 @@ export function createGlRenderer(env, net) {
             observer?.disconnect();
             themeObserver?.disconnect();
             ratioQuery?.removeEventListener('change', onRatio);
-            reducedMotion?.removeEventListener('change', onReducedMotion);
+            reducedMotion.removeEventListener('change', onReducedMotion);
             env.window.removeEventListener('online', onOnline);
             chrome?.destroy();
             removeTestHandle(handle);
@@ -560,9 +554,9 @@ export function createGlRenderer(env, net) {
          * 0 dark, 1 light, 2 high contrast, which also has the light class.
          */
         pageTheme() {
-            const classes = env.document.documentElement?.classList;
-            if (classes?.contains(themeClass('high-contrast'))) return 2;
-            return classes?.contains(EFFECTIVE_LIGHT_CLASS) ? 1 : 0;
+            const classes = env.document.documentElement.classList;
+            if (classes.contains(themeClass('high-contrast'))) return 2;
+            return classes.contains(EFFECTIVE_LIGHT_CLASS) ? 1 : 0;
         },
 
         /** The canvas takes this look's colour tokens (app.css). */
@@ -579,7 +573,7 @@ export function createGlRenderer(env, net) {
 
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */
         prefersReducedMotion() {
-            return reducedMotion?.matches === true;
+            return reducedMotion.matches;
         },
 
         resolveColor(spec) {
@@ -592,14 +586,9 @@ export function createGlRenderer(env, net) {
 
         setTooltip(html) { chrome?.setTooltip(html); },
         placeTooltip(x, y) { chrome?.placeTooltip(x, y); },
-        setInteractive(value) {
-            if (value === interactive) return;
-            interactive = value;
-            host?.classList.toggle('ona-gl-interactive', value);
-        },
+        setInteractive(value) { host?.classList.toggle('ona-gl-interactive', value); },
         setAttribution(html) { chrome?.setAttribution(html); },
         setZoomButtons(canIn, canOut) { chrome?.setZoomButtons(canIn, canOut); },
-        loseContext,
         restoreContext,
 
         /** Loses the context and restores it on a later task; false (and

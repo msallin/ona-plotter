@@ -77,7 +77,7 @@ export const OFFLINE_HEADER = 'X-Ona-Offline';
 const TOKEN = /\{(z|x|y|-y|s|r)\}/;
 
 export function compileTemplate(template) {
-    return String(template).split(TOKEN);
+    return template.split(TOKEN);
 }
 
 /** The URL of a tile from a compiled template. */
@@ -157,7 +157,6 @@ export function createTileLoader(deps) {
 
     function onTimeout(id) {
         const entry = inflight.get(id);
-        if (!entry) return;
         entry.ctrl.abort();
         fail(entry, 0);
     }
@@ -173,8 +172,6 @@ export function createTileLoader(deps) {
     // An unknown source: the reply goes out on its own task, as a fetch's
     // would, so C# never hears of a tile inside the call that asked.
     function onUnknown(id) {
-        const entry = inflight.get(id);
-        if (!entry) return;
         inflight.delete(id);
         deps.onFailed(id, 0, deps.now());
     }
@@ -190,7 +187,7 @@ export function createTileLoader(deps) {
             // The service worker's own answer for a fetch that never
             // reached the network: no server spoke, so it is status 0
             // (offline), not the 504 it carries.
-            const offline = response.headers?.get(OFFLINE_HEADER) === '1';
+            const offline = response.headers.get(OFFLINE_HEADER) === '1';
             if (offline || !response.ok) {
                 // Let the connection go without reading the error page.
                 response.body?.cancel().catch(ignore);
@@ -200,7 +197,7 @@ export function createTileLoader(deps) {
             const isData = entry.kind === SOURCE_BYTES;
             // The length on the wire, less than the file's when compressed:
             // the file itself is checked too.
-            if (isData && Number(response.headers?.get('content-length')) > MAX_TILE_BYTES) {
+            if (isData && Number(response.headers.get('content-length')) > MAX_TILE_BYTES) {
                 response.body?.cancel().catch(ignore);
                 fail(entry, TILE_UNUSABLE);
                 return;

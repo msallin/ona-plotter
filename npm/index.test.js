@@ -78,6 +78,7 @@ describe('resolvePrecompressedFile', () => {
         assert.equal(resolvePrecompressedFile(root, '/sub/'), null);
         assert.equal(resolvePrecompressedFile(root, '/a%00.wasm'), null);
         assert.equal(resolvePrecompressedFile(root, '/%E0%A4%A'), null);
+        assert.equal(resolvePrecompressedFile(root, '/.'), null, 'the root itself');
     });
 });
 
@@ -168,6 +169,19 @@ describe('createPrecompressedMiddleware', () => {
         assert.equal(res.headers['content-type'], undefined);
         assert.equal(nextCalls, 1);
     });
+
+    it('leaves the response alone when the send went through or has begun', () => {
+        for (const [err, headersSent] of [[undefined, false], [new Error('aborted'), true]]) {
+            const res = fakeRes();
+            let nextCalls = 0;
+            mw({ method: 'GET', path: '/dotnet.native.wasm', headers: { 'accept-encoding': 'br' } },
+                res, () => nextCalls++);
+            res.headersSent = headersSent;
+            res.cb(err);
+            assert.equal(res.headers['content-encoding'], 'br');
+            assert.equal(nextCalls, 0);
+        }
+    });
 });
 
 describe('useBeforeStatic', () => {
@@ -201,6 +215,13 @@ describe('useBeforeStatic', () => {
         function mw() { }
         assert.equal(useBeforeStatic(app, '/pkg/_framework', mw, '/pkg/_framework/probe.wasm'), false);
         assert.equal(stack[stack.length - 1].name, 'mw');
+    });
+
+    it('returns false when the router does not hold the handler as given', () => {
+        const stack = [{ ...staticLayer }];
+        const app = { _router: { stack }, use(mount, fn) { stack.push({ handle: (...args) => fn(...args) }); } };
+        assert.equal(useBeforeStatic(app, '/pkg/_framework', function mw() { }, '/pkg/_framework/x'), false);
+        assert.equal(stack[0].name, 'serveStatic');
     });
 
     it('returns false when the router internals are unknown', () => {
@@ -271,6 +292,12 @@ describe('error log', () => {
         assert.equal(log.lines.length, 61);
     });
 
+    it('logs a report without a body as one without a message', () => {
+        const log = errorLog();
+        assert.equal(log.send(undefined), 200);
+        assert.match(log.lines[0], / {2}\| no message$/);
+    });
+
     it('answers 400 to a body it cannot read', () => {
         const log = errorLog();
         assert.equal(log.send({ message: { toString: null } }), 400);
@@ -330,6 +357,12 @@ describe('plugin lifecycle', () => {
         assert.equal(nextCalls, 0);
     });
 
+    it('takes an error report on its own clock while running', () => {
+        const app = fakeApp();
+        createPlugin(app, deployDir()).start();
+        assert.deepEqual(call(app.routes.post[0].h).res.sent, { ok: true });
+    });
+
     it('falls through on every route once stopped', () => {
         const app = fakeApp();
         const plugin = createPlugin(app, deployDir());
@@ -359,6 +392,22 @@ describe('plugin lifecycle', () => {
         createPlugin(app, base).start();
         assert.match(error, /index\.html missing/);
         assert.equal(app.routes.get.length, 0);
+    });
+
+    it('is made for the folder it is installed in, with no settings to fill in', () => {
+        const plugin = require('./index.js')(fakeApp());
+        assert.equal(plugin.id, path.basename(__dirname));
+        assert.deepEqual(plugin.schema(), { type: 'object', properties: {} });
+    });
+
+    it('says so when its files cannot be served compressed ahead of express.static', () => {
+        const app = fakeApp();
+        app._router = undefined;
+        app.use = () => {};
+        const debugged = [];
+        app.debug = (m) => debugged.push(m);
+        createPlugin(app, deployDir()).start();
+        assert.deepEqual(debugged.map((m) => /precompressed (\S+)\//.exec(m)[1]), ['_framework', 'js', 'css']);
     });
 
     it('mounts the precompressed dirs under the package prefix', () => {

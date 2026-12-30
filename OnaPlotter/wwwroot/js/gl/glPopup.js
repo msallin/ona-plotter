@@ -76,7 +76,7 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
     const viewport = doc.getElementById(elementId)?.closest('.map-viewport');
     const host = viewport?.querySelector(HOST);
     if (!host) return 0;
-    const container = host.closest('.map-container') ?? host.parentElement ?? host;
+    const container = host.closest('.map-container');
     const w = {
         id: ++lastId, viewport, host, container, onSize, onHud,
         boxes: new Map(),
@@ -90,7 +90,7 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
         move: createMover(env),
     };
     w.sizes = new env.ResizeObserver((entries) => {
-        for (const entry of entries) report(w, entry.target, entry);
+        for (const entry of entries) report(w, entry);
     });
     const updateHud = () => {
         if (measureHud(w)) w.onHud();
@@ -170,11 +170,8 @@ function scan(w) {
     const seen = new Set();
     for (const el of w.host.querySelectorAll(`[${ANCHOR}]`)) {
         const id = Number(el.getAttribute(ANCHOR));
-        if (!Number.isInteger(id)) continue;
         seen.add(id);
-        const known = w.boxes.get(id);
-        if (known?.el === el) continue;
-        if (known) w.sizes.unobserve(known.el);
+        if (w.boxes.has(id)) continue;
         w.boxes.set(id, { el, x: null, y: null, tipX: null, side: -1, placed: false, w: -1, h: -1 });
         w.sizes.observe(el);
     }
@@ -187,13 +184,11 @@ function scan(w) {
 
 // A box's size to C#, when it changed. The border box: the transform and
 // the tip (positioned outside the box) do not count.
-function report(w, el, entry) {
-    const id = Number(el.getAttribute(ANCHOR));
+function report(w, entry) {
+    const id = Number(entry.target.getAttribute(ANCHOR));
     const box = w.boxes.get(id);
-    if (!box || box.el !== el) return;
-    const border = entry?.borderBoxSize?.[0];
-    const width = border ? border.inlineSize : el.offsetWidth;
-    const height = border ? border.blockSize : el.offsetHeight;
+    if (!box) return;
+    const { inlineSize: width, blockSize: height } = entry.borderBoxSize[0];
     if (width === box.w && height === box.h) return;
     box.w = width;
     box.h = height;

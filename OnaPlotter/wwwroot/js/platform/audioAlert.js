@@ -38,7 +38,6 @@ function ensureContext() {
 }
 
 function onStateChange() {
-    if (!audioCtx) return;
     if (audioCtx.state !== 'running') {
         armGestureUnlock();
         return;
@@ -120,7 +119,7 @@ function playAlarmBeep() {
 export function startAlarm(intervalMs) {
     stopAlarm();
     playAlarmBeep();
-    alarmInterval = setInterval(playAlarmBeep, intervalMs || 3000);
+    alarmInterval = setInterval(playAlarmBeep, intervalMs);
 }
 
 export function stopAlarm() {

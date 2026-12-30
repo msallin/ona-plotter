@@ -239,8 +239,6 @@ function drawGlyph(ctx, category) {
             ctx.moveTo(-2.5, 0); ctx.lineTo(2.5, 0); ctx.moveTo(0, -2.5); ctx.lineTo(0, 2.5);
             ctx.stroke();
             break;
-        default:
-            break;
     }
 }
 
@@ -408,7 +406,7 @@ export function measureLabel(ctx, dpr, family, looks, look, text, out, at) {
 
 /** measureLabel for the first `count` texts, text i in look lookOf[i], into out[2i]. */
 export function measureLabels(ctx, dpr, family, looks, texts, lookOf, count, out) {
-    for (let i = 0; i < count; i++) measureLabel(ctx, dpr, family, looks, lookOf[i], texts[i] ?? '', out, 2 * i);
+    for (let i = 0; i < count; i++) measureLabel(ctx, dpr, family, looks, lookOf[i], texts[i], out, 2 * i);
 }
 
 function roundedRect(ctx, x, y, w, h, r) {
@@ -479,7 +477,7 @@ export function addLabels(slot, dpr, family, looks, texts, placements, count, up
         const w = placements[p + 3];
         const h = placements[p + 4];
         clearSlot(slot, ctx, w + 2 * PADDING, h + 2 * PADDING);
-        drawLabel(ctx, dpr, family, looks, placements[p], texts[i] ?? '', PADDING, PADDING, w, h);
+        drawLabel(ctx, dpr, family, looks, placements[p], texts[i], PADDING, PADDING, w, h);
         upload(slot, placements[p + 1] - PADDING, placements[p + 2] - PADDING);
     }
 }
@@ -503,7 +501,7 @@ export function rasterizeLabels(createCanvas, dpr, family, looks, texts, placeme
     const ctx = canvas.getContext('2d');
     for (let i = 0; i < count; i++) {
         const p = i * PLACEMENT_STRIDE;
-        drawLabel(ctx, dpr, family, looks, placements[p], texts[i] ?? '',
+        drawLabel(ctx, dpr, family, looks, placements[p], texts[i],
             placements[p + 1], placements[p + 2], placements[p + 3], placements[p + 4]);
     }
     return canvas;

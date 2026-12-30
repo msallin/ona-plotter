@@ -54,8 +54,7 @@
                 var bs;
                 if (safe === 'dark') bs = 'dark';
                 else if (safe === 'system') {
-                    bs = (window.matchMedia
-                        && window.matchMedia('(prefers-color-scheme: dark)').matches)
+                    bs = window.matchMedia('(prefers-color-scheme: dark)').matches
                         ? 'dark' : 'light';
                 } else bs = 'light';
                 var html = document.documentElement;
@@ -163,12 +162,8 @@
         // was loaded above. Stays empty otherwise so the loading
         // screen doesn't show a stale "build undefined" stamp.
         (function () {
-            try {
-                var b = window.OnaPlotterBuild;
-                if (!b) return;
-                var el = document.getElementById('bootVersion');
-                if (el) el.textContent = 'build ' + b.hash + ' · ' + b.utc + ' UTC';
-            } catch (_) { /* boot-time decoration; never block boot. */ }
+            var b = window.OnaPlotterBuild;
+            if (b) document.getElementById('bootVersion').textContent = 'build ' + b.hash + ' · ' + b.utc + ' UTC';
         })();
     </script>
     <script src="_framework/blazor.webassembly.js"></script>

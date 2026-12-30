@@ -43,20 +43,17 @@ export function parseRules(src) {
     let line = 1;
     const n = src.length;
 
+    const advance = stop => {
+        for (; i < stop; i++) if (src[i] === '\n') line++;
+    };
     const skipComment = () => {
         const end = src.indexOf('*/', i + 2);
-        const stop = end < 0 ? n : end + 2;
-        for (let k = i; k < stop; k++) if (src[k] === '\n') line++;
-        i = stop;
+        advance(end < 0 ? n : end + 2);
     };
     const skipString = quote => {
-        i++;
-        while (i < n && src[i] !== quote) {
-            if (src[i] === '\\') i++;
-            else if (src[i] === '\n') line++;
-            i++;
-        }
-        i++;
+        let close = i + 1;
+        while (close < n && src[close] !== quote) close += src[close] === '\\' ? 2 : 1;
+        advance(Math.min(close + 1, n));
     };
     const skipWhitespace = () => {
         while (i < n) {
@@ -175,7 +172,6 @@ export function specificity(selector) {
     const fn = /:(is|not|has|matches|where)\(/g;
     let at = 0;
     for (let m; (m = fn.exec(selector)) !== null;) {
-        if (m.index < at) continue;
         const open = m.index + m[0].length;
         let close = open;
         for (let depth = 1; close < selector.length; close++) {
@@ -184,7 +180,8 @@ export function specificity(selector) {
         }
         s += selector.slice(at, m.index) + ' ';
         if (m[1] !== 'where') {
-            const best = splitSelectors(selector.slice(open, close)).map(specificity).sort(compareSpecificity).pop() ?? [0, 0, 0];
+            const args = splitSelectors(selector.slice(open, close)).map(specificity);
+            const best = [[0, 0, 0], ...args].sort(compareSpecificity).at(-1);
             a += best[0]; b += best[1]; c += best[2];
         }
         at = close + 1;
@@ -229,7 +226,7 @@ const SHORTHANDS = {
  * padding: 4px; padding-left: 2px  (padding-left) -> padding-left: 2px
  * </code>
  */
-export function winningDeclaration(decls, prop) {
+function winningDeclaration(decls, prop) {
     let win = null;
     for (const d of decls) {
         if (!propertiesOverlap(d.prop, prop)) continue;
@@ -292,7 +289,7 @@ export function lastCompound(selector) {
         if (next === s) break;
         s = next;
     }
-    return s.trim().split(/\s*[>+~]\s*|\s+/).pop() ?? '';
+    return splitLastCompound(s)[1];
 }
 
 /**

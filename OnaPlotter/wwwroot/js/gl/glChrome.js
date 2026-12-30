@@ -63,7 +63,7 @@ export function createChrome(container, doc, onZoom, css = globalThis) {
 
     return {
         setTooltip(html) {
-            if (html === null || html === undefined) {
+            if (html === null) {
                 tooltip.style.display = 'none';
                 shown = false;
                 return;

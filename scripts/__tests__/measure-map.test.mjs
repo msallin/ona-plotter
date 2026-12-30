@@ -1,10 +1,13 @@
-// The numbers measure-map.mjs works out: of the frames it measured, and how
-// far the chart moved. Run via:
+// What measure-map.mjs works out from the frames it measured and how far the
+// chart moved, and a whole run of it in a browser of the test's. Run via:
 //   node --test scripts/__tests__/measure-map.test.mjs
 
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { legs, movedPx, panSeconds, summarize } from '../measure-map.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { legs, measureMap, movedPx, panSeconds, summarize } from '../measure-map.mjs';
+import { fakeBrowser } from './measureMapBrowser.mjs';
 
 describe('movedPx', () => {
     // At zoom 0 the world is 256 px wide.
@@ -67,4 +70,102 @@ describe('summarize', () => {
     it('refuses none', () => {
         assert.throws(() => summarize([]), /no frames/);
     });
+});
+
+// --- a whole run -----------------------------------------------------------
+
+/** The lines a run prints. */
+function printed(t) {
+    const lines = [];
+    t.mock.method(console, 'log', line => lines.push(line));
+    return lines;
+}
+
+const run = (browser, ...argv) => measureMap(['--seconds', '1', ...argv], () => browser.chromium);
+
+test('a run in a browser of its own: the chart as asked, the four legs, Follow off and on again', async (t) => {
+    const lines = printed(t);
+    const browser = fakeBrowser(t, { follow: 'on' });
+    await run(browser, '--url', 'http://boat/map', '--throttle', '4', '--view', '52,4,12', '--chart', 'sea');
+
+    assert.deepEqual(browser.log.filter(entry => !entry.startsWith('wait ')), [
+        'launch', 'page 1280x800', 'goto http://boat/map', 'follow off', 'view 52,4,12',
+        'cpu 4', 'cpu 1', 'follow on', 'close',
+    ]);
+    assert.equal(browser.storage.get('ona.enabledChartIds.v1'), 'sea');
+    assert.equal(browser.storage.get('ona.chartsSeeded.v1'), 'true');
+    assert.ok(browser.storage.size > 4, 'the welcome and the other hints are dismissed');
+    assert.equal(lines[0], 'CPU throttled 4x');
+    assert.deepEqual(lines.slice(1).map(line => line.split(/ {2,}| \d+ frames/)[0].trim()), ['pan', 'zoom in', 'zoom out', 'turn']);
+    assert.match(lines[1], / 10 frames: median 100\.0 ms, p95 100\.0 ms, longest 100\.0 ms, over 50 ms: 10$/);
+    assert.deepEqual(browser.fingers(), [], 'every finger is lifted');
+});
+
+test('a run in a browser that runs already takes its page as it is', async (t) => {
+    printed(t);
+    const browser = fakeBrowser(t);
+    const listeners = process.listenerCount('SIGINT');
+    await run(browser, '--cdp', 'http://pi:9222', '--chart', 'sea');
+
+    assert.deepEqual(browser.log.filter(entry => !entry.startsWith('wait ')), ['connect http://pi:9222', 'cpu 1', 'cpu 1', 'close']);
+    assert.equal(browser.storage.size, 0, 'the charts stay as the helm has them');
+    assert.equal(process.listenerCount('SIGINT'), listeners);
+});
+
+test('Follow that is about to switch on again counts as on', async (t) => {
+    printed(t);
+    const browser = fakeBrowser(t, { follow: 'waiting' });
+    await run(browser, '--cdp', 'http://pi:9222');
+    assert.deepEqual(browser.log.filter(entry => entry.startsWith('follow')), ['follow off', 'follow on']);
+});
+
+test('Follow that stays on fails the run', async (t) => {
+    const browser = fakeBrowser(t, { follow: 'stuck' });
+    await assert.rejects(run(browser, '--url', 'http://boat/map'), /Follow does not switch off/);
+    assert.equal(browser.log.at(-1), 'close');
+});
+
+test('a chart that is not at --view fails the run, and Follow comes back', async (t) => {
+    const browser = fakeBrowser(t, { follow: 'on', holds: true });
+    await assert.rejects(run(browser, '--url', 'http://boat/map', '--view', '10,10,9'), /the chart is at 50,5,10, not at 10,10,9/);
+    assert.deepEqual(browser.log.slice(-2), ['follow on', 'close']);
+});
+
+test('a chart that does not move as asked fails the run, with the CPU let go', async (t) => {
+    const browser = fakeBrowser(t, { holds: true });
+    await assert.rejects(run(browser, '--url', 'http://boat/map', '--throttle', '2'), /the chart did not pan/);
+    assert.deepEqual(browser.log.filter(entry => entry.startsWith('cpu')), ['cpu 2', 'cpu 1']);
+});
+
+test('a page whose chart goes in the middle of a leg fails it with every finger lifted', async (t) => {
+    const browser = fakeBrowser(t, { breaksAtFrame: 3 });
+    await assert.rejects(run(browser, '--url', 'http://boat/map'), /the chart is gone/);
+    assert.deepEqual(browser.fingers(), []);
+});
+
+for (const [what, leg] of [['pan', 'a finger down'], ['turn', 'the camera turning']]) {
+    test(`Ctrl+C on the helm's browser ends the ${what} and puts Follow back`, async (t) => {
+        t.mock.timers.enable({ apis: ['setInterval'] });
+        printed(t);
+        const browser = fakeBrowser(t, {
+            follow: 'on',
+            onFrame: () => {
+                if (leg === 'a finger down' ? browser.fingers().length === 1 : browser.turning()) {
+                    process.emit('SIGINT');
+                    t.mock.timers.tick(500);
+                }
+            },
+        });
+        await assert.rejects(run(browser, '--cdp', 'http://pi:9222'), /interrupted/);
+        assert.deepEqual(browser.fingers(), []);
+        assert.equal(browser.turning(), false);
+        assert.deepEqual(browser.log.slice(-2), ['follow on', 'close']);
+    });
+}
+
+test('CLI: without an address it fails with the usage', () => {
+    const script = fileURLToPath(new URL('../measure-map.mjs', import.meta.url));
+    const { status, stderr } = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    assert.notEqual(status, 0);
+    assert.match(stderr, /usage: measure-map\.mjs --url URL \| --cdp URL/);
 });

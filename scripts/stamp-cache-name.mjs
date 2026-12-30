@@ -97,7 +97,7 @@ const FINGERPRINTED = /^(.+)\.(?:[a-z0-9]{10}|[A-Z0-9]{8})(\.[a-z]+)$/;
  *   wwwroot/js/platform/viewport.js          -> "js/platform/viewport.js"
  *   wwwroot/js/deadman.js.br                 -> (skipped)
  */
-export function publishedAssets(wwwroot) {
+function publishedAssets(wwwroot) {
     const assets = [];
     for (const name of PRECACHED_DIRS) {
         const dir = join(wwwroot, name);
@@ -238,7 +238,13 @@ export function verifyServiceWorker(swPath) {
         problems.push('no PUBLISHED_ASSETS declaration');
         return problems;
     }
-    const assets = JSON.parse(listed.slice(listed.indexOf('['), -1));
+    let assets;
+    try {
+        assets = JSON.parse(listed.slice(listed.indexOf('['), -1));
+    } catch {
+        problems.push('PUBLISHED_ASSETS is not a JSON list');
+        return problems;
+    }
     for (const name of PRECACHED_DIRS) {
         if (!assets.some((rel) => rel.startsWith(`${name}/`))) problems.push(`PUBLISHED_ASSETS lists nothing under ${name}/`);
     }
