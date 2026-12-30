@@ -214,8 +214,7 @@ public class SignalkTideForecastSeederTests
             return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("") };
         }, data);
 
-        try { await r.Seeder.SeedAsync(cts.Token); }
-        catch (OperationCanceledException) { }
+        await Assert.That(async () => await r.Seeder.SeedAsync(cts.Token)).Throws<OperationCanceledException>();
 
         await Assert.That(r.Data.TideForecast).IsSameReferenceAs(newer);
         await Assert.That(r.Changed).IsEqualTo(0);

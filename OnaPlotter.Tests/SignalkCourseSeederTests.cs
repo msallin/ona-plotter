@@ -64,6 +64,24 @@ public class SignalkCourseSeederTests
     }
 
     [Test]
+    [Arguments("185.2", 185.2)]
+    [Arguments("\"185.2\"", null)]
+    [Arguments("null", null)]
+    public async Task SeedAsync_ArrivalCircle_IsKnownFromTheStart(string circle, double? metres)
+    {
+        string body = $$$"""{"arrivalCircle":{{{circle}}},"nextPoint":{"position":{"latitude":58.41,"longitude":-6.27} } }""";
+        var data = new NavigationData();
+        var seeder = new SignalkCourseSeeder(
+            ApiTestHelpers.JsonClient(_ => body), new FakeBaseUrl(), data,
+            NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        await Assert.That(data.CourseArrivalCircleMeters).IsEqualTo(metres);
+        await Assert.That(data.CourseNextPointLatitude).IsEqualTo(58.41);
+    }
+
+    [Test]
     public async Task SeedAsync_ReversedRoute_SeedsTheDirection()
     {
         // Undo of a stopped route restores its direction: the seed must

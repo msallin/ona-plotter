@@ -110,6 +110,26 @@ public class SignalkClientByteParseTests
     }
 
     [Test]
+    [Arguments("", 0)]
+    [Arguments("null", 0)]
+    [Arguments("""{"context":"vessels.self","updates":[null]}""", 1)]
+    public async Task An_Unusable_Message_Costs_Only_Itself(string message, int warnings)
+    {
+        var store = TestAis.Store();
+        var log = new RecordingLoggerFactory();
+        var c = NewClient(store, log);
+
+        c.ProcessMessage(message);
+        c.ProcessMessage("""
+            {"context":"vessels.urn:mrn:imo:mmsi:244111222",
+             "updates":[{"values":[{"path":"navigation.position","value":{"latitude":47.4,"longitude":8.5}}]}]}
+            """);
+
+        await Assert.That(store.Count).IsEqualTo(1);
+        await Assert.That(log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(warnings);
+    }
+
+    [Test]
     public async Task A_Text_Of_The_Server_Changes_Nothing_And_Is_Logged_Once()
     {
         const string text = "\"Only 'instant' and 'fixed' policies supported, ignoring policy ideal\"";

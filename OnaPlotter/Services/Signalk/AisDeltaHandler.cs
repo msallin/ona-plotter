@@ -198,7 +198,8 @@ internal sealed class AisDeltaHandler
         public ReadOnlySpan<char> TargetId => Path.AsSpan(TargetStart, TargetEnd - TargetStart);
         /// <summary>False for the spec shape (path ends at the target id).</summary>
         public bool HasField => TargetEnd < Path.Length;
-        public ReadOnlySpan<char> Field => HasField ? Path.AsSpan(TargetEnd + 1) : default;
+        /// <summary>Only of a path that has one (<see cref="HasField"/>).</summary>
+        public ReadOnlySpan<char> Field => Path.AsSpan(TargetEnd + 1);
 
         /// <summary><c>radar.&lt;rid&gt;.&lt;tid&gt;</c>, the AIS-store context.</summary>
         public string BuildContext()

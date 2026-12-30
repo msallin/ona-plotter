@@ -67,6 +67,30 @@ public class SignalkDeltaDispatcherTests
     }
 
     [Test]
+    [Arguments("vessels.self")]
+    [Arguments("vessels.urn:mrn:imo:mmsi:222222222")]
+    [Arguments("atons.urn:mrn:imo:mmsi:992351234")]
+    public async Task AnUpdateWithoutValues_AndAValueWithoutAPath_CostTheirNeighboursNothing(string context)
+    {
+        // An update can carry only the units of its paths.
+        var r = NewRig();
+        var resources = new List<string>();
+        r.Dispatcher.OnResourceDelta += (type, id, _) => resources.Add($"{type}/{id}");
+
+        Dispatch(r, $$$"""
+            {"context":"{{{context}}}","updates":[
+              {"meta":[{"path":"navigation.position","value":{"description":"Where"}}]},
+              {"values":[{"value":1},
+                         {"path":"navigation.position","value":{"latitude":51.5,"longitude":1.0}},
+                         {"path":"resources.notes.n1","value":null}]}]}
+            """);
+
+        double?[] latitudes = [r.Data.Latitude, .. r.Ais.GetVessels().Select(v => v.Latitude), .. r.Atons.GetAtons().Select(a => a.Latitude)];
+        await Assert.That(latitudes.OfType<double>()).IsEquivalentTo([51.5]);
+        await Assert.That(resources).IsEquivalentTo(["notes/n1"]);
+    }
+
+    [Test]
     public async Task UpdateLessFrameWithoutVersion_DoesNotTouchTheOffset()
     {
         // A PUT reply carries a timestamp of its own but is not a hello.

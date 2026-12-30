@@ -95,4 +95,16 @@ public class StreamWatchdogTests
         await Assert.That(dog.Token.IsCancellationRequested).IsTrue();
         await Assert.That(dog.Expired).IsFalse();
     }
+
+    [Test]
+    public async Task A_Link_Given_Up_Stays_So_Whatever_It_Still_Brings()
+    {
+        using var dog = New();
+        _clock.Advance(StreamWatchdog.HandshakeLimit);
+
+        dog.Heard();
+
+        await Assert.That(dog.Expired).IsTrue();
+        await Assert.That(dog.Limit).IsEqualTo(StreamWatchdog.HandshakeLimit);
+    }
 }

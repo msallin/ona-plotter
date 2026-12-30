@@ -34,11 +34,7 @@ public sealed class SignalkTimestampJsonConverter : JsonConverter<DateTime?>
         return null;
     }
 
-    public override void Write(Utf8JsonWriter writer, DateTime? value, JsonSerializerOptions options)
-    {
-        if (value is DateTime t)
-            writer.WriteStringValue(SignalkTimestamp.FormatUtc(t));
-        else
-            writer.WriteNullValue();
-    }
+    // The serializer writes a null itself.
+    public override void Write(Utf8JsonWriter writer, DateTime? value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(SignalkTimestamp.FormatUtc(value!.Value));
 }

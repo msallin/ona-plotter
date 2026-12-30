@@ -67,7 +67,6 @@ public sealed class TrackBuffer
     /// </remarks>
     public double? GetDepthTrendMetersPerMinute(TimeSpan window)
     {
-        if (window.TotalSeconds <= 0) return null;
         if (_count < 2) return null;
         // Walk newest-to-oldest; collect the newest sample with a
         // depth, then the oldest-but-still-in-window sample.
@@ -91,7 +90,6 @@ public sealed class TrackBuffer
             oldestInWindow = p;
         }
         if (newest is null || oldestInWindow is null) return null;
-        if (newest.Timestamp == oldestInWindow.Timestamp) return null;
 
         double dMetres = newest.Depth!.Value - oldestInWindow.Depth!.Value;
         double dMinutes = (newest.Timestamp - oldestInWindow.Timestamp).TotalMinutes;

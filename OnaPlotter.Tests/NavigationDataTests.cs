@@ -860,4 +860,16 @@ public class NavigationDataTests
         nav.Apply("navigation.course.activeRoute.pointIndex", double.NaN);
         await Assert.That(nav.ActiveRoutePointIndex).IsNull();
     }
+
+    [Test]
+    public async Task ApplyString_AnEmptyAutoAdvance_LeavesTheSettingHeld()
+    {
+        var data = new NavigationData();
+        data.ApplyString("navigation.course.autoAdvance", "either");
+
+        bool changed = data.ApplyString("navigation.course.autoAdvance", "");
+
+        await Assert.That(changed).IsFalse();
+        await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
+    }
 }

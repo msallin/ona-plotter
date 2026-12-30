@@ -46,4 +46,13 @@ public class RefreshGapHistoryTests
         h.Clear();
         await Assert.That(h.Shortest).IsNull();
     }
+
+    [Test]
+    public async Task ALaterShorterGap_Counts()
+    {
+        var h = new RefreshGapHistory();
+        h.Add(TimeSpan.FromSeconds(20));
+        h.Add(TimeSpan.FromSeconds(10));
+        await Assert.That(h.Shortest).IsEqualTo(TimeSpan.FromSeconds(10));
+    }
 }

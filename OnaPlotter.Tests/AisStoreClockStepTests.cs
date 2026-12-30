@@ -323,6 +323,29 @@ public class AisStoreClockStepTests
     }
 
     [Test]
+    [Arguments(5, false)]
+    [Arguments(13, true)]
+    public async Task ARadarTargetFoundWhileTheLinkWasDown_AfterAStepBack_IsShownOnceItsLossIsPastTheRemoveWindow(
+        int minutesLost, bool isShown)
+    {
+        // Its timestamp reads older than the loss, and may be from before it.
+        var rig = new Rig();
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        rig.Store.RemoveContext(Blip, rig.ServerNow);
+        rig.Store.GetVessels();
+        rig.ServerSteps(-30);
+        rig.Clock.Advance(TimeSpan.FromMinutes(minutesLost));
+        rig.Store.GetVessels();
+        var found = rig.ServerNow;
+        rig.Clock.Advance(TimeSpan.FromSeconds(5));
+
+        rig.Connects();
+        rig.At(54.2, found, Blip);
+
+        await Assert.That(rig.Target is not null).IsEqualTo(isShown);
+    }
+
+    [Test]
     [Arguments(-1, true)]
     [Arguments(1, false)]
     // By the new clock, 5 s before the hello.

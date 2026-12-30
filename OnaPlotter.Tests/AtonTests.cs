@@ -204,6 +204,16 @@ public class AtonTests
     }
 
     [Test]
+    public async Task A_Bundle_Tells_The_Mmsi_Of_A_Mark_Named_By_Something_Else()
+    {
+        var a = new Aton("atons.urn:mrn:signalk:uuid:b7590868-1d62-47d9-989c-32321b349fb9");
+
+        bool changed = Apply(a, "", Parse("""{"mmsi":"992111234"}"""));
+
+        await Assert.That((changed, a.Mmsi)).IsEqualTo((true, "992111234"));
+    }
+
+    [Test]
     public async Task A_Bundle_That_Tells_Nothing_New_Is_No_Change()
     {
         var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
@@ -211,5 +221,29 @@ public class AtonTests
         bool changed = Apply(a, "", Parse("""{"mmsi":"992111234"}"""));
 
         await Assert.That(changed).IsFalse();
+    }
+
+    [Test]
+    [Arguments("mmsi", "\"992111234\"")]
+    [Arguments("atonType", "14")]
+    [Arguments("atonType", """{"id":14,"name":"Lateral Starboard"}""")]
+    [Arguments("", """{"name":"BUOY 17","mmsi":"992111234"}""")]
+    // Malformed.
+    [Arguments("atonType", "14.5")]
+    [Arguments("atonType", "1e12")]
+    [Arguments("atonType", "\"14\"")]
+    [Arguments("atonType", """{"id":"15"}""")]
+    [Arguments("atonType", """{"id":15.5}""")]
+    [Arguments("", """{"mmsi":992111235,"navigation":{"state":"moored"}}""")]
+    [Arguments("", """{"navigation":true}""")]
+    public async Task WhatTellsNothingNewOfAKnownMark_IsNoChange(string path, string json)
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+        Apply(a, "", Parse("""{"name":"BUOY 17","atonType":{"id":14,"name":"Lateral Starboard"}}"""));
+
+        bool changed = Apply(a, path, Parse(json));
+
+        await Assert.That(changed).IsFalse();
+        await Assert.That((a.Name, a.Mmsi, a.TypeId, a.TypeName)).IsEqualTo(("BUOY 17", "992111234", 14, "Lateral Starboard"));
     }
 }

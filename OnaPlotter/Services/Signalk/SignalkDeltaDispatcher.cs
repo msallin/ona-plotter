@@ -35,11 +35,6 @@ internal sealed class SignalkDeltaDispatcher
     /// server's clock reading under it.</summary>
     private static readonly byte[] TimestampKeyUtf8 = "\"timestamp\""u8.ToArray();
 
-    /// <summary>Reusable Null-kind element for resource deletes. Sourced
-    /// from a never-disposed document (the same pattern System.Text.Json
-    /// uses for sentinel elements) so a delete costs no Parse + Clone.</summary>
-    private static readonly JsonElement NullJsonElement = JsonDocument.Parse("null").RootElement;
-
     private readonly AisStore _ais;
     private readonly NavigationData _data;
     private readonly SelfDeltaHandler _self;
@@ -137,7 +132,6 @@ internal sealed class SignalkDeltaDispatcher
             {
                 using var doc = JsonDocument.Parse(utf8Bytes.ToArray());
                 var root = doc.RootElement;
-                if (root.ValueKind != JsonValueKind.Object) return false;
                 // Without a readable one the boat stays: null would forget it.
                 if (wantSelf && root.TextOf("self") is { } self)
                 {
@@ -300,12 +294,7 @@ internal sealed class SignalkDeltaDispatcher
                 var type = rest[..dotIdx].ToString();
                 var id = rest[(dotIdx + 1)..].ToString();
 
-                // Resource documents arrive as Element; ToJsonElement
-                // only allocates for scalar shapes a well-behaved server
-                // never sends here.
-                JsonElement payload = val.Value.IsNull ? NullJsonElement : val.Value.ToJsonElement();
-
-                try { handler.Invoke(type, id, payload); }
+                try { handler.Invoke(type, id, val.Value.ToJsonElement()); }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Resource delta handler threw on {Type}/{Id}", type, id);

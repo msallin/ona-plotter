@@ -84,11 +84,7 @@ internal sealed class ServerNotificationDeltaHandler
 
         // A flat {latitude, longitude} object is still an object
         // without a state, i.e. armed; give it the same parse.
-        if (!rawValue.TryGetElement(out var el))
-        {
-            el = rawValue.ToJsonElement();
-        }
-
+        var el = rawValue.ToJsonElement();
         var value = Parse(el, MobPath.Is(path)) with { Source = source };
         return closestApproach
             ? ApplyClosestApproach(path, el, value)
@@ -207,8 +203,7 @@ internal sealed class ServerNotificationDeltaHandler
     private static bool IsCleared(DeltaValue value)
     {
         if (!value.IsObject) return !(value.TryGetBool(out var armed) && armed);
-        return value.TryGetElement(out var el)
-            && el.TextOf("state") is { } state
+        return value.ToJsonElement().TextOf("state") is { } state
             && ServerNotificationStore.MapSeverity(state) is null;
     }
 

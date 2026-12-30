@@ -67,7 +67,7 @@ public sealed class SignalkVesselsSeeder
         var url = _baseUrl.Combine("/signalk/v1/api/" + root);
         // Walked while the document lives: a copy of a busy harbour's tree is
         // megabytes.
-        var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, tree => ApplyTree(root, tree, ct), ct);
+        var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, tree => ApplyTree(root, tree), ct);
         if (result.StatusCode == 404) return false;
         if (!result.Success)
         {
@@ -83,7 +83,7 @@ public sealed class SignalkVesselsSeeder
 
     /// <summary>Applies every target of one tree; null for an answer that is no
     /// tree.</summary>
-    private (int Seeded, bool HasNamed)? ApplyTree(string root, JsonElement tree, CancellationToken ct)
+    private (int Seeded, bool HasNamed)? ApplyTree(string root, JsonElement tree)
     {
         if (tree.ValueKind != JsonValueKind.Object) return null;
 
@@ -92,7 +92,6 @@ public sealed class SignalkVesselsSeeder
         string prefix = root + ".";
         foreach (var vesselProp in tree.EnumerateObject())
         {
-            if (ct.IsCancellationRequested) break;
             // Each property key is the short vessel id ("urn:mrn:imo:mmsi:...");
             // contexts on the delta stream have the root before it.
             string wireContext = vesselProp.Name.StartsWith(prefix, StringComparison.Ordinal)
@@ -142,7 +141,7 @@ public sealed class SignalkVesselsSeeder
             && design.TryGetProperty("aisShipType", out var typeWrap))
         {
             var typeVal = typeWrap.UnwrapValue();
-            if (typeVal.ValueKind != JsonValueKind.Undefined && typeVal.ValueKind != JsonValueKind.Null)
+            if (typeVal.ValueKind != JsonValueKind.Null)
                 leaves.Add((SkPaths.Design.AisShipType, typeVal, typeWrap.LeafTimestamp()));
         }
         bool hasNavigation = vessel.TryGetProperty("navigation", out var nav) && nav.ValueKind == JsonValueKind.Object;
@@ -160,12 +159,7 @@ public sealed class SignalkVesselsSeeder
         }
         if (leaves.Count == 0) return false;
 
-        DateTime? newest = null;
-        foreach (var leaf in leaves)
-        {
-            if (leaf.Timestamp is { } ts && (newest is null || ts > newest)) newest = ts;
-        }
-        if (!_ais.ShouldSeed(context, newest)) return false;
+        if (!_ais.ShouldSeed(context, leaves.Max(leaf => leaf.Timestamp))) return false;
 
         foreach (var leaf in leaves)
         {

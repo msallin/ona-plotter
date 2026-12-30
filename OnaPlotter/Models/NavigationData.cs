@@ -958,7 +958,7 @@ public sealed class NavigationData
                 _tideHeightLow.Value = value;
                 break;
             case SkPaths.Environment.Tide.StationDistance:
-                if (!double.IsFinite(value.Value) || value.Value < 0) return false;
+                if (value.Value < 0) return false;
                 TideStationDistance = value;
                 break;
             case SkPaths.Navigation.Course.CalcValues.RouteDistance:
@@ -1192,7 +1192,6 @@ public sealed class NavigationData
     // Kind=Unspecified.
     private static DateTime? ParseUtc(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
         if (!DateTime.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
                 out var dt))
